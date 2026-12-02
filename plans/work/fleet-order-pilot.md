@@ -20,6 +20,23 @@ mao integrations enqueue <thread> --json                                        
 `integrations.enqueue` stays the only landing call. The tool starts no model, opens no account profile, pushes nothing
 and runs only read-only JJ argv.
 
+## Binding one worker and one account
+
+A local preview is one start; a fleet order runs as one named account on the worker whose CLI profile holds it. The
+operator adds that binding to the same command instead of hand-editing JSON:
+
+```sh
+node tooling/fleet-lead/order-handoff.ts <packet-file> <order-key> <workspace> dispatch --worker vibe-linux --account owner-a
+```
+
+Both options or neither, each once, in either order; anything else after the four arguments is a usage refusal. With
+both, the printed input carries `execution: { workerId, account }` plus the packet order's model when it names one —
+`{ workerId, account, model }` — and never a top-level `model` or `host`, because `backlog.start` makes `execution`
+exclusive with them. Without them the local preview shape is unchanged: the model beside the start, no `host`. A packet
+`hostHint` fills neither half: the hint is a hint, the binding is the operator's approval. The printed input is decoded
+through the operation's own `backlog.start` input schema (`plugins/backlog/src/contracts.ts`), not a copy of it, so a
+field the operation gains or refuses cannot drift past the preview.
+
 ## What the pilot proved
 
 One scratch fleet: a dedicated landing bookmark on the packet's immutable base, one temp bare git origin, one
@@ -49,7 +66,9 @@ on the scratch home, loopback and an ephemeral port, which picked the entry up. 
 Dispatch refuses, with no input printed and nothing moved: a landing bookmark not on the packet base (stale); a
 working copy that is not the base's one empty change; an extra or similarly prefixed path beside the owned file
 (`order-handoff.ts.bak` is not `order-handoff.ts`); a packet whose digest does not match its fields; an order key the
-packet does not carry.
+packet does not carry. With the binding on, the same digest and landing-base gates still refuse, and so does half a
+binding: `--worker` alone, `--account` alone, an option named twice, an empty value, a value that is itself an option,
+and any further argument (`--host`, `--model`, a bare word) — each a usage refusal with empty stdout.
 
 Review refuses: a changed path the order does not own, naming both sides of a rename; a deleted unowned file; a merge
 working copy; a conflicted commit; a workspace that does not build on the packet base; an inventory past 256 changed

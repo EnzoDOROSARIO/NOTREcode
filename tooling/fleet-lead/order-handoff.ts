@@ -3,7 +3,9 @@
  * One reviewed executor order, handed between the planner's packet and the product's own operations.
  *
  * `dispatch` proves the inputs a planner recorded are still the inputs on disk — the exact commit and landing bookmark,
- * a clean workspace sitting on the packet's base — and prints the one `backlog.start` input an operator passes on.
+ * a clean workspace sitting on the packet's base — and prints the one `backlog.start` input an operator passes on. Given
+ * the operator's own `--worker <id> --account <id>` it prints that same input carrying the binding in `execution`
+ * instead of a top-level model, so a bound start needs no hand-edited JSON; without them it prints the local preview.
  * `review` reads the workspace's real JJ changed-path inventory against the planned base (deletions, both paths of a
  * rename and uncommitted changes included), refuses any path the order does not own, and prints a verdict.
  *
@@ -26,6 +28,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Cause, Console, Effect, Exit, FileSystem, Layer, Option, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Digest } from 'effect/crypto'
+import { backlogStart } from '../../plugins/backlog/src/contracts.ts'
 
 /** Where a named landing bookmark or a full commit id would sit: the packet's base is always a full 40-hex commit. */
 const HexCommit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u))
@@ -69,18 +72,22 @@ export const HandoffPacket = Schema.Struct({
 })
 type HandoffPacket = typeof HandoffPacket.Type
 
-/** What this tool may print on stdout: one `backlog.start` input, decoded here before the operator sees it. */
-export const BacklogStartInput = Schema.Struct({
-  id: Schema.String,
-  agent: Schema.String,
-  model: Schema.optionalKey(Schema.String),
-  project: Schema.String,
-  /** The landing bookmark, never the immutable hash: the attempt's workspace keeps this as its landing target. */
-  base: LandingName,
-  instructions: Schema.String,
-  wait: Schema.optionalKey(Schema.Boolean),
-})
+/**
+ * What this tool may print on stdout: one `backlog.start` input, decoded here before the operator sees it. The contract
+ * is the operation's own (`plugins/backlog`), never a copy of it, so a field the operation gains or refuses cannot drift
+ * past the preview.
+ */
+export const BacklogStartInput = backlogStart.input
 type BacklogStartInput = typeof BacklogStartInput.Type
+
+/**
+ * One explicit binding the operator typed: the fleet worker whose CLI profile holds the account, and the account
+ * itself. Both or neither — half a binding is not a binding, and a `hostHint` never fills either half.
+ */
+interface Binding {
+  readonly workerId: string
+  readonly account: string
+}
 
 /**
  * What `legacy-receipt` prints, and all it prints: the data one owner-side import consumes. `base` and `tip` are full
@@ -328,12 +335,40 @@ const conflictedCommits = Effect.fn('workspace conflicts')(function* (workspace:
     .filter(line => line !== '')
 })
 
+/** The fields every dispatch preview carries, before the model: the shape a local and a bound start share. */
+interface LocalStart {
+  readonly id: string
+  readonly agent: string
+  readonly project: string
+  readonly base: string
+  readonly instructions: string
+  readonly wait: boolean
+}
+
+/**
+ * The one input a dispatch prints. A local preview puts the packet's model beside the start; a bound one puts it inside
+ * `execution`, which the contract makes exclusive with a top-level `model` and `host`. Built by assignment rather than a
+ * conditional spread: an absent model is an omission the Schema names, not an empty object.
+ */
+const previewOf = (input: { readonly start: LocalStart; readonly order: HandoffOrder; readonly binding: Binding | null }) => {
+  const model = input.order.model
+  if (input.binding === null) return model === null ? input.start : { ...input.start, model }
+  if (model === null) return { ...input.start, execution: input.binding }
+  return { ...input.start, execution: { ...input.binding, model } }
+}
+
 /**
  * Dispatch: the packet's exact commit is the landing bookmark's tip, the workspace sits on that commit with nothing
- * changed yet, and the one input is printed. A moved bookmark, an extra path or a deleted file refuse here, before
- * anything is claimed, so a stale order costs a message instead of an executor turn.
+ * changed yet, and the one input is printed — a local preview, or the operator's own binding once `--worker` and
+ * `--account` name both halves. A moved bookmark, an extra path or a deleted file refuse here, before anything is
+ * claimed, so a stale order costs a message instead of an executor turn.
  */
-const dispatch = Effect.fn('order dispatch')(function* (input: { readonly packet: HandoffPacket; readonly order: HandoffOrder; readonly workspace: string }) {
+const dispatch = Effect.fn('order dispatch')(function* (input: {
+  readonly packet: HandoffPacket
+  readonly order: HandoffOrder
+  readonly workspace: string
+  readonly binding: Binding | null
+}) {
   const root = yield* workspaceRoot(input.workspace)
   const tip = yield* bookmarkTip(root, input.packet.landing)
   if (tip === '')
@@ -371,7 +406,7 @@ const dispatch = Effect.fn('order dispatch')(function* (input: { readonly packet
       `The workspace ${root} already has ${inventory.changes.length} changed path(s), and none of them is this order’s work yet: ${pathsOf(inventory).join(', ')}`,
       'Dispatch from a clean workspace at the packet base: the executor’s changes are what `review` judges afterwards.',
     )
-  const start: BacklogStartInput = {
+  const start: LocalStart = {
     id: input.order.itemId,
     agent: input.order.agent,
     project: root,
@@ -380,9 +415,7 @@ const dispatch = Effect.fn('order dispatch')(function* (input: { readonly packet
     // The hand-back reviews a finished attempt; one blocking start is the operator's whole dispatch step.
     wait: true,
   }
-  // Built by assignment rather than a conditional spread: an absent model is an omission the Schema names, not an empty object.
-  const withModel = input.order.model === null ? start : { ...start, model: input.order.model }
-  return yield* Schema.decodeUnknownEffect(BacklogStartInput)(withModel).pipe(
+  return yield* Schema.decodeUnknownEffect(BacklogStartInput)(previewOf({ start, order: input.order, binding: input.binding })).pipe(
     Effect.mapError(error =>
       refused(
         `The dispatch input this tool built is not a backlog.start input: ${error.message}`,
@@ -559,10 +592,13 @@ const usage = `order-handoff — one planner order from its preview packet to th
 
 Usage:
   node tooling/fleet-lead/order-handoff.ts <packet-file> <order-key> <workspace> <dispatch|review|legacy-receipt [branch]>
+  node tooling/fleet-lead/order-handoff.ts <packet-file> <order-key> <workspace> dispatch --worker <id> --account <id>
 
 dispatch  Proves the packet's exact commit is the named landing bookmark's tip and the workspace sits clean on it, then
           prints ONE backlog.start input as JSON — the project, the landing bookmark (never the immutable hash), the
-          order's item, agent, model and instructions — and nothing else.
+          order's item, agent, model and instructions — and nothing else. Add --worker <id> --account <id> (both, each
+          once) to print the same input with the operator's own binding in \`execution\`: { workerId, account, model },
+          the packet order's model included when it names one, and no top-level model or host.
 review    Reads the real JJ changed-path inventory from the packet base to the workspace's working copy, deletions, both
           paths of a rename and uncommitted changes included, and prints ALLOWED or REFUSED. Committing, landing and
           enqueueing stay yours, after a matching diff.
@@ -582,31 +618,61 @@ const modes = ['dispatch', 'review', 'legacy-receipt'] as const
 
 const isMode = (value: string): value is (typeof modes)[number] => modes.some(mode => mode === value)
 
+/** A usage refusal: what the arguments got wrong, and the whole usage so the next command is a copy away. */
+const usageFailure = (message: string) => Effect.fail(new HandoffRefused({ code: 2, message, hint: usage }))
+
+/** One parsed option: the binding both halves name, or the sentence saying what is wrong with what was typed. */
+interface ParsedBinding {
+  readonly binding: Binding | null
+  readonly refusal: string | null
+}
+
+/**
+ * The operator's binding as typed: `--worker <id> --account <id>`, each once, either order, and nothing after the four
+ * arguments but those two. Neither is the local preview; one alone is refused, because half a binding would let a start
+ * pick the account or the worker the operator did not approve. `hostHint` never fills either half.
+ */
+const bindingOf = (extra: ReadonlyArray<string>): ParsedBinding => {
+  // Neither option is the local preview: the operator bound nothing, so nothing is bound.
+  if (extra.length === 0) return { binding: null, refusal: null }
+  const values = new Map<string, string>()
+  for (let index = 0; index < extra.length; index += 2) {
+    const flag = extra[index] ?? ''
+    const value = extra[index + 1]
+    if (flag !== '--worker' && flag !== '--account')
+      return { binding: null, refusal: `After the four arguments dispatch takes only --worker <id> and --account <id>, not ${JSON.stringify(flag)}` }
+    if (values.has(flag)) return { binding: null, refusal: `${flag} is named twice: each option is named once, with one value` }
+    if (value === undefined || value === '' || value.startsWith('-'))
+      return { binding: null, refusal: `The option ${flag} needs one non-empty value of its own, not ${JSON.stringify(value ?? '')}` }
+    values.set(flag, value)
+  }
+  const workerId = values.get('--worker')
+  const account = values.get('--account')
+  if (workerId === undefined || account === undefined)
+    return { binding: null, refusal: 'A binding names both halves: --worker <id> and --account <id>, never one alone.' }
+  return { binding: { workerId, account }, refusal: null }
+}
+
 const program = Effect.gen(function* () {
   const args = yield* (yield* Stdio.Stdio).args
   if (args.includes('--help') || args.includes('-h')) return yield* Console.log(usage)
   const [packetFile, orderKey, workspace, mode, ...extra] = args
+  if (packetFile === undefined || orderKey === undefined || workspace === undefined || mode === undefined || !isMode(mode))
+    return yield* usageFailure('Invalid arguments.')
   const receiptMode = mode === 'legacy-receipt'
-  if (
-    packetFile === undefined ||
-    orderKey === undefined ||
-    workspace === undefined ||
-    mode === undefined ||
-    !isMode(mode) ||
-    extra.length !== (receiptMode ? 1 : 0)
-  ) {
-    return yield* Effect.fail(new HandoffRefused({ code: 2, message: 'Invalid arguments.', hint: usage }))
-  }
+  const [branch] = extra
+  if (receiptMode && extra.length !== 1) return yield* usageFailure('The receipt mode takes exactly one branch, and nothing after it.')
+  if (mode === 'review' && extra.length !== 0) return yield* usageFailure('The review mode takes no further argument.')
+  const parsed = mode === 'dispatch' ? bindingOf(extra) : { binding: null, refusal: null }
+  if (parsed.refusal !== null) return yield* usageFailure(parsed.refusal)
   const packet = yield* readPacket(packetFile)
   const order = yield* orderOf(packet, orderKey)
   if (receiptMode) {
-    const [branch] = extra
-    if (branch === undefined) return yield* Effect.fail(new HandoffRefused({ code: 2, message: 'The receipt mode needs a branch.', hint: usage }))
-    const receipt = yield* legacyReceiptOf({ packet, order, workspace, branch })
+    const receipt = yield* legacyReceiptOf({ packet, order, workspace, branch: branch ?? '' })
     return yield* Console.log(JSON.stringify(receipt))
   }
   if (mode === 'dispatch') {
-    const start = yield* dispatch({ packet, order, workspace })
+    const start = yield* dispatch({ packet, order, workspace, binding: parsed.binding })
     return yield* Console.log(JSON.stringify(start))
   }
   const verdict = yield* review({ packet, order, workspace })
