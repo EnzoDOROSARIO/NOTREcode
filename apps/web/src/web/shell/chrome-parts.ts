@@ -155,20 +155,28 @@ const budgetsSubscriptions = <M>(wrap: (message: BudgetsMessage) => M): Readonly
   ),
 ]
 
+/**
+ * The first required setup step the installation has not done: what the empty page names, with why and the one command
+ * that does it. Optional steps never block a thread, so they never earn the empty page's prompt.
+ */
+const BlockingStep = Schema.Struct({ title: Schema.String, hint: Schema.String, command: Schema.NullOr(Schema.String) })
+
 /** The first-run card: the checklist the page read, as JSON, and whether the card is on screen. */
 export const OnboardingModel = Schema.Struct({
   /** Bumped with every report, so the card mounts again with fresh props. */
   placed: Schema.Int,
   report: Schema.String,
   dismissed: Schema.Boolean,
-  /** A report that is not complete yet, and not dismissed: the empty page keeps one prompt (VISION §2.13). */
+  /** A required step is missing and the prompt was not dismissed: the empty page keeps one prompt (VISION §2.13). */
   visible: Schema.Boolean,
+  /** The step the empty page names; null once every required step is done. */
+  blocking: Schema.NullOr(BlockingStep),
   error: Schema.String,
 })
 export type OnboardingModel = typeof OnboardingModel.Type
 export const OnboardingMessage = UiSchema.TaggedEnum({
   /** `complete` decides the card, `report` is what the island reads; the answer crosses as JSON because its row types are the card's. */
-  Loaded: { report: Schema.String, complete: Schema.Boolean },
+  Loaded: { report: Schema.String, complete: Schema.Boolean, blocking: Schema.NullOr(BlockingStep) },
   Failed: { message: Schema.String },
   Refresh: {},
   Refreshed: {},
@@ -189,7 +197,14 @@ class LoadOnboarding extends Command.Service<LoadOnboarding>()('LoadOnboarding',
         Effect.promise(() => import('@maocode/plugin-manager/contracts')).pipe(
           Effect.flatMap(({ onboardingStatus }) => client.invoke(onboardingStatus, {})),
           Effect.match({
-            onSuccess: report => OnboardingMessage.Loaded({ report: JSON.stringify(report), complete: report.complete }),
+            onSuccess: report => {
+              const step = report.steps.find(candidate => !candidate.optional && candidate.status === 'todo')
+              return OnboardingMessage.Loaded({
+                report: JSON.stringify(report),
+                complete: report.complete,
+                blocking: step === undefined ? null : { title: step.title, hint: step.hint, command: step.command },
+              })
+            },
             onFailure: error => OnboardingMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -200,7 +215,13 @@ class LoadOnboarding extends Command.Service<LoadOnboarding>()('LoadOnboarding',
 const onboardingUpdate = (model: OnboardingModel, message: OnboardingMessage): OnboardingModel => {
   switch (message._tag) {
     case 'Loaded':
-      return { ...model, report: message.report, visible: model.dismissed ? false : !message.complete, placed: model.placed + 1 }
+      return {
+        ...model,
+        report: message.report,
+        blocking: message.blocking,
+        visible: model.dismissed ? false : message.blocking !== null,
+        placed: model.placed + 1,
+      }
     case 'Failed':
       return { ...model, error: message.message }
     case 'Dismissed':
@@ -234,7 +255,7 @@ export class ChromeParts {
   static readonly layer = Layer.mergeAll(LoadBudgets.layer, LoadOnboarding.layer)
   static readonly loadBudgets = LoadBudgets.make
   static readonly loadOnboarding = LoadOnboarding.make
-  static readonly onboardingInitial: OnboardingModel = { placed: 0, report: 'null', dismissed: false, visible: false, error: '' }
+  static readonly onboardingInitial: OnboardingModel = { placed: 0, report: 'null', dismissed: false, visible: false, blocking: null, error: '' }
   static readonly profilesInitial: ProfilesModel = { look: { profile: null, theme: null, layout: null } }
   static readonly pluginManagerUpdate = pluginManagerUpdate
   static readonly shortcutsUpdate = shortcutsUpdate

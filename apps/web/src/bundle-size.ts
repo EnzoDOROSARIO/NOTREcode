@@ -146,8 +146,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Initial 332 500 → 333 100 the same day for the dock above the composer (slice 5): 332 454 → 333 052 B gz, all of it
  * the thread panel's chunk (+537): the `thread.composer.dock` region, the goal moved into it, the lazy hosts of live work
  * and reminders (both their own chunks), the reminder command and the panel's open-a-panel request.
+ *
+ * Initial 333 100 → 333 300 for the specific setup state (slice 6): 333 052 → 333 240 B gz. The notice is a lazy child
+ * (`views/setup-notice-component.ts`, tried inline first: 333 357); the page keeps the first required step the
+ * checklist names (`BlockingStep`) and the child's host.
  */
-export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 333_100 } as const
+export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 333_300 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

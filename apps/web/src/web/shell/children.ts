@@ -24,6 +24,7 @@ export const ShortcutsChild = Component.lazy('Shortcuts', () => import('../views
 export const OnboardingChild = Component.lazy('Onboarding', () => import('../views/onboarding-component.ts').then(module => module.Onboarding))
 export const PaletteChild = Component.lazy('Palette', () => import('../views/palette-component.ts').then(module => module.PaletteBody))
 export const DraftChild = Component.lazy('Draft', () => import('../views/draft-component.ts').then(module => module.Draft))
+export const SetupNoticeChild = Component.lazy('SetupNotice', () => import('../views/setup-notice-component.ts').then(module => module.SetupNotice))
 export const PickerChild = Component.lazy('Picker', () => import('../views/picker-component.ts').then(module => module.PickerPanel))
 
 /** A panel's params as an island reads them (`IslandParams`): ids and names, so a stored JSON value becomes its text. */

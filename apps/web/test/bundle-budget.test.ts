@@ -27,6 +27,7 @@ const lazyComponents = [
   'meter-line-component',
   'live-work-component',
   'reminders-component',
+  'setup-notice-component',
 ]
 
 describe('web bundle budget', () => {

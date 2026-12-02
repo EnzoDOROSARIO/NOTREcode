@@ -27,6 +27,7 @@ import {
   islandChild,
   OnboardingChild,
   PickerChild,
+  SetupNoticeChild,
   PluginManagerChild,
   PluginsChild,
   ProfilesChild,
@@ -202,6 +203,14 @@ export const makeShellView = (options: ShellViewOptions) => {
       )
   }
 
+  /** The host's missing required step, named on a page reached from another machine (`views/setup-notice-component.ts`). */
+  const hostSetup = (h: H, step: ShellModel['onboarding']['blocking']) =>
+    step === null
+      ? null
+      : h.div
+          .key(`setup:${step.title}`)
+          .children(SetupNoticeChild(h, { key: `setup:${step.title}`, props: { title: step.title, hint: step.hint, command: step.command ?? 'mao setup' } }))
+
   /** The first-run card: keyed by each report, so a new one mounts the card with fresh props. */
   const onboardingCard = (h: H, model: ShellModel) => {
     const key = `onboarding:${model.onboarding.placed}:${model.onboarding.dismissed ? 'away' : JSON.stringify(model.onboarding.report)}`
@@ -263,10 +272,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       // gets the one line naming the command only the host can run, and only while the installation has work left.
       onboarding: (): Content | null => {
         if (setup === 'none') return null
-        if (setup === 'host')
-          return model.onboarding.visible
-            ? h.p.class(settingsNote).attr('data-remote-setup', '').children('Finish setup on the host: ', h.code.children('mao setup'))
-            : null
+        if (setup === 'host') return model.onboarding.visible ? hostSetup(h, model.onboarding.blocking) : null
         return isCurrent ? onboardingCard(h, model) : h.p.class(settingsNote).children('Type below to start this thread.')
       },
       landing: (): Content | null => (threadId === '' && isCurrent ? landingThreads(h, model) : null),

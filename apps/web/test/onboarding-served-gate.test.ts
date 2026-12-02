@@ -5,7 +5,7 @@ import { OnboardingMessage } from '../src/web/shell/chrome-parts.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { remoteView, viewer } from '../src/web/viewer.ts'
 import { appeared } from './fixtures/appeared.ts'
-import { bootShell } from './fixtures/shell-root.ts'
+import { bootShell, until } from './fixtures/shell-root.ts'
 // @vitest-environment happy-dom
 
 /**
@@ -59,9 +59,27 @@ describe('web: the first-run card belongs to the machine, not to the transport',
       const servedRemotely = yield* bootShell()
       yield* appeared(servedRemotely.element, '#thread-title')
       // The page reads its checklist first; only an installation with something left to finish names the host.
-      servedRemotely.root.send(ShellMessage.GotOnboardingMessage({ message: OnboardingMessage.Loaded({ report: '{"complete":false}', complete: false }) }))
-      yield* appeared(servedRemotely.element, '[data-remote-setup]', 'Finish setup on the host: mao setup')
+      servedRemotely.root.send(
+        ShellMessage.GotOnboardingMessage({
+          message: OnboardingMessage.Loaded({
+            report: '{"complete":false}',
+            complete: false,
+            blocking: { title: 'Pick a default model', hint: 'A turn needs a model to answer.', command: 'mao config set agent-loop.defaultModel <model>' },
+          }),
+        }),
+      )
+      // It names the one missing step, why, and the command the host runs: never a bare "finish setup".
+      yield* appeared(
+        servedRemotely.element,
+        '[data-remote-setup]',
+        /Pick a default model.*A turn needs a model to answer.*mao config set agent-loop.defaultModel <model>/u,
+      )
       assert.isNull(servedRemotely.element.querySelector('#onboarding-island'), 'the remote page never draws the host’s checklist')
+      // Only optional steps left: a thread can run, so the empty page is the composer alone.
+      servedRemotely.root.send(
+        ShellMessage.GotOnboardingMessage({ message: OnboardingMessage.Loaded({ report: '{"complete":false}', complete: false, blocking: null }) }),
+      )
+      yield* until(servedRemotely.element, () => servedRemotely.element.querySelector('[data-remote-setup]') === null)
     }).pipe(
       Effect.ensuring(
         Effect.sync(() => {

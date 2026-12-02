@@ -78,4 +78,6 @@ Tests deleted in slice 1 (they tested removed surfaces): `thread-branches.{effec
 
 | 5     | ◐     | `web-ux-5-dock` | `thread.composer.dock` region above the card: the plan's pinned step (agent-plan moved its slot there, before the goal), the goal (out of the header), live work ("1 job running", "2 subagents working", each opening its panel, from `processes.list` and `agent.children`), and the reminders part (armed wakes from `triggers.list` with Cancel; set with `page.thread.remind`, "Remind me in 30 minutes"). Missing: a queue of messages waiting for the turn (maocode posts a steer at once), and setting a reminder from the part itself. Found: `mao wake <prefix>` stores the prefix, not the thread id, so the web never lists it. |
 
-Resume here: slice 6 (the specific setup state).
+| 6     | ◐     | `web-ux-6-setup` | A page reached from another machine names the first required setup step the host has not done (title, why, the host command) instead of "Finish setup on the host: mao setup"; only optional steps left draws nothing. Lazy `SetupNotice`. Missing: a screenshot (the scratch instance is loopback, so it draws the local card). |
+
+Resume here: owner feedback round; then queued messages, the `web.thread.toolCalls` setting, "since you left".
