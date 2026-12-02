@@ -81,7 +81,7 @@ describe('secrets', () => {
       assert(error._tag === 'ModelError')
       assert.strictEqual(error.reason, 'server')
       assert.strictEqual(error.status, 500)
-      assert.include(error.message, '<redacted>', 'the echoed key was in the provider message and got scrubbed')
+      assert.notInclude(error.message, 'upstream rejected', 'a 5xx body, which echoes the key, is never repeated')
       assert.notInclude(JSON.stringify(error), secret)
       assert.notInclude(String(error), secret)
 
