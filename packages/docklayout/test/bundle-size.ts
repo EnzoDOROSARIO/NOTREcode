@@ -34,8 +34,13 @@ const pureCalls = [
  * gz; the budget is that plus ~2 %. Until 2026-11-30 `@effect/ui` missed the external pattern and the chunk imported it
  * by its absolute pnpm path, so the number grew with the checkout path (20 803 B gz on emi, 20 818 on this Mac); with the
  * bare specifier it is 20 677 B gz on emi (Node 24.11).
+ *
+ * 2026-12-02: the resize subscription has to read the phone breakpoint when the event fires instead of a captured
+ * Model (b77073f3c), which costs 4 B gz: measured 20 798 B before it and 20 804 B after with the script above on this Mac
+ * and emi. A `phoneNow()` helper that shares the query with the media subscription measured 20 821 B, so the inline read
+ * is the trim; the budget is the measurement plus ~0.2 %.
  */
-export const layoutBudgets = { eagerGzipBytes: 20_800 } as const
+export const layoutBudgets = { eagerGzipBytes: 20_850 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
