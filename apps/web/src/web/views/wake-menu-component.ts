@@ -138,7 +138,6 @@ export const WakeMenu = WakeMenuDef.make({
       .class(classes(styles.panel, phoneTargets))
       .attr('role', 'menu')
       .attr('aria-label', 'Wake me when…')
-      .on('keydown', ({ key }) => (key === 'Escape' ? WakeMenuMessage.PressedEscape() : undefined), { preventDefault: true })
       .children(
         h.p.class(styles.heading).children('Wake me when…'),
         option('wake-30m', 'In 30 minutes', { on: 'timer', target: '30m' }),
@@ -189,20 +188,25 @@ export const WakeMenu = WakeMenuDef.make({
             ]),
         ...(facts.error === '' ? [] : [h.p.attr('id', id('wake-error')).class(inlineError).attr('role', 'alert').children(facts.error)]),
       )
-    return h.div.class(styles.anchor).children(
-      h.button
-        .attr('type', 'button')
-        .attr('id', id('wake-button'))
-        .class(classes(buttonClasses.icon, styles.button))
-        .attr('aria-label', 'Wake me when…')
-        .attr('title', 'Wake me when…')
-        .attr('aria-expanded', facts.open ? 'true' : 'false')
-        .attr('aria-haspopup', 'menu')
-        .attr('aria-controls', id('wake-menu'))
-        .attr('data-count', String(facts.wakes.length))
-        .on('click', WakeMenuMessage.ClickedButton())
-        .children(h.span.class(iconMasks.clock).attr('aria-hidden', 'true')),
-      ...(facts.open ? [panel] : []),
-    )
+    // Escape closes an open menu from the button too, as a menu button does: while the wakes load the choices are
+    // disabled, so focus cannot move into the menu and stays on the button that opened it.
+    return h.div
+      .class(styles.anchor)
+      .on('keydown', ({ key }) => (facts.open && key === 'Escape' ? WakeMenuMessage.PressedEscape() : undefined), { preventDefault: true })
+      .children(
+        h.button
+          .attr('type', 'button')
+          .attr('id', id('wake-button'))
+          .class(classes(buttonClasses.icon, styles.button))
+          .attr('aria-label', 'Wake me when…')
+          .attr('title', 'Wake me when…')
+          .attr('aria-expanded', facts.open ? 'true' : 'false')
+          .attr('aria-haspopup', 'menu')
+          .attr('aria-controls', id('wake-menu'))
+          .attr('data-count', String(facts.wakes.length))
+          .on('click', WakeMenuMessage.ClickedButton())
+          .children(h.span.class(iconMasks.clock).attr('aria-hidden', 'true')),
+        ...(facts.open ? [panel] : []),
+      )
   },
 })

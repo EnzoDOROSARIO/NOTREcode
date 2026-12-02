@@ -55,6 +55,14 @@ describe('the wake menu draws the menu the thread panel publishes', () => {
     }),
   )
 
+  it.effect('Escape on the button closes the open menu while its choices wait on the wakes list', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('wk-escape', { open: true, busy: true })
+      s.expect(Locator.attr('id', 'wake-30m')).toHaveAttribute('disabled', '')
+      s.keydown(Locator.attr('id', 'wake-button'), 'Escape').emitted(WakeMenuEvents.Closed())
+    }),
+  )
+
   it.effect('no thread, no menu', () =>
     Effect.gen(function* () {
       const s = yield* opened('wk-none', { threadId: '' })
