@@ -10,11 +10,10 @@ import { openThreadBrowser, StaleRef } from '../src/browser.ts'
  * The plugin shape against a served maocode page: two threads own two browsers, a command names a role and a name, a
  * ref that outlived its navigation is refused, and a thread that ends takes its browser with it.
  *
- * The server runs on an ephemeral port and the scratch home is the spike's, so a run never touches a live installation and
- * never fights another checkout for a port; the page is whatever `apps/web/dist` holds, which `node apps/web/src/build.ts`
- * produces in a checkout.
+ * The server runs on an ephemeral port and a fresh scratch home under the run's temporary directory, so a run never
+ * touches a live installation and never fights another checkout for a port or a home; the page is whatever
+ * `apps/web/dist` holds, which `node apps/web/src/build.ts` produces in a checkout.
  */
-const home = '/tmp/e-browser-test-home'
 
 /**
  * `mao serve` answers 503 while `apps/web/dist` is missing, which every assertion here reads as "the page". The dist is
@@ -71,8 +70,12 @@ const withServer = <A, E, R>(use: (url: string) => Effect.Effect<A, E, R>) =>
   Effect.acquireRelease(
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const repositoryRoot = path.resolve(yield* path.fromFileUrl(new URL('.', import.meta.url)), '..', '..', '..')
+      // A fixed `/tmp/...` home ignored TMPDIR and outlived every run: a full /tmp or a lock another run left in it made
+      // `mao serve` refuse to start, so this run's home is its own and goes with the scope.
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'e-browser-test-home-' })
       const handle = yield* spawner.spawn(
         ChildProcess.make('node', ['apps/cli/src/main.ts', 'serve', '--port', '0'], {
           cwd: repositoryRoot,
