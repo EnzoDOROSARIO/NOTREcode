@@ -1,6 +1,6 @@
 import { OnDemandPolicy } from '@maocode/compute/contracts'
 import { DockerComputeOptions } from '@maocode/compute-docker/options'
-import { MicrovmComputeOptions } from '@maocode/compute-microvm/options'
+import { MicrovmCloudOptions, MicrovmComputeOptions } from '@maocode/compute-microvm/options'
 import { HetznerComputeOptions } from '@maocode/compute-hetzner/options'
 import { SshComputeOptions } from '@maocode/compute-ssh/options'
 import { EventBusSettings } from '@maocode/events-bus/settings'
@@ -107,6 +107,11 @@ export const ComputeSettings = Schema.Struct({
   boatdev: Schema.optionalKey(Schema.Struct(Enabled)),
   /** Provider `microvm` (plugins/compute-microvm): microVMs or isolated containers on hosts you own. */
   microvm: Schema.optionalKey(Schema.Struct({ ...Enabled, ...MicrovmComputeOptions.fields })),
+  /**
+   * Provider `microvm-cloud` (plugins/compute-microvm): a libkrun microVM on Microsandbox's managed cloud, one per
+   * machine, driven through a pinned `msb` binary. Off by default: it spends money on someone else's hardware.
+   */
+  microvmCloud: Schema.optionalKey(Schema.Struct({ ...Enabled, ...MicrovmCloudOptions.fields })),
 })
 export type ComputeSettings = typeof ComputeSettings.Type
 

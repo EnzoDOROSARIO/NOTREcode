@@ -100,6 +100,77 @@ gVisor install and the opt-in), `firecrackerNetwork` (`auto`: sudo tap + NAT whe
 `workerBundle` (image builder); per host `binaries`, `relayCommand`, `engineArgs` (extra create arguments per engine),
 `homeRoot`, `region`, `mke2fs`.
 
+## Managed cloud (provider `microvm-cloud`)
+
+The same microVM class on someone else's hardware: one libkrun microVM on
+[Microsandbox's managed cloud](https://docs.microsandbox.dev/cloud/connect) per machine, driven through its own CLI
+(`src/cloud.ts`). [Boat's machines](https://docs.boat.dev/machines) are a full VM, not this class, so the ready
+`compute-boatdev` stub stays a stub; the managed backend here is the documented remote CLI, not a vendored client.
+
+`fleet.compute.microvmCloud` (schema `src/options.ts`), off by default:
+
+```json
+{
+  "fleet": {
+    "compute": {
+      "enabled": true,
+      "microvmCloud": {
+        "enabled": true,
+        "msb": "/usr/local/bin/msb",
+        "image": "ghcr.io/me/mao-worker@sha256:<64 hex>",
+        "apiKey": "secret:MSB_API_KEY",
+        "coordinatorUrl": "wss://mao.example.com/fleet"
+      }
+    }
+  }
+}
+```
+
+Every value is explicit, and a wrong one is refused at load time with a hint naming it (`compute.providers` shows the
+hint; no child runs, so a bad setting cannot spend anything):
+
+1. `msb` is an **absolute** path to the pinned 0.8.x release — never looked up on PATH, never installed or upgraded here.
+   `create` and `start` read `msb --version` and refuse another release.
+2. `image` is an OCI **digest**, `repository@sha256:<64 hex>`, and carries the worker at `/usr/local/bin/mao`. A tag is
+   refused: it can move under the machine between two provisions.
+3. `apiKey` is a `secret:ALIAS` (default `secret:MSB_API_KEY`) resolved **per operation** into the CLI child's
+   environment and nowhere else. The child runs with `extendEnv: false` and its own `MSB_HOME`, so no global profile,
+   `MSB_PROFILE` or `MSB_BACKEND` of the person who started the server decides where a machine boots.
+4. `coordinatorUrl` is the URL the worker in the sandbox dials. It is required: the enrollment URL is the coordinator's
+   own view (often loopback) and would make the guest dial itself.
+
+Every call carries `--remote`, so nothing can quietly boot locally. `create` records the sandbox name
+(`maocode-<machineId>`, lower-cased and stripped to what a name may hold) and the isolation
+(`microvm` / `microsandbox-cloud (libkrun)`) **before** any provider call. `start` reuses a sandbox of that name only
+when `msb inspect --remote` shows the handle label `maocode.compute` equal to this machine id — never a stranger's, and
+never by replacing one (`--replace` is not used). It then runs `create` from the pinned digest and launches the worker
+with `exec --remote --stream --no-tty` on that name, through a fixed wrapper: one shell reads **one token from its
+stdin**, exports it, and execs the quoted argv `/usr/local/bin/mao worker join <coordinatorUrl> --id … --home … --slots
+… --tools …`. No token argument, no token file, no API key on any argv. That `exec` child lives in the plugin's scope:
+it dies with the plugin, and an exit before the worker enrolls is reported to `health.list` instead of only becoming an
+enrollment timeout. Enrollment itself stays the compute plugin's await.
+
+`destroy` stops (`stop --remote --timeout <stopTimeoutSeconds>`, the managed backend has no `--force`) and removes
+(`rm --remote`) **that exact name** — never a label-wide delete — then verifies absence with `inspect --remote`. An
+answer that says the sandbox is already gone is a success; a refusal, a time-out or an answer that says nothing about
+it fails the teardown, which the compute plugin records as `destroyFailed`, so the machine stays draining with its
+receipt open and the next `compute.release` retries instead of writing off a VM that may still be running.
+
+### Proof gate: unproved live
+
+The adapter is proven against a scoped fixture, not the hosted API (`test/cloud-adapter.system.test.ts`: the refusal
+cases with no child started; the exact lifecycle argv; and a whole lifecycle where a **real** worker enrolls on a real
+coordinator, runs `fleet.run`, and the sandbox is removed and verified gone). Nothing in this repository has run it
+against Microsandbox's cloud. It stays unproved until the owner:
+
+1. opts in to the spend and supplies `MSB_API_KEY` as a secret on the server;
+2. supplies the pinned `msb` 0.8.x binary and a pinned worker image reachable from the cloud with
+   `/usr/local/bin/mao` in it;
+3. sees one real remote microVM join, run work and disappear remotely (and pays for it, so it is a deliberate run, not a
+   periodic check).
+
+Until then it is a provider an installation must switch on with all of the above, not a default.
+
 ### Preparing a Firecracker host
 
 1. Firecracker (and `jailer`) from the [release archives](https://github.com/firecracker-microvm/firecracker/releases)
@@ -212,6 +283,16 @@ gVisor install and the opt-in), `firecrackerNetwork` (`auto`: sudo tap + NAT whe
    gone (gate 5213 MB available, 3734 MB free disk, load 0.46 on 4 cores;
    results written to `verification/results/`, machine-local).
 
+9. `test/cloud-adapter.system.test.ts` (the managed backend, `microvm-cloud`; a scoped `msb` fixture that records
+   every argv and plays the sandbox, and a **real** `@maocode/fleet/worker-main` behind the image's `mao`): an
+   installation with no secret resolver, a bare-name `msb`, a floating tag or no `coordinatorUrl` is refused with the
+   setting named and starts no child at all; the lifecycle argv is pinned (create by name from the digest,
+   `exec --remote --stream --no-tty` with the launch wrapper, `stop`/`rm` by exact name, never `--label`); and one
+   lifecycle runs end to end — create, start, a real worker enrolling, `fleet.run` returning the workspace's own
+   payload from `vm-cloud-1`, then destroy, after which the recorded argv contain neither the enrollment token nor the
+   API key while the key did reach the CLI child's environment. Mutation check: a token passed as an argument, or a
+   teardown by label, turns it red.
+
 Recorded CLI output (`MAOCODE_SCREENSHOTS=1`): [compute-microvm-session.txt](../../apps/cli/artifacts/compute-microvm-session.txt),
 [compute-microvm-gvisor.txt](../../apps/cli/artifacts/compute-microvm-gvisor.txt),
 [compute-microvm-fork.txt](../../apps/cli/artifacts/compute-microvm-fork.txt),
@@ -239,6 +320,9 @@ exposure once the runtime loads the plugin (`mao ops exposed --refresh`), like `
    (only `/` is root-owned); a guest runs as root anyway.
 6. A refill interrupted by a coordinator restart leaves its host lock for 10 minutes; the pool refills on the next fork
    after that.
+7. **The managed backend (`microvm-cloud`) is unproved against Microsandbox's cloud**: no real remote microVM has booted
+   from here. The proof gate is above — it needs the owner's spend opt-in, a real `MSB_API_KEY`, the pinned `msb` and a
+   pinned worker image; until then the adapter is proven only against its fixture.
 
 ## Progress
 

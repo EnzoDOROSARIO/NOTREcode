@@ -103,5 +103,26 @@ export const loadComputePlugins = Effect.fn('runtime compute plugins')(function*
       expose.push(microvm.value.microvmProbe.id)
     }
   }
+  if (settings.microvmCloud?.enabled === true) {
+    const cloud = yield* optionalPackage(
+      'compute-microvm',
+      loadPluginEffect('@maocode/compute-microvm', () => loadPlugin('@maocode/compute-microvm')),
+    )
+    if (Option.isSome(cloud)) {
+      const options = without(settings.microvmCloud)
+      const microvmCloudPlugin = cloud.value.microvmCloudPlugin
+      // The cloud API key stays a `secret:ALIAS` resolved here, per call, by the runtime's Secrets.
+      plugins.push(
+        definePlugin({
+          id: 'compute-microvm-cloud',
+          version: '0.1.0',
+          setup: Effect.gen(function* () {
+            const secrets = yield* Secrets
+            return yield* microvmCloudPlugin({ ...options, resolveSecret: ref => secrets.resolve(ref) }).setup
+          }),
+        }),
+      )
+    }
+  }
   return { plugins, ids: plugins.map(plugin => plugin.id), expose }
 })
