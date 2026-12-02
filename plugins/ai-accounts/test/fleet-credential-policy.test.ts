@@ -28,8 +28,8 @@ describe('fleet credential policy', () => {
     const decisions = new Map([
       ['claude:cli-long-lived-token', 'copy'],
       ['copilot:cli-long-lived-token', 'copy'],
-      ...['claude', 'codex', 'opencode', 'copilot', 'vibe'].map(provider => [`${provider}:cli-oauth-login`, 'relay']),
-      ...['anthropic', 'openai', 'deepseek', 'openrouter', 'opencode-go', 'opencode-zen', 'mistral'].map(provider => [`${provider}:api-key`, 'copy']),
+      ...['claude', 'codex', 'opencode', 'copilot', 'vibe'].map(provider => [`${provider}:cli-oauth-login`, 'relay'] as const),
+      ...['anthropic', 'openai', 'deepseek', 'openrouter', 'opencode-go', 'opencode-zen', 'mistral'].map(provider => [`${provider}:api-key`, 'copy'] as const),
     ])
     for (const provider of [
       'claude',
