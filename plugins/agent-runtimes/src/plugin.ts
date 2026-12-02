@@ -83,6 +83,13 @@ const activeRun = (threadId: string, agent: string) =>
     return null
   })
 
+/**
+ * Whether a caller naming `asked` joins `recorded`: the same worker, the same account and the same requested model. An
+ * absent recorded binding is no match, because nothing proves the turn runs where the caller asked.
+ */
+const sameExecution = (asked: NonNullable<TurnExecution>, recorded: TurnExecution) =>
+  recorded !== undefined && recorded.workerId === asked.workerId && recorded.account === asked.account && recorded.model === asked.model
+
 /** The state of a claimed turn: the journal's once it recorded the row, `queued` while it has not. */
 const claimedState = (runId: string) =>
   Effect.fn('claimed turn read')(function* () {
@@ -93,6 +100,16 @@ const claimedState = (runId: string) =>
       Effect.catchTag(['UnknownRunKind', 'RunStateConflict', 'JournalError', 'StaleEpoch'], error => Effect.fail(runsFailure(error))),
     )
   })()
+
+/** The one refusal a mismatched join gets: the run that holds the thread, how to watch it, and no second CLI. */
+const joinRefusal = (runId: string, asked: NonNullable<TurnExecution>, recorded: TurnExecution) =>
+  new AgentLoopFailure({
+    message:
+      recorded === undefined
+        ? `run ${runId} already holds this thread and recorded no executor, so a turn bound to ${asked.account} on ${asked.workerId} was not started`
+        : `run ${runId} already holds this thread as ${recorded.account} on ${recorded.workerId}, so a turn bound to ${asked.account} on ${asked.workerId} was not started`,
+    hint: `Watch run ${runId} with runs.watch and inspect the executor it recorded with runs.get, or call agent.run without \`execution\` to join it as it already runs.`,
+  })
 
 const infoOf = (definition: ExternalAgentDefinition): AgentInfo => ({
   id: definition.id,
@@ -242,7 +259,11 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 pending === undefined
                   ? yield* activeRun(thread.id, definition.id)
                   : { runId: pending.runId, state: yield* claimedState(pending.runId), execution: pending.execution }
-              if (running !== null) return { _tag: 'Joined' as const, ...running }
+              if (running !== null) {
+                if (input.execution !== undefined && !sameExecution(input.execution, running.execution))
+                  return yield* joinRefusal(running.runId, input.execution, running.execution)
+                return { _tag: 'Joined' as const, ...running }
+              }
               const messages = yield* ExternalThreadHistory.messages(thread.id)
               const after = ExternalThreadHistory.lastOwnSeq(messages, definition.id)
               const through = ExternalThreadHistory.pendingThrough(messages, { after, agent: definition.id })
