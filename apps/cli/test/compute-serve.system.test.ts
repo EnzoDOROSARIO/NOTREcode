@@ -31,7 +31,8 @@ describe('mao compute over mao serve', () => {
           JSON.stringify({
             // The on-demand workers these commands drive; the local adapter is billed one dollar an hour, so the session
             // reads in dollars.
-            fleet: { enabled: true, compute: { enabled: true, local: { enabled: true, costMicrosPerHour: 1_000_000 } } },
+            // Machine homes go inside this home, not the shared `$TMPDIR/maocode-compute` default, so nothing outlives the test.
+            fleet: { enabled: true, compute: { enabled: true, local: { enabled: true, costMicrosPerHour: 1_000_000, homeRoot: path.join(home, 'machines') } } },
             server: { tokens: [{ token: 'secret:T', participant: { id: 'cp4', kind: 'human' } }] },
           }),
         )
