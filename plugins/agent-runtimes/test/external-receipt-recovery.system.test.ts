@@ -6,7 +6,8 @@ import { usageReport } from '@maocode/observability'
 import { runsGet, runsList, runsPause, runsRecord, runsResume, runsWatch } from '@maocode/runs'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Duration, Effect, Fiber, Option, Ref, Schedule, Schema, Stream, type Scope } from 'effect'
-import { ExternalTurnOutput } from '../src/index.ts'
+import { ExternalReceipt, ExternalTurnReceipt } from '../src/external-receipt.ts'
+import { vibeProtocol, ExternalTurnOutput } from '../src/index.ts'
 import { messagesOf, scratch, session, textOf, type Scratch, type SessionOptions } from './harness.ts'
 
 /**
@@ -180,8 +181,108 @@ describe.concurrent('an external turn recovers a committed receipt without rerun
       assert.include(reason, 'was dispatched')
       assert.include(reason, 'agent.run')
       assert.include(reason, 'freshSession')
+      // The failure names the dispatch the journal recorded, so a person can tie the refusal to the attempt it fences.
+      const intent = Option.getOrThrowWith(
+        ExternalReceipt.readIntent(crashed.record.entries.find(entry => entry.name === 'external-intent')?.data ?? null),
+        () => new Error('the run record holds no dispatch intent'),
+      )
+      assert.include(reason, intent.nonce)
       assert.strictEqual(countOf(textOf(restarted.messages), 'working'), 1, 'the resumed turn started no second CLI')
       assert.lengthOf(restarted.usage.groups, 0, 'a killed CLI recorded no usage')
     }),
   )
+})
+
+/**
+ * The report shape a Mistral gateway failure reaches Vibe as (`{"error":{"raw_status_code":502,…}}`), synthetic here:
+ * quota-wait.system.test.ts proves the runtime reads a real one, and this describe proves what a receipt keeps of it.
+ */
+const gatewayReport = (status: number) =>
+  JSON.stringify({
+    schema_version: 1,
+    vibe_version: '3.1.5',
+    exit_code: 1,
+    outcome: 'infrastructure_failure',
+    session_id: 'vibe-sess-gateway',
+    usage: { input_tokens: 120, output_tokens: 8, cached_input_tokens: 0 },
+    cost_usd: 0.0004,
+    error: {
+      message: `API error occurred: Status ${status}. Body: ${JSON.stringify({ error: { object: 'error', message: 'Internal server error', type: 'unreachable_backend', param: null, code: '1100', raw_status_code: status } })}`,
+    },
+  })
+
+const gatewayPage = `<!DOCTYPE html>\n<html><head><title>502 Bad Gateway</title></head><body><p>token: sk-gateway-FAKE-0123456789</p></body></html>`
+
+const decodeReport = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
+
+/** One receipt through the journal's own JSON codec, exactly as `activity` stores and reads it back. */
+const throughJournal = (receipt: ExternalTurnReceipt) => Schema.decodeUnknownSync(ExternalTurnReceipt)(Schema.encodeSync(ExternalTurnReceipt)(receipt))
+
+describe('the receipt keeps what a replay could not re-read', () => {
+  // The CLI's own stderr is the page itself in this failure (bounded by the runtime, and never part of the diagnostic);
+  // the receipt's `failure` is what the turn reports, so that is what has to stay bounded and clean.
+  const process = { exitCode: 1, signal: null, unhandledLines: 0, events: 3, stderr: '' }
+
+  it('a normalized Vibe gateway failure survives the journal with its session, its usage and its retry hint', () => {
+    const report = Option.getOrThrowWith(decodeReport(gatewayReport(502)), () => new Error('the fixture report is not JSON'))
+    const events = vibeProtocol.report?.read(report) ?? []
+    const failure = events.flatMap(event => (event._tag === 'Failure' ? [event.message] : [])).join('|')
+    assert.include(failure, 'Vibe provider temporarily unavailable (HTTP 502)')
+
+    const receipt = throughJournal(
+      ExternalReceipt.of({
+        intent: ExternalReceipt.dispatch({ agent: 'vibe', threadId: 'thread-1' }),
+        result: process,
+        sessionId: 'vibe-sess-gateway',
+        toolCalls: 2,
+        failure,
+      }),
+    )
+    const read = Option.getOrThrowWith(ExternalReceipt.read(receipt), () => new Error('the receipt the turn committed is not readable'))
+    // The turn's own interpretation, from the receipt alone: the same diagnostic, the same session, the same tally.
+    assert.strictEqual(read.failure, failure)
+    assert.strictEqual(read.sessionId, 'vibe-sess-gateway')
+    assert.strictEqual(read.toolCalls, 2)
+    // Neither the page nor the credential a proxy would echo reaches the diagnostic: the report replaced them already.
+    assert.notInclude(failure ?? '', 'DOCTYPE')
+    assert.notInclude(failure ?? '', 'sk-gateway-FAKE')
+    // A CLI whose stderr is the page still settles on the receipt's own diagnostic, not on that page.
+    const withPage = throughJournal(
+      ExternalReceipt.of({
+        intent: ExternalReceipt.dispatch({ agent: 'vibe', threadId: 'thread-1' }),
+        result: { ...process, stderr: gatewayPage },
+        sessionId: 'vibe-sess-gateway',
+        toolCalls: 2,
+        failure,
+      }),
+    )
+    assert.strictEqual(Option.getOrThrow(ExternalReceipt.read(withPage)).failure, failure)
+  })
+
+  it('a receipt is bounded, and one over its bound is refused instead of half-trusted', () => {
+    const intent = ExternalReceipt.dispatch({ agent: 'vibe', threadId: 'thread-1' })
+    const long = ExternalReceipt.of({
+      intent,
+      result: { ...process, exitCode: 0, stderr: '' },
+      sessionId: 'x'.repeat(4_000),
+      toolCalls: -3,
+      failure: 'y'.repeat(4_000),
+    })
+    assert.strictEqual(long.failure?.length, ExternalReceipt.textLimit)
+    assert.strictEqual(long.toolCalls, 0, 'a negative tally is a broken row, never a turn that un-called a tool')
+    assert.isTrue(Option.isSome(ExternalReceipt.read(long)))
+    // A row this runtime did not write is not settled from: the turn refuses rather than read half of it.
+    assert.isTrue(Option.isNone(ExternalReceipt.read({ ...long, failure: 'y'.repeat(ExternalReceipt.textLimit + 1) })))
+    assert.isTrue(Option.isNone(ExternalReceipt.read({ ...long, toolCalls: -1 })))
+  })
+
+  it('an intent is identities and a nonce: no profile, no environment, no credential', () => {
+    const intent = ExternalReceipt.dispatch({ agent: 'vibe', threadId: 'thread-1' })
+    assert.deepStrictEqual(Object.keys(intent).toSorted(), ['agent', 'nonce', 'threadId'])
+    assert.notStrictEqual(ExternalReceipt.dispatch({ agent: 'vibe', threadId: 'thread-1' }).nonce, intent.nonce, 'two drives are two dispatches')
+    assert.deepStrictEqual(ExternalReceipt.readIntent(intent).pipe(Option.getOrThrow), intent)
+    // A record entry that is not an intent, or one with no nonce, is not a dispatch.
+    assert.isTrue(Option.isNone(ExternalReceipt.readIntent({ nonce: '', agent: 'vibe', threadId: 'thread-1' })))
+    assert.isTrue(Option.isNone(ExternalReceipt.readIntent('not an intent')))
+  })
 })

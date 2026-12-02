@@ -3,7 +3,7 @@ import { type Invocation, type InvokeError, Kernel, withInvocation } from '@maoc
 import type { TerminalNotification } from '@maocode/inbox/osc'
 import { usageRecord } from '@maocode/runtime-contracts/usage'
 import { reportHealth } from '@maocode/observability/health'
-import { activity, RunScope } from '@maocode/runs'
+import { activity, RunScope, runsRecord } from '@maocode/runs'
 import { type MessagePart, type ModelChange, modelChangePartKind, type ModelRef, messagesSend, threadsModel } from '@maocode/threads/contracts'
 import { approvalsGetMode, isFullAccess, workspaceRoot } from '@maocode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -23,6 +23,7 @@ import {
   sessionMarkerKind,
   vibeProtocolId,
 } from '@maocode/agent-runtime-contracts'
+import { externalStep, ExternalReceipt, ExternalTurnReceipt, type ExternalTurnIntent, intentStep } from './external-receipt.ts'
 import { ExternalThreadHistory } from './history.ts'
 import { publishAgentOsc } from './notification.ts'
 import { runExternalProcess } from './process.ts'
@@ -528,6 +529,9 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 hint: 'Run this account on the machine that serves maocode, or name the codex runtime (codex exec) for an account that lives on a worker.',
               })
             const run = deps.protocol.promptOnSession === true ? runCodexAppServerTurn : runExternalProcess
+            // Nothing starts behind a drive that cannot prove it is the one dispatching: the intent is journaled here,
+            // after every pre-dispatch refusal and before the process exists.
+            yield* dispatch
             const outcome = yield* local
               ? Effect.map(run(deps.spawner, request), ran => ({ ...ran, ranOn: 'local' }))
               : runRemoteExternalProcess({
@@ -653,11 +657,58 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       }
     }
 
-    const outcome: ExternalProcessResult = yield* activity('external', () => attempts, { output: ExternalProcessResult })
+    /**
+     * The dispatch this drive recorded, and the fence every CLI start passes: one intent per drive, written before the
+     * process exists. A drive that finds an intent it did not write is replaying a turn whose CLI may already have run,
+     * so it reports that uncertainty instead of starting a second CLI — an absent report, a 502 or a dead pid prove
+     * nothing about a side effect that already happened.
+     */
+    let dispatched: ExternalTurnIntent | null = null
+    const dispatch = Effect.gen(function* () {
+      if (dispatched !== null) return dispatched
+      const recorded = yield* kernel.invoke(runsRecord, { runId }).pipe(
+        withInvocation(as),
+        Effect.map(record => record.entries.find(entry => entry.name === intentStep)),
+        // A record that cannot be read leaves the fence a guess, and a guess must not start a CLI: refuse instead.
+        Effect.mapError(error => ExternalReceipt.unreadableDispatch({ runId, threadId: input.threadId, cause: error._tag })),
+      )
+      const earlier = recorded === undefined ? Option.none<ExternalTurnIntent>() : ExternalReceipt.readIntent(recorded.data)
+      if (Option.isSome(earlier)) return yield* ExternalReceipt.lostDispatch(earlier.value)
+      const intent = ExternalReceipt.dispatch({ agent: input.agent, threadId: input.threadId })
+      yield* scope.record(intentStep, intent)
+      dispatched = intent
+      return intent
+    })
+
+    /**
+     * The turn's own receipt: the process outcome and every field the turn decides from, committed once, before any of it
+     * is interpreted. A replay answers `external` from this row, so the drive that resumes a run settles exactly as the
+     * drive that ran it did — one usage row, one session, one failure, no second CLI.
+     */
+    const receipt: ExternalTurnReceipt = yield* activity(
+      externalStep,
+      () =>
+        Effect.gen(function* () {
+          const result = yield* attempts
+          return ExternalReceipt.of({
+            intent: dispatched,
+            result,
+            sessionId: yield* Ref.get(sessionId),
+            toolCalls: yield* Ref.get(toolCalls),
+            failure: yield* Ref.get(failure),
+          })
+        }),
+      { output: ExternalTurnReceipt },
+    )
+    const settled = ExternalReceipt.read(receipt)
+    if (Option.isNone(settled)) return yield* ExternalReceipt.unreadableReceipt({ runId, threadId: input.threadId })
     // A cancel that arrived while the CLI ran applies here, before its outcome is interpreted.
     yield* activity('settle', () => Effect.succeed({}), { output: Schema.Struct({}) })
-    const storedSession = yield* Ref.get(sessionId)
-    const reportedFailure = yield* Ref.get(failure)
+    // Everything below reads the receipt and nothing else: the drive that replays this run filled no ref it could read.
+    const outcome = settled.value.result
+    const storedSession = settled.value.sessionId
+    const reportedFailure = settled.value.failure
+
     if (reportedFailure !== null) {
       // A normalized provider failure is already the whole message: the report replaced the gateway's page with one fixed
       // diagnostic, and the CLI's stderr for that failure is the page itself, so neither is appended and nothing restarts.
@@ -692,7 +743,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     return {
       sessionId: storedSession,
       exitCode: outcome.exitCode,
-      toolCalls: yield* Ref.get(toolCalls),
+      toolCalls: settled.value.toolCalls,
       account: outcome.account ?? null,
       ranOn: outcome.ranOn ?? 'local',
     }

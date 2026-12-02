@@ -1,0 +1,134 @@
+import { ExternalAgentFailure, ExternalProcessResult } from '@maocode/agent-runtime-contracts'
+import { Option, Schema } from 'effect'
+
+/**
+ * What an external turn settles from, journaled rather than held in memory.
+ *
+ * `activity` answers a replay from the journal and never runs its effect again, so the refs a turn fills while its CLI
+ * runs — the session the CLI opened, how many tools it called, the failure it reported — are empty on the drive that
+ * resumes the run. Everything the turn decides after its process therefore has to be committed with the process
+ * outcome, and read back from there: a receipt, not a second read of the world.
+ */
+
+/** The step the CLI's process runs under; its committed result is the receipt below. */
+export const externalStep = 'external'
+
+/**
+ * Where the dispatch intent goes in the run record: durable before the CLI starts, and never a committed activity, so a
+ * turn's own timeline says nothing extra about it while a lost drive still finds it.
+ */
+export const intentStep = 'external-intent'
+
+/** A session id is one identifier; anything longer is not one and is not stored. */
+const sessionLimit = 512
+
+/**
+ * That a turn dispatched its CLI, recorded before the spawn: the identities of the turn and a nonce of this drive, and
+ * nothing else — no profile, no environment, no credential ever reaches the record. It is the only evidence left when a
+ * drive dies between starting a CLI and committing its receipt.
+ */
+export const ExternalTurnIntent = Schema.Struct({
+  nonce: Schema.String,
+  agent: Schema.String,
+  threadId: Schema.String,
+})
+export type ExternalTurnIntent = typeof ExternalTurnIntent.Type
+
+/**
+ * One turn's process outcome together with the half of it that used to live only in refs: the session to resume, the
+ * tool tally (and the account, which rides on the process result), and the failure the CLI reported — a normalized Vibe
+ * gateway diagnostic included, which stays the whole message rather than becoming a green turn on replay.
+ */
+export const ExternalTurnReceipt = Schema.Struct({
+  /** The dispatch this receipt belongs to; null only for a run whose intent predates this field. */
+  nonce: Schema.NullOr(Schema.String),
+  result: ExternalProcessResult,
+  sessionId: Schema.NullOr(Schema.String),
+  toolCalls: Schema.Int,
+  failure: Schema.NullOr(Schema.String),
+})
+export type ExternalTurnReceipt = typeof ExternalTurnReceipt.Type
+
+const bounded = (text: string, limit: number) => (text.length > limit ? `${text.slice(0, limit - 1)}…` : text)
+
+/** The recovery a person can act on: what to read, and the one call that starts a new turn. */
+const freshTurnHint = (threadId: string) =>
+  `Read what already happened before you retry (\`mao runs show <runId>\`, and \`git status\` in the thread's workspace), then call agent.run again: \`mao ops run agent.run '{"threadId":"${threadId}","freshSession":true}'\` starts a new CLI session instead of resuming one that may be half-written.`
+
+/**
+ * The dispatch intent and the receipt as one seam: what a turn writes before a CLI exists, what it commits with the
+ * process outcome, and what a replay of the run is allowed to settle from.
+ */
+export class ExternalReceipt {
+  /** How much of the CLI's own text a receipt keeps: a failure is one diagnostic, not the page a gateway answered with. */
+  static readonly textLimit = 2_000
+
+  /** The intent one drive records: a fresh nonce, so two drives of one run are two dispatches and never one. */
+  static dispatch(input: { readonly agent: string; readonly threadId: string }): ExternalTurnIntent {
+    return { nonce: crypto.randomUUID(), agent: input.agent, threadId: input.threadId }
+  }
+
+  /** The intent a run recorded, or none: a record entry that is not one is ignored, like any other foreign entry. */
+  static readIntent(data: typeof Schema.Json.Type): Option.Option<ExternalTurnIntent> {
+    return Option.filter(Schema.decodeUnknownOption(ExternalTurnIntent)(data), (intent: ExternalTurnIntent) => intent.nonce !== '')
+  }
+
+  /** The receipt one finished turn commits: every field bounded, so one CLI cannot grow a journal row without end. */
+  static of(input: {
+    readonly intent: ExternalTurnIntent | null
+    readonly result: ExternalProcessResult
+    readonly sessionId: string | null
+    readonly toolCalls: number
+    readonly failure: string | null
+  }): ExternalTurnReceipt {
+    return {
+      nonce: input.intent === null ? null : bounded(input.intent.nonce, sessionLimit),
+      result: input.result,
+      sessionId: input.sessionId === null ? null : bounded(input.sessionId, sessionLimit),
+      // A tally is a count of calls that happened: a negative one is a broken row, never a turn that un-called a tool.
+      toolCalls: Math.max(0, Math.trunc(input.toolCalls)),
+      failure: input.failure === null ? null : bounded(input.failure, ExternalReceipt.textLimit),
+    }
+  }
+
+  /**
+   * The receipt a replay settles from, or none when the row is not one this runtime can trust: an out-of-bounds field is
+   * a receipt from something else, and the turn refuses rather than settle from half of it.
+   */
+  static read(receipt: ExternalTurnReceipt): Option.Option<ExternalTurnReceipt> {
+    const withinBounds =
+      receipt.toolCalls >= 0 &&
+      (receipt.nonce === null || (receipt.nonce !== '' && receipt.nonce.length <= sessionLimit)) &&
+      (receipt.sessionId === null || receipt.sessionId.length <= sessionLimit) &&
+      (receipt.failure === null || receipt.failure.length <= ExternalReceipt.textLimit)
+    return withinBounds ? Option.some(receipt) : Option.none()
+  }
+
+  /**
+   * A drive found the intent of a dispatch whose receipt never committed: the CLI may have run. Nothing here can prove
+   * it did not — an absent report, a 502 or a dead pid are not proof — so the turn reports the uncertainty and starts
+   * nothing, which is the one outcome that cannot repeat a side effect.
+   */
+  static lostDispatch(intent: ExternalTurnIntent): ExternalAgentFailure {
+    return new ExternalAgentFailure({
+      message: `this ${intent.agent} turn was dispatched (intent ${intent.nonce}) and its outcome was never journaled, so a CLI may already have run: this turn starts nothing`,
+      hint: freshTurnHint(intent.threadId),
+    })
+  }
+
+  /** The record could not be read, so the fence is a guess: refuse instead of starting a CLI that may have a twin. */
+  static unreadableDispatch(input: { readonly runId: string; readonly threadId: string; readonly cause: string }): ExternalAgentFailure {
+    return new ExternalAgentFailure({
+      message: `this turn cannot tell whether a CLI was already started for it: its run record could not be read (${input.cause})`,
+      hint: freshTurnHint(input.threadId),
+    })
+  }
+
+  /** The turn's own receipt is not one this runtime can settle from: say so, and name the fresh turn instead of a guess. */
+  static unreadableReceipt(input: { readonly runId: string; readonly threadId: string }): ExternalAgentFailure {
+    return new ExternalAgentFailure({
+      message: `the receipt this turn committed for run ${input.runId} cannot be read, so nothing is known about the CLI it ran`,
+      hint: freshTurnHint(input.threadId),
+    })
+  }
+}
