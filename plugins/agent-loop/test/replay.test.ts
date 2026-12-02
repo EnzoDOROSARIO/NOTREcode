@@ -91,9 +91,10 @@ describe('agent turn replay and run records', () => {
         assert.strictEqual(yield* Ref.get(toolCalls), 1)
         assert.deepStrictEqual(
           first.record.entries.map(entry => entry.name),
-          ['step:1:model', 'step:2:model'],
+          ['step:1:routes', 'step:1:model', 'step:2:routes', 'step:2:model'],
         )
-        assert.include(JSON.stringify(first.record.entries[0]?.data), `"model":"${model}"`)
+        const modelEntry = first.record.entries.find(entry => entry.name === 'step:1:model')
+        assert.include(JSON.stringify(modelEntry?.data), `"model":"${model}"`)
         assert.isTrue(first.record.plugins.some(plugin => plugin.id === 'fixture-echo'))
 
         const replayed = yield* session(
@@ -165,7 +166,8 @@ describe('agent turn replay and run records', () => {
             return { runId: run.runId, threadId, messages: yield* transcript(threadId), record: yield* kernel.invoke(runsRecord, { runId: run.runId }) }
           }),
         )
-        const ref = /artifact:(sha256:[0-9a-f]{64})/.exec(JSON.stringify(first.record.entries[0]?.data))?.[1] ?? ''
+        const promptStep = first.record.entries.find(entry => entry.name === 'step:1:model')
+        const ref = /artifact:(sha256:[0-9a-f]{64})/.exec(JSON.stringify(promptStep?.data))?.[1] ?? ''
         assert.notStrictEqual(ref, '', 'the step recorded its prompt text as an artifact')
 
         yield* session(
