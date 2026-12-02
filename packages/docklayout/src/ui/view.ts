@@ -585,6 +585,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       if (body === undefined)
         return h.p
           .class(styles.placeholder)
+          .attr('data-wb-body-loading', options.key)
           .onMount(ShowBody({ key: options.key }).pipe(Mount.map(wrap)))
           .children('Loading…')
       const encode = Schema.encodeUnknownOption(body.events)

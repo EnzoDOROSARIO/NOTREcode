@@ -48,6 +48,14 @@ describe('the thread header on a phone', () => {
             await page.setViewportSize(phone)
             await page.locator('[data-wb-root][data-phone]').waitFor()
           })
+          // The header's plugin actions arrive and load their code after the thread's first turn; until then each draws a
+          // "Loading…" line in the controls' row, which overflows a phone's row and squeezes the chip to its icon.
+          yield* waitStep({
+            page,
+            step: 'the thread header actions loaded',
+            locator: page.locator('[data-wb-slot="thread.header.actions"]:has([data-wb-slot-item]):not(:has([data-wb-body-loading]))').first(),
+            state: 'attached',
+          })
           // Row one is the drawer button and the title: the title reads, and it is not a 90 px stub beside the controls.
           const title = yield* box(page, '#thread-title')
           assert.isAtLeast(Math.round(title.width), 200, 'the phone title has the width to read')
