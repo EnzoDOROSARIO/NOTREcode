@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config'
 import { quarantinedFiles } from './tooling/quarantine/entries.ts'
+import FailureLoadReporter from './tooling/vitest/load-reporter.ts'
 
 /** Tests that start real processes, browsers or workerd. Everything else runs in-process. */
 const system = ['poc/interop/test/*.test.ts', 'poc/agent-browser/test/*.test.ts', 'poc/machine-home-handoff/test/*.test.ts']
@@ -45,6 +46,19 @@ const shared = {
 const acceptanceRun = `${Date.now()}-${Math.random().toString(36).slice(2)}`
 process.env['MAOCODE_ACCEPTANCE_RUN'] = acceptanceRun
 
+/**
+ * Every run of this config also writes host pressure beside each failure (tooling/vitest/load-reporter.ts): one JSON line
+ * on stderr per red case with the 1 m load average over the CPUs this process may use, so a case that fails only under
+ * load leaves evidence instead of a green-looking rerun. Nothing is sampled while tests pass.
+ *
+ * Two ways out, both deliberate. `MAOCODE_TEST_LOAD_REPORT=0` appends no reporter. An explicit `--reporter` on the
+ * command line replaces this list, so `pnpm exec vitest run --reporter=dot` records nothing; to keep the evidence, add it
+ * by path as well (`--reporter=default --reporter=./tooling/vitest/load-reporter.ts`). A project with its own reporter
+ * list gets no evidence unless it appends this one too, and an environment without `/proc` (macOS, CI containers without
+ * it) records `unavailable` rather than an invented zero.
+ */
+const failureLoadReport = process.env['MAOCODE_TEST_LOAD_REPORT'] === '0' ? [] : [new FailureLoadReporter()]
+
 export default defineConfig({
   // Vitest's results cache and the per-test-file record `tooling/test-select` answers from live here. Inside
   // `node_modules`, the cache belongs to the workspace that recorded it (a `jj workspace` has its own), and `git clean`
@@ -59,6 +73,8 @@ export default defineConfig({
      * what a child loaded, so a `system` file is never selected).
      */
     experimental: { recordDependencies: true },
+    // The default reporter stays the reporter; the load one only adds stderr lines when something fails.
+    reporters: ['default', ...failureLoadReport],
     projects: [
       {
         test: {
