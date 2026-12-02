@@ -88,21 +88,23 @@ export const makeBrowserSupervisor = (options: BrowserSupervisorOptions = {}) =>
             `the browser profile root "${options.profileRoot}" is a browser people sign in to`,
             'Leave agent-browser.profileRoot unset (the system temp directory is used), or name a directory of its own: a worker browser never borrows your profile.',
           )
-        const profileDir = yield* fs
-          .makeTempDirectory(
-            options.profileRoot === undefined ? { prefix: 'maocode-browser-' } : { prefix: 'maocode-browser-', directory: options.profileRoot },
-          )
-          .pipe(
-            Effect.mapError(
-              error =>
-                new BrowserRefused({
-                  message: `the browser profile directory could not be created: ${describe(error)}`,
-                  hint: 'Point agent-browser.profileRoot at a writable directory, or leave it unset to use the system temp directory.',
-                }),
-            ),
-          )
+        // The profile belongs to the session's own scope from the moment it exists, so a launch that fails or is
+        // interrupted before the registry takes the session removes it instead of leaving it for nobody to own.
         const scope = yield* Scope.make()
         const started = yield* Effect.gen(function* () {
+          const profileDir = yield* fs
+            .makeTempDirectoryScoped(
+              options.profileRoot === undefined ? { prefix: 'maocode-browser-' } : { prefix: 'maocode-browser-', directory: options.profileRoot },
+            )
+            .pipe(
+              Effect.mapError(
+                error =>
+                  new BrowserRefused({
+                    message: `the browser profile directory could not be created: ${describe(error)}`,
+                    hint: 'Point agent-browser.profileRoot at a writable directory, or leave it unset to use the system temp directory.',
+                  }),
+              ),
+            )
           const handle = yield* spawner
             .spawn(
               ChildProcess.make(host.execPath, ['--no-warnings', sidecar, profileDir], {
@@ -141,13 +143,13 @@ export const makeBrowserSupervisor = (options: BrowserSupervisorOptions = {}) =>
             Effect.forkScoped,
           )
           // Registered last so it runs first when the scope closes, while the writer fiber can still send `close` and
-          // let Chromium shut itself down; a browser that ignores it is killed and its profile removed either way.
+          // let Chromium shut itself down; a browser that ignores it is killed, and the profile's own finalizer — added
+          // before this one, so it runs after — then removes the directory of a process that is gone either way.
           yield* Effect.addFinalizer(() =>
             Effect.gen(function* () {
               yield* Queue.offer(outbox, JSON.stringify({ id: 0, method: 'close' }))
               yield* Effect.race(handle.exitCode.pipe(Effect.ignore), Effect.sleep('5 seconds'))
               yield* handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore)
-              yield* fs.remove(profileDir, { recursive: true }).pipe(Effect.ignore)
             }),
           )
           return {
@@ -159,6 +161,8 @@ export const makeBrowserSupervisor = (options: BrowserSupervisorOptions = {}) =>
           }
         }).pipe(
           Scope.provide(scope),
+          // The rollback stays registered until `get` publishes the session: a launch that fails, dies or is
+          // interrupted closes the scope it was building, and with it the profile and the process it started.
           Effect.onError(() => Scope.close(scope, Exit.void).pipe(Effect.ignore)),
         )
         const session: Session = { ...started, scope }
@@ -170,13 +174,18 @@ export const makeBrowserSupervisor = (options: BrowserSupervisorOptions = {}) =>
         const known = (yield* Ref.get(sessions)).get(threadId)
         if (known !== undefined) return known
         return yield* opening.withPermits(1)(
-          Effect.gen(function* () {
-            const again = (yield* Ref.get(sessions)).get(threadId)
-            if (again !== undefined) return again
-            const opened = yield* spawnSession(threadId)
-            yield* Ref.update(sessions, map => new Map(map).set(threadId, opened))
-            return opened
-          }),
+          // The launch is the only part that blocks, so it is the only part an interrupt may cut: it rolls its own
+          // scope back, and the registry then takes ownership in the same uninterruptible step. An open that returns is
+          // always one a `close` can reach; an open that never returns leaves nothing behind.
+          Effect.uninterruptibleMask(restore =>
+            Effect.gen(function* () {
+              const again = (yield* Ref.get(sessions)).get(threadId)
+              if (again !== undefined) return again
+              const opened = yield* restore(spawnSession(threadId))
+              yield* Ref.update(sessions, map => new Map(map).set(threadId, opened))
+              return opened
+            }),
+          ),
         )
       })
 
