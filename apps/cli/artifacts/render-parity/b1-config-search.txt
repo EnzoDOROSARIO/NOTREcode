@@ -86,6 +86,8 @@ external-hooks.hooks               (plugin default)       default
 federation.publicUrl               http://127.0.0.1:7340  installation
   The URL peers reach this installation at; derived from server.host and
   server.port when unset.
+fleet.minFreeDiskMb                8192                   default
+  A worker reporting less free disk than this many MB takes no new work.
 goals.blockedAfterRounds           (plugin default)       default
   Consecutive rounds an agent must report the same block before the goal blocks.
   Default 3.
@@ -120,5 +122,5 @@ webmcp.origins                     (plugin default)       default
   matches any port). Replaces the defaults: loopback, and the origins this
   installation serves (server.host:server.port, a wildcard bind’s LAN addresses,
   federation.publicUrl). Add a hosted or foreign origin here.
-35 settings found
+36 settings found
 
