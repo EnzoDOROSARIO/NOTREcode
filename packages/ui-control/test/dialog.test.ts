@@ -1,6 +1,15 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Exit, Fiber, Schema } from 'effect'
-import { type DialogHost, DialogBusy, DialogRequest, DialogRefused, makeDialogHost } from '../src/dialog.ts'
+import {
+  type DialogDecision,
+  type DialogHost,
+  DialogBusy,
+  DialogRequest,
+  DialogRefused,
+  type DialogTone,
+  makeDialogHost,
+  type PendingDialog,
+} from '../src/dialog.ts'
 
 /**
  * The dialog host is the one place a surface asks a question and gets the answer back as data: a request says what it
@@ -9,10 +18,12 @@ import { type DialogHost, DialogBusy, DialogRequest, DialogRefused, makeDialogHo
  * credited with comes from its own `answer` call, never from the request.
  */
 
+const choice = (id: string, label: string, tone: DialogTone) => ({ id, label, tone })
+
 const deleteRequest = (overrides: Partial<typeof DialogRequest.Type> = {}): typeof DialogRequest.Type => ({
   plugin: 'probe',
   title: 'Delete the thread?',
-  choices: [{ id: 'delete', label: 'Delete', tone: 'danger' }],
+  choices: [choice('delete', 'Delete', 'danger')],
   decidedBy: 'human',
   ...overrides,
 })
@@ -43,7 +54,8 @@ describe('a dialog host settles one request at a time', () => {
       const id = host.pending()?.id
       assert.isDefined(id, 'an asked dialog is pending')
       yield* host.answer({ id: id ?? '', choice: 'delete', by: 'human' })
-      assert.deepStrictEqual(yield* Fiber.join(asking), { _tag: 'Chosen', choice: 'delete', by: 'human' })
+      const decision: DialogDecision = yield* Fiber.join(asking)
+      assert.deepStrictEqual(decision, { _tag: 'Chosen', choice: 'delete', by: 'human' })
       assert.isUndefined(host.pending(), 'a settled dialog is no longer pending')
     }),
   )
@@ -186,20 +198,14 @@ describe('a dialog host settles one request at a time', () => {
   it.effect('answers confirm as consent, and as no when the host closes the dialog instead', () =>
     Effect.gen(function* () {
       const host = makeDialogHost()
-      const asking = yield* inBackground(
-        host,
-        host.confirm({ plugin: 'probe', title: 'Discard the draft?', confirmLabel: 'Discard', tone: 'danger' }),
-      )
-      const pending = host.pending()
+      const asking = yield* inBackground(host, host.confirm({ plugin: 'probe', title: 'Discard the draft?', confirmLabel: 'Discard', tone: 'danger' }))
+      const pending: PendingDialog | undefined = host.pending()
       assert.deepStrictEqual(pending?.request.choices, [{ id: 'confirm', label: 'Discard', tone: 'danger' }])
       assert.strictEqual(pending?.request.decidedBy, 'human', 'confirm is human-only unless its caller says otherwise')
       yield* host.answer({ id: pending?.id ?? '', choice: 'confirm', by: 'human' })
       assert.isTrue(yield* Fiber.join(asking))
 
-      const skipped = yield* inBackground(
-        host,
-        host.confirm({ plugin: 'probe', title: 'Discard the draft?', confirmLabel: 'Discard', tone: 'primary' }),
-      )
+      const skipped = yield* inBackground(host, host.confirm({ plugin: 'probe', title: 'Discard the draft?', confirmLabel: 'Discard', tone: 'primary' }))
       yield* host.close()
       assert.isFalse(yield* Fiber.join(skipped), 'a closed confirm is not consent')
 
@@ -214,7 +220,9 @@ describe('a dialog host settles one request at a time', () => {
 })
 
 describe('the dialog contracts refuse what no host could honor', () => {
-  const decodes = (request: unknown) => Exit.isSuccess(Schema.decodeUnknownExit(DialogRequest)(request))
+  // The Schema is the parser: each case hands it the raw record a caller could have sent, malformed or not.
+  const decodeRequest = Schema.decodeUnknownExit(DialogRequest)
+  const decodes = (request: Parameters<typeof decodeRequest>[0]) => Exit.isSuccess(decodeRequest(request))
 
   it('accepts the request a host is asked with', () => {
     assert.isTrue(decodes(deleteRequest()))
@@ -249,7 +257,7 @@ describe('the dialog contracts refuse what no host could honor', () => {
     assert.isFalse(decodes(deleteRequest({ body: 'x'.repeat(2001) })))
     assert.isFalse(decodes(deleteRequest({ choices: [{ id: 'delete', label: '', tone: 'danger' }] })))
     assert.isFalse(decodes(deleteRequest({ choices: [{ id: 'delete', label: 'x'.repeat(41), tone: 'danger' }] })))
-    assert.isFalse(decodes(deleteRequest({ decidedBy: 'robot' })))
+    assert.isFalse(decodes({ ...deleteRequest(), decidedBy: 'robot' }))
   })
 })
 
