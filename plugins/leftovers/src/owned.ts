@@ -9,7 +9,7 @@ import type { Owners } from './owners.ts'
 /**
  * The `owned` kind: what a starter recorded in the ledger, listed once the thread, run, test or person that owns it is
  * gone. Removal is the only place this package ends a process or deletes a folder itself, so each record carries the proof
- * it takes: a pid is signalled only while the live command line still contains the one recorded at start, and a folder is
+ * it takes: a pid is signalled only while the live command line still equals the one recorded at start, and a folder is
  * deleted only while it holds the marker file the starter wrote inside it. Every doubt is a refusal naming the record, and
  * never a guess (executor rule 10).
  *
@@ -64,7 +64,7 @@ const unprovedBlocker = 'No recorded command line or marked folder proves what t
 
 /**
  * The one proof test the preview, its explanation and removal share: a pid together with the command line recorded at
- * start (the pid is signalled only while the live line still matches it), or a folder together with the marker naming
+ * start (the pid is signalled only while the live line still equals it), or a folder together with the marker naming
  * the record. A pid without its command line proves nothing, so such a record is listed and never claimed removable.
  */
 const hasRemovalProof = (record: {
@@ -77,7 +77,8 @@ const hasRemovalProof = (record: {
 /** What removal would do, said in the item's own line so the preview explains itself without a second read. */
 const removalOf = (record: OwnedRecord): string => {
   if (!hasRemovalProof(record)) return 'removing is refused: no recorded command line or marked folder proves what to remove'
-  if (record.pid !== null && record.command !== null) return `removing stops pid ${record.pid} once its command line still matches the one recorded at start`
+  if (record.pid !== null && record.command !== null)
+    return `removing stops pid ${record.pid} once its whole command line still equals the one recorded at start`
   return `removing deletes ${record.path} once its marker ${record.marker} still names this record`
 }
 
@@ -108,7 +109,11 @@ const liveCommand = (spawner: Effect.Success<typeof ChildProcessSpawner.ChildPro
   Effect.gen(function* () {
     const output = yield* Effect.scoped(
       Effect.gen(function* () {
-        const handle = yield* spawner.spawn(ChildProcess.make('ps', ['-p', String(pid), '-o', 'command='], { stdin: 'ignore', forceKillAfter: '2 seconds' }))
+        // `-ww` keeps the whole argv on one line: a narrow `ps` truncates it, and a truncated line is exactly the partial
+        // evidence this match refuses. The line is compared as reported, never rebuilt from arguments.
+        const handle = yield* spawner.spawn(
+          ChildProcess.make('ps', ['-p', String(pid), '-ww', '-o', 'command='], { stdin: 'ignore', forceKillAfter: '2 seconds' }),
+        )
         const [code, text] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
         return { code: Number(code), text: (text ?? '').trim() }
       }),
@@ -118,8 +123,14 @@ const liveCommand = (spawner: Effect.Success<typeof ChildProcessSpawner.ChildPro
     return Option.some(output.value.text)
   })
 
-/** Stops one pid this record started, and proves it is gone before answering `removed: true`. */
-const stopRecordedPid = (deps: OwnedDeps, record: { readonly pid: number; readonly command: string | null }) => {
+/**
+ * Stops one pid this record started, and proves it is gone before answering `removed: true`. The proof is the whole
+ * command line the record captured at start, compared to the whole live line after both lose only their leading and
+ * trailing whitespace: a line the live one merely contains (a shorter witness), or that merely contains the live one (a
+ * longer one), proves nothing about which process holds the pid, so it is refused. Refusals name the pid and the record,
+ * never the argv they read: a command line can carry a path or a secret.
+ */
+const stopRecordedPid = (deps: OwnedDeps, record: { readonly id: string; readonly pid: number; readonly command: string }) => {
   if (Option.isNone(deps.host)) return Effect.succeed(missing(`stop pid ${record.pid}`))
   if (Option.isNone(deps.spawner)) return Effect.succeed(missing(`read the command line of pid ${record.pid}`))
   const host = deps.host.value
@@ -132,11 +143,10 @@ const stopRecordedPid = (deps: OwnedDeps, record: { readonly pid: number; readon
         removed: false,
         message: `Pid ${record.pid} is alive but its command line cannot be read, so this record cannot prove it started it. Nothing was signalled.`,
       }
-    const matches = record.command === null || live.value.includes(record.command) || record.command.includes(live.value)
-    if (!matches)
+    if (live.value !== record.command.trim())
       return {
         removed: false,
-        message: `Pid ${record.pid} now runs \`${live.value}\`, not the recorded \`${record.command}\`: the pid was reused, so nothing was signalled.`,
+        message: `Pid ${record.pid} no longer runs exactly the command line ${record.id} recorded at start for it: the pid was reused, so nothing was signalled. Stop it yourself if it is still yours.`,
       }
     yield* host.signalGroup({ pid: record.pid, signal: 'SIGTERM' })
     const deadline = (yield* Clock.currentTimeMillis) + stopGraceMs
@@ -208,7 +218,7 @@ export const ownedReap = (deps: OwnedDeps) => (input: { readonly ids: ReadonlyAr
           if (state.state !== 'gone') return { id, removed: false, message: `The owner is ${state.state} (${state.reason}): nothing was removed.` }
           const proof =
             record.pid !== null && record.command !== null
-              ? yield* stopRecordedPid(deps, { pid: record.pid, command: record.command })
+              ? yield* stopRecordedPid(deps, { id: record.id, pid: record.pid, command: record.command })
               : record.pid === null && record.path !== null && record.marker !== null
                 ? yield* removeRecordedPath(deps, { id: record.id, path: record.path, marker: record.marker })
                 : {
