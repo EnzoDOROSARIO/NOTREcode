@@ -38,6 +38,11 @@ const exposures = exposeTools({
       cli: { positional: ['action'], capabilities: [] },
       render: { _tag: 'Text', lines: ['{text}'] },
     },
+    {
+      _tag: 'Internal',
+      operation: tuiPairOp.id,
+      reason: 'the pairing handshake of one authenticated terminal connection: `mao tui` drives it, and a tool call has no terminal to pair',
+    },
   ],
 })
 

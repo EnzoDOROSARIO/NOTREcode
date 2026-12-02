@@ -1,5 +1,6 @@
 import type { Exposure } from '@maocode/mcp/contracts'
 import { agentContext } from './context-contracts.ts'
+import { agentContextInject } from './context-injection-contracts.ts'
 import { agentMode, agentPlanApprove } from './mode-contracts.ts'
 
 /** A thread id argument that falls back to the thread of the agent turn the command runs in. */
@@ -60,5 +61,10 @@ export const agentLoopExposures: ReadonlyArray<Exposure> = [
       _tag: 'Text',
       lines: ['{threadId}\tbuild mode · plan from seq {planSeq} posted as seq {messageSeq}', '[[started run {runId}]]'],
     },
+  },
+  {
+    _tag: 'Internal',
+    operation: agentContextInject.id,
+    reason: 'only the agent loop invokes it, once per model step; plugins add to it through its finalize phase',
   },
 ]

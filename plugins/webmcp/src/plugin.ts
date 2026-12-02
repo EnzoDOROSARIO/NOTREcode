@@ -46,6 +46,11 @@ const exposures = exposeTools({
       cli: { positional: ['tool'], capabilities: [] },
       render: { _tag: 'Text', lines: ['{text}'] },
     },
+    {
+      _tag: 'Internal',
+      operation: webmcpTab.id,
+      reason: 'the pairing handshake of one authenticated browser connection: the page drives it, and a tool call has no tab to pair',
+    },
   ],
 })
 
