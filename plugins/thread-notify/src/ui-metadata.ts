@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/docklayout/contracts'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /**
  * The Subscriptions panel as data (`plans/work/plugin-ui.md` §7): the palette opens it, and the shell loads its code

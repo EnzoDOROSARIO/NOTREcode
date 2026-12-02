@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/docklayout/contracts'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /**
  * The Policies panel as data (`plans/work/plugin-ui.md` §7, this plugin's own row): the palette opens it, and the shell

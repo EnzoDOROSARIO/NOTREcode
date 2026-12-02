@@ -13,6 +13,9 @@ const settingsSubpaths = new Set(['config', 'contracts', 'options', 'schemas', '
 /** The plugin API itself, not a built-in: every entry and every settings Schema uses `definePlugin`/`defineOperation`. */
 const allowedPackages = new Set(['@maocode/kernel'])
 
+/** Packages that hold contracts and nothing else (Schemas and operation declarations over the kernel): any subpath is one. */
+const contractPackages = new Set(['@maocode/runtime-contracts'])
+
 /** `builtins.ts`, `*-builtin.ts` and `*-builtins.ts` (one module may hold a family, like `content-builtins.ts`). */
 const entryFile = /(?:^|\/)(?:builtins|[\w-]+-builtins?)\.ts$/u
 const comment = /\/\*[\s\S]*?\*\/|\/\/.*$/gmu
@@ -32,6 +35,7 @@ const offenders = (file: string, source: string) =>
     if (specifier === undefined || clause === undefined) return []
     if (!specifier.startsWith('@maocode/') || !loadsValue(clause)) return []
     if (allowedPackages.has(specifier)) return []
+    if ([...contractPackages].some(name => specifier.startsWith(`${name}/`))) return []
     const packageName = specifier.slice('@maocode/'.length)
     const subpath = packageName.slice(packageName.indexOf('/') + 1)
     if (packageName.includes('/') && settingsSubpaths.has(subpath)) return []

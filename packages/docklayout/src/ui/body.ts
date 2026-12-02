@@ -1,6 +1,6 @@
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { Option, Schema } from 'effect'
-import type { UiContribution } from '../contracts.ts'
+import type { UiContribution, ToolView } from '@maocode/runtime-contracts/ui'
 import { Params, slotItemKey } from './params.ts'
 
 /**
@@ -71,6 +71,9 @@ export interface Registry<R = never> {
   readonly kind: (id: string) => PanelKind<R> | undefined
   /** A slot's items, unordered: `orderContributions` (with the view) applies their `before`/`after`. */
   readonly slotItems: (slot: string) => ReadonlyArray<SlotItem<R>>
+  /** How the timeline draws a tool's row (`ToolView`), registered by the plugin that owns the tool. */
+  readonly registerToolView: (view: ToolView) => () => void
+  readonly toolView: (tool: string) => ToolView | undefined
   /** Loads a kind's or a slot item's body once; concurrent calls share one load, a failed load is retried next time. */
   readonly load: (key: string) => Promise<Body<R> | undefined>
   /** The last body that loaded for the key: after a registration change, the previous one until its replacement loaded. */
@@ -85,6 +88,7 @@ export interface Registry<R = never> {
 export const createRegistry = <R = never>(): Registry<R> => {
   const kinds = new Map<string, PanelKind<R>>()
   const items = new Map<string, SlotItem<R>>()
+  const toolViews = new Map<string, ToolView>()
   const bodies = new Map<string, Body<R>>()
   const stale = new Set<string>()
   const pending = new Map<string, { readonly loader: () => Promise<Body<R>>; readonly loading: Promise<Body<R> | undefined> }>()
@@ -137,6 +141,9 @@ export const createRegistry = <R = never>(): Registry<R> => {
     kinds: () => [...kinds.values()],
     kind: id => kinds.get(id),
     slotItems: slot => [...items.values()].filter(item => item.slot === slot),
+    // A view has no body to load: registering it again replaces the data, and the rows draw it on their next pass.
+    registerToolView: view => register(toolViews, view.tool, view),
+    toolView: tool => toolViews.get(tool),
     load,
     loaded: key => bodies.get(key),
     stale: key => stale.has(key),

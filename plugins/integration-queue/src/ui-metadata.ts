@@ -1,4 +1,4 @@
-import { type UiContribution, contributeUi } from '@maocode/docklayout/contracts'
+import { type UiContribution, contributeUi } from '@maocode/runtime-contracts/ui'
 
 /**
  * The Landing queue panel as data: the palette, the layout and the TUI reach it without loading a view (`ui-metadata`

@@ -7,7 +7,7 @@ import type { PluginModuleEffectUi } from '@maocode/web-plugin/module'
 import { PluginUrl } from '@maocode/web-plugin/url'
 import type { DialogBusy, DialogDecision, DialogHost, DialogRequest } from '@maocode/ui-control/dialog'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
-import { type UiContribution, uiModule, UiModuleUnavailable } from '../contracts.ts'
+import { type UiContribution, uiModule, UiModuleUnavailable } from '@maocode/runtime-contracts/ui'
 import type { Invoke } from '../store.ts'
 import type { Body, PanelKind, Registry, SlotItem } from './body.ts'
 import { decodeFrameRequest, encodeFrameReply, type FrameReply, type FrameTheme } from './frame-protocol.ts'
@@ -377,7 +377,7 @@ const registerContributions = <R>(options: {
   const read = (plugin: string, path: string) =>
     // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- the registry's loaders are Promises: the kernel call leaves Effect here.
     Effect.runPromise(options.invoke(uiModule, { plugin, path }).pipe(Effect.map(file => file.source)))
-  const loader = (entry: UiContribution) => (): Promise<Body<R | IslandParams>> => {
+  const loader = (entry: Exclude<UiContribution, { readonly _tag: 'ToolView' }>) => (): Promise<Body<R | IslandParams>> => {
     const source = entry.source
     switch (source._tag) {
       case 'Builtin': {
@@ -438,7 +438,11 @@ const registerContributions = <R>(options: {
     return mask === undefined ? item : { ...item, icon: mask }
   }
   const disposers = options.entries.map(entry =>
-    entry._tag === 'PanelKind' ? options.registry.registerKind(kindOf(entry)) : options.registry.registerSlotItem(itemOf(entry)),
+    entry._tag === 'PanelKind'
+      ? options.registry.registerKind(kindOf(entry))
+      : entry._tag === 'ToolView'
+        ? options.registry.registerToolView(entry)
+        : options.registry.registerSlotItem(itemOf(entry)),
   )
   return () => {
     for (const dispose of disposers) dispose()

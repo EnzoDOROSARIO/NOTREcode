@@ -1,4 +1,4 @@
-import { contributeUi } from '@maocode/docklayout/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { definePlugin } from '@maocode/kernel'
 import { Effect } from 'effect'
 

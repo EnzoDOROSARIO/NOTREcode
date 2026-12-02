@@ -1,4 +1,4 @@
-import { contributeUi } from '@maocode/docklayout/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { modelsInvoke } from '@maocode/models/contracts'
 import { migrate } from '@maocode/storage'

@@ -15,6 +15,7 @@
     "@maocode/notification-routing": "workspace:*",
     "@maocode/project-checks": "workspace:*",
     "@maocode/runs": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",

@@ -1,4 +1,4 @@
-import { contributeUi } from '@maocode/docklayout/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { contribute, contributeEach, CurrentInvocation, definePlugin, Verdict, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage'

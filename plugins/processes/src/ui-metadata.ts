@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/docklayout/contracts'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 export const processesPanel = {
   _tag: 'PanelKind',

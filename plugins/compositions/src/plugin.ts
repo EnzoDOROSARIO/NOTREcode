@@ -13,7 +13,7 @@ import {
   type Contribution,
   Verdict,
 } from '@maocode/kernel'
-import { contributeUi } from '@maocode/docklayout/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage'

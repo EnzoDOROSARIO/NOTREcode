@@ -8,11 +8,11 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/docklayout": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/keep-awake": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/runs": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   }

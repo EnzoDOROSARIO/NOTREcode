@@ -1,5 +1,5 @@
 import { contribute, CurrentInvocation, definePlugin, invoke, minIdPrefix, type Participant, resolveIdPrefix, whenLoaded } from '@maocode/kernel'
-import { contributeUi } from '@maocode/docklayout/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsFork, runsPrune, runsStorage } from '@maocode/runs/contracts'

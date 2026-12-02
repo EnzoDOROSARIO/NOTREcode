@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/docklayout/contracts'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /**
  * The plan's pinned step in the composer's dock (DSH's todo panel, first in the stack above the card): "Step 2 of 5 ·

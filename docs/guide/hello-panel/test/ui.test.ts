@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { createRegistry, slotItemKey } from '@maocode/docklayout'
-import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
+import { uiContributions, uiModule } from '@maocode/runtime-contracts/ui'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { Kernel } from '@maocode/kernel'
 import { local } from '@maocode/runtime'
@@ -32,7 +32,7 @@ describe('the guide’s scratchpad plugin on the plugin UI API', () => {
           const kernel = yield* Kernel
           const entries = yield* kernel.invoke(uiContributions, {})
           assert.deepStrictEqual(
-            entries.filter(entry => entry.plugin === 'scratchpad').map(entry => [entry.id, entry.source]),
+            entries.filter(entry => entry.plugin === 'scratchpad').map(entry => [entry.id, 'source' in entry ? entry.source : null]),
             [
               ['scratchpad.note', { _tag: 'Module', path: 'ui/note.js' }],
               ['scratchpad.status', { _tag: 'Module', path: 'ui/status.js' }],
@@ -46,7 +46,13 @@ describe('the guide’s scratchpad plugin on the plugin UI API', () => {
 
           // What the web shell does with them (apps/web/src/web/shell/plugin-contributions.ts), without the browser.
           const registry: Parameters<typeof PluginUi.registerContributions<never>>[0]['registry'] = createRegistry()
-          PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: (operation, input) => kernel.invoke(operation, input), effectUi: pluginEffectUi })
+          PluginUi.registerContributions({
+            registry,
+            entries,
+            builtins: {},
+            invoke: (operation, input) => kernel.invoke(operation, input),
+            effectUi: pluginEffectUi,
+          })
           const load = (key: string) => Effect.promise(() => registry.load(key))
 
           // The panel kind: the layout keeps one body per entry and opens as many instances as the user asks for, each

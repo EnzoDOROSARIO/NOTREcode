@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it } from '@effect/vitest'
-import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
+import { uiContributions, uiModule } from '@maocode/runtime-contracts/ui'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { makeKernel } from '@maocode/kernel'
 import { modelsPlugin, scriptedModels } from '@maocode/models'

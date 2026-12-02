@@ -4,8 +4,6 @@ import { migrate, type Migration } from '@maocode/storage'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
-  uiContributions,
-  uiModule,
   layoutGet,
   layoutReset,
   layoutSet,
@@ -17,6 +15,7 @@ import {
   layoutPresetsSave,
   LayoutStorageFailure,
 } from './contracts.ts'
+import { uiContributions, uiModule } from '@maocode/runtime-contracts/ui'
 import { LayoutDocument } from './layout/document.ts'
 import { Documents } from './layout/migrate.ts'
 import { makeUiReader } from './serve-ui.ts'

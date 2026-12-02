@@ -14,9 +14,9 @@
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@maocode/design": "workspace:*",
-    "@maocode/docklayout": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
     "@playwright/test": "catalog:",
     "effect": "catalog:"

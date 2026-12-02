@@ -19,7 +19,6 @@
     "@effect/ui-kit": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/design": "workspace:*",
-    "@maocode/docklayout": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/leftovers": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",

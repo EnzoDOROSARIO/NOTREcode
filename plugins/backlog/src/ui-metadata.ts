@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/docklayout/contracts'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /**
  * The Ready work panel: what an agent can start now, and why every other item waits. An island, so the page loads the

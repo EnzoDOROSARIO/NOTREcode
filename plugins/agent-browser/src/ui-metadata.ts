@@ -1,5 +1,5 @@
-import type { UiContribution } from '@maocode/docklayout/contracts'
-import { contributeUi } from '@maocode/docklayout/contracts'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 
 /**
  * The thread browser panel as data (`ui.contributions`): the live frame beside the thread the browser belongs to, the

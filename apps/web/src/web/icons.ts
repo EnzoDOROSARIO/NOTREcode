@@ -118,3 +118,6 @@ export const iconMasks = {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'/%3E%3Cpath d='M3 20a6 6 0 0 1 12 0'/%3E%3Cpath d='M16 3.5a4 4 0 0 1 0 7'/%3E%3Cpath d='M21 20a6 6 0 0 0-3.5-5.5'/%3E%3C/svg%3E")`,
   }),
 }
+
+/** Whether a plugin's icon name (`icon: 'clock'`) is one of the page's masks. */
+export const isMask = (name: string): name is keyof typeof iconMasks => Object.hasOwn(iconMasks, name)

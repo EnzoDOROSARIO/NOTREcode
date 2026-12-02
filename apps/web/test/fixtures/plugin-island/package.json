@@ -4,5 +4,8 @@
   "exports": {
     "./contracts": "./plugin.ts",
     "./ui/hello": "./hello.ts"
+  },
+  "devDependencies": {
+    "@maocode/runtime-contracts": "workspace:*"
   }
 }

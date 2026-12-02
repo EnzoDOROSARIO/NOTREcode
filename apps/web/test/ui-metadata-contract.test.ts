@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { bestOfPanel } from '@maocode/best-of/ui-metadata'
 import { subagentsPanel } from '@maocode/delegation/ui-metadata'
-import { UiContribution } from '@maocode/docklayout/contracts'
+import { UiContribution } from '@maocode/runtime-contracts/ui'
 import { dropsPanel } from '@maocode/drop/ui-metadata'
 import { pushSettingsSection } from '@maocode/inbox/ui-metadata'
 import { leftoversSettingsSection } from '@maocode/leftovers/ui-metadata'

@@ -1,6 +1,6 @@
 import { assert } from '@effect/vitest'
 import { createRegistry, type Invoke, slotItemKey } from '@maocode/docklayout'
-import type { UiContribution } from '@maocode/docklayout/contracts'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { IslandParams } from '@maocode/web-plugin'
 import { Effect, Layer, type Schema } from 'effect'

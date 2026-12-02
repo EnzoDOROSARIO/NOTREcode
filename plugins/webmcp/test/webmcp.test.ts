@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { layoutActions } from '@maocode/docklayout/actions'
-import { uiContributions } from '@maocode/docklayout/contracts'
+import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { Host } from '@maocode/host'
 import {
   CallerSession,

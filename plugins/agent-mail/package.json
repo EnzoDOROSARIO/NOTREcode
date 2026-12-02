@@ -13,7 +13,6 @@
   "dependencies": {
     "@maocode/agent-loop": "workspace:*",
     "@maocode/cli-plugin": "workspace:*",
-    "@maocode/docklayout": "workspace:*",
     "@maocode/federation": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",

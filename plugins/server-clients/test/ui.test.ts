@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/docklayout/contracts'
+import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { makeKernel } from '@maocode/kernel'
 import { makeServerClientsPlugin } from '@maocode/server-clients'
@@ -19,10 +19,12 @@ describe('server clients web surface', () => {
     Effect.gen(function* () {
       const kernel = yield* makeKernel([layoutPlugin(), makeServerClientsPlugin()])
       const entries = yield* kernel.invoke(uiContributions, {})
-      const summary = entries.map(entry =>
-        entry._tag === 'SlotItem'
-          ? { _tag: entry._tag, plugin: entry.plugin, slot: entry.slot, id: entry.id }
-          : { _tag: entry._tag, plugin: entry.plugin, id: entry.id, title: entry.title, multiple: entry.multiple },
+      const summary = entries.flatMap(entry =>
+        entry._tag === 'ToolView'
+          ? []
+          : entry._tag === 'SlotItem'
+            ? { _tag: entry._tag, plugin: entry.plugin, slot: entry.slot, id: entry.id }
+            : { _tag: entry._tag, plugin: entry.plugin, id: entry.id, title: entry.title, multiple: entry.multiple },
       )
       assert.deepInclude(summary, { _tag: 'SlotItem', plugin: 'server-clients', slot: 'statusbar.items', id: 'server-clients.remote' })
       assert.deepInclude(summary, { _tag: 'PanelKind', plugin: 'server-clients', id: 'server-clients.clients', title: 'Clients', multiple: true })

@@ -13,7 +13,7 @@ import {
   ResourceIds,
 } from '@maocode/federation/contracts'
 import { CurrentInvocation, definePlugin, type Invocation, Kernel, type Participant, whenLoaded, withInvocation, contribute } from '@maocode/kernel'
-import { contributeUi } from '@maocode/docklayout/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { inboxReadCommitted, type InboxReadReceipt } from '@maocode/inbox/contracts'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsGet, runsList } from '@maocode/runs/contracts'

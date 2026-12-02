@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentStopCheck } from '@maocode/agent-loop/seams'
-import { uiContributions } from '@maocode/docklayout/contracts'
+import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { contribute, defineOperation, definePlugin, type Invocation, type KernelShape, makeKernel, type Plugin, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
@@ -438,7 +438,7 @@ describe('checks operations', () => {
       Effect.gen(function* () {
         const entries = yield* kernel.invoke(uiContributions, { slot: 'timeline.card:checks.run' })
         assert.deepStrictEqual(
-          entries.map(entry => [entry.id, entry.source]),
+          entries.map(entry => [entry.id, 'source' in entry ? entry.source : null]),
           [['project-checks.results-card', { _tag: 'Island', module: '@maocode/project-checks/ui/results-card' }]],
         )
       }),

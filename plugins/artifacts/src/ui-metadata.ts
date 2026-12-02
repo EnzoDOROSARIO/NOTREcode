@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/docklayout/contracts'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /**
  * The thread parameter the Deliverables panel reads (`IslandParams`): the thread whose files it lists, so two panels of

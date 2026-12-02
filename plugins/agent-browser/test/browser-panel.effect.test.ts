@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/docklayout/contracts'
+import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { browserPlugin } from '../src/plugin.ts'
@@ -70,7 +70,7 @@ describe('the thread browser panel kind', () => {
       const kernel = yield* makeKernel([layoutBase, browserPlugin()], {})
       const entries = yield* kernel.invoke(uiContributions, {})
       const panels = entries.flatMap(entry =>
-        entry.plugin === 'agent-browser'
+        entry.plugin === 'agent-browser' && entry._tag !== 'ToolView'
           ? [
               [
                 entry.id,

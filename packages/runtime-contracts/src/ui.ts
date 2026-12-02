@@ -1,0 +1,134 @@
+import { contribute, defineOperation, whenLoaded } from '@maocode/kernel'
+import { Effect, Schema } from 'effect'
+
+/**
+ * The UI plugins contribute, as data any client reads: the named slots and panel kinds (`ui.contributions`), where a
+ * contribution's code loads from (`ui.module`), and how the timeline draws a tool's row (`ToolView`). A contracts-only
+ * module, so a plugin declares its UI without depending on the layout that draws it.
+ */
+
+/**
+ * A named slot plugins put UI in. The well-known names are below; `<area>.<part>` names and `timeline.card:<type>`
+ * (one slot per timeline card type) are open, so a plugin can declare a slot of its own and others can fill it.
+ */
+export const SlotName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*(\.[a-z][a-zA-Z0-9-]*)+(:[A-Za-z0-9._-]+)?$/))
+export type SlotName = typeof SlotName.Type
+
+export const knownSlots = [
+  'thread.header.actions',
+  'thread.composer.start',
+  'thread.composer.end',
+  'timeline.card:<type>',
+  'timeline.tool.body:<tool>',
+  'sidebar.sections',
+  'settings.sections',
+  'palette.actions',
+  'statusbar.items',
+] as const
+
+/**
+ * Where a contribution's code comes from. `Builtin`: a module the page already knows by id (first-party plugins
+ * bundled with the shell). `Module`: a prebuilt ES module in the plugin's own folder, read with `ui.module` and
+ * imported in the page (trusted plugins); its default export answers `{ component, events }`, an Effect UI component
+ * (docs/guide/plugin-author.md §4b). `Frame`: a page from the plugin's folder in a sandboxed iframe
+ * that talks only through `postMessage` kernel calls filtered by the plugin's grants (isolated plugins). `Island`: a
+ * bundled plugin's Effect UI component, loaded from its `./ui/*` package export when drawn.
+ */
+export const UiSource = Schema.Union([
+  Schema.TaggedStruct('Builtin', { id: Schema.NonEmptyString }),
+  Schema.TaggedStruct('Module', { path: Schema.NonEmptyString }),
+  Schema.TaggedStruct('Island', { module: Schema.NonEmptyString }),
+  Schema.TaggedStruct('Frame', { path: Schema.NonEmptyString }),
+])
+export type UiSource = typeof UiSource.Type
+
+const Ordering = {
+  before: Schema.optionalKey(Schema.Array(Schema.String)),
+  after: Schema.optionalKey(Schema.Array(Schema.String)),
+  rank: Schema.optionalKey(Schema.Number),
+  /** The id of another item in the same slot this item stands in for. */
+  replace: Schema.optional(Schema.NonEmptyString),
+}
+
+/** A UI contribution as data: what `ui.contributions` lists, so the TUI and the palette can reflect it too. */
+export const UiContribution = Schema.Union([
+  Schema.TaggedStruct('PanelKind', {
+    plugin: Schema.NonEmptyString,
+    id: Schema.NonEmptyString,
+    title: Schema.NonEmptyString,
+    icon: Schema.optionalKey(Schema.String),
+    /** `false`: one instance at most; opening it again focuses the open one. Default true. */
+    multiple: Schema.optionalKey(Schema.Boolean),
+    /**
+     * `true`: the shell offers the panel a tab in the left sidebar's rail once per device; the person can close or move
+     * it like any tab. Default false.
+     */
+    rail: Schema.optionalKey(Schema.Boolean),
+    source: UiSource,
+  }),
+  Schema.TaggedStruct('SlotItem', {
+    plugin: Schema.NonEmptyString,
+    slot: SlotName,
+    id: Schema.NonEmptyString,
+    title: Schema.optionalKey(Schema.String),
+    icon: Schema.optionalKey(Schema.String),
+    ...Ordering,
+    source: UiSource,
+  }),
+  /**
+   * How the timeline draws one tool's row, as data so the row draws with no chunk: its label and icon, the one line
+   * that sums up the call (`summary`) and the one that sums up its answer (`result`). Each is a list of templates over
+   * the call, `{input.path}` or `exit {output.exitCode}` (a path's `.length` counts a list); the first whose every
+   * field is there is drawn. The plugin that owns the tool contributes it, core tools included (PRINCIPLES 11); a tool
+   * nobody describes gets the generic row. What the opened row shows is the `timeline.tool.body:<tool>` slot.
+   */
+  Schema.TaggedStruct('ToolView', {
+    plugin: Schema.NonEmptyString,
+    id: Schema.NonEmptyString,
+    /** The operation id the call names (`fs.read`, `shell.run`). */
+    tool: Schema.NonEmptyString,
+    label: Schema.NonEmptyString,
+    icon: Schema.optionalKey(Schema.String),
+    summary: Schema.optionalKey(Schema.Array(Schema.String)),
+    result: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
+])
+export type UiContribution = typeof UiContribution.Type
+export type ToolView = Extract<UiContribution, { readonly _tag: 'ToolView' }>
+
+export const uiContributions = defineOperation({
+  id: 'ui.contributions',
+  kind: 'query',
+  description:
+    'The UI plugins contribute: panel kinds (dockable views) and slot items (named places such as thread.header.actions or statusbar.items), with their order constraints and where their code loads from. Plugins add entries with `contributeUi`. Read-only.',
+  input: Schema.Struct({ slot: Schema.optionalKey(SlotName) }),
+  output: Schema.Array(UiContribution),
+})
+
+/**
+ * Adds a plugin's UI entries to `ui.contributions` (a finalize contribution, like `exposeTools`). Guarded by
+ * `whenLoaded`, so a kernel without the layout plugin skips the declaration and still loads the plugin.
+ */
+export const contributeUi = (options: { readonly plugin: string; readonly entries: ReadonlyArray<UiContribution> }) =>
+  whenLoaded(
+    contribute(uiContributions).finalize({
+      name: `ui-${options.plugin}`,
+      map: (entries, input) =>
+        Effect.succeed([...entries, ...options.entries.filter(entry => input.slot === undefined || (entry._tag === 'SlotItem' && entry.slot === input.slot))]),
+    }),
+  )
+
+export class UiModuleUnavailable extends Schema.TaggedError<UiModuleUnavailable>()('UiModuleUnavailable', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const uiModule = defineOperation({
+  id: 'ui.module',
+  kind: 'query',
+  description:
+    "Read one prebuilt UI file (ES module, CSS or a sandboxed frame's HTML) from a plugin's own folder, with its SHA-256, so a client loads plugin UI over the same channel as every other call (also through the relay). Only files under the plugin's `ui/` directory are served. Read-only.",
+  input: Schema.Struct({ plugin: Schema.NonEmptyString, path: Schema.NonEmptyString }),
+  output: Schema.Struct({ source: Schema.String, sha256: Schema.String, contentType: Schema.Literals(['text/javascript', 'text/css', 'text/html']) }),
+  error: UiModuleUnavailable,
+})

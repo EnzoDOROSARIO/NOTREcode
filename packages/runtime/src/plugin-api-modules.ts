@@ -19,6 +19,7 @@ export const pluginApiModules: ReadonlyArray<PluginApiModule> = [
   { specifier: '@maocode/mcp/contracts', load: () => import('@maocode/mcp/contracts') },
   { specifier: '@maocode/runtime', load: () => import('./index.ts') },
   { specifier: '@maocode/docklayout/contracts', load: () => import('@maocode/docklayout/contracts') },
+  { specifier: '@maocode/runtime-contracts/ui', load: () => import('@maocode/runtime-contracts/ui') },
   { specifier: '@maocode/docklayout/serve-ui', load: () => import('@maocode/docklayout/serve-ui') },
   { specifier: 'effect', load: () => import('./plugin-api-effect.ts') },
 ]

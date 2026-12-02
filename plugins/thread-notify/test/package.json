@@ -14,6 +14,7 @@
     "@maocode/models": "workspace:*",
     "@maocode/runs": "workspace:*",
     "@maocode/runtime": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/thread-notify": "workspace:*",
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"

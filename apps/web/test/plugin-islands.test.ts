@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { createRegistry } from '@maocode/docklayout'
-import { uiContributions } from '@maocode/docklayout/contracts'
+import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { PluginUi } from '@maocode/docklayout/sources'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import { Effect, FileSystem, Path } from 'effect'

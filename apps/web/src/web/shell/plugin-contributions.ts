@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
 import { pageDialogs } from '@maocode/web-plugin/dialog'
 import { pluginEffectUi } from '../effect-ui/plugin-module.ts'
-import { iconMasks } from '../icons.ts'
+import { iconMasks, isMask } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { toasts } from '../ui/toast.ts'
 import type { IslandModule } from '@maocode/web-plugin'
@@ -12,8 +12,6 @@ import type { ShellBodyRequirements, ShellRegistry } from './shell-layout.ts'
  * replacing what an earlier connection registered. The enabled plugin ids come back too: the shell offers a plugin's
  * launcher (the backlog's Board) only while that plugin is on.
  */
-
-const isMask = (name: string): name is keyof typeof iconMasks => Object.hasOwn(iconMasks, name)
 
 /**
  * The generated specifier table (`web/plugin-islands.gen.ts`) is a chunk of its own, fetched with the first plugin island
@@ -56,7 +54,7 @@ export const makePluginContributions = (registry: ShellRegistry) => {
   return Effect.gen(function* () {
     const client = yield* KernelClient
     const [{ uiContributions }, { pluginsList }, { PluginUi }] = yield* Effect.promise(() =>
-      Promise.all([import('@maocode/docklayout/contracts'), import('@maocode/plugin-manager/contracts'), import('@maocode/docklayout/sources')]),
+      Promise.all([import('@maocode/runtime-contracts/ui'), import('@maocode/plugin-manager/contracts'), import('@maocode/docklayout/sources')]),
     )
     const [entries, plugins] = yield* Effect.all([client.invoke(uiContributions, {}), client.invoke(pluginsList, {}).pipe(Effect.orElseSucceed(() => []))], {
       concurrency: 'unbounded',

@@ -1,5 +1,5 @@
 import { BrowserSocket } from '@effect/platform-browser'
-import { uiContributions } from '@maocode/docklayout/contracts'
+import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { connect } from '@maocode/transport/client'
 import { Effect, Option, Schema } from 'effect'
 

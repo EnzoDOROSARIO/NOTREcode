@@ -1435,6 +1435,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../../plugins/mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../storage
@@ -2127,15 +2130,15 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -2263,9 +2266,6 @@ importers:
       '@maocode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/federation':
         specifier: workspace:*
         version: link:../federation
@@ -2356,6 +2356,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -2610,6 +2613,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -2646,6 +2652,9 @@ importers:
       '@maocode/observability':
         specifier: workspace:*
         version: link:../../observability
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
@@ -2716,9 +2725,6 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/fleet':
         specifier: workspace:*
         version: link:../fleet
@@ -2792,6 +2798,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
@@ -2813,9 +2822,6 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -2825,6 +2831,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -3136,15 +3145,15 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../tools-core
@@ -3218,6 +3227,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -3547,9 +3559,6 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -3559,6 +3568,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -3701,9 +3713,6 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/events-bus':
         specifier: workspace:*
         version: link:../events-bus
@@ -4033,9 +4042,6 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -4227,9 +4233,6 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -4293,6 +4296,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../../runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
@@ -4351,9 +4357,6 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host
@@ -4363,6 +4366,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -4381,9 +4387,6 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../../packages/docklayout
       '@maocode/host':
         specifier: workspace:*
         version: link:../../../packages/host
@@ -4396,6 +4399,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../../runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
@@ -4441,9 +4447,6 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../../packages/docklayout
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
@@ -4453,6 +4456,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -4888,9 +4894,6 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host
@@ -4909,6 +4912,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/skills':
         specifier: workspace:*
         version: link:../skills
@@ -4949,6 +4955,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -4983,9 +4992,6 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/federation':
         specifier: workspace:*
         version: link:../federation
@@ -5061,6 +5067,9 @@ importers:
       '@maocode/relay':
         specifier: workspace:*
         version: link:../relay
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -5140,6 +5149,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -5173,6 +5185,9 @@ importers:
       '@maocode/presence':
         specifier: workspace:*
         version: link:..
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
@@ -5203,9 +5218,6 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host
@@ -5218,6 +5230,9 @@ importers:
       '@maocode/leftovers':
         specifier: workspace:*
         version: link:../leftovers
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -5270,6 +5285,9 @@ importers:
       '@maocode/memory':
         specifier: workspace:*
         version: link:../memory
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -5310,12 +5328,12 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -5430,9 +5448,6 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -5904,9 +5919,6 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/drafts':
         specifier: workspace:*
         version: link:../drafts
@@ -5922,6 +5934,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -5970,6 +5985,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -6039,9 +6057,6 @@ importers:
       '@maocode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/federation':
         specifier: workspace:*
         version: link:../federation
@@ -6051,6 +6066,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -6189,9 +6207,6 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/goals':
         specifier: workspace:*
         version: link:../goals
@@ -6204,6 +6219,9 @@ importers:
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -6246,6 +6264,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@maocode/thread-notify':
         specifier: workspace:*
         version: link:..
@@ -6424,9 +6445,6 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -6636,9 +6654,6 @@ importers:
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@maocode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

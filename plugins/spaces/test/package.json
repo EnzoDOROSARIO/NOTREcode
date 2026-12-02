@@ -17,6 +17,7 @@
     "@maocode/kernel-test": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/runtime": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "effect": "catalog:",

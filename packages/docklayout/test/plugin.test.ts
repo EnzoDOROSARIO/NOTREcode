@@ -3,18 +3,8 @@ import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/
 import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import {
-  contributeUi,
-  uiContributions,
-  uiModule,
-  layoutGet,
-  layoutReset,
-  layoutSet,
-  layoutPresetsGet,
-  layoutPresetsList,
-  layoutPresetsRemove,
-  layoutPresetsSave,
-} from '../src/contracts.ts'
+import { layoutGet, layoutReset, layoutSet, layoutPresetsGet, layoutPresetsList, layoutPresetsRemove, layoutPresetsSave } from '../src/contracts.ts'
+import { contributeUi, uiContributions, uiModule } from '@maocode/runtime-contracts/ui'
 import { emptyLayout, LayoutDocument, Layouts } from '../src/layout/index.ts'
 import { layoutPlugin } from '../src/plugin.ts'
 import { exposureBase, services } from './harness.ts'

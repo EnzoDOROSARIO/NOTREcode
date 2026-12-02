@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { inboxCounts, inboxList, notificationsSend } from '@maocode/inbox/contracts'
 import { pushPublicKey } from '@maocode/inbox/web-push'
-import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
+import { uiContributions, uiModule } from '@maocode/runtime-contracts/ui'
 import { contribute, defineOperation, definePlugin, Kernel } from '@maocode/kernel'
 import { runsStart } from '@maocode/runs'
 import { threadsCreate } from '@maocode/threads/contracts'

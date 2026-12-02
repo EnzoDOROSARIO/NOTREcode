@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/docklayout/contracts'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /**
  * The thread panel's regions as slots (golden rule 1, VISION 1.30 and 10.56): the panel draws its header, its body, its

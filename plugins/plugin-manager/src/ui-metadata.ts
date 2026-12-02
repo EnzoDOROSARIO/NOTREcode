@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/docklayout/contracts'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /**
  * The Packs panel the plugin manager contributes (`VISION.md` line 380): browsing packs, previewing one and installing

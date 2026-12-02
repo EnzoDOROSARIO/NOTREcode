@@ -1,4 +1,4 @@
-import { contributeUi } from '@maocode/docklayout/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { definePlugin, type Contribution, type EachContribution, type Plugin } from '@maocode/kernel'
 import { Context, Effect, FileSystem, Layer, Path, Scope } from 'effect'

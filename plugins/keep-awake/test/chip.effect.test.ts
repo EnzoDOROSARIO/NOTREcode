@@ -1,7 +1,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/docklayout/contracts'
+import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import { Effect, Layer, Option } from 'effect'
 import { type KeepAwakeHolder, type KeepAwakeStatus } from '../src/contracts.ts'

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
+import { uiContributions, uiModule } from '@maocode/runtime-contracts/ui'
 import { Kernel } from '@maocode/kernel'
 import { Effect, Layer } from 'effect'
 import { local, type Runtime } from '../src/index.ts'

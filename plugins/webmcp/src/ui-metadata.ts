@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/docklayout/contracts'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /**
  * Settings › WebMCP: the switch for the MCP-B polyfill, an Effect UI island (`./ui/settings.ts`, loaded by the page

@@ -13,7 +13,7 @@ import { ArtifactNotFound, ArtifactRejected, ArtifactStorageFailure, artifactsPu
 import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
 import { instructionsResolve } from '@maocode/instructions'
 import { contribute, CurrentInvocation, definePlugin, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
-import { contributeUi } from '@maocode/docklayout/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { ContentHash } from '@maocode/kernel/hash'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { migrate } from '@maocode/storage'

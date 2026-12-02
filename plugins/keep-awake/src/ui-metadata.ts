@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/docklayout/contracts'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /** The status-bar chip: "Keeping awake · N" while a hold is active, nothing while the machine is idle. */
 export const keepAwakeChip = {

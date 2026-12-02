@@ -1,6 +1,6 @@
 import { agentRun, turnRunKind } from '@maocode/agent-loop/contracts'
 import { questionsAsk } from '@maocode/agent-loop/questions'
-import { contributeUi } from '@maocode/docklayout/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { type Goal, goalsBlock, goalsComplete, goalsContinue, goalsGet } from '@maocode/goals/contracts'
 import { contribute, CurrentInvocation, definePlugin, type Invocation, KernelHandle, type KernelShape, withInvocation, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'

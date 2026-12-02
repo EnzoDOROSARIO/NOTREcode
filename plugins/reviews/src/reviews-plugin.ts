@@ -1,4 +1,4 @@
-import { contributeUi } from '@maocode/docklayout/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { contribute, CurrentInvocation, definePlugin, type Invocation, Kernel, withInvocation, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { configResolve, type ResolvedSetting } from '@maocode/runtime-contracts/config-resolve'

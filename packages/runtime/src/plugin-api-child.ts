@@ -15,6 +15,7 @@ const loaders = new Map<string, () => Promise<object>>([
   ['@maocode/mcp/contracts', () => import('@maocode/mcp/contracts')],
   ['@maocode/runtime', () => import('@maocode/runtime')],
   ['@maocode/docklayout/contracts', () => import('@maocode/docklayout/contracts')],
+  ['@maocode/runtime-contracts/ui', () => import('@maocode/runtime-contracts/ui')],
   ['@maocode/docklayout/serve-ui', () => import('@maocode/docklayout/serve-ui')],
   ['effect', () => import('./plugin-api-effect.ts')],
 ])

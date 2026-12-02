@@ -6,6 +6,7 @@ import { Effect } from 'effect'
 import type { Item } from '../src/web/timeline.ts'
 import { CopyMessage, Timeline, TimelineEvents, TimelineMessage } from '../src/web/views/timeline-component.ts'
 import { type TimelineFacts, timelineChannels } from '../src/web/views/timeline-facts.ts'
+import { pageRegistry } from '../src/web/shell/page-registry.ts'
 
 /**
  * A thread tab's timeline as an Effect UI component (`plans/30-effect-ui.md`, phase 3): the rows the thread view
@@ -154,5 +155,40 @@ describe('the message chrome DSH draws around the rows', () => {
       s.expectHas(CopyMessage.make({ key: 'm2:0', text: 'Shipped.' })).resolve(CopyMessage, TimelineMessage.CopyAnswered({ key: 'm2:0', copied: true }))
       s.expect(Locator.attr('data-copy', 'm2:0')).toHaveAttribute('aria-label', 'Copied')
     }),
+  )
+})
+
+describe('a tool row drawn by the plugin that owns the tool', () => {
+  it.effect('reads the label, the summary and the result line its ToolView declares; an undescribed tool keeps the generic row', () =>
+    Effect.gen(function* () {
+      const dispose = pageRegistry.registerToolView({
+        _tag: 'ToolView',
+        plugin: 'tools-core',
+        id: 'tools-core.view.shell.run',
+        tool: 'shell.run',
+        label: 'Run',
+        summary: ['{input.command}'],
+        result: ['exit {output.exitCode}'],
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      const s = yield* opened('t-tool-view', {
+        items: [
+          {
+            _tag: 'Tool',
+            key: 'c1',
+            callId: 'c1',
+            tool: 'shell.run',
+            input: { command: 'pnpm test' },
+            result: { output: { exitCode: 1 }, isError: false },
+            status: 'done',
+          },
+          { _tag: 'Tool', key: 'c2', callId: 'c2', tool: 'demo.write', input: { text: 'hi' }, result: undefined, status: 'running' },
+        ],
+      })
+      s.expect(Locator.text('Run')).toExist()
+      s.expect(Locator.text('pnpm test')).toExist()
+      s.expect(Locator.attr('data-part', 'tool-result')).toHaveText('exit 1')
+      s.expect(Locator.text('Demo write')).toExist()
+    }).pipe(Effect.scoped),
   )
 })

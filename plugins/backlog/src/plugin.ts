@@ -1,5 +1,5 @@
 import { contribute, definePlugin, KernelHandle, withInvocation, whenLoaded } from '@maocode/kernel'
-import { contributeUi } from '@maocode/docklayout/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { reviewsAccept, reviewsMode, reviewsOpen, reviewsReject, reviewsRequestChanges } from '@maocode/reviews/contracts'
 import { messagesSend } from '@maocode/threads/contracts'

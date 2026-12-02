@@ -1,4 +1,4 @@
-import { contributeUi } from '@maocode/docklayout/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { definePlugin, KernelHandle } from '@maocode/kernel'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { makeAttention, pollAttention } from './attention.ts'

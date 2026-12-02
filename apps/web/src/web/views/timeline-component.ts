@@ -1,11 +1,13 @@
 import { Command, Subscription, UiSchema, type View } from '@effect/ui'
+import { ToolViews } from '@maocode/runtime-contracts/tool-view'
 import { Html } from '@effect/ui/html'
-import { Clock, Effect, Schema, Stream } from 'effect'
+import { Clock, Effect, Queue, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { slotItems } from '../effect-ui/slot-items.ts'
 import { Format } from '../format.ts'
-import { iconMasks } from '../icons.ts'
+import { iconMasks, isMask } from '../icons.ts'
+import { pageRegistry } from '../shell/page-registry.ts'
 import { prose } from '../markdown-blocks.ts'
 import type { FileRef, Item, SteerStatus, ToolRow } from '../timeline.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
@@ -33,6 +35,8 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   ShowedEarlier: {},
   /** A second passed while the turn works: the "Working for 12s" clock reads it. */
   Ticked: { now: Schema.Number },
+  /** The page's plugin UI changed (a tool view or a card arrived): the rows read the registry again. */
+  RegistryChanged: { version: Schema.Number },
   /** Copy on a message: its text onto the clipboard, the row says "Copied" until another copy. */
   Copied: { key: Schema.String, text: Schema.String },
   CopyAnswered: { key: Schema.String, copied: Schema.Boolean },
@@ -154,6 +158,7 @@ const styles = {
   }),
   toolName: css.class({ flex: 'none', color: 'fg', fontWeight: 'medium' }),
   toolArgs: css.class({ minWidth: 0, fontFamily: 'mono', fontSize: 'xs' }),
+  toolResult: css.class({ flex: 'none', maxWidth: '40%', color: 'fg-subtle', fontSize: 'xs' }),
   toolBody: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -339,7 +344,18 @@ const dividerOf = (at: number, now: number): string => {
   return /^\d/u.test(clock) ? `Today ${clock}` : clock
 }
 
-const TimelineModel = Schema.Struct({ facts: TimelineFacts, now: Schema.Number, copied: Schema.String })
+const TimelineModel = Schema.Struct({ facts: TimelineFacts, now: Schema.Number, copied: Schema.String, registry: Schema.Number })
+
+/** Every registration on the page's registry: plugin UI loads after the first frame, and the rows redraw with it. */
+const registryChanges = Stream.callback<typeof TimelineMessage.Type>(queue =>
+  Effect.gen(function* () {
+    yield* Effect.acquireRelease(
+      Effect.sync(() => pageRegistry.subscribe(() => Queue.offerUnsafe(queue, TimelineMessage.RegistryChanged({ version: pageRegistry.version() })))),
+      unsubscribe => Effect.sync(unsubscribe),
+    )
+    return yield* Effect.never
+  }),
+)
 
 const TimelineDef = Html.component({
   name: 'Timeline',
@@ -350,8 +366,9 @@ const TimelineDef = Html.component({
 })
 
 export const Timeline = TimelineDef.make({
-  init: $ => $.set({ facts: timelineChannels.of($.props.panel).current(), now: Date.now(), copied: '' }),
+  init: $ => $.set({ facts: timelineChannels.of($.props.panel).current(), now: Date.now(), copied: '', registry: pageRegistry.version() }),
   subscriptions: $ => [
+    Subscription.make('registry', registryChanges),
     Subscription.make('facts', timelineChannels.of($.props.panel).changes.pipe(Stream.map(facts => TimelineMessage.Received({ facts })))),
     // The clock runs only while a turn works: an idle thread costs no timer.
     $.model.facts.items.some(item => item._tag === 'Working')
@@ -364,6 +381,7 @@ export const Timeline = TimelineDef.make({
   update: {
     Received: ($, { facts }) => $.evolve({ facts }),
     Ticked: ($, { now }) => $.evolve({ now }),
+    RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
     Copied: ($, { key, text }) => $.run(CopyMessage.make({ key, text })),
     CopyAnswered: ($, { key, copied }) => $.evolve({ copied: copied ? key : '' }),
     ToggledTool: ($, { callId }) => $.emit(TimelineEvents.ToggledTool({ callId })),
@@ -406,6 +424,9 @@ export const Timeline = TimelineDef.make({
         )
 
     const toolView = (row: Extract<Item, { _tag: 'Tool' }>) => {
+      // The plugin that owns the tool says how its row reads (`ToolView`); a tool nobody describes gets the generic row.
+      const view = pageRegistry.toolView(row.tool)
+      const resultLine = view === undefined || row.result === undefined ? '' : ToolViews.result(view, { input: row.input, output: row.result.output })
       const open = facts.expanded.includes(row.callId)
       const bodyId = id(`tool-${row.callId}`)
       /** The state's dot: `title` for a pointer, the word for a screen reader only where the row does not say it. */
@@ -426,13 +447,21 @@ export const Timeline = TimelineDef.make({
           ...(labelled[row.status]
             ? [h.span.class(styles.toolStatus).attr('data-part', 'tool-status').attr('data-status', row.status).children(statusWords[row.status])]
             : []),
-          h.span.class(styles.toolName).children(Format.toolLabel(row.tool)),
-          h.span.class(classes(styles.toolArgs, truncate)).children(Format.summarizeInput(row.input)),
+          ...(view?.icon === undefined || !isMask(view.icon)
+            ? []
+            : [h.span.class(iconMasks[view.icon]).attr('data-part', 'tool-icon').attr('aria-hidden', 'true')]),
+          h.span.class(styles.toolName).children(view === undefined ? Format.toolLabel(row.tool) : view.label),
+          h.span.class(classes(styles.toolArgs, truncate)).children(view === undefined ? Format.summarizeInput(row.input) : ToolViews.summary(view, row)),
+          ...(resultLine === '' ? [] : [h.span.class(classes(styles.toolResult, truncate)).attr('data-part', 'tool-result').children(resultLine)]),
           h.span.class(iconMasks.chevron).attr('data-part', 'tool-chevron').attr('aria-hidden', 'true'),
         )
       // Plugin details beside the row's head (`timeline.tool.meta`), outside its button.
       const meta = slotItems(h, { slot: 'timeline.tool.meta', params: { threadId: facts.threadId, callId: row.callId }, key: `meta:${row.callId}` })
       const card = slotItems(h, { slot: `timeline.card:${row.tool}`, params: { threadId: facts.threadId, callId: row.callId }, key: `card:${row.callId}` })
+      // The opened row: the tool's own body when its plugin draws one, the call's JSON otherwise.
+      const body = open
+        ? slotItems(h, { slot: `timeline.tool.body:${row.tool}`, params: { threadId: facts.threadId, callId: row.callId }, key: `body:${row.callId}` })
+        : []
       return [
         h.div
           .key(row.key)
@@ -455,10 +484,14 @@ export const Timeline = TimelineDef.make({
                   .class(styles.toolBody)
                   .attr('data-part', 'tool-body')
                   .children(
-                    h.pre.class(styles.toolPre).children(Format.prettyJson(row.input)),
-                    ...(row.result === undefined
-                      ? []
-                      : [h.pre.class(classes(styles.toolPre, row.result.isError && styles.toolError)).children(Format.prettyJson(row.result.output))]),
+                    ...(body.length > 0
+                      ? body
+                      : [
+                          h.pre.class(styles.toolPre).children(Format.prettyJson(row.input)),
+                          ...(row.result === undefined
+                            ? []
+                            : [h.pre.class(classes(styles.toolPre, row.result.isError && styles.toolError)).children(Format.prettyJson(row.result.output))]),
+                        ]),
                   )
               : h.div.attr('id', bodyId).attr('hidden', ''),
           ),

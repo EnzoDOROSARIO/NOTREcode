@@ -55,3 +55,11 @@ focused and ArrowRight pressed ten times.
 | ------------------------ | -------- | ---------------------------- | ------- |
 | `width-default-1440.png` | 1440×860 | none                         | 768 px  |
 | `width-wide-1440.png`    | 1440×860 | focus `#column-handle`, →×10 | 1088 px |
+
+Slice 12 (tool rows drawn by their plugin): one scripted turn (`Check the build`: `shell_run`, `fs_read`, `fs_grep`,
+then the answer) on a dev server started with `--project`, the turn's fold opened, Chromium (Playwright).
+
+| File                     | Viewport | Rows read                                                                        |
+| ------------------------ | -------- | -------------------------------------------------------------------------------- |
+| `tool-views-desktop.png` | 1280×800 | Run · echo 3 tests passed · exit 0; Read · README.md; Grep · scratch · 0 matches |
+| `tool-views-phone.png`   | 390×844  | the same rows                                                                    |

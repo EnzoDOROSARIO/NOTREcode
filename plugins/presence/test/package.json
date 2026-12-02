@@ -13,6 +13,7 @@
     "@maocode/members": "workspace:*",
     "@maocode/participants": "workspace:*",
     "@maocode/presence": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
     "effect": "catalog:",

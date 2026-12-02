@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/docklayout/contracts'
+import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { contribute, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
 import { agent, human } from '@maocode/kernel-test/invocation'
@@ -200,7 +200,7 @@ describe('questions (ask the user)', () => {
       Effect.gen(function* () {
         const entries = yield* kernel.invoke(uiContributions, { slot: 'timeline.card:questions.ask' })
         assert.deepStrictEqual(
-          entries.map(entry => [entry.id, entry.source]),
+          entries.map(entry => [entry.id, 'source' in entry ? entry.source : null]),
           [['questions.card', { _tag: 'Module', path: 'ui/question-card.js' }]],
         )
       }),

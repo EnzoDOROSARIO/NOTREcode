@@ -250,7 +250,7 @@ export const secretsPlugin = definePlugin({
     const active = (yield* control.active).builtin
     const exposed = active.includes('mcp') ? [exposures] : []
     if (!active.includes('docklayout')) return [...contributions, ...exposed]
-    const { contributeUi } = yield* loadPluginEffect('@maocode/docklayout/contracts', () => import('@maocode/docklayout/contracts'))
+    const { contributeUi } = yield* loadPluginEffect('@maocode/runtime-contracts/ui', () => import('@maocode/runtime-contracts/ui'))
     const { serveUiFolder } = yield* loadPluginEffect('@maocode/docklayout/serve-ui', () => import('@maocode/docklayout/serve-ui'))
     const root = path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
     return [...contributions, ...exposed, yield* serveUiFolder({ plugin: 'secrets', root }), contributeUi({ plugin: 'secrets', entries: [settingsSection] })]

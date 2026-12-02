@@ -1,4 +1,4 @@
-import { uiModule } from '@maocode/docklayout/contracts'
+import { uiModule } from '@maocode/runtime-contracts/ui'
 import type { KernelShape } from '@maocode/kernel'
 import { CurrentInvocation, definePlugin, type Invocation } from '@maocode/kernel'
 import { WebAppOptions } from '@maocode/web-app/settings'

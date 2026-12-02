@@ -1,6 +1,6 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import type { UiContribution } from '@maocode/docklayout/contracts'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
 import { resolveSlot } from '@maocode/docklayout/order'
 import type { Panel } from '@maocode/docklayout/tree'
 import type { SlotItem } from '@maocode/docklayout/ui/body'

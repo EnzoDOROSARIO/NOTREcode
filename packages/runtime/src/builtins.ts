@@ -574,7 +574,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
                     const plugin = inbox.webPushPlugin({ ...webPush, resolveSecret: ref => Effect.map(secrets.resolve(ref), Redacted.value) })
                     // Its contributions plus the Settings section: this package may depend on the layout plugin, the inbox
                     // may not (the layout reaches it back through tools-core). Loaded only when Web Push is configured.
-                    const { contributeUi } = yield* Effect.promise(() => import('@maocode/docklayout/contracts'))
+                    const { contributeUi } = yield* Effect.promise(() => import('@maocode/runtime-contracts/ui'))
                     const { serveUiFolder } = yield* Effect.promise(() => import('@maocode/docklayout/serve-ui'))
                     const packageRoot = pluginPackageRoot('@maocode/inbox')
                     return [

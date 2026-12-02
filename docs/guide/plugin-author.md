@@ -99,9 +99,9 @@ two Effect UI bodies, proved by
 [apps/web/test/workbench.system.test.ts](../../apps/web/test/workbench.system.test.ts):
 
 ```ts
-import { contributeUi } from '@maocode/docklayout/contracts'
 import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { definePlugin } from '@maocode/kernel'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { Effect, Path } from 'effect'
 
 /**
@@ -150,8 +150,14 @@ export default definePlugin({
    must outlive the page in the kernel (an operation of your plugin), not in the model.
 2. **A slot item** goes into a named place the shell draws: `thread.header.actions`, `thread.composer.start` and
    `thread.composer.end` (the composer card's control row, before and after the model chip),
-   `timeline.card:<tool>` (under a tool row of that tool), `sidebar.sections`, `statusbar.items`, `settings.sections`
-   (one Settings tab per item, titled by `title`) and `palette.actions`. Order items with `before` / `after` / `rank`.
+   `timeline.card:<tool>` (under a tool row of that tool), `timeline.tool.body:<tool>` (what an opened tool row of that
+   tool shows, instead of its JSON), `sidebar.sections`, `statusbar.items`, `settings.sections` (one Settings tab per
+   item, titled by `title`) and `palette.actions`. Order items with `before` / `after` / `rank`.
+   **A tool view** says how the timeline draws your tools' rows, as data so the row draws with no chunk:
+   `{ _tag: 'ToolView', plugin, id, tool: 'fs.read', label: 'Read', summary: ['{input.path}'], result: ['{output.total} matches'] }`.
+   Each template line reads the call's `input` or `output` (`.length` counts a list); the first whose every field is
+   there is drawn. The core tools describe their own rows the same way (`plugins/tools-core/src/tool-views.ts`); a tool
+   nobody describes gets the generic row.
 3. **The body** (`ui/note.js`) is a prebuilt ES module whose default export receives the plugin UI API and returns what
    the page draws (`source: { _tag: 'Module', path: 'ui/note.js' }`). The API hands over the namespaces the module draws
    with, since the module itself bundles no framework (it arrives over `data:`, so it cannot import one):

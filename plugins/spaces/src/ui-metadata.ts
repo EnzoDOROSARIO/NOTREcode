@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/docklayout/contracts'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /**
  * The Spaces panel as data (`ui.contributions`): a space's page tree, one page's text, the edit box that saves it and

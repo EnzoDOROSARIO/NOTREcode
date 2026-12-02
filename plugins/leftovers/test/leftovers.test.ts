@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
+import { uiContributions, uiModule } from '@maocode/runtime-contracts/ui'
 import { contribute, definePlugin, type KernelShape, makeKernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools, toolsExposed } from '@maocode/mcp/contracts'
 import { Effect, Ref, Schema } from 'effect'
@@ -150,7 +150,7 @@ describe('leftovers', () => {
       const kernel = yield* withKernel(reaped)
       const sections = yield* kernel.invoke(uiContributions, { slot: 'settings.sections' })
       assert.deepStrictEqual(
-        sections.map(entry => [entry.id, entry.source]),
+        sections.map(entry => [entry.id, 'source' in entry ? entry.source : null]),
         [['leftovers.settings', leftoversSettingsSection.source]],
       )
     }).pipe(Effect.scoped),

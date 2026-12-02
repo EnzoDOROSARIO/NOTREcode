@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/docklayout/contracts'
+import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { Kernel } from '@maocode/kernel'
 import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect } from 'effect'
@@ -111,7 +111,7 @@ describe('turn summary and tool timing', () => {
             // The two web views are Effect UI modules, drawn in apps/web/test/agent-loop-cards.effect.test.ts.
             const views = (yield* kernel.invoke(uiContributions, {})).filter(entry => entry.id.startsWith('turn-summary.'))
             assert.deepStrictEqual(
-              views.map(entry => [entry.id, entry.source]),
+              views.map(entry => [entry.id, 'source' in entry ? entry.source : null]),
               [
                 ['turn-summary.footer', { _tag: 'Module', path: 'ui/turn-footer.js' }],
                 ['turn-summary.tool-meta', { _tag: 'Module', path: 'ui/tool-meta.js' }],

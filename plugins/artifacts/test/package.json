@@ -10,6 +10,7 @@
     "@maocode/conformance": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
     "@maocode/observability": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"

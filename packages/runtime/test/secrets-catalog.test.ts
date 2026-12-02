@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions, uiModule } from '@maocode/docklayout/contracts'
+import { uiContributions, uiModule } from '@maocode/runtime-contracts/ui'
 import { Kernel, contribute, defineOperation, definePlugin } from '@maocode/kernel'
 import { toolsList } from '@maocode/mcp/contracts'
 import { renderOutput } from '@maocode/runtime-contracts/render'

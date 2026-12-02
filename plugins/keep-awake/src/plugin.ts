@@ -1,5 +1,5 @@
 import { contribute, contributeEach, definePlugin, type EachContribution } from '@maocode/kernel'
-import { contributeUi } from '@maocode/docklayout/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { Context, Effect, Layer, Option, Schema } from 'effect'
 import { keepAwakeStatus } from './contracts.ts'
 import { type KeepAwakeShape, makeKeepAwake } from './counter.ts'

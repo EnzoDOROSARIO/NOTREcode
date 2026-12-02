@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/docklayout/contracts'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /**
  * The two entries watchtower contributes (`plans/work/plugin-ui.md` chunk JJ3): the panel, which lists the watched

@@ -321,7 +321,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 65. ◐ Every question the web page asks (purge a thread, remove a plugin, a plugin's own confirm) is one dialog, a bottom sheet on a phone, answered by a person or, where the question allows, by an agent through the same commands. missing: the remaining island confirms (backlog, budgets, checkpoints and the others), and the TUI's dialog.
 66. ◐ A finished turn folds everything between the person's message and the answer (tool calls, thoughts, interim text) into one "Worked for" line, and each tool row inside still opens on its own. missing: an expand-all and collapse-all for the whole thread.
 67. ◐ The thread's column has a handle on its edge to make the conversation wider or narrower, kept per panel. missing: a drag preview on touch screens (a phone has no room to resize, so it draws none).
-68. ○ Every tool row in the timeline is drawn by the plugin that owns the tool, core tools included: its label, icon, a one-line summary of its input, a result line, and its own body when opened (file lines, a diff, command output, matches, an image). missing: the tool view contribution, and the core plugins' views.
+68. ◐ Every tool row in the timeline is drawn by the plugin that owns the tool, core tools included: its label, icon, a one-line summary of its input, a result line, and its own body when opened (file lines, a diff, command output, matches, an image). missing: the opened rows' own bodies (file lines, a diff, command output, matches, an image), icons, and the views of the tools outside tools-core.
 
 ## 11. Distribution: federation, fleet, relay and pools
 

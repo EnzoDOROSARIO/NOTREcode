@@ -1,4 +1,4 @@
-import { contributeUi, uiContributions } from '@maocode/docklayout/contracts'
+import { contributeUi, uiContributions } from '@maocode/runtime-contracts/ui'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { definePlugin, makeKernel } from '@maocode/kernel'
 import { Effect, Path, type Schema } from 'effect'

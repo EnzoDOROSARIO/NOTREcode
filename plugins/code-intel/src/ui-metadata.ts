@@ -6,7 +6,7 @@
  * `multiple: true`: two Problems panels are two views of their own — each keeps its own thread, its own file groups and
  * its own Refresh (writing plugins, rule 7).
  */
-import type { UiContribution } from '@maocode/docklayout/contracts'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /**
  * The diagnostics panel: what `code.diagnostics` finds in the files a thread changed. The code loads only when a panel

@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/docklayout/contracts'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /**
  * The Pools panel as data, in the shape `ui.contributions` lists: the palette, the layout and the TUI reach it without
