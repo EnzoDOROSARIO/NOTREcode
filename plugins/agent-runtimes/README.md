@@ -117,7 +117,10 @@ choose browser sign-in.
    `settle` activity is the cancellation boundary: a cancel that arrived while the CLI ran applies here, so the run ends
    `cancelled` instead of `failed`. A CLI failure (non-zero exit, `is_error`, `turn.failed`, `error`) fails the run with
    the CLI's own error and a hint to authenticate it, or — when the CLI says its session is gone — to run the turn again
-   with `freshSession: true`.
+   with `freshSession: true`. A report that carries Vibe's own normalized gateway diagnostic (`Vibe provider temporarily
+   unavailable (HTTP 502); …` or the malformed-HTML one, `protocol-vibe.ts`) becomes the run's whole reason: that report
+   already dropped the gateway's page, and the CLI's stderr for it is the page itself, so nothing is appended and nothing
+   is retried. Every other reported failure keeps its existing message.
 
 The session marker is the only extra thread state: no new storage. A thread moved between processes keeps resuming the
 same CLI session.
@@ -134,6 +137,26 @@ session marker records the account, and a turn leased to another account starts 
 in the other profile). Without an account plugin nothing changes: the CLI uses its own login. The rate-limit windows a
 leased turn reports go to `agent.external.rateLimits`, so the account plugin keeps its quota current without a probe
 process; a failed report is logged and never fails the turn.
+
+## Strict quota (opt-in)
+
+`MAOCODE_EXTERNAL_QUOTA_HOLDS=1` — an installation setting, off by default — makes every external turn strict: before it
+starts a CLI it asks `agent.external.account` for an account whose own reading proves plan headroom, and it never falls
+back to the CLI's ambient login. The flag is frozen on the claimed turn (`strictQuota` in its journaled input), so a
+replay after a restart keeps the mode the turn was claimed in.
+
+The admission is a journaled activity, `quota-check:<n>`, that commits only `{ _tag: 'ready', account, host }`,
+`{ _tag: 'held', until }` or a fixed `{ _tag: 'refused', reason, message, hint }`: the lease's environment selects a
+profile and is deliberately absent from the journal. A spent plan is a durable wait —
+`RunScope.wait('quota-reset:<n>', { kind: 'timer', until })` parks the run in `waiting` with the deadline in its journal,
+and the runs plugin's timer wakes it here or in the next process. Nothing is spawned while it waits, so no seat and no
+process is spent. One turn waits through at most eight distinct resets, never more than 35 days from its first check (a
+monthly window fits, a yearly one does not), and a reset that comes back already due — or one this turn already waited
+through — is a refusal, so a reading nobody refreshed cannot spin. Immediately before the launch the turn re-leases the
+account it proved, by id (`requiredAccount`), verifies the same host and fails closed if the account moved, went stale or
+the account plugin is gone. The profile environment it never journaled is read from that launch lease. A quota refusal
+the CLI reports live is recorded as always (`agent.external.accountFailed`), but a strict turn keeps its pin: it starts no
+second CLI on another account inside the attempt it already began.
 
 ## Command Code (`cmd`, keyed)
 
@@ -297,7 +320,17 @@ on an ended Claude run starts a follow-up turn that resumes `sess-1`, and `now` 
    disabled, wrong-provider or remote account, an account plugin that answers no list, and an archived thread each launch
    nothing (the runtime's binary is `cmd`, which is not on PATH: a spawn would have said so). A text stream and a stream
    that stops before the result line fail typed, and an `error` result fails the turn with the CLI's own words.
-7. `test/switch-smoke.system.test.ts` (system, real processes): the combined smoke mode, run the way a person runs it,
+7. `test/quota-wait.system.test.ts` (system, real processes and SQLite): a stand-in account seam scripted per check, with
+   the strict flag on. A spent turn parks in `waiting` with `quota-reset:1` and its deadline in the journal without
+   starting a CLI, the run's own timer resumes the same run on the account it then proves, and that account is re-leased
+   by id immediately before the launch (`quota-check:1, quota-reset:1, quota-check:2, external, settle`). Cancellation
+   while held, a reset that comes back still spent, a reading nobody could refresh, an account re-leased on another host,
+   a re-lease refusal and a live quota refusal all fail the run with no CLI process and one lease at most; the live one is
+   recorded as `exhausted:quota` and still gets no second attempt. A turn parked by one process is resumed by the next
+   one on the same home after a restart. Vibe's export report is driven through a fixture that writes one and prints the
+   gateway's page on stderr: the run's reason is exactly the fixed diagnostic, with no stderr, no page and no credential,
+   and one process.
+8. `test/switch-smoke.system.test.ts` (system, real processes): the combined smoke mode, run the way a person runs it,
    against `fake-cli.mjs` behind two executable shims named `claude` and `codex`. It proves the mode refuses before it
    boots anything without both provider opt-ins and an explicit `MAOCODE_SMOKE_WORKSPACE`, and that the round trip
    reports one thread with three completed runs in order (Claude Code, Codex, Claude Code), the handoff token posted

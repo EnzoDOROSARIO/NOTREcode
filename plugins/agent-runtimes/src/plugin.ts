@@ -18,7 +18,7 @@ import { messagesSend, ThreadArchived, threadsGet } from '@maocode/threads/contr
 import { ChildProcessSpawner } from 'effect/process'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
-import { Effect, FileSystem, Option, Path, Schema, Semaphore, Stream } from 'effect'
+import { Config, Effect, FileSystem, Option, Path, Schema, Semaphore, Stream } from 'effect'
 import {
   type ExternalAgentDefinition,
   ExternalAgentDefinition as ExternalAgentDefinitionSchema,
@@ -44,6 +44,12 @@ const runsFailure = (error: { readonly _tag: string }) =>
   new AgentLoopFailure({ message: `runs failed: ${error._tag}`, hint: 'Inspect the run with runs.get or runs.list, then retry.' })
 
 const decodeTurnInput = Schema.decodeUnknownOption(ExternalTurnInput)
+
+/**
+ * The installation's strict quota mode: a turn checks an account's own reading before it starts a CLI, waits on disk for
+ * the reset a spent plan names, and never runs the CLI's ambient login. Read once per claim, then carried by the turn.
+ */
+const externalQuotaHolds = 'MAOCODE_EXTERNAL_QUOTA_HOLDS'
 
 /** After this agent started a run for the thread, a later call joins it instead of spawning a second CLI. */
 const activeRun = (threadId: string, agent: string) =>
@@ -233,8 +239,15 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           const session = claimed.session?.model
           const based = session === null || session === undefined ? opened : { ...opened, sessionModel: session }
           const plainTurn: typeof ExternalTurnInput.Type = { ...based, ...choice }
+          // Strict quota is an installation's choice and is frozen here, on the turn it was claimed for: a replay after a
+          // restart keeps the mode the turn was claimed in, whatever the environment says by then.
+          const strictQuota = yield* Config.Boolean(externalQuotaHolds).pipe(
+            Config.withDefault(false),
+            Effect.orElseSucceed(() => false),
+          )
           // The thread's project rides along so the usage it records is grouped under it.
-          const turn: typeof ExternalTurnInput.Type = thread.project === null ? plainTurn : { ...plainTurn, project: thread.project }
+          const basedTurn: typeof ExternalTurnInput.Type = thread.project === null ? plainTurn : { ...plainTurn, project: thread.project }
+          const turn: typeof ExternalTurnInput.Type = strictQuota ? { ...basedTurn, strictQuota: true } : basedTurn
           const startRun = kernel
             .invoke(runsStart, { kind, input: turn, threadId: thread.id, runId: claimed.runId })
             .pipe(Effect.catchTag(runErrorTags, error => Effect.fail(runsFailure(error))))

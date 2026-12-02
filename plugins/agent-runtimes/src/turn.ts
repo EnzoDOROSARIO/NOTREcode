@@ -1,5 +1,5 @@
 import type { AgentEvent } from '@maocode/agent-loop'
-import { type Invocation, Kernel, withInvocation } from '@maocode/kernel'
+import { type Invocation, type InvokeError, Kernel, withInvocation } from '@maocode/kernel'
 import type { TerminalNotification } from '@maocode/inbox/osc'
 import { usageRecord } from '@maocode/runtime-contracts/usage'
 import { reportHealth } from '@maocode/observability/health'
@@ -7,12 +7,13 @@ import { activity, RunScope } from '@maocode/runs'
 import { type MessagePart, type ModelChange, modelChangePartKind, type ModelRef, messagesSend, threadsModel } from '@maocode/threads/contracts'
 import { approvalsGetMode, isFullAccess, workspaceRoot } from '@maocode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'
-import { Duration, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
+import { Clock, Duration, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
   agentExternalRateLimits,
   type ExternalAccountLease,
+  ExternalAccountUnavailable,
   ExternalAgentFailure,
   type ExternalEvent,
   type ExternalProtocol,
@@ -70,6 +71,41 @@ const refusalOf = (text: string): 'quota' | 'auth' | null => {
 }
 
 const noAccount: ExternalAccountLease = { account: null, environment: {} }
+
+/**
+ * What one strict quota admission committed: the account and host a check proved, the reset a spent plan holds the turn
+ * for, or a fixed refusal with its way out. The lease's environment selects a CLI profile and is deliberately not here:
+ * it is read again, by account id, immediately before the CLI starts.
+ */
+const QuotaAdmission = Schema.Union([
+  Schema.TaggedStruct('ready', { account: Schema.String, host: Schema.String }),
+  Schema.TaggedStruct('held', { until: Schema.Number }),
+  Schema.TaggedStruct('refused', {
+    // A fixed tag, never the seam's own text: the journal keeps why, and the message it gave, apart.
+    reason: Schema.Literals(['no-plugin', 'no-account']),
+    message: Schema.String,
+    hint: Schema.String,
+  }),
+])
+type QuotaAdmission = typeof QuotaAdmission.Type
+
+/**
+ * Vibe's export report replaces a provider failure with one fixed, bounded diagnostic (`vibeGatewayFailure` and
+ * `vibeMalformedGateway` in protocol-vibe.ts), and the CLI's stderr for that failure is the gateway page itself. Only that
+ * report produces these openings, so a report carrying one is already the whole message.
+ */
+const normalizedProviderFailure = (failure: string) =>
+  failure.startsWith('Vibe provider temporarily unavailable (HTTP ') || failure.startsWith("Vibe's provider answered with an HTML page")
+
+/** What a failed admission says: the seam's own message and its way out, never the profile environment it refused with. */
+const admissionText = (failure: ExternalAccountUnavailable | InvokeError) => {
+  const hint = failure.hint ?? 'Check the account plugin and the accounts it leases (`mao accounts list`), then call agent.run again.'
+  if (failure._tag === 'ExternalAccountUnavailable' || failure._tag === 'ResolutionError' || failure._tag === 'InvalidInput')
+    return { message: failure.message, hint }
+  if (failure._tag === 'OperationDenied' || failure._tag === 'ApprovalRequired')
+    return { message: `the account seam refused the quota check: ${failure.reason}`, hint }
+  return { message: `the account seam failed: ${failure._tag}`, hint }
+}
 
 /** What one account attempt did: an outcome, or the refusal that proves the worker never started it. */
 type AttemptOutcome = { readonly _tag: 'Ran'; readonly result: ExternalProcessResult } | { readonly _tag: 'Absent'; readonly refusal: RemoteTurnNotDispatched }
@@ -169,16 +205,37 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       const request = { agent: input.agent, threadId: input.threadId, exclude: [...exclude] }
       return runModel === null ? request : { ...request, model: runModel }
     }
+    /**
+     * The account a strict turn proved ready, with the host it proved it on. Null outside strict mode, where the turn
+     * leases whatever routing answers; in strict mode every lease names this account instead of a fresh choice.
+     */
+    let pinned: { readonly account: string; readonly host: string } | null = null
+    /**
+     * The account request a lease sends: the model this turn asks for, plus what strict quota adds — the rule itself, and
+     * the account the turn proved. A turn without strict quota sends exactly the request it always sent.
+     */
+    const leaseRequest = (exclude: ReadonlyArray<string>) => {
+      const request = accountRequest(exclude)
+      if (input.strictQuota !== true) return pinned === null ? request : { ...request, requiredAccount: pinned.account }
+      return pinned === null ? { ...request, strictQuota: true } : { ...request, strictQuota: true, requiredAccount: pinned.account }
+    }
     const lease = (exclude: ReadonlyArray<string>) =>
       accountsLoaded
-        ? kernel.invoke(agentExternalAccount, accountRequest(exclude)).pipe(
+        ? kernel.invoke(agentExternalAccount, leaseRequest(exclude)).pipe(
             withInvocation(as),
             // The run reason carries only the message, so the way out goes in it too.
             Effect.catchTag('ExternalAccountUnavailable', error =>
               Effect.fail(new ExternalAgentFailure({ message: `${error.message}. ${error.hint}`, hint: error.hint })),
             ),
           )
-        : Effect.succeed(noAccount)
+        : input.strictQuota === true
+          ? Effect.fail(
+              new ExternalAgentFailure({
+                message: `a strict ${input.agent} turn has no account plugin, so it cannot prove an account's quota headroom`,
+                hint: 'Load the account plugin (`mao plugins enable ai-accounts`), sign an account in (`mao accounts login <account>`), then call agent.run again.',
+              }),
+            )
+          : Effect.succeed(noAccount)
 
     /** The model the thread last recorded; undefined until the first answer of this turn reads it. */
     const recorded = yield* Ref.make<ModelRef | null | undefined>(undefined)
@@ -427,6 +484,16 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 }),
           ),
         )
+        // A strict turn runs the account it proved, on the host it proved it on: a lease that moved is a refusal, never a
+        // start. This is also where the profile environment is read, so it never had to be journaled.
+        if (pinned !== null && (leased.account !== pinned.account || (leased.host ?? 'local') !== pinned.host))
+          return yield* new ExternalAgentFailure({
+            message:
+              leased.account === pinned.account
+                ? `${input.agent} was proved ready on ${pinned.account} on ${pinned.host}, but that profile is now leased on ${leased.host ?? 'local'}, so this turn was not started`
+                : `${input.agent} was proved ready on ${pinned.account}, but the account seam now leases ${leased.account ?? 'no account'}, so this turn was not started`,
+            hint: 'Call agent.run again: it checks the account before it starts anything. `mao accounts list` shows where each account lives.',
+          })
         // A CLI session lives in the profile that created it: another account starts fresh.
         const resumable = leased.account === (input.sessionAccount ?? null) ? input.sessionId : null
         yield* Ref.set(currentAccount, leased.account)
@@ -504,23 +571,106 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             message: (reported ?? result.stderr).slice(0, 500),
           })
           .pipe(withInvocation(as))
-        if (!answer.retry || failed.length + 1 >= deps.accountAttempts)
+        // A strict turn keeps the account it proved: another CLI attempt inside this same started effect would spend an
+        // account nobody checked. The refusal is still recorded, so routing knows the account it proved is spent.
+        if (!answer.retry || failed.length + 1 >= deps.accountAttempts || pinned !== null)
           return { ...result, account: leased.account, failedAccounts: [...failed, leased.account] }
         failed.push(leased.account)
         yield* Effect.annotateCurrentSpan({ 'account.fallback.from': leased.account, 'account.fallback.reason': refusal })
       }
     })
 
+    /**
+     * One strict admission, journaled under its own step name: the seam is asked what can run this turn now, and only its
+     * decision is committed, so a replay (a restart included) reads what it already answered instead of asking again.
+     */
+    const admit = (step: number) =>
+      activity(
+        `quota-check:${step}`,
+        (): Effect.Effect<QuotaAdmission> =>
+          Effect.gen(function* () {
+            if (!accountsLoaded)
+              return {
+                _tag: 'refused' as const,
+                reason: 'no-plugin',
+                message: `a strict ${input.agent} turn cannot prove an account's quota headroom: no account plugin is loaded`,
+                hint: 'Load the account plugin (`mao plugins enable ai-accounts`), sign an account in (`mao accounts login <account>`), then call agent.run again.',
+              }
+            const answer = yield* kernel.invoke(agentExternalAccount, { ...accountRequest([]), strictQuota: true }).pipe(withInvocation(as), Effect.result)
+            if (answer._tag === 'Failure') {
+              // Only a confirmed finite quota hold names a reset: every other refusal is final, and nothing starts.
+              if (answer.failure._tag === 'ExternalAccountUnavailable' && answer.failure.resetAt !== undefined)
+                return { _tag: 'held' as const, until: answer.failure.resetAt }
+              return { _tag: 'refused' as const, reason: 'no-account', ...admissionText(answer.failure) }
+            }
+            if (answer.success.account === null)
+              return {
+                _tag: 'refused' as const,
+                reason: 'no-account',
+                message: `a strict ${input.agent} turn was leased no account, so nothing proves its quota headroom`,
+                hint: 'Check the account plugin routes this agent to an account (`mao accounts list`), then call agent.run again.',
+              }
+            // A profile living on a fleet worker is a different host: the turn runs there, so the pin keeps both.
+            return { _tag: 'ready' as const, account: answer.success.account, host: answer.success.host ?? 'local' }
+          }),
+        { output: QuotaAdmission },
+      )
+
+    /** Eight resets in one turn, and never more than 35 days from its first check: a monthly window fits, a year does not. */
+    const maxQuotaHolds = 8
+    const quotaHorizonMs = 35 * 24 * 60 * 60 * 1_000
+
+    /**
+     * Strict quota, before anything is started: an account whose own reading proves headroom now, or a durable wait on the
+     * reset a spent plan named. The run parks in `waiting` with the deadline in its journal and the timer wakes it, here or
+     * in the next process; no CLI process exists while it waits, and no seat is spent.
+     */
+    if (input.strictQuota === true) {
+      const firstCheck = yield* Clock.currentTimeMillis
+      const holds = new Set<number>()
+      let check = 1
+      while (pinned === null) {
+        const admission: QuotaAdmission = yield* admit(check)
+        if (admission._tag === 'ready') pinned = { account: admission.account, host: admission.host }
+        else if (admission._tag === 'refused') return yield* new ExternalAgentFailure({ message: admission.message, hint: admission.hint })
+        else {
+          // A reset this turn already waited through would spin a plan nobody refreshed: refuse instead of asking again.
+          // Every other hold is one durable wait, so a deadline already due settles at once and costs one re-check.
+          if (holds.has(admission.until))
+            return yield* new ExternalAgentFailure({
+              message: `${input.agent} is still spent at the reset it named (${new Date(admission.until).toISOString()}), so this turn was not started`,
+              hint: 'Wait for a later reset, or add another account with accounts.add, then call agent.run again.',
+            })
+          if (holds.size >= maxQuotaHolds || admission.until - firstCheck > quotaHorizonMs)
+            return yield* new ExternalAgentFailure({
+              message: `${input.agent} has no account with headroom, and the resets it names are beyond what one turn waits for (${holds.size >= maxQuotaHolds ? `${maxQuotaHolds} resets` : '35 days from its first check'}), so this turn was not started`,
+              hint: 'Add another account with accounts.add, or wait for a reset and call agent.run again.',
+            })
+          holds.add(admission.until)
+          yield* scope.wait(`quota-reset:${check}`, { kind: 'timer', until: admission.until, event: null })
+          check += 1
+        }
+      }
+    }
+
     const outcome: ExternalProcessResult = yield* activity('external', () => attempts, { output: ExternalProcessResult })
     // A cancel that arrived while the CLI ran applies here, before its outcome is interpreted.
     yield* activity('settle', () => Effect.succeed({}), { output: Schema.Struct({}) })
     const storedSession = yield* Ref.get(sessionId)
     const reportedFailure = yield* Ref.get(failure)
-    if (reportedFailure !== null)
+    if (reportedFailure !== null) {
+      // A normalized provider failure is already the whole message: the report replaced the gateway's page with one fixed
+      // diagnostic, and the CLI's stderr for that failure is the page itself, so neither is appended and nothing restarts.
+      if (normalizedProviderFailure(reportedFailure))
+        return yield* new ExternalAgentFailure({
+          message: reportedFailure,
+          hint: 'The provider failed, not the turn: nothing is left running here. Call agent.run again once the provider answers (`mao doctor` shows the CLI versions), and check any effects the turn already ran.',
+        })
       return yield* new ExternalAgentFailure({
         message: `the external agent reported a failure: ${reportedFailure}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
         hint: failureHint(deps.binary, fullAccess, deps.protocol.failureHint),
       })
+    }
     // The worker killed the turn at its limit: that is a timeout, not a crash, and the recovery path raises the limit.
     if (outcome.timedOutAfterMs !== undefined)
       return yield* new ExternalAgentFailure({
