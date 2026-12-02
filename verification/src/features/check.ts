@@ -192,6 +192,129 @@ const writeCaps = Effect.fn('features caps write')(function* (options: { readonl
 })
 
 /**
+ * A capture's header, and nothing past it: the 8-byte PNG signature, the IHDR chunk's 4-byte length and 4-byte type, then
+ * the 13 bytes of IHDR data whose first 8 are the width and height. A bounded read is the whole of the format check, so
+ * a multi-megabyte screenshot costs 29 bytes here.
+ */
+const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const
+const pngHeaderLength = 29
+const ihdrLength = 13
+const ihdr = [0x49, 0x48, 0x44, 0x52] as const
+
+/** A PNG's declared size from its first 29 bytes, or `undefined` when those bytes are not a PNG header. */
+const pngSize = (header: Uint8Array): { readonly width: number; readonly height: number } | undefined => {
+  if (header.length < pngHeaderLength) return undefined
+  if (pngSignature.some((byte, index) => header[index] !== byte)) return undefined
+  if (header[8] !== 0 || header[9] !== 0 || header[10] !== 0 || header[11] !== ihdrLength) return undefined
+  if (ihdr.some((byte, index) => header[12 + index] !== byte)) return undefined
+  const view = new DataView(header.buffer, header.byteOffset, pngHeaderLength)
+  return { width: view.getUint32(16), height: view.getUint32(20) }
+}
+
+/** A capture the check accepts: the file's real path, so two names for one file collapse into one target. */
+interface Capture {
+  readonly ok: true
+  readonly real: string
+}
+
+/** A capture the check refuses, with the edit that resolves it. */
+interface Refused {
+  readonly ok: false
+  readonly message: string
+  readonly fix: string
+}
+
+const refused = (message: string, fix: string): Refused => ({ ok: false, message, fix })
+
+/**
+ * One screenshot a `features.json` names, as a capture: a repository-relative regular `.png` whose resolved path (symlinks
+ * followed) stays in the checkout, whose header is a PNG signature and a 13-byte IHDR with a positive width and height.
+ * The header says the file is a capture, never that it shows the feature: pixels belong to the reviewer and the browser.
+ */
+const capture = Effect.fn('features capture')(function* (options: {
+  readonly repoRoot: string
+  readonly repoRootReal: string
+  readonly file: string
+  readonly missing: string
+  readonly missingFix: string
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const resolved = path.resolve(options.repoRoot, options.file)
+  const relative = path.relative(options.repoRoot, resolved)
+  const inside = !path.isAbsolute(options.file) && relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`)
+  if (!inside) return refused(options.missing, options.missingFix)
+  const info = yield* Effect.result(fs.stat(resolved))
+  if (info._tag === 'Failure' || info.success.type !== 'File') return refused(options.missing, options.missingFix)
+  const real = yield* Effect.result(fs.realPath(resolved))
+  if (real._tag === 'Failure') return refused(options.missing, options.missingFix)
+  const fromRoot = path.relative(options.repoRootReal, real.success)
+  const stillInside = fromRoot !== '' && fromRoot !== '..' && !fromRoot.startsWith(`..${path.sep}`) && !path.isAbsolute(fromRoot)
+  if (!stillInside)
+    return refused(
+      `${options.file} resolves outside the repository`,
+      'Commit the capture in the checkout and name that path, never a symlink to a file outside the repository.',
+    )
+  if (!options.file.endsWith('.png'))
+    return refused(
+      `${options.file} is not a .png file`,
+      'Re-capture it as a PNG (`shot --feature`, or a system test with MAOCODE_SCREENSHOTS=1) and name the file it writes.',
+    )
+  const header = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const open = yield* Effect.result(fs.open(resolved))
+      if (open._tag === 'Failure') return undefined
+      const read = yield* Effect.result(open.success.readAlloc(pngHeaderLength))
+      return read._tag === 'Success' ? read.success : undefined
+    }),
+  )
+  const size = header === undefined || header._tag === 'None' ? undefined : pngSize(header.value)
+  if (size === undefined || size.width <= 0 || size.height <= 0)
+    return refused(
+      `${options.file} is not a PNG image`,
+      'Re-capture it as a PNG (`shot --feature`, or a system test with MAOCODE_SCREENSHOTS=1) and name the file it writes.',
+    )
+  return { ok: true, real: real.success } satisfies Capture
+})
+
+/**
+ * Every screenshot one feature names, each one a capture, and no two of them the same file: the legacy pair and the web
+ * evidence's two captures are the desktop and the phone, two pictures, so one file named twice proves one of them.
+ */
+const captures = Effect.fn('features captures')(function* (options: {
+  readonly repoRoot: string
+  readonly repoRootReal: string
+  readonly files: ReadonlyArray<string>
+  readonly missing: (file: string) => string
+  readonly missingFix: string
+  readonly at: (message: string, fix: string) => void
+}) {
+  const seen = new Array<{ readonly file: string; readonly real: string }>()
+  for (const file of options.files) {
+    const checked = yield* capture({
+      repoRoot: options.repoRoot,
+      repoRootReal: options.repoRootReal,
+      file,
+      missing: options.missing(file),
+      missingFix: options.missingFix,
+    })
+    if (!checked.ok) {
+      options.at(checked.message, checked.fix)
+      continue
+    }
+    const earlier = seen.find(each => each.real === checked.real)
+    if (earlier !== undefined) {
+      options.at(
+        `${file} and ${earlier.file} are the same file`,
+        'Capture two distinct screenshots: the desktop and the phone are two pictures, never one file named twice.',
+      )
+      continue
+    }
+    seen.push({ file, real: checked.real })
+  }
+})
+
+/**
  * Decode every `features.json`, then check it: a proof's file and test name, a recording, both screenshots, an
  * operation the feature map lists, a VISION.md line, a duplicate id. Counts `missing` per plugin for the cap.
  */
@@ -201,6 +324,9 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
   const findings = new Array<Finding>()
   const decoded = new Array<Catalog>()
   const paths = yield* catalogs(options.repoRoot)
+  // A capture's resolved path is compared against this one, so a checkout reached through a symlink (`/var` → `/private/var`
+  // on macOS) does not read as every file being outside it.
+  const repoRootReal = yield* fs.realPath(options.repoRoot).pipe(Effect.orElseSucceed(() => options.repoRoot))
   const broken = (plugin: string, feature: string, message: string, fix: string) => findings.push({ plugin, feature, kind: 'broken', message, fix })
 
   const mapText = yield* Effect.result(fs.readFileString(path.join(options.repoRoot, ...featureMapPath)))
@@ -318,7 +444,7 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
               `Name a scene that paints ${surface} for evidence.${surface}.scenes.`,
             )
         }
-        for (const evidenceFile of [...evidence.screenshots, ...evidence.recordings]) {
+        for (const evidenceFile of surface === 'web' ? evidence.recordings : [...evidence.screenshots, ...evidence.recordings]) {
           const resolved = path.resolve(options.repoRoot, evidenceFile)
           const relative = path.relative(options.repoRoot, resolved)
           const inside = !path.isAbsolute(evidenceFile) && relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`)
@@ -332,6 +458,17 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
               'Capture the evidence and use its repository-relative file path, never a folder or a path outside the repository.',
             )
         }
+        // A Web capture is a real PNG inside the checkout, and the desktop and the phone are two of them. The TUI's
+        // snapshots and the CLI's recordings stay text: the capture rule is the web surface's alone.
+        if (surface === 'web')
+          yield* captures({
+            repoRoot: options.repoRoot,
+            repoRootReal,
+            files: evidence.screenshots,
+            missing: file => `${file} does not exist in the repository`,
+            missingFix: 'Capture the evidence and use its repository-relative file path, never a folder or a path outside the repository.',
+            at,
+          })
       }
       if (sceneMissing && feature.evidence !== undefined) findings.push(sceneMissingFinding())
 
@@ -342,10 +479,14 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
           continue
         }
         if (proof.kind === 'screenshot') {
-          const shots = [proof.desktop, ...(proof.phone === undefined ? [] : [proof.phone])]
-          for (const shot of shots)
-            if (!(yield* fs.exists(path.join(options.repoRoot, shot))))
-              at(`${shot} does not exist`, 'Capture the pair (`shot --feature`, or a system test with MAOCODE_SCREENSHOTS=1) and commit it.')
+          yield* captures({
+            repoRoot: options.repoRoot,
+            repoRootReal,
+            files: [proof.desktop, ...(proof.phone === undefined ? [] : [proof.phone])],
+            missing: shot => `${shot} does not exist`,
+            missingFix: 'Capture the pair (`shot --feature`, or a system test with MAOCODE_SCREENSHOTS=1) and commit it.',
+            at,
+          })
           continue
         }
         if (proof.kind === 'debt' || proof.kind === 'periodic') continue
