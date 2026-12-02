@@ -225,8 +225,11 @@ const astroBuild = (options: { readonly site: string; readonly out: string }) =>
       const outDirectory = { MAOCODE_DOCS_OUT_DIR: options.out }
       const env = { ASTRO_TELEMETRY_DISABLED: '1', ...outDirectory }
       const handle = yield* spawner.spawn(
-        ChildProcess.make(host.execPath, [path.join(options.site, '..', 'node_modules', 'astro', 'bin', 'astro.mjs'), 'build'], {
-          cwd: options.site,
+        // Astro stages prerendered assets under the output directory only when that directory is inside its working
+        // directory, and otherwise under <site>/.astro, then renames them across: EXDEV when the output is on another
+        // filesystem (a tmpfs /tmp). Running from the output directory with --root keeps both on one filesystem.
+        ChildProcess.make(host.execPath, [path.join(options.site, '..', 'node_modules', 'astro', 'bin', 'astro.mjs'), 'build', '--root', options.site], {
+          cwd: options.out,
           stdin: 'ignore',
           env,
           extendEnv: true,
