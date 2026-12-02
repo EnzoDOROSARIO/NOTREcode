@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { chromium, type Page } from '@playwright/test'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Option, Path } from 'effect'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { sceneIsland } from '../sandbox/islands.ts'
 import { sandboxIndex, serveSandbox } from '../sandbox/serve.ts'
@@ -93,6 +93,40 @@ describe('the scene captures', () => {
         ])
         assert.strictEqual(new Set(names).size, names.length, 'two scenes never share a capture')
         for (const file of files) assert.strictEqual(path.dirname(file), path.join(appRoot(path), 'artifacts'))
+      }),
+    )
+
+    /**
+     * The file, not just its name: the naming check above derives every name from the declarations alone, so it keeps
+     * passing while a scene's committed PNG is gone and the docs and the feature references embed a broken picture. This
+     * reads the disk where the writer puts a capture (`captureFile`, same viewport and scheme), opens no browser and
+     * writes nothing, so a normal run requires the evidence without refreshing it.
+     *
+     * Terminal-only declarations stay out: a plugin the viewer cannot mount (the TUI Config screen) has no page to
+     * photograph, so requiring a PNG for it would demand a picture nobody can take.
+     */
+    it.effect('requires a committed capture for every web-mountable scene', () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
+        const repository = path.resolve(import.meta.dirname, '../../..')
+        const index = yield* SceneIndex.discover(repository)
+        const root = appRoot(path)
+        const mounted = index.filter(entry => sceneIsland(entry.scenes.plugin) !== undefined).flatMap(entry => entry.scenes.scenes)
+        assert.isAtLeast(mounted.length, 1, 'the index declares web-mountable scenes to require committed captures for')
+        for (const scene of mounted) {
+          const file = yield* captureFile({
+            root,
+            scene: scene.id,
+            viewport: scene.viewport === 'phone' ? '390' : '1280',
+            scheme: captureScheme,
+          })
+          const info = yield* fs.stat(file).pipe(Effect.option)
+          assert.isTrue(
+            Option.isSome(info) && info.value.type === 'File' && Number(info.value.size) > 0,
+            `${scene.id}: no committed capture at ${path.relative(repository, file)} — write it with \`MAOCODE_SCREENSHOTS=1 pnpm exec vitest run --project system apps/web/test/scene-captures.system.test.ts\``,
+          )
+        }
       }),
     )
 
