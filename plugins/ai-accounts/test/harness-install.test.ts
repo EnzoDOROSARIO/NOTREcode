@@ -5,9 +5,10 @@ import { harnessInstall, harnessInstallPlan, type HarnessInstallPlan } from '../
 import { accountsKernel, sentinel, withEnv } from './harness.ts'
 
 /**
- * A scratch root for fixture executables, removed with the test scope. `/usr/bin:/bin` stay on PATH after it, so a
- * fixture script can call `chmod`; no install prefix a real CLI uses is on it, so a developer's own `claude` never
- * decides these assertions.
+ * A scratch root for fixture executables, removed with the test scope. It is the whole PATH: a host directory such as
+ * `/usr/bin` holds whatever that machine installed (CircleCI's image ships `pipx` there), so neither a developer's nor a
+ * CI image's own `claude`, `uv` or `pipx` decides these assertions. Fixture scripts call `/bin/cat` and `/bin/chmod` by
+ * absolute path instead.
  */
 const fixtureRoot = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -17,7 +18,7 @@ const fixtureRoot = Effect.gen(function* () {
   yield* fs.makeDirectory(bin, { recursive: true })
   const file = (name: string, body: string, mode = 0o755) =>
     fs.writeFileString(path.join(bin, name), body).pipe(Effect.andThen(fs.chmod(path.join(bin, name), mode)))
-  return { root, bin, file, searchPath: `${bin}:/usr/bin:/bin` }
+  return { root, bin, file, searchPath: bin }
 }).pipe(Effect.provide(NodeServices.layer))
 
 /** An official installer, faked at the boundary: it never downloads anything, and it writes what a real one would. */
@@ -30,7 +31,7 @@ const installer = (options: { readonly witness: string; readonly installs?: stri
     `printf x >> '${options.witness}'`,
     ...(options.installs === undefined
       ? []
-      : [`cat > '${options.installs}' <<'CLI'`, '#!/bin/sh', "printf '2.1.314 (Claude Code)\\n'", 'CLI', `chmod 755 '${options.installs}'`]),
+      : [`/bin/cat > '${options.installs}' <<'CLI'`, '#!/bin/sh', "printf '2.1.314 (Claude Code)\\n'", 'CLI', `/bin/chmod 755 '${options.installs}'`]),
     'exit 0',
     '',
   ].join('\n')
