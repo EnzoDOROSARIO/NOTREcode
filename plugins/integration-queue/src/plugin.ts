@@ -32,6 +32,7 @@ import {
   IntegrationStorageFailure,
   IntegrationQueueOptions,
   type IntegrationStatus,
+  IntegrationSourcePinConflict,
   IntegrationWorkspaceUnavailable,
   integrationsCancel,
   integrationsEnqueue,
@@ -68,6 +69,8 @@ const BatchUnitRun = Schema.Struct({
   entryId: Schema.String,
   thread: Schema.String,
   description: Schema.optionalKey(Schema.String),
+  /** The reviewed source the entry pinned: the commit its working copy must still be at for this attempt to stack it. */
+  expectedSourceCommit: Schema.optionalKey(Schema.String),
 })
 type BatchUnitRun = typeof BatchUnitRun.Type
 
@@ -137,8 +140,12 @@ const StackOutput = Schema.Struct({
       thread: Schema.String,
       /** The revision this unit lands: the change id its stack reported. */
       changeId: Schema.String,
+      /** The commit the unit's tip was at after the stack; for a unit left alone, the commit it was found at. */
+      commitId: Schema.String.pipe(Schema.withDecodingDefaultKey(Effect.succeed(''))),
       conflicts: Schema.Array(Schema.String),
       upToDate: Schema.Boolean,
+      /** The unit's working copy was not at its pinned source, so the stack left it alone: it is out of the batch. */
+      sourceChanged: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
     }),
   ),
 })
@@ -247,6 +254,17 @@ const landedNote = (entry: IntegrationEntry, gateResult: ChecksOutput) => {
 
 const exhaustedText = (entry: IntegrationEntry, note: string | null) =>
   `Integration ${entry.id.slice(0, 8)} onto ${entry.base} could not land: its base moved under all ${entry.attempts} attempt(s) (\`integration-queue.maxAttempts\`). ${note ?? 'the landing did not say why'} Enqueue again once the base settles.`
+
+/**
+ * A pinned unit whose working copy moved away from the commit a person reviewed. The pin is never refreshed from the
+ * workspace: landing the new revision is a decision the person makes again, so the recovery names that exact command.
+ */
+const sourceChangedText = (entry: IntegrationEntry, actual: string) => {
+  const reviewed = entry.expectedSourceCommit === null || entry.expectedSourceCommit === undefined ? 'nothing' : entry.expectedSourceCommit.slice(0, 12)
+  const found = actual === '' ? 'a revision the workspace no longer reports' : actual
+  const pin = actual === '' ? '<commit id>' : actual
+  return `Integration ${entry.id.slice(0, 8)} onto ${entry.base} parked: the expected source moved since it was reviewed (reviewed ${reviewed}, the working copy is at ${found}), so nothing of thread ${entry.thread} was stacked or checked. Review the new revision, then run \`mao integrations enqueue ${entry.thread} --expected-source-commit ${pin}\`.`
+}
 
 const recoveryText = (entry: IntegrationEntry) =>
   entry.status === 'conflicted'
@@ -710,11 +728,13 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
           yield* Effect.forEach(claimed, entry => PubSub.publish(changes, { ...entry, status: 'running', runId, startedAt: entry.startedAt }), {
             discard: true,
           })
-          const units: ReadonlyArray<BatchUnitRun> = claimed.map(entry =>
-            entry.description === null
-              ? { entryId: entry.id, thread: entry.thread }
-              : { entryId: entry.id, thread: entry.thread, description: entry.description },
-          )
+          const units: ReadonlyArray<BatchUnitRun> = claimed.map(entry => {
+            const unit = { entryId: entry.id, thread: entry.thread }
+            const described = entry.description === null ? unit : { ...unit, description: entry.description }
+            const pin = entry.expectedSourceCommit
+            // The pin travels with the durable run, so a resumed attempt compares the same commit the enqueue recorded.
+            return pin === null || pin === undefined ? described : { ...described, expectedSourceCommit: pin }
+          })
           const input: BatchRunInput = { target, units: [...units] }
           driving.add(runId)
           const started = yield* Effect.result(
@@ -809,7 +829,21 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
           const kernel = yield* Kernel
           const invocation = yield* CurrentInvocation
           const existing = yield* store.active(input.thread)
-          if (existing !== undefined) return existing
+          if (existing !== undefined) {
+            // One entry per thread in flight, so the pin it carries is the one that lands: a second enqueue naming another
+            // reviewed commit would leave the caller believing a source nobody queued is what lands.
+            const queued = existing.expectedSourceCommit ?? null
+            if (queued !== (input.expectedSourceCommit ?? null))
+              return yield* new IntegrationSourcePinConflict({
+                thread: input.thread,
+                id: existing.id,
+                expectedSourceCommit: input.expectedSourceCommit ?? null,
+                activeExpectedSourceCommit: queued,
+                message: `thread ${input.thread} already has integration ${existing.id.slice(0, 8)} queued for a ${queued === null ? 'source nobody pinned' : `source pinned at ${queued}`}`,
+                hint: `Cancel it (\`mao integrations cancel ${existing.id.slice(0, 8)}\`) and enqueue again to land another source, or read the queued one with \`mao integrations list ${input.thread}\`.`,
+              })
+            return existing
+          }
           const workspace = yield* workspaceOf(kernel, input.thread)
           // An executor has no VCS on the worker, so it cannot describe: an enqueue that names no description lands under the
           // thread's title, and a title the queue cannot read falls back to a line that still names the thread.
@@ -838,6 +872,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
             conflicts: [],
             failedChecks: [],
             note: submitOnly ? waitForServe : null,
+            expectedSourceCommit: input.expectedSourceCommit ?? null,
           }
           yield* store.insert(entry)
           yield* PubSub.publish(changes, entry)
@@ -1125,16 +1160,35 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
                 readonly entry: IntegrationEntry
                 readonly thread: string
                 readonly changeId: string
+                /** The commit the unit's tip was at after the stack; for a unit left alone, the commit it was found at. */
+                readonly commitId: string
                 readonly conflicts: ReadonlyArray<string>
                 readonly upToDate: boolean
+                /** The stack found the unit's working copy away from its pinned source and did not touch it. */
+                readonly sourceChanged: boolean
               }
               const toStacked = (output: StackOutput): ReadonlyArray<Stacked> =>
                 output.units.flatMap(unit => {
                   const entry = byId.get(unit.entryId)
                   return entry === undefined
                     ? []
-                    : [{ entry, thread: unit.thread, changeId: unit.changeId, conflicts: unit.conflicts, upToDate: unit.upToDate }]
+                    : [
+                        {
+                          entry,
+                          thread: unit.thread,
+                          changeId: unit.changeId,
+                          commitId: unit.commitId,
+                          conflicts: unit.conflicts,
+                          upToDate: unit.upToDate,
+                          sourceChanged: unit.sourceChanged,
+                        },
+                      ]
                 })
+              /**
+               * The entries whose pinned source this run has already read: the check is a first look, because everything
+               * the batch stacks afterwards is the batch's own rewrite of that working copy.
+               */
+              const sourceChecked = new Set<string>()
 
               /** Builds (or rebuilds) the stack for `members` on the scratch bookmark: one gate run then sees them all. */
               /** One member of a stack: its thread, its entry, and the two optional things `workspaces.stack` takes. */
@@ -1144,14 +1198,26 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
                 readonly description?: string | undefined
                 /** The revision the unit sits on now: the base unless it is restacked behind a unit already in the stack. */
                 readonly from?: string | undefined
+                /** The source a person reviewed, until this run has compared the unit's working copy against it. */
+                readonly expectedSource?: string | undefined
               }
-              /** The member in the shape `workspaces.stack` takes: an absent optional key stays absent. */
-              const unitOf = (input: Member) => {
-                if (input.description !== undefined && input.from !== undefined)
-                  return { thread: input.thread, description: input.description, from: input.from }
-                if (input.description !== undefined) return { thread: input.thread, description: input.description }
-                if (input.from !== undefined) return { thread: input.thread, from: input.from }
-                return { thread: input.thread }
+              /** One unit as `workspaces.stack` takes it: each optional key added only when this batch has something to say. */
+              type StackUnitInput = {
+                thread: string
+                description?: string
+                from?: string
+                expectedSource?: string
+              }
+              /**
+               * The member in the shape `workspaces.stack` takes: an absent optional key stays absent, and the pin is only
+               * sent for a unit this run has not compared yet.
+               */
+              const unitOf = (input: Member): StackUnitInput => {
+                const unit: StackUnitInput = { thread: input.thread }
+                if (input.description !== undefined) unit.description = input.description
+                if (input.from !== undefined) unit.from = input.from
+                if (input.expectedSource !== undefined && !sourceChecked.has(input.entryId)) unit.expectedSource = input.expectedSource
+                return unit
               }
 
               const stack = (members: ReadonlyArray<Member>, depth: number) =>
@@ -1182,6 +1248,9 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
                             topCommit: '',
                             units: [],
                           } satisfies StackOutput
+                        // Every pin this stack was given has now been compared: what the batch does to those working copies
+                        // from here on is its own rewrite, never a source changing under the landing.
+                        for (const member of members) if (member.expectedSource !== undefined) sourceChecked.add(member.entryId)
                         // A gate over this stack keys its cache lookup on exactly the tree the stack produced.
                         if (called.success.topCommit !== '') tree = called.success.topCommit
                         return {
@@ -1193,8 +1262,10 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
                             entryId: members.find(member => member.thread === unit.thread)?.entryId ?? '',
                             thread: unit.thread,
                             changeId: unit.changeId,
+                            commitId: unit.commitId,
                             conflicts: unit.conflicts.map(conflictLine),
                             upToDate: unit.upToDate,
+                            sourceChanged: unit.sourceChanged === true,
                           })),
                         } satisfies StackOutput
                       }),
@@ -1434,7 +1505,15 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
                       continue
                     }
                     // The gate reads the workspace this entry was rebased in: the unit stands in for a stack of one.
-                    const alone: Stacked = { entry: unit.entry, thread: unit.thread, changeId: '', conflicts: [], upToDate: false }
+                    const alone: Stacked = {
+                      entry: unit.entry,
+                      thread: unit.thread,
+                      changeId: '',
+                      commitId: '',
+                      conflicts: [],
+                      upToDate: false,
+                      sourceChanged: false,
+                    }
                     const gateResult = yield* gate([alone], alone, depth)
                     if (gateResult.verdict === 'refused') {
                       yield* record(unit.entry, {
@@ -1537,6 +1616,11 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
                   const good: Array<Stacked> = []
                   // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each entry settles once, in queue order
                   for (const unit of stacked) {
+                    // The reviewed source is gone: the unit is out of the batch, and no gate runs over it.
+                    if (unit.sourceChanged) {
+                      yield* record(unit.entry, { status: 'refused', note: sourceChangedText(unit.entry, unit.commitId) })
+                      continue
+                    }
                     if (unit.conflicts.length > 0) {
                       yield* record(unit.entry, { status: 'conflicted', note: parkedNote(unit.entry, unit.conflicts), conflicts: unit.conflicts })
                       continue
@@ -1553,7 +1637,12 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
               const head = units[0]
               const body = Effect.gen(function* () {
                 const built = yield* stack(
-                  units.map(unit => ({ thread: unit.thread, entryId: unit.entry.id, description: unit.description })),
+                  units.map(unit => ({
+                    thread: unit.thread,
+                    entryId: unit.entry.id,
+                    description: unit.description,
+                    expectedSource: unit.entry.expectedSourceCommit ?? undefined,
+                  })),
                   0,
                 )
                 if (built.error !== null) {
@@ -1573,6 +1662,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
                 )
                 // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each leftover lands alone, in queue order
                 for (const leftover of leftovers) {
+                  // No pin: the first stack of this run already compared it, and this unit's working copy is that stack's
+                  // own rewrite (moved back onto the base), not a source changing under the landing.
                   const alone = yield* stack([{ thread: leftover.thread, entryId: leftover.entry.id, description: leftover.entry.description ?? undefined }], 1)
                   if (alone.error !== null) {
                     yield* record(leftover.entry, { status: 'failed', note: `the rebase failed: ${alone.error}` })

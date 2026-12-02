@@ -88,6 +88,17 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '007-integration-expected-source',
+    /**
+     * The reviewed source a landing may stage, on the row: what a person approved outlives the process that recorded it,
+     * because the working copy is compared against it right before the stack rewrites it. Null on an entry nobody
+     * pinned, and never written from the workspace afterwards.
+     */
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql`ALTER TABLE integration_entries ADD COLUMN expected_source_commit TEXT`.pipe(Effect.asVoid),
+    ),
+  },
 ]
 
 const storageFailure = (cause: { readonly message: string }) =>
@@ -115,6 +126,7 @@ const Row = Schema.Struct({
   failed_checks: Schema.String,
   note: Schema.NullOr(Schema.String),
   phases: Schema.String,
+  expected_source_commit: Schema.NullOr(Schema.String),
 })
 type Row = typeof Row.Type
 
@@ -146,6 +158,7 @@ const toEntry = (row: Row) =>
       failedChecks: [...failedChecks],
       note: row.note,
       phases,
+      expectedSourceCommit: row.expected_source_commit,
     } satisfies IntegrationEntry
   })
 
@@ -186,11 +199,11 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
 
   const insert = (entry: IntegrationEntry) =>
     sql`INSERT INTO integration_entries (id, thread, project, base, target, status, attempts, run_id, description, requested_by, enqueued_at,
-        started_at, settled_at, check_run_id, conflicts, failed_checks, note, phases)
+        started_at, settled_at, check_run_id, conflicts, failed_checks, note, phases, expected_source_commit)
       VALUES (${entry.id}, ${entry.thread}, ${entry.project}, ${entry.base}, ${entry.target}, ${entry.status}, ${entry.attempts}, ${entry.runId},
         ${entry.description}, ${JSON.stringify(entry.requestedBy)}, ${entry.enqueuedAt}, ${entry.startedAt}, ${entry.settledAt},
         ${entry.checkRunId}, ${JSON.stringify(entry.conflicts)}, ${JSON.stringify(entry.failedChecks)}, ${entry.note},
-        ${JSON.stringify(entry.phases ?? {})})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+        ${JSON.stringify(entry.phases ?? {})}, ${entry.expectedSourceCommit ?? null})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
   const get = (id: string) => Effect.map(read(sql`SELECT * FROM integration_entries WHERE id = ${id}`), rows => rows[0])
 

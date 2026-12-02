@@ -97,6 +97,12 @@ export const IntegrationEntry = Schema.Struct({
    * landing, next to `attempts`. Absent on an entry that settled before any phase was measured.
    */
   phases: Schema.optionalKey(IntegrationPhases),
+  /**
+   * The full commit id of the thread's working copy that a person reviewed, when the enqueue pinned one. The stack
+   * compares it against the working copy itself right before it rewrites that unit: a source that moved parks the entry
+   * without a gate. Never refreshed from the workspace, and absent on an entry nobody pinned.
+   */
+  expectedSourceCommit: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 export type IntegrationEntry = typeof IntegrationEntry.Type
 
@@ -137,12 +143,29 @@ export class IntegrationIdInvalid extends Schema.TaggedError<IntegrationIdInvali
   hint: Schema.String,
 }) {}
 
+/**
+ * A thread already has an entry in flight whose reviewed source is not the one this call names: landing one of the two
+ * would land a candidate nobody agreed on, so the second enqueue is refused and the caller picks.
+ */
+export class IntegrationSourcePinConflict extends Schema.TaggedError<IntegrationSourcePinConflict>()('IntegrationSourcePinConflict', {
+  thread: Schema.String,
+  /** The entry already queued or running: the one a `cancel` or an `integrations list` names. */
+  id: Schema.String,
+  /** The reviewed source this call asked for; null when it named none. */
+  expectedSourceCommit: Schema.NullOr(Schema.String),
+  /** The reviewed source the queued entry pins; null when that enqueue named none. */
+  activeExpectedSourceCommit: Schema.NullOr(Schema.String),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 const IntegrationError = Schema.Union([
   IntegrationNotFound,
   IntegrationStorageFailure,
   IntegrationWorkspaceUnavailable,
   IntegrationNotCancellable,
   IntegrationIdInvalid,
+  IntegrationSourcePinConflict,
 ])
 
 /** `plugins.builtin.integration-queue.config`; everything optional, and off is the builtin's default. */
@@ -227,12 +250,24 @@ const EnqueueDescription = Schema.optionalKey(
   }),
 )
 
+/** A full commit id: 40 hex characters of a SHA-1 repository, 64 of a SHA-256 one. An abbreviation pins nothing. */
+const EnqueueExpectedSourceCommit = Schema.optionalKey(
+  Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$|^[0-9a-f]{64}$/u)).annotate({
+    description:
+      'The full commit id of the thread’s working copy that was reviewed and is what this landing may stage: a working copy found elsewhere parks the entry without running the checks on it. Default: no pin.',
+  }),
+)
+
 export const integrationsEnqueue = defineOperation({
   id: 'integrations.enqueue',
   kind: 'mutation',
   description:
-    'Queues a thread workspace for integration onto its base: the queue stacks up to `integration-queue.batchSize` queued entries of a target on one scratch bookmark, runs the project checks once on the stack, then lands the whole stack, one batch at a time per target; a red batch is bisected so the culprit costs O(log N) checks runs and every other entry still lands. A conflict or a failing check parks the entry and posts the recovery to the thread; a base that moved under the landing requeues the entry while its attempts last. Idempotent: a thread already queued or running returns that entry. Runs only when the user asked.',
-  input: Schema.Struct({ thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)), description: EnqueueDescription }),
+    'Queues a thread workspace for integration onto its base: the queue stacks up to `integration-queue.batchSize` queued entries of a target on one scratch bookmark, runs the project checks once on the stack, then lands the whole stack, one batch at a time per target; a red batch is bisected so the culprit costs O(log N) checks runs and every other entry still lands. `expectedSourceCommit` pins the source a person reviewed: the working copy is compared against it right before the stack rewrites it, and one that moved parks the entry without a gate, without a push and without the pin being refreshed. A conflict or a failing check parks the entry and posts the recovery to the thread; a base that moved under the landing requeues the entry while its attempts last. Idempotent: a thread already queued or running returns that entry, and refuses with `IntegrationSourcePinConflict` when the queued one pins another commit. Runs only when the user asked.',
+  input: Schema.Struct({
+    thread: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+    description: EnqueueDescription,
+    expectedSourceCommit: EnqueueExpectedSourceCommit,
+  }),
   output: IntegrationEntry,
   error: IntegrationError,
 })

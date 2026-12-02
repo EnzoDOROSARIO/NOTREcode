@@ -500,6 +500,12 @@ const StackUnit = Schema.Struct({
    * entries after a culprit without dragging the culprit's revisions along.
    */
   from: Schema.optionalKey(Schema.String),
+  /**
+   * The full commit id this unit's working copy (`@`) was at when a person reviewed it. It is compared against the
+   * working copy itself before anything is rewritten: a unit found elsewhere is left untouched and comes back with
+   * `sourceChanged`, so the caller asks for a fresh review instead of landing what nobody read.
+   */
+  expectedSource: Schema.optionalKey(Schema.String),
 })
 
 /** Where one unit of a stack ended: on the scratch bookmark, or back on the base because it conflicted. */
@@ -507,18 +513,27 @@ export const WorkspaceStackUnit = Schema.Struct({
   thread: Schema.String,
   /** The unit's oldest-to-newest tip after the stack: the change id landing names, stable across a rewrite. */
   changeId: Schema.String,
+  /**
+   * The commit the unit's tip was at after the stack — or, for a unit whose pinned source moved, the commit its working
+   * copy was at when the stack looked, which is the one a person reviews next.
+   */
   commitId: Schema.String,
   revisions: Schema.Array(Revision),
   /** The revisions the stack left conflicted; non-empty means the unit is back on the base, out of the stack. */
   conflicts: Schema.Array(Revision),
   upToDate: Schema.Boolean,
+  /**
+   * The unit's working copy was not at its `expectedSource`, so this call left it exactly as it found it: nothing of it
+   * was rebased, and it is not part of the stack.
+   */
+  sourceChanged: Schema.optionalKey(Schema.Boolean),
 })
 export type WorkspaceStackUnit = typeof WorkspaceStackUnit.Type
 
 export const workspacesStack = defineOperation({
   id: 'workspaces.stack',
   kind: 'mutation',
-  description: `Stacks several thread workspaces' revisions on one scratch bookmark that starts at the base, in the order given, so one gate run sees all of them: each unit is rebased onto the previous unit's tip, and a unit whose rebase conflicts is moved back onto the base and reported with its conflicts. With \`fetch\` the base is read from that remote first, so the stack starts where the remote is; without it nothing is fetched. The base itself never moves (use \`workspaces.stackLand\`); nothing is pushed. Deleting the bookmark is \`workspaces.stackDrop\`. ${mutates}`,
+  description: `Stacks several thread workspaces' revisions on one scratch bookmark that starts at the base, in the order given, so one gate run sees all of them: each unit is rebased onto the previous unit's tip, and a unit whose rebase conflicts is moved back onto the base and reported with its conflicts. A unit given \`expectedSource\` is compared against its working copy first: one found at another commit is not rewritten at all and comes back with \`sourceChanged\`, so a source nobody reviewed is never stacked. With \`fetch\` the base is read from that remote first, so the stack starts where the remote is; without it nothing is fetched. The base itself never moves (use \`workspaces.stackLand\`); nothing is pushed. Deleting the bookmark is \`workspaces.stackDrop\`. ${mutates}`,
   input: Schema.Struct({
     /** The scratch bookmark: created at the base, moved up as each unit stacks. Local, never pushed. */
     bookmark: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({

@@ -1215,12 +1215,21 @@ export const workspaceContributions = ({
           }
           const baseCommit = yield* jj.text(['log', '--no-graph', '-r', repo.base, '-T', 'commit_id'], { cwd: repo.project })
           // Each unit's own revisions, read before anything moves: a change id survives every rewrite below.
+          // A pinned unit's working copy is read here too, from the workspace itself: the stored revision is the last
+          // snapshot's answer, and what a person reviewed is whether the working copy still sits at that commit.
           const heads = yield* Effect.forEach(
             units,
             entry =>
               Effect.gen(function* () {
                 const head = yield* jj.changeId('@', { cwd: entry.repo.path })
-                return { head, revisions: yield* jj.log(`(${repo.base})..(${head})`, { cwd: entry.repo.path }) }
+                const expected = entry.unit.expectedSource
+                const source = expected === undefined ? '' : yield* jj.text(['log', '--no-graph', '-r', '@', '-T', 'commit_id'], { cwd: entry.repo.path })
+                return {
+                  head,
+                  source,
+                  sourceChanged: expected !== undefined && source !== expected,
+                  revisions: yield* jj.log(`(${repo.base})..(${head})`, { cwd: entry.repo.path }),
+                }
               }),
             { concurrency: 1 },
           )
@@ -1228,8 +1237,10 @@ export const workspaceContributions = ({
           const anchor = (index: number) => `(${units[index]?.unit.from ?? repo.base})`
           // Everything back onto the base first, so a stack is idempotent whatever a previous run or a bisection left.
           // Last unit first, each range its own revisions: the rewrites below and the flattening never touch two units.
+          // A unit whose pinned source moved is left untouched, here and below.
+          const flattenable = heads.flatMap((current, position) => (current.sourceChanged ? [] : [position]))
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each unit must leave the stack before the next one is read
-          for (const index of heads.map((_, position) => position).toReversed())
+          for (const index of flattenable.toReversed())
             yield* jj.text(['rebase', '-r', `${anchor(index)}..(${heads[index]?.head ?? repo.base})`, '-d', repo.base], { cwd: repo.project })
           const bookmarks = (yield* jj.text(['bookmark', 'list', '-T', 'name ++ "\n"'], { cwd: repo.project }))
             .split('\n')
@@ -1245,6 +1256,20 @@ export const workspaceContributions = ({
           for (const [index, entry] of units.entries()) {
             const current = heads[index]
             const revisions = current?.revisions ?? []
+            // The source a person reviewed is gone: the unit stays exactly where it is, and the caller asks for a review
+            // instead of landing a revision nobody read.
+            if (current !== undefined && current.sourceChanged) {
+              stacked.push({
+                thread: entry.workspace.thread,
+                changeId: current.head,
+                commitId: current.source,
+                revisions,
+                conflicts: [],
+                upToDate: false,
+                sourceChanged: true,
+              })
+              continue
+            }
             // Where this unit lands: its newest revision that changes something. An empty working-copy commit above it stays
             // with the thread, a sibling of the next unit, so the target never gains an empty commit per entry.
             const tip = revisions.find(revision => !revision.empty)
