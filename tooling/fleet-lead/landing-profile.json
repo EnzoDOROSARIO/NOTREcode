@@ -1,0 +1,80 @@
+{
+  "integration-queue": {
+    "requireChecks": true,
+    "batchSize": 6,
+    "remote": {
+      "name": "origin",
+      "fetch": true,
+      "push": false
+    }
+  },
+  "project-checks": {
+    "checks": [
+      {
+        "id": "install",
+        "label": "frozen install",
+        "command": "pnpm",
+        "args": ["install", "--frozen-lockfile", "--prefer-offline"],
+        "timeoutMs": 900000,
+        "required": true
+      },
+      {
+        "id": "typecheck",
+        "label": "typecheck every package",
+        "command": "node",
+        "args": ["--run", "typecheck:all"],
+        "timeoutMs": 1800000,
+        "required": true
+      },
+      {
+        "id": "lint",
+        "label": "lint, within the caps",
+        "command": "node",
+        "args": ["--run", "lint"],
+        "timeoutMs": 1800000,
+        "required": true
+      },
+      {
+        "id": "fmt",
+        "label": "formatting",
+        "command": "node",
+        "args": ["--run", "fmt:check"],
+        "timeoutMs": 1800000,
+        "required": true
+      },
+      {
+        "id": "regen",
+        "label": "generated files are current",
+        "command": "node",
+        "args": ["--run", "regen", "--", "--check"],
+        "timeoutMs": 1800000,
+        "required": true
+      },
+      {
+        "id": "map",
+        "label": "the feature map matches the operation registry",
+        "command": "node",
+        "args": ["--run", "map", "--", "--check"],
+        "timeoutMs": 1800000,
+        "required": true
+      },
+      {
+        "id": "features",
+        "label": "the feature checks",
+        "command": "node",
+        "args": ["--run", "features:check"],
+        "timeoutMs": 1800000,
+        "required": true
+      },
+      {
+        "id": "tests",
+        "label": "the whole Vitest suite, four workers",
+        "command": "pnpm",
+        "args": ["exec", "vitest", "run", "--maxWorkers=4"],
+        "timeoutRerunArgs": ["exec", "vitest", "run", "--maxWorkers=1", "--no-file-parallelism"],
+        "timeoutMs": 1800000,
+        "required": true
+      }
+    ]
+  }
+}
