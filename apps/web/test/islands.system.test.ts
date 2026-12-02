@@ -348,8 +348,11 @@ describe('web: registry islands', () => {
 
             // Health: a real failed trace export is listed, dismissed, and the doctor runs (its own Settings tab).
             const call = yield* door(page)
-            if (!phone(viewport)) yield* failTraceExport(call)
+            yield* failTraceExport(call)
             yield* waitForHealthEntry(call)
+            // The exporter re-reports every batch while it fails, so a dismissed entry would come back with the next one:
+            // stop it before the dismissal (the phone pass turns it on again).
+            yield* call('config.set', { key: 'tracing.enabled', value: false })
             yield* openSettings(page, viewport)
             yield* settingsTab(page, 'Health')
             yield* seeAttached(page, '#health-list')
