@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
 import { click, count, fill, openSession, platform, press, pressKey, seeAttached, seeText, text, type Viewport } from './dev-session.ts'
+import { openFolds } from './fixtures/folds.ts'
 
 const answer = ['Here is a helper:\n\n', '```ts\nexport const add = (a: number, b: number) => a + b\n```\n\n', 'It adds two numbers.']
 const secondAnswer = ['This answer came from the picked model.']
@@ -106,6 +107,8 @@ describe('maocode web app', () => {
             // Approving resumes the run: the tool result is posted and the model's next answer arrives.
             yield* click(page, 'button', 'Approve')
             yield* seeText(page, '#messages', 'Saved.')
+            // The run ended: its settled tool calls fold under one "Worked for" row, opened to read them.
+            yield* openFolds(page)
             yield* seeAttached(page, '#run-state[data-state="completed"]')
             yield* seeText(page, '[data-part="steer-status"][data-state="applied"]', 'Applied')
             yield* shoot('11-steer-applied')

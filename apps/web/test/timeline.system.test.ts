@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { click, openSession, platform, press, seeAttached, seeText, fill, type Viewport } from './dev-session.ts'
+import { openFolds } from './fixtures/folds.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -36,6 +37,8 @@ describe('web: the timeline is an Effect UI body the thread view hosts', () => {
             yield* seeText(page, '#approval', 'Demo write')
             yield* click(page, 'button', 'Approve')
             yield* seeText(page, '#messages', 'Saved.')
+            // The run ended: its settled tool calls fold under one "Worked for" row, opened to read them.
+            yield* openFolds(page)
             yield* seeText(page, '#messages [data-part="tool"][data-status="done"]', 'Demo write')
             yield* Effect.promise(() => page.locator('[data-part="tool-head"]', { hasText: 'Demo write' }).click())
             yield* seeText(page, '[data-part="tool-body"]', 'hello')

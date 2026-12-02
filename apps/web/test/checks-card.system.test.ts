@@ -170,6 +170,7 @@ describe('web: the checks card', () => {
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* openThread(page, thread)
+            // The checks card is the tool row's own card: the row stays out of the "Worked for" fold.
             // The card lives inside the tool row's body, which the row opens.
             yield* seeVisible(page, toolRow, 30_000)
             yield* Effect.promise(() => page.locator(toolHead).first().click())

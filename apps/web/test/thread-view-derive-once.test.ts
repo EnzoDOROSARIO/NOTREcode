@@ -21,7 +21,12 @@ it('derives timeline rows once for each updated model', () => {
     },
   })
   const initial = openThread(ThreadViewPart.init().model, 't1', 'Thread', undefined)
-  const model = { ...initial, messages, busy: true, live: { runId: 'r1', step: 1, text: '', calls: [{ callId: 'c1', operationId: 'test', input: {} }] } }
+  const model = {
+    ...initial,
+    messages,
+    busy: true,
+    live: { runId: 'r1', step: 1, text: '', reasoning: '', calls: [{ callId: 'c1', operationId: 'test', input: {} }] },
+  }
   Recording.timeline(model)
   ThreadViewPart.update(model, { _tag: 'ShowedEarlier' })
   assert.strictEqual(iterations, 2)

@@ -50,7 +50,7 @@ describe('timeline', () => {
       timelineItems(input({ messages, busy, live: { runId: busy ? 'r2' : '', step: 2, text: '', calls: [] } })).map(item =>
         item._tag === 'TurnEnd' ? `end:${item.runId}` : item._tag,
       )
-    assert.deepStrictEqual(tags(true), ['User', 'Prose', 'Prose', 'end:r1', 'User', 'Prose'])
+    assert.deepStrictEqual(tags(true), ['User', 'Prose', 'Prose', 'end:r1', 'User', 'Prose', 'Working'])
     assert.deepStrictEqual(tags(false), ['User', 'Prose', 'Prose', 'end:r1', 'User', 'Prose', 'end:r2'])
   })
 
@@ -66,7 +66,7 @@ describe('timeline', () => {
         item._tag === 'TurnEnd' ? `end:${item.runId}` : item._tag,
       )
     assert.deepStrictEqual(tags(false), ['User', 'Prose', 'User', 'Prose', 'end:r1'], 'one footer, so one turn-footer slot')
-    assert.deepStrictEqual(tags(true), ['User', 'Prose', 'User', 'Prose'], 'no footer while the run goes on')
+    assert.deepStrictEqual(tags(true), ['User', 'Prose', 'User', 'Prose', 'Working'], 'no footer while the run goes on, and the working line')
   })
 
   it('draws the streamed step until its posted message arrives, then only the message', () => {
@@ -75,7 +75,7 @@ describe('timeline', () => {
     const streaming = timelineItems(input({ messages: [asked], live, busy: true }))
     assert.deepStrictEqual(
       streaming.map(item => item._tag === 'Prose' && item.live),
-      [false, true],
+      [false, true, false],
     )
 
     const posted = message(2, agent, [
@@ -85,7 +85,7 @@ describe('timeline', () => {
     const settled = timelineItems(input({ messages: [asked, posted], live, busy: true }))
     assert.deepStrictEqual(
       settled.map(item => item._tag),
-      ['User', 'Prose'],
+      ['User', 'Prose', 'Working'],
     )
     assert.isTrue(settled.every(item => !(item._tag === 'Prose' && item.live)))
   })
@@ -149,7 +149,7 @@ describe('timeline', () => {
       }),
     )
     assert.deepStrictEqual(
-      items.map(item => [item._tag, item._tag === 'Tool' ? item.status : item._tag === 'Notice' || item._tag === 'TurnEnd' ? '' : (item.author ?? '')]),
+      items.map(item => [item._tag, item._tag === 'Tool' ? item.status : item._tag === 'User' || item._tag === 'Prose' ? (item.author ?? '') : '']),
       [
         ['User', 'alice'],
         ['Tool', 'done'],
@@ -290,5 +290,60 @@ describe('timeline model changes', () => {
       'Prose',
       'TurnEnd',
     ])
+  })
+
+  it('folds a finished turn’s settled tool calls under one "Worked for" row, keeps a failed one out, and opens on request', () => {
+    // A step's call and its result carry the same step stamp: that pair is one row.
+    const call = (seq: number, callId: string, step: number) =>
+      message(seq, agent, [
+        { _tag: 'ToolCall', callId, tool: 'demo.write', input: {} },
+        { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step, promptThrough: seq } },
+      ])
+    const result = (seq: number, callId: string, step: number, isError: boolean) =>
+      message(seq, agent, [
+        { _tag: 'ToolResult', callId, output: {}, isError },
+        { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step, promptThrough: seq } },
+      ])
+    const messages = [
+      message(1_000, me, [{ _tag: 'Text', text: 'Do it' }]),
+      call(2_000, 'c1', 1),
+      result(3_000, 'c1', 1, false),
+      call(4_000, 'c2', 2),
+      result(5_000, 'c2', 2, true),
+      call(6_000, 'c3', 3),
+      result(7_000, 'c3', 3, false),
+      stamped(73_000, 'r1', 9, 'Done.'),
+    ]
+    const shut = timelineItems(input({ messages }))
+    assert.deepStrictEqual(
+      shut.map(item => (item._tag === 'Fold' ? `fold:${item.count}:${item.ms}:${item.open}` : item._tag === 'Tool' ? `tool:${item.status}` : item._tag)),
+      ['User', 'fold:2:72000:false', 'tool:failed', 'Prose', 'TurnEnd'],
+    )
+    const open = timelineItems(input({ messages, expanded: ['fold:r1'] }))
+    assert.deepStrictEqual(
+      open.map(item => (item._tag === 'Fold' ? `fold:${item.open}` : item._tag === 'Tool' ? item.callId : item._tag)),
+      ['User', 'fold:true', 'c1', 'c2', 'c3', 'Prose', 'TurnEnd'],
+    )
+    // A run still going folds nothing: its calls are the work the person is watching.
+    assert.notInclude(
+      timelineItems(input({ messages, busy: true, live: { runId: 'r1', step: 10, text: '', calls: [] } })).map(item => item._tag),
+      'Fold',
+    )
+  })
+
+  it('draws the working line with the newest thinking line while a turn runs, and a posted thought as one closed row', () => {
+    const asked = message(1_000, me, [{ _tag: 'Text', text: 'Think' }])
+    const working = timelineItems(input({ messages: [asked], busy: true, live: { runId: 'r1', step: 1, text: '', reasoning: 'first\nsecond\n', calls: [] } }))
+    assert.deepStrictEqual(working.at(-1), { _tag: 'Working', key: 'working', since: 1_000, thought: 'second' })
+    const thought = message(2_000, agent, [
+      { _tag: 'Extension', kind: 'agent.reasoning', data: { text: 'Plan the change' } },
+      { _tag: 'Text', text: 'Done.' },
+      { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step: 1, promptThrough: 1 } },
+    ])
+    const settled = timelineItems(input({ messages: [asked, thought] }))
+    assert.deepStrictEqual(
+      settled.map(item => (item._tag === 'Thought' ? `thought:${item.open}` : item._tag)),
+      ['User', 'thought:false', 'Prose', 'TurnEnd'],
+    )
   })
 })

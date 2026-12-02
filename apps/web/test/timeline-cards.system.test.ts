@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test'
 import { Effect, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { click, fill, openSession, platform, press, seeAttached, seeText, seeVisible, text, type Viewport } from './dev-session.ts'
+import { openFolds } from './fixtures/folds.ts'
 
 /**
  * The two timeline cards the agent loop serves from its own `ui/` folder, drawn in a real browser at both sizes: the
@@ -285,6 +286,8 @@ describe('web: the turn footer and the tool timing in the timeline', () => {
             yield* press(page, '#message-draft', 'Enter')
             yield* seeAttached(page, '#run-state[data-state="completed"]')
             yield* seeText(page, '#messages', 'Searched twice.')
+            // The run ended: its settled tool calls fold under one "Worked for" row, opened to read them.
+            yield* openFolds(page)
 
             // Two real calls, both done: the rows the footer and the timing add to.
             const rows = page.locator('[data-part="tool"]')

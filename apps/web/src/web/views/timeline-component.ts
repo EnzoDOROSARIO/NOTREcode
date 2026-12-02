@@ -1,6 +1,6 @@
 import { Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Schema, Stream } from 'effect'
+import { Clock, Effect, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { slotItems } from '../effect-ui/slot-items.ts'
@@ -30,6 +30,8 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   Received: { facts: TimelineFacts },
   ToggledTool: { callId: Schema.String },
   ShowedEarlier: {},
+  /** A second passed while the turn works: the "Working for 12s" clock reads it. */
+  Ticked: { now: Schema.Number },
 })
 
 /** What the timeline asks the thread view to do: the same messages its Foldkit rows sent. */
@@ -205,25 +207,93 @@ const styles = {
   }),
   chipName: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
   chipMeta: css.class({ flex: 'none', whiteSpace: 'nowrap' }),
+  // DSH's working line: a label that pulses while the turn runs (static under reduced motion).
+  working: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  // Live state pulses its opacity, the one loop DESIGN.md allows; the text keeps its contrast at every frame's peak.
+  workingLabel: css.class({ flex: 'none', color: 'fg', animation: 'pulse 1.6s ease-in-out infinite' }),
+  workingClock: css.class({ flex: 'none', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
+  workingThought: css.class({ minWidth: 0, color: 'fg-subtle', fontStyle: 'italic' }),
+  /** The fold and thought rows: one quiet line, a chevron that turns when open. */
+  foldHead: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    alignSelf: 'flex-start',
+    minHeight: '28px',
+    marginLeft: '-1',
+    paddingBlock: 0.25,
+    paddingInline: 1,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '& > [data-part="fold-chevron"]': {
+      flex: 'none',
+      width: '14px',
+      height: '14px',
+      color: 'fg-subtle',
+      transitionProperty: 'transform',
+      transitionDuration: 'fast',
+    },
+    '&[aria-expanded="true"] > [data-part="fold-chevron"]': { transform: 'rotate(90deg)' },
+    phone: { minHeight: '44px' },
+  }),
+  thoughtBody: css.class({
+    margin: 0,
+    marginLeft: 0.5,
+    paddingLeft: 2,
+    borderLeftWidth: '1px',
+    borderLeftStyle: 'solid',
+    borderLeftColor: 'border',
+    color: 'fg-muted',
+    fontSize: 'sm',
+    whiteSpace: 'pre-wrap',
+  }),
 }
+
+/** "12s", "1m 12s", "1h 3m": how long a turn worked, as DSH writes it. */
+const elapsed = (ms: number): string => {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes}m ${seconds % 60}s`
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+}
+
+const TimelineModel = Schema.Struct({ facts: TimelineFacts, now: Schema.Number })
 
 const TimelineDef = Html.component({
   name: 'Timeline',
   props: TimelineProps,
-  model: TimelineFacts,
+  model: TimelineModel,
   message: TimelineMessage,
   events: TimelineEvents,
 })
 
 export const Timeline = TimelineDef.make({
-  init: $ => $.set(timelineChannels.of($.props.panel).current()),
-  subscriptions: $ => [Subscription.make('facts', timelineChannels.of($.props.panel).changes.pipe(Stream.map(facts => TimelineMessage.Received({ facts }))))],
+  init: $ => $.set({ facts: timelineChannels.of($.props.panel).current(), now: Date.now() }),
+  subscriptions: $ => [
+    Subscription.make('facts', timelineChannels.of($.props.panel).changes.pipe(Stream.map(facts => TimelineMessage.Received({ facts })))),
+    // The clock runs only while a turn works: an idle thread costs no timer.
+    $.model.facts.items.some(item => item._tag === 'Working')
+      ? Subscription.make(
+          'working-clock',
+          Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => TimelineMessage.Ticked({ now })))),
+        )
+      : false,
+  ],
   update: {
-    Received: ($, { facts }) => $.set(facts),
+    Received: ($, { facts }) => $.evolve({ facts }),
+    Ticked: ($, { now }) => $.evolve({ now }),
     ToggledTool: ($, { callId }) => $.emit(TimelineEvents.ToggledTool({ callId })),
     ShowedEarlier: $ => $.emit(TimelineEvents.ShowedEarlier()),
   },
-  view: (h, facts) => {
+  view: (h, model) => {
+    const facts = model.facts
     const id = (base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
 
     const steerView = (steer: SteerStatus) =>
@@ -351,6 +421,50 @@ export const Timeline = TimelineDef.make({
           return toolView(item)
         case 'Notice':
           return [h.p.key(item.key).class(styles.notice).children(item.text)]
+        case 'Working':
+          return [
+            h.p
+              .key(item.key)
+              .attr('id', id('thread-working'))
+              .class(styles.working)
+              .attr('data-part', 'working')
+              .attr('role', 'status')
+              .children(
+                h.span.class(styles.workingLabel).children('Working'),
+                h.span.class(styles.workingClock).children(item.since === 0 ? '' : `for ${elapsed(Math.max(0, model.now - item.since))}`),
+                ...(item.thought === '' ? [] : [h.span.class(classes(styles.workingThought, truncate)).children(item.thought)]),
+              ),
+          ]
+        case 'Fold':
+          return [
+            h.button
+              .key(item.key)
+              .attr('type', 'button')
+              .class(styles.foldHead)
+              .attr('data-part', 'fold')
+              .attr('data-run', item.runId)
+              .attr('aria-expanded', item.open ? 'true' : 'false')
+              .on('click', TimelineMessage.ToggledTool({ callId: item.key }))
+              .children(
+                h.span.class(iconMasks.chevron).attr('data-part', 'fold-chevron').attr('aria-hidden', 'true'),
+                `Worked for ${elapsed(item.ms)} · ${item.count} ${item.count === 1 ? 'tool call' : 'tool calls'}`,
+              ),
+          ]
+        case 'Thought':
+          return [
+            h.div
+              .key(item.key)
+              .attr('data-part', 'thought')
+              .children(
+                h.button
+                  .attr('type', 'button')
+                  .class(styles.foldHead)
+                  .attr('aria-expanded', item.open ? 'true' : 'false')
+                  .on('click', TimelineMessage.ToggledTool({ callId: item.key }))
+                  .children(h.span.class(iconMasks.chevron).attr('data-part', 'fold-chevron').attr('aria-hidden', 'true'), 'Thought'),
+                ...(item.open ? [h.p.class(styles.thoughtBody).children(item.text)] : []),
+              ),
+          ]
         case 'TurnEnd': {
           const footer = slotItems(h, { slot: 'timeline.turn.footer', params: { threadId: facts.threadId, runId: item.runId }, key: `footer:${item.runId}` })
           return footer.length === 0

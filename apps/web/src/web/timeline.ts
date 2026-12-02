@@ -64,6 +64,15 @@ export const TimelineItem = Schema.Union([
   Schema.TaggedStruct('Notice', { key: Schema.String, text: Schema.String }),
   /** After the last item of a finished agent turn: where plugins draw the turn's summary (`timeline.turn.footer`). */
   Schema.TaggedStruct('TurnEnd', { key: Schema.String, runId: Schema.String }),
+  /**
+   * DSH's fold: a finished turn's tool calls under one "Worked for 1m 12s" row, closed unless the reader opened it.
+   * Failed calls and calls waiting on a person stay outside it. `ms` is from the message that started the turn to its last.
+   */
+  Schema.TaggedStruct('Fold', { key: Schema.String, runId: Schema.String, count: Schema.Number, ms: Schema.Number, open: Schema.Boolean }),
+  /** A step's reasoning, posted: one collapsed "Thought" row the reader may open. */
+  Schema.TaggedStruct('Thought', { key: Schema.String, text: Schema.String, open: Schema.Boolean }),
+  /** The turn is running: "Working for 12s", from `since` (the message that started it), with the newest thinking line. */
+  Schema.TaggedStruct('Working', { key: Schema.String, since: Schema.Number, thought: Schema.String }),
 ])
 export type Item = typeof TimelineItem.Type
 
@@ -71,6 +80,8 @@ interface LiveStep {
   readonly runId: string
   readonly step: number
   readonly text: string
+  /** The step's reasoning so far (`ReasoningDelta`); absent from a caller that draws no thinking. */
+  readonly reasoning?: string
   readonly calls: ReadonlyArray<{ readonly callId: string; readonly operationId: string; readonly input: Json }>
 }
 
@@ -91,11 +102,21 @@ export interface TimelineInput {
    * draws where a name resolved.
    */
   readonly names?: ReadonlyMap<string, AuthorName>
+  /** The folds and thoughts the reader opened, by row key (the same list tool rows use). */
+  readonly expanded?: ReadonlyArray<string>
+  /**
+   * Tools whose row carries a card a plugin draws under it (`timeline.card:<tool>`: a question, a checks receipt, an
+   * artifact): DSH keeps those out of the fold, so the card a person reads or answers never hides behind "Worked for".
+   */
+  readonly pinned?: (tool: string) => boolean
 }
 
 /** The loop stamps each step's message with `{ runId, step }` under this extension kind. */
 const stepKind = 'agent.step'
 const compactionKind = 'agent.compaction'
+const reasoningKind = 'agent.reasoning'
+const ReasoningData = Schema.Struct({ text: Schema.String })
+const decodeReasoning = Schema.decodeUnknownOption(ReasoningData)
 const StepStamp = Schema.Struct({ runId: Schema.String, step: Schema.Number })
 const decodeStamp = Schema.decodeUnknownOption(StepStamp)
 
@@ -150,6 +171,11 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   }
 
   const items: Array<Item> = []
+  const expanded = new Set(input.expanded ?? [])
+  // Which run each tool row belongs to, and when each run started (the message before it) and last posted.
+  const runOfTool = new Map<string, string>()
+  const runSpan = new Map<string, { start: number; end: number }>()
+  let lastHumanAt = 0
   // The turn the agent rows so far belong to: a human message or another run's step ends it.
   let turn = ''
   // The call ids that turn already drew, so the live preview never draws one twice.
@@ -170,6 +196,11 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     let author: string | undefined = named ? nameOf(message.author.id, input.names) : undefined
     let authorName: AuthorName | undefined = named ? input.names?.get(message.author.id) : undefined
     if (author !== undefined && principal !== undefined) author = `${author} for ${principal}`
+    if (isHuman) lastHumanAt = message.at
+    if (runId !== '') {
+      const span = runSpan.get(runId)
+      runSpan.set(runId, span === undefined ? { start: lastHumanAt === 0 ? message.at : lastHumanAt, end: message.at } : { ...span, end: message.at })
+    }
     if (isHuman) {
       const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
       const files = message.parts.flatMap(part =>
@@ -186,8 +217,14 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
         author = undefined
         authorName = undefined
       }
+      if (part._tag === 'Extension' && part.kind === reasoningKind) {
+        const thought = Option.getOrUndefined(decodeReasoning(part.data))
+        if (thought !== undefined && thought.text.trim() !== '')
+          items.push({ _tag: 'Thought', key: `thought:${key}`, text: thought.text, open: expanded.has(`thought:${key}`) })
+      }
       if (part._tag === 'ToolCall') {
         drawn.add(callKey(stamp, part.callId))
+        if (runId !== '') runOfTool.set(toolKey(stamp, part.callId, key), runId)
         items.push({
           _tag: 'Tool',
           key: toolKey(stamp, part.callId, key),
@@ -232,7 +269,56 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
           status: statusOf(callKey(input.live, call.callId), call.callId),
         })
   }
-  return shown
+  if (input.busy) shown.push({ _tag: 'Working', key: 'working', since: lastHumanAt, thought: lastLine(input.live.reasoning ?? '') })
+  return foldWork({ items: shown, runOfTool, runSpan, running, expanded, pinned: input.pinned ?? (() => false) })
+}
+
+/** The newest non-empty line of a reasoning stream: what DSH's shimmer preview shows. */
+const lastLine = (text: string): string =>
+  text
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line !== '')
+    .at(-1) ?? ''
+
+/**
+ * Folds each finished run's settled tool rows under one `Fold` row placed where the first of them was: the answer stays
+ * in view, the work behind it is one line until opened. A failed call or one waiting on a person is never folded away.
+ */
+const foldWork = (input: {
+  readonly items: ReadonlyArray<Item>
+  readonly runOfTool: ReadonlyMap<string, string>
+  readonly runSpan: ReadonlyMap<string, { readonly start: number; readonly end: number }>
+  readonly running: string
+  readonly expanded: ReadonlySet<string>
+  readonly pinned: (tool: string) => boolean
+}): ReadonlyArray<Item> => {
+  const runOf = (item: Item): string | undefined => {
+    if (item._tag !== 'Tool' || item.status !== 'done' || input.pinned(item.tool)) return undefined
+    const run = input.runOfTool.get(item.key)
+    return run === undefined || run === input.running ? undefined : run
+  }
+  const counts = new Map<string, number>()
+  // A row the reader opened keeps its fold open: a finished run never hides what someone was reading.
+  const opened = new Set<string>()
+  for (const item of input.items) {
+    const run = runOf(item)
+    if (run === undefined) continue
+    counts.set(run, (counts.get(run) ?? 0) + 1)
+    if (item._tag === 'Tool' && input.expanded.has(item.callId)) opened.add(run)
+  }
+  const placed = new Set<string>()
+  return input.items.flatMap((item): ReadonlyArray<Item> => {
+    const run = runOf(item)
+    if (run === undefined) return [item]
+    const key = `fold:${run}`
+    const open = input.expanded.has(key) || opened.has(run)
+    if (placed.has(key)) return open ? [item] : []
+    placed.add(key)
+    const span = input.runSpan.get(run)
+    const fold: Item = { _tag: 'Fold', key, runId: run, count: counts.get(run) ?? 0, ms: span === undefined ? 0 : Math.max(0, span.end - span.start), open }
+    return open ? [fold, item] : [fold]
+  })
 }
 
 /** Rows a thread draws at first; "Show earlier messages" adds as many again. */

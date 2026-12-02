@@ -19,6 +19,7 @@ import { describeError } from '../../errors.ts'
 import { Format } from '../../format.ts'
 import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
+import { pageRegistry } from '../page-registry.ts'
 import { directStreams, makeKeptStreams } from '../../kept-streams.ts'
 import { type Item, type SteerStatus, timelineItems, timelinePage, windowItems, type ToolRow } from '../../timeline.ts'
 import { Attachments, maxPending, Pending, PickedFile } from '../../views/attachments.ts'
@@ -55,6 +56,7 @@ const LiveStep = Schema.Struct({
   runId: Schema.String,
   step: Schema.Number,
   text: Schema.String,
+  reasoning: Schema.String,
   calls: Schema.Array(Schema.Struct({ callId: Schema.String, operationId: Schema.String, input: Schema.Json })),
 })
 type LiveStep = typeof LiveStep.Type
@@ -161,8 +163,11 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ReceivedContext: { me: Schema.String, agentId: Schema.String, model: Schema.String },
   /** `participants.resolve` answered for the authors the timeline had no profile for. */
   ReceivedNames: { profiles: Schema.Array(Profile) },
-  /** The thread's most recent run, read when the view opens (a reload shows the run state it ended in). */
-  ReceivedLastRun: { runId: Schema.String },
+  /**
+   * The thread's most recent run, read when the view opens (a reload shows the run state it ended in). `active`: it is
+   * still queued, running or parked on a person, so the thread is working (Stop, the working line) until it settles.
+   */
+  ReceivedLastRun: { runId: Schema.String, active: Schema.Boolean },
   /** `runs.watch` saw the followed run reach a terminal state: the turn is over whatever runtime ran it. */
   RunSettled: { runId: Schema.String },
   ToggledTool: { callId: Schema.String },
@@ -186,7 +191,7 @@ export type ThreadViewOut =
   | { readonly _tag: 'ThreadCreated'; readonly threadId: string }
   | { readonly _tag: 'PaletteAsked' }
 
-const idleStep: LiveStep = { runId: '', step: 0, text: '', calls: [] }
+const idleStep: LiveStep = { runId: '', step: 0, text: '', reasoning: '', calls: [] }
 
 const failed = (error: unknown) => Effect.succeed(ThreadViewMessage.Failed({ message: describeError(error) }))
 
@@ -417,7 +422,7 @@ const advanceSteer = (steers: ThreadViewModel['steers'], messageId: string, next
 }
 
 const stepOf = (live: LiveStep, event: { readonly runId: string; readonly step: number }): LiveStep =>
-  live.runId === event.runId && live.step === event.step ? live : { runId: event.runId, step: event.step, text: '', calls: [] }
+  live.runId === event.runId && live.step === event.step ? live : { runId: event.runId, step: event.step, text: '', reasoning: '', calls: [] }
 
 const onAgentEvent = (model: ThreadViewModel, event: AgentEvent): ThreadViewModel => {
   switch (event._tag) {
@@ -447,7 +452,10 @@ const onAgentEvent = (model: ThreadViewModel, event: AgentEvent): ThreadViewMode
       return { ...model, busy: false, approvalCallId: '' }
     case 'SteerDelivery':
       return { ...model, steers: advanceSteer(model.steers, event.messageId, { state: event.state, mode: event.mode }) }
-    case 'ReasoningDelta':
+    case 'ReasoningDelta': {
+      const live = stepOf(model.live, event)
+      return { ...model, live: { ...live, reasoning: `${live.reasoning}${event.delta}` } }
+    }
     case 'Compacted':
     case 'StepFinished':
       return model
@@ -464,6 +472,8 @@ const itemsOf = (model: ThreadViewModel) =>
     busy: model.busy,
     steers: model.steers,
     names: new Map(Object.entries(model.names)),
+    expanded: model.expanded,
+    pinned: tool => pageRegistry.slotItems(`timeline.card:${tool}`).length > 0,
   })
 
 const only = (model: ThreadViewModel): ThreadViewStep => ({ model, commands: [] })
@@ -618,7 +628,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     case 'ReceivedLastRun':
       return message.runId === '' || model.busy
         ? only(model)
-        : { model: { ...model, runId: message.runId }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
+        : { model: { ...model, runId: message.runId, busy: message.active }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
     case 'ToggledTool':
       return only({
         ...model,
@@ -679,7 +689,9 @@ const watchAgent = (threadId: string, replay: boolean) =>
 const readLastRun = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
   Stream.fromEffect(
     KernelClient.use(client => client.invoke(runsList, { threadId, limit: 1 })).pipe(
-      Effect.map(runs => ThreadViewMessage.ReceivedLastRun({ runId: runs[0]?.runId ?? '' })),
+      Effect.map(runs =>
+        ThreadViewMessage.ReceivedLastRun({ runId: runs[0]?.runId ?? '', active: runs[0] !== undefined && !settledRunStates.includes(runs[0].state) }),
+      ),
       Effect.catch(failed),
     ),
   )
@@ -800,7 +812,19 @@ interface RowsMemo {
 let lastRows: RowsMemo = { inputs: [], items: [] }
 
 const rowsOf = (model: ThreadViewModel): ReadonlyArray<Item> => {
-  const inputs = [model.messages, model.live, model.toolStatus, model.me, model.agent.id, model.busy, model.steers, model.names]
+  // The registry's version: a plugin's card registered after the rows were drawn pins its tool out of the fold.
+  const inputs = [
+    model.messages,
+    model.live,
+    model.toolStatus,
+    model.me,
+    model.agent.id,
+    model.busy,
+    model.steers,
+    model.names,
+    model.expanded,
+    pageRegistry.version(),
+  ]
   if (inputs.length === lastRows.inputs.length && inputs.every((input, index) => input === lastRows.inputs[index])) return lastRows.items
   lastRows = { inputs, items: itemsOf(model) }
   return lastRows.items

@@ -70,4 +70,6 @@ Each slice lands as `web-ux-<n>-<slug>`, with desktop + phone screenshots in `ap
 Tests deleted in slice 1 (they tested removed surfaces): `thread-branches.{effect,system}`, `wake-menu{,-fire}.system`,
 `wake-menu.effect`, `palette-budget-wake.system`, `thread-context.{effect,system}` (the old header meter and sheet).
 
-Resume here: slice 2 (working state) once slice 1 lands.
+| 2     | ◐     | `web-ux-2-working` | Working line with a ticking clock and the newest thinking line, a reopened active run counts as working (Stop shows), posted reasoning as a closed Thought row, a finished turn's settled tool calls folded under "Worked for … · N tool calls" (failed and waiting calls stay out; `page.timeline.tool.toggle` opens a fold). Missing: the `web.thread.toolCalls` setting (folded is the only mode). |
+
+Resume here: slice 3 (message chrome).

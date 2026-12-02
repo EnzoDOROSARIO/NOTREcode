@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { fill, openSession, platform, press, seeAttached, seeText, seeVisible, text, type Viewport } from './dev-session.ts'
+import { openFolds } from './fixtures/folds.ts'
 
 /**
  * The running half of the turn footer's tool timing (plans/17 AD4, VISION §10.27): `timeline.tool.meta` says
@@ -132,9 +133,11 @@ describe('web: the tool timing while a call runs', () => {
 
             // Released, the same call returns: the label turns into the finished timing, and the turn ends once.
             yield* fs.writeFileString(gate, 'released')
-            yield* seeVisible(page, '[data-part="tool"] [data-tool-timing="done"]', 30_000)
             yield* seeText(page, '#messages', answer)
             yield* seeAttached(page, '#run-state[data-state="completed"]')
+            // The run ended: its settled call folds under one "Worked for" row, opened to read it.
+            yield* openFolds(page)
+            yield* seeVisible(page, '[data-part="tool"] [data-tool-timing="done"]', 30_000)
 
             assert.strictEqual(yield* attribute(page, '[data-part="tool"]', 'data-status'), 'done', 'the row finished')
             const settled = yield* labels(page, '[data-part="tool"] [data-tool-timing]')

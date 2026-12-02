@@ -15,6 +15,7 @@ import {
   seeVisible,
   type Viewport,
 } from './dev-session.ts'
+import { openFolds } from './fixtures/folds.ts'
 
 /**
  * The keyboard walk past the first view ([plans/17](../../../plans/17-verification-debt.md) W12): the timeline of a real
@@ -86,7 +87,9 @@ const tabWalk = (page: Page, limit: number, options: { readonly fromTop?: boolea
           return own.outlineStyle !== 'none' && Number.parseFloat(own.outlineWidth) > 0
         }
         // A field inside a box (the composer) may hand its ring to the box through :focus-within.
-        const ringed = hasRing(element) || (element.parentElement !== null && hasRing(element.parentElement))
+        // The draft hands its ring to the composer card that holds it (DSH's card: tray, draft and control row).
+        const card = element.closest('[data-part="composer-card"]')
+        const ringed = hasRing(element) || (element.parentElement !== null && hasRing(element.parentElement)) || (card !== null && hasRing(card))
         const shown =
           box.width > 0 &&
           box.height > 0 &&
@@ -158,6 +161,8 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
             yield* focus(page, '#approval button:has-text("Approve")')
             yield* pressKey(page, 'Enter')
             yield* seeText(page, '#messages', 'Saved.')
+            // The run ended: its settled tool calls fold under one "Worked for" row, opened to read them.
+            yield* openFolds(page)
             yield* Effect.promise(() => page.locator('[data-part="tool-head"]', { hasText: 'Demo write' }).last().waitFor({ timeout: 0 }))
 
             // The timeline: Tab reaches the tool row inside the transcript, and Enter opens it.

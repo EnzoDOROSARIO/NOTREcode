@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
 import { click, fill, openMenu, openSession, platform, press, pressKey, seeAttached, seeGone, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import { openFolds } from './fixtures/folds.ts'
 
 /**
  * The redesign proof: every main view at desktop and phone, light and dark. One test per viewport, each with its own
@@ -279,6 +280,8 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
             yield* checkContrast('approval')
             yield* click(page, 'button', 'Approve')
             yield* seeText(page, '#messages', 'Saved.')
+            // The run ended: its settled tool calls fold under one "Worked for" row, opened to read them.
+            yield* openFolds(page)
             yield* seeAttached(page, '#run-state[data-state="completed"]')
             yield* Effect.promise(() => page.locator('[data-part="tool-head"]', { hasText: 'Demo write' }).click())
             yield* seeText(page, '[data-part="tool-body"]', 'written')

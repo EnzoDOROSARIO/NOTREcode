@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
 import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { openFolds } from './fixtures/folds.ts'
 
 /**
  * The palette's own rows for a parked tool call (`action:approval.approve`, `action:approval.reject`) reach the kernel
@@ -79,6 +80,8 @@ describe('web: deciding a parked tool call from the palette', () => {
           yield* seeDetached(page, '#approval')
           yield* seeText(page, '#messages', 'Saved.')
           yield* seeAttached(page, '#run-state[data-state="completed"]')
+          // The run ended: its settled tool call folds under one "Worked for" row, opened to read it.
+          yield* openFolds(page)
           // One call, one result: the row ran the approval once, not twice (`demo.write` would journal two notes).
           assert.deepStrictEqual(yield* toolStatuses(page), ['done'], 'one tool row, done')
           assert.isAtMost(yield* Effect.promise(() => page.locator('[data-part="turn-footer"]').count()), 1, 'one footer for the one run')

@@ -14,3 +14,15 @@ theme, seed: default scripted replies plus `mao -p "hello there"`.
 | `composer-context-desktop.png` | 1280×800 | same, `--select '#context-meter'`          | `Scratch reply` |
 | `composer-context-phone.png`   | 390×844  | same                                       | `Scratch reply` |
 | `composer-effort-desktop.png`  | 1280×800 | `#model-chip`, then `[data-effort="high"]` | `Scratch reply` |
+
+Slice 2 (working state), seed `.tmp/turns-s2.json`-style turns: `Ship the parser` answers with reasoning, then `shell_run`
+calls that park on approval (`mao -p`, approval mode `ask`), approved with `mao runs approve <run>`.
+
+| File                      | Viewport | Actions                                                        | Expect       |
+| ------------------------- | -------- | -------------------------------------------------------------- | ------------ |
+| `working-desktop.png`     | 1280×800 | `--at` the thread while its run is parked on approval          | `Working`    |
+| `working-phone.png`       | 390×844  | same                                                           | `Working`    |
+| `work-folded-desktop.png` | 1280×800 | `--at` the thread after the run ended                          | `Worked for` |
+| `work-folded-phone.png`   | 390×844  | same                                                           | `Worked for` |
+| `work-open-desktop.png`   | 1280×800 | same, `--select '[data-part="fold"]'`, then the Thought button | `Worked for` |
+| `work-open-phone.png`     | 390×844  | same                                                           | `Worked for` |

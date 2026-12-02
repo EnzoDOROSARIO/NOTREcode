@@ -142,7 +142,7 @@ describe('thread view messages', () => {
       busy: true,
       runId: 'run-1',
       approvalCallId: 'call-1',
-      live: { runId: 'run-1', step: 0, text: 'Working', calls: [] },
+      live: { runId: 'run-1', step: 0, text: 'Working', reasoning: '', calls: [] },
     }
     const keys = (model: ThreadViewModel) => ThreadViewPart.subscriptions(model, message => message).map(subscription => subscription.key.split(':')[0])
     assert.include(keys(busy), 'run', 'a busy view follows its run')
