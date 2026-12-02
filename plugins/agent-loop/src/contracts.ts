@@ -98,6 +98,17 @@ export class AgentLoopFailure extends Schema.TaggedError<AgentLoopFailure>()('Ag
 
 export const ThreadErrors = [ThreadNotFound, ThreadArchived, ThreadsStorageFailure, MessageAttachmentFailed] as const
 
+/**
+ * The executor a turn must run as: the fleet worker whose CLI profile holds `account`, that account, and the model that
+ * profile runs. A bound turn is served by an external runtime alone — the native loop has no CLI profile and no worker —
+ * and it never falls back to another account, another worker or the CLI's ambient login.
+ */
+const ExecutionBinding = Schema.Struct({
+  workerId: Schema.NonEmptyString,
+  account: Schema.NonEmptyString,
+  model: Schema.optionalKey(Schema.NonEmptyString),
+})
+
 export const agentRun = defineOperation({
   id: 'agent.run',
   kind: 'mutation',
@@ -107,6 +118,14 @@ export const agentRun = defineOperation({
     threadId: Schema.String,
     model: Schema.optionalKey(ModelId),
     agent: Schema.optionalKey(Schema.String),
+    /**
+     * The account and worker this turn must run as. Only an external runtime serves a binding, and it leases exactly
+     * that account on exactly that worker or refuses before the CLI starts.
+     */
+    execution: Schema.optionalKey(ExecutionBinding).annotate({
+      description:
+        'Run the turn as one named account on the fleet worker that holds it (`{ workerId, account, model }`). A binding is served by an external CLI runtime only: the native loop, another account, another worker and the CLI’s ambient login are all refused instead of used.',
+    }),
     wait: Schema.optionalKey(Schema.Boolean),
     /** The id a new turn gets, so a caller can watch it before it starts (delegation's wake trigger); ignored when the call joins an active turn. */
     runId: Schema.optionalKey(Schema.NonEmptyString),

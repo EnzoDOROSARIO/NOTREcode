@@ -803,7 +803,16 @@ export const makeBacklog = (options: BacklogOptions) =>
           })
         const agent = input.agent ?? (actor.kind === 'agent' ? actor.id : 'default')
         const holder: Principal = actor.kind === 'agent' ? actor : { id: agent, kind: 'agent' }
-        const host = input.host ?? 'local'
+        // A binding and the legacy fields say different things about where the turn runs: refusing beats picking one.
+        if (input.execution !== undefined && (input.host !== undefined || input.model !== undefined))
+          return yield* new ItemInvalid({
+            message: `b:${input.id}: backlog.start takes either execution or host and model, not both`,
+            hint: 'Name the worker, account and model in execution (`{ workerId, account, model }`), or start without execution to use the legacy host and model fields.',
+          })
+        // A named executor's worker is the host its attempt holds a slot on: one name, so a start cannot book one host and
+        // run on another.
+        const host = input.execution?.workerId ?? input.host ?? 'local'
+        const model = input.execution === undefined ? input.model : input.execution.model
         const cap = (settings.slots ?? {})[host]
         // The readiness advice asks about an item the rules already call ready, before the claim (a claimed item is not
         // ready anymore) and outside the write lock, since it spends model tokens. A refusal to start is decided below.
@@ -912,12 +921,15 @@ export const makeBacklog = (options: BacklogOptions) =>
                   },
                 })
                 .pipe(Effect.catchCause(cause => Effect.logWarning('backlog: the item budget was not set; the run is not capped', { cause: String(cause) })))
-            const run = yield* kernel.invoke(agentRun, {
+            const unbound: typeof agentRun.input.Type = {
               threadId: thread.id,
               ...(input.agent === undefined ? {} : { agent: input.agent }),
-              ...(input.model === undefined ? {} : { model: input.model }),
+              ...(model === undefined ? {} : { model }),
               ...(input.wait === undefined ? {} : { wait: input.wait }),
-            })
+            }
+            // The binding rides down to the external turn, which leases exactly that account on that worker.
+            const runInput: typeof agentRun.input.Type = input.execution === undefined ? unbound : { ...unbound, execution: input.execution }
+            const run = yield* kernel.invoke(agentRun, runInput)
             const item = yield* serialized(
               Effect.gen(function* () {
                 const latest = yield* load(claimed.id)

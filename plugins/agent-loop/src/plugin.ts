@@ -268,6 +268,13 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           // plugin, so hand the turn to it instead of failing not-found or answering as the native loop in its name.
           if (named === undefined && !settings.servesAgent(settings.defaultAgentId))
             return yield* kernel.invoke(agentRun, { ...input, agent: settings.defaultAgentId })
+          // A binding names one CLI profile on one worker: the native loop has neither, so it refuses the turn instead of
+          // running it here under a login nobody checked.
+          if (input.execution !== undefined)
+            return yield* new AgentLoopFailure({
+              message: `the native loop cannot run a turn bound to ${input.execution.account} on worker ${input.execution.workerId}`,
+              hint: `Name the external runtime that runs that CLI (agent.run with agent: "vibe" or "codex" plus the same execution), or drop \`execution\` to run the turn natively here.`,
+            })
           const agent = yield* settings.agent(named)
           const { preset, model } = yield* turnChoice({ threadId: input.threadId, agent, requested: input.model })
           const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })

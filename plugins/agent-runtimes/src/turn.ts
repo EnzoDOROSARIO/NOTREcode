@@ -232,14 +232,23 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      */
     let pinned: { readonly account: string; readonly host: string } | null = null
     /**
+     * The executor this turn was bound to, when its start named one: the account and the worker that profile lives on. A
+     * bound turn is strict (it proves the account's headroom first), leases that account only, and refuses rather than run
+     * another account, another worker or the CLI's ambient login.
+     */
+    const binding = input.execution
+    /**
      * The account request a lease sends: the model this turn asks for, plus what strict quota adds — the rule itself, and
-     * the account the turn proved. A turn without strict quota sends exactly the request it always sent.
+     * the account the turn proved. A turn without strict quota and without a binding sends exactly the request it always
+     * sent.
      */
     const leaseRequest = (exclude: ReadonlyArray<string>) => {
       const request = accountRequest(exclude)
+      if (binding !== undefined) return { ...request, strictQuota: true, requiredAccount: pinned === null ? binding.account : pinned.account }
       if (input.strictQuota !== true) return pinned === null ? request : { ...request, requiredAccount: pinned.account }
       return pinned === null ? { ...request, strictQuota: true } : { ...request, strictQuota: true, requiredAccount: pinned.account }
     }
+    const boundTurn = input.strictQuota === true || binding !== undefined
     const lease = (exclude: ReadonlyArray<string>) =>
       accountsLoaded
         ? kernel.invoke(agentExternalAccount, leaseRequest(exclude)).pipe(
@@ -249,10 +258,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
               Effect.fail(new ExternalAgentFailure({ message: `${error.message}. ${error.hint}`, hint: error.hint })),
             ),
           )
-        : input.strictQuota === true
+        : boundTurn
           ? Effect.fail(
               new ExternalAgentFailure({
-                message: `a strict ${input.agent} turn has no account plugin, so it cannot prove an account's quota headroom`,
+                message:
+                  binding === undefined
+                    ? `a strict ${input.agent} turn has no account plugin, so it cannot prove an account's quota headroom`
+                    : `${input.agent} was bound to ${binding.account} on ${binding.workerId}, and no account plugin is loaded, so that account cannot be leased`,
                 hint: 'Load the account plugin (`mao plugins enable ai-accounts`), sign an account in (`mao accounts login <account>`), then call agent.run again.',
               }),
             )
@@ -489,6 +501,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const attempts = Effect.gen(function* () {
       const failed: Array<string> = []
       /**
+       * A bound turn is one attempt: another account would be a different plan on a different worker than the one the
+       * start named, so a refusal or an absent worker ends the turn instead of trying again.
+       */
+      const attemptLimit = binding === undefined ? deps.accountAttempts : 1
+      /**
        * The absent-worker refusal this turn already hit, kept so a turn with no survivor names the missing worker: without
        * it, the next lease's own "no account available" would hide what really went wrong.
        */
@@ -594,7 +611,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         )
         if (ran._tag === 'Absent') {
           const absent = leased.account
-          if (absent === null || failed.length + 1 >= deps.accountAttempts)
+          if (absent === null || failed.length + 1 >= attemptLimit)
             return yield* new ExternalAgentFailure({ message: ran.refusal.message, hint: ran.refusal.hint })
           failed.push(absent)
           notDispatched = ran.refusal
@@ -618,7 +635,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           .pipe(withInvocation(as))
         // A strict turn keeps the account it proved: another CLI attempt inside this same started effect would spend an
         // account nobody checked. The refusal is still recorded, so routing knows the account it proved is spent.
-        if (!answer.retry || failed.length + 1 >= deps.accountAttempts || pinned !== null)
+        if (!answer.retry || failed.length + 1 >= attemptLimit || pinned !== null)
           return { ...result, account: leased.account, failedAccounts: [...failed, leased.account] }
         failed.push(leased.account)
         yield* Effect.annotateCurrentSpan({ 'account.fallback.from': leased.account, 'account.fallback.reason': refusal })
@@ -641,7 +658,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 message: `a strict ${input.agent} turn cannot prove an account's quota headroom: no account plugin is loaded`,
                 hint: 'Load the account plugin (`mao plugins enable ai-accounts`), sign an account in (`mao accounts login <account>`), then call agent.run again.',
               }
-            const answer = yield* kernel.invoke(agentExternalAccount, { ...accountRequest([]), strictQuota: true }).pipe(withInvocation(as), Effect.result)
+            // A bound turn proves the account it was bound to, not whichever account routing would pick.
+            const asked =
+              binding === undefined
+                ? { ...accountRequest([]), strictQuota: true }
+                : { ...accountRequest([]), strictQuota: true, requiredAccount: binding.account }
+            const answer = yield* kernel.invoke(agentExternalAccount, asked).pipe(withInvocation(as), Effect.result)
             if (answer._tag === 'Failure') {
               // Only a confirmed finite quota hold names a reset: every other refusal is final, and nothing starts.
               if (answer.failure._tag === 'ExternalAccountUnavailable' && answer.failure.resetAt !== undefined)
@@ -670,7 +692,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * reset a spent plan named. The run parks in `waiting` with the deadline in its journal and the timer wakes it, here or
      * in the next process; no CLI process exists while it waits, and no seat is spent.
      */
-    if (input.strictQuota === true) {
+    if (boundTurn) {
       const firstCheck = yield* Clock.currentTimeMillis
       const holds = new Set<number>()
       let check = 1
@@ -697,6 +719,17 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         }
       }
     }
+
+    // A bound turn runs only where its account lives: a profile the seam proved on another worker is a refusal, never a
+    // turn elsewhere, and this is the last word before any process could exist.
+    if (binding !== undefined && pinned !== null && (pinned.account !== binding.account || pinned.host !== binding.workerId))
+      return yield* new ExternalAgentFailure({
+        message:
+          pinned.account !== binding.account
+            ? `${input.agent} was bound to ${binding.account}, and the account seam leases ${pinned.account}, so this turn was not started`
+            : `${input.agent} runs ${binding.account} on ${pinned.host}, and this start named ${binding.workerId}, so this turn was not started`,
+        hint: `Start it where the account lives (execution: { workerId: "${pinned.host}", account: "${pinned.account}" }), or move that account to ${binding.workerId} first (\`mao accounts list\` shows where each one lives). Nothing ran, so retrying repeats no work.`,
+      })
 
     /**
      * The dispatch this drive recorded, and the fence every CLI start passes: one intent per drive, written before the

@@ -411,6 +411,18 @@ export const backlogRelease = defineOperation({
   error: Schema.Union([ClaimConflict, ...WriteError.members]),
 })
 
+/**
+ * The executor a start names: the fleet worker whose CLI profile holds the account, the account itself, and the model
+ * that profile runs. A bound start never picks another account and never lands on another worker.
+ */
+const ExecutionBinding = Schema.Struct({
+  /** The fleet worker whose CLI profile holds `account`; the host whose `slots` bucket this attempt reserves. */
+  workerId: Schema.NonEmptyString,
+  /** The exact account the turn runs as, as the account plugin names it; never a profile path or a credential. */
+  account: Schema.NonEmptyString,
+  model: Schema.optionalKey(Schema.NonEmptyString),
+})
+
 export const StartResult = Schema.Struct({
   item: Item,
   threadId: Schema.String,
@@ -441,6 +453,14 @@ export const backlogStart = defineOperation({
     host: Schema.optionalKey(Schema.NonEmptyString).annotate({
       description:
         'The host this attempt counts against in the per-host slots (config `slots`); local by default. It does not move the turn: the agent’s account decides where it runs.',
+    }),
+    /**
+     * A named executor: the worker whose CLI profile holds `account`, and that account. Exclusive with `host` and
+     * `model`, which carry no binding.
+     */
+    execution: Schema.optionalKey(ExecutionBinding).annotate({
+      description:
+        'Run the attempt as one named account on the worker that holds it (`{ workerId, account, model }`). The worker’s slots bucket is reserved before the thread exists, the turn leases exactly that account, and it never falls back to another account, another worker or the CLI’s ambient login. Exclusive with `host` and `model`.',
     }),
     ignoreReadiness: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Start even when the item has open blockers or open children. Default false: such a start is refused with the blockers.',

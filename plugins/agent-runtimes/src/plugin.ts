@@ -225,7 +225,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           if (claimed._tag === 'Joined') return { runId: claimed.run.runId, started: false, state: claimed.run.state }
           /** The model choice the turn froze: it rides along only when one was made, so an unselected model stays unset. */
           const choice = choiceOf(input.model, claimed.selectedModel)
-          const opened: typeof ExternalTurnInput.Type = {
+          const unbound: typeof ExternalTurnInput.Type = {
             threadId: thread.id,
             agent: definition.id,
             user: caller.participant,
@@ -234,6 +234,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             sessionId: claimed.session?.sessionId ?? null,
             sessionAccount: claimed.session?.account ?? null,
           }
+          // The account and worker this turn must run as, journaled with the turn so a replay reads the same binding.
+          const opened: typeof ExternalTurnInput.Type = input.execution === undefined ? unbound : { ...unbound, execution: input.execution }
           // A CLI that refuses `--model` on a resume keeps running the alias the session was opened with: the turn
           // carries it, so its messages, its usage and the next marker name that alias and not the runtime's default.
           const session = claimed.session?.model

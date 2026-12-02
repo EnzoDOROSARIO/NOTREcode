@@ -146,6 +146,17 @@ export const ExternalProcessResult = Schema.Struct({
 })
 export type ExternalProcessResult = typeof ExternalProcessResult.Type
 
+/**
+ * The executor a turn was started for: the fleet worker that holds `account`, and that account. A bound turn proves that
+ * account's headroom, leases exactly it on exactly that worker, and refuses instead of running another account, another
+ * worker or the CLI's ambient login. Never a profile path or a credential.
+ */
+const ExternalExecutionBinding = Schema.Struct({
+  workerId: Schema.NonEmptyString,
+  account: Schema.NonEmptyString,
+  model: Schema.optionalKey(Schema.NonEmptyString),
+})
+
 /** The turn run's input. The body re-reads the thread between `after` and `through`, so no prompt text is journaled. */
 export const ExternalTurnInput = Schema.Struct({
   threadId: Schema.String,
@@ -183,6 +194,11 @@ export const ExternalTurnInput = Schema.Struct({
    * reading shows plan headroom, and a turn that cannot get one is refused instead of running the CLI's ambient login.
    */
   strictQuota: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The account and worker this turn was bound to, frozen when it was claimed: the turn leases exactly that account on
+   * exactly that worker, or refuses before the CLI starts.
+   */
+  execution: Schema.optionalKey(ExternalExecutionBinding),
 })
 export type ExternalTurnInput = typeof ExternalTurnInput.Type
 
