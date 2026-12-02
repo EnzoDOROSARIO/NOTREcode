@@ -1,6 +1,6 @@
 import { Host } from '@maocode/host'
 import { makeOwners } from '@maocode/leftovers'
-import { Deferred, Effect, FileSystem, Option, Path, Runtime, Schedule, Schema, Stream } from 'effect'
+import { Deferred, Duration, Effect, FileSystem, Option, Path, Runtime, Schedule, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -144,21 +144,23 @@ const ledgerHome = Effect.gen(function* () {
  * Records the scratch home in the installation's ownership ledger, under the pid of this verifier: an instance nobody
  * took down (a crashed run, a killed shell) then shows up in `mao leftovers` as an owned scratch directory carrying its
  * marker, instead of sitting in the temporary folder unnoticed. Removal deletes the folder only while that marker still
- * names the record, and a start that cannot record still runs: an unrecorded instance beats one that never came up, so
- * the failure is logged instead of raised.
+ * names the record. Only a caller with no installation at all (`MAOCODE_HOME` and `HOME` both unset) has nowhere to
+ * record; a home that exists but cannot be written is a failure the start rolls back, never a logged line.
  */
-const recordOwnership = (state: { readonly dir: string; readonly devPid: number; readonly home?: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const host = yield* Host
-    const resolved = state.home === undefined ? yield* ledgerHome : Option.some(state.home)
-    if (Option.isNone(resolved)) return Option.none<string>()
-    const owners = makeOwners({ fs, path, home: resolved.value })
-    const id = scratchOwnershipId(state.dir)
-    const marker = scratchMarkerFile(state.dir)
-    yield* fs.writeFileString(marker, `${id}\n`)
-    yield* owners.record({
+const recordOwnership = Effect.fn('scratch record ownership')(function* (state: { readonly dir: string; readonly devPid: number; readonly home?: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const host = yield* Host
+  const resolved = state.home === undefined ? yield* ledgerHome : Option.some(state.home)
+  if (Option.isNone(resolved)) return Option.none<string>()
+  const owners = makeOwners({ fs, path, home: resolved.value })
+  const id = scratchOwnershipId(state.dir)
+  const marker = scratchMarkerFile(state.dir)
+  yield* fs
+    .writeFileString(marker, `${id}\n`)
+    .pipe(Effect.mapError(platformError(`could not write the ownership marker ${marker}`, 'Check that the scratch directory is writable, then retry.')))
+  yield* owners
+    .record({
       kind: 'scratch',
       key: state.dir,
       title: `scratch instance ${path.basename(state.dir)}`,
@@ -169,15 +171,9 @@ const recordOwnership = (state: { readonly dir: string; readonly devPid: number;
       path: state.dir,
       marker,
     })
-    return Option.some(id)
-  }).pipe(
-    Effect.catchCause(cause =>
-      Effect.as(
-        Effect.logWarning('scratch: the instance could not be recorded in the ownership ledger; leftovers will not name it', { cause: String(cause) }),
-        Option.none<string>(),
-      ),
-    ),
-  )
+    .pipe(Effect.mapError(error => fail(error.message, error.hint ?? 'Check that the installation home is writable, then retry.')))
+  return Option.some(id)
+})
 
 /** Drops the record of a scratch home this command took down, so a clean teardown leaves nothing in the ledger. */
 const disown = (dir: string, home?: string) =>
@@ -266,56 +262,84 @@ const up = Effect.fn('scratch up')(function* (options: {
   )
 
   const env = yield* sealedEnvironment(partial)
-  // `exec` makes node the group leader whose pid we record; the shell only redirects its output to the log.
-  const handle = yield* spawner
-    .spawn(
-      ChildProcess.make('/bin/sh', ['-c', 'exec "$@" >"$MAOCODE_VERIFY_LOG" 2>&1', 'sh', host.execPath, layout.dev, '--port', '0', '--home', partial.home], {
-        cwd: layout.webDirectory,
-        env: { ...env, MAOCODE_VERIFY_LOG: partial.log },
-        extendEnv: false,
-        stdin: 'ignore',
-        stdout: 'ignore',
-        stderr: 'ignore',
-        detached: true,
-      }),
-    )
-    .pipe(Effect.mapError(platformError('could not start the dev entry', 'Run `node apps/web/src/dev.ts --port 0 --home <dir>` by hand to see why.')))
-  yield* scan
-  const started = yield* Effect.raceFirst(
-    Deferred.await(ready).pipe(Effect.map(value => Option.some(value))),
-    handle.exitCode.pipe(
-      Effect.map(() => Option.none<typeof Ready.Type>()),
-      Effect.orElseSucceed(() => Option.none<typeof Ready.Type>()),
-    ),
-  ).pipe(
-    // A cold Vite start on a loaded machine (12 agents) takes tens of seconds; the bound only catches a hung start.
-    Effect.timeoutOption(`${options.readyTimeoutMs} millis`),
-    Effect.map(Option.flatten),
+  // The start runs in its own scope: on success `unref` hands the instance over, so closing it kills nothing, and on any
+  // failure closing it stops the group this attempt spawned instead of detaching a process nobody can name.
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      // `exec` makes node the group leader whose pid we record; the shell only redirects its output to the log.
+      const handle = yield* spawner
+        .spawn(
+          ChildProcess.make(
+            '/bin/sh',
+            ['-c', 'exec "$@" >"$MAOCODE_VERIFY_LOG" 2>&1', 'sh', host.execPath, layout.dev, '--port', '0', '--home', partial.home],
+            {
+              cwd: layout.webDirectory,
+              env: { ...env, MAOCODE_VERIFY_LOG: partial.log },
+              extendEnv: false,
+              stdin: 'ignore',
+              stdout: 'ignore',
+              stderr: 'ignore',
+              detached: true,
+            },
+          ),
+        )
+        .pipe(Effect.mapError(platformError('could not start the dev entry', 'Run `node apps/web/src/dev.ts --port 0 --home <dir>` by hand to see why.')))
+      const devPid = Number(handle.pid)
+      const body = Effect.gen(function* () {
+        yield* scan
+        const started = yield* Effect.raceFirst(
+          Deferred.await(ready).pipe(Effect.map(value => Option.some(value))),
+          handle.exitCode.pipe(
+            Effect.map(() => Option.none<typeof Ready.Type>()),
+            Effect.orElseSucceed(() => Option.none<typeof Ready.Type>()),
+          ),
+        ).pipe(
+          // A cold Vite start on a loaded machine (12 agents) takes tens of seconds; the bound only catches a hung start.
+          Effect.timeoutOption(`${options.readyTimeoutMs} millis`),
+          Effect.map(Option.flatten),
+        )
+        if (Option.isNone(started)) {
+          const log = yield* fs.readFileString(partial.log).pipe(Effect.orElseSucceed(() => ''))
+          return yield* fail(
+            `the dev entry did not print READY within ${options.readyTimeoutMs} ms. Last log lines:\n${tailOf(log)}`,
+            'Fix what the log names (a missing dependency: `pnpm install`), or raise --ready-timeout-ms on a loaded machine.',
+          )
+        }
+        const state: ScratchState = {
+          ...partial,
+          url: started.value.url,
+          wsUrl: started.value.wsUrl,
+          devPid,
+          startedAt: new Date().toISOString(),
+        }
+        // State and ownership are written before `unref` detaches the process: an instance no state file and no ledger
+        // row names is one `down` can never find again, so a publication failure rolls the attempt back.
+        yield* fs
+          .writeFileString(yield* stateFile(dir), `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 })
+          .pipe(Effect.mapError(platformError('could not write the state file')))
+        yield* recordOwnership({ dir, devPid })
+        // The instance must outlive this command: `unref` keeps the scope's release from killing its process group.
+        yield* handle.unref
+        return state
+      })
+      return yield* body.pipe(
+        Effect.catchTag('ScratchFailure', error =>
+          Effect.gen(function* () {
+            const { stopped } = yield* stopGroup(devPid)
+            // Roll back only what this attempt made: the directory goes only once its process group is proven gone,
+            // otherwise the log stays as the diagnosis for the process that is still running.
+            if (stopped) yield* fs.remove(dir, { recursive: true }).pipe(Effect.ignore)
+            return yield* fail(
+              stopped
+                ? `${error.message} (this attempt was rolled back: process group ${devPid} stopped, ${dir} removed)`
+                : `${error.message} (this attempt could not be rolled back: process group ${devPid} is still running, ${dir} and its log are kept)`,
+              error.hint,
+            )
+          }),
+        ),
+      )
+    }),
   )
-  if (Option.isNone(started)) {
-    const log = yield* fs.readFileString(partial.log).pipe(Effect.orElseSucceed(() => ''))
-    yield* host.signalGroup({ pid: Number(handle.pid), signal: 'SIGKILL' }).pipe(Effect.ignore)
-    yield* fs.remove(dir, { recursive: true }).pipe(Effect.ignore)
-    return yield* fail(
-      `the dev entry did not print READY within ${options.readyTimeoutMs} ms (scratch removed). Last log lines:\n${tailOf(log)}`,
-      'Fix what the log names (a missing dependency: `pnpm install`), or raise --ready-timeout-ms on a loaded machine.',
-    )
-  }
-  // The instance must outlive this command: `unref` keeps the scope's release from killing its process group.
-  yield* handle.unref
-  const state: ScratchState = {
-    ...partial,
-    url: started.value.url,
-    wsUrl: started.value.wsUrl,
-    devPid: Number(handle.pid),
-    startedAt: new Date().toISOString(),
-  }
-  yield* fs
-    .writeFileString(yield* stateFile(dir), `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 })
-    .pipe(Effect.mapError(platformError('could not write the state file')))
-  // Recorded after the state exists, so a ledger row always names an instance that came up; `down` drops it again.
-  yield* recordOwnership({ dir, devPid: state.devPid })
-  return state
 })
 
 interface ProcessLine {
@@ -351,14 +375,64 @@ const strayProcesses = (options: { readonly processes: ReadonlyArray<ProcessLine
   )
 }
 
+/**
+ * `ps -axo pid=,ppid=,command=` output, one entry per process. Its exit status is part of the answer: an empty listing
+ * from a `ps` that failed proves nothing, and no teardown may read it as "nothing is left".
+ */
+const listProcesses = Effect.gen(function* () {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const handle = yield* spawner
+    .spawn(ChildProcess.make('ps', ['-axo', 'pid=,ppid=,command='], { stdin: 'ignore' }))
+    .pipe(Effect.mapError(platformError('could not list processes', 'Check that `ps` is on PATH, then retry.')))
+  const [code, listing] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 2 })
+  if (Number(code) !== 0)
+    return yield* fail(
+      `could not list processes: \`ps\` exited ${code}`,
+      'Check that `ps -axo pid=,ppid=,command=` works here, then retry: a scan that cannot be read proves nothing.',
+    )
+  return parseProcesses(listing)
+}).pipe(Effect.scoped)
+
+/** Why the recorded leader is not provably this scratch's dev entry, or `undefined` when it is. */
+const leaderDoubt = (options: { readonly processes: ReadonlyArray<ProcessLine>; readonly devPid: number; readonly dev: string; readonly home: string }) => {
+  const leader = options.processes.find(entry => entry.pid === options.devPid)
+  if (leader === undefined) return `recorded dev process ${options.devPid} is gone`
+  // The exact `--home <dir>` pair, not a prefix: a recycled pid, another scratch's dev entry or a stand-in is not this
+  // instance, and signalling one of those is how a teardown takes down somebody else's server.
+  const args = leader.command.split(/\s+/u)
+  const at = args.indexOf('--home')
+  if (!leader.command.includes(options.dev) || at === -1 || args[at + 1] !== options.home)
+    return `recorded dev process ${options.devPid} no longer runs ${options.dev} --home ${options.home}`
+  return undefined
+}
+
 /** Process lines that name `dir`, apart from this verifier's own: what a complete teardown must leave empty. */
-const leftovers = (dir: string) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const handle = yield* spawner.spawn(ChildProcess.make('ps', ['-axo', 'pid=,ppid=,command='], { stdin: 'ignore' }))
-    const listing = yield* Stream.mkString(Stream.decodeText(handle.stdout))
-    return strayProcesses({ processes: parseProcesses(listing), self: (yield* Host).pid, dir }).map(entry => `${entry.pid} ${entry.command}`)
-  }).pipe(Effect.scoped, Effect.mapError(platformError('could not list processes', 'Check that `ps` is on PATH.')))
+const leftovers = Effect.fn('scratch leftovers')(function* (dir: string) {
+  const processes = yield* listProcesses
+  return strayProcesses({ processes, self: (yield* Host).pid, dir }).map(entry => `${entry.pid} ${entry.command}`)
+})
+
+/** A group this command did not start has no exit signal to await: poll it, bounded. */
+const waitGroupGone = Effect.fn('scratch group gone')(function* (pid: number, timeout: Duration.Input) {
+  const host = yield* Host
+  return yield* host
+    .isGroupAlive(pid)
+    .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: running => !running }), Effect.timeoutOption(timeout), Effect.map(Option.isSome))
+})
+
+/**
+ * Stops one process group: SIGTERM, wait, SIGKILL what is left, wait again. Both the start's rollback and `down` use it,
+ * so a group is only ever reported stopped once nothing answers for it.
+ */
+const stopGroup = Effect.fn('scratch stop group')(function* (pid: number) {
+  const host = yield* Host
+  const signalled = yield* host.isGroupAlive(pid)
+  if (signalled) yield* host.signalGroup({ pid, signal: 'SIGTERM' }).pipe(Effect.ignore)
+  const polite = yield* waitGroupGone(pid, '15 seconds')
+  if (!polite) yield* host.signalGroup({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
+  const stopped = polite || (yield* waitGroupGone(pid, '10 seconds'))
+  return { signalled, killed: !polite, stopped }
+})
 
 interface DownReport {
   readonly dir: string
@@ -368,30 +442,47 @@ interface DownReport {
   readonly leftovers: ReadonlyArray<string>
 }
 
-/** Stops the process group, removes the scratch directory, and fails when anything naming it survives. */
+/**
+ * Stops the process group, proves nothing naming the directory survives, then removes it. Every refusal keeps the state
+ * file and the ledger row, so the same `down --dir` retries it; nothing is ever signalled because a scan found it.
+ */
 const down = Effect.fn('scratch down')(function* (options: { readonly dir: string; readonly dryRun: boolean }) {
   const fs = yield* FileSystem.FileSystem
   const host = yield* Host
+  const layout = yield* repoLayout
   const state = yield* readState(options.dir)
   if (options.dryRun) return { dir: state.dir, signalled: false, killed: false, removed: false, leftovers: [] } satisfies DownReport
-  const alive = yield* host.isGroupAlive(state.devPid)
-  if (alive) yield* host.signalGroup({ pid: state.devPid, signal: 'SIGTERM' }).pipe(Effect.ignore)
-  // No exit signal exists for a process this command did not start: poll its group, bounded, then force it.
-  const stopped = yield* host
-    .isGroupAlive(state.devPid)
-    .pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: running => !running }), Effect.timeoutOption('15 seconds'), Effect.map(Option.isSome))
-  if (!stopped) yield* host.signalGroup({ pid: state.devPid, signal: 'SIGKILL' }).pipe(Effect.ignore)
-  yield* fs.remove(state.dir, { recursive: true }).pipe(Effect.mapError(platformError(`could not remove ${state.dir}`)))
-  // Nothing outlives its owner here any more: the ledger row goes with the directory it named.
-  yield* disown(state.dir)
+  if (yield* host.isGroupAlive(state.devPid)) {
+    const doubt = leaderDoubt({ processes: yield* listProcesses, devPid: state.devPid, dev: layout.dev, home: state.home })
+    if (doubt !== undefined)
+      return yield* fail(
+        `refusing to stop ${state.dir}: ${doubt}`,
+        `Nothing was signalled and the scratch state was kept. List what names ${state.dir} with \`ps -axo pid=,ppid=,command=\`, stop exactly those PIDs by hand (never by pattern), then run \`down --dir ${state.dir}\` again.`,
+      )
+  }
+  const { signalled, killed, stopped } = yield* stopGroup(state.devPid)
+  if (!stopped)
+    return yield* fail(
+      `the dev process group ${state.devPid} survived SIGTERM and SIGKILL`,
+      `Find it with \`ps -axo pid=,ppid=,command=\`, stop it by hand, then run \`down --dir ${state.dir}\` again: its state and ledger row are kept.`,
+    )
+  // Attribution before deletion: a survivor keeps the state and the ledger row that the next `down` needs.
   const left = yield* leftovers(state.dir)
-  const report: DownReport = { dir: state.dir, signalled: alive, killed: !stopped, removed: !(yield* fs.exists(state.dir)), leftovers: left }
-  if (left.length > 0 || !report.removed)
+  if (left.length > 0)
     return yield* fail(
       `teardown left ${left.length} process(es) or the directory behind:\n${left.join('\n')}`,
-      `Stop exactly these PIDs (never by pattern), then remove ${state.dir}.`,
+      `Stop exactly these PIDs (never by pattern), then run \`down --dir ${state.dir}\` again: its state and ledger row are kept until the teardown is proven.`,
     )
-  return report
+  yield* fs.remove(state.dir, { recursive: true }).pipe(Effect.mapError(platformError(`could not remove ${state.dir}`)))
+  const removed = !(yield* fs.exists(state.dir))
+  if (!removed)
+    return yield* fail(
+      `could not remove ${state.dir}`,
+      `Check the permissions of ${state.dir}, then run \`down --dir ${state.dir}\` again: its ledger row is kept until the directory is gone.`,
+    )
+  // Nothing outlives its owner here any more: the ledger row goes with the directory it named.
+  yield* disown(state.dir)
+  return { dir: state.dir, signalled, killed, removed, leftovers: left } satisfies DownReport
 })
 
 interface DoctorLine {
