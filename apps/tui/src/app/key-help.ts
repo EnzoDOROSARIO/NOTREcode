@@ -239,6 +239,8 @@ const overlayHints = (model: Model): ReadonlyArray<KeyHint> => {
       return [hint(keys.escape, 'close'), hint(keys.enter, 'choose'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')]
     case 'Inbox':
       return [hint(keys.escape, 'close'), hint(keys.enter, 'open'), hint(keys.upDown, 'move'), hint(keys.tab, 'move')]
+    case 'Dialog':
+      return [hint(keys.tab, 'next'), hint(keys.enter, 'press'), hint('1-3', 'pick'), hint(keys.escape, 'cancel')]
     case 'Help':
       return [hint(keys.escape, 'close'), hint(keys.leftRight, 'page'), hint('c a', 'here, context')]
     case 'OpForm':

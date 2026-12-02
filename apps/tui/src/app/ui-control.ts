@@ -12,6 +12,7 @@ import {
   type UiSnapshot,
   uiSnapshotFindings,
 } from '@maocode/ui-control'
+import { type DialogRefused, makeDialogHost } from '@maocode/ui-control/dialog'
 import { Deferred, Effect, Option, Schema } from 'effect'
 import type { KeyPress } from '../input/keys.ts'
 import { composerEdit, type TuiAction, TuiActions } from './actions.ts'
@@ -45,6 +46,71 @@ export class TuiItems {
   /** The keys of the open screen: what `tui.screen.act` names as `key`, read instead of guessed. */
   static readonly screenKeys = 'screen.keys'
 }
+
+/** Where the box's Messages go -- the one loop drawing this terminal -- and the id of the request that is on it. */
+let tell: ((messages: ReadonlyArray<Msg>) => Effect.Effect<void>) | undefined = undefined
+let shown: string | undefined = undefined
+
+/**
+ * The one dialog host this terminal asks through (`@maocode/ui-control/dialog`). A plugin asks `ask`/`confirm`; the box
+ * a person sees draws that request, and the answer travels back to the fiber that asked. One host, because the terminal is
+ * one surface: a second question waits for the first to be answered (`DialogBusy`) rather than stacking under it.
+ */
+export class TuiDialogs {
+  /** The host itself: what a plugin, a command and a test all ask and answer through. */
+  static readonly host = makeDialogHost()
+
+  /** What the box shows now, or `undefined` when nothing is asked. */
+  static pending() {
+    return TuiDialogs.host.pending()
+  }
+
+  /**
+   * Registers the loop's own `dispatch`, and tells it what the box shows: one terminal, so the loop that draws is the one
+   * the host tells. A controller that replaces another one takes the box over, as the terminal itself does.
+   */
+  static listen(dispatch: (messages: ReadonlyArray<Msg>) => Effect.Effect<void>): void {
+    tell = dispatch
+    TuiDialogs.announce()
+  }
+
+  /**
+   * Tells the loop what changed, as a Message it applies like any other: a request opens a box, and a request that is
+   * gone closes the one carrying its id. Nothing is told twice: the id last shown is what a later silence closes.
+   */
+  static announce(): void {
+    if (tell === undefined) return
+    const pending = TuiDialogs.host.pending()
+    if (pending !== undefined) {
+      shown = pending.id
+      Effect.runFork(tell([{ _tag: 'DialogChanged', dialog: pending }]))
+      return
+    }
+    if (shown === undefined) return
+    Effect.runFork(tell([{ _tag: 'DialogSettled', id: shown }]))
+    shown = undefined
+  }
+
+  /**
+   * Answers a request from the person's own keys, which never reach the controller: `true` when the host held `id`, so
+   * the update knows whether the request was its own. `answer` settles the record and completes the waiting decision
+   * before it returns, so nothing here waits on an effect runtime.
+   */
+  static settle(input: { readonly id: string; readonly choice: string; readonly by: 'human' | 'agent' }): boolean {
+    if (TuiDialogs.host.pending()?.id !== input.id) return false
+    // A choice the request does not offer (`invalid-choice`) stays open: the box is still the question it draws.
+    return Effect.runSync(
+      TuiDialogs.host.answer(input).pipe(
+        Effect.as(true),
+        Effect.catchTag('DialogRefused', () => Effect.succeed(false)),
+      ),
+    )
+  }
+}
+
+// One host, one subscription for the life of the process: a request asked by any plugin reaches the frame it is owed to
+// without a Message of its own, and a settled one closes the box it opened.
+TuiDialogs.host.subscribe(() => TuiDialogs.announce())
 
 /** The overlay the terminal has open, as an id: the palette, a screen, the keys. `None` is no overlay at all. */
 const overlayOf = (model: Model): ReadonlyArray<{ readonly id: string; readonly kind: string }> =>
@@ -145,6 +211,11 @@ interface TuiCommandBinding {
    * when the caller is what the binding turns on: whether an agent drives it decides what a person's key means.
    */
   readonly messages: (input: Schema.Json, model: Model, caller: UiCaller) => ReadonlyArray<Msg> | string | TuiRefusal
+  /**
+   * A command that settles something the frame does not hold -- the dialog host -- before its Messages land. It runs in
+   * the controller, so a node this terminal has no key for is still one call away, and its refusal is the call's.
+   */
+  readonly settle?: ((input: Schema.Json, caller: UiCaller) => Effect.Effect<void, TuiRefusal>) | undefined
 }
 
 const opened = (snapshot: UiSnapshot) => snapshot.overlays.length === 0
@@ -213,6 +284,44 @@ const fromAction = (action: TuiAction & { readonly kind: 'dispatch' }): TuiComma
   }
 }
 
+/** The input a dialog answer names: the request the box drew, and the choice one of its buttons stands for. */
+const DialogAnswerInput = Schema.Struct({
+  id: Schema.String.check(Schema.isNonEmpty()),
+  choice: Schema.String.check(Schema.isNonEmpty()),
+})
+type DialogAnswerInput = typeof DialogAnswerInput.Type
+
+/** The input as this terminal reads it, with the Schema the command decodes with, so a key and a call agree. */
+const dialogAnswerOf = Schema.decodeUnknownOption(DialogAnswerInput)
+
+/** The host's own refusal, as the call's: the same three fields, so a driver reads one shape from either. */
+const refusalOfDialog = (refused: DialogRefused): TuiRefusal => ({
+  code: refused.code === 'authority' ? 'authority' : refused.code === 'invalid-choice' ? 'invalid-input' : 'precondition',
+  message: refused.message,
+  hint: refused.hint,
+})
+
+/** The Messages an answer lands: the box closes with the request it showed, and what it covered comes back. */
+const dialogAnswerMessages = (input: Schema.Json): ReadonlyArray<Msg> | string => {
+  const answer = Option.getOrUndefined(dialogAnswerOf(input))
+  return answer === undefined ? 'a dialog answer names the request and the choice: send `{ id, choice }`' : [{ _tag: 'DialogSettled', id: answer.id }]
+}
+
+/** Settles the open request in the host, as the caller: a person's key and a person's call are the same `by`. */
+const settleDialog = (input: Schema.Json, caller: UiCaller): Effect.Effect<void, TuiRefusal> => {
+  const answer = Option.getOrUndefined(dialogAnswerOf(input))
+  if (answer === undefined)
+    return Effect.fail<TuiRefusal>({
+      code: 'invalid-input',
+      message: 'a dialog answer names the request and the choice: send `{ id, choice }`',
+      hint: 'read `pending()` and answer the request it names',
+    })
+  return TuiDialogs.host.answer({ id: answer.id, choice: answer.choice, by: caller._tag }).pipe(Effect.mapError(refusalOfDialog))
+}
+
+/** Whether the frame shows a dialog: the one thing both answer commands apply to. */
+const dialogShown = (snapshot: UiSnapshot) => snapshot.overlays.some(overlay => overlay.kind === 'Dialog')
+
 /**
  * The terminal's commands. The ones an agent may take come from `TuiActions` -- one declaration, two channels, so a verb
  * in `tui.tools` is a command and the two lists cannot disagree. The two a person answers (ending a run, approving a
@@ -254,6 +363,32 @@ const commandsOf = (): ReadonlyArray<TuiCommandBinding> => [
       if (model.pending === null || model.pending.key !== approval) return 'this terminal waits on no such approval: read the frame again'
       return [{ _tag: 'PaletteRun', key: 'approve' }]
     },
+  },
+  // A dialog is answered by the person whose question it is, and -- when the request says any caller may -- by an agent.
+  // Both settle the host and close the box; `settle` is what makes a node the terminal has no key for reachable at all.
+  {
+    command: defineUiCommand({
+      id: 'dialog.answer',
+      label: 'Answer the open dialog',
+      input: commandInput(DialogAnswerInput),
+      authority: 'human',
+      affects: ['overlays'],
+      when: dialogShown,
+    }),
+    messages: dialogAnswerMessages,
+    settle: settleDialog,
+  },
+  {
+    command: defineUiCommand({
+      id: 'dialog.choose',
+      label: 'Answer the open dialog as it allows',
+      input: commandInput(DialogAnswerInput),
+      authority: 'any',
+      affects: ['overlays'],
+      when: dialogShown,
+    }),
+    messages: dialogAnswerMessages,
+    settle: settleDialog,
   },
 ]
 
@@ -472,6 +607,10 @@ const makeController = (options: TuiUiControllerOptions): Effect.Effect<UiContro
           hint: 'Give each command its own id in `commandsOf` or in `key-help.ts`.',
         }),
       )
+    // The one host this terminal owns tells the loop when a request must be drawn, and when one went away on its own
+    // (`close`, an interrupt): the controller is where the loop's `dispatch` lives, so it is what the host tells.
+    TuiDialogs.listen(options.dispatch)
+
     let frame = snapshotOf(options.model(), 0)
     const log: Array<UiCommandRecord> = []
     let pending = 0
@@ -528,6 +667,12 @@ const makeController = (options: TuiUiControllerOptions): Effect.Effect<UiContro
             `\`${id}\` does not apply to this frame (revision ${frame.revision}).`,
             `Bring the terminal to the state \`${id}\` declares first: \`commands()\` reports what this frame permits.`,
           )
+        // A binding that settles something outside the frame runs first, and its refusal is the call's: the host has
+        // already closed the box the Messages then close on the frame.
+        if (binding.settle !== undefined) {
+          const settled = yield* Effect.result(binding.settle(decoded, caller))
+          if (settled._tag === 'Failure') return yield* refuse(id, caller, input, settled.failure.code, settled.failure.message, settled.failure.hint)
+        }
         const messages = binding.messages(decoded, options.model(), caller)
         if (typeof messages === 'string')
           return yield* refuse(id, caller, input, 'precondition', messages, `\`commands()\` reports what revision ${frame.revision} permits.`)

@@ -8,6 +8,7 @@ import type { ModelInfo } from '@maocode/models/contracts'
 import type { ReviewSummary } from '@maocode/reviews/contracts'
 import type { RunState, RunSummary } from '@maocode/runs/contracts'
 import type { Message, MessagesEvent, Thread, ThreadSearchHit, ThreadsEvent } from '@maocode/threads/contracts'
+import type { PendingDialog } from '@maocode/ui-control/dialog'
 import type { Schema } from 'effect'
 import type { InputEvent } from '../input/keys.ts'
 import type { Drafts } from './draft-history.ts'
@@ -63,8 +64,13 @@ export type Overlay =
   | { readonly _tag: 'None' }
   | { readonly _tag: 'Palette'; readonly query: Field; readonly index: number }
   | { readonly _tag: 'Picker'; readonly query: Field; readonly index: number }
-  /** `confirming` names the action whose prompt the card shows: the next press of its key sends it. */
-  | { readonly _tag: 'Inbox'; readonly index: number; readonly confirming?: string | undefined }
+  | { readonly _tag: 'Inbox'; readonly index: number }
+  /**
+   * A request asked as data (`@maocode/ui-control/dialog`): the question, and which button holds the keys (`0` is always
+   * Cancel, then the request's own choices). The web panel draws the same `PendingDialog`, so the two surfaces cannot
+   * disagree about what was asked or what was answered.
+   */
+  | { readonly _tag: 'Dialog'; readonly dialog: PendingDialog; readonly focus: number }
   /** The keys: the context the user is in, the whole context, or every key (`key-help.ts`). */
   | { readonly _tag: 'Help'; readonly page: HelpPage; readonly scroll: number }
   /** A screen's action opens the form on the row it came from: `screen`/`at` are where Esc and the result go back to. */
@@ -275,6 +281,11 @@ export interface Model {
   /** The open thread's goal (`goals.get`), shown in the status bar while it has one. */
   readonly goal: Goal | null
   readonly overlay: Overlay
+  /**
+   * The overlay a dialog covered when it opened: answering a confirmation puts the inbox (or the screen) back rather than
+   * dropping the person on the thread behind it. `null` when no dialog is open.
+   */
+  readonly dialogUnder: Overlay | null
   readonly unavailable: ReadonlyArray<Feature>
   readonly quit: boolean
 }
@@ -334,6 +345,7 @@ const initialModel = (options: {
   context: null,
   goal: null,
   overlay: { _tag: 'None' },
+  dialogUnder: null,
   unavailable: [],
   quit: false,
 })
@@ -384,6 +396,10 @@ export type Msg =
   /** The kernel swapped a plugin generation: what this TUI reads from the catalog may have changed. */
   | { readonly _tag: 'Generation'; readonly id: number }
   | { readonly _tag: 'InboxChanged' }
+  /** The dialog host asked or settled a request: `dialog` is what the box shows now, `undefined` once nobody asks. */
+  | { readonly _tag: 'DialogChanged'; readonly dialog: PendingDialog | undefined }
+  /** The dialog `id` was answered: the box closes, and the overlay it covered comes back. */
+  | { readonly _tag: 'DialogSettled'; readonly id: string }
   | { readonly _tag: 'InboxLoaded'; readonly counts: InboxCounts }
   | { readonly _tag: 'InboxItems'; readonly items: ReadonlyArray<InboxItem> }
   | { readonly _tag: 'BudgetLoaded'; readonly budget: BudgetStatus | null }

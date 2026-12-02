@@ -489,7 +489,7 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
       const selected = model.inboxItems[overlay.index]
       const now = Date.now()
       // `a`/`d` are the sign-in answer; a confirmed action takes `u`, and only the first one, so the single key the card
-      // shows is the single action the key sends.
+      // shows is the single action the key asks its own dialog for (`update.ts`).
       const confirmed = selected === undefined ? [] : InboxActions.confirmed(selected, now).slice(0, 1)
       const keys =
         selected === undefined
@@ -500,20 +500,49 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
               ),
               ...confirmed.map(action => `u ${action.label}`),
             ]
-      const asking = confirmed.find(action => action.id === overlay.confirming)
       const inner = { x: rect.x + 2, y: rect.y + 1, width: rect.width - 4, height: rect.height - 2 }
       if (keys.length === 0) {
         drawList(screen, inner, rows, overlay.index, theme, hits)
         return { cursor: null, rect }
       }
-      const prompt = asking?.confirmation?.title
       const code = selected?.notification?.kind === 'web.access-request' ? (selected.notification.subject.label ?? '') : ''
-      const footer = 1 + (code === '' ? 0 : 1) + (prompt === undefined ? 0 : 1)
-      drawList(screen, { ...inner, height: inner.height - footer }, rows, overlay.index, theme, hits)
+      drawList(screen, { ...inner, height: inner.height - (1 + (code === '' ? 0 : 1)) }, rows, overlay.index, theme, hits)
       const bottom = inner.y + inner.height
       Canvas.put(screen, inner.x, bottom - 1, keys.join('   '), theme.overlay, inner.x + inner.width)
       if (code !== '') Canvas.put(screen, inner.x, bottom - 2, `Match code: ${code}`, { ...theme.overlay, bold: true }, inner.x + inner.width)
-      if (prompt !== undefined) Canvas.put(screen, inner.x, bottom - 1 - (code === '' ? 1 : 2), prompt, { ...theme.overlay, bold: true }, inner.x + inner.width)
+      return { cursor: null, rect }
+    }
+    case 'Dialog': {
+      // A request asked as data: the title on the border, the body wrapped under it, and one row of buttons -- Cancel
+      // first, then the request's own choices, the one holding the keys inverted. Never wider than 60 cells, so a box on
+      // a wide terminal still reads as a question rather than as a page.
+      const request = overlay.dialog.request
+      const body = request.body === undefined ? [] : Text.wrap(request.body, Math.min(60, model.width - 4) - 4)
+      const rect = overlayRect(model, { width: 60, height: Math.max(4, body.length + 3) })
+      overlayBox(screen, rect, theme, hits)
+      Canvas.box(screen, rect, theme.focusBorder, request.title)
+      const inner = { x: rect.x + 2, width: rect.width - 4 }
+      body
+        .slice(0, Math.max(0, rect.height - 3))
+        .forEach((row, index) =>
+          Canvas.put(
+            screen,
+            inner.x,
+            rect.y + 1 + index,
+            Text.fit(row, inner.width),
+            { ...theme.overlay, ...theme.muted, bg: theme.overlay.bg },
+            inner.x + inner.width,
+          ),
+        )
+      const buttons = [{ id: 'cancel', label: request.cancelLabel ?? 'Cancel', tone: 'default' as const }, ...request.choices]
+      const focused = Math.min(overlay.focus, buttons.length - 1)
+      let column = inner.x
+      buttons.forEach((button, index) => {
+        if (column > inner.x) column += 1
+        // A destructive choice is drawn in the warning colour, so the danger is visible before the label is read.
+        const style = index === focused ? theme.selected : button.tone === 'danger' ? { ...theme.overlay, ...theme.warn } : theme.overlay
+        column = Canvas.put(screen, column, rect.y + rect.height - 2, Text.truncate(`[ ${button.label} ]`, inner.width), style, inner.x + inner.width)
+      })
       return { cursor: null, rect }
     }
     case 'Help': {

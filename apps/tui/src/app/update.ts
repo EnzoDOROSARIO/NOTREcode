@@ -1,8 +1,9 @@
 import type { AgentEvent } from '@maocode/agent-loop/contracts'
-import { InboxActions } from '@maocode/inbox/contracts'
+import { InboxActions, type InboxItem } from '@maocode/inbox/contracts'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
 import { type FieldSpec, fieldsOf } from '@maocode/runtime-contracts/schema-fields'
 import type { Message, Thread, ThreadsEvent } from '@maocode/threads/contracts'
+import type { DialogRequest, PendingDialog } from '@maocode/ui-control/dialog'
 import type { Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
 import { FieldEditor } from './field.ts'
@@ -40,6 +41,7 @@ import { type FindMatch, TranscriptFind } from './transcript-find.ts'
 import { TranscriptViewport } from './transcript-viewport.ts'
 import { darkTheme } from './theme.ts'
 import { emptyLive, Timeline } from './timeline.ts'
+import { TuiDialogs } from './ui-control.ts'
 
 export interface Next {
   readonly model: Model
@@ -828,22 +830,76 @@ const closeHelp = (model: Model, overlay: Extract<Overlay, { _tag: 'Help' }>): N
   return place === null ? stay({ ...model, overlay: { _tag: 'None' } }) : openScreen(model, place.id, place)
 }
 
+/**
+ * The dialog one inbox action asks for: the descriptor's own words, one choice, and the warning tone a destructive action
+ * deserves. It is the terminal's own request -- no host holds it -- so this update is what answers it (`answerDialog`).
+ */
+const confirmationDialog = (
+  item: InboxItem,
+  confirmation: { readonly title: string; readonly confirm: string; readonly cancel?: string | undefined },
+): PendingDialog => {
+  const request: DialogRequest = {
+    plugin: 'inbox',
+    title: confirmation.title,
+    choices: [{ id: 'confirm', label: confirmation.confirm, tone: 'danger' }],
+    decidedBy: 'human',
+  }
+  return { id: `inbox-${item.id}`, request: confirmation.cancel === undefined ? request : { ...request, cancelLabel: confirmation.cancel } }
+}
+
+/** The dialog `id` closed: the overlay it covered comes back, so answering never drops the person a screen back. */
+const closeDialog = (model: Model, id: string): Model =>
+  model.overlay._tag === 'Dialog' && model.overlay.dialog.id === id ? { ...model, overlay: model.dialogUnder ?? { _tag: 'None' }, dialogUnder: null } : model
+
+/**
+ * Answers the open dialog with the button the keys are on. A request the host holds is settled there in one step: the
+ * host hands the decision to the fiber that asked, and the box closes with it. A request this update asked itself -- an
+ * inbox action's confirmation -- is answered here, and the choice is what runs the action.
+ */
+const answerDialog = (model: Model, overlay: Extract<Overlay, { readonly _tag: 'Dialog' }>, choice: string): Next => {
+  if (TuiDialogs.settle({ id: overlay.dialog.id, choice, by: 'human' })) return stay(closeDialog(model, overlay.dialog.id))
+  const answered = closeDialog(model, overlay.dialog.id)
+  const under = model.dialogUnder
+  if (under === null || under._tag !== 'Inbox' || choice !== 'confirm') return stay(answered)
+  const item = model.inboxItems[under.index]
+  if (item === undefined) return stay(answered)
+  const now = Date.now()
+  const [action] = InboxActions.confirmed(item, now)
+  const call = action === undefined ? undefined : InboxActions.callConfirmed(item, action.id, now)
+  return call === undefined ? stay({ ...answered, notice: 'that action is no longer offered' }) : run(answered, { _tag: 'DecideInbox', ...call })
+}
+
 const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>, key: KeyPress): Next => {
-  // A shown confirmation takes the escape: the card clears its prompt instead of losing the inbox around it.
-  if (key.id === 'escape' && overlay._tag === 'Inbox' && overlay.confirming !== undefined)
-    return stay({ ...model, overlay: { ...overlay, confirming: undefined } })
   // A screen's filter line takes the escape while it is being typed in: a mistyped query is one key from the whole list,
   // and the next escape is the one that closes the screen.
   if (key.id === 'escape' && overlay._tag === 'Screen' && overlay.filtering) return narrowScreen(model, overlay, emptyField, false)
   // A result or a screen's keys opened from a screen go back to that screen, reloaded where it was; every other overlay
   // just closes.
   if (key.id === 'escape') {
+    // A dialog's escape cancels the question it shows, and puts back what it covered; every other overlay just closes.
+    if (overlay._tag === 'Dialog') return answerDialog(model, overlay, 'cancel')
     if (overlay._tag === 'Help') return closeHelp(model, overlay)
     return (overlay._tag === 'OpResult' || overlay._tag === 'OpForm') && overlay.screen !== ''
       ? openScreen(model, overlay.screen, overlay.at ?? undefined)
       : stay({ ...model, overlay: { _tag: 'None' } })
   }
   switch (overlay._tag) {
+    case 'Dialog': {
+      // Every button is a key: tab and the arrows walk them, Enter presses the focused one, esc cancels, and a number picks
+      // the choice it names -- so nothing is mouse-only.
+      const buttons = overlay.dialog.request.choices.length + 1
+      const move = (delta: number) => stay({ ...model, overlay: { ...overlay, focus: (overlay.focus + delta + buttons) % buttons } })
+      if (key.id === 'tab' || key.id === 'right') return move(1)
+      if (key.id === 'shift+tab' || key.id === 'left') return move(-1)
+      if (key.id === 'return') {
+        const focused = overlay.focus === 0 ? 'cancel' : (overlay.dialog.request.choices[overlay.focus - 1]?.id ?? 'cancel')
+        return answerDialog(model, overlay, focused)
+      }
+      if (key.id === 'escape') return answerDialog(model, overlay, 'cancel')
+      if (key.id !== 'char') return stay(model)
+      const picked = overlay.dialog.request.choices[Number(key.text) - 1]
+      return picked === undefined ? stay(model) : answerDialog(model, overlay, picked.id)
+    }
     case 'Help':
       return updateHelp(model, overlay, key)
     case 'Palette': {
@@ -870,8 +926,7 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
     }
     case 'Inbox': {
       const delta = listKey(key)
-      if (delta !== 0)
-        return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, delta, model.inboxItems.length), confirming: undefined } })
+      if (delta !== 0) return stay({ ...model, overlay: { ...overlay, index: moveIndex(overlay.index, delta, model.inboxItems.length) } })
       const item = model.inboxItems[overlay.index]
       if (item === undefined) return stay(model)
       if (item.notification?.kind === 'web.access-request' && key.id === 'char' && (key.text === 'a' || key.text === 'd')) {
@@ -879,14 +934,12 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
         const call = InboxActions.call(item, action, Date.now())
         return call === undefined ? stay(model) : run(model, { _tag: 'DecideInbox', ...call })
       }
-      // A confirmed action asks first: the card shows its prompt on the first press, and the same key sends it.
+      // A confirmed action asks its own question: the press opens the action's dialog, and answering it is what runs it.
       if (key.id === 'char' && key.text === 'u') {
         const [action] = InboxActions.confirmed(item, Date.now())
-        const call = action === undefined ? undefined : InboxActions.callConfirmed(item, action.id, Date.now())
-        if (action === undefined || call === undefined) return stay(model)
-        return overlay.confirming === action.id
-          ? run(model, { _tag: 'DecideInbox', ...call })
-          : stay({ ...model, overlay: { ...overlay, confirming: action.id } })
+        const confirmation = action?.confirmation
+        if (confirmation === undefined) return stay(model)
+        return stay({ ...model, overlay: { _tag: 'Dialog', dialog: confirmationDialog(item, confirmation), focus: 0 }, dialogUnder: overlay })
       }
       if (key.id === 'return') {
         const opened = item.thread === null ? stay({ ...model, overlay: { _tag: 'None' } }) : openThread(model, item.thread)
@@ -1809,6 +1862,17 @@ const update = (model: Model, msg: Msg): Next => {
     case 'MentionsLoaded':
       // A read answers for the query it was asked for: a newer query never shows an older read's paths.
       return stay(msg.thread === model.selected ? { ...model, mentions: { ...model.mentions, query: msg.query, files: msg.files, error: msg.error } } : model)
+    case 'DialogChanged':
+      // A request takes the frame, and keeps what it covered: a plugin that asks while the inbox is open does not cost the
+      // person the list they were reading.
+      if (msg.dialog === undefined) return stay(model)
+      return stay({
+        ...model,
+        overlay: { _tag: 'Dialog', dialog: msg.dialog, focus: 0 },
+        dialogUnder: model.overlay._tag === 'Dialog' ? model.dialogUnder : model.overlay,
+      })
+    case 'DialogSettled':
+      return stay(closeDialog(model, msg.id))
     case 'InboxChanged':
       return run(
         model,
