@@ -5,8 +5,10 @@ import { testsRun } from '../src/index.ts'
 import { expectedOutput, type FixtureTest, live, makeWorkspace, startCluster, testPath } from './cluster.ts'
 
 /**
- * The one cross-process claim: a worker killed with SIGKILL stops heartbeating, its lease expires (socket close is
- * deliberately not trusted), its shard goes back in the queue, a live worker runs it, and the results are still correct.
+ * The one cross-process claim: a worker killed with SIGKILL loses its socket, which the kernel closes, so the coordinator
+ * ends its session at once (since 1def2ad9b a closed connection marks the worker lost; the lease covers only a worker that
+ * freezes with its socket open), its shard goes back in the queue, a live worker runs it, and the results are still
+ * correct.
  */
 const tests: ReadonlyArray<FixtureTest> = Array.from({ length: 4 }, (_, index) => ({
   name: `t${String(index + 1).padStart(2, '0')}`,
@@ -36,7 +38,7 @@ const firstEvent = <T extends CoordinatorEvent['_tag']>(
 describe('fleet worker loss', () => {
   // 8 s: the only test that boots a worker as its own OS process (~0.5 s, more under load) and then waits out a lease.
   it.live(
-    'kill -9 of a worker process mid-shard: its lease expires, the shard is rescheduled, the result is still correct',
+    'kill -9 of a worker process mid-shard: its closed connection ends the session, the shard is rescheduled, the result is still correct',
     () =>
       live(
         Effect.gen(function* () {
@@ -58,7 +60,7 @@ describe('fleet worker loss', () => {
 
           const lost = (yield* PubSub.takeUpTo(events, 1_000)).find(event => event._tag === 'WorkerLost')
           assert.strictEqual(lost?._tag === 'WorkerLost' ? lost.workerId : undefined, victim.workerId)
-          assert.isTrue(lost?._tag === 'WorkerLost' && lost.reason.startsWith('lease expired'))
+          assert.strictEqual(lost?._tag === 'WorkerLost' ? lost.reason : undefined, `worker ${victim.workerId} closed its connection`)
           assert.strictEqual(run.rescheduledShards, 1)
           assert.strictEqual(run.ranLocallyAfterLoss, 0)
           assert.deepStrictEqual(outcomes(run.results), yield* expectedOutcomes)

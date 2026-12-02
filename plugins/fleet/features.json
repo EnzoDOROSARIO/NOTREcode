@@ -81,7 +81,7 @@
         {
           "kind": "system",
           "file": "plugins/fleet/test/worker-loss.system.test.ts",
-          "test": "kill -9 of a worker process mid-shard: its lease expires, the shard is rescheduled, the result is still correct"
+          "test": "kill -9 of a worker process mid-shard: its closed connection ends the session, the shard is rescheduled, the result is still correct"
         }
       ]
     },
