@@ -71,6 +71,23 @@ export const migrations: ReadonlyArray<Migration> = [
       sql`ALTER TABLE integration_entries ADD COLUMN phases TEXT NOT NULL DEFAULT '{}'`.pipe(Effect.asVoid),
     ),
   },
+  {
+    id: '006-integration-owner',
+    /**
+     * Who may act on a row, durably. `cancel_requested` is written before anything else a cancel does, so a landing whose
+     * driver died between the request and the side effect applies the cancel on recovery instead of landing anyway. The
+     * batch row carries a fenced claim (`token`, `expires_at`) and the run it started: only the claim's owner releases it,
+     * and a claim that expired without a run is one a dead process left in the claim-to-start gap.
+     */
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      sql`ALTER TABLE integration_entries ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0`.pipe(
+        Effect.andThen(sql`ALTER TABLE integration_batches ADD COLUMN token TEXT`),
+        Effect.andThen(sql`ALTER TABLE integration_batches ADD COLUMN expires_at INTEGER`),
+        Effect.andThen(sql`ALTER TABLE integration_batches ADD COLUMN run_id TEXT`),
+        Effect.asVoid,
+      ),
+    ),
+  },
 ]
 
 const storageFailure = (cause: { readonly message: string }) =>
@@ -139,6 +156,27 @@ export interface EntryFilter {
   readonly limit?: number | undefined
 }
 
+/** The fence a claim holds: the token its owner renews and releases by, and when the claim stops being believed. */
+export interface ClaimFence {
+  readonly token: string
+  readonly expiresAt: number
+}
+
+/** A target's batch row: who claimed it, until when, and the run that claim started (null while none exists). */
+export interface TargetClaim {
+  readonly target: string
+  readonly token: string | null
+  readonly expiresAt: number | null
+  readonly runId: string | null
+}
+
+const ClaimRow = Schema.Struct({
+  target: Schema.String,
+  token: Schema.NullOr(Schema.String),
+  expires_at: Schema.NullOr(Schema.Number),
+  run_id: Schema.NullOr(Schema.String),
+})
+
 export const makeEntryStore = (sql: SqlClient.SqlClient) => {
   const read = (rows: Effect.Effect<ReadonlyArray<Row>, unknown>) =>
     rows.pipe(
@@ -200,12 +238,16 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
    * whole claim is one transaction, so a claim never sits half-written: either the batch row and its entries are both
    * there, or neither is. A batch that found nothing queued clears its own row here, and the rows come back in the
    * selected order (`enqueued_at, rowid`) rather than in whatever order SQLite returned the `UPDATE`.
+   *
+   * A claim is fenced when the caller passes one: its token is the only way to renew or release it, so a process that
+   * lost its claim (an expired lease another process took over) cannot unlink the winner's.
    */
-  const claimBatch = (target: string, limit: number, now: number) =>
+  const claimBatch = (target: string, limit: number, now: number, fence?: ClaimFence) =>
     sql
       .withTransaction(
         Effect.gen(function* () {
-          const claimed = yield* sql<{ readonly target: string }>`INSERT INTO integration_batches (target, started_at) VALUES (${target}, ${now})
+          const claimed = yield* sql<{ readonly target: string }>`INSERT INTO integration_batches (target, started_at, token, expires_at)
+            VALUES (${target}, ${now}, ${fence?.token ?? null}, ${fence?.expiresAt ?? null})
             ON CONFLICT (target) DO NOTHING RETURNING target`
           if (claimed.length === 0) return [] satisfies ReadonlyArray<IntegrationEntry>
           const selected = (yield* sql<{ readonly id: string }>`SELECT id FROM integration_entries
@@ -227,20 +269,73 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
       )
       .pipe(Effect.mapError(storageFailure))
 
+  /** Keeps a held claim believed while the batch it covers still runs: the owner's token is the only key. */
+  const renewBatch = (target: string, token: string, expiresAt: number) =>
+    sql`UPDATE integration_batches SET expires_at = ${expiresAt} WHERE target = ${target} AND token = ${token}`.pipe(
+      Effect.map(rows => rows.length > 0),
+      Effect.mapError(storageFailure),
+    )
+
+  /** Records the run a held claim started, so a restart can tell a landing in flight from one that never started. */
+  const setBatchRun = (target: string, token: string, runId: string) =>
+    sql`UPDATE integration_batches SET run_id = ${runId} WHERE target = ${target} AND token = ${token}`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+
   /**
    * Frees the target once its batch ended, so the next claim can start. A target with a `running` entry is not ended:
-   * the pump releases on an empty claim too, and a loser of the claim race must not free the batch its winner runs.
+   * the pump releases on an empty claim too, and a loser of the claim race must not free the batch its winner runs. A
+   * fence releases only the claim that fence holds, so an owner whose claim expired cannot unlink the next owner's.
    */
-  const releaseBatch = (target: string) =>
-    sql`DELETE FROM integration_batches WHERE target = ${target} AND NOT EXISTS (
+  const releaseBatch = (target: string, token?: string) =>
+    sql`DELETE FROM integration_batches WHERE target = ${target}
+      ${token === undefined ? sql`` : sql`AND token = ${token}`}
+      AND NOT EXISTS (
       SELECT 1 FROM integration_entries WHERE integration_entries.target = integration_batches.target AND status = 'running'
     )`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
 
-  /** Batches a dead process left behind: a target row whose entries are all settled is released at boot. */
+  /** The claim one target holds right now, if any: the fence and the run a restart has to reconcile it against. */
+  const claimOf = (target: string) =>
+    sql`SELECT target, token, expires_at, run_id FROM integration_batches WHERE target = ${target}`.pipe(
+      Effect.flatMap(rows => Effect.forEach(rows, row => Schema.decodeUnknownEffect(ClaimRow)(row))),
+      Effect.map(rows => {
+        const [row] = rows
+        return row === undefined ? undefined : ({ target: row.target, token: row.token, expiresAt: row.expires_at, runId: row.run_id } satisfies TargetClaim)
+      }),
+      Effect.mapError(storageFailure),
+    )
+
+  /** Every claim that is past its expiry: a process that stopped renewing it, whatever it was doing. */
+  const expiredClaims = (now: number) =>
+    sql`SELECT target, token, expires_at, run_id FROM integration_batches
+      WHERE expires_at IS NOT NULL AND expires_at <= ${now} ORDER BY started_at`.pipe(
+      Effect.flatMap(rows => Effect.forEach(rows, row => Schema.decodeUnknownEffect(ClaimRow)(row))),
+      Effect.map(rows => rows.map((row): TargetClaim => ({ target: row.target, token: row.token, expiresAt: row.expires_at, runId: row.run_id }))),
+      Effect.mapError(storageFailure),
+    )
+
+  /** Also frees claims nothing renews (a target whose entries all settled), before its entries are reconciled. */
   const releaseStale = () =>
     sql`DELETE FROM integration_batches WHERE NOT EXISTS (
       SELECT 1 FROM integration_entries WHERE integration_entries.target = integration_batches.target AND status = 'running'
     )`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+
+  /**
+   * Records that a person asked for this entry to be cancelled, before the cancel does anything else: a landing whose
+   * driver dies after the request applies it on recovery instead of landing anyway. The note says so on the row too, so
+   * `mao integrations list` shows a live landing that is on its way out. An already settled row records nothing, so a
+   * late request never reopens one.
+   */
+  const requestCancel = (id: string, note: string) =>
+    sql`UPDATE integration_entries SET cancel_requested = 1, note = ${note} WHERE id = ${id} AND status IN ('queued', 'running')`.pipe(
+      Effect.map(rows => rows.length > 0),
+      Effect.mapError(storageFailure),
+    )
+
+  /** Whether this row carries a cancel nobody applied yet: read before every reconciliation and every claim. */
+  const cancelRequested = (id: string) =>
+    sql<{ readonly requested: number }>`SELECT cancel_requested AS requested FROM integration_entries WHERE id = ${id}`.pipe(
+      Effect.map(rows => (rows[0]?.requested ?? 0) === 1),
+      Effect.mapError(storageFailure),
+    )
 
   const setRunIds = (ids: ReadonlyArray<string>, runId: string) =>
     sql`UPDATE integration_entries SET run_id = ${runId} WHERE status = 'running' AND ${sql.in('id', ids)}`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
@@ -279,5 +374,25 @@ export const makeEntryStore = (sql: SqlClient.SqlClient) => {
         RETURNING *`,
     ).pipe(Effect.map(rows => rows[0]))
 
-  return { insert, get, matching, list, active, targetsWithQueued, running, claimBatch, releaseBatch, releaseStale, setRunIds, requeue, settle }
+  return {
+    insert,
+    get,
+    matching,
+    list,
+    active,
+    targetsWithQueued,
+    running,
+    claimBatch,
+    renewBatch,
+    setBatchRun,
+    releaseBatch,
+    claimOf,
+    expiredClaims,
+    releaseStale,
+    requestCancel,
+    cancelRequested,
+    setRunIds,
+    requeue,
+    settle,
+  }
 }

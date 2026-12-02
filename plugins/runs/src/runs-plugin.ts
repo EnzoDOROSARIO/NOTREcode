@@ -39,6 +39,7 @@ import {
   runsKinds,
   runsList,
   runsPause,
+  runsReconcile,
   runsRecover,
   runsReject,
   runsResume,
@@ -1522,6 +1523,43 @@ const makeEngine = (options: {
       return { pruned }
     }).pipe(Effect.withSpan('runs prune'))
 
+  /**
+   * The one run kind a queue may reconcile by itself, and the service id that owns it: `integrations.batch`, started by
+   * the integration queue's pump as `service:integrations`. A run of any other kind, thread or project is refused, so this
+   * operation can never adopt work a caller happened to name.
+   */
+  const ownedRunKind = 'integrations.batch'
+  const ownedService = 'service:integrations'
+
+  /**
+   * `runs.reconcile`: exactly one stranded run, resumed for the queue that owns it. A live lease is answered, never
+   * stolen (recovery's rule), the redrive cap bounds it like a restart, and it re-pins nothing. It settles nothing itself:
+   * the owner reads the run's terminal output and settles its own row, so one landing never settles twice.
+   */
+  const reconcile = (input: typeof runsReconcile.input.Type) =>
+    Effect.gen(function* () {
+      const invocation = yield* CurrentInvocation
+      const row = yield* load(input.runId)
+      const refused =
+        row.kind === ownedRunKind && invocation.participant.id === ownedService && row.thread_id === input.thread && row.project === input.project
+          ? undefined
+          : new OperationDenied({
+              operationId: runsReconcile.id,
+              by: 'queue-owner',
+              reason: `run ${input.runId} is not this caller's to reconcile: it reconciles a ${ownedRunKind} run, started by ${ownedService}, on the thread and project it recorded (run ${row.kind} of thread ${row.thread_id ?? 'none'} in ${row.project ?? 'no project'})`,
+              hint: `Only the queue that started the run recovers it. Read the run with \`mao runs get ${input.runId}\`, or resume it yourself with \`mao runs resume ${input.runId}\`.`,
+            })
+      if (refused !== undefined) return yield* refused
+      const state = RunLifecycle.read(row.snapshot).state
+      if (RunLifecycle.isFinal(state)) return { _tag: 'settled' as const, run: summary(row) }
+      const result = yield* resumeStranded(row)
+      if (Option.isNone(result)) return { _tag: 'leased' as const, runId: row.run_id, owner: row.owner ?? 'this process', until: row.lease_until ?? 0 }
+      const advanced = result.value
+      if (advanced._tag === 'Advanced') return { _tag: 'resumed' as const, run: advanced.run }
+      if (advanced._tag === 'Capped') return { _tag: 'capped' as const, run: advanced.run }
+      return { _tag: 'leased' as const, runId: row.run_id, owner: advanced.owner, until: advanced.until }
+    }).pipe(Effect.withSpan('run reconcile', { attributes: { runId: input.runId } }))
+
   return {
     drive,
     exclusiveAdvance,
@@ -1529,6 +1567,7 @@ const makeEngine = (options: {
     answer,
     watch,
     recover,
+    reconcile,
     driving,
     start,
     get,
@@ -1615,6 +1654,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsWatch,
       runsKinds,
       runsRecover,
+      runsReconcile,
       runsDriving,
       runsSignal,
       runsCompensate,
@@ -1873,6 +1913,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         }),
         contribute(runsWatch).impl({ name: 'journal', run: engine.watch }),
         contribute(runsRecover).impl({ name: 'journal', run: engine.recover }),
+        // Private: the queue that owns a stranded landing reconciles exactly that run (queues own their recovery).
+        contribute(runsReconcile).impl({ name: 'journal', run: engine.reconcile }),
         contribute(runsDriving).impl({ name: 'journal', run: engine.driving }),
         contribute(runsSignal).impl({ name: 'journal', run: engine.signal }),
         contribute(runsCompensate).impl({

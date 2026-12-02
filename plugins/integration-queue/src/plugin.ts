@@ -15,11 +15,11 @@ import type { Participant } from '@maocode/kernel'
 import { eventsPublish } from '@maocode/mcp/contracts'
 import { type CheckRun, CheckIsolationUnavailable, checksDone, checksList, checksRun, NoChecksDeclared } from '@maocode/project-checks/contracts'
 import { activity, type RunControl, RunScope, runKind } from '@maocode/runs/authoring'
-import { type ActivityTimedOut, runsCancel, runsGet, runsStart, type RunSummary, type SkipRejected } from '@maocode/runs/contracts'
+import { type ActivityTimedOut, runsCancel, runsGet, runsReconcile, runsStart, type RunSummary, type SkipRejected } from '@maocode/runs/contracts'
 import { migrate } from '@maocode/storage'
 import { messagesSend, type ParticipantRef, threadsGet } from '@maocode/threads/contracts'
 import { workspacesGet, workspacesIntegrate, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@maocode/workspace-jj/contracts'
-import { Cause, Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
+import { Cause, Clock, Effect, Option, PubSub, Schedule, Schema, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import {
@@ -54,6 +54,14 @@ const isParked = (status: IntegrationStatus): status is ParkedStatus => parkedSt
 
 const runKindId = 'integrations.batch'
 const serviceId = 'service:integrations'
+
+/**
+ * How long a target claim is believed without a renewal. A claim is the fence that says which process owns a landing, so
+ * it has to expire on its own: a dead process stops renewing it, and only then may another one settle what it left.
+ */
+const claimLeaseMillis = 90_000
+/** How often the pump renews the claim its batch holds, a third of the lease so one slow turn never loses it. */
+const claimRenewMillis = 30_000
 
 /** One unit of a batch: the entry it lands, the thread whose workspace gates it, and the description its revisions get. */
 const BatchUnitRun = Schema.Struct({
@@ -202,6 +210,30 @@ const refusedText = (entry: IntegrationEntry, reason: string) =>
 const failedText = (entry: IntegrationEntry, note: string | null) =>
   `Integration ${entry.id.slice(0, 8)} onto ${entry.base} could not land: ${note ?? 'the landing did not say why'}. Enqueue again.`
 
+/** The command that puts a thread back in line: every stranded row's recovery names it, in the user's own words. */
+const enqueueCommand = (thread: string) => `\`mao integrations enqueue ${thread}\``
+
+/**
+ * A claim a dead process left, and nothing else: it was taken (the entry is `running`) but no landing started, so the
+ * recovery names the command to queue the thread again instead of replaying a landing whose side effects are unknown.
+ */
+const claimGapText = (entry: IntegrationEntry) =>
+  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} never started: the queue claimed it and stopped before the landing began, and a landing is never replayed from its claim. Inspect ${entry.base}, then run ${enqueueCommand(entry.thread)}.`
+
+/** A landing that started and whose run ended without settling its row: the run's own words, then what to do. */
+const strandedText = (entry: IntegrationEntry, reason: string) =>
+  `Integration ${entry.id.slice(0, 8)} onto ${entry.base} stopped mid-landing: ${reason}. Inspect ${entry.base} (\`mao integrations list\`), then run ${enqueueCommand(entry.thread)}.`
+
+/** The note a live landing carries once someone asked for its cancel: the driver applies it at its next boundary. */
+const cancelRequestedNote = 'cancel requested: the running landing applies it at its next activity boundary'
+
+/**
+ * What a one-shot `mao integrations enqueue` records: the entry is durable, and the pump belongs to a process that
+ * outlives the call, so the row names the command that starts it instead of pretending a landing began.
+ */
+const waitForServe =
+  'queued: a one-shot command does not pump the queue, so the landing starts when this installation’s long-lived runtime picks it up — start it with `mao serve`, then follow the entry with `mao integrations list`.'
+
 const flakyText = (entry: IntegrationEntry, flaky: ReadonlyArray<string>) =>
   `Integration ${entry.id.slice(0, 8)} onto ${entry.base} landed with a flake: ${flaky.join(', ')} failed in the batch and passed alone. Read the receipt with \`mao checks get\` if it fails again.`
 
@@ -224,6 +256,18 @@ const recoveryText = (entry: IntegrationEntry) =>
       : failedText(entry, entry.note)
 
 /**
+ * What the booting process asks of this plugin. Not configuration and not a caller field: a property of the host, so a
+ * setting cannot turn a durable pump into a fork scoped to a one-shot process.
+ */
+export interface IntegrationQueueHost {
+  /**
+   * This boot lives for one call: it records an entry durably and pumps nothing, because a pump forked into it dies with
+   * the process and leaves its target claimed. `mao serve` owns the pump, and the entry waits for it.
+   */
+  readonly submitOnly?: boolean
+}
+
+/**
  * The integration queue: opt-in (`enabledByDefault: false` at the builtin). `integrations.enqueue` records an entry and
  * forks a pump; the pump claims one entry per target (SQLite enforces `integration_one_running`), sets the entry's run
  * id and starts the durable run `integrations.entry`, which rebases with `land: false`, runs the project checks, then
@@ -231,7 +275,7 @@ const recoveryText = (entry: IntegrationEntry) =>
  * recovery to the thread; a base that moved under the landing requeues the same entry while its attempts last. Setup needs the `SqlClient`; it uses workspace-jj, runs, project-checks, threads
  * and inbox when they are loaded.
  */
-export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
+export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, host: IntegrationQueueHost = {}) =>
   definePlugin({
     id: 'integration-queue',
     version: '0.1.0',
@@ -248,6 +292,9 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
       const handle = yield* KernelHandle
       const forkScope = yield* Effect.scope
       const paused = settings.paused === true
+      // A one-shot boot submits and returns: a pump forked into it would die with the process and leave its target
+      // claimed, so `mao serve` (or any long-lived runtime) is the only host that pumps.
+      const submitOnly = host.submitOnly === true
       const requireChecks = settings.requireChecks === true
       const notify = settings.notify !== false
       // Attempts one entry gets when the base moves under it: two by default, the first attempt and one more.
@@ -580,26 +627,49 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
 
       /**
        * One batch at a time per target: claim every queued entry the batch size allows, run them together, then look
-       * again. The claim is one row per target (`integration_batches`), so a second process starts nothing here.
+       * again. The claim is one row per target (`integration_batches`) carrying a fenced token and an expiry, so a second
+       * process starts nothing here, and the claim of a process that stopped renewing it expires instead of holding the
+       * target forever. Renewing while the batch runs is what keeps a live owner's claim believed.
        */
-      const drainLoop = (kernel: KernelShape, target: string): Effect.Effect<void, IntegrationStorageFailure> =>
-        Effect.gen(function* () {
-          if (paused) return
-          const claimed = yield* store.claimBatch(target, batchSize, yield* Clock.currentTimeMillis)
+      const drainLoop = (kernel: KernelShape, target: string): Effect.Effect<void, IntegrationStorageFailure> => {
+        const loop: Effect.Effect<void, IntegrationStorageFailure> = Effect.gen(function* () {
+          if (paused || submitOnly) return
+          const token = crypto.randomUUID()
+          const now = yield* Clock.currentTimeMillis
+          const claimed = yield* store.claimBatch(target, batchSize, now, { token, expiresAt: now + claimLeaseMillis })
           if (claimed.length === 0) {
-            yield* store.releaseBatch(target)
+            // Another owner holds this target: its claim is not ours to unlink, and the release only frees a claim whose
+            // entries are all settled. The next enqueue, or the next boot, looks again.
+            const holder = yield* store.claimOf(target)
+            if (holder !== undefined)
+              yield* Effect.logDebug(
+                `integration target ${target}: ${holder.runId === null ? 'a claim holds it before its run started' : `its landing ${holder.runId} runs elsewhere`}; not claiming it`,
+              )
+            yield* store.releaseBatch(target, token)
             return
           }
-          yield* runBatch(kernel, target, claimed).pipe(
-            // The batch row is the claim: freeing it must never fail the pump, or the target stays held.
-            Effect.ensuring(
-              store
-                .releaseBatch(target)
-                .pipe(Effect.catchCause(cause => Effect.logWarning(`integration target ${target}: its batch claim could not be released`, cause))),
-            ),
+          const renewal = Effect.repeat(
+            Effect.flatMap(Clock.currentTimeMillis, at => store.renewBatch(target, token, at + claimLeaseMillis)),
+            Schedule.spaced(claimRenewMillis),
           )
-          return yield* drainLoop(kernel, target)
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              // Until the batch ends the claim is renewed; the scope interrupts the renewal on the way out.
+              yield* Effect.forkScoped(renewal)
+              yield* runBatch(kernel, target, claimed, token).pipe(
+                // The batch row is the claim: freeing it must never fail the pump, or the target stays held.
+                Effect.ensuring(
+                  store
+                    .releaseBatch(target, token)
+                    .pipe(Effect.catchCause(cause => Effect.logWarning(`integration target ${target}: its batch claim could not be released`, cause))),
+                ),
+              )
+            }),
+          )
+          return yield* loop
         })
+        return loop
+      }
 
       /** What `runs.start` answered: the run summary, or what refused it. */
       type StartedRun = { readonly _tag: 'Success'; readonly success: RunSummary } | { readonly _tag: 'Failure'; readonly failure: unknown }
@@ -625,7 +695,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
         })
 
       /** Starts one batch run for the entries just claimed, driving them as `service:integrations`. */
-      const runBatch = (kernel: KernelShape, target: string, claimed: ReadonlyArray<IntegrationEntry>) =>
+      const runBatch = (kernel: KernelShape, target: string, claimed: ReadonlyArray<IntegrationEntry>, token: string) =>
         Effect.gen(function* () {
           const [lead] = claimed
           if (lead === undefined) return
@@ -635,6 +705,8 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
             claimed.map(entry => entry.id),
             runId,
           )
+          // The claim records the run it started, so a restart tells a landing in flight from one that never began.
+          yield* store.setBatchRun(target, token, runId)
           yield* Effect.forEach(claimed, entry => PubSub.publish(changes, { ...entry, status: 'running', runId, startedAt: entry.startedAt }), {
             discard: true,
           })
@@ -660,15 +732,39 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
           Effect.catchCause(cause => Effect.logWarning(`integration target ${target}: the queue could not claim its next batch`, cause)),
         )
 
-      /** A `running` entry a restart found: settle it, or leave it to the run that still drives it. */
-      const recoverOne = (kernel: KernelShape, entry: IntegrationEntry) =>
+      /** The states a batch run is still in flight in: anything else is terminal and has an output to read. */
+      const inFlight = (state: RunSummary['state']) => ['queued', 'running', 'waiting', 'waitingApproval', 'paused'].includes(state)
+
+      /**
+       * A `running` entry a boot found. A claim whose run never started settles here with the command that queues the
+       * thread again; a landing in flight is resumed through `runs.reconcile` — the exact run, on this entry's thread and
+       * project, respecting a live lease — and settled from the run's own terminal output. A cancel recorded before the
+       * crash is applied before anything else the recovery does.
+       */
+      const recoverOne = (kernel: KernelShape, entry: IntegrationEntry, options: { readonly reconcile: boolean }) =>
         Effect.gen(function* () {
-          if (entry.runId === null) return yield* settle(entry, { status: 'failed', note: 'the queue stopped before the run started' })
+          const cancelled = yield* store.cancelRequested(entry.id)
+          const gap = () =>
+            settle(entry, cancelled ? { status: 'cancelled', note: 'cancelled: its landing never started' } : { status: 'failed', note: claimGapText(entry) })
+          if (entry.runId === null) return yield* gap()
+          const before = yield* Effect.result(kernel.invoke(runsGet, { runId: entry.runId }))
+          // No journal row for the run: the process stopped between the claim and `runs.start`, and a landing is never
+          // replayed from its claim (a publish before the journal commit is ambiguous).
+          if (before._tag === 'Failure') return yield* gap()
+          if (cancelled) yield* kernel.invoke(runsCancel, { runId: entry.runId }).pipe(withInvocation(serviceInvocation(entry)), Effect.ignore)
+          if (options.reconcile && inFlight(before.success.state)) {
+            const reconciled = yield* Effect.result(
+              kernel.invoke(runsReconcile, { runId: entry.runId, thread: entry.thread, project: entry.project }).pipe(withInvocation(serviceInvocation(entry))),
+            )
+            if (reconciled._tag === 'Failure')
+              yield* Effect.logWarning(`integration ${entry.id}: run ${entry.runId} was not reconciled: ${describeFailure(reconciled.failure)}`)
+          }
           const detail = yield* Effect.result(kernel.invoke(runsGet, { runId: entry.runId }))
-          if (detail._tag === 'Failure')
-            return yield* settle(entry, { status: 'failed', note: `run ${entry.runId} cannot be read: ${describeFailure(detail.failure)}` })
+          if (detail._tag === 'Failure') return yield* gap()
           const run = detail.success
-          if (['queued', 'running', 'waiting', 'waitingApproval', 'paused'].includes(run.state)) return
+          // A live driver owns it now (its lease was live, or the resume just started one): leave it, and its own settle.
+          if (inFlight(run.state)) return
+          if (cancelled) return yield* settle(entry, { status: 'cancelled', note: 'cancelled' })
           const output = yield* Effect.result(Schema.decodeUnknownEffect(BatchRunOutput)(run.output))
           const settled = output._tag === 'Success' ? output.success.results.find(result => result.entryId === entry.id) : undefined
           // A requeued entry is queued again, not settled: the boot pump below drains it like any other queued entry.
@@ -680,7 +776,14 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
               checkRunId: settled.checkRunId,
               failedChecks: settled.failedChecks,
             })
-          return yield* settleAfterRun(entry, run)
+          // A started run that ended without settling its row: its own words, plus the command that queues it again.
+          return yield* settle(entry, {
+            status: run.state === 'cancelled' ? 'cancelled' : 'failed',
+            note:
+              run.state === 'cancelled'
+                ? 'the run was cancelled'
+                : strandedText(entry, `run ${run.runId} ended ${run.state}${run.reason === null ? '' : `: ${run.reason}`}`),
+          })
         }).pipe(Effect.catchCause(cause => Effect.logWarning(`integration ${entry.id}: it could not be recovered`, cause)))
 
       const workspaceOf = (kernel: KernelShape, thread: string) =>
@@ -734,10 +837,13 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
             checkRunId: null,
             conflicts: [],
             failedChecks: [],
-            note: null,
+            note: submitOnly ? waitForServe : null,
           }
           yield* store.insert(entry)
           yield* PubSub.publish(changes, entry)
+          // A one-shot boot records the entry and stops there: a pump forked into it would die with the process and leave
+          // this target claimed, so it names the host that pumps instead of starting one.
+          if (submitOnly) return entry
           // `runs.start` drives synchronously: never on the caller's fiber, or a one-shot CLI would exit before the landing.
           yield* Effect.forkIn(drain(kernel, entry.target), forkScope)
           return entry
@@ -796,8 +902,15 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
               message: `integration ${input.id.trim()} is already ${entry.status}`,
               hint: 'A settled entry is final; enqueue the thread again to try once more.',
             })
+          // Recorded first: whatever happens to the process next, a recovery applies this before landing anything.
+          yield* store.requestCancel(entry.id, cancelRequestedNote)
           if (entry.status === 'queued') return yield* settle(entry, { status: 'cancelled', note: 'cancelled before it started' })
+          const detail = entry.runId === null ? undefined : yield* Effect.result(kernel.invoke(runsGet, { runId: entry.runId }))
+          const live = detail !== undefined && detail._tag === 'Success' && inFlight(detail.success.state)
           if (entry.runId !== null) yield* kernel.invoke(runsCancel, { runId: entry.runId }).pipe(withInvocation(serviceInvocation(entry)), Effect.ignore)
+          // A driver that is gone applies nothing: the cancel settles the row here, without waiting for another boot.
+          if (!live) return yield* settle(entry, { status: 'cancelled', note: 'cancelled: its driver is gone' })
+          // A live landing applies the signal at its next activity boundary: the row says so until it does.
           return (yield* store.get(entry.id)) ?? entry
         })
 
@@ -818,14 +931,45 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
         )
 
       // A restart resumes the queue: first the entries a dead process left `running`, then every target that has work.
-      // Wait for this generation's runs and workspace operations, not the generation being replaced.
-      if (!paused)
+      // Wait for this generation's runs and workspace operations, not the generation being replaced. A one-shot boot pumps
+      // nothing at all (`submitOnly`): the pump belongs to the process that outlives the call, and a target it claimed
+      // would otherwise wait for a restart that may never come.
+      if (!paused && !submitOnly)
         yield* Effect.forkIn(
           Effect.flatMap(handle.ready, kernel =>
             Effect.gen(function* () {
-              // A batch a dead process held keeps no claim: its entries are settled below, its target is free again.
+              /**
+               * A batch is one run, so the entries a dead process left are reconciled once per distinct run id: redriving
+               * the same landing once per row would redo what the first drive settled.
+               */
+              const running = yield* store.running()
+              const runsSeen = new Set<string>()
+              yield* Effect.forEach(
+                running,
+                entry =>
+                  Effect.gen(function* () {
+                    const runId = entry.runId ?? `entry:${entry.id}`
+                    const first = !runsSeen.has(runId)
+                    runsSeen.add(runId)
+                    yield* recoverOne(kernel, entry, { reconcile: first })
+                  }),
+                { discard: true, concurrency: 1 },
+              )
+              // A claim nobody renewed and no landing took: release exactly that claim, never one a live owner holds.
+              const now = yield* Clock.currentTimeMillis
+              yield* Effect.forEach(
+                yield* store.expiredClaims(now),
+                claim =>
+                  claim.runId === null
+                    ? store.releaseBatch(claim.target, claim.token ?? undefined)
+                    : Effect.logWarning(
+                        `integration target ${claim.target}: its claim expired while run ${claim.runId} still owns it; leaving it to that run's lease`,
+                      ),
+                { discard: true },
+              )
+              // The claims whose entries all settled are released here, after the recovery: releasing first is what held
+              // a target whose dead landing had not been settled yet, so the entry queued behind it never started.
               yield* store.releaseStale()
-              yield* Effect.forEach(yield* store.running(), entry => recoverOne(kernel, entry), { discard: true, concurrency: 1 })
               yield* Effect.forEach(yield* store.targetsWithQueued(), target => Effect.forkIn(drain(kernel, target), forkScope), { discard: true })
             }),
           ).pipe(Effect.catchCause(cause => Effect.logWarning('integration queue: it could not resume at boot', cause))),

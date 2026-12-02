@@ -1,4 +1,4 @@
-import { defineOperation, PlanDrift } from '@maocode/kernel'
+import { defineOperation, OperationDenied, PlanDrift } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
 import { CompensationState, PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState, RunStateFilter } from './run-schemas.ts'
 
@@ -393,6 +393,43 @@ export const runsDriving = defineOperation({
   input: Schema.Struct({}),
   output: Schema.Struct({ runIds: Schema.Array(Schema.String) }),
   error: RunError,
+})
+
+/**
+ * What one stranded run's reconciliation did: `resumed` drove it (to whatever it settled as), `settled` found it already
+ * final, `leased` left it to the live driver holding its lease, and `capped` failed it because redrives ran out.
+ */
+const RunReconciliation = Schema.Union([
+  Schema.Struct({ _tag: Schema.Literal('resumed'), run: RunSummary }),
+  Schema.Struct({ _tag: Schema.Literal('settled'), run: RunSummary }),
+  Schema.Struct({ _tag: Schema.Literal('leased'), runId: Schema.String, owner: Schema.String, until: Schema.Number }),
+  Schema.Struct({ _tag: Schema.Literal('capped'), run: RunSummary }),
+])
+
+/**
+ * One stranded run, resumed — the queue's own recovery, and nothing else's.
+ *
+ * `runs.recover` sweeps a whole project's runs at boot; this reconciles exactly one, on the run's own thread and project,
+ * and refuses a caller that is not the service which owns that run (today `service:integrations`). It respects a live
+ * lease: a run another process drives is answered `leased` and left alone, never re-pinned, and it settles nothing itself
+ * — the owner reads the run's terminal output and settles its own row. Bounded like recovery: each reconciliation counts
+ * against the run's `maxRedrives`, so a landing that keeps dying cannot loop forever.
+ */
+export const runsReconcile = defineOperation({
+  id: 'runs.reconcile',
+  kind: 'mutation',
+  description:
+    'Internal to a queue that owns runs it started: resumes exactly one run it left stranded, on that run’s thread and project, respecting a live lease and counting against the run’s redrive cap. Not exposed: no command, tool or page calls it. Runs only when the user asked.',
+  input: Schema.Struct({
+    runId: Schema.String,
+    /** The thread the owner recorded for the run: a mismatched one is refused, so a call never adopts another thread's run. */
+    thread: Schema.NullOr(Schema.String),
+    /** The project the owner recorded: a run of another project is refused. */
+    project: Schema.String,
+  }),
+  output: RunReconciliation,
+  /** `OperationDenied` is the refusal an unrelated caller (or another thread's run) gets, spelled out as its own tag. */
+  error: Schema.Union([RunError, OperationDenied]),
 })
 
 export const runsCompensate = defineOperation({
