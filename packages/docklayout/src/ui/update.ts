@@ -767,10 +767,13 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     return [
       Subscription.make('docklayout-viewport', mediaChanges(phoneQuery).pipe(Stream.map(phone => wrap(LayoutMessage.ChangedViewport({ phone }))))),
       // The window's own resize, which the breakpoint query above does not see: a strip narrows while the phone's
-      // panel switcher stays off, and the shown tab has to come back into view.
+      // panel switcher stays off, and the shown tab has to come back into view. The stream outlives the Model it was
+      // made from, so it reads the breakpoint at each resize: a captured `model.phone` would undo the query's switch.
       Subscription.make(
         'docklayout-resize',
-        Stream.fromEventListener(window, 'resize').pipe(Stream.map(() => wrap(LayoutMessage.ChangedViewport({ phone: model.phone })))),
+        Stream.fromEventListener(window, 'resize').pipe(
+          Stream.map(() => wrap(LayoutMessage.ChangedViewport({ phone: window.matchMedia(phoneQuery).matches }))),
+        ),
       ),
       Subscription.make(
         'docklayout-kinds',
