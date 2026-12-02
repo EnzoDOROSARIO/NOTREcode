@@ -379,3 +379,43 @@ Ranked by how much each blocks an owner watching a real run. Each one is an orde
 4. Cleanup: the ssh tunnel and the preview page were closed. The tmux session `mao-live` (serve, worker, login window),
    `~/fleet/mao-live`, `~/fleet/mao-live-home`, `~/fleet/mao-live-proj` and `~/fleet/mao-live-remote.git` are left in
    place on purpose. `~/.maocode` and the live `:7340` server were not touched; no process outside tmux was started.
+
+## Cutover step 1 (2026-12-02)
+
+**Held before dispatch.** The requested HTTP endpoint for `mao-coord` is `http://100.117.188.61:7352`. On cachyos,
+`ss -ltnp` showed that the existing `mao-live` process (PID 3036561) owns both `100.117.188.61:7351` (web) and
+`100.117.188.61:7352` (its fleet worker listener). A fresh home does not isolate TCP ports. No bind or login was attempted
+against that listener, no substitute port was chosen, and neither existing server (`:7340`, `mao-live`) was changed.
+`launchctl print` showed `dev.maocode.fleetloop` running on the M4; it was not paused.
+
+### Verified preparation
+
+1. cachyos has a fresh JJ-colocated worktree at `~/fleet/mao-coord`, pinned to `origin/main`
+   `5f37c5ec66d826e6bd31bc4b4f7a1fb1e371ba46`. `pnpm install --offline --frozen-lockfile` and
+   `node apps/web/src/build.ts` passed; the generated web index was 4,125 bytes. The wrapper `~/fleet/bin/mao-coord` uses
+   `~/fleet/mao-coord-home` and changes from `$HOME` to `/tmp` before starting the CLI when invoked from `$HOME`.
+2. One new, unstarted native item (`b5p9`) owns only `docs/guide/fleet-coordinator-service.md`: document how to check both
+   listeners before starting another coordinator. `mao ops run plans.previewOrders` returned exactly one canonical
+   `m12-canary-01` packet, digest `9c302b93b781d64a5fc82494fa3000e7910374ca90d4200cd961213ccf2514fb`.
+   `order-handoff … dispatch` checked the clean base and printed one draft input; it did not call `backlog.start`.
+   The request, packet and draft are retained under the fresh home. Recheck `origin/main` and re-preview if the base moved.
+3. Neither `pending-orders.txt` nor `land-remote.txt` received the canary. The M4's `git ls-remote` saw no
+   `refs/heads/gm12-canary-01`. There is no attempt, exact candidate SHA, hand-back or canary lander verdict.
+
+### Gaps and resume conditions
+
+1. Resolve the `:7352` allocation without interrupting the existing installation. Once a distinct HTTP and fleet listener
+   are authorized, start the dedicated tmux service and verify served owner access plus `fleet workers`. Enroll exactly
+   one cachyos slot with the target-local Vibe profile and `deepseek-v4-1-flash-1017`. No worker joined, no profile was
+   changed, and no Vibe, Opus or Codex turn ran in this cutover.
+2. The pinned `order-handoff … legacy-receipt gm12-canary-01` refused with exit 4 before reading a candidate: its
+   allowlist accepts only `gm12-4-<order>`. Reconcile the allowlist with the exact requested branch before dispatch; do not
+   put a different branch in the receipt or bypass the review fence.
+3. `mao --help --all` worked; `backlog start` appeared after enabling backlog only in the fresh home. On this pin
+   `ops describe` still returned `not_found` for both `backlog.start` and `plans.previewOrders`, even though the generated
+   backlog group and the runtime preview were available. Also, the dispatch helper emits a top-level `model` and no
+   `execution`: for the single served start, replace it with exact `execution: { workerId, account, model }` as the
+   backlog contract requires, rather than running the draft verbatim.
+4. Served dispatch, worker placement and complete edit return, manual review, SHA-pinned relay, and legacy landing remain
+   unverified. Only after the worker's reviewed result is pinned should the M4 fetch and push that exact SHA non-forced,
+   verify the remote ref, and queue `gm12-canary-01`. Check `land-queue.log` and independently confirm publication.
