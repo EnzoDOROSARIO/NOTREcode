@@ -1,25 +1,33 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
-import { HttpClient, HttpClientResponse } from 'effect/http'
+import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import {
   allowedRunsToday,
   circleCiMessageOf,
+  creditsLeftOf,
+  creditsUsedSince,
+  creditsThisPeriod,
   daysLeftInPeriod,
   decide,
   DEFAULT_DEFINITION_ID,
   DEFAULT_PROJECT_SLUG,
+  DEFAULT_WORKFLOW_NAME,
   defectFailure,
   emptyState,
+  insightsRunsRequest,
   lastTriggeredOf,
+  nextPageTokenOf,
   parseArgs,
+  periodStartOf,
   pipelineRunRequest,
   policyDefaults,
   refusalOf,
   runsTodayOf,
   startPipeline,
   stateAfterTrigger,
+  type CreditsReading,
   type DecideInput,
 } from '../throttle.ts'
 
@@ -36,11 +44,15 @@ const previous = 'a'.repeat(40)
 const at = (iso: string) => new Date(iso)
 const now = at('2026-12-01T12:00:00Z')
 
+const read = (used: number): CreditsReading => ({ tag: 'read', used })
+const unread = (why: string): CreditsReading => ({ tag: 'unread', why })
+
 const input = (over: Partial<DecideInput> = {}): DecideInput => ({
   now,
   mainSha: sha,
   mainCommittedAt: at('2026-12-01T09:00:00Z'),
   lastTriggered: { sha: previous, at: at('2026-12-01T10:00:00Z') },
+  credits: read(0),
   creditsLeft: 30_000,
   daysLeftInPeriod: 10,
   creditsPerRun: 250,
@@ -99,6 +111,114 @@ describe('the throttle policy', () => {
     assert.strictEqual(allowedRunsToday({ creditsLeft: 0, daysLeftInPeriod: 12, creditsPerRun: 250 }), 0)
     assert.strictEqual(allowedRunsToday({ creditsLeft: 250, daysLeftInPeriod: 0, creditsPerRun: 250 }), 1)
   })
+})
+
+/**
+ * The budget rule is only as honest as the `creditsLeft` it divides: on 2026-12-02 06:53 the CLI printed
+ * `30000 credits left over 29.8 day(s) at 647 a run allows 1 run(s) today` while the month had already spent 8,342
+ * credits by 11-30 alone, because the default assumed the whole Free plan was still there. These cases feed the fixed
+ * Insights page the API sends (no network: the request builder and the parser are pure) and hold both halves of the
+ * reading: what the period spent, and the plan less that spend.
+ */
+describe('the credits this billing period spent', () => {
+  /** One Insights page as `GET /insights/<slug>/workflows/<workflow>` sends it, cut down to the two keys that matter. */
+  const page = (items: ReadonlyArray<{ readonly credits: number; readonly at: string }>, next: string | null = null) =>
+    JSON.stringify({ items: items.map(item => ({ credits_used: item.credits, created_at: item.at })), next_page_token: next })
+
+  it('sums the period’s runs from Insights, so what is left is the whole plan less what it spent', () => {
+    const start = periodStartOf(now)
+    assert.strictEqual(start.toISOString(), '2026-12-01T00:00:00.000Z', 'the period starts at the first day of the UTC month')
+    const pages = [
+      page(
+        [
+          { credits: 12_000, at: '2026-12-01T02:00:00Z' },
+          { credits: 8_000, at: '2026-12-01T09:00:00Z' },
+        ],
+        'page-2',
+      ),
+      page([{ credits: 5_000, at: '2026-11-30T23:00:00Z' }]),
+    ]
+    assert.strictEqual(nextPageTokenOf(pages[0] ?? ''), 'page-2')
+    assert.isNull(nextPageTokenOf(pages[1] ?? ''))
+    assert.strictEqual(creditsUsedSince({ pages, periodStart: start }), 20_000, 'the 11-30 run belongs to the last period')
+    assert.strictEqual(creditsLeftOf({ planCredits: 30_000, used: 20_000 }), 10_000)
+    assert.strictEqual(creditsLeftOf({ planCredits: 30_000, used: 42_000 }), 0, 'a period over its plan is spent, never negative')
+  })
+
+  it('drops the day’s allowed runs to what the credits left can pay for', () => {
+    assert.strictEqual(allowedRunsToday({ creditsLeft: 30_000, daysLeftInPeriod: 10, creditsPerRun: 647 }), 4, 'the month as a whole plan')
+    assert.strictEqual(allowedRunsToday({ creditsLeft: 10_000, daysLeftInPeriod: 10, creditsPerRun: 647 }), 1, 'the month after 20,000 spent')
+    const decision = decide(input({ credits: read(20_000), creditsLeft: 10_000, daysLeftInPeriod: 10, creditsPerRun: 647 }))
+    assert.isTrue(decision.trigger)
+    assert.include(decision.reason, 'credits: 20000 used, 10000 left this period')
+    assert.include(decision.reason, "1 of today's 1 run(s) left")
+    const spent = decide(input({ credits: read(20_000), creditsLeft: 10_000, daysLeftInPeriod: 10, creditsPerRun: 647, runsToday: 1 }))
+    assert.isFalse(spent.trigger)
+    assert.include(spent.reason, 'allows 1 run(s) today, and 1 already started')
+  })
+
+  it('prints the credits line on every decision, refusal included', () => {
+    const nothingNew = decide(input({ credits: read(20_000), lastTriggered: { sha, at: at('2026-12-01T10:00:00Z') } }))
+    assert.include(nothingNew.reason, 'credits: 20000 used, 30000 left this period')
+    const tooSoon = decide(input({ credits: read(20_000), lastTriggered: { sha: previous, at: at('2026-12-01T11:40:00Z') } }))
+    assert.include(tooSoon.reason, 'credits: 20000 used, 30000 left this period')
+  })
+
+  it('says the period is unread and assumes the whole plan when the API gives no answer', () => {
+    const fallback = decide(input({ credits: unread('the Insights API answered HTTP 403') }))
+    assert.include(fallback.reason, 'credits: unread (the Insights API answered HTTP 403), so 30000 left assumes the whole plan')
+    assert.strictEqual(creditsUsedSince({ pages: ['{not json'], periodStart: periodStartOf(now) }), null, 'a page this tool cannot read is no reading at all')
+    assert.strictEqual(creditsUsedSince({ pages: ['{"items":[{"created_at":"nope","credits_used":1}]}'], periodStart: periodStartOf(now) }), null)
+  })
+
+  it('asks Insights for the project’s runs on every branch, one page at a time', () => {
+    const first = insightsRunsRequest({ projectSlug: DEFAULT_PROJECT_SLUG, workflowName: DEFAULT_WORKFLOW_NAME })
+    assert.strictEqual(
+      first.url,
+      `https://circleci.com/api/v2/insights/${DEFAULT_PROJECT_SLUG}/workflows/ci?all-branches=true`,
+      'credits are the account’s, so a pull-request run spends them too',
+    )
+    const second = insightsRunsRequest({ projectSlug: DEFAULT_PROJECT_SLUG, workflowName: DEFAULT_WORKFLOW_NAME, pageToken: 'abc/def' })
+    assert.include(second.url, 'page-token=abc%2Fdef')
+  })
+
+  it.effect('reads the period across pages, and says why it is unread when Insights refuses', () =>
+    Effect.gen(function* () {
+      const answered =
+        (page: string, status = 200) =>
+        (request: HttpClientRequest.HttpClientRequest) =>
+          Effect.succeed(HttpClientResponse.fromWeb(request, new Response(page, { status, headers: { 'content-type': 'application/json' } })))
+      const pages = HttpClient.make(request =>
+        request.url.includes('page-token=page-2')
+          ? answered(page([{ credits: 5_000, at: '2026-11-30T23:00:00Z' }]))(request)
+          : answered(
+              page(
+                [
+                  { credits: 12_000, at: '2026-12-01T02:00:00Z' },
+                  { credits: 8_000, at: '2026-12-01T09:00:00Z' },
+                ],
+                'page-2',
+              ),
+            )(request),
+      )
+      const reading = yield* creditsThisPeriod({
+        token: 'test-token',
+        projectSlug: DEFAULT_PROJECT_SLUG,
+        workflowName: DEFAULT_WORKFLOW_NAME,
+        periodStart: periodStartOf(now),
+      }).pipe(Effect.provide(Layer.succeed(HttpClient.HttpClient, pages)))
+      assert.deepStrictEqual(reading, { tag: 'read', used: 20_000 }, 'both pages are read, and last period’s run is not counted')
+      assert.notInclude(JSON.stringify(reading), 'test-token', 'the token is a header, never a value this tool prints')
+
+      const refused = yield* creditsThisPeriod({
+        token: 'test-token',
+        projectSlug: DEFAULT_PROJECT_SLUG,
+        workflowName: DEFAULT_WORKFLOW_NAME,
+        periodStart: periodStartOf(now),
+      }).pipe(Effect.provide(Layer.succeed(HttpClient.HttpClient, HttpClient.make(answered('{"message":"Project not found"}', 404)))))
+      assert.deepStrictEqual(refused, { tag: 'unread', why: 'the Insights API answered HTTP 404, Project not found' })
+    }),
+  )
 })
 
 describe('the throttle state file', () => {
@@ -180,8 +300,10 @@ describe('the throttle flags', () => {
       ...defaults,
       args: [
         '--once',
-        '--credits-left',
+        '--plan-credits',
         '12000',
+        '--period-start',
+        '2026-11-15T00:00:00Z',
         '--credits-per-run',
         '180',
         '--min-interval-minutes',
@@ -205,7 +327,8 @@ describe('the throttle flags', () => {
       options: {
         repo: '/other',
         stateFile: '/other/state.json',
-        creditsLeft: 12_000,
+        planCredits: 12_000,
+        periodStart: at('2026-11-15T00:00:00Z'),
         creditsPerRun: 180,
         minIntervalMinutes: 30,
         debounceMinutes: 5,
@@ -221,10 +344,16 @@ describe('the throttle flags', () => {
       647,
       'pipeline #645, whose every job ran its suite, cost 647 credits (Insights)',
     )
+    assert.strictEqual(plain.tag === 'options' ? plain.options.planCredits : undefined, 30_000, "the Free plan's monthly allowance")
+    assert.strictEqual(
+      plain.tag === 'options' ? plain.options.periodStart : undefined,
+      null,
+      'no --period-start means the current UTC month, which only the clock can name',
+    )
     assert.deepStrictEqual(parseArgs({ ...defaults, args: ['--once', '--wat'] }), { tag: 'problem', problem: "unknown argument '--wat'" })
-    assert.deepStrictEqual(parseArgs({ ...defaults, args: ['--once', '--credits-left'] }), {
+    assert.deepStrictEqual(parseArgs({ ...defaults, args: ['--once', '--plan-credits'] }), {
       tag: 'problem',
-      problem: '--credits-left needs a value (see --help)',
+      problem: '--plan-credits needs a value (see --help)',
     })
     assert.deepStrictEqual(parseArgs({ ...defaults, args: ['--once', '--credits-per-run', 'lots'] }), {
       tag: 'problem',

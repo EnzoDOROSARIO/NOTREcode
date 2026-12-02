@@ -20,6 +20,10 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  *    after 3 h of waiting a run starts anyway, so a stuck `main` is never left untested for a day. With no earlier trigger
  *    there is nothing to wait out, so the first run is not debounced.
  * 4. Budget: `floor(creditsLeft / daysLeftInPeriod / creditsPerRun)` runs today, against the count in the state file.
+ *    `creditsLeft` is `planCredits` less what the billing period has already spent, summed from the `credits_used` of
+ *    every workflow run since the period start (Insights has no month-to-date balance, only runs). A reading the API
+ *    refuses or does not answer in time falls back to the whole plan and says so, so a decision always prints both
+ *    numbers: `credits: <used> used, <left> left this period`.
  *
  * Every number below carries its reason, and every one is overridable by a flag. `--once` reads `main` from
  * `git ls-remote origin refs/heads/main`, keeps `~/.cache/maocode/ci-throttle.json` (the last trigger and today's count)
@@ -36,7 +40,7 @@ const DEBOUNCE_MINUTES = 15
 /** A change waits at most this long for the next run, so a red `main` is never left untested for a whole day. */
 const MAX_WAIT_HOURS = 3
 
-/** The Free plan's monthly allowance, unless `--credits-left` names what the owner's Plan → Plan Usage page holds left. */
+/** The Free plan's monthly allowance, less what the period spent: `--plan-credits` names a bigger plan. */
 const FREE_CREDITS_PER_MONTH = 30_000
 
 /**
@@ -58,14 +62,43 @@ export const DEFAULT_PROJECT_SLUG = 'circleci/Krc1vA6PXLHrCA4m8Gui4v/UG7LvPHxkjD
 /** The project's one pipeline definition (`build-and-test`, reading `.circleci/github-actions-ci.yml`), as CircleCI names it. */
 export const DEFAULT_DEFINITION_ID = '0649b3cb-be6b-47a4-bbe3-316e9deb091c'
 
+/**
+ * The workflow whose runs the plan is charged for: `.circleci/github-actions-ci.yml` names it `ci`, and Insights groups
+ * runs by workflow name, so renaming the workflow must rename this too or the credits reading drops to 0.
+ */
+export const DEFAULT_WORKFLOW_NAME = 'ci'
+
+/**
+ * Insights lists recent workflow runs (100 a page, at most 90 days back) and takes no date filter, so the reader pages
+ * until a page holds no run of this period. A period with more pages than this is not read rather than half read: a
+ * partial sum overstates what is left, which is the bug this reading exists to fix.
+ */
+const MAX_INSIGHTS_PAGES = 20
+
+/** Reading a page takes a second; a period read that takes longer is worth less than the decision it holds up. */
+const INSIGHTS_TIMEOUT = '20 seconds'
+
 const pipelineRunUrl = (projectSlug: string) => `https://circleci.com/api/v2/project/${projectSlug}/pipeline/run`
+
+/**
+ * The credits reading: `GET /api/v2/insights/<slug>/workflows/<workflow>?all-branches=true` — the same Insights endpoint
+ * that priced pipeline #645, documented as "Get recent runs of a workflow" on
+ * https://circleci.com/docs/api/v2/index.html (Insights). Credits are the account's, not the branch's, so a
+ * pull-request run that spends them counts against the month too.
+ */
+export const insightsRunsRequest = (input: { readonly projectSlug: string; readonly workflowName: string; readonly pageToken?: string | null }) => ({
+  url:
+    `https://circleci.com/api/v2/insights/${input.projectSlug}/workflows/${input.workflowName}?all-branches=true` +
+    (input.pageToken === undefined || input.pageToken === null || input.pageToken === '' ? '' : `&page-token=${encodeURIComponent(input.pageToken)}`),
+})
 
 const usage = `usage: node tooling/ci-circleci/throttle.ts --once [flags]
 
 Starts at most one CircleCI pipeline for main, at most once an hour, after a burst settles, inside the free credits.
 
   --once                        decide, and start the pipeline when the rules say yes
-  --credits-left <n>            credits this month's plan has left (default ${FREE_CREDITS_PER_MONTH}, the Free plan; read it on Plan → Plan Usage)
+  --plan-credits <n>            credits the plan allows a month, less what this period spent (default ${FREE_CREDITS_PER_MONTH}, the Free plan)
+  --period-start <date>         the day this billing period started (default the first day of this UTC month)
   --credits-per-run <n>         credits one pipeline costs (default ${CREDITS_PER_FULL_RUN}, what CircleCI's Insights API measured for pipeline #645)
   --min-interval-minutes <n>    the shortest gap between two runs (default ${MIN_INTERVAL_MINUTES})
   --debounce-minutes <n>        a tip younger than this waits for the landings after it (default ${DEBOUNCE_MINUTES})
@@ -117,6 +150,9 @@ export interface DecideInput {
   readonly mainSha: string
   readonly mainCommittedAt: Date
   readonly lastTriggered: { readonly sha: string; readonly at: Date } | null
+  /** What the billing period spent, read from Insights or `unread` with the reason: every decision line prints it. */
+  readonly credits: CreditsReading
+  /** `planCredits` less `credits.used`: the number rule 4 divides. The whole plan when the reading is `unread`. */
   readonly creditsLeft: number
   /** Fractional days until the plan's next monthly reset. */
   readonly daysLeftInPeriod: number
@@ -125,6 +161,17 @@ export interface DecideInput {
   readonly runsToday: number
   readonly policy: Policy
 }
+
+/**
+ * What the plan has spent this billing period, as CircleCI's Insights API reports it. `unread` carries the reason the
+ * page could not be read, so the decision prints why it fell back to the whole plan instead of pretending it knows.
+ */
+export type CreditsReading = { readonly tag: 'read'; readonly used: number } | { readonly tag: 'unread'; readonly why: string }
+
+const readingOf = (used: number): CreditsReading => ({ tag: 'read', used })
+
+/** A reading the API would not give: the reason is the whole point, since the fallback is the bug's old assumption. */
+const unreadReading = (why: string): CreditsReading => ({ tag: 'unread', why })
 
 const short = (sha: string) => sha.slice(0, 12)
 
@@ -141,7 +188,108 @@ const dayLabel = (days: number) => (Math.round(days * 10) / 10).toString()
 export const allowedRunsToday = (input: { readonly creditsLeft: number; readonly daysLeftInPeriod: number; readonly creditsPerRun: number }) =>
   Math.floor(input.creditsLeft / Math.max(input.daysLeftInPeriod, 1) / Math.max(input.creditsPerRun, 1))
 
+/** The first day of `now`'s UTC month: the Free plan's credits reset there, so this is the month's billing period start. */
+export const periodStartOf = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
+
+/** What the period has left: the plan less what it spent, never below zero (an over-spent period buys no run). */
+export const creditsLeftOf = (input: { readonly planCredits: number; readonly used: number }) => Math.max(input.planCredits - input.used, 0)
+
+/** The two keys of a run this tool reads; Insights sends many more and this tool needs no others. */
+const InsightsRun = Schema.Struct({ created_at: Schema.String, credits_used: Schema.Number })
+const InsightsPage = Schema.Struct({
+  items: Schema.Array(InsightsRun),
+  next_page_token: Schema.optional(Schema.NullOr(Schema.String)),
+})
+const insightsPageJson = Schema.fromJsonString(InsightsPage)
+
+/** The page's token when Insights has another page after it, else `null`: the reader's whole loop condition. */
+export const nextPageTokenOf = (page: string): string | null => {
+  const decoded = Schema.decodeUnknownOption(insightsPageJson)(page)
+  if (Option.isNone(decoded)) return null
+  const token = decoded.value.next_page_token
+  return token === undefined || token === null || token === '' ? null : token
+}
+
+/**
+ * The period's spend: `credits_used` summed over every run created at or after `periodStart`, across as many pages as
+ * the reader fetched. `null` when a page is not what Insights sends, because a sum over the pages that did parse
+ * understates the spend and overstates what is left: half a reading is no reading.
+ */
+export const creditsUsedSince = (input: { readonly pages: ReadonlyArray<string>; readonly periodStart: Date }): number | null => {
+  let used = 0
+  for (const page of input.pages) {
+    const decoded = Schema.decodeUnknownOption(insightsPageJson)(page)
+    if (Option.isNone(decoded)) return null
+    for (const run of decoded.value.items) {
+      const createdAt = Date.parse(run.created_at)
+      if (Number.isNaN(createdAt)) return null
+      if (createdAt >= input.periodStart.getTime()) used += run.credits_used
+    }
+  }
+  return used
+}
+
+/**
+ * What the plan spent this billing period, from Insights. Amounts are summed rather than read from a balance because
+ * CircleCI has none to read: the period's runs are the only evidence. A refusal, a timeout, an unreadable page or a
+ * period longer than `MAX_INSIGHTS_PAGES` pages is `unread` with its reason, never a silent 0: assuming the whole plan is
+ * what let the throttle print `30000 credits left` over a month that had already spent 8,342.
+ */
+export const creditsThisPeriod = (input: {
+  readonly token: string
+  readonly projectSlug: string
+  readonly workflowName: string
+  readonly periodStart: Date
+}): Effect.Effect<CreditsReading, never, HttpClient.HttpClient> =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient
+    const pages: string[] = []
+    let pageToken: string | null = null
+    let complete = false
+    for (let page = 0; page < MAX_INSIGHTS_PAGES; page += 1) {
+      const request = HttpClientRequest.get(insightsRunsRequest({ ...input, pageToken }).url).pipe(
+        HttpClientRequest.acceptJson,
+        HttpClientRequest.setHeader('circle-token', input.token),
+      )
+      const response = yield* client.execute(request).pipe(Effect.option)
+      if (Option.isNone(response)) return unreadReading('the Insights API could not be reached')
+      if (response.value.status >= 400) {
+        const refused = yield* response.value.text.pipe(Effect.orElseSucceed(() => ''))
+        const message = circleCiMessageOf(refused)
+        return unreadReading(`the Insights API answered HTTP ${response.value.status}${message === '' ? '' : `, ${message}`}`)
+      }
+      const body = yield* response.value.text.pipe(Effect.orElseSucceed(() => ''))
+      pages.push(body)
+      const next = nextPageTokenOf(body)
+      if (next === null) {
+        complete = true
+        break
+      }
+      pageToken = next
+    }
+    if (!complete) return unreadReading(`the period has more runs than ${MAX_INSIGHTS_PAGES} pages of Insights`)
+    const used = creditsUsedSince({ pages, periodStart: input.periodStart })
+    return used === null ? unreadReading('the Insights API answered a page this tool cannot read') : readingOf(used)
+  }).pipe(
+    Effect.timeoutOption(INSIGHTS_TIMEOUT),
+    Effect.map(Option.getOrElse((): CreditsReading => unreadReading(`the Insights API did not answer within ${INSIGHTS_TIMEOUT}`))),
+  )
+
+/**
+ * What the period spent and what it left, on every decision line so a budget refusal is never a mystery: the number the
+ * rules divided is printed next to the reason, and an assumed plan says it is assumed.
+ */
+const creditsLabel = (input: DecideInput) =>
+  input.credits.tag === 'read'
+    ? `credits: ${input.credits.used} used, ${input.creditsLeft} left this period`
+    : `credits: unread (${input.credits.why}), so ${input.creditsLeft} left assumes the whole plan`
+
 export const decide = (input: DecideInput): Decision => {
+  const decision = policyDecision(input)
+  return { trigger: decision.trigger, reason: `${decision.reason}; ${creditsLabel(input)}` }
+}
+
+const policyDecision = (input: DecideInput): Decision => {
   const last = input.lastTriggered
   if (last !== null && last.sha === input.mainSha)
     return { trigger: false, reason: `nothing new: main is ${short(input.mainSha)}, the commit the last run already tested` }
@@ -210,7 +358,9 @@ interface Options {
   debounceMinutes: number
   maxWaitHours: number
   creditsPerRun: number
-  creditsLeft: number
+  planCredits: number
+  /** `null` means this UTC month: only the clock can name it, so `parseArgs` stays a pure function of its arguments. */
+  periodStart: Date | null
   projectSlug: string
   definitionId: string
 }
@@ -231,7 +381,8 @@ export const parseArgs = (input: { readonly args: ReadonlyArray<string>; readonl
     debounceMinutes: DEBOUNCE_MINUTES,
     maxWaitHours: MAX_WAIT_HOURS,
     creditsPerRun: CREDITS_PER_FULL_RUN,
-    creditsLeft: FREE_CREDITS_PER_MONTH,
+    planCredits: FREE_CREDITS_PER_MONTH,
+    periodStart: null,
     projectSlug: DEFAULT_PROJECT_SLUG,
     definitionId: DEFAULT_DEFINITION_ID,
   }
@@ -249,7 +400,8 @@ export const parseArgs = (input: { readonly args: ReadonlyArray<string>; readonl
       arg !== '--min-interval-minutes' &&
       arg !== '--debounce-minutes' &&
       arg !== '--max-wait-hours' &&
-      arg !== '--credits-left' &&
+      arg !== '--plan-credits' &&
+      arg !== '--period-start' &&
       arg !== '--credits-per-run' &&
       arg !== '--project-slug' &&
       arg !== '--definition-id'
@@ -274,12 +426,18 @@ export const parseArgs = (input: { readonly args: ReadonlyArray<string>; readonl
       options.definitionId = value
       continue
     }
+    if (arg === '--period-start') {
+      const start = new Date(Date.parse(value))
+      if (Number.isNaN(start.getTime())) return { tag: 'problem', problem: `--period-start takes a date such as 2026-12-01, not '${value}'` }
+      options.periodStart = start
+      continue
+    }
     const number = Number(value)
     if (!Number.isFinite(number) || number < 0) return { tag: 'problem', problem: `${arg} takes a number of 0 or more, not '${value}'` }
     if (arg === '--min-interval-minutes') options.minIntervalMinutes = number
     if (arg === '--debounce-minutes') options.debounceMinutes = number
     if (arg === '--max-wait-hours') options.maxWaitHours = number
-    if (arg === '--credits-left') options.creditsLeft = number
+    if (arg === '--plan-credits') options.planCredits = number
     if (arg === '--credits-per-run') options.creditsPerRun = number
   }
   if (!once) return { tag: 'problem', problem: 'nothing to do without --once (see --help)' }
@@ -450,12 +608,22 @@ const program = Effect.gen(function* () {
   const main = yield* readMain({ repo: options.repo })
   const state = yield* readState({ file: options.stateFile })
   const token = yield* Config.String('CIRCLECI_TOKEN').pipe(Config.withDefault(''))
+  const credits =
+    token === ''
+      ? unreadReading("CIRCLECI_TOKEN is unset, so this period's spend cannot be read")
+      : yield* creditsThisPeriod({
+          token,
+          projectSlug: options.projectSlug,
+          workflowName: DEFAULT_WORKFLOW_NAME,
+          periodStart: options.periodStart ?? periodStartOf(now),
+        })
   const decision = decide({
     now,
     mainSha: main.sha,
     mainCommittedAt: main.committedAt,
     lastTriggered: lastTriggeredOf(state),
-    creditsLeft: options.creditsLeft,
+    credits,
+    creditsLeft: credits.tag === 'read' ? creditsLeftOf({ planCredits: options.planCredits, used: credits.used }) : options.planCredits,
     daysLeftInPeriod: daysLeftInPeriod(now),
     creditsPerRun: options.creditsPerRun,
     runsToday: runsTodayOf({ state, now }),
