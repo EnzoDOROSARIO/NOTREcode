@@ -22,15 +22,31 @@ import { frameMatching } from './screen-frames.ts'
  * resume the parked run it became.
  */
 
+/**
+ * A duration's width follows the wall clock ("9ms", then "12ms") and the renderer pads the row up to its border: after
+ * the fold, the padding before the row's trailing border is restored to the row's own width, so the border never moves.
+ */
+const foldDurations = (line: string) => {
+  const folded = line
+    .replace(/\b\d+(?:\.\d+)?(?:ms|s|m\d{2}s)\b/gu, '<t>')
+    // The offset column of a timeline entry is padded to its own width: fold it whole, so one more digit never moves it.
+    .replace(/^([│ ]*│)\s*\+\S*/u, '$1 <t>')
+  if (folded === line) return line
+  return folded.replace(
+    / *(│[│ ]*)$/u,
+    (tail, border: string) => `${' '.repeat(Math.max(1, line.length - (folded.length - tail.length) - border.length))}${border}`,
+  )
+}
+
 /** Ids and stamps are minted per run, so the snapshots keep the frame's shape with every moment and duration folded. */
 const clean = (text: string) =>
   text
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, '<id>')
     // A stamp the frame cut short still reads as a stamp: a row is one line, and the tail is what it drops.
     .replace(/\d{4}-\d{2}-\d{2}(?: \d[\d:…]*)?/gu, '<at>')
-    .replace(/\b\d+(?:\.\d+)?(?:ms|s|m\d{2}s)\b/gu, '<t>')
-    // The offset column of a timeline entry is padded to its own width: fold it whole, so one more digit never moves it.
-    .replace(/^([│ ]*│)\s*\+\S*/gmu, '$1 <t>')
+    .split('\n')
+    .map(foldDurations)
+    .join('\n')
 
 const snapshot = (name: string, seen: Seen) =>
   Effect.promise(() => expect(clean(seen.text)).toMatchFileSnapshot(`./__screens__/flow-runs-${name}-${seen.model.width}x${seen.model.height}.txt`))

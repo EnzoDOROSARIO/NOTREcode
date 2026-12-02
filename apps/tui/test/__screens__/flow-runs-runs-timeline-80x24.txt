@@ -1,12 +1,12 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ runs.timeline ──────────────────────────────────────────────────────────┐ │
 │ │ run run-ship-failed · fixture.ship · failed: Error: exit status 3: the   │ │
-│ │ compiler rejected line 3 · <t>                                          │ │
-│ │ <t>  state queued · queued · <t>                                    │ │
-│ │ <t>  state running · running · <t>                                 │ │
-│ │ <t>  activity ship · failed · <t> · Error: exit status 3: the       │ │
+│ │ compiler rejected line 3 · <t>                                           │ │
+│ │ <t>  state queued · queued · <t>                                         │ │
+│ │ <t>  state running · running · <t>                                       │ │
+│ │ <t>  activity ship · failed · <t> · Error: exit status 3: the            │ │
 │ │ compiler rejected line 3                                                 │ │
-│ │ <t>  state failed · failed · Error: exit status 3: the compiler     │ │
+│ │ <t>  state failed · failed · Error: exit status 3: the compiler          │ │
 │ │ rejected line 3                                                          │ │
 │ │                                                                          │ │
 │ │ ✗ ship failed 1× (exit-code): Error: exit status 3: the compiler         │ │
