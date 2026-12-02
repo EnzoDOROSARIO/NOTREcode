@@ -1,0 +1,181 @@
+// @vitest-environment happy-dom
+import { UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { assert, describe, it } from '@effect/vitest'
+import { LayoutMessage } from '@maocode/docklayout'
+import type { Body } from '@maocode/docklayout/ui/body'
+import { IslandEvents } from '@maocode/web-plugin'
+import { Effect, Schema } from 'effect'
+import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
+import { ShellMessage } from '../src/web/shell/shell-model.ts'
+import { appeared } from './fixtures/appeared.ts'
+import { bootShell, commandMessages, shellRegistry, until } from './fixtures/shell-root.ts'
+
+/**
+ * Every region of the shell is a named slot whose built-in content is a core item (golden rule 1, VISION 1.30 and
+ * 10.56): the drawer, the scrim, the notices, the empty work area, the rail's foot, the phone's lead control, the
+ * threads panel, the phone's landing list and the overlays are each resolved through `resolveSlot`, so a plugin reads
+ * them as data (`ui.contributions`) and replaces or reorders any of them without a forked view.
+ *
+ * The shell's two elements that are not a region are the app grid itself and the work area `<main>`, which the dock
+ * draws its own tree into: every element inside either is a region, and every element inside a region is an item.
+ */
+
+/** The regions, in the shell's own words: each region's built-in items, in the order they are drawn. */
+const regions = {
+  'shell.drawer': ['core:drawer'],
+  'shell.scrim': ['core:scrim'],
+  'shell.notices': ['core:connection', 'core:webmcp'],
+  'shell.empty-main': ['core:new-thread'],
+  'shell.rail-foot': ['core:app-controls'],
+  'shell.phone-lead': ['core:drawer-button'],
+  'shell.threads': ['core:thread-list', 'core:sidebar-sections', 'core:status-row'],
+  'shell.phone-landing': ['core:thread-list'],
+  'shell.overlays': ['core:settings', 'core:backlog', 'core:picker', 'core:palette', 'core:shortcuts'],
+} as const
+
+const names = Object.keys(regions)
+
+const items = (root: Element, name: string) =>
+  [...root.querySelectorAll(`[data-ui-region="${name}"] > [data-ui-item]`)].map(item => item.getAttribute('data-ui-item'))
+
+const drawn = (root: Element) => [...root.querySelectorAll('[data-ui-region]')].map(region => region.getAttribute('data-ui-region'))
+
+/** The conformance every state of the shell answers: regions inside the app and the work area, items inside a region. */
+const conform = (root: Element) => {
+  const app = root.querySelector('[data-sidebar]')
+  const main = root.querySelector('main#thread-view')
+  assert.isNotNull(app, 'the shell draws its app element')
+  assert.isNotNull(main, 'the shell draws its work area')
+  if (app === null || main === null) return
+  for (const child of [...app.children]) {
+    if (child === main) continue
+    assert.isTrue(child.hasAttribute('data-ui-region'), `every child of the app is a region: <${child.tagName.toLowerCase()}> is not`)
+  }
+  for (const child of [...main.children]) {
+    // The dock's own root is the layout's, not the shell's: everything the shell draws in there is a region.
+    if (child.hasAttribute('data-wb-root')) continue
+    assert.isTrue(child.hasAttribute('data-ui-region'), `every child of the work area is a region: <${child.tagName.toLowerCase()}> is not`)
+  }
+  for (const region of [...root.querySelectorAll('[data-ui-region]')]) {
+    const name = region.getAttribute('data-ui-region')
+    assert.include(names, name, `${String(name)} is a region the shell names`)
+    assert.isAtLeast(region.children.length, 1, `the region ${String(name)} draws an item`)
+    for (const item of [...region.children]) {
+      assert.isTrue(item.hasAttribute('data-ui-item'), `every child of ${String(name)} is an item: <${item.tagName.toLowerCase()}> is not`)
+    }
+  }
+}
+
+/** A fixture item's body: one paragraph, as a plugin's module draws. */
+const DemoMessage = UiSchema.TaggedEnum({ Drew: {} })
+
+const demoBody = (text: string): Body<ShellBodyRequirements> => ({
+  component: Html.component({ name: 'Demo', model: Schema.Struct({}), message: DemoMessage, events: IslandEvents }).make({
+    init: () => ({}),
+    update: { Drew: $ => $ },
+    view: h => h.p.attr('data-demo', '').children(text),
+  }),
+  events: IslandEvents,
+})
+
+describe('the shell’s regions as slots', () => {
+  it.effect('draws the wide page’s regions through slots, each built-in item a core item', () =>
+    Effect.gen(function* () {
+      const page = yield* bootShell()
+      yield* appeared(page.element, '#thread-title')
+      assert.isAtLeast(page.element.querySelectorAll('[data-ui-region]').length, 1, 'the shell draws its regions through slots')
+      conform(page.element)
+      assert.deepStrictEqual(items(page.element, 'shell.threads'), [...regions['shell.threads']])
+      assert.deepStrictEqual(items(page.element, 'shell.notices'), [...regions['shell.notices']])
+      assert.deepStrictEqual(items(page.element, 'shell.rail-foot'), [...regions['shell.rail-foot']])
+      assert.deepStrictEqual(items(page.element, 'shell.overlays'), [...regions['shell.overlays']])
+      for (const name of Object.keys(regions)) assert.isAtMost(drawn(page.element).filter(region => region === name).length, 1, `${name} is drawn once`)
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('keeps conforming with Settings, the palette and the shortcuts sheet open', () =>
+    Effect.gen(function* () {
+      const page = yield* bootShell()
+      yield* appeared(page.element, '#thread-title')
+
+      for (const message of commandMessages('settings.open')) page.root.send(message)
+      yield* appeared(page.element, '[data-ui-item="core:settings"] dialog#settings')
+      conform(page.element)
+      page.root.send(ShellMessage.GotSettingsMessage({ message: { _tag: 'RequestedClose' } }))
+
+      for (const message of commandMessages('palette.open')) page.root.send(message)
+      yield* appeared(page.element, '[data-ui-item="core:palette"] #palette[role="dialog"]')
+      conform(page.element)
+      for (const message of commandMessages('overlays.dismiss')) page.root.send(message)
+      yield* until(page.element, () => !page.model().palette.open)
+
+      for (const message of commandMessages('shortcuts.open')) page.root.send(message)
+      yield* appeared(page.element, '[data-ui-item="core:shortcuts"] #shortcuts-island')
+      conform(page.element)
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('offers a new thread through its own slot, and a replaced core item gives its place up', () =>
+    Effect.gen(function* () {
+      const registry = shellRegistry()
+      const unregister = registry.registerSlotItem({ slot: 'shell.empty-main', id: 'demo', replace: 'core:new-thread', body: () => Promise.resolve(demoBody('Replaced')) })
+      const page = yield* bootShell({ registry })
+      yield* appeared(page.element, '#thread-title')
+      assert.isAtLeast(page.element.querySelectorAll('[data-ui-region]').length, 1, 'the shell draws its regions through slots')
+      // Closing the work area's only tab leaves it empty: it offers a new thread, which a plugin has replaced here.
+      page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ClosedTab({ panel: 'p1' }) }))
+      yield* appeared(page.element, '[data-ui-region="shell.empty-main"] [data-ui-item="demo"] [data-demo]', 'Replaced')
+      assert.isNull(page.element.querySelector('#main-new-thread'), 'the replaced built-in button is not drawn')
+      assert.deepStrictEqual(items(page.element, 'shell.empty-main'), ['demo'])
+      conform(page.element)
+
+      // Unregistering puts the shell's own item back, and it still does what it did.
+      unregister()
+      yield* appeared(page.element, '[data-ui-region="shell.empty-main"] [data-ui-item="core:new-thread"] #main-new-thread')
+      const button = yield* appeared(page.element, '#main-new-thread')
+      assert.deepStrictEqual(items(page.element, 'shell.empty-main'), ['core:new-thread'])
+      if (button instanceof HTMLElement) button.click()
+      yield* appeared(page.element, '[data-thread-panel]')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('orders a plugin’s item before a core item it names', () =>
+    Effect.gen(function* () {
+      const registry = shellRegistry()
+      registry.registerSlotItem({ slot: 'shell.notices', id: 'demo-notice', before: ['core:connection'], body: () => Promise.resolve(demoBody('First')) })
+      const page = yield* bootShell({ registry })
+      yield* appeared(page.element, '#thread-title')
+      assert.isAtLeast(page.element.querySelectorAll('[data-ui-region]').length, 1, 'the shell draws its regions through slots')
+      yield* appeared(page.element, '[data-ui-region="shell.notices"] [data-ui-item="demo-notice"] [data-demo]', 'First')
+      assert.deepStrictEqual(items(page.element, 'shell.notices'), ['demo-notice', ...regions['shell.notices']])
+      conform(page.element)
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('draws a phone’s drawer, scrim, lead control and landing list through their slots', () =>
+    Effect.gen(function* () {
+      const page = yield* bootShell()
+      yield* appeared(page.element, '#thread-title')
+      assert.isAtLeast(page.element.querySelectorAll('[data-ui-region]').length, 1, 'the shell draws its regions through slots')
+      // The drawer's threads and the landing list are the phone's, and the lead control belongs to a panel that has none.
+      page.root.send(ShellMessage.ReceivedThreadTitles({ threads: [{ threadId: 't1', title: 'Fix login' }] }))
+      page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))
+      yield* appeared(page.element, '[data-wb-root][data-phone]')
+
+      yield* appeared(page.element, '[data-ui-region="shell.drawer"] [data-ui-item="core:drawer"] #sidebar')
+      yield* appeared(page.element, '[data-ui-region="shell.scrim"] [data-ui-item="core:scrim"]')
+      yield* appeared(page.element, '[data-ui-region="shell.phone-landing"] [data-ui-item="core:thread-list"] #thread-list-island')
+      assert.deepStrictEqual(items(page.element, 'shell.drawer'), [...regions['shell.drawer']])
+      assert.deepStrictEqual(items(page.element, 'shell.scrim'), [...regions['shell.scrim']])
+      assert.deepStrictEqual(items(page.element, 'shell.phone-landing'), [...regions['shell.phone-landing']])
+      conform(page.element)
+
+      // A panel with no header of its own gets the shell's way back to the drawer, through its slot.
+      page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'usage', params: {} }) }))
+      yield* appeared(page.element, '[data-ui-region="shell.phone-lead"] [data-ui-item="core:drawer-button"] #open-sidebar')
+      assert.deepStrictEqual(items(page.element, 'shell.phone-lead'), [...regions['shell.phone-lead']])
+      conform(page.element)
+    }).pipe(Effect.scoped),
+  )
+})
