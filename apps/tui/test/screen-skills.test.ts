@@ -31,6 +31,8 @@ const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   yield* fs.remove(scratchRoot, { recursive: true }).pipe(Effect.ignore)
+  // Removed with the test's scope: the run's leak check fails on a /tmp/maocode-* directory the run left behind.
+  yield* Effect.addFinalizer(() => fs.remove(scratchRoot, { recursive: true }).pipe(Effect.ignore))
   const write = (file: string, text: string) =>
     Effect.gen(function* () {
       yield* fs.makeDirectory(path.dirname(file), { recursive: true })
