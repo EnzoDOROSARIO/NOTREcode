@@ -48,10 +48,11 @@ Load them into every executor prompt; a rule the executor cannot read is a rule 
    narrow, fully specified orders: about 73 % landed on the first try. Reconciliation is a stronger tier: a refused
    landing (conflicts, red gate, rebase onto a moved main) goes to the automatic fixer on Codex Terra, not back to a
    cheap model; that is where cheap models lost hours.
-4. **UI work gets an Opus review (owner, 2026-12-02).** GPT models (Sol, Luna, Terra) are weak at UI design;
-   DeepSeek V4.1 Flash is somewhat better but still below Claude models. Any plan or
-   order that touches the web UI or the TUI (views, styling, layout, interaction) is reviewed by Opus before dispatch,
-   and the landed result gets an Opus review with desktop and phone screenshots before the batch counts as done.
+4. **Design and UX decisions get a Claude review (owner, 2026-12-02).** GPT models (Sol, Luna, Terra) are weak at UI
+   design; DeepSeek V4.1 Flash is somewhat better but still below Claude models. A plan or order that changes the
+   design (layout, styling, visual language) or makes a significant UX decision (a new flow, a new interaction model,
+   moving where things live) is reviewed by a Claude model before dispatch, and its landed result gets a Claude review
+   with desktop and phone screenshots. Small UI additions on existing patterns (a button, a field, a row) need none.
 5. **Depth over breadth (owner, 2026-12-02).** Run few orders at a time and finish them well; do not open new batches
    while started ones are still landing or failing.
 
