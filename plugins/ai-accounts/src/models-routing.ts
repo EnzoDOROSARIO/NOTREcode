@@ -1,7 +1,7 @@
 import { contribute, definePlugin, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
 import { ModelError, type ModelPart, type ModelRequest, modelsAccount, modelsInvoke, modelsList, providerOf } from '@maocode/models'
 import { Effect, Option, Ref, Stream } from 'effect'
-import { type Account, type AccountView, accountsList, accountsMarkRefused, accountsSelect } from './contracts.ts'
+import { type Account, type AccountView, accountsList, accountsMarkRefused, accountsSelect, localHost } from './contracts.ts'
 
 type Next = (request: ModelRequest) => Stream.Stream<ModelPart, ModelError | InvokeError, Kernel>
 
@@ -10,14 +10,16 @@ const refusals: ReadonlySet<string> = new Set(['quota', 'auth'])
 const modelAccountOf = (account: Account) =>
   account.provider === null || account.secret === null ? null : { id: account.id, provider: account.provider, apiKey: account.secret }
 
-/** Enabled or not: a provider with any API-key account is routed by this plugin; one without keeps `models.accounts`. */
+/** Every API-key row known here, local or on a fleet worker: only a pinned id needs to see a remote one, to refuse it. */
+const apiAccountRows = Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(accountsList, { kind: 'api' }).pipe(Effect.orElseSucceed(() => [])))
+
+/**
+ * The API-key rows this installation can pay from: a row on a fleet worker keeps its key on that worker, so it is never
+ * this installation's inventory. Enabled or not, a provider with a local row is routed by this plugin; one without keeps
+ * `models.accounts`, the configured local keys.
+ */
 const apiAccountsFor = (provider: string) =>
-  Effect.flatMap(Effect.service(Kernel), kernel =>
-    kernel.invoke(accountsList, { kind: 'api' }).pipe(
-      Effect.map(views => views.filter(view => view.account.provider === provider)),
-      Effect.orElseSucceed(() => []),
-    ),
-  )
+  Effect.map(apiAccountRows, views => views.filter(view => view.account.provider === provider && view.account.host === localHost))
 
 const accountErrorTags = ['AccountNotFound', 'AccountExists', 'InvalidAccount', 'AccountCliFailure', 'AccountStoreFailure'] as const
 
@@ -29,11 +31,18 @@ interface PinRefusal {
 }
 
 /**
- * A pin selects an account, it does not vouch for it: the account must be managed for the model's own provider, enabled,
- * signed in and unspent. Never carries the account's secret reference or a key: ids and counts only.
+ * A pin selects an account, it does not vouch for it: the account must live on this installation and be managed for the
+ * model's own provider, enabled, signed in and unspent. Never carries the account's secret reference or a key: ids and
+ * counts only, plus the host a nonlocal row lives on.
  */
 const pinRefusal = (provider: string, view: AccountView): PinRefusal | null => {
   const account = view.account
+  if (account.host !== localHost)
+    return {
+      reason: 'missing-account',
+      message: `account ${account.id} lives on worker ${account.host}, not on this installation: its key is never resolved here`,
+      hint: `Pin a local account for ${provider} (mao accounts list shows the host of each one), or run this call on ${account.host} where that account's key lives.`,
+    }
   if (account.provider !== provider)
     return {
       reason: 'missing-account',
@@ -62,8 +71,9 @@ const pinRefusal = (provider: string, view: AccountView): PinRefusal | null => {
 }
 
 /**
- * The pinned id from `accounts.list`, or `none` when ai-accounts does not manage it (the settings decide then). A read
- * failure is refused, never read as "not managed": that would route a spent pin onto the settings key.
+ * The pinned id from `accounts.list`, or `none` when ai-accounts does not manage it (the settings decide then). Rows on a
+ * fleet worker are included on purpose: `pinRefusal` refuses them by host instead of letting the pin read as unmanaged. A
+ * read failure is refused, never read as "not managed": that would route a spent pin onto the settings key.
  */
 const managedView = (request: ModelRequest, account: string) =>
   Effect.flatMap(Effect.service(Kernel), kernel =>
@@ -168,8 +178,8 @@ const routeAccounts = (next: Next, request: ModelRequest): Stream.Stream<ModelPa
 /**
  * Routes `models.invoke` through ai-accounts' API-key accounts: `models.account` selects among them, a refusal falls
  * back to the next account, and `models.list` marks providers with an enabled key as available. Loaded with the
- * ai-accounts built-in; contributes nothing when the models plugin is off. Providers without API-key accounts keep
- * the `models.accounts` settings.
+ * ai-accounts built-in; contributes nothing when the models plugin is off. Providers without a local API-key account
+ * keep the `models.accounts` settings, and a row on a fleet worker is never routed here: its key lives on that worker.
  */
 export const aiAccountsModelsPlugin = () =>
   definePlugin({
@@ -184,14 +194,15 @@ export const aiAccountsModelsPlugin = () =>
             Effect.gen(function* () {
               const kernel = yield* Kernel
               const fallThrough = Option.match(previous, { onNone: () => Effect.succeed(null), onSome: settings => settings(input) })
-              const accounts = yield* apiAccountsFor(input.provider)
               if (input.account !== undefined) {
-                const pinned = accounts.find(view => view.account.id === input.account)
+                // The pin is looked up among every row, not the local ones: a known remote id is refused, never unknown,
+                // because falling through would hand the call to a configured key it was not pinned to.
+                const pinned = (yield* apiAccountRows).find(view => view.account.id === input.account)
                 if (pinned === undefined) return yield* fallThrough
                 // A refused pin resolves to no account: its secret reference is never handed out for a call it cannot pay.
                 return pinRefusal(input.provider, pinned) === null ? modelAccountOf(pinned.account) : null
               }
-              if (accounts.length === 0) return yield* fallThrough
+              if ((yield* apiAccountsFor(input.provider)).length === 0) return yield* fallThrough
               const selection = yield* Effect.option(kernel.invoke(accountsSelect, { kind: 'api', provider: input.provider }))
               return Option.isNone(selection) ? null : modelAccountOf(selection.value.account)
             }),
@@ -201,16 +212,14 @@ export const aiAccountsModelsPlugin = () =>
       whenLoaded(
         contribute(modelsList).finalize({
           name: 'accounts',
-          map: models =>
-            Effect.map(
-              Effect.flatMap(Effect.service(Kernel), kernel =>
-                kernel.invoke(accountsList, { kind: 'api', enabled: true }).pipe(Effect.orElseSucceed(() => [])),
-              ),
-              views => {
-                const providers = new Set(views.flatMap(view => (view.account.provider === null ? [] : [view.account.provider])))
-                return models.map(model => (providers.has(model.provider) ? { ...model, available: true } : model))
-              },
-            ),
+          map: models => {
+            // Only a local enabled key makes a provider available here: a remote row's key is not on this installation.
+            const local = apiAccountRows.pipe(Effect.map(views => views.filter(view => view.account.enabled && view.account.host === localHost)))
+            return Effect.map(local, views => {
+              const providers = new Set(views.flatMap(view => (view.account.provider === null ? [] : [view.account.provider])))
+              return models.map(model => (providers.has(model.provider) ? { ...model, available: true } : model))
+            })
+          },
         }),
       ),
     ]),
