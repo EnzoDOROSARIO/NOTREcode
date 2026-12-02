@@ -6,8 +6,13 @@ import { rolldown } from 'rolldown'
  * What a page that imports `@maocode/sdk/client` downloads, minified and gzipped (README, "Browser bundle"). Measured
  * 2026-11-24: 188 522 B minified, 60 424 B gzip; it was 91 092 B gzip while the contracts reached the runs machine and
  * XState. The headroom is for ordinary growth: a jump means a server module or a state machine got into a contract.
+ * Raised to 74 000 on 2026-12-02 at 73 034 B gzip (230 546 B minified), with no new module in the chunk: contract
+ * fields and their descriptions grew it from 72 755 B (4f6816c60) — typed attempt records (79493fd86, +66), the
+ * stranded-batch journal (bb0148f86, +57), `threads.fork`'s `requestId` (e81e3e648, +132), the `runs.elsewhere` probe
+ * schedule (85a06973f, +24). The rest of the chunk is Effect's own Schema runtime, which pulls in its http, net and
+ * BigDecimal modules; a shorter `requestId` pattern and `Schema.isGUID()` both measured larger.
  */
-const budgetGzipBytes = 73_000
+const budgetGzipBytes = 74_000
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
