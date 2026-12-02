@@ -19,18 +19,18 @@ const forward = <const Ops extends readonly [string, ...string[]]>(ops: Ops) =>
   Schema.Struct({ ...ForwardedThreadCall.fields, operation: Schema.Literals(ops) })
 
 /**
- * Runs, approvals, steering and agent events of a shared thread run on the installation that hosts the thread: the run
- * and its journal stay there, and the caller reads them through these internal operations instead of a copy. Each
- * rides the grant that already authorizes the same thing on the thread (`messages.list`, `messages.watch`,
- * `messages.send`); approving and renaming have their own names, so sharing a thread never lets a peer approve its runs
- * or rename it.
+ * Read, watch, act on and manage a shared thread on the installation that hosts it: the run, its journal, the thread row
+ * and its presence stay there, and the caller reads them through these internal operations instead of a copy. Reading,
+ * watching and acting ride the grant that already authorizes the same thing on the thread (`messages.list`,
+ * `messages.watch`, `messages.send`); approving, renaming and the archive holds have their own names, so sharing a
+ * thread never lets a peer approve its runs, rename it, or read why it is held.
  */
 export const peersThreadRead = defineOperation({
   id: 'peers.thread.read',
   kind: 'query',
   description:
-    'Reads the runs of a shared thread from the installation hosting it (runs.list, runs.get), answered with owner-keyed run ids and the thread as its resource id. Internal: a peer calls it, and its grant needs messages.list on the thread.',
-  input: forward(['runs.list', 'runs.get']),
+    'Reads a shared thread from the installation hosting it: its runs (runs.list, runs.get), its export (threads.export) and who watches it there (presence.get), answered with owner-keyed run ids and the thread as its resource id. Internal: a peer calls it, and its grant needs messages.list on the thread.',
+  input: forward(['runs.list', 'runs.get', 'threads.export', 'presence.get']),
   output: Schema.Json,
   error: PeerError,
 })
@@ -69,8 +69,8 @@ export const peersThreadManage = defineOperation({
   id: 'peers.thread.manage',
   kind: 'mutation',
   description:
-    'Renames, archives or restores a shared thread on the installation hosting it (threads.rename, threads.archive, threads.unarchive), as the peer participant, so the host’s own membership, budget and approval guards decide. Internal: a peer calls it, and it needs its own grant (peers.thread.manage), which sharing a thread does not include. Runs only when a peer participant asked.',
-  input: forward(['threads.rename', 'threads.archive', 'threads.unarchive']),
+    'Renames, archives or restores a shared thread on the installation hosting it (threads.rename, threads.archive, threads.unarchive), and reads why it is held back from auto-archive there (threads.archiveHolds), as the peer participant, so the host’s own membership, budget and approval guards decide. Internal: a peer calls it, and it needs its own grant (peers.thread.manage), which sharing a thread does not include. Runs only when a peer participant asked.',
+  input: forward(['threads.rename', 'threads.archive', 'threads.unarchive', 'threads.archiveHolds']),
   output: Schema.Json,
   error: PeerError,
 })

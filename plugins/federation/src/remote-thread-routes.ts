@@ -1,7 +1,20 @@
 import { AgentLoopFailure, agentEvents, agentInterrupt, agentSteer } from '@maocode/agent-loop/contracts'
 import { type Contribution, CurrentInvocation, type Invocation, type InvokeError, Kernel, OperationDenied, type WireError, contribute } from '@maocode/kernel'
 import { JournalError, type RunSummary, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@maocode/runs'
-import { ThreadArchived, ThreadNotFound, ThreadsStorageFailure, threadsArchive, threadsRename, threadsUnarchive } from '@maocode/threads/contracts'
+import {
+  ThreadArchived,
+  ThreadNotFound,
+  ThreadsStorageFailure,
+  type Presence,
+  type Thread,
+  type ThreadExport,
+  presenceGet,
+  threadsArchive,
+  threadsArchiveHolds,
+  threadsExport,
+  threadsRename,
+  threadsUnarchive,
+} from '@maocode/threads/contracts'
 import { Effect, Option, Result, Schema, Stream } from 'effect'
 import { FederatedRequest } from './contracts.ts'
 import { InvalidRecord, PeerCallFailed, UnknownResource } from './errors.ts'
@@ -24,10 +37,10 @@ import { OwnWork } from './sharing.ts'
 import type { FederationStore } from './store.ts'
 
 /** Operations whose input names the thread itself; every other routed operation names a run of it. */
-const threadKeyedOperations = new Set([runsList.id, agentEvents.id])
+const threadKeyedOperations = new Set([runsList.id, agentEvents.id, threadsExport.id])
 
 /** Operations whose input names the thread in its own `thread` field, so the host rewrites it and runs the call as-is. */
-const threadFieldOperations = new Set([threadsRename.id, threadsArchive.id, threadsUnarchive.id])
+const threadFieldOperations = new Set([threadsRename.id, threadsArchive.id, threadsUnarchive.id, threadsArchiveHolds.id, presenceGet.id])
 
 /** The runs journal's own page size when a caller names none (`runs.list`). */
 const defaultRunsPageSize = 100
@@ -55,6 +68,31 @@ const decodeRunThread = Schema.decodeUnknownOption(Schema.Struct({ threadId: Sch
 
 /** The thread id a resource id names inside its owner's installation. */
 const localThreadOf = (resource: string): string => ResourceIds.parse(resource)?.thread ?? resource
+
+/** A lineage pointer a peer can follow: one that already names an owner-keyed resource, never a host-local id guessed into one. */
+const sharedPointer = (threadId: string): boolean => ResourceIds.parse(threadId) !== undefined
+
+/** The thread of an export as the caller reads it: the shared resource id, and no pointer to a thread nobody shared. */
+const sharedThread = (thread: Thread, resource: string): Thread => ({
+  ...thread,
+  id: resource,
+  forkedFrom: thread.forkedFrom !== null && sharedPointer(thread.forkedFrom.threadId) ? thread.forkedFrom : null,
+  importedFrom: thread.importedFrom !== null && sharedPointer(thread.importedFrom.threadId) ? thread.importedFrom : null,
+})
+
+/**
+ * The host's export in the caller's terms: the thread and every message name the shared resource, so an import here can
+ * record it as provenance without a local id ever standing in for it. The export is read, never adopted: no row of the
+ * thread is written here, and the ids inside message parts are the host's own payload, not rewrite targets.
+ */
+const sharedExport = (document: ThreadExport, resource: string): ThreadExport => ({
+  ...document,
+  thread: sharedThread(document.thread, resource),
+  messages: document.messages.map(message => ({ ...message, thread: resource })),
+})
+
+/** Presence of a shared thread, read here under the resource id: the host's own attendees, as its answer carries them. */
+const sharedPresence = (presence: Presence, resource: string): Presence => ({ ...presence, thread: resource })
 
 const encodeInput = <I>(codec: Schema.Codec<I, unknown>, input: I): Json => Schema.encodeSync(Schema.toCodecJson(codec))(input)
 
@@ -263,6 +301,7 @@ export const remoteThreadContributions = (options: {
       case threadsRename.id:
       case threadsArchive.id:
       case threadsUnarchive.id:
+      case threadsArchiveHolds.id:
         return peersThreadManage.id
       case agentSteer.id:
       case agentInterrupt.id:
@@ -308,6 +347,12 @@ export const remoteThreadContributions = (options: {
       hint: 'both installations must run the same agent contracts; update the lagging one and retry',
     })
 
+  const unreadableThread = (operation: string) => (message: string) =>
+    new ThreadsStorageFailure({
+      message: `the installation hosting the thread answered ${operation} with a value this installation cannot read: ${message}`,
+      hint: 'both installations must run the same threads contracts; update the lagging one and retry',
+    })
+
   /** One routed unary call: the peer's answer as this operation's own output type. */
   const routed =
     <I, O, E>(operation: {
@@ -330,6 +375,30 @@ export const remoteThreadContributions = (options: {
   const runsRejectRemote = routed(runsReject)
 
   /**
+   * One routed read the host answers from the thread it holds: its export, who watches it there, why it is held back
+   * from auto-archive. Each names the thread's own failures, and the caller reads the answer in resource terms. Nothing
+   * is stored here, so no thread of that id shadows the host's.
+   */
+  const routedThread =
+    <I, O, E extends ThreadNotFound | ThreadArchived | ThreadsStorageFailure>(operation: {
+      readonly id: string
+      readonly input: Schema.Codec<I, unknown>
+      readonly output: Schema.Codec<O, unknown>
+      readonly error?: Schema.Codec<E, unknown> | undefined
+    }) =>
+    (args: { readonly resource: string; readonly input: I }): Effect.Effect<O, E | ThreadsStorageFailure | OperationDenied, Kernel> =>
+      Effect.gen(function* () {
+        const answer = yield* callPeer({ thread: args.resource, operation: operation.id, input: encodeInput(operation.input, args.input) }).pipe(
+          Effect.mapError(asThreadFailure({ operation: operation.id, error: operation.error })),
+        )
+        return yield* decodeAnswer(operation.output, answer).pipe(Effect.mapError(unreadableThread(operation.id)))
+      })
+
+  const exportRemote = routedThread(threadsExport)
+  const presenceRemote = routedThread(presenceGet)
+  const holdsRemote = routedThread(threadsArchiveHolds)
+
+  /**
    * One routed thread management call (rename, archive, unarchive): the host changes its own row and answers it, read
    * here under the resource id the caller lists.
    */
@@ -342,15 +411,7 @@ export const remoteThreadContributions = (options: {
       const answer = yield* callPeer({ thread: args.resource, operation: args.operation.id, input: encodeInput(args.operation.input, args.input) }).pipe(
         Effect.mapError(asThreadFailure({ operation: args.operation.id, error: args.operation.error })),
       )
-      const managed = yield* decodeAnswer(args.operation.output, answer).pipe(
-        Effect.mapError(
-          message =>
-            new ThreadsStorageFailure({
-              message: `the installation hosting the thread answered ${args.operation.id} with a value this installation cannot read: ${message}`,
-              hint: 'both installations must run the same threads contracts; update the lagging one and retry',
-            }),
-        ),
-      )
+      const managed = yield* decodeAnswer(args.operation.output, answer).pipe(Effect.mapError(unreadableThread(args.operation.id)))
       return { ...managed, id: args.resource }
     })
 
@@ -558,6 +619,38 @@ export const remoteThreadContributions = (options: {
         Effect.gen(function* () {
           if ((yield* routeOf(input.thread)) !== 'remote') return yield* next(input)
           return yield* manageRemote({ operation: threadsUnarchive, resource: input.thread, input })
+        }),
+    }),
+
+    contribute(threadsArchiveHolds).around({
+      name: 'remote-threads.archiveHolds',
+      band: 'outermost',
+      wrap: next => input =>
+        Effect.gen(function* () {
+          // Reading why a thread is held is an operational detail of the installation that owns the work: it takes the
+          // managing grant, never the read one a share carries.
+          if ((yield* routeOf(input.thread)) !== 'remote') return yield* next(input)
+          return yield* holdsRemote({ resource: input.thread, input })
+        }),
+    }),
+
+    contribute(threadsExport).around({
+      name: 'remote-threads.export',
+      band: 'outermost',
+      wrap: next => input =>
+        Effect.gen(function* () {
+          if ((yield* routeOf(input.threadId)) !== 'remote') return yield* next(input)
+          return sharedExport(yield* exportRemote({ resource: input.threadId, input }), input.threadId)
+        }),
+    }),
+
+    contribute(presenceGet).around({
+      name: 'remote-presence.get',
+      band: 'outermost',
+      wrap: next => input =>
+        Effect.gen(function* () {
+          if ((yield* routeOf(input.thread)) !== 'remote') return yield* next(input)
+          return sharedPresence(yield* presenceRemote({ resource: input.thread, input }), input.thread)
         }),
     }),
   ]
