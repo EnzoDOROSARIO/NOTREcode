@@ -32,7 +32,29 @@ const viewports: ReadonlyArray<Viewport> = [
 
 const screenshots = globalThis.process?.env.MAOCODE_SCREENSHOTS === '1'
 
-const connected = (page: Page) => Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 }))
+/**
+ * The page is signed in and live. Bounded, and a miss says what the page drew instead: an unbounded wait here ran into the
+ * test's own 240 s deadline on CI and named no step.
+ */
+const connected = (page: Page) =>
+  Effect.promise(() =>
+    page
+      .locator('#connection[data-status="connected"]')
+      .waitFor({ state: 'attached', timeout: 60_000 })
+      .catch(async (cause: unknown) => {
+        const status = await page
+          .locator('#connection')
+          .getAttribute('data-status', { timeout: 1_000 })
+          .catch(() => 'no dot')
+        const drew = await page
+          .locator('body')
+          .innerText({ timeout: 1_000 })
+          .catch(() => 'unreadable')
+        throw new Error(
+          `waiting for a connected page: ${cause instanceof Error ? cause.message.split('\n')[0] : String(cause)} — at ${page.url()}, dot ${status}, page drew: ${drew.replaceAll('\n', ' | ').slice(0, 600)}`,
+        )
+      }),
+  )
 
 /** A phone lifts every control to the 44 px touch target (`button-classes.ts`, `press.phone`). */
 const seeTouchTarget = (page: Page, selector: string) =>
@@ -353,6 +375,8 @@ describe('web: a viewer session', () => {
                 (current: Page) => Effect.promise(() => current.close()),
               )
               watching(page, label)
+              // Every click, fill and press is bounded too, so a stuck step fails with its own locator, not the test's deadline.
+              page.setDefaultTimeout(60_000)
               return page
             })
 
