@@ -291,7 +291,9 @@ export class WorkerHomeLease {
     const command = input.action === 'join' ? 'mao worker join' : 'mao worker cache clear'
     if (marker._tag === 'Absent') return
     if (marker._tag === 'Recorded') {
-      if (!marker.running) return
+      // A launcher may record the worker it started under the same name (compute-ssh's `echo $! > worker.pid`): a marker
+      // naming this very process is not a second owner.
+      if (!marker.running || marker.pid === (yield* Host).pid) return
       return yield* Effect.fail(
         input.action === 'cache-clear'
           ? new WorkerHomeLeaseError({
