@@ -287,7 +287,18 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
       Effect.gen(function* () {
         const at = yield* Clock.currentTimeMillis
         const existing = yield* registry.find(request.name)
-        if (existing !== undefined && (existing.status === 'running' || existing.status === 'orphaned')) return existing
+        if (existing !== undefined && (existing.status === 'running' || existing.status === 'orphaned')) {
+          // A name belongs to the thread that started it: returning the row to another thread would hand it a pid, a log
+          // and a command it never started. The refusal names nothing of the row it protects.
+          if (request.thread !== null && existing.thread !== null && request.thread !== existing.thread)
+            return yield* new ProcessStartFailed({
+              name: request.name,
+              command: request.command,
+              message: `${request.name} already runs for another thread`,
+              hint: 'Give this thread’s process its own name; `mao processes list` shows what each thread already runs.',
+            })
+          return existing
+        }
         const spec = {
           name: request.name,
           command: request.command,
