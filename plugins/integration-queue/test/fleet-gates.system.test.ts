@@ -639,7 +639,10 @@ const repairFixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const checkout = yield* checkoutRoot
-  const { root, command } = yield* initRepo
+  const { root: created, command } = yield* initRepo
+  // `MAOCODE_STACK_REPAIR_ROOT` names the checkout the way an installation does, canonically: a temporary directory on
+  // macOS is reached through `/var` -> `/private/var`, and the repair refuses that shorter spelling.
+  const root = yield* fs.realPath(created)
   const write = (file: string, text: string) =>
     Effect.gen(function* () {
       yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true })
