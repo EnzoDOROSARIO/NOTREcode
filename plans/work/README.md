@@ -233,3 +233,9 @@ Left out on purpose: the `next-ten*`/`next-twenty-*` work-order batches (only th
 and the briefs (live status and prompts), `settled-sweep-72h` and `owner-asks-48h` (in-progress session inventories whose
 content is the tracker they point at), `teams` (three lines, audit still running), and the two files this sweep duplicated
 (`remote-cache`, `effect-ui-migration` — already versioned here and in [30-effect-ui](../30-effect-ui.md)).
+
+## 2026-12-02 — the refused-landing repair pilot (batch R9, order RR23)
+
+| Plan                                            | Status                          | What this file decides or records                                                                                                                                                                                                                                     |
+| ----------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [fleet-refused-repair](fleet-refused-repair.md) | One chunk landed; rest deferred | What a refused landing may turn into: one owner-approved repair round on the existing plans engine, with no auto-enqueue, no automatic extension and no durable cross-plan dedupe. The read-only tool's input contract and refusals; what R22's review already binds. |
