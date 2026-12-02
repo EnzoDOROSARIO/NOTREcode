@@ -74,6 +74,8 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.overlays, 'core:backlog', 200),
   coreItem(ShellRegions.overlays, 'core:palette', 300),
   coreItem(ShellRegions.overlays, 'core:shortcuts', 400),
+  // The page dialog last: a question stacks over every other overlay until it is answered.
+  coreItem(ShellRegions.overlays, 'core:dialog', 500),
 ]
 
 const styles = {

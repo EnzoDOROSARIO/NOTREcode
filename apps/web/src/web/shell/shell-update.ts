@@ -1,4 +1,5 @@
 import { Command, Component } from '@effect/ui'
+import type { DialogHost } from '@maocode/ui-control/dialog'
 import type { Registry } from '@maocode/docklayout/ui/body'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { layoutCommands, makeLayoutPart } from '@maocode/docklayout/ui/update'
@@ -256,9 +257,22 @@ const toThreads = (key: string) => (message: ThreadPanelMessage) => ShellMessage
 export interface ShellUpdateOptions {
   readonly registry: Registry<ShellBodyRequirements>
   readonly shellActions: ShellActions
+  /** The page's dialog surface (`page-dialog.ts`): an answer the page takes settles it here. */
+  readonly dialogs: DialogHost
 }
 
 export const makeShellUpdate = (options: ShellUpdateOptions) => {
+  /**
+   * Settles the page dialog with an answer the command or the click already checked against the open dialog. The host
+   * checks again (the dialog may have settled meanwhile) and its refusal comes back as the answer's error.
+   */
+  const AnswerDialog = Command.make('AnswerDialog', { args: { id: Schema.String, choice: Schema.String, by: Schema.Literals(['human', 'agent']) } }, answer =>
+    options.dialogs.answer(answer).pipe(
+      Effect.as(ShellMessage.DialogAnswered({ error: '' })),
+      Effect.catch(refused => Effect.succeed(ShellMessage.DialogAnswered({ error: refused.message }))),
+    ),
+  )
+
   const layout = makeLayoutPart({ registry: options.registry, defaultDocument: ShellLayout.defaultDocument, upgrade: ShellLayout.upgrade })
 
   /**
@@ -463,6 +477,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step(closeSettings(model), [OpenSettingsPanel.make({}), ...loadingSettings()])
       case 'ToggledSettingsSize':
         return step({ ...model, settingsExpanded: !model.settingsExpanded })
+      case 'DialogChanged':
+        return step({ ...model, dialog: message.dialog, dialogDrawn: message.dialog ?? model.dialogDrawn })
+      case 'AnsweredDialog':
+        return model.dialog?.id === message.id ? step(model, [AnswerDialog.make({ id: message.id, choice: message.choice, by: message.by })]) : step(model)
+      case 'DialogAnswered':
+        return step(model)
       case 'ToggledPicker':
         return model.picker.open
           ? step({ ...model, picker: pickerInitial }, [focusChip(model)])
@@ -676,6 +696,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       settingsExpanded: false,
       settingsShown: false,
       settingsOpening: false,
+      dialog: null,
+      dialogDrawn: null,
       threadTitles: [],
       threads: {},
       threadList: {},

@@ -1,4 +1,5 @@
 import { UiSchema } from '@effect/ui'
+import { PendingDialog } from '@maocode/ui-control/dialog'
 import { AgentInfo } from '@maocode/agent-loop/contracts'
 import { LayoutMessage, LayoutModel } from '@maocode/docklayout/ui/model'
 import { ModelInfo } from '@maocode/models/contracts'
@@ -92,6 +93,13 @@ export const ShellModel = Schema.Struct({
    * all: it is a lazy child, and its chunk loads with the first open (`test/bundle-budget.test.ts`).
    */
   settingsShown: Schema.Boolean,
+  /** The question the page dialog asks now (`page-dialog.ts`), or `null`: what the snapshot lists as overlay `dialog`. */
+  dialog: Schema.NullOr(PendingDialog),
+  /**
+   * The last question the page dialog drew: kept after it settles so the frame closes with its words in it and hands
+   * the focus back to what opened it. `null` until the page asks its first question (the frame is a lazy chunk).
+   */
+  dialogDrawn: Schema.NullOr(PendingDialog),
   /**
    * Settings' first open is on its way: the frame mounts closed and the open follows once its chunk is in the page. The
    * place it names is already Settings, so a URL write meanwhile keeps the section instead of dropping it.
@@ -126,6 +134,12 @@ export type ShellModel = typeof ShellModel.Type
 
 /** The same tags and fields as `main.ts`'s `Shell.Message`: `shell-actions.ts` builds them by name. */
 export const ShellMessage = UiSchema.TaggedEnum({
+  /** The page dialog opened or settled: `dialog` is what it shows now. */
+  DialogChanged: { dialog: Schema.NullOr(PendingDialog) },
+  /** An answer to the open dialog; `by` is who answered, set by the command or the click, never by the request. */
+  AnsweredDialog: { id: Schema.String, choice: Schema.String, by: Schema.Literals(['human', 'agent']) },
+  /** The host took the answer, or said why not (the dialog closed meanwhile). */
+  DialogAnswered: { error: Schema.String },
   ReceivedStatus: { status: Schema.String },
   WebMcpPairRequested: {},
   WebMcpPaired: { id: Schema.String, origin: Schema.String, participant: Schema.String },

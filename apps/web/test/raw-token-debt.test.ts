@@ -229,6 +229,14 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     count: 1,
   },
   { file: 'src/web/shell/settings-dialog.ts', recipe: 'styles.sheet.phone', property: 'paddingTop', value: 'max(16px, env(safe-area-inset-top))', count: 1 },
+  // The page dialog's phone sheet sits on the home bar: its answers keep clear of it.
+  {
+    file: 'src/web/shell/page-dialog-view.ts',
+    recipe: 'styles.popup.phone',
+    property: 'paddingBottom',
+    value: 'max(24px, env(safe-area-inset-bottom))',
+    count: 1,
+  },
   {
     file: 'src/web/shell/thread/thread-panel-part.ts',
     recipe: 'styles.composerColumn',

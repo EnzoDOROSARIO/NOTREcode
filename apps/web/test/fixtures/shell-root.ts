@@ -1,4 +1,5 @@
 import { BrowserHost } from '@effect/ui/html'
+import { makeDialogHost } from '@maocode/ui-control/dialog'
 import { LayoutStore } from '@maocode/docklayout'
 import { createRegistry } from '@maocode/docklayout/ui/body'
 import { Effect, Layer } from 'effect'
@@ -82,7 +83,8 @@ export const bootShell = (options: Partial<ShellRootOptions> = {}) =>
   })
 
 /** The shell's update without a page: its init for an address bar query, and its update, on a fresh registry. */
-export const shellUpdate = () => makeShellUpdate({ registry: shellRegistry(), shellActions: makeShellActions(Effect.succeed(pageActions)) })
+export const shellUpdate = () =>
+  makeShellUpdate({ registry: shellRegistry(), shellActions: makeShellActions(Effect.succeed(pageActions)), dialogs: makeDialogHost() })
 
 /** A shell's Model as the page boots on `search` (`thread=t1&panel=p1`, no `?`). */
 export const bootModel = (search = ''): ShellModel => shellUpdate().init(search).model

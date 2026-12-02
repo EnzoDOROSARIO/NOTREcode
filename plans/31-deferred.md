@@ -376,6 +376,7 @@ Items the night put off, recorded here so they outlive the thread folder (`wave5
 
 | Item                                       | Status   | Why                                                                                                                                              | Source                                           | Date       |
 | ------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ | ---------- |
+| Settings sections as core slot items (U10) | DEFERRED | Shell-region conformance, not a change a person sees in a thread; it waits for the next shell-regions batch after the thread UX slices.          | [web-thread-ux](work/web-thread-ux.md#progress)  | 2026-12-02 |
 | Per-message Fork (branching in the thread) | DEFERRED | The header Branches popover mixed runtimes and threads and left with the composer slice; Fork returns per message once the message chrome lands. | [web-thread-ux](work/web-thread-ux.md#decisions) | 2026-12-02 |
 
 ## Already recorded in a topic plan

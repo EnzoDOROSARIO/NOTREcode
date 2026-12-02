@@ -2,6 +2,7 @@ import { Component, Head } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { makeLayoutView } from '@maocode/docklayout/ui/view'
 import type { Effect } from 'effect'
+import { pageDialogs } from './page-dialog.ts'
 import { PageUrl } from '../url-state.ts'
 import { makePluginContributions } from './plugin-contributions.ts'
 import type { ShellRegistry } from './shell-layout.ts'
@@ -27,11 +28,13 @@ export interface ShellRootOptions {
 
 export const makeShellRoot = (options: ShellRootOptions) => {
   const shellActions = makeShellActions(options.loadShellActions)
-  const shell = makeShellUpdate({ registry: options.registry, shellActions })
+  // The page's one dialog surface: the shell draws it and every child asks through it (`page-dialog.ts`).
+  const shell = makeShellUpdate({ registry: options.registry, shellActions, dialogs: pageDialogs })
   const subscriptions = makeShellSubscriptions({
     shell,
     shellActions,
     loadPluginUi: makePluginContributions(options.registry),
+    dialogs: pageDialogs,
     pageAgent: options.pageAgent,
   })
   const shellView = makeShellView({ registry: options.registry, layoutView: makeLayoutView(options.registry) })

@@ -134,6 +134,8 @@ describe('the web command catalog', () => {
       'composer.removeattachment',
       'composer.starter',
       'composer.type',
+      // An agent answers the page dialog only where the question lets anyone answer; page.dialog.answer stays a person's.
+      'dialog.choose',
       'menu.toggle',
       'overlays.dismiss',
       'palette.open',

@@ -2,7 +2,7 @@
   ". catalog": 2,
   ". exports": 1,
   "apps/tui types": 3,
-  "apps/web exports": 5,
+  "apps/web exports": 4,
   "apps/web types": 1,
   "deploy dependencies": 3,
   "deploy exports": 8,

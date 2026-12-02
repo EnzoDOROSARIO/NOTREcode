@@ -58,8 +58,8 @@ const focusOn = (page: Page, threadId: string) =>
 const focusOnCancel = (page: Page) =>
   Effect.promise(() =>
     page
-      .waitForFunction(() => document.activeElement?.id === 'purge-cancel', undefined, { timeout: 5_000 })
-      .then(() => 'purge-cancel')
+      .waitForFunction(() => document.activeElement?.id === 'page-dialog-cancel', undefined, { timeout: 5_000 })
+      .then(() => 'page-dialog-cancel')
       .catch(() => page.evaluate(() => document.activeElement?.getAttribute('id') ?? '')),
   )
 
@@ -113,27 +113,44 @@ describe('purge from an archived row', () => {
           // The confirmation names the row it deletes, says what goes with it, and says there is no Undo. Its caret
           // starts on Cancel, never on the control that deletes.
           yield* Effect.promise(() => menuItem(page, 'Purge').click())
-          yield* seeVisible(page, '#purge-confirm')
-          const confirmText = yield* Effect.promise(() => page.locator('#purge-confirm').innerText())
+          yield* seeVisible(page, '#page-dialog')
+          const confirmText = yield* Effect.promise(() => page.locator('#page-dialog').innerText())
           assert.match(confirmText, /Archived thread/u, 'the confirmation names the row')
           assert.match(confirmText, /messages/u, 'it says what is deleted with the thread')
           assert.match(confirmText, /cannot be undone/u, 'it says there is no Undo')
-          assert.strictEqual(yield* focusOnCancel(page), 'purge-cancel', 'the caret starts on Cancel, not on the destructive control')
+          assert.strictEqual(yield* focusOnCancel(page), 'page-dialog-cancel', 'the caret starts on Cancel, not on the destructive control')
+          // A phone's question is a bottom sheet inside the 390 px screen, its answers 44 px touch targets.
+          const sheet = yield* Effect.promise(() =>
+            page.evaluate(() => ({
+              right: document.querySelector('#page-dialog')?.parentElement?.getBoundingClientRect().right ?? 0,
+              heights: [...document.querySelectorAll('#page-dialog button')].map(button => button.getBoundingClientRect().height),
+            })),
+          )
+          assert.isAtMost(Math.round(sheet.right), 390, 'the sheet fits the phone')
+          for (const height of sheet.heights) assert.isAtLeast(Math.round(height), 44, 'each answer is a 44 px target')
           yield* paths.shoot(page, 'g2-thread-purge-phone-02-confirm.png')
 
           // Cancel leaves both rows, and hands focus back to the row that asked.
-          yield* Effect.promise(() => page.locator('#purge-cancel').click())
-          yield* Effect.promise(() => page.locator('#purge-confirm').waitFor({ state: 'detached', timeout: 5_000 }))
+          yield* Effect.promise(() => page.locator('#page-dialog-cancel').click())
+          yield* Effect.promise(() => page.locator('#page-dialog').waitFor({ state: 'detached', timeout: 5_000 }))
           assert.strictEqual(yield* count(page, '#threads [data-thread]'), 2, 'Cancel leaves both archived rows')
           const archivedId = yield* Effect.promise(() => rowOf(page, 'Archived thread').getAttribute('data-thread'))
           yield* focusOn(page, archivedId ?? '')
 
+          // Escape is a Cancel too: the question closes and nothing is purged.
+          yield* openMenuOf(page, 'Archived thread')
+          yield* Effect.promise(() => menuItem(page, 'Purge').click())
+          yield* seeVisible(page, '#page-dialog')
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
+          yield* Effect.promise(() => page.locator('#page-dialog').waitFor({ state: 'detached', timeout: 5_000 }))
+          assert.strictEqual(yield* count(page, '#threads [data-thread]'), 2, 'Escape leaves both archived rows')
+
           // Confirm runs `threads.purge` for that id alone: exactly that row goes, and nothing offers an Undo for it.
           yield* openMenuOf(page, 'Archived thread')
           yield* Effect.promise(() => menuItem(page, 'Purge').click())
-          yield* seeVisible(page, '#purge-confirm')
-          assert.strictEqual(yield* focusOnCancel(page), 'purge-cancel', 'asked again in the same page, the caret starts on Cancel again')
-          yield* Effect.promise(() => page.locator('#purge-confirm-purge').click())
+          yield* seeVisible(page, '#page-dialog')
+          assert.strictEqual(yield* focusOnCancel(page), 'page-dialog-cancel', 'asked again in the same page, the caret starts on Cancel again')
+          yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
           yield* gone(page, 'Archived thread')
           yield* seeText(page, '#threads [data-thread]', 'Skipped thread')
           assert.strictEqual(yield* count(page, '#threads [data-thread]'), 1, 'only the chosen row was purged')
@@ -146,11 +163,11 @@ describe('purge from an archived row', () => {
           // thread is never deleted, and the list says what happened instead of pretending it went.
           yield* openMenuOf(page, 'Skipped thread')
           yield* Effect.promise(() => menuItem(page, 'Purge').click())
-          yield* seeVisible(page, '#purge-confirm')
+          yield* seeVisible(page, '#page-dialog')
           yield* filterTo(setup, 'archived')
           yield* seeText(setup, '#threads [data-thread]', 'Skipped thread')
           yield* runItem(setup, 'Skipped thread', 'Restore')
-          yield* Effect.promise(() => page.locator('#purge-confirm-purge').click())
+          yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
           yield* seeText(page, '#toast', 'Skipped thread')
           const skipText = yield* Effect.promise(() => page.locator('#toast').innerText())
           assert.match(skipText, /nothing was deleted/u, 'a skipped row is never reported as purged')

@@ -1,9 +1,10 @@
 import { Subscription } from '@effect/ui'
+import type { DialogHost } from '@maocode/ui-control/dialog'
 import { agentsList } from '@maocode/agent-loop/contracts'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { modelsList } from '@maocode/models/contracts'
 import { threadsList, threadsWatch } from '@maocode/threads/contracts'
-import { Effect, Option, Stream } from 'effect'
+import { Effect, Option, Queue, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { installEvents } from '../install.ts'
 import { KernelClient } from '../kernel-client.ts'
@@ -169,6 +170,8 @@ export interface ShellSubscriptionOptions {
   readonly shellActions: ShellActions
   /** Registers the plugins' UI contributions (`ui.contributions`) on the shell's registry and reads the enabled plugins. */
   readonly loadPluginUi: Effect.Effect<PluginUiLoaded, unknown, KernelClient>
+  /** The page's dialog surface: every open and settle becomes `DialogChanged`, so the Model holds what it shows. */
+  readonly dialogs: DialogHost
   /** The WebMCP bridge (`page-agent.ts`, a lazy chunk): it reads the newest Model and answers with the shell's messages. */
   readonly pageAgent?:
     | ((options: { readonly messages: ShellMessages; readonly model: () => ShellModel }) => Stream.Stream<ShellMessage, never, KernelClient>)
@@ -198,6 +201,21 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         ),
       ),
       Subscription.make('url', urlChanges),
+      Subscription.make(
+        'page-dialog',
+        Stream.callback<ShellMessage>(queue =>
+          Effect.gen(function* () {
+            const changed = () => Queue.offerUnsafe(queue, ShellMessage.DialogChanged({ dialog: options.dialogs.pending() ?? null }))
+            yield* Effect.acquireRelease(
+              Effect.sync(() => options.dialogs.subscribe(changed)),
+              unsubscribe => Effect.sync(unsubscribe),
+            )
+            // A question asked before the shell listened still shows.
+            if (options.dialogs.pending() !== undefined) changed()
+            return yield* Effect.never
+          }),
+        ),
+      ),
       Subscription.make('thread-titles', connected, on => (on ? threadTitles : Stream.empty)),
       Subscription.make('keys', keys(overlays)),
       Subscription.make('key-sequences', sequences),

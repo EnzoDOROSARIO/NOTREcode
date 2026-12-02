@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { makeDialogHost } from '@maocode/ui-control/dialog'
 import { replayLog, type UiController } from '@maocode/ui-control'
 import { Effect } from 'effect'
 import type { ThreadSearchHit } from '@maocode/threads/contracts'
@@ -28,7 +29,7 @@ const registry = createRegistry<ShellBodyRequirements>()
 ShellLayout.registerKinds(registry)
 const shellActions = makeShellActions(Effect.succeed(pageActions))
 await Effect.runPromise(shellActions.load)
-const shell = makeShellUpdate({ registry, shellActions })
+const shell = makeShellUpdate({ registry, shellActions, dialogs: makeDialogHost() })
 const initial = (): ShellModel => shell.init('').model
 
 const hit = (id: string, title: string): ThreadSearchHit => ({

@@ -16,6 +16,8 @@ export interface WebShellFace {
   readonly picker: { readonly open: boolean }
   /** The Settings dialog; its section list pushes past the dialog on a phone. */
   readonly settings: { readonly isOpen: boolean }
+  /** The page dialog's open question, by its id: the overlay `dialog` page.dialog.answer and .choose settle. */
+  readonly dialog: { readonly id: string; readonly request: { readonly choices: ReadonlyArray<{ readonly id: string }> } } | null
   /** Whether the Settings dialog fills the window: its Expand button's state (`page.settings.expand`). */
   readonly settingsExpanded: boolean
   /** The tab asked for a WebMCP pairing, or holds one: the strip is drawn, and its rows are addressable. */
@@ -80,6 +82,10 @@ export class WebItems {
   static readonly holds = 'holds'
   /** The composer's effort: one selected row named by the effort (`page.picker.effort`). */
   static readonly effort = 'effort'
+  /** The page dialog's open question: one row named by its id (what page.dialog.answer and .choose take). */
+  static readonly dialog = 'dialog'
+  /** The open question's answers, by choice id, then `cancel`. */
+  static readonly dialogChoices = 'dialog.choices'
 }
 
 /** The timeline row that reads the page before the loaded ones (`page.timeline.earlier`). */
@@ -95,10 +101,13 @@ export class WebOverlays {
   static readonly settings = 'settings'
   static readonly shortcuts = 'shortcuts'
   static readonly drawer = 'drawer'
+  static readonly dialog = 'dialog'
 }
 
 /** Which overlays are open now, in the order the page stacks them. A drawer is an overlay only where it is drawn. */
 const overlaysOf = (model: WebShellFace): ReadonlyArray<UiOverlay> => [
+  // A question is on top of everything else while it waits for its answer.
+  ...(model.dialog === null ? [] : [{ id: WebOverlays.dialog, kind: 'dialog' }]),
   ...(model.palette.open ? [{ id: WebOverlays.palette, kind: 'palette' }] : []),
   ...(model.picker.open ? [{ id: WebOverlays.picker, kind: 'picker' }] : []),
   ...(model.settings.isOpen ? [{ id: WebOverlays.settings, kind: 'dialog' }] : []),
@@ -167,6 +176,9 @@ export const webUiSnapshot = (model: WebShellFace, place: WebPlace, revision: nu
       ...threadRows(focused),
       // The dialog's Expand button: `selected` when it fills the window, so a driver reads the size and asks for the other.
       ...(model.settings.isOpen ? [marked(WebItems.settings, settingsSizeRow, model.settingsExpanded)] : []),
+      ...(model.dialog === null
+        ? []
+        : [...rows(WebItems.dialog, [model.dialog.id]), ...rows(WebItems.dialogChoices, [...model.dialog.request.choices.map(choice => choice.id), 'cancel'])]),
     ],
     composerLength: focused?.threadView.draft.length ?? 0,
     // An island's state lands with its migration to Effect UI (`plans/30-effect-ui.md`): until then the frame names no

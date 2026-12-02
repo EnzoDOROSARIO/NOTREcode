@@ -150,8 +150,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Initial 333 100 → 333 300 for the specific setup state (slice 6): 333 052 → 333 240 B gz. The notice is a lazy child
  * (`views/setup-notice-component.ts`, tried inline first: 333 357); the page keeps the first required step the
  * checklist names (`BlockingStep`) and the child's host.
+ *
+ * Initial 333 300 → 335 100 for the page dialog (slice 7, fleet order U6): 333 240 → 335 090 B gz. The page holds one
+ * dialog host and its contract (`@maocode/ui-control/dialog`, 1 262 B gz: the question's Schema the shell Model decodes
+ * and the host the subscription listens to) and the shell's wiring (+534 in the entry: the answer Command, the listener,
+ * the overlay's lazy host and its snapshot rows). Tried first: the frame and `@effect/ui-kit`'s AlertDialog are lazy (a
+ * chunk shared with Settings' frame, 7 477 B gz, never initial); the host cannot load later, because a question asked
+ * before it would have nowhere to show. U7 moves ~10 island confirm rows onto it, which shrinks their lazy chunks.
  */
-export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 333_300 } as const
+export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 335_100 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

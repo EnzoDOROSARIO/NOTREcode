@@ -80,4 +80,15 @@ Tests deleted in slice 1 (they tested removed surfaces): `thread-branches.{effec
 
 | 6     | ◐     | `web-ux-6-setup` | A page reached from another machine names the first required setup step the host has not done (title, why, the host command) instead of "Finish setup on the host: mao setup"; only optional steps left draws nothing. Lazy `SetupNotice`. Missing: a screenshot (the scratch instance is loopback, so it draws the local card). |
 
-Resume here: owner feedback round; then queued messages, the `web.thread.toolCalls` setting, "since you left".
+| 7     | ◐     | `web-ux-8-dialog` | Fleet order U6 folded in: one page dialog host (`shell/page-dialog.ts`, the U2 `@maocode/ui-control/dialog` host), drawn by the lazy `PageDialogView` (an alert dialog; a bottom sheet with 44 px answers on a phone; caret on Cancel), listed as overlay `dialog` with its id and choices as snapshot rows, answered by `page.dialog.answer` (a person) and `page.dialog.choose` (an agent, refused with `authority` on a person's question). Thread purge asks through it. |
+
+Fleet orders handed to this plan (lead, 2026-12-02), from `next-twenty-u14.md`:
+
+| Order | Decision | Why |
+| ----- | -------- | --- |
+| U6 page dialog host | folded, slice 7 | DSH asks every confirm in one dialog; it replaces the in-place confirm rows and the popovers slice 1 removed. |
+| U7 island confirms (plugin manager, MCP servers, skills, memory, invites, team) | folded, slice 8 | The same confirm UX everywhere; each island drops its own `role=alertdialog` row. |
+| U8 plugin modules and frames ask the page dialog | folded, slice 9 | Golden rule 1: a plugin's question uses the page's dialog, not a DOM of its own (policies first). |
+| U10 built-in Settings sections as core slot items | deferred (plans/31) | Shell-region conformance, not the thread: it does not change what a person sees in a thread, so it waits for the next regions batch. |
+
+Resume here: slice 8 (U7 island confirms through the page dialog); owner feedback round; then queued messages, the `web.thread.toolCalls` setting, "since you left".

@@ -91,6 +91,23 @@ const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(option
 const noInput = Schema.Struct({})
 const empty = {}
 
+const dialogAnswer = Schema.Struct({ id: Schema.String, choice: Schema.String })
+
+/**
+ * Checks an answer against the question the page shows, with the dialog host's refusal codes in its words, then settles
+ * it. `by` is the command's, never the input's: who answers is which command ran.
+ */
+const answerDialog = (call: ActionCall & { readonly input: typeof dialogAnswer.Type }, by: 'human' | 'agent'): ReadonlyArray<ShellMessage> | string => {
+  const open = call.model.dialog
+  if (open === null || open.id !== call.input.id)
+    return `unknown-dialog: no dialog ${call.input.id} is open${open === null ? '' : `; the page shows ${open.id}`}. Read the snapshot's dialog overlay and answer the one it names.`
+  if (by === 'agent' && open.request.decidedBy === 'human')
+    return `authority: "${open.request.title}" is for a person to answer. Ask the user to answer it on the page, or to run page.dialog.answer.`
+  if (call.input.choice !== 'cancel' && !open.request.choices.some(choice => choice.id === call.input.choice))
+    return `invalid-choice: "${open.request.title}" offers no choice ${call.input.choice}. Answer with one of ${[...open.request.choices.map(choice => choice.id), 'cancel'].join(', ')}.`
+  return [call.m.AnsweredDialog({ id: open.id, choice: call.input.choice, by })]
+}
+
 /** The thread tab the chrome acts on, or why there is none. */
 const currentThread = (model: ShellModel): ThreadPanelModel | string =>
   model.threads[model.currentPanel] ?? 'No thread tab is open: run page.thread.new or page.thread.open first.'
@@ -499,6 +516,23 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     ],
   }),
   action({
+    name: 'dialog.answer',
+    title: 'Answer dialog',
+    description:
+      'Answers the question the page dialog asks now with one of its choices, or `cancel`, as a person pressing it. Only a person runs it; an agent uses page.dialog.choose.',
+    input: dialogAnswer,
+    run: call => answerDialog(call, 'human'),
+  }),
+  action({
+    name: 'dialog.choose',
+    title: 'Choose in dialog',
+    description:
+      'Answers the page dialog for an agent, when the question lets anyone answer it; a question only a person may settle is refused with code `authority`. Run only when the user asked.',
+    input: dialogAnswer,
+    webmcpLocal: true,
+    run: call => answerDialog(call, 'agent'),
+  }),
+  action({
     name: 'thread.remind',
     title: 'Remind me about this thread',
     description:
@@ -744,6 +778,8 @@ export const paletteless = {
   'budget.resumerun':
     'a held run’s Resume or Retry button in Settings › Budgets asks first, then continues that run: the palette has no row that would spend without that confirm',
   'palette.open': 'the palette is open already',
+  'dialog.answer': 'a question in the page dialog holds the focus: its own buttons answer it, and the palette cannot open over it',
+  'dialog.choose': 'the agent’s way to answer the page dialog (WebMCP); a person answers with the dialog’s own buttons',
   'palette.tool': 'the palette lists each exposed operation as its own row',
   'overlays.dismiss': 'Escape closes the palette',
   'menu.toggle': 'the app menu is a phone drawer the palette sits over',

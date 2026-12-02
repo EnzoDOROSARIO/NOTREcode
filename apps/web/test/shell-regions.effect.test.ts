@@ -34,7 +34,7 @@ const regions = {
   'shell.phone-lead': ['core:drawer-button'],
   'shell.threads': ['core:thread-list', 'core:sidebar-sections', 'core:status-row'],
   'shell.phone-landing': ['core:thread-list'],
-  'shell.overlays': ['core:settings', 'core:backlog', 'core:palette', 'core:shortcuts'],
+  'shell.overlays': ['core:settings', 'core:backlog', 'core:palette', 'core:shortcuts', 'core:dialog'],
 } as const
 
 const names = Object.keys(regions)

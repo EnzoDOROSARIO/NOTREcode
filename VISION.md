@@ -318,6 +318,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 62. ◐ A line under the composer says where the thread runs (in the project or its own workspace, how far ahead of its base) and its turns, steps, tokens, cache hit and cost. missing: how far behind its base it is, the output speed, and a dialog with the session's full stats.
 63. ◐ Above the composer, the thread's todos, goal, queued messages, background jobs and subagents stack in one ordered dock, and a thread's reminders live in one reminders part instead of a header popover. missing: queued messages, and setting a reminder from the part itself (the palette and the CLI set one today).
 64. ◐ A thread that cannot run yet says exactly what is missing and offers the one action that fixes it, instead of a generic setup hint. missing: a button that runs the step from a remote page (it names the host command today), and the same state inside an open thread whose model went away.
+65. ◐ Every question the web page asks (purge a thread, remove a plugin, a plugin's own confirm) is one dialog, a bottom sheet on a phone, answered by a person or, where the question allows, by an agent through the same commands. missing: the Settings islands' confirms, plugin modules and frames, and the TUI's dialog.
 
 ## 11. Distribution: federation, fleet, relay and pools
 

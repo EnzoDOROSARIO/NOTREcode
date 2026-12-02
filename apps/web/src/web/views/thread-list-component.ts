@@ -1,4 +1,5 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
+import { PageDialog } from '../shell/page-dialog.ts'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { AgentEvent, agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
@@ -15,7 +16,7 @@ import {
   threadsUnarchive,
   threadsWatch,
 } from '@maocode/threads/contracts'
-import { Clock, Duration, Effect, Option, Queue, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { classes, inlineError, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { shellChannel, ShellSnapshot } from '../effect-ui/shell-channel.ts'
@@ -76,9 +77,9 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** Restore, from an archived row's menu: the same `threads.unarchive` the toast's Undo runs. */
   RestoreThread: { threadId: Schema.String },
   Unarchived: { threadId: Schema.String },
-  /** Purge, from the same menu: the confirmation it opens, the two answers, and what `threads.purge` said. */
+  /** Purge, from the same menu: the page dialog asks first (`AskPurge`), then what `threads.purge` said. */
   BeganPurge: { threadId: Schema.String, title: Schema.String },
-  CancelledPurge: {},
+  CancelledPurge: { threadId: Schema.String },
   ConfirmedPurge: { threadId: Schema.String },
   Purged: { threadId: Schema.String, purged: Schema.Boolean, reason: Schema.String },
   /** Selection mode and the rows it holds: component-local presentation, never in the URL or on disk. */
@@ -279,11 +280,39 @@ export class UnarchiveThread extends Command.Service<UnarchiveThread>()('thread-
 }
 
 /**
+ * Asks the page dialog whether to purge the row: it names the row, says what goes with it and that there is no Undo,
+ * and only a person answers it. A dialog already open answers as the list's error, naming the one to settle first.
+ */
+class AskPurge extends Command.Service<AskPurge>()('thread-list-island/AskPurge', {
+  args: { threadId: Schema.String, title: Schema.String },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({ threadId, title }: { readonly threadId: string; readonly title: string }) =>
+        dialogs
+          .confirm({
+            plugin: 'threads',
+            title: `Purge “${title}” for good?`,
+            body: 'Its messages, search entries and lineage links are deleted with it. There is no Undo: this cannot be undone.',
+            confirmLabel: 'Purge for good',
+            tone: 'danger',
+          })
+          .pipe(
+            Effect.map(confirmed => (confirmed ? ThreadListMessage.ConfirmedPurge({ threadId }) : ThreadListMessage.CancelledPurge({ threadId }))),
+            Effect.catch(busy => Effect.succeed(ThreadListMessage.Failed({ message: `${busy.message}: ${busy.hint}.` }))),
+          )
+    }),
+  )
+}
+
+/**
  * Deletes one archived thread for good, with what it holds: the existing `threads.purge` for that one id, with the
  * `confirm: true` its contract demands. The answer is read as it is: a row the server skipped is never reported as
  * purged.
  */
-export class PurgeThread extends Command.Service<PurgeThread>()('thread-list-island/PurgeThread', {
+class PurgeThread extends Command.Service<PurgeThread>()('thread-list-island/PurgeThread', {
   args: { threadId: Schema.String },
   success: ThreadListMessage,
 }) {
@@ -787,25 +816,6 @@ const styles = {
     fontSize: 'sm',
   }),
   batchMessage: css.class({ flex: 1, minWidth: 0 }),
-  /** The purge confirmation, in the list's flow above the rows: a question, not an overlay that hides its subject. */
-  purge: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1,
-    marginBottom: 1,
-    paddingBlock: 1.5,
-    paddingInline: 1.25,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'danger',
-    borderRadius: 'md',
-    backgroundColor: 'danger-subtle',
-    color: 'fg',
-    fontSize: 'sm',
-  }),
-  purgeTitle: css.class({ margin: 0, fontWeight: 'medium' }),
-  purgeDetail: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
-  purgeActions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, marginTop: 0.5 }),
 }
 
 /**
@@ -816,12 +826,6 @@ const rowActionsRef = (threadId: string) => Html.ref(`thread-row-actions-${threa
 
 /** Puts the caret back on the row's own control; a row that left the list answers `found: false` and nothing moves. */
 const returnFocus = (threadId: string) => HtmlCommand.Focus.make({ ref: rowActionsRef(threadId) }).pipe(Command.asNoop)
-
-/**
- * The purge question's Cancel. `autofocus` would not do: a document honours it once, so the second question asked in
- * the same page would leave the caret on the body.
- */
-const purgeCancelRef = Html.ref('purge-cancel', 'button')
 
 /** `group` is the marker the row's hover and focus conditions (`_groupHover`, `_groupFocusWithin`) look for. */
 const rowClass = classes('group')
@@ -857,11 +861,6 @@ const ThreadListDef = Html.component({
     opened: Schema.String,
     menu: Schema.String,
     renaming: Schema.NullOr(Schema.Struct({ threadId: Schema.String, title: Schema.String })),
-    /**
-     * The archived row a person asked to purge for good: the confirmation is open until they answer it. It lives on the
-     * list, not on the row, because the row can leave the page (another client restores it) while the question stands.
-     */
-    purging: Schema.NullOr(Schema.Struct({ threadId: Schema.String, title: Schema.String })),
     toast: Schema.NullOr(Schema.Struct({ id: Schema.Int, message: Schema.String, unarchive: Schema.optionalKey(Schema.String) })),
     toastSeq: Schema.Int,
     collapsed: Schema.Array(Schema.String),
@@ -910,7 +909,6 @@ export const ThreadListNoDeps = ThreadListDef.make({
       opened: '',
       menu: '',
       renaming: null,
-      purging: null,
       toast: null,
       toastSeq: 0,
       collapsed: [],
@@ -1019,12 +1017,10 @@ export const ThreadListNoDeps = ThreadListDef.make({
     Unarchived: ($, { threadId }) =>
       $.evolve({ toast: $.model.toast?.unarchive === threadId ? null : $.model.toast }).run(LoadThreadsPage.make(pageRequest($.model.filter))),
     // The archived row's own Purge: it opens a question about that row, and closes the menu that asked it.
-    BeganPurge: ($, { threadId, title }) =>
-      $.evolve({ menu: '', renaming: null, purging: { threadId, title } }).run(HtmlCommand.Focus.make({ ref: purgeCancelRef }).pipe(Command.asNoop)),
-    CancelledPurge: $ => ($.model.purging === null ? $.evolve({}) : $.evolve({ purging: null }).run(returnFocus($.model.purging.threadId))),
+    BeganPurge: ($, { threadId, title }) => $.evolve({ menu: '', renaming: null }).run(AskPurge.make({ threadId, title })),
+    CancelledPurge: ($, { threadId }) => $.evolve({}).run(returnFocus(threadId)),
     // One question, one run: the confirmation goes with the answer, so a second click has nothing left to press.
-    ConfirmedPurge: ($, { threadId }) =>
-      $.model.purging?.threadId === threadId ? $.evolve({ purging: null }).run(PurgeThread.make({ threadId })) : $.evolve({}),
+    ConfirmedPurge: ($, { threadId }) => $.evolve({}).run(PurgeThread.make({ threadId })),
     Purged: ($, { threadId, purged, reason }) => {
       const title = titleOf($.model.threads, threadId)
       const toasted = startToast($.model.toastSeq, { message: purged ? purgeToastText(title) : purgeSkipText(title, reason) })
@@ -1153,7 +1149,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
       const next = $.evolve({ activity: withRunState($.model.activity, event.threadId, runStateOf(event)) })
       return ThreadRow.refreshesOn(event) ? next.run(LoadThreadsPage.make(pageRequest($.model.filter))) : next
     },
-    Failed: ($, { message }) => $.evolve({ searching: false, loadingMore: false, menu: '', renaming: null, purging: null, error: message }),
+    Failed: ($, { message }) => $.evolve({ searching: false, loadingMore: false, menu: '', renaming: null, error: message }),
     ToggledRowMenu: ($, { threadId }) => $.evolve({ menu: $.model.menu === threadId ? '' : threadId, renaming: null }),
     ClosedRowMenu: $ => ($.model.menu === '' ? $.evolve({}) : $.evolve({ menu: '' }).run(returnFocus($.model.menu))),
     BeganRename: ($, { threadId, title }) => $.evolve({ menu: '', renaming: { threadId, title } }),
@@ -1551,43 +1547,6 @@ export const ThreadListNoDeps = ThreadListDef.make({
       ]
     }
 
-    /**
-     * The purge question, above the rows: it names the row it deletes, what goes with it, and that there is no Undo.
-     * Its caret starts on Cancel, never on the control that deletes, and Escape answers Cancel from anywhere inside it.
-     */
-    const purgeView = () => {
-      const purging = model.purging
-      if (purging === null) return []
-      return [
-        h.div
-          .attr('id', 'purge-confirm')
-          .attr('role', 'alertdialog')
-          .attr('aria-labelledby', 'purge-confirm-title')
-          .attr('aria-describedby', 'purge-confirm-detail')
-          .class(styles.purge)
-          .on('keydown', ({ key }) => (key === 'Escape' ? ThreadListMessage.CancelledPurge() : undefined), { preventDefault: true })
-          .children(
-            h.p.attr('id', 'purge-confirm-title').class(styles.purgeTitle).children(`Purge “${purging.title}” for good?`),
-            h.p
-              .attr('id', 'purge-confirm-detail')
-              .class(styles.purgeDetail)
-              .children('Its messages, search entries and lineage links are deleted with it. There is no Undo: this cannot be undone.'),
-            h.div.class(styles.purgeActions).children(
-              Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.CancelledPurge() })
-                .attr('id', 'purge-cancel')
-                .ref(purgeCancelRef)
-                .class(buttonClasses.ghostSm)
-                .on('keydown', ({ key }) => (key === 'Escape' ? ThreadListMessage.CancelledPurge() : undefined), { preventDefault: true })
-                .children('Cancel'),
-              Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ConfirmedPurge({ threadId: purging.threadId }) })
-                .attr('id', 'purge-confirm-purge')
-                .class(buttonClasses.danger)
-                .children('Purge for good'),
-            ),
-          ),
-      ]
-    }
-
     /** No toast, nothing drawn: an empty `#toast` box would still take a corner over the list. */
     const toastView = () => {
       const toast = model.toast
@@ -1669,7 +1628,6 @@ export const ThreadListNoDeps = ThreadListDef.make({
           : h.p.attr('id', 'thread-list-error').class(inlineError).attr('role', 'alert').children(model.error),
         ...selectionBar(),
         ...batchView(),
-        ...purgeView(),
         listView(),
         ...toastView(),
       )
@@ -1685,6 +1643,7 @@ export const ThreadList = ThreadListNoDeps.pipe(
     ArchiveThread.layer,
     UnarchiveThread.layer,
     PurgeThread.layer,
+    AskPurge.layer.pipe(Layer.provide(PageDialog.layer)),
     ArchiveSelected.layer,
     UndoSelected.layer,
     RenameThread.layer,

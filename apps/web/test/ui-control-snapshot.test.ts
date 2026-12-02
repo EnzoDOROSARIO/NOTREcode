@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
+import { makeDialogHost } from '@maocode/ui-control/dialog'
 import { createRegistry } from '@maocode/docklayout/ui/body'
 import { decodeUiSnapshot, uiSnapshotFindings } from '@maocode/ui-control'
 import { Effect } from 'effect'
@@ -115,7 +116,11 @@ describe('the web surface as a snapshot', () => {
   })
 
   it('reads the Effect UI shell root’s Model unchanged: its first Model, and one thread tab on it', async () => {
-    const shell = makeShellUpdate({ registry: createRegistry<ShellBodyRequirements>(), shellActions: makeShellActions(Effect.succeed([])) }).init('').model
+    const shell = makeShellUpdate({
+      registry: createRegistry<ShellBodyRequirements>(),
+      shellActions: makeShellActions(Effect.succeed([])),
+      dialogs: makeDialogHost(),
+    }).init('').model
     const empty = webUiSnapshot(shell, place, 0)
     assert.deepEqual(uiSnapshotFindings(empty), [])
     await Effect.runPromise(decodeUiSnapshot(empty))

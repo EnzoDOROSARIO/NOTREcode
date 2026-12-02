@@ -1,4 +1,5 @@
 import { Component } from '@effect/ui'
+import { makeDialogHost } from '@maocode/ui-control/dialog'
 import { Story } from '@effect/ui/testing'
 import { afterEach, assert, describe, it, vi } from '@effect/vitest'
 import { browserStore, LayoutStore } from '@maocode/docklayout'
@@ -28,7 +29,7 @@ const store = Layer.succeed(LayoutStore, browserStore({ key: layoutKey, storage:
 
 const registry = createRegistry<ShellBodyRequirements>()
 ShellLayout.registerKinds(registry)
-const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed([])) })
+const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed([])), dialogs: makeDialogHost() })
 
 const search = (): string => globalThis.location.search
 const entries = (): number => globalThis.history.length

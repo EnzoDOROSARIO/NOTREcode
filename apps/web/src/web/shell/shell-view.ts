@@ -80,6 +80,7 @@ const WebMcpStripChild = Component.lazy('WebMcpStrip', () => import('./webmcp-st
  * The Settings dialog's frame (`settings-dialog.ts`): its own chunk, loaded with the first open. The sections stay the
  * shell's content (the `sections` slot), so the frame can move out of the page without them.
  */
+const PageDialogChild = Component.lazy('PageDialog', () => import('./page-dialog-view.ts').then(module => module.PageDialogView))
 const SettingsDialogChild = Component.lazy('SettingsDialog', () => import('./settings-dialog.ts').then(module => module.SettingsDialog))
 
 const identity = (message: ShellMessage) => message
@@ -673,6 +674,24 @@ export const makeShellView = (options: ShellViewOptions) => {
                   pluginActions: filled(shellSlots.palette) ? slot(h, model, { name: shellSlots.palette, input: context, key: 'palette' }) : null,
                 }),
               'core:shortcuts': () => shortcuts(h, model),
+              // The page dialog draws with its first question and stays mounted, so a settled one closes with its words
+              // and hands the focus back to what opened it.
+              'core:dialog': () => {
+                const drawn = model.dialogDrawn
+                if (drawn === null) return null
+                const open = model.dialog
+                return PageDialogChild(h, {
+                  key: 'page-dialog',
+                  props: {
+                    open: open !== null,
+                    title: drawn.request.title,
+                    body: drawn.request.body ?? '',
+                    cancelLabel: drawn.request.cancelLabel ?? 'Cancel',
+                    choices: drawn.request.choices,
+                  },
+                  onEmit: event => (open === null ? undefined : ShellMessage.AnsweredDialog({ id: open.id, choice: event.choice, by: 'human' })),
+                })
+              },
             },
           }),
         )
