@@ -501,6 +501,141 @@ describe('user profiles: operations', () => {
   )
 })
 
+describe('user profiles: embedded snapshots from another installation', () => {
+  live('compose a foreign overlay from a different home', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      // The source installation composes `team-default` from an ancestor it never exports.
+      const source = yield* setup({
+        homeProfiles: [
+          profile('ancestor', { config: { plugins: { builtin: { backlog: { enabled: true } } } } }),
+          profile('team-default', {
+            extends: 'ancestor',
+            config: { plugins: { builtin: { tracing: { enabled: true } } }, approvals: { mode: 'full-access' } },
+            accounts: [{ provider: 'claude', name: 'claude-work' }],
+          }),
+        ],
+      })
+      const shared = yield* source.profiles.export({ name: 'team-default', resolved: true })
+      // A resolved export is flattened: the ancestor's switches travel with it, and no parent is left to look up.
+      assert.isUndefined(shared.document.extends)
+      assert.isTrue(shared.document.config?.plugins?.builtin?.['backlog']?.enabled)
+
+      // The receiver knows nothing of the source: only what the share pins, embedded under its own alias.
+      const receiver = yield* setup()
+      const created = yield* receiver.profiles.create({
+        name: 'mine',
+        place: 'home',
+        imports: [`team=${shared.share}`],
+        use: ['team/team-default[plugins]'],
+        enable: ['budgets'],
+      })
+      assert.strictEqual(created.document.imports?.['team/team-default']?.name, 'team-default')
+
+      const booted = (yield* receiver.boot({ MAOCODE_PROFILE: 'mine' })).config
+      assert.isTrue(booted.plugins.builtin['backlog']?.enabled, "the snapshot's inherited switch applies")
+      assert.isTrue(booted.plugins.builtin['tracing']?.enabled)
+      assert.isTrue(booted.plugins.builtin['budgets']?.enabled, 'the local override, written after the entry, wins')
+      // `[plugins]` takes the switches and nothing else: the snapshot's approval mode is not inherited through it.
+      assert.strictEqual(booted.approvals.mode, 'ask')
+
+      const detail = yield* receiver.profiles.get({ name: 'mine' })
+      const imported = detail.contributions.find(each => each.profile === 'team/team-default') ?? assert.fail('no qualified contribution')
+      assert.deepStrictEqual([imported.source, imported.file, imported.parts, imported.via], ['home', created.file, ['plugins'], 'team/team-default[plugins]'])
+      // The snapshot lives inside the receiver's own file: it is never a profile of its own, on disk or by name.
+      assert.notInclude(yield* receiver.store.listProfiles({ project: null }), 'team-default')
+      const unnamed = yield* Effect.flip(receiver.boot({ MAOCODE_PROFILE: 'team-default' }))
+      assert.include(unnamed.message, 'no profile is named team-default')
+
+      // A document that names a qualified key nobody embedded says how to get one, instead of looking it up locally.
+      yield* fs.writeFileString(created.file, JSON.stringify(profile('mine', { use: ['team/team-default[plugins]'] }), null, 2))
+      const lost = yield* Effect.flip(receiver.boot({ MAOCODE_PROFILE: 'mine' }))
+      assert.include(lost.message, 'team/team-default')
+      assert.include(lost.message, 'does not exist')
+      assert.include(hintOf(lost), 'mao profiles export --resolved')
+    }),
+  )
+
+  live('full-parts snapshots carry account references; the same short name may come from two origins', () =>
+    Effect.gen(function* () {
+      const one = yield* setup({
+        homeProfiles: [
+          profile('base', { config: { plugins: { builtin: { backlog: { enabled: true } } } }, accounts: [{ provider: 'claude', name: 'one-work' }] }),
+        ],
+      })
+      const two = yield* setup({
+        homeProfiles: [
+          profile('base', { config: { plugins: { builtin: { tracing: { enabled: true } } } }, accounts: [{ provider: 'codex', name: 'two-work' }] }),
+        ],
+      })
+      const strict = yield* setup({ homeProfiles: [profile('locked', { config: { approvals: { mode: 'full-access' } } })] })
+      const shareOne = yield* one.profiles.export({ name: 'base' })
+      const shareTwo = yield* two.profiles.export({ name: 'base' })
+      const shareStrict = yield* strict.profiles.export({ name: 'locked' })
+
+      const receiver = yield* setup()
+      yield* receiver.profiles.create({
+        name: 'both',
+        place: 'home',
+        imports: [`one=${shareOne.share}`, `two=${shareTwo.share}`],
+        use: ['one/base', 'two/base'],
+      })
+      const booted = (yield* receiver.boot({ MAOCODE_PROFILE: 'both' })).config
+      assert.isTrue(booted.plugins.builtin['backlog']?.enabled)
+      assert.isTrue(booted.plugins.builtin['tracing']?.enabled)
+      const detail = yield* receiver.profiles.get({ name: 'both' })
+      assert.deepStrictEqual(detail.chain, ['two/base', 'one/base'])
+      // References only, inherited from both snapshots: a resolved export carries what the composition declares.
+      const flattened = yield* receiver.profiles.export({ name: 'both', resolved: true })
+      assert.deepStrictEqual(flattened.document.accounts, [
+        { provider: 'claude', name: 'one-work' },
+        { provider: 'codex', name: 'two-work' },
+      ])
+      assert.deepStrictEqual(flattened.references, ['claude:one-work', 'codex:two-work'])
+
+      // The embedded entries travel with a plain (non-resolved) export, so a copy boots from them alone.
+      const shipped = yield* receiver.profiles.export({ name: 'both' })
+      const other = yield* setup()
+      const preview = yield* other.profiles.import({ share: shipped.share, name: 'copy', place: 'home' })
+      assert.isFalse(preview.applied)
+      assert.notInclude(yield* other.store.listProfiles({ project: null }), 'copy')
+      yield* other.profiles.import({ share: shipped.share, name: 'copy', place: 'home', apply: true, confirm: true })
+      const copied = (yield* other.boot({ MAOCODE_PROFILE: 'copy' })).config
+      assert.isTrue(copied.plugins.builtin['backlog']?.enabled)
+      assert.isTrue(copied.plugins.builtin['tracing']?.enabled)
+      assert.notInclude(yield* other.store.listProfiles({ project: null }), 'base')
+
+      // A qualified key nobody embedded, an unusable second import and an unused one are refused, and write nothing.
+      const miss = yield* Effect.flip(receiver.profiles.create({ name: 'gone', place: 'home', imports: [`one=${shareOne.share}`], use: ['one/nope'] }))
+      assert.strictEqual(miss._tag, 'ProfileRefused')
+      assert.include(miss.hint, 'mao profiles export --resolved')
+      const unusable = yield* Effect.flip(receiver.profiles.create({ name: 'bad', place: 'home', imports: ['one=not-a-share'], use: ['one/base'] }))
+      assert.strictEqual(unusable._tag, 'ConfigImportInvalid')
+      const duplicate = yield* Effect.flip(
+        receiver.profiles.create({ name: 'dup', place: 'home', imports: [`one=${shareOne.share}`, `one=${shareTwo.share}`], use: ['one/base'] }),
+      )
+      assert.strictEqual(duplicate._tag, 'ProfileRefused')
+      const unused = yield* Effect.flip(receiver.profiles.create({ name: 'loose', place: 'home', imports: [`one=${shareOne.share}`], use: ['full'] }))
+      assert.strictEqual(unused._tag, 'ProfileRefused')
+      for (const name of ['gone', 'bad', 'dup', 'loose']) assert.notInclude(yield* receiver.store.listProfiles({ project: null }), name)
+
+      // A snapshot carrying a person's accounts never lands in a profile committed in a project.
+      const shared = yield* Effect.flip(receiver.profiles.create({ name: 'shared', place: 'project', imports: [`one=${shareOne.share}`], use: ['one/base'] }))
+      assert.strictEqual(shared._tag, 'ProfileRefused')
+      assert.include(shared.message, 'imports.one/base.accounts')
+      assert.notInclude(yield* receiver.store.listProfiles({ project: receiver.project }), 'shared')
+
+      // An approval mode an embedded snapshot carries is saved by a person, and then it does apply.
+      const attempt = receiver.profiles.create({ name: 'auto', place: 'home', imports: [`strict=${shareStrict.share}`], use: ['strict/locked'] })
+      const agent = yield* Effect.flip(attempt.pipe(withInvocation(agentCaller('agent:default', { correlationId: 'c' }))))
+      assert.strictEqual(agent._tag, 'ConfigScopeRefused')
+      assert.notInclude(yield* receiver.store.listProfiles({ project: null }), 'auto')
+      yield* receiver.profiles.create({ name: 'auto', place: 'home', imports: [`strict=${shareStrict.share}`], use: ['strict/locked'] })
+      assert.strictEqual((yield* receiver.boot({ MAOCODE_PROFILE: 'auto' })).config.approvals.mode, 'full-access')
+    }),
+  )
+})
+
 describe('user profiles in a runtime', () => {
   live(
     'config.resolve names the profile as the source of a value it set',
