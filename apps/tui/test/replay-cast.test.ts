@@ -52,7 +52,7 @@ const draw = (frames: ReadonlyArray<Draw>): Effect.Effect<ReadonlyArray<TuiFrame
     const drawn: Array<TuiFrame> = []
     for (const frame of frames) {
       const geometry = frame.geometry ?? size
-      drawn.push(yield* painter.paint({ screen: screenOf(frame.lines, geometry), cursor: null, hits: [] }))
+      drawn.push(yield* painter.paint({ screen: screenOf(frame.lines, geometry), cursor: null, hits: [], regions: [] }))
     }
     return drawn
   })

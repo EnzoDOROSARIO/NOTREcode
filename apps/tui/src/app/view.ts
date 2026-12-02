@@ -16,6 +16,7 @@ import { Results, type ResultRow } from './result-content.ts'
 import { ScreenRegistry } from './screens/index.ts'
 import { ScreenSpecs } from './screens/spec.ts'
 import { MentionsMenu } from './mentions.ts'
+import { coreItemOf, type FrameRegion, type TuiRegion } from './regions.ts'
 import { Slash } from './slash.ts'
 import type { Theme, ThemeRole } from './theme.ts'
 import { Timeline, type TimelineRow } from './timeline.ts'
@@ -34,6 +35,13 @@ export interface Frame {
   readonly cursor: Cursor
   /** What each drawn region, row and button stands for, so a click lands on what is drawn (`hitTest`). */
   readonly hits: ReadonlyArray<Hit>
+  /** Every named part this frame painted, with the rectangle it painted into (`regions.ts`). */
+  readonly regions: ReadonlyArray<FrameRegion>
+}
+
+/** Records one region the frame just painted, under the item its built-in content is known by. */
+const named = (regions: Array<FrameRegion>, name: TuiRegion, rect: Rect): void => {
+  regions.push({ name, item: coreItemOf(name), rect })
 }
 
 /** The topmost target under a cell, or null. */
@@ -656,9 +664,9 @@ const resultFooter = (overlay: Extract<Overlay, { _tag: 'OpResult' }>): string =
   return `${overlay.follow ? 'following' : 'paused'} · f ${overlay.follow ? 'pause' : 'follow'} · ${keys.join(' · ')}`
 }
 
-/** The slash completion list, drawn over the timeline's bottom edge right above the composer. */
-const drawSlash = (screen: Screen, composer: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
-  if (!Slash.isOpen(model)) return
+/** The slash completion list, drawn over the timeline's bottom edge right above the composer, and the box it took. */
+const drawSlash = (screen: Screen, composer: Rect, model: Model, theme: Theme, hits: Array<Hit>): Rect | null => {
+  if (!Slash.isOpen(model)) return null
   const rows = Slash.rows(model)
   const height = Math.min(Math.max(1, rows.length), 8, Math.max(1, composer.y - 2)) + 2
   const rect: Rect = { x: composer.x, y: composer.y - height, width: Math.min(composer.width, 78), height }
@@ -674,14 +682,15 @@ const drawSlash = (screen: Screen, composer: Rect, model: Model, theme: Theme, h
     'slash',
     Slash.queryOf(model.composer.text) ?? '',
   )
+  return rect
 }
 
 /**
  * The composer's `@` menu, drawn where the slash list sits: the files of the thread's workspace, the other threads and
  * the agents, the active row marked. The border says how many rows there are, or what could not be listed.
  */
-const drawMentions = (screen: Screen, composer: Rect, model: Model, theme: Theme, hits: Array<Hit>) => {
-  if (!MentionsMenu.isOpen(model)) return
+const drawMentions = (screen: Screen, composer: Rect, model: Model, theme: Theme, hits: Array<Hit>): Rect | null => {
+  if (!MentionsMenu.isOpen(model)) return null
   const rows = MentionsMenu.rows(model)
   const height = Math.min(Math.max(1, rows.length), 8, Math.max(1, composer.y - 2)) + 2
   const rect: Rect = { x: composer.x, y: composer.y - height, width: Math.min(composer.width, 78), height }
@@ -689,6 +698,7 @@ const drawMentions = (screen: Screen, composer: Rect, model: Model, theme: Theme
   const title = model.mentions.error === '' ? `mentions ${rows.length}` : `mentions · ${model.mentions.error}`
   Canvas.box(screen, rect, theme.focusBorder, title)
   drawList(screen, { x: rect.x + 1, y: rect.y + 1, width: rect.width - 2, height: rect.height - 2 }, rows, model.mentions.index, theme, hits, 'mention')
+  return rect
 }
 
 /** The whole frame for a model: pure, so a test renders any state at any size without a terminal. */
@@ -697,20 +707,36 @@ export const view = (drawn: Model, theme: Theme): Frame => {
   const layout = Layout.of(drawn)
   // The frame draws and dispatches on the focus the size can actually give a key (`pane-policy.ts`).
   const model: Model = layout.focus === drawn.focus ? drawn : { ...drawn, focus: layout.focus }
+  const regions: Array<FrameRegion> = []
   if (layout.tooSmall) {
     const message = Text.truncate(`need ${Layout.minimum.width}×${Layout.minimum.height}, have ${model.width}×${model.height}`, model.width)
-    Canvas.put(screen, Math.max(0, Math.floor((model.width - Text.width(message)) / 2)), Math.floor(model.height / 2), message, theme.warn)
-    return { screen, cursor: null, hits: [] }
+    const x = Math.max(0, Math.floor((model.width - Text.width(message)) / 2))
+    const y = Math.floor(model.height / 2)
+    Canvas.put(screen, x, y, message, theme.warn)
+    named(regions, 'tui.too-small', { x, y, width: Text.width(message), height: 1 })
+    return { screen, cursor: null, hits: [], regions }
   }
   const hits: Array<Hit> = []
-  if (layout.sidebar !== null) drawSidebar(screen, layout.sidebar, model, theme, hits)
+  if (layout.sidebar !== null) {
+    drawSidebar(screen, layout.sidebar, model, theme, hits)
+    named(regions, 'tui.sidebar', layout.sidebar)
+  }
   drawTimeline(screen, layout.timeline, model, theme, hits)
-  if (layout.starters !== null) drawStarters(screen, layout.starters, model, theme, hits)
+  named(regions, 'tui.timeline', layout.timeline)
+  if (layout.starters !== null) {
+    drawStarters(screen, layout.starters, model, theme, hits)
+    named(regions, 'tui.starters', layout.starters)
+  }
   const composerCursor = drawComposer(screen, layout.composer, model, theme, hits)
-  drawSlash(screen, layout.composer, model, theme, hits)
-  drawMentions(screen, layout.composer, model, theme, hits)
+  named(regions, 'tui.composer', layout.composer)
+  const slash = drawSlash(screen, layout.composer, model, theme, hits)
+  if (slash !== null) named(regions, 'tui.slash', slash)
+  const mentions = drawMentions(screen, layout.composer, model, theme, hits)
+  if (mentions !== null) named(regions, 'tui.mentions', mentions)
   drawStatus(screen, layout.status, model, theme, hits)
+  named(regions, 'tui.status', layout.status)
   const overlay = drawOverlay(screen, model, theme, hits)
+  if (overlay.rect !== null) named(regions, 'tui.overlay', overlay.rect)
   // An overlay owns the screen: the frame it sits on steps back instead of showing through around it.
   if (overlay.rect !== null) Canvas.scrim(screen, overlay.rect, layout.status.y)
   const overlayCursor = overlay.cursor
@@ -721,5 +747,5 @@ export const view = (drawn: Model, theme: Theme): Frame => {
           y: layout.sidebar.y + 1,
         }
       : null
-  return { screen, cursor: overlayCursor !== undefined ? overlayCursor : (searchCursor ?? composerCursor), hits }
+  return { screen, cursor: overlayCursor !== undefined ? overlayCursor : (searchCursor ?? composerCursor), hits, regions }
 }
