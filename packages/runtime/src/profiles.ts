@@ -14,7 +14,7 @@ import type { PluginHost, PluginHostOptions, PluginSource } from '@maocode/plugi
 import { makeConnectionRegistry, type RunningServer } from '@maocode/transport'
 import { ServerConnections } from '@maocode/server-clients/contracts'
 import { settingsFrom } from '@maocode/server-clients/settings'
-import { Cause, Clock, Config, Context, Effect, Fiber, FileSystem, Layer, Option, Path, PubSub, Redacted, Ref, Semaphore, Schema, Stream } from 'effect'
+import { Cause, Clock, Config, Context, Effect, FileSystem, Layer, Option, Path, PubSub, Redacted, Ref, Semaphore, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type BuiltinPlugin, builtinPlugins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
@@ -46,6 +46,7 @@ import { backendSecretsLookup } from '@maocode/runtime-contracts/secret-backends
 import type { MountedRoute, ServerControl } from './server.ts'
 import { makeProjectTrust, type TrustChange, type TrustInfo, type TrustReport, TrustStore } from './trust.ts'
 import { approvalIssuers, contributionArrangers, coreScopeModel } from './vocabulary.ts'
+import { bootRecovery, recoveryConcurrency } from './boot-recovery.ts'
 import { applyStagedRestore } from './backup-staged.ts'
 import { loadComputePlugins } from './compute-hosted.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
@@ -776,15 +777,16 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           Option.some((force: boolean) => applyLock.withPermit(applyConfig(force))),
         )
 
-        // After the first plugin load: runs pinned on hot plugins resume on the same plan identity.
+        // After the first plugin load: runs pinned on hot plugins resume on the same plan identity. A profile that keeps
+        // running also comes back to a run another process still leases, once the deadline that lease reported passes.
         const operations = yield* shape.operations
         const recover = options.recoverRuns !== false && profile !== 'worker' && operations.some(operation => operation.id === runsRecover.id)
         const recovery = recover
-          ? yield* Effect.forkScoped(
-              shape
-                .invoke(runsRecover, {})
+          ? yield* bootRecovery({
+              recover: shape
+                .invoke(runsRecover, { concurrency: recoveryConcurrency })
                 .pipe(Effect.tapCause(cause => Effect.logWarning('boot recovery of runs failed; call runs.recover again or inspect runs.list', cause))),
-            )
+            })
           : undefined
         if (profile === 'server') {
           const module = yield* serverModule
@@ -902,7 +904,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           profile,
           config,
           info: Ref.get(info),
-          recovery: recovery === undefined ? Effect.succeedNone : Effect.map(Fiber.join(recovery), Option.some),
+          recovery: recovery === undefined ? Effect.succeedNone : Effect.map(recovery.first, Option.some),
           server: bootAddress,
           address,
         }
