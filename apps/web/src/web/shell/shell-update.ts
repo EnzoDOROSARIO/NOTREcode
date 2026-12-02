@@ -185,11 +185,11 @@ const OpenSettingsFrame = Command.make('OpenSettingsFrame', { args: {} }, () =>
 const openSettings = (model: ShellModel): ShellStep => {
   if (Object.values(model.panels.layout.panels).some(panel => panel.kind === shellKinds.settings))
     return step(model, [OpenSettingsPanel.make({}), ...loadingSettings()])
-  if (!model.settingsShown) return step({ ...model, settingsShown: true }, [OpenSettingsFrame.make({}), ...loadingSettings()])
+  if (!model.settingsShown) return step({ ...model, settingsShown: true, settingsOpening: true }, [OpenSettingsFrame.make({}), ...loadingSettings()])
   return step({ ...model, settings: { ...model.settings, isOpen: true } }, loadingSettings())
 }
 
-const closeSettings = (model: ShellModel): ShellModel => ({ ...model, settings: { ...model.settings, isOpen: false } })
+const closeSettings = (model: ShellModel): ShellModel => ({ ...model, settings: { ...model.settings, isOpen: false }, settingsOpening: false })
 
 /** Shows a thread in the focused thread tab (`''` is the new-thread page); an unused new-thread model choice is dropped. */
 const openThreadFrom = (model: ShellModel, threadId: string, title: string): ShellModel => {
@@ -556,6 +556,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           ...model,
           settings: { ...model.settings, isOpen: message.message._tag === 'RequestedOpen' },
           settingsShown: model.settingsShown || message.message._tag === 'RequestedOpen',
+          settingsOpening: false,
         })
       // Its empty list's "Install a plugin" opens the manager's Install form, which sits in the same Settings tab.
       case 'GotPluginsMessage':
@@ -670,6 +671,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       pluginsLoaded: false,
       settingsExpanded: false,
       settingsShown: false,
+      settingsOpening: false,
       threadTitles: [],
       threads: {},
       threadList: {},

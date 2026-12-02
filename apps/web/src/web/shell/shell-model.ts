@@ -96,6 +96,11 @@ export const ShellModel = Schema.Struct({
    * all: it is a lazy child, and its chunk loads with the first open (`test/bundle-budget.test.ts`).
    */
   settingsShown: Schema.Boolean,
+  /**
+   * Settings' first open is on its way: the frame mounts closed and the open follows once its chunk is in the page. The
+   * place it names is already Settings, so a URL write meanwhile keeps the section instead of dropping it.
+   */
+  settingsOpening: Schema.Boolean,
   /** The thread whose tab should close (it was archived): a subscription hands it to the update once. */
   closedThread: Schema.NullOr(Schema.String),
   /** The titles the shell names threads by (`threads.list`, kept current with `threads.watch`). */
