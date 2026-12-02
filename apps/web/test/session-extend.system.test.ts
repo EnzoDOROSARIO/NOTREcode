@@ -48,13 +48,17 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
     )
   })
 
-/** The page this checkout serves: the dev process answers `/` with `apps/web/dist`, and its route says 503 without one. */
-const buildPage = (outside: string) =>
+/**
+ * The page this checkout serves, built into this test's own directory: the dev process answers `/` with the build
+ * `MAOCODE_WEB_DIST` names. The shared `apps/web/dist` is emptied and rewritten by every other build in the checkout, and
+ * the server reads its build once, so a read that met it half-written kept a blank page for the whole test.
+ */
+const buildPage = (options: { readonly outside: string; readonly outDir: string }) =>
   Effect.gen(function* () {
     const child = yield* spawn({
-      args: [webBuild],
+      args: [webBuild, '--out-dir', options.outDir],
       cwd: repoRoot,
-      env: { HOME: outside, MAOCODE_HOME: outside, MAOCODE_OPEN: '0', PATH: globalThis.process.env['PATH'] ?? '' },
+      env: { HOME: options.outside, MAOCODE_HOME: options.outside, MAOCODE_OPEN: '0', PATH: globalThis.process.env['PATH'] ?? '' },
     })
     yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
     const stderr = yield* child.stderr.pipe(Stream.decodeText, Stream.mkString)
@@ -115,8 +119,9 @@ describe('web: Settings › Session', () => {
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-session-extend-' })
           const outside = path.join(scratch, 'outside')
           yield* fs.makeDirectory(outside, { recursive: true })
-          yield* buildPage(outside)
-          const { paths, open, pageErrors } = yield* openSession('[]')
+          const outDir = path.join(scratch, 'web')
+          yield* buildPage({ outside, outDir })
+          const { paths, open, pageErrors } = yield* openSession('[]', { env: { MAOCODE_WEB_DIST: outDir } })
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)

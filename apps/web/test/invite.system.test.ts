@@ -3,10 +3,11 @@ import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { platform } from './dev-session.ts'
+import { servedBundle } from './served-app.ts'
 
 /**
- * The Invite panel on the real thing, two processes plus a browser: `node apps/web/src/build.ts` builds the page this
- * checkout serves, then a real `mao serve` answers it from a scratch home whose `server.expose` names `@ui`. The owner
+ * The Invite panel on the real thing, two processes plus a browser: a real `mao serve` from the run's shared bundle
+ * (`served-app.ts`), which carries this checkout's page in memory, answers it from a scratch home whose `server.expose` names `@ui`. The owner
  * signs in from a `web.login` link, a `threads new --remote-url` thread appears in the sidebar without a reload, and the
  * palette's "Invite people to this thread" opens the island: pick a member who can approve, name one person, create the
  * link and read it with its QR code, then revoke it and see the row say so. At 1280 and 390 px, the phone's controls
@@ -20,8 +21,6 @@ const viewports = [
 ] as const
 
 const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
-const webBuild = `${import.meta.dirname}/../src/build.ts`
-const repoRoot = `${import.meta.dirname}/../../..`
 const publicUrl = 'https://mates.tail1234.ts.net:7340'
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
@@ -40,25 +39,15 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
     )
   })
 
-/** The page this checkout serves: `mao serve` answers `apps/web/dist` when the checkout has one. */
-const buildPage = (outside: string) =>
+/**
+ * `mao serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. A source
+ * `mao serve` would read `apps/web/dist` once, on the first request, while other system files rebuild it (`emptyOutDir`):
+ * a read that met an emptied dist kept a blank page for the server's whole life.
+ */
+const startServe = (options: { readonly bundle: string; readonly home: string; readonly outside: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
     const child = yield* spawn({
-      args: [webBuild],
-      cwd: repoRoot,
-      env: { HOME: outside, MAOCODE_HOME: outside, MAOCODE_OPEN: '0', PATH: globalThis.process.env['PATH'] ?? '' },
-    })
-    yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
-    const stderr = yield* child.stderr.pipe(Stream.decodeText, Stream.mkString)
-    const code = Number(yield* child.exitCode)
-    if (code !== 0) return yield* Effect.die(new Error(`the web build exited ${code}: ${stderr}`))
-  })
-
-/** `mao serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
-const startServe = (options: { readonly home: string; readonly outside: string; readonly env: Readonly<Record<string, string>> }) =>
-  Effect.gen(function* () {
-    const child = yield* spawn({
-      args: [cliMain, 'serve', '--port', '0'],
+      args: [options.bundle, 'serve', '--port', '0'],
       cwd: options.outside,
       env: {
         ...options.env,
@@ -212,9 +201,9 @@ describe('web: the Invite panel', () => {
             `${JSON.stringify({ server: { tokens: [{ token: 'secret:MAC', participant: { id: 'mac', kind: 'human' } }] } }, null, 2)}\n`,
           )
 
-          yield* buildPage(outside)
+          const bundle = path.join(yield* servedBundle, 'mao.mjs')
           const serve = yield* Effect.acquireRelease(
-            startServe({ home: serveHome, outside, env: { MAOCODE_SECRET_OWNER: ownerToken, MAOCODE_SECRET_MAC: macToken } }),
+            startServe({ bundle, home: serveHome, outside, env: { MAOCODE_SECRET_OWNER: ownerToken, MAOCODE_SECRET_MAC: macToken } }),
             ({ child }) => child.kill().pipe(Effect.ignore),
           )
           const browser = yield* Effect.acquireRelease(
@@ -332,7 +321,7 @@ describe('web: the Invite panel', () => {
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors: no CSP refusal, no unhandled throw')
         }).pipe(Effect.scoped),
-      // Builds the whole web UI once, boots a real `mao serve` from the checkout, signs in twice and runs two remote CLI
+      // Builds or waits for the run's shared bundle, boots a real `mao serve` from it, signs in twice and runs two remote CLI
       // thread creations; the work is cross-process and the machine may be loaded.
       240_000,
     )

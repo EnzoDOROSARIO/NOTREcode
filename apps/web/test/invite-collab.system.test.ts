@@ -4,6 +4,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from '@playwri
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { platform } from './dev-session.ts'
+import { servedBundle } from './served-app.ts'
 
 /**
  * Two browsers, one thread, one real `mao serve` (plan invite-collab C8): the owner at 1280 px invites one person named
@@ -23,9 +24,6 @@ import { platform } from './dev-session.ts'
  * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/invite-{desktop,phone}-0{1-invite,2-joined,3-typing,4-revoked}.png`.
  */
 
-const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
-const webBuild = `${import.meta.dirname}/../src/build.ts`
-const repoRoot = `${import.meta.dirname}/../../..`
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 const ownerViewport = { width: 1280, height: 800 }
@@ -55,25 +53,16 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
     )
   })
 
-/** The page this checkout serves: `mao serve` answers `apps/web/dist` when the checkout has one. */
-const buildPage = (outside: string) =>
+/**
+ * `mao serve` from the run's shared bundle (`served-app.ts`), which carries the page in memory: a source `mao serve` reads
+ * `apps/web/dist` once, on the first request, while other system files rebuild it (`emptyOutDir`), and a read that met an
+ * emptied dist kept a blank page for the server's whole life. stdout carries its address; stderr is drained so the server
+ * never blocks on a pipe.
+ */
+const startServe = (options: { readonly bundle: string; readonly home: string; readonly outside: string; readonly env: Readonly<Record<string, string>> }) =>
   Effect.gen(function* () {
     const child = yield* spawn({
-      args: [webBuild],
-      cwd: repoRoot,
-      env: { HOME: outside, MAOCODE_HOME: outside, MAOCODE_OPEN: '0', PATH: globalThis.process.env['PATH'] ?? '' },
-    })
-    yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
-    const stderr = yield* child.stderr.pipe(Stream.decodeText, Stream.mkString)
-    const code = Number(yield* child.exitCode)
-    if (code !== 0) return yield* Effect.die(new Error(`the web build exited ${code}: ${stderr}`))
-  })
-
-/** `mao serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
-const startServe = (options: { readonly home: string; readonly outside: string; readonly env: Readonly<Record<string, string>> }) =>
-  Effect.gen(function* () {
-    const child = yield* spawn({
-      args: [cliMain, 'serve'],
+      args: [options.bundle, 'serve'],
       cwd: options.outside,
       env: {
         ...options.env,
@@ -267,6 +256,8 @@ describe('web: two browsers, one invitation', () => {
           for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })
           yield* fs.writeFileString(scriptFile, JSON.stringify([{ text: ['Noted.'] }]))
           const ownerToken = `owner-${crypto.randomUUID()}`
+          // The bundle first: a build or a wait between releasing the port and binding it would leave the port to anyone.
+          const bundle = path.join(yield* servedBundle, 'mao.mjs')
           const port = yield* reservePort
           assert.isAbove(port, 0, 'the OS named a free port for the served page')
           const publicUrl = `http://${tailnetHost}:${String(port)}`
@@ -298,9 +289,8 @@ describe('web: two browsers, one invitation', () => {
             )}\n`,
           )
 
-          yield* buildPage(outside)
           const serve = yield* Effect.acquireRelease(
-            startServe({ home: serveHome, outside, env: { MAOCODE_SECRET_OWNER: ownerToken, MAOCODE_SCRIPTED_MODEL: scriptFile } }),
+            startServe({ bundle, home: serveHome, outside, env: { MAOCODE_SECRET_OWNER: ownerToken, MAOCODE_SCRIPTED_MODEL: scriptFile } }),
             ({ child }) => child.kill().pipe(Effect.ignore),
           )
           const browser = yield* Effect.acquireRelease(
@@ -455,7 +445,7 @@ describe('web: two browsers, one invitation', () => {
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors on either page')
         }).pipe(Effect.scoped),
-      // Justified: a whole web build, a real `mao serve`, two Chromium contexts and the presence heartbeat before the
+      // Justified: the run's shared bundle (built here or awaited), a real `mao serve`, two Chromium contexts and the presence heartbeat before the
       // share binds; the work is cross-process and the machine may be loaded.
       240_000,
     )

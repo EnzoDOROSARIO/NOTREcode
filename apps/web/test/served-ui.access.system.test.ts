@@ -1,8 +1,9 @@
-import { assert, beforeAll, describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { platform } from './dev-session.ts'
+import { servedBundle } from './served-app.ts'
 
 /**
  * "Request access" on the served sign-in page, two browser viewports and a real `mao serve`: the visitor asks, the owner
@@ -16,7 +17,6 @@ const viewports = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ] as const
 
-const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
 const repoRoot = `${import.meta.dirname}/../../..`
 const ownerToken = 'owner-token-4f2c'
 
@@ -37,11 +37,16 @@ const spawn = (options: { readonly args: ReadonlyArray<string>; readonly cwd: st
     )
   })
 
-/** `mao serve` prints its address on stdout once bound; stderr is drained so the server never blocks on a pipe. */
-const startServe = (options: { readonly home: string; readonly userHome: string }) =>
+/**
+ * `mao serve` from the run's shared bundle (`served-app.ts`), which carries this checkout's page in memory. A source
+ * `mao serve` reads `apps/web/dist` once, on the first request, while other system files rebuild it (`emptyOutDir`): a
+ * read that met an emptied dist kept a blank page for the server's whole life. It prints its address on stdout once bound;
+ * stderr is drained so the server never blocks on a pipe.
+ */
+const startServe = (options: { readonly bundle: string; readonly home: string; readonly userHome: string }) =>
   Effect.gen(function* () {
     const child = yield* spawn({
-      args: [cliMain, 'serve', '--port', '0'],
+      args: [options.bundle, 'serve', '--port', '0'],
       cwd: repoRoot,
       env: { HOME: options.userHome, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0', MAOCODE_SECRET_OWNER: ownerToken },
     })
@@ -154,24 +159,6 @@ const askForAccess = (page: Page, name: string, home: string) =>
   })
 
 describe('web: requesting access from the sign-in page', () => {
-  beforeAll(
-    () =>
-      Effect.runPromise(
-        Effect.scoped(
-          Effect.gen(function* () {
-            // The page under test is this checkout's, built on every run. `apps/web/dist` is ignored, so a reused
-            // workspace keeps the page an earlier revision built: trusting it served another tree's sign-in screen and
-            // this file then waited 30 s for a node that tree never had.
-            const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-            const child = yield* spawner.spawn(ChildProcess.make(globalThis.process.execPath, ['apps/web/src/build.ts'], { cwd: repoRoot, extendEnv: true }))
-            const [stderr, exitCode] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode], { concurrency: 'unbounded' })
-            assert.strictEqual(exitCode, 0, `node apps/web/src/build.ts built the served UI: ${stderr}`)
-          }).pipe(Effect.provide(platform)),
-        ),
-      ),
-    180_000,
-  )
-
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'a visitor asks, the owner approves, and the page signs in; a refused request says so and falls back to a link',
@@ -199,7 +186,9 @@ describe('web: requesting access from the sign-in page', () => {
               2,
             )}\n`,
           )
-          const serve = yield* Effect.acquireRelease(startServe({ home, userHome: scratch }), ({ child }) => child.kill().pipe(Effect.ignore))
+          // The page under test is this checkout's, built into this run's bundle: never a stale or half-rebuilt dist.
+          const bundle = path.join(yield* servedBundle, 'mao.mjs')
+          const serve = yield* Effect.acquireRelease(startServe({ bundle, home, userHome: scratch }), ({ child }) => child.kill().pipe(Effect.ignore))
           const browser = yield* Effect.acquireRelease(
             Effect.promise(() => chromium.launch()),
             instance => Effect.promise(() => instance.close()),
@@ -268,8 +257,9 @@ describe('web: requesting access from the sign-in page', () => {
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors: no CSP refusal, no unhandled throw')
         }).pipe(Effect.scoped),
-      // Builds the page when missing, boots a real `mao serve`, and drives two browsers through two requests each.
-      180_000,
+      // Builds or waits for the run's shared bundle (the web build plus the CLI bundle, which the separate 180 s build
+      // step this file had covered), boots a real `mao serve`, and drives two browsers through two requests each.
+      240_000,
     )
   })
 })

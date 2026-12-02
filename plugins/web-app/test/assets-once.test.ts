@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@maocode/kernel'
-import { Effect, FileSystem, Option, Ref } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Option, Path, Ref } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { loadWebAssets, type WebAssets } from '../src/assets-source.ts'
 import { webAppRoute } from '../src/route.ts'
@@ -42,6 +42,25 @@ describe('web app assets', () => {
       const [first, second] = yield* Effect.all([loader, loader], { concurrency: 'unbounded' })
       assert.strictEqual(yield* Ref.get(reads), 1, 'the build is looked for once, not once per caller')
       assert.strictEqual(Option.isNone(first), Option.isNone(second), 'both callers read the same answer')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  /**
+   * A process that must not read the shared `apps/web/dist` (another build empties and rewrites it while this one reads)
+   * serves the build it made with `--out-dir`: `MAOCODE_WEB_DIST` names it, and the loader reads that directory instead.
+   */
+  it.effect('MAOCODE_WEB_DIST serves the build in the directory it names', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const outDir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-dist-' })
+      yield* fs.makeDirectory(path.join(outDir, 'assets'))
+      yield* fs.writeFileString(path.join(outDir, 'index.html'), '<!doctype html><title>private build</title>')
+      yield* fs.writeFileString(path.join(outDir, 'assets', 'app.js'), 'export {}')
+      const loader = yield* loadWebAssets
+      const assets = yield* loader.pipe(Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnv({ env: { MAOCODE_WEB_DIST: outDir } })))
+      assert.isTrue(Option.isSome(assets), 'the named build is found')
+      assert.deepStrictEqual([...Option.getOrThrow(assets).keys()].toSorted(), ['/assets/app.js', '/index.html'])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
