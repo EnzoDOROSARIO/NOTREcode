@@ -2,7 +2,17 @@ import { CurrentInvocation, type Invocation, Kernel, type Participant, withInvoc
 import { runsGet, runsList, runsSignal, runsStart } from '@maocode/runs'
 import { messagesSend } from '@maocode/threads/contracts'
 import { Clock, Effect, Option, Schema, type Scope } from 'effect'
-import { type Fire, type SourceEvent, type StepAction, type Trigger, type TriggerAction, triggersAdmit, wakeThreadOf, type Writable } from './contracts.ts'
+import {
+  type Fire,
+  type SourceEvent,
+  type StepAction,
+  type Trigger,
+  type TriggerAction,
+  triggersAdmit,
+  triggersCheck,
+  wakeThreadOf,
+  type Writable,
+} from './contracts.ts'
 import type { Store } from './store.ts'
 import { type Json, Template } from './template.ts'
 
@@ -245,6 +255,7 @@ export const makePipeline = (options: {
         result: null,
       }
       const settle = (fire: Fire) => Effect.as(Effect.andThen(store.settle(fire), options.publish(fire)), Option.some(fire))
+      const kernel = yield* Kernel
 
       // Loop protection: an event about something this trigger produced never fires it again, and a chain of triggers
       // feeding each other stops after `maxDepth` hops.
@@ -267,6 +278,22 @@ export const makePipeline = (options: {
           depth,
         })
 
+      // A template that reads a field the event does not carry would render empty and fail later, somewhere else (the
+      // operation it fed, a missing thread id): refuse the fire here and name the paths the source sends. A dry run
+      // renders nothing, so it reports what would happen instead of failing on the template.
+      const unreadable = mode === 'dryRun' ? [] : Template.missingEventPaths([trigger.action, trigger.dedupKey], eventJson)
+      if (unreadable.length > 0) {
+        const described = yield* Effect.option(kernel.invoke(triggersCheck, { type: trigger.source.type, config: trigger.source.config }))
+        const paths = Template.eventPathHint(Option.match(described, { onNone: () => null, onSome: check => check.eventData }))
+        return yield* settle({
+          ...base,
+          outcome: 'failed',
+          reason: `{{${unreadable[0]}}} is not in the ${trigger.source.type} event, which carries ${paths}`,
+          dedupKey,
+          depth,
+        })
+      }
+
       const recent = yield* store.firedSince(trigger.id, at - trigger.rateLimit.perSeconds * 1000)
       if (recent >= trigger.rateLimit.max)
         return yield* settle({
@@ -287,7 +314,6 @@ export const makePipeline = (options: {
         correlationId: `trigger:${trigger.id}:${fireId}`,
       }
       // Guards (budgets) refuse a fire before it spends anything; the refusal is history, not a failure.
-      const kernel = yield* Kernel
       const wake: Writable<Pick<typeof triggersAdmit.input.Type, 'threadId'>> = {}
       if (wakeThread !== null) wake.threadId = wakeThread
       const admitted = yield* kernel

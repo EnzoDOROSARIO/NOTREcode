@@ -135,7 +135,9 @@ describe('steps: one fire, several actions in order', () => {
       const trigger = yield* as(
         kernel.invoke(triggersCreate, {
           name: 'compound',
-          source: { type: 'timer', config: { every: '1h' } },
+          // A hand-fired trigger carries its own payload, so this source's fields are open: the template below reads a
+          // path the script source can send, and the where clauses read the test event's own `data`.
+          source: { type: 'script', config: { command: 'printf "%s\\n" started' } },
           where,
           action: { _tag: 'Invoke', operation: 'fixture.record', input: { note: '{{event.data.state}}' } },
         }),

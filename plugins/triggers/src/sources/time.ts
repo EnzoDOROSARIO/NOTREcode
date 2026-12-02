@@ -25,6 +25,9 @@ const fired = (due: number, summary: string) =>
     cursor: { last: due },
   }))
 
+/** What a timer or cron event carries: the instant it fired for, and when. */
+const TimeEventData = Schema.Struct({ due: Schema.Number, firedAt: Schema.Number })
+
 /** Sleeps on `Clock` until `due` (a past instant does not sleep), so `TestClock` drives every timer. */
 const sleepUntil = (due: number) => Effect.flatMap(Clock.currentTimeMillis, now => Effect.sleep(Duration.millis(Math.max(0, due - now))))
 
@@ -53,6 +56,7 @@ export const timerSource = triggerSource({
   description:
     'A durable timer: once after a delay, once at an instant, or every interval. Survives restarts (the next due instant is computed from the trigger).',
   config: TimerConfig,
+  eventData: TimeEventData,
   validate: (config: TimerConfig) => {
     const set = [config.after, config.at, config.every].filter(value => value !== undefined).length
     if (set !== 1) return 'set exactly one of after, at or every'
@@ -95,6 +99,7 @@ export const cronSource = triggerSource({
   type: 'cron',
   description: 'A cron schedule. After downtime only the latest missed occurrence fires.',
   config: CronConfig,
+  eventData: TimeEventData,
   validate: config => Result.match(parseCron(config), { onFailure: error => `cannot parse "${config.expression}": ${error.message}`, onSuccess: () => null }),
   describe: config => ({ summary: `cron ${config.expression}${config.tz === undefined ? '' : ` (${config.tz})`}` }),
   events: (config, context) =>

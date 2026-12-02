@@ -40,12 +40,23 @@ const runData = (runId: string) =>
     }
   })
 
+/** What a run event carries: one run, or every listed run of a batched "all done" event. */
+const RunEventData = Schema.Struct({
+  runId: Schema.String,
+  kind: Schema.String,
+  threadId: Schema.NullOr(Schema.String),
+  state: Schema.String,
+  reason: Schema.NullOr(Schema.String),
+  output: Schema.Json,
+})
+
 /** `run:<id>` events: one per run reaching a watched state, or one batched event once all listed runs did. */
 export const runSource = triggerSource({
   type: 'run',
   description:
     'A run reached a state (completed, failed, cancelled, waiting, waitingApproval): one run, a list (each or all done), or any run of a kind or thread.',
   config: RunConfig,
+  eventData: Schema.Union([RunEventData, Schema.Struct({ runs: Schema.Array(RunEventData) })]),
   validate: (config: RunConfig) =>
     config.all === true && (config.runIds === undefined || config.runIds.length === 0)
       ? 'all needs runIds'
@@ -170,6 +181,13 @@ export const threadSource = triggerSource({
   type: 'thread',
   description: 'A message was posted in a thread (by default by a human), optionally matching text or an @mention.',
   config: ThreadConfig,
+  eventData: Schema.Struct({
+    messageId: Schema.String,
+    threadId: Schema.String,
+    seq: Schema.Number,
+    author: Schema.Struct({ id: Schema.String, kind: Schema.String }),
+    text: Schema.String,
+  }),
   validate: config =>
     config.match !== undefined && Template.safeRegExp(config.match) === null ? `match: /${config.match}/ is not a valid regular expression` : null,
   describe: config => ({
@@ -242,6 +260,14 @@ export const eventSource = triggerSource({
   type: 'event',
   description: 'An event on events.watch: MCP server notifications (source mcp:<server>) or anything a plugin publishes with events.publish.',
   config: EventConfig,
+  eventData: Schema.Struct({
+    source: Schema.String,
+    type: Schema.String,
+    subject: Schema.NullOr(Schema.String),
+    data: Schema.Json,
+    seq: Schema.Number,
+    at: Schema.Number,
+  }),
   describe: config => ({ summary: `event ${(config.sources ?? ['*']).join(',')}${config.types === undefined ? '' : ` ${config.types.join(',')}`}` }),
   // The hub's sequence restarts with the process, so the watch is live only: no persisted cursor to replay from.
   events: config =>
@@ -280,6 +306,10 @@ export const processSource = triggerSource({
   type: 'process',
   description: 'A managed process (processes.start) exited, or printed a line matching `match`.',
   config: ProcessConfig,
+  eventData: Schema.Union([
+    Schema.Struct({ name: Schema.String, line: Schema.String }),
+    Schema.Struct({ name: Schema.String, status: Schema.String, exitCode: Schema.NullOr(Schema.Number) }),
+  ]),
   validate: config =>
     config.on === 'output' && (config.match === undefined || Template.safeRegExp(config.match) === null)
       ? 'on: output needs a valid `match` regular expression'
@@ -405,6 +435,16 @@ export const pluginSource = triggerSource({
   description:
     'A plugin lifecycle outcome (plugins.outcomes): Reloaded (a new version serves), Kept (it did not load, the previous one keeps serving) or Reverted (a previous version serves again), optionally for one plugin.',
   config: PluginConfig,
+  eventData: Schema.Struct({
+    seq: Schema.Number,
+    outcome: Schema.Struct({
+      _tag: Schema.String,
+      entry: Schema.NullOr(Schema.Number),
+      generation: Schema.NullOr(Schema.Number),
+      reason: Schema.NullOr(Schema.String),
+      plugins: Schema.Array(Schema.String),
+    }),
+  }),
   validate: config =>
     config.plugin !== undefined && config.on.every(tag => tag === 'Kept')
       ? 'a Kept outcome names no plugin, so `plugin` can never match it; watch Reloaded or Reverted too, or drop `plugin`'

@@ -144,7 +144,7 @@ describe('the plugin source', () => {
       assert.isDefined(source, 'triggers.sources lists the plugin source')
       assert.include(JSON.stringify(source?.config), 'Reverted', 'its JSON Schema names the outcomes it watches')
 
-      assert.deepStrictEqual(yield* kernel.invoke(triggersCheck, { type: 'plugin', config: { on: ['Reverted'] } }), {
+      assert.deepInclude(yield* kernel.invoke(triggersCheck, { type: 'plugin', config: { on: ['Reverted'] } }), {
         summary: 'plugin Reverted',
         once: false,
         operations: [],

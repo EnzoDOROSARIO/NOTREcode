@@ -190,6 +190,7 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
     type: 'poll',
     description: 'Runs a command or an operation on an interval and fires when its output (or the `select`ed part) changes.',
     config: PollConfig,
+    eventData: Schema.Struct({ value: Schema.Json, previous: Schema.Json }),
     validate: (config: PollConfig) => {
       if ((config.command === undefined) === (config.operation === undefined)) return 'set exactly one of command or operation'
       if (config.every !== undefined && Durations.parse(config.every) === undefined) return `every: cannot read "${config.every}" as a duration`
@@ -240,6 +241,8 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
     type: 'script',
     description: 'A custom long-running command: every stdout line is an event (a JSON line keeps its fields; `key`/`id` dedups, `summary` describes).',
     config: ScriptConfig,
+    // Every stdout line is data as it parses: the fields are whatever the command prints.
+    eventData: Schema.Record(Schema.String, Schema.Json),
     describe: config => ({ summary: `script ${config.command}` }),
     events: config =>
       Stream.unwrap(
@@ -271,6 +274,19 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
     type: 'github.pr',
     description: 'A GitHub pull request changed, polled with `gh pr view`: merged, closed, reopened, review, checks (settled), comment, push.',
     config: PrConfig,
+    eventData: Schema.Struct({
+      repo: Schema.String,
+      number: Schema.Number,
+      event: Schema.String,
+      state: Schema.String,
+      mergedAt: Schema.NullOr(Schema.String),
+      review: Schema.NullOr(Schema.String),
+      head: Schema.NullOr(Schema.String),
+      comments: Schema.Number,
+      checks: Schema.String,
+      url: Schema.NullOr(Schema.String),
+      title: Schema.NullOr(Schema.String),
+    }),
     validate: config =>
       config.every !== undefined && Durations.parse(config.every) === undefined ? `every: cannot read "${config.every}" as a duration` : null,
     describe: config => ({
@@ -325,6 +341,7 @@ export const commandSources = (spawner: ChildProcessSpawner.ChildProcessSpawner[
     type: 'vcs.ref',
     description: 'A jj revision or git ref moved in the local checkout (it does not fetch): the commit a revset or ref names changed.',
     config: VcsConfig,
+    eventData: Schema.Struct({ ref: Schema.String, tool: Schema.String, commit: Schema.String, previous: Schema.NullOr(Schema.String) }),
     validate: config =>
       config.every !== undefined && Durations.parse(config.every) === undefined ? `every: cannot read "${config.every}" as a duration` : null,
     describe: config => ({ summary: `${config.tool ?? 'jj'} ${config.ref} moves` }),

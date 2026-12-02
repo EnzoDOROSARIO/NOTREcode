@@ -247,9 +247,24 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           }
         })
 
+      /** Refuses a template path this source's declared events cannot render, naming the paths that source sends. */
+      const validateTemplates = (
+        input: { readonly source: Trigger['source']; readonly action: Trigger['action']; readonly dedupKey?: string | undefined },
+        eventData: Json | null,
+      ) =>
+        Effect.gen(function* () {
+          const unknown = Template.unknownEventPaths([input.action, input.dedupKey ?? null], eventData)
+          if (unknown.length === 0) return
+          return yield* new InvalidTrigger({
+            message: `template path {{${unknown[0]}}} is not part of the ${input.source.type} source's events: it carries ${Template.eventPathHint(eventData)}`,
+            hint: 'Use one of those paths (triggers.sources lists each source), or drop the template path.',
+          })
+        })
+
       const save = (input: typeof triggersCreate.input.Type, origin: { readonly origin: 'api' | 'file'; readonly file: string | null }) =>
         Effect.gen(function* () {
           const described = yield* check(input.source)
+          yield* validateTemplates(input, described.eventData)
           yield* validateRest(input)
           const invocation = yield* CurrentInvocation
           const at = yield* Clock.currentTimeMillis
@@ -299,6 +314,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           type: 'operation',
           description: 'An operation call finished (succeeded or failed), e.g. fs.write, workspaces.integrate. Observed only while a trigger watches it.',
           config: OperationConfig,
+          eventData: Schema.Struct({ operation: Schema.String, outcome: Schema.Literals(['succeeded', 'failed']), input: Schema.Json, output: Schema.Json }),
           describe: config => ({ summary: `${config.operation} ${config.outcome ?? 'any'}`, operations: [config.operation] }),
           events: config =>
             operationEventsFor(config.operation, config.outcome ?? 'any').pipe(
@@ -314,6 +330,11 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           type: 'tests',
           description: 'tests.run finished (the fleet test runner): any outcome, succeeded (passed) or failed.',
           config: TestsConfig,
+          eventData: Schema.Struct({
+            outcome: Schema.String,
+            tally: Schema.NullOr(Schema.Struct({ total: Schema.Number, failed: Schema.Number })),
+            output: Schema.Json,
+          }),
           describe: config => ({ summary: `tests.run ${config.outcome ?? 'finishes'}`, operations: ['tests.run'] }),
           events: config =>
             operationEventsFor('tests.run', 'any').pipe(
@@ -338,6 +359,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           type: 'webhook',
           description: 'An HTTP delivery to POST /hooks/<trigger id> on the server profile, verified with an HMAC secret (GitHub, Linear or generic preset).',
           config: WebhookConfig,
+          eventData: Schema.Struct({ event: Schema.String, action: Schema.optionalKey(Schema.Json), payload: Schema.Json }),
           describe: config => ({ summary: `webhook ${config.preset}${config.events === undefined ? '' : ` ${config.events.join(',')}`} at /hooks/<id>` }),
           // Deliveries arrive through triggers.webhook, which fires the trigger directly; the source itself never emits.
           events: () => Stream.never,

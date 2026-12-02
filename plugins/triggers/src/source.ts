@@ -23,6 +23,12 @@ interface SourceDefinition<C> {
   readonly type: string
   readonly description: string
   readonly config: Schema.Codec<C, unknown>
+  /**
+   * The shape of the `data` every event of this source carries. `triggers.create` checks each `{{event.data…}}`
+   * template path against it and a fire fails on a path its event lacks, so a typo is refused with the paths that do
+   * exist instead of silently rendering empty. Omit it only for a payload nothing can enumerate.
+   */
+  readonly eventData?: Schema.Constraint
   readonly describe: (config: C) => SourceDescription
   /** A problem the Schema cannot express (exactly one of two fields, a bad regular expression), as a message. */
   readonly validate?: (config: C) => string | null
@@ -32,7 +38,7 @@ interface SourceDefinition<C> {
 const decodeJsonText = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))
 
 /** A JSON Schema document as plain JSON: the round trip drops what `toJsonSchemaDocument` attaches but JSON cannot carry. */
-const configDocument = (schema: Schema.Codec<unknown, unknown>): Json => {
+const configDocument = (schema: Schema.Constraint): Json => {
   try {
     return decodeJsonText(JSON.stringify(Schema.toJsonSchemaDocument(schema)))
   } catch {
@@ -76,7 +82,12 @@ export const triggerSource = <C>(definition: SourceDefinition<C>): ReadonlyArray
               hint: `Fix source.config; triggers.sources lists what ${definition.type} accepts.`,
             })
           const described = definition.describe(config)
-          return { summary: described.summary, once: described.once ?? false, operations: described.operations ?? [] }
+          return {
+            summary: described.summary,
+            once: described.once ?? false,
+            operations: described.operations ?? [],
+            eventData: definition.eventData === undefined ? null : configDocument(definition.eventData),
+          }
         }),
     }),
     contribute(triggersSources).finalize({

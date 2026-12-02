@@ -256,12 +256,12 @@ describe('triggers', () => {
           name: 'manual',
           source: { type: 'timer', config: { every: '1h' } },
           action: recordAction(),
-          dedupKey: 'order:{{event.data.order}}',
+          dedupKey: '{{event.key}}',
           rateLimit: { max: 2, perSeconds: 3_600 },
         }),
       )
       assert.deepInclude(trigger, { summary: 'every 1 hour', once: false, enabled: true, createdBy: 'alice' })
-      const fire = (order: number, dryRun = false) => kernel.invoke(triggersFire, { id: trigger.id, data: { order }, dryRun })
+      const fire = (order: number, dryRun = false) => kernel.invoke(triggersFire, { id: trigger.id, data: { order }, key: `order:${order}`, dryRun })
       assert.strictEqual((yield* fire(1, true)).outcome, 'dryRun')
       assert.strictEqual((yield* fire(1)).outcome, 'fired')
       const again = yield* fire(1)
@@ -346,6 +346,56 @@ describe('triggers', () => {
         Stream.runHead,
       )
       assert.isTrue(Option.isSome(done))
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('create refuses a template path the source’s events do not carry, and names the paths they do', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const calls = yield* Ref.make<ReadonlyArray<Recorded>>([])
+      const kernel = yield* boot({ db, calls })
+      const runSource = { type: 'run', config: { runIds: ['run-a'] } }
+      const refused = yield* Effect.result(
+        as(
+          kernel.invoke(triggersCreate, {
+            name: 'hand the finished run to the queue',
+            source: runSource,
+            action: { _tag: 'Invoke', operation: 'fixture.record', input: { note: '{{event.data.data.threadId}}' } },
+          }),
+        ),
+      )
+      assert.strictEqual(refused._tag, 'Failure', 'the run source’s events carry no `data`, so the path is refused')
+      const message = refused._tag === 'Failure' ? refused.failure.message : ''
+      assert.match(message, /event\.data\.data\.threadId/, 'the refusal names the path it refused')
+      assert.match(message, /event\.data\.threadId/, 'the refusal lists the path the run source does carry')
+
+      yield* as(
+        kernel.invoke(triggersCreate, {
+          name: 'hand the finished run to the queue',
+          source: runSource,
+          action: { _tag: 'Invoke', operation: 'fixture.record', input: { note: '{{event.data.threadId}}' } },
+        }),
+      )
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a fire whose event has no field the template reads fails with the paths the source carries', () =>
+    Effect.gen(function* () {
+      const { db } = yield* scratch
+      const calls = yield* Ref.make<ReadonlyArray<Recorded>>([])
+      const kernel = yield* boot({ db, calls })
+      const trigger = yield* as(
+        kernel.invoke(triggersCreate, {
+          name: 'manual',
+          source: { type: 'timer', config: { every: '1h' } },
+          action: recordAction('{{event.data.due}}'),
+        }),
+      )
+      const fire = yield* kernel.invoke(triggersFire, { id: trigger.id })
+      assert.strictEqual(fire.outcome, 'failed')
+      assert.match(fire.reason, /event\.data\.due/, 'the reason names the path the event did not have')
+      assert.match(fire.reason, /event\.data\.firedAt/, 'the reason lists the paths a timer event carries')
+      assert.deepStrictEqual(yield* Ref.get(calls), [], 'the action never ran on a missing path')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

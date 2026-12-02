@@ -75,7 +75,10 @@ coalescing, PC3). `StartRun { kind, input }`, `Invoke { operation, input }`, `Si
 a run parked in `awaitEvent`), and `Steps { steps }`: the same four actions in order, inside one fire, where a later step
 reads the earlier outputs as `{{steps.<n>.<field>}}` (0-based: `{{steps.0.runId}}`, `{{steps.1.participant}}`). Strings are
 templates: `{{event.summary}}`, `{{event.data.url}}`, `{{trigger.name}}`, `{{steps.<n>.<field>}}`; a string that is
-exactly one placeholder keeps the JSON type.
+exactly one placeholder keeps the JSON type. `triggers.create` checks every `{{event.…}}` path against the payload its
+source declares (`triggers.sources`): a path the source's events do not carry is refused with the paths they do, and a
+fire whose event lacks a templated field fails with that same list, so a wrong path names what to write instead of
+rendering empty. A hand-fired trigger is checked against the `--data` it is given, so pass the fields its template reads.
 
 ### Where
 

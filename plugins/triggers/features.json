@@ -57,6 +57,25 @@
       ]
     },
     {
+      "id": "template-paths",
+      "title": "A template names the fields its source's events carry",
+      "summary": "`triggers.create` checks every `{{event.…}}` path against the payload its source declares and refuses an unknown one with the paths that exist, so a wrong `{{event.data.data.threadId}}` names `{{event.data.threadId}}` instead of rendering empty; a fire whose event lacks a templated field fails with the same list.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["triggers.create", "triggers.fire"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/triggers.test.ts",
+          "test": "create refuses a template path the source’s events do not carry, and names the paths they do"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/triggers/test/triggers.test.ts",
+          "test": "a fire whose event has no field the template reads fails with the paths the source carries"
+        }
+      ]
+    },
+    {
       "id": "wake-me",
       "title": "Wake me when…",
       "summary": "`wake.me` is the one-liner: a timer, a PR merge, a script's next line or a webhook, with the message and agent the thread's next turn uses. It survives a restart, since the deadline is computed from when the trigger was created, and the web header's menu builds the same triggers.",

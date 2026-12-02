@@ -318,7 +318,13 @@ export const triggersCheck = defineOperation({
   kind: 'query',
   description: 'Internal to the triggers plugin: decodes a source config and says what it watches.',
   input: Schema.Struct({ type: Schema.String, config: Schema.Json }),
-  output: Schema.Struct({ summary: Schema.String, once: Schema.Boolean, operations: Schema.Array(Schema.String) }),
+  output: Schema.Struct({
+    summary: Schema.String,
+    once: Schema.Boolean,
+    operations: Schema.Array(Schema.String),
+    /** The JSON Schema document of the `data` field the source's events carry, or null when it declares none. */
+    eventData: Schema.NullOr(Schema.Json),
+  }),
   error: InvalidTrigger,
   matchKey: input => input.type,
 })
