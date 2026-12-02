@@ -140,12 +140,9 @@ describe('Cloudflare profile: a Durable Object alarm fires scheduled wakes', () 
           const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-alarm-' })
           const { config, persist } = yield* fixture(directory)
           // The instants are workerd's alarm clock, so the test states them in wall-clock time. The far ones are never
-          // reached (they only prove what is pending and where the alarm points); the 1 s and 4 s pair is the scenario:
-          // a wake due before the restart and the next one armed behind it.
+          // reached (they only prove what is pending and where the alarm points).
           // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
           const now = Date.now()
-          const dueFirst = now + 1_000
-          const dueSecond = now + 4_000
           const dueLater = now + 60_000
           const dueLast = now + 120_000
 
@@ -174,8 +171,14 @@ describe('Cloudflare profile: a Durable Object alarm fires scheduled wakes', () 
               assert.deepStrictEqual(cleared.wakes, [], 'a cancelled wake is gone from the object')
               assert.strictEqual(cleared.alarmAt, null, 'with nothing pending the alarm is cleared')
 
-              const first = yield* schedule(worker, { at: dueFirst, thread: 'thread-first', payload: { kind: 'reminder' } })
-              const second = yield* schedule(worker, { at: dueSecond, thread: 'thread-second' })
+              // The scenario: a wake due before the restart and the next one armed behind it. Both instants count from
+              // the moment they are scheduled, not from the test start (the bundle and the first boot are not on the
+              // clock), and the second leaves room for a restart on a slow host: it is still pending when the new workerd
+              // has fired the first.
+              // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
+              const scheduledAt = Date.now()
+              const first = yield* schedule(worker, { at: scheduledAt + 1_000, thread: 'thread-first', payload: { kind: 'reminder' } })
+              const second = yield* schedule(worker, { at: scheduledAt + 8_000, thread: 'thread-second' })
               return { first: first.wake, second: second.wake, cancelled: [later.wake.id, last.wake.id] }
             }),
           )
@@ -193,7 +196,7 @@ describe('Cloudflare profile: a Durable Object alarm fires scheduled wakes', () 
               assert.strictEqual(pending.wakes[0]?.payload, undefined, 'a wake scheduled without a payload has none')
               assert.strictEqual(pending.alarmAt, scheduled.second.at, 'the alarm re-arms for the next due wake')
 
-              const twice = yield* firedAtLeast(worker, 2)
+              const twice = yield* firedAtLeast(worker, 2, 400)
               assert.deepStrictEqual(ids(twice), [scheduled.first.id, scheduled.second.id], 'the second wake fires in its turn')
               assert.notInclude(ids(twice), scheduled.cancelled[0], 'a cancelled wake never fires')
               assert.notInclude(ids(twice), scheduled.cancelled[1], 'a cancelled wake never fires')
@@ -209,7 +212,7 @@ describe('Cloudflare profile: a Durable Object alarm fires scheduled wakes', () 
           )
         }),
       // Justified: one bundle of the production object, two workerd boots (the restart is the persistence claim), and up
-      // to 3 s of the host's alarm clock between the two due instants.
+      // to 7 s of the host's alarm clock between the two due instants.
       30_000,
     )
 
