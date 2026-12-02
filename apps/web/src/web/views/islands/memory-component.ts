@@ -2,12 +2,14 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { memoryForget, memoryList, memoryNote, memorySearch, Note, NoteKind, noteKinds, NoteScope, noteScopes, SearchHit } from '@maocode/memory/contracts'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Layer, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
 import { describeError } from '../../errors.ts'
 import { KernelClient } from '../../kernel-client.ts'
+import { askPerson } from '../../shell/ask-person.ts'
+import { PageDialog } from '../../shell/page-dialog.ts'
 import { PageUrl } from '../../url-state.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
 
@@ -37,7 +39,7 @@ export const MemoryMessage = UiSchema.TaggedEnum({
   ClickedAdd: {},
   ClickedForget: { id: Schema.String },
   Cancelled: {},
-  Confirmed: {},
+  Confirmed: { id: Schema.String },
   Failed: { message: Schema.String },
 })
 
@@ -96,6 +98,29 @@ export class AddNote extends Command.Service<AddNote>()('memory-island/AddNote',
             onFailure: error => MemoryMessage.Failed({ message: describeError(error) }),
           }),
         )
+    }),
+  )
+}
+
+/** Forget asks a person first, in the page dialog: nothing keeps a copy of the note. */
+export class AskForget extends Command.Service<AskForget>()('memory-island/AskForget', {
+  args: { id: Schema.String },
+  success: MemoryMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({ id }: { readonly id: string }) =>
+        askPerson<typeof MemoryMessage.Type>(dialogs, {
+          plugin: 'memory',
+          title: 'Forget this note?',
+          body: `${id}: the note is deleted for good; nothing keeps a copy of it.`,
+          confirmLabel: 'Forget',
+          tone: 'danger',
+          yes: MemoryMessage.Confirmed({ id }),
+          no: MemoryMessage.Cancelled(),
+          busy: message => MemoryMessage.Failed({ message }),
+        })
     }),
   )
 }
@@ -190,17 +215,6 @@ const styles = {
   choices: css.class({ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }),
   choiceLabel: css.class({ flex: 'none', width: '52px', fontSize: 'sm', color: 'fg-muted' }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
-  confirm: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1.5,
-    paddingBlock: 1.25,
-    paddingInline: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'danger',
-    borderRadius: 'md',
-  }),
 }
 
 const MemoryModel = Schema.Struct({
@@ -213,8 +227,6 @@ const MemoryModel = Schema.Struct({
   text: Schema.String,
   scope: NoteScope,
   kind: NoteKind,
-  /** The note whose removal waits for its confirmation; `null` when none does. */
-  pending: Schema.NullOr(Schema.String),
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
@@ -266,28 +278,6 @@ const noteRowView = MemoryDef.fragment((h, model: MemoryModel, note: NoteRow, sc
     ),
 )
 
-/** Remove asks first: the note is deleted for good, and no read below brings it back. */
-const confirmView = MemoryDef.fragment((h, id: string) =>
-  h.div
-    .attr('data-confirm-forget', id)
-    .attr('role', 'alertdialog')
-    .attr('aria-label', `Forget the note ${id}`)
-    .class(styles.confirm)
-    .children(
-      h.p.class(settingsNote).children(`Forget ${id}? The note is deleted for good; nothing keeps a copy of it.`),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button' }, onPress: MemoryMessage.Confirmed() })
-          .attr('data-action', 'confirm')
-          .class(buttonClasses.danger)
-          .children('Forget'),
-        Button(h, { props: { type: 'button' }, onPress: MemoryMessage.Cancelled() })
-          .attr('data-action', 'cancel')
-          .class(buttonClasses.secondarySm)
-          .children('Cancel'),
-      ),
-    ),
-)
-
 export const MemoryNoDeps = MemoryDef.make({
   init: $ => {
     // A link may carry the search whose hits it shows: the answers load with the notes.
@@ -301,7 +291,6 @@ export const MemoryNoDeps = MemoryDef.make({
       text: '',
       scope: 'project',
       kind: 'project',
-      pending: null,
       notice: '',
       error: '',
       busy: query !== '',
@@ -314,7 +303,7 @@ export const MemoryNoDeps = MemoryDef.make({
     SearchFailed: ($, { query, message }) => (query !== $.model.asked ? $.evolve({ busy: false }) : $.evolve({ asked: '', busy: false, error: message })),
     Saved: $ => $.evolve({ text: '', hits: null, busy: false, notice: 'Saved the note.', error: '' }).run(LoadNotes.make()),
     Forgotten: ($, { forgotten }) =>
-      $.evolve({ busy: false, pending: null, notice: forgotten ? 'Forgot the note.' : 'The note was not there anymore.', error: '' }).run(LoadNotes.make()),
+      $.evolve({ busy: false, notice: forgotten ? 'Forgot the note.' : 'The note was not there anymore.', error: '' }).run(LoadNotes.make()),
     TypedQuery: ($, { value }) => {
       PageUrl.write({ memoryQ: value.trim() === '' ? null : value })
       return $.evolve({ query: value, hits: null, asked: '', answered: '' })
@@ -329,14 +318,10 @@ export const MemoryNoDeps = MemoryDef.make({
     ClickedSearch: $ => $.evolve({ busy: true, asked: $.model.query.trim(), notice: '', error: '' }).run(Search.make({ query: $.model.query.trim() })),
     ClickedShowNewest: $ => $.evolve({ busy: true, hits: null, asked: '', answered: '', error: '' }).run(LoadNotes.make()),
     ClickedAdd: $ => $.evolve({ busy: true, notice: '', error: '' }).run(AddNote.make({ scope: $.model.scope, kind: $.model.kind, text: $.model.text.trim() })),
-    ClickedForget: ($, { id }) => $.evolve({ pending: id, notice: '' }),
-    Cancelled: $ => $.evolve({ pending: null }),
-    Confirmed: $ => {
-      const pending = $.model.pending
-      if (pending === null) return $.evolve({})
-      return $.evolve({ pending: null, busy: true, error: '' }).run(Forget.make({ id: pending }))
-    },
-    Failed: ($, { message }) => $.evolve({ busy: false, pending: null, error: message }),
+    ClickedForget: ($, { id }) => $.evolve({ notice: '' }).run(AskForget.make({ id })),
+    Cancelled: $ => $.evolve({}),
+    Confirmed: ($, { id }) => $.evolve({ busy: true, error: '' }).run(Forget.make({ id })),
+    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
   subscriptions: () => [
     // The search is what a link carries, so Back and Forward are that search again.
@@ -440,7 +425,6 @@ export const MemoryNoDeps = MemoryDef.make({
                 .children('Add note'),
             ),
           ),
-        model.pending === null ? [] : confirmView(h, model.pending),
       )
   },
 })
@@ -449,4 +433,6 @@ export const MemoryNoDeps = MemoryDef.make({
 export const MemoryEvents = IslandEvents
 
 /** Memory on Effect UI: its Commands read and write through the page's connection, provided by the island. */
-export const Memory = MemoryNoDeps.pipe(Component.provide([LoadNotes.layer, Search.layer, AddNote.layer, Forget.layer]))
+export const Memory = MemoryNoDeps.pipe(
+  Component.provide([LoadNotes.layer, Search.layer, AddNote.layer, Forget.layer, AskForget.layer.pipe(Layer.provide(PageDialog.layer))]),
+)

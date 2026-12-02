@@ -9,7 +9,16 @@ import scenes from '../../../plugins/skills/ui/scenes.ts'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import { ImportSkill, LoadDetail, LoadImportable, LoadSkills, RemoveSkill, SkillsMessage, SkillsNoDeps } from '../src/web/views/islands/skills-component.ts'
+import {
+  AskRemoveSkill,
+  ImportSkill,
+  LoadDetail,
+  LoadImportable,
+  LoadSkills,
+  RemoveSkill,
+  SkillsMessage,
+  SkillsNoDeps,
+} from '../src/web/views/islands/skills-component.ts'
 
 /**
  * The Skills section from its scenes (`plugins/skills/ui/scenes.ts`, plans/sandbox.md chunk A): the rows the island draws,
@@ -133,10 +142,10 @@ describe('the Skills section from its scenes', () => {
         .toExist()
         .expect(Locator.text('Conventional Commit titles', { exact: false }))
         .toExist()
-        // Remove deletes a folder, so the row's button asks before it does: the confirmation names the skill.
+        // Remove deletes a folder, so the row's button asks the page dialog before it does, naming the skill.
         .click(inRow('unslop', Locator.attr('data-skill-action', 'remove')))
-        .expect(Locator.attr('data-confirm-remove', 'unslop'))
-        .toHaveAttribute('aria-label', 'Remove the unslop skill')
+        .expectHas(AskRemoveSkill.make({ name: 'unslop' }))
+        .resolve(AskRemoveSkill, SkillsMessage.Cancelled())
     }),
   )
 

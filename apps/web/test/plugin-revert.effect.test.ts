@@ -6,6 +6,7 @@ import type { HistoryEntry } from '@maocode/plugin-host/contracts'
 import type { PluginDetail, PluginSummary } from '@maocode/plugin-manager/contracts'
 import { Effect } from 'effect'
 import {
+  AskRevert,
   LoadPluginDetail,
   LoadPlugins,
   LoadPluginVersions,
@@ -73,12 +74,6 @@ const shared = [
   { ...version(2, serving, 'active'), files: { [PLUGIN_FILE]: serving, [OTHER_FILE]: 'ddd4444beefb', [EXTRA_FILE]: 'eee5555beefc' } },
 ]
 
-/** The confirm a revert shows: the consequence that already exists, then the other plugins it touches. */
-const confirmText = (version: number, also: string) =>
-  `Revert to version ${version}? Its files are written back to disk, and the reverted version serves every caller.${also}`
-
-const confirmOf = (id: number) => Locator.inside(Locator.attr('data-version', String(id)), Locator.tag('p'))
-
 const revertOne = PluginManagerMessage.Changed({ notice: 'Reverted greeter to version 1 · generation 4', open: 'greeter' })
 const loaded = PluginManagerMessage.Loaded({ plugins: [summary({ id: 'greeter', name: 'Greeter' })], packs: [] })
 
@@ -105,22 +100,20 @@ describe('Settings › Plugins: a plugin file version list, and its revert, on E
     }),
   )
 
-  it.effect('scene: Revert on the older version asks first, and the confirm sends the revert once', () =>
+  it.effect('scene: Revert on the older version asks first, and only a yes sends the revert once', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
       s.resolve(LoadPlugins, loaded)
         .click(openedRow)
         .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail }))
         .resolve(LoadPluginVersions, PluginManagerMessage.LoadedVersions({ entries: both }))
-        .expect(Locator.attr('id', 'plugin-revert-confirm-1'))
-        .toBeAbsent()
+        // This plugin is the only file these two versions differ on, so the question names nothing else.
         .click(Locator.attr('id', 'plugin-revert-1'))
-        .expect(Locator.attr('id', 'plugin-revert-confirm-1'))
-        .toExist()
-        // This plugin is the only file these two versions differ on, so the confirm names nothing else.
-        .expect(confirmOf(1))
-        .toHaveText(confirmText(1, ''))
-        .click(Locator.attr('id', 'plugin-revert-confirm-1'))
+        .expectExact(AskRevert.make({ id: 'greeter', to: 1, also: '' }))
+        .resolve(AskRevert, PluginManagerMessage.DeclinedConfirm())
+        .expectNone()
+        .click(Locator.attr('id', 'plugin-revert-1'))
+        .resolve(AskRevert, PluginManagerMessage.Revert({ to: 1 }))
         .expectExact(RevertPluginVersion.make({ id: 'greeter', to: 1, restoreFiles: true }))
         .resolve(RevertPluginVersion, revertOne)
         .resolve(LoadPlugins, loaded)
@@ -133,24 +126,22 @@ describe('Settings › Plugins: a plugin file version list, and its revert, on E
     }),
   )
 
-  it.effect('scene: the revert confirm names the other plugin files the whole recorded set restores and removes', () =>
+  it.effect('scene: the revert question names the other plugin files the whole recorded set restores and removes', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
       s.resolve(LoadPlugins, loaded)
         .click(openedRow)
         .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail }))
         .resolve(LoadPluginVersions, PluginManagerMessage.LoadedVersions({ entries: shared }))
-        .expect(confirmOf(1))
-        .toBeAbsent()
         .click(Locator.attr('id', 'plugin-revert-1'))
         // `pluginsRevert({ restoreFiles: true })` writes the entry's whole file set back: another plugin's later edit is
-        // overwritten, and a plugin added since loses its file. The confirm says so before anyone clicks.
-        .expect(confirmOf(1))
-        .toHaveText(confirmText(1, ` That also restores ${OTHER_FILE} and removes ${EXTRA_FILE}.`))
+        // overwritten, and a plugin added since loses its file. The question says so before anyone answers.
+        .expectExact(AskRevert.make({ id: 'greeter', to: 1, also: ` That also restores ${OTHER_FILE} and removes ${EXTRA_FILE}.` }))
+        .resolve(AskRevert, PluginManagerMessage.DeclinedConfirm())
     }),
   )
 
-  it.effect('story: a cancel asks nothing, and the change re-reads the versions the revert came from', () =>
+  it.effect('story: a no runs nothing, and the change re-reads the versions the revert came from', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(PluginManagerNoDeps, {})
       s.resolve(LoadPlugins, loaded)
@@ -158,15 +149,14 @@ describe('Settings › Plugins: a plugin file version list, and its revert, on E
         .expectExact(LoadPluginDetail.make({ id: 'greeter' }))
         .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail }))
         .resolve(LoadPluginVersions, PluginManagerMessage.LoadedVersions({ entries: both }))
-        .send(PluginManagerMessage.AskedConfirm({ what: 'revert:1' }))
-        .send(PluginManagerMessage.CancelledConfirm())
+        .send(PluginManagerMessage.ClickedRevert({ to: 1 }))
+        .resolve(AskRevert, PluginManagerMessage.DeclinedConfirm())
         .send(PluginManagerMessage.Revert({ to: 1 }))
         .expectExact(RevertPluginVersion.make({ id: 'greeter', to: 1, restoreFiles: true }))
         .resolve(RevertPluginVersion, revertOne)
         .resolve(LoadPlugins, loaded)
         .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail: detailOf(older) }))
         .resolve(LoadPluginVersions, PluginManagerMessage.LoadedVersions({ entries: [version(3, older, 'active')] }))
-      assert.strictEqual(s.model.confirming, '')
       assert.deepStrictEqual(
         s.model.versions.map(entry => entry.id),
         [3],

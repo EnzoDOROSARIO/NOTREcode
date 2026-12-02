@@ -2,13 +2,15 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { Invite as InviteRow, InviteRole, InviteTarget, invitesCreate, invitesList, invitesRevoke } from '@maocode/invites/contracts'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Layer, Option, Schema } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { IslandEvents, IslandParams } from '@maocode/web-plugin'
 import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { askPerson } from '../shell/ask-person.ts'
+import { PageDialog } from '../shell/page-dialog.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 
 /**
@@ -41,7 +43,7 @@ export const InviteMessage = UiSchema.TaggedEnum({
   CancelledRevoke: {},
   /** The panel was opened without its `threadId` param: its one line is the hint that names it. */
   Refused: { hint: Schema.String },
-  ConfirmedRevoke: {},
+  ConfirmedRevoke: { id: Schema.String },
   Revoked: { invite: InviteRow },
   RevokeFailed: { message: Schema.String },
 })
@@ -133,6 +135,29 @@ export class CreateInvite extends Command.Service<CreateInvite>()('invite-island
           Effect.match({ onSuccess: message => message, onFailure: error => InviteMessage.CreateFailed(failureOf(error)) }),
         )
       }
+    }),
+  )
+}
+
+/** Revoke asks a person first, in the page dialog: every browser the invitation let in loses the thread. */
+export class AskRevoke extends Command.Service<AskRevoke>()('invite-island/AskRevoke', {
+  args: { id: Schema.String },
+  success: InviteMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({ id }: { readonly id: string }) =>
+        askPerson<typeof InviteMessage.Type>(dialogs, {
+          plugin: 'invites',
+          title: 'Revoke this invite?',
+          body: 'Every browser it let in loses this thread.',
+          confirmLabel: 'Revoke',
+          tone: 'danger',
+          yes: InviteMessage.ConfirmedRevoke({ id }),
+          no: InviteMessage.CancelledRevoke(),
+          busy: message => InviteMessage.RevokeFailed({ message }),
+        })
     }),
   )
 }
@@ -291,18 +316,6 @@ const styles = {
   }),
   joined: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
   expiry: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
-  confirm: css.class({
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 1.5,
-    paddingBlock: 1.25,
-    paddingInline: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'danger',
-    borderRadius: 'md',
-  }),
 }
 
 const InviteModel = Schema.Struct({
@@ -317,7 +330,6 @@ const InviteModel = Schema.Struct({
   creating: Schema.Boolean,
   created: Schema.NullOr(Schema.Struct({ invite: InviteRow, link: Schema.String, warnings: Schema.Array(Schema.String), qr: Schema.String })),
   copied: Schema.Boolean,
-  pendingRevoke: Schema.NullOr(Schema.String),
   revoking: Schema.NullOr(Schema.String),
   error: Schema.String,
   hint: Schema.NullOr(Schema.String),
@@ -379,26 +391,6 @@ const rowView = InviteDef.fragment((h, model: InviteModel, row: InviteRow) =>
               .class(buttonClasses.dangerGhost)
               .children('Revoke'),
           ),
-      model.pendingRevoke === row.id
-        ? h.div
-            .attr('data-confirm-revoke', row.id)
-            .attr('role', 'alertdialog')
-            .attr('aria-label', 'Revoke the invitation')
-            .class(styles.confirm)
-            .children(
-              h.p.class(settingsNote).children('Revoke this invitation? Every browser it let in loses this thread.'),
-              h.div.class(styles.actions).children(
-                Button(h, { props: { type: 'button', disabled: model.revoking === row.id }, onPress: InviteMessage.ConfirmedRevoke() })
-                  .attr('data-action', 'confirm')
-                  .class(buttonClasses.danger)
-                  .children('Revoke'),
-                Button(h, { props: { type: 'button' }, onPress: InviteMessage.CancelledRevoke() })
-                  .attr('data-action', 'cancel')
-                  .class(buttonClasses.secondarySm)
-                  .children('Cancel'),
-              ),
-            )
-        : [],
     ),
 )
 
@@ -532,7 +524,6 @@ export const InviteNoDeps = InviteDef.make({
       creating: false,
       created: null,
       copied: false,
-      pendingRevoke: null,
       revoking: null,
       error: '',
       hint: null,
@@ -563,16 +554,11 @@ export const InviteNoDeps = InviteDef.make({
     ClickedCopy: ($, { link }) => $.evolve({ copied: false, error: '', hint: null }).run(CopyLink.make({ link })),
     Copied: $ => $.evolve({ copied: true }),
     CopyFailed: ($, { message }) => $.evolve({ error: message, hint: null }),
-    ClickedRevoke: ($, { id }) => $.evolve({ pendingRevoke: id }),
-    CancelledRevoke: $ => $.evolve({ pendingRevoke: null }),
-    ConfirmedRevoke: $ => {
-      const pending = $.model.pendingRevoke
-      if (pending === null) return $.evolve({})
-      return $.evolve({ pendingRevoke: pending, revoking: pending, error: '' }).run(RevokeInvite.make({ id: pending, thread: $.model.threadId }))
-    },
-    Revoked: ($, { invite }) =>
-      $.evolve({ revoking: null, pendingRevoke: null, notice: 'Revoked.', invites: $.model.invites.map(row => (row.id === invite.id ? invite : row)) }),
-    RevokeFailed: ($, { message }) => $.evolve({ revoking: null, pendingRevoke: null, error: message }),
+    ClickedRevoke: ($, { id }) => $.evolve({}).run(AskRevoke.make({ id })),
+    CancelledRevoke: $ => $.evolve({}),
+    ConfirmedRevoke: ($, { id }) => $.evolve({ revoking: id, error: '' }).run(RevokeInvite.make({ id, thread: $.model.threadId })),
+    Revoked: ($, { invite }) => $.evolve({ revoking: null, notice: 'Revoked.', invites: $.model.invites.map(row => (row.id === invite.id ? invite : row)) }),
+    RevokeFailed: ($, { message }) => $.evolve({ revoking: null, error: message }),
   },
   view: (h, model) => {
     const panel = h.section
@@ -613,4 +599,6 @@ export const InviteNoDeps = InviteDef.make({
 export const InviteEvents = IslandEvents
 
 /** Invitations on Effect UI: its Commands read and write through the page's connection, provided by the island. */
-export const Invite = InviteNoDeps.pipe(Component.provide([LoadInvites.layer, CreateInvite.layer, RevokeInvite.layer, CopyLink.layer]))
+export const Invite = InviteNoDeps.pipe(
+  Component.provide([LoadInvites.layer, CreateInvite.layer, RevokeInvite.layer, CopyLink.layer, AskRevoke.layer.pipe(Layer.provide(PageDialog.layer))]),
+)

@@ -157,8 +157,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * the overlay's lazy host and its snapshot rows). Tried first: the frame and `@effect/ui-kit`'s AlertDialog are lazy (a
  * chunk shared with Settings' frame, 7 477 B gz, never initial); the host cannot load later, because a question asked
  * before it would have nowhere to show. U7 moves ~10 island confirm rows onto it, which shrinks their lazy chunks.
+ *
+ * Initial 335 100 → 335 200 for the island confirms on the page dialog (slice 8, U7): 335 090 → 335 116 B gz, all of it
+ * the entry's preload map (+39 B gz), which now names the `ask-person` chunk the islands share. No initial module
+ * changed: `askPerson` left `page-dialog.ts` (initial) for its own module so only the islands load it.
  */
-export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 335_100 } as const
+export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 335_200 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

@@ -135,7 +135,7 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* shoot('05-configured')
 
             yield* click(page, 'button', 'Remove plugin')
-            yield* Effect.promise(() => page.locator('#plugin-remove-confirm').click())
+            yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
             yield* seeText(page, '#plugin-notice', 'Removed greeter')
             yield* Effect.promise(() => page.locator('#plugin-list li[data-plugin="greeter"]').waitFor({ state: 'detached', timeout: 0 }))
             yield* Effect.promise(() => page.close())

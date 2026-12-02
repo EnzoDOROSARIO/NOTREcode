@@ -427,8 +427,8 @@ describe('web: two browsers, one invitation', () => {
           // Revoke: the grant goes first on the server, and the guest's page says so and offers the sign-in screen.
           yield* openInvitePanel(owner)
           yield* Effect.promise(() => owner.locator('[data-invite="revoke"]').click())
-          yield* waitFor(owner, '[data-confirm-revoke]')
-          yield* Effect.promise(() => owner.locator('[data-confirm-revoke] [data-action="confirm"]').click())
+          yield* waitFor(owner, '#page-dialog')
+          yield* Effect.promise(() => owner.locator('#page-dialog-confirm').click())
           yield* waitFor(owner, '[data-invite-state="revoked"]')
           yield* shoot(owner, 'invite-desktop-04-revoked.png')
           yield* waitFor(guest, '#login')

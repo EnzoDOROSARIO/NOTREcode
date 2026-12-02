@@ -597,10 +597,10 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
 
               // Remove: asks first, then the folder is gone from the list.
               yield* clickSelector(page, '[data-skill="imported"] [data-skill-action="remove"]')
-              yield* attach(page, '[data-confirm-remove="imported"]')
-              yield* read(page, '[data-confirm-remove="imported"]', 'Remove imported?')
+              yield* attach(page, '#page-dialog')
+              yield* read(page, '#page-dialog', 'Remove this skill?')
               yield* shoot('skills-04-confirm')
-              yield* clickSelector(page, '[data-confirm-remove="imported"] [data-action="confirm"]')
+              yield* clickSelector(page, '#page-dialog-confirm')
               yield* detach(page, '[data-skill="imported"]')
             }
 
@@ -632,9 +632,9 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
 
             // Forget asks first; a phone pays the 44 px targets, and both viewports leave the store empty.
             yield* clickSelector(page, '[data-note] [data-note-action="forget"]')
-            yield* attach(page, '[data-confirm-forget]')
+            yield* attach(page, '#page-dialog')
             yield* shoot('memory-04-confirm')
-            yield* clickSelector(page, '[data-confirm-forget] [data-action="confirm"]')
+            yield* clickSelector(page, '#page-dialog-confirm')
             yield* detach(page, '[data-note]')
             yield* attach(page, '[data-memory-empty]')
 

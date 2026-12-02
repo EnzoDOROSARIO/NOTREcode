@@ -22,12 +22,14 @@ import {
   pluginsList,
   pluginsRemove,
 } from '@maocode/plugin-manager/contracts'
-import { Context, Effect, Option, Schema, Stream } from 'effect'
+import { Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { iconMasks } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { askPerson } from '../shell/ask-person.ts'
+import { PageDialog } from '../shell/page-dialog.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { PageUrl } from '../url-state.ts'
 import { shapeControl } from './setting-controls.ts'
@@ -71,8 +73,11 @@ export const PluginManagerMessage = UiSchema.TaggedEnum({
   Install: {},
   AskedGrant: { missing: Schema.Array(Schema.String) },
   GrantInstall: {},
-  AskedConfirm: { what: Schema.String },
-  CancelledConfirm: {},
+  ClickedRevert: { to: Schema.Number },
+  ClickedRemove: {},
+  ClickedRemovePack: { name: Schema.String },
+  /** A person said no to a destructive action's question: nothing runs. */
+  DeclinedConfirm: {},
   Remove: {},
   PreviewPack: { name: Schema.String, source: Schema.String, update: Schema.Boolean },
   ReceivedPlan: { plan: PackPlan, name: Schema.String, source: Schema.String, update: Schema.Boolean },
@@ -351,7 +356,7 @@ class ApplyPack extends Command.Service<ApplyPack>()('plugin-manager-island/Appl
   )
 }
 
-class RemovePack extends Command.Service<RemovePack>()('plugin-manager-island/RemovePack', {
+export class RemovePack extends Command.Service<RemovePack>()('plugin-manager-island/RemovePack', {
   args: { name: Schema.String },
   success: PluginManagerMessage,
 }) {
@@ -372,6 +377,82 @@ class RemovePack extends Command.Service<RemovePack>()('plugin-manager-island/Re
   )
 }
 
+/** The page-dialog question a person answers before a destructive action: its yes is the only path to the action. */
+const askFirst = (
+  dialogs: Context.Service.Shape<typeof PageDialog>,
+  question: {
+    readonly title: string
+    readonly body: string
+    readonly confirmLabel: string
+    readonly tone: 'primary' | 'danger'
+    readonly yes: PluginManagerMessage
+  },
+) =>
+  askPerson<PluginManagerMessage>(dialogs, {
+    plugin: 'plugin-manager',
+    ...question,
+    no: PluginManagerMessage.DeclinedConfirm(),
+    busy: message => PluginManagerMessage.Failed({ message }),
+  })
+
+export class AskRemovePack extends Command.Service<AskRemovePack>()('plugin-manager-island/AskRemovePack', {
+  args: { name: Schema.String },
+  success: PluginManagerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({ name }: { readonly name: string }) =>
+        askFirst(dialogs, {
+          title: 'Remove this plugin pack?',
+          body: `${name}: removing a pack takes out what it added and puts back what it changed.`,
+          confirmLabel: 'Remove',
+          tone: 'danger',
+          yes: PluginManagerMessage.RemovePack({ name }),
+        })
+    }),
+  )
+}
+
+/** `also` is the sentence naming the other plugin files the revert rewrites, `''` when it touches this plugin alone. */
+export class AskRevert extends Command.Service<AskRevert>()('plugin-manager-island/AskRevert', {
+  args: { id: Schema.String, to: Schema.Number, also: Schema.String },
+  success: PluginManagerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return (args: { readonly id: string; readonly to: number; readonly also: string }) =>
+        askFirst(dialogs, {
+          title: 'Revert to the previous version?',
+          body: args.also === '' ? args.id : `${args.id}.${args.also}`,
+          confirmLabel: 'Revert',
+          tone: 'primary',
+          yes: PluginManagerMessage.Revert({ to: args.to }),
+        })
+    }),
+  )
+}
+
+export class AskRemovePlugin extends Command.Service<AskRemovePlugin>()('plugin-manager-island/AskRemovePlugin', {
+  args: { id: Schema.String },
+  success: PluginManagerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({ id }: { readonly id: string }) =>
+        askFirst(dialogs, {
+          title: 'Remove this plugin?',
+          body: `${id}: its files, lock entry and settings are deleted.`,
+          confirmLabel: 'Remove',
+          tone: 'danger',
+          yes: PluginManagerMessage.Remove(),
+        })
+    }),
+  )
+}
+
 /** The Commands the panel runs, and the services their layers provide at mount. */
 type ManagerService =
   | LoadPlugins
@@ -385,6 +466,9 @@ type ManagerService =
   | PreviewPack
   | ApplyPack
   | RemovePack
+  | AskRemovePack
+  | AskRevert
+  | AskRemovePlugin
 
 const PluginManagerModel = Schema.Struct({
   plugins: Schema.Array(PluginSummary),
@@ -406,8 +490,6 @@ const PluginManagerModel = Schema.Struct({
   installPath: Schema.String,
   /** The permissions the plugin being installed asks for, waiting for the user to grant them; empty when none are pending. */
   installGrant: Schema.Array(Schema.String),
-  /** A destructive action waiting for its second click: `remove`, or `pack-remove:<name>`. */
-  confirming: Schema.String,
   /** What installing or updating a pack would do, shown before it is applied. */
   packPlan: Schema.NullOr(PackPlan),
   /** How the plan was asked for: a pack name, or a source (a directory, a Claude Code plugin, a git URL) typed in. */
@@ -624,10 +706,6 @@ const styles = {
     backgroundColor: 'bg-raised',
   }),
   warning: css.class({ margin: 0, color: 'danger-ink', fontSize: 'sm' }),
-  /** A version row: its name and hash, then its action, which wraps under them when the action is the confirm. */
-  versionRow: css.class({ flexWrap: 'wrap' }),
-  confirm: css.class({ display: 'flex', flex: '1 1 100%', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
-  confirmText: css.class({ margin: 0, flex: '1 1 100%', color: 'danger-ink', fontSize: 'sm' }),
   backIcon: css.class({ transform: 'rotate(180deg)' }),
   packText: css.class({ display: 'flex', flex: 1, flexDirection: 'column', gap: 0.25, minWidth: 0 }),
   planList: css.class({
@@ -951,42 +1029,32 @@ const planView = PluginManagerDef.fragment((h, model: PluginManagerModel, plan: 
 )
 
 const packActions = PluginManagerDef.fragment((h, model: PluginManagerModel, pack: PackSummary) =>
-  model.confirming === `pack-remove:${pack.name}`
-    ? h.div.class(styles.toolbar).children(
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.RemovePack({ name: pack.name }) })
-          .attr('id', `pack-remove-confirm-${pack.name}`)
-          .class(buttonClasses.primarySm)
-          .children('Remove'),
-        Button(h, { props: { type: 'button' }, onPress: PluginManagerMessage.CancelledConfirm() })
+  h.div.class(styles.toolbar).children(
+    pack.installed === null
+      ? Button(h, {
+          props: { type: 'button', disabled: model.busy || pack.applied },
+          onPress: PluginManagerMessage.PreviewPack({ name: pack.name, source: '', update: false }),
+        })
+          .attr('id', `pack-preview-${pack.name}`)
+          .attr('aria-label', `Preview pack ${pack.name}`)
           .class(buttonClasses.secondarySm)
-          .children('Cancel'),
-      )
-    : h.div.class(styles.toolbar).children(
-        pack.installed === null
-          ? Button(h, {
-              props: { type: 'button', disabled: model.busy || pack.applied },
-              onPress: PluginManagerMessage.PreviewPack({ name: pack.name, source: '', update: false }),
-            })
-              .attr('id', `pack-preview-${pack.name}`)
-              .attr('aria-label', `Preview pack ${pack.name}`)
-              .class(buttonClasses.secondarySm)
-              .children(pack.applied ? 'Applied' : 'Preview')
-          : [
-              Button(h, {
-                props: { type: 'button', disabled: model.busy },
-                onPress: PluginManagerMessage.PreviewPack({ name: pack.name, source: '', update: true }),
-              })
-                .attr('id', `pack-update-${pack.name}`)
-                .attr('aria-label', `Check pack ${pack.name} for updates`)
-                .class(buttonClasses.secondarySm)
-                .children('Update'),
-              Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.AskedConfirm({ what: `pack-remove:${pack.name}` }) })
-                .attr('id', `pack-remove-${pack.name}`)
-                .attr('aria-label', `Remove pack ${pack.name}`)
-                .class(buttonClasses.secondarySm)
-                .children('Remove'),
-            ],
-      ),
+          .children(pack.applied ? 'Applied' : 'Preview')
+      : [
+          Button(h, {
+            props: { type: 'button', disabled: model.busy },
+            onPress: PluginManagerMessage.PreviewPack({ name: pack.name, source: '', update: true }),
+          })
+            .attr('id', `pack-update-${pack.name}`)
+            .attr('aria-label', `Check pack ${pack.name} for updates`)
+            .class(buttonClasses.secondarySm)
+            .children('Update'),
+          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.ClickedRemovePack({ name: pack.name }) })
+            .attr('id', `pack-remove-${pack.name}`)
+            .attr('aria-label', `Remove pack ${pack.name}`)
+            .class(buttonClasses.secondarySm)
+            .children('Remove'),
+        ],
+  ),
 )
 
 const packsView = PluginManagerDef.fragment((h, model: PluginManagerModel) =>
@@ -1033,9 +1101,6 @@ const packsView = PluginManagerDef.fragment((h, model: PluginManagerModel) =>
             ),
         ),
       ),
-      model.confirming.startsWith('pack-remove:')
-        ? h.p.class(settingsNote).children('Removing a pack takes out what it added and puts back what it changed.')
-        : [],
     ),
 )
 
@@ -1139,31 +1204,15 @@ const configView = PluginManagerDef.fragment((h, model: PluginManagerModel, deta
   ]
 })
 
-/** The serving version has nothing to go back to; any other offers the revert, or its second click. */
-const versionActions = PluginManagerDef.fragment((h, model: PluginManagerModel, file: string, entry: HistoryEntry) =>
+/** The serving version has nothing to go back to; any other offers the revert. */
+const versionActions = PluginManagerDef.fragment((h, model: PluginManagerModel, entry: HistoryEntry) =>
   entry.status === 'active'
     ? h.span.class(styles.meta).children('Serving')
-    : model.confirming === `revert:${entry.id}`
-      ? h.div.class(styles.confirm).children(
-          h.p
-            .class(styles.confirmText)
-            .children(
-              `Revert to version ${entry.id}? Its files are written back to disk, and the reverted version serves every caller.${revertScopeText(model.versions, file, entry)}`,
-            ),
-          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.Revert({ to: entry.id }) })
-            .attr('id', `plugin-revert-confirm-${entry.id}`)
-            .class(buttonClasses.primarySm)
-            .children('Revert'),
-          Button(h, { props: { type: 'button' }, onPress: PluginManagerMessage.CancelledConfirm() })
-            .attr('id', `plugin-revert-cancel-${entry.id}`)
-            .class(buttonClasses.secondarySm)
-            .children('Cancel'),
-        )
-      : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.AskedConfirm({ what: `revert:${entry.id}` }) })
-          .attr('id', `plugin-revert-${entry.id}`)
-          .attr('aria-label', `Revert to version ${entry.id}`)
-          .class(buttonClasses.secondarySm)
-          .children('Revert'),
+    : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.ClickedRevert({ to: entry.id }) })
+        .attr('id', `plugin-revert-${entry.id}`)
+        .attr('aria-label', `Revert to version ${entry.id}`)
+        .class(buttonClasses.secondarySm)
+        .children('Revert'),
 )
 
 /**
@@ -1174,7 +1223,7 @@ const versionRow = PluginManagerDef.fragment((h, model: PluginManagerModel, file
   const content = entry.files[file] ?? ''
   return h.li
     .key(String(entry.id))
-    .class(classes(styles.row, styles.versionRow))
+    .class(styles.row)
     .attr('data-version', String(entry.id))
     .attr('data-status', entry.status)
     .children(
@@ -1188,7 +1237,7 @@ const versionRow = PluginManagerDef.fragment((h, model: PluginManagerModel, file
             .class(classes(styles.meta, truncate))
             .children([content.slice(0, 7), whenText(entry.at), entry.reason ?? ''].filter(part => part !== '').join(' · ')),
         ),
-      versionActions(h, model, file, entry),
+      versionActions(h, model, entry),
     )
 })
 
@@ -1275,21 +1324,10 @@ const sheetView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
       configView(h, model, detail),
       detail.kind === 'installed'
         ? h.div.class(styles.toolbar).children(
-            model.confirming === 'remove'
-              ? [
-                  h.span.class(styles.warning).children(`Remove ${detail.name}? Its files, lock entry and settings are deleted.`),
-                  Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.Remove() })
-                    .attr('id', 'plugin-remove-confirm')
-                    .class(buttonClasses.primarySm)
-                    .children('Remove'),
-                  Button(h, { props: { type: 'button' }, onPress: PluginManagerMessage.CancelledConfirm() })
-                    .class(buttonClasses.secondarySm)
-                    .children('Cancel'),
-                ]
-              : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.AskedConfirm({ what: 'remove' }) })
-                  .attr('id', 'plugin-remove')
-                  .class(buttonClasses.secondarySm)
-                  .children('Remove plugin'),
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.ClickedRemove() })
+              .attr('id', 'plugin-remove')
+              .class(buttonClasses.secondarySm)
+              .children('Remove plugin'),
           )
         : [],
     )
@@ -1312,7 +1350,6 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       installSource: '',
       installPath: '',
       installGrant: [],
-      confirming: '',
       packPlan: null,
       packTarget: { name: '', source: '', update: false },
       packSource: '',
@@ -1329,13 +1366,13 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
     },
     /** The address bar moved (Back or Forward): the search and the open sheet are the ones it names now. */
     OpenedByUrl: ($, { query, id }) => {
-      const next = $.evolve({ query, selected: id, detail: null, pending: null, drafts: {}, fieldErrors: {}, confirming: '', error: '' })
+      const next = $.evolve({ query, selected: id, detail: null, pending: null, drafts: {}, fieldErrors: {}, error: '' })
       return id === '' ? next : next.run(LoadPluginDetail.make({ id }))
     },
     Toggled: ($, { id, enabled }) => $.evolve({ busy: true, error: '' }).run(SetPluginEnabled.make({ id, enabled, open: $.model.selected })),
     Opened: ($, { id }) => {
       PageUrl.write({ plugin: id === '' ? null : id }, 'push')
-      return $.evolve({ selected: id, detail: null, pending: null, drafts: {}, fieldErrors: {}, confirming: '', error: '' }).run(LoadPluginDetail.make({ id }))
+      return $.evolve({ selected: id, detail: null, pending: null, drafts: {}, fieldErrors: {}, error: '' }).run(LoadPluginDetail.make({ id }))
     },
     ReceivedDetail: ($, { detail }) => {
       if ($.model.selected !== detail.id) return $
@@ -1346,7 +1383,7 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
     LoadedVersions: ($, { entries }) => $.evolve({ versions: entries }),
     Closed: $ => {
       PageUrl.write({ plugin: null }, 'replace')
-      return $.evolve({ selected: '', detail: null, pending: null, drafts: {}, fieldErrors: {}, confirming: '' })
+      return $.evolve({ selected: '', detail: null, pending: null, drafts: {}, fieldErrors: {} })
     },
     EditedAt: ($, { path, text }) => $.evolve({ drafts: { ...$.model.drafts, [path.join('/')]: text } }),
     CommittedAt: ($, { path, text }) => step($, committedAt($.model, path, text)),
@@ -1378,14 +1415,20 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       $.evolve({ busy: true, error: '' }).run(
         InstallPlugin.make({ source: $.model.installSource.trim(), path: $.model.installPath.trim(), grant: $.model.installGrant }),
       ),
-    AskedConfirm: ($, { what }) => $.evolve({ confirming: what }),
-    CancelledConfirm: $ => $.evolve({ confirming: '' }),
+    ClickedRevert: ($, { to }) => {
+      const detail = $.model.detail
+      const entry = $.model.versions.find(version => version.id === to)
+      if (detail === null || entry === undefined) return $
+      const also = revertScopeText($.model.versions, fileOfPlugin($.model.versions, detail.version), entry)
+      return $.evolve({ error: '' }).run(AskRevert.make({ id: detail.id, to, also }))
+    },
+    ClickedRemove: $ => ($.model.detail === null ? $ : $.evolve({ error: '' }).run(AskRemovePlugin.make({ id: $.model.detail.id }))),
+    ClickedRemovePack: ($, { name }) => $.evolve({ error: '' }).run(AskRemovePack.make({ name })),
+    DeclinedConfirm: $ => $,
     Revert: ($, { to }) =>
-      $.model.detail === null
-        ? $
-        : $.evolve({ busy: true, confirming: '', error: '' }).run(RevertPluginVersion.make({ id: $.model.detail.id, to, restoreFiles: true })),
-    Remove: $ => ($.model.detail === null ? $ : $.evolve({ busy: true, confirming: '' }).run(RemovePlugin.make({ id: $.model.detail.id }))),
-    PreviewPack: ($, { name, source, update }) => $.evolve({ busy: true, confirming: '', error: '' }).run(PreviewPack.make({ name, source, update })),
+      $.model.detail === null ? $ : $.evolve({ busy: true, error: '' }).run(RevertPluginVersion.make({ id: $.model.detail.id, to, restoreFiles: true })),
+    Remove: $ => ($.model.detail === null ? $ : $.evolve({ busy: true }).run(RemovePlugin.make({ id: $.model.detail.id }))),
+    PreviewPack: ($, { name, source, update }) => $.evolve({ busy: true, error: '' }).run(PreviewPack.make({ name, source, update })),
     ReceivedPlan: ($, { plan, name, source, update }) => $.evolve({ busy: false, packPlan: plan, packTarget: { name, source, update } }),
     ClosedPlan: $ => $.evolve({ packPlan: null }),
     PackSourceTyped: ($, { value }) => $.evolve({ packSource: value }),
@@ -1397,7 +1440,7 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
           update: $.model.packTarget.update,
         }),
       ),
-    RemovePack: ($, { name }) => $.evolve({ busy: true, confirming: '' }).run(RemovePack.make({ name })),
+    RemovePack: ($, { name }) => $.evolve({ busy: true }).run(RemovePack.make({ name })),
     Changed: ($, { notice, open }) => {
       // An open sheet stays open on its plugin; an install opens the new plugin's sheet (its setup steps); a list toggle stays on the list.
       const sheet = open !== '' && ($.model.selected !== '' || $.model.installOpen) ? open : ''
@@ -1413,7 +1456,6 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
           installSource: '',
           installPath: '',
           installGrant: [],
-          confirming: '',
           packPlan: null,
           packSource: '',
           selected: sheet,
@@ -1472,5 +1514,8 @@ export const PluginManager = PluginManagerNoDeps.pipe(
     PreviewPack.layer,
     ApplyPack.layer,
     RemovePack.layer,
+    AskRemovePack.layer.pipe(Layer.provide(PageDialog.layer)),
+    AskRevert.layer.pipe(Layer.provide(PageDialog.layer)),
+    AskRemovePlugin.layer.pipe(Layer.provide(PageDialog.layer)),
   ]),
 )

@@ -301,13 +301,13 @@ describe('web: the Invite panel', () => {
 
             // Revoke asks first.
             yield* Effect.promise(() => page.locator('[data-invite="revoke"]').click())
-            yield* Effect.promise(() => page.locator('[data-confirm-revoke]').waitFor({ timeout: 0 }))
+            yield* Effect.promise(() => page.locator('#page-dialog').waitFor({ timeout: 0 }))
             if (viewport.touch) {
               yield* seeTouchTarget(page, '[data-invite="revoke"]')
-              yield* seeTouchTarget(page, '[data-confirm-revoke] [data-action="confirm"]')
-              yield* seeTouchTarget(page, '[data-confirm-revoke] [data-action="cancel"]')
+              yield* seeTouchTarget(page, '#page-dialog-confirm')
+              yield* seeTouchTarget(page, '#page-dialog-cancel')
             }
-            yield* Effect.promise(() => page.locator('[data-confirm-revoke] [data-action="confirm"]').click())
+            yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
             yield* Effect.promise(() => page.locator('[data-invite-state="revoked"]').waitFor({ timeout: 0 }))
             yield* shoot(page, `invite-${viewport.name}-03-revoked.png`)
 

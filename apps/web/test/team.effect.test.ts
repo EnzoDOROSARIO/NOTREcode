@@ -7,6 +7,7 @@ import { Effect } from 'effect'
 import { IslandEvents } from '../src/web/effect-ui/island.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 import {
+  AskRemoveMember,
   Comment,
   CopyCode,
   InviteCode,
@@ -201,22 +202,17 @@ describe('Team on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: Remove asks first, naming the member, then removes with confirm: true', () =>
+  it.effect('scene: Remove asks the page dialog first, naming the member, then removes with confirm: true', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TeamNoDeps, {})
-      const confirm = (locator: Locator.Locator) => Locator.inside(Locator.attr('data-confirm-remove', did('Ada')), locator)
       s.resolve(LoadTeam, loaded({ rows: [] }))
         .click(inMember('Ada', button('Remove')))
-        .expect(Locator.attr('data-confirm-remove', did('Ada')))
-        .toExist()
-        .expect(Locator.text('Remove Ada? Its grants are revoked at once and it stops seeing this team’s threads.'))
-        .toExist()
-        // Cancel keeps the member: no call runs.
-        .click(confirm(button('Cancel')))
-        .expect(Locator.attr('data-confirm-remove', did('Ada')))
-        .toBeAbsent()
+        .expectExact(AskRemoveMember.make({ team: teamId, member: did('Ada'), name: 'Ada' }))
+        // A no keeps the member: no call runs.
+        .resolve(AskRemoveMember, TeamMessage.Cancelled())
+        .expectNone()
         .click(inMember('Ada', button('Remove')))
-        .click(confirm(Locator.attr('data-action', 'confirm')))
+        .resolve(AskRemoveMember, TeamMessage.Confirmed({ team: teamId, member: did('Ada') }))
         .expectExact(RemoveMember.make({ team: teamId, member: did('Ada') }))
         .resolve(RemoveMember, TeamMessage.Failed({ message: 'TeamFailure: the last admin cannot be removed — promote another member first' }))
         .expect(HtmlLocator.role('alert'))
@@ -514,17 +510,15 @@ describe('Team on Effect UI', () => {
     }),
   )
 
-  it.effect('story: a pending removal is the Model, and confirming runs the removal once', () =>
+  it.effect('story: a person’s yes runs the removal once', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(TeamNoDeps, {})
       s.resolve(LoadTeam, loaded({ rows: [] }))
       s.send(TeamMessage.ClickedRemove({ team: teamId, member: did('Ada'), name: 'Ada' }))
-      assert.deepStrictEqual(s.model.pending, { team: teamId, member: did('Ada'), name: 'Ada' })
-      s.send(TeamMessage.Cancelled())
-      assert.strictEqual(s.model.pending, null)
+      s.resolve(AskRemoveMember, TeamMessage.Cancelled())
+      assert.strictEqual(s.model.busy, false)
       s.send(TeamMessage.ClickedRemove({ team: teamId, member: did('Ada'), name: 'Ada' }))
-      s.send(TeamMessage.Confirmed())
-      assert.strictEqual(s.model.pending, null)
+      s.resolve(AskRemoveMember, TeamMessage.Confirmed({ team: teamId, member: did('Ada') }))
       assert.strictEqual(s.model.busy, true)
       s.resolve(RemoveMember, TeamMessage.Failed({ message: 'TeamFailure: no' }))
       assert.strictEqual(s.model.busy, false)

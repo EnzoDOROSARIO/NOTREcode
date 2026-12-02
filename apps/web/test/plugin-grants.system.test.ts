@@ -70,7 +70,7 @@ describe('Settings > Plugins > Install asks for permissions', () => {
             yield* shoot('02-installed')
 
             yield* click(page, 'button', 'Remove plugin')
-            yield* Effect.promise(() => page.locator('#plugin-remove-confirm').click())
+            yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
             yield* seeText(page, '#plugin-notice', 'Removed vault')
             yield* Effect.promise(() => page.close())
           }

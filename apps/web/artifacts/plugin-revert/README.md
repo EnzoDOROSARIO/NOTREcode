@@ -28,9 +28,9 @@ node verification/src/scratch/main.ts shot --url <serve url> --token secret:X2 \
   --evidence apps/web/artifacts/plugin-revert --name 01-versions \
   --at '/?settings=plugins&plugin=greeter' --role 'tab:Plugins' --expect 'superseded' --viewport both
 node verification/src/scratch/main.ts shot … --name 02-confirm … \
-  --select '[id="plugin-revert-7"]' --expect 'Revert to version 7?'
+  --select '[id="plugin-revert-7"]' --expect 'Revert to the previous version?'
 node verification/src/scratch/main.ts shot … --name 03-reverted … \
-  --select '[id="plugin-revert-9"]' --select '[id="plugin-revert-confirm-9"]' --expect 'Reverted greeter to version'
+  --select '[id="plugin-revert-9"]' --select '#page-dialog-confirm' --expect 'Reverted greeter to version'
 ```
 
 The entries are the scratch history's own: ids `3`, `5`, `7`, `9`, `11` are attempts that home recorded, so the numbers

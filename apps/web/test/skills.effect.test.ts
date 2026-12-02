@@ -4,7 +4,16 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { ImportableSkill, SkillDetail, SkillSummary } from '@maocode/skills/contracts'
 import { Effect } from 'effect'
-import { ImportSkill, LoadDetail, LoadImportable, LoadSkills, RemoveSkill, SkillsMessage, SkillsNoDeps } from '../src/web/views/islands/skills-component.ts'
+import {
+  AskRemoveSkill,
+  ImportSkill,
+  LoadDetail,
+  LoadImportable,
+  LoadSkills,
+  RemoveSkill,
+  SkillsMessage,
+  SkillsNoDeps,
+} from '../src/web/views/islands/skills-component.ts'
 
 /**
  * Skills (`plans/ui-parity.md` §4.5): `skills.list` with Show (`skills.get`), Remove behind a confirmation, and the other
@@ -91,9 +100,8 @@ describe('Skills on Effect UI', () => {
         .expect(Locator.text('Run the failing test first, then make it pass.'))
         .toExist()
         .click(inRow('tdd', button('Remove')))
-        .expect(Locator.attr('data-confirm-remove', 'tdd'))
-        .toExist()
-        .click(Locator.inside(Locator.attr('data-confirm-remove', 'tdd'), button('Remove')))
+        .expectExact(AskRemoveSkill.make({ name: 'tdd' }))
+        .resolve(AskRemoveSkill, SkillsMessage.Confirmed({ name: 'tdd' }))
         .expectExact(RemoveSkill.make({ name: 'tdd' }))
         .resolve(RemoveSkill, SkillsMessage.Removed({ name: 'tdd', removed: true }))
         .expect(Locator.text('Removed tdd.'))
@@ -141,10 +149,12 @@ describe('Skills on Effect UI', () => {
       const s = yield* Story.make(SkillsNoDeps, {})
       s.resolve(LoadSkills, loaded([skill('tdd', 'installed')]))
       s.send(SkillsMessage.ClickedRemove({ name: 'tdd' }))
-      assert.strictEqual(s.model.pending, 'tdd')
-      s.send(SkillsMessage.Cancelled())
-      assert.isNull(s.model.pending)
-      assert.deepStrictEqual(s.pending, [])
+      s.resolve(AskRemoveSkill, SkillsMessage.Cancelled())
+      assert.deepStrictEqual(s.pending, [], 'a no runs nothing')
+      assert.deepStrictEqual(
+        s.model.skills.map(row => row.name),
+        ['tdd'],
+      )
     }),
   )
 })

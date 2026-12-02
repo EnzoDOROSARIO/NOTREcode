@@ -55,7 +55,7 @@ describe('Settings > Plugins > Packs', () => {
             yield* shoot('03-installed')
 
             yield* Effect.promise(() => page.locator('#pack-remove-review-kit').click())
-            yield* Effect.promise(() => page.locator('#pack-remove-confirm-review-kit').click())
+            yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
             yield* seeText(page, '#plugin-notice', 'Removed pack review-kit')
             yield* Effect.promise(() => page.locator('#plugin-packs li[data-pack="review-kit"]').waitFor({ state: 'detached', timeout: 0 }))
             yield* Effect.promise(() => page.close())

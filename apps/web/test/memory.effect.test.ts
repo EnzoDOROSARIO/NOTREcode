@@ -4,7 +4,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Note, SearchHit } from '@maocode/memory/contracts'
 import { Effect } from 'effect'
-import { AddNote, Forget, LoadNotes, MemoryMessage, MemoryNoDeps, Search } from '../src/web/views/islands/memory-component.ts'
+import { AddNote, AskForget, Forget, LoadNotes, MemoryMessage, MemoryNoDeps, Search } from '../src/web/views/islands/memory-component.ts'
 
 /**
  * Memory (`plans/ui-parity.md` §4.6): the stored notes (`memory.list`), ranked search (`memory.search`), the note form
@@ -79,9 +79,8 @@ describe('Memory on Effect UI', () => {
         .expect(inNote('n1', Locator.text('1 redaction(s)')))
         .toExist()
         .click(inNote('n1', button('Forget')))
-        .expect(Locator.attr('data-confirm-forget', 'n1'))
-        .toExist()
-        .click(Locator.inside(Locator.attr('data-confirm-forget', 'n1'), button('Forget')))
+        .expectExact(AskForget.make({ id: 'n1' }))
+        .resolve(AskForget, MemoryMessage.Confirmed({ id: 'n1' }))
         .expectExact(Forget.make({ id: 'n1' }))
         .resolve(Forget, MemoryMessage.Forgotten({ id: 'n1', forgotten: true }))
         .expect(Locator.text('Forgot the note.'))

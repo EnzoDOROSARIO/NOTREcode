@@ -12,12 +12,14 @@ import {
   skillsList,
   skillsRemove,
 } from '@maocode/skills/contracts'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Layer, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
 import { describeError } from '../../errors.ts'
 import { KernelClient } from '../../kernel-client.ts'
+import { askPerson } from '../../shell/ask-person.ts'
+import { PageDialog } from '../../shell/page-dialog.ts'
 import { PageUrl } from '../../url-state.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
 
@@ -46,7 +48,7 @@ export const SkillsMessage = UiSchema.TaggedEnum({
   ClickedFindImportable: {},
   ClickedImport: { source: HarnessSkillSource, name: Schema.String, replace: Schema.Boolean },
   Cancelled: {},
-  Confirmed: {},
+  Confirmed: { name: Schema.String },
   Failed: { message: Schema.String },
 })
 
@@ -124,6 +126,29 @@ export class ImportSkill extends Command.Service<ImportSkill>()('skills-island/I
             onFailure: error => SkillsMessage.Failed({ message: describeError(error) }),
           }),
         )
+    }),
+  )
+}
+
+/** Remove asks a person first, in the page dialog: the folder is deleted and the manager keeps no copy of it. */
+export class AskRemoveSkill extends Command.Service<AskRemoveSkill>()('skills-island/AskRemoveSkill', {
+  args: { name: Schema.String },
+  success: SkillsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({ name }: { readonly name: string }) =>
+        askPerson<typeof SkillsMessage.Type>(dialogs, {
+          plugin: 'skills',
+          title: 'Remove this skill?',
+          body: `${name}: its folder is deleted from this installation.`,
+          confirmLabel: 'Remove',
+          tone: 'danger',
+          yes: SkillsMessage.Confirmed({ name }),
+          no: SkillsMessage.Cancelled(),
+          busy: message => SkillsMessage.Failed({ message }),
+        })
     }),
   )
 }
@@ -226,17 +251,6 @@ const styles = {
     whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
   }),
-  confirm: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1.5,
-    paddingBlock: 1.25,
-    paddingInline: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'danger',
-    borderRadius: 'md',
-  }),
 }
 
 const SkillsModel = Schema.Struct({
@@ -248,8 +262,6 @@ const SkillsModel = Schema.Struct({
   detail: Schema.NullOr(SkillDetail),
   /** `null` until "Find skills to import" ran; the rows are that read's answer, kept until it runs again. */
   importable: Schema.NullOr(Schema.Array(ImportableSkill)),
-  /** The skill whose removal waits for its confirmation; `null` when none does. */
-  pending: Schema.NullOr(Schema.String),
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
@@ -354,28 +366,6 @@ const detailView = SkillsDef.fragment((h, detail: SkillDetailValue) =>
     ),
 )
 
-/** Remove asks first: the folder under <home>/skills is deleted, and the manager keeps no copy of it. */
-const confirmView = SkillsDef.fragment((h, name: string) =>
-  h.div
-    .attr('data-confirm-remove', name)
-    .attr('role', 'alertdialog')
-    .attr('aria-label', `Remove the ${name} skill`)
-    .class(styles.confirm)
-    .children(
-      h.p.class(settingsNote).children(`Remove ${name}? Its folder is deleted from this installation; a project skill would stay, and is not offered here.`),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button' }, onPress: SkillsMessage.Confirmed() })
-          .attr('data-action', 'confirm')
-          .class(buttonClasses.danger)
-          .children('Remove'),
-        Button(h, { props: { type: 'button' }, onPress: SkillsMessage.Cancelled() })
-          .attr('data-action', 'cancel')
-          .class(buttonClasses.secondarySm)
-          .children('Cancel'),
-      ),
-    ),
-)
-
 export const SkillsNoDeps = SkillsDef.make({
   init: $ => {
     // A link may carry the search it narrows and the skill whose instructions it shows: `skills.get` loads with the list.
@@ -386,7 +376,6 @@ export const SkillsNoDeps = SkillsDef.make({
       requested: name === '' ? null : name,
       detail: null,
       importable: null,
-      pending: null,
       notice: '',
       error: '',
       busy: false,
@@ -411,7 +400,6 @@ export const SkillsNoDeps = SkillsDef.make({
       return $.evolve({
         busy: false,
         notice: removed ? `Removed ${name}.` : `${name} was not there anymore.`,
-        pending: null,
         requested: wasOpen ? null : $.model.requested,
         detail: wasOpen ? null : $.model.detail,
         error: '',
@@ -434,16 +422,12 @@ export const SkillsNoDeps = SkillsDef.make({
       const next = $.evolve({ query, requested: name === '' ? null : name, detail: null, error: '' })
       return name === '' ? next : next.run(LoadDetail.make({ name }))
     },
-    ClickedRemove: ($, { name }) => $.evolve({ pending: name, notice: '' }),
+    ClickedRemove: ($, { name }) => $.evolve({ notice: '' }).run(AskRemoveSkill.make({ name })),
     ClickedFindImportable: $ => $.evolve({ busy: true, notice: '', error: '' }).run(LoadImportable.make()),
     ClickedImport: ($, { source, name, replace }) => $.evolve({ busy: true, notice: '', error: '' }).run(ImportSkill.make({ source, name, replace })),
-    Cancelled: $ => $.evolve({ pending: null }),
-    Confirmed: $ => {
-      const pending = $.model.pending
-      if (pending === null) return $.evolve({})
-      return $.evolve({ pending: null, busy: true, error: '' }).run(RemoveSkill.make({ name: pending }))
-    },
-    Failed: ($, { message }) => $.evolve({ busy: false, pending: null, error: message }),
+    Cancelled: $ => $.evolve({}),
+    Confirmed: ($, { name }) => $.evolve({ busy: true, error: '' }).run(RemoveSkill.make({ name })),
+    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
   view: (h, model) => {
     /** The rows the search keeps: `skills` stays the list `skills.list` answered, and the search only narrows it. */
@@ -502,7 +486,6 @@ export const SkillsNoDeps = SkillsDef.make({
           ? []
           : h.p.attr('data-skill-loading', model.requested).attr('role', 'status').class(settingsNote).children(`Reading ${model.requested}…`),
         model.detail === null ? [] : detailView(h, model.detail),
-        model.pending === null ? [] : confirmView(h, model.pending),
       )
   },
   subscriptions: () => [
@@ -518,4 +501,13 @@ export const SkillsNoDeps = SkillsDef.make({
 export const SkillsEvents = IslandEvents
 
 /** Skills on Effect UI: its Commands read and write through the page's connection, provided by the island. */
-export const Skills = SkillsNoDeps.pipe(Component.provide([LoadSkills.layer, LoadDetail.layer, LoadImportable.layer, ImportSkill.layer, RemoveSkill.layer]))
+export const Skills = SkillsNoDeps.pipe(
+  Component.provide([
+    LoadSkills.layer,
+    LoadDetail.layer,
+    LoadImportable.layer,
+    ImportSkill.layer,
+    RemoveSkill.layer,
+    AskRemoveSkill.layer.pipe(Layer.provide(PageDialog.layer)),
+  ]),
+)

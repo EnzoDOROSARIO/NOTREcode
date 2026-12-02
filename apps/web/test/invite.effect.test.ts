@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import type { Invite } from '@maocode/invites/contracts'
 import { Effect } from 'effect'
-import { CopyLink, CreateInvite, InviteMessage, InviteNoDeps, LoadInvites, RevokeInvite } from '../src/web/views/invite-component.ts'
+import { AskRevoke, CopyLink, CreateInvite, InviteMessage, InviteNoDeps, LoadInvites, RevokeInvite } from '../src/web/views/invite-component.ts'
 
 /**
  * The Invite panel (plans/invite-collab.md C6): invite one person or anyone with the link, as a viewer or a member who
@@ -138,13 +138,11 @@ describe('Invite on Effect UI', () => {
         .expect(inRow(bea.id, Locator.text('Joined')))
         .toExist()
         .click(inRow(bea.id, Locator.attr('data-invite', 'revoke')))
-        .expect(Locator.attr('data-confirm-revoke', bea.id))
-        .toExist()
-        .click(Locator.inside(Locator.attr('data-confirm-revoke', bea.id), Locator.attr('data-action', 'cancel')))
-        .expect(Locator.attr('data-confirm-revoke', bea.id))
-        .toBeAbsent()
+        .expectExact(AskRevoke.make({ id: bea.id }))
+        .resolve(AskRevoke, InviteMessage.CancelledRevoke())
+        .expectNone()
         .click(inRow(bea.id, Locator.attr('data-invite', 'revoke')))
-        .click(Locator.inside(Locator.attr('data-confirm-revoke', bea.id), Locator.attr('data-action', 'confirm')))
+        .resolve(AskRevoke, InviteMessage.ConfirmedRevoke({ id: bea.id }))
         .expectExact(RevokeInvite.make({ id: bea.id, thread: 't1' }))
         .resolve(RevokeInvite, InviteMessage.Revoked({ invite: { ...bea, revokedAt: 1_700_000_200_000, status: 'revoked' } }))
         .expect(inRow(bea.id, Locator.text('Revoked')))

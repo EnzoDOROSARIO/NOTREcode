@@ -1,4 +1,5 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
+import { askPerson } from '../shell/ask-person.ts'
 import { PageDialog } from '../shell/page-dialog.ts'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
@@ -291,18 +292,16 @@ class AskPurge extends Command.Service<AskPurge>()('thread-list-island/AskPurge'
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
       return ({ threadId, title }: { readonly threadId: string; readonly title: string }) =>
-        dialogs
-          .confirm({
-            plugin: 'threads',
-            title: `Purge “${title}” for good?`,
-            body: 'Its messages, search entries and lineage links are deleted with it. There is no Undo: this cannot be undone.',
-            confirmLabel: 'Purge for good',
-            tone: 'danger',
-          })
-          .pipe(
-            Effect.map(confirmed => (confirmed ? ThreadListMessage.ConfirmedPurge({ threadId }) : ThreadListMessage.CancelledPurge({ threadId }))),
-            Effect.catch(busy => Effect.succeed(ThreadListMessage.Failed({ message: `${busy.message}: ${busy.hint}.` }))),
-          )
+        askPerson<typeof ThreadListMessage.Type>(dialogs, {
+          plugin: 'threads',
+          title: `Purge “${title}” for good?`,
+          body: 'Its messages, search entries and lineage links are deleted with it. There is no Undo: this cannot be undone.',
+          confirmLabel: 'Purge for good',
+          tone: 'danger',
+          yes: ThreadListMessage.ConfirmedPurge({ threadId }),
+          no: ThreadListMessage.CancelledPurge({ threadId }),
+          busy: message => ThreadListMessage.Failed({ message }),
+        })
     }),
   )
 }

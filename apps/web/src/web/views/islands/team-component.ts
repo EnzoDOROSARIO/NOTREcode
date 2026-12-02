@@ -19,12 +19,14 @@ import {
   teamVisibility,
 } from '@maocode/team/contracts'
 import { PluginUrl } from '@maocode/web-plugin/url'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Layer, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
 import { describeError } from '../../errors.ts'
 import { KernelClient } from '../../kernel-client.ts'
+import { askPerson } from '../../shell/ask-person.ts'
+import { PageDialog } from '../../shell/page-dialog.ts'
 import { buttonClasses } from '../../ui/button-classes.ts'
 import { copyText } from '../../clipboard.ts'
 import { PageUrl } from '../../url-state.ts'
@@ -112,8 +114,6 @@ const TeamVisibilityLevel = Schema.Literals(['private', 'team', 'steerable'])
 
 const Invite = Schema.Struct({ team: Schema.String, code: Schema.String, expiresAt: Schema.Int })
 
-const PendingRemoval = Schema.Struct({ team: Schema.String, member: Schema.String, name: Schema.String })
-
 export const TeamMessage = UiSchema.TaggedEnum({
   Loaded: {
     teams: Schema.Array(TeamView),
@@ -145,7 +145,7 @@ export const TeamMessage = UiSchema.TaggedEnum({
   ClickedRole: { team: Schema.String, member: Schema.String, role: Schema.Literals(['admin', 'member']) },
   ClickedRemove: { team: Schema.String, member: Schema.String, name: Schema.String },
   Cancelled: {},
-  Confirmed: {},
+  Confirmed: { team: Schema.String, member: Schema.String },
   Changed: {},
   Failed: { message: Schema.String },
 })
@@ -299,6 +299,29 @@ export class SetRole extends Command.Service<SetRole>()('team-island/SetRole', {
   )
 }
 
+/** Remove asks a person first, in the page dialog: the member's grants are revoked at once. */
+export class AskRemoveMember extends Command.Service<AskRemoveMember>()('team-island/AskRemoveMember', {
+  args: { team: Schema.String, member: Schema.String, name: Schema.String },
+  success: TeamMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({ team, member, name }: { readonly team: string; readonly member: string; readonly name: string }) =>
+        askPerson<typeof TeamMessage.Type>(dialogs, {
+          plugin: 'team',
+          title: 'Remove this member?',
+          body: `${name}: its grants are revoked at once and it stops seeing this team’s threads.`,
+          confirmLabel: 'Remove',
+          tone: 'danger',
+          yes: TeamMessage.Confirmed({ team, member }),
+          no: TeamMessage.Cancelled(),
+          busy: message => TeamMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
 /** `team.remove`: drops one member and revokes its grants; the user confirmed first. */
 export class RemoveMember extends Command.Service<RemoveMember>()('team-island/RemoveMember', {
   args: { team: Schema.String, member: Schema.String },
@@ -332,18 +355,6 @@ const styles = {
   complete: css.class({ color: 'accent', fontSize: 'sm', fontWeight: 'medium' }),
   filters: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
   code: css.class({ fontFamily: 'mono', fontSize: 'sm', width: '100%', paddingInline: 1, paddingBlock: 0.5, borderColor: 'border', borderRadius: 'sm' }),
-  confirm: css.class({
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 1.5,
-    paddingBlock: 1.25,
-    paddingInline: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'danger',
-    borderRadius: 'md',
-  }),
   comments: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   comment: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, fontSize: 'sm' }),
   author: css.class({ color: 'fg-muted', fontSize: 'xs' }),
@@ -388,7 +399,6 @@ const TeamModel = Schema.Struct({
   selected: Schema.String,
   /** What sits in the join field, unparsed. */
   link: Schema.String,
-  pending: Schema.NullOr(PendingRemoval),
   copied: Schema.String,
   notice: Schema.String,
   error: Schema.String,
@@ -426,7 +436,6 @@ const levelButton = (
 /** One member: its role, its address, and the role and removal actions the creator may take on it. */
 const memberView = TeamDef.fragment((h, model: TeamModel, team: TeamView, member: MemberRow) => {
   const owner = team.own && member.installation === ownerOf(team.signed.roster.team)
-  const pending = model.pending !== null && model.pending.member === member.installation ? model.pending : null
   return h.li
     .key(member.installation)
     .class(styles.row)
@@ -462,26 +471,6 @@ const memberView = TeamDef.fragment((h, model: TeamModel, team: TeamView, member
               .children('Remove'),
           )
         : [],
-      pending === null
-        ? []
-        : h.div
-            .attr('data-confirm-remove', pending.member)
-            .attr('role', 'alertdialog')
-            .attr('aria-label', 'Remove the member')
-            .class(styles.confirm)
-            .children(
-              h.p.class(settingsNote).children(`Remove ${pending.name}? Its grants are revoked at once and it stops seeing this team’s threads.`),
-              h.div.class(styles.actions).children(
-                Button(h, { props: { type: 'button' }, onPress: TeamMessage.Confirmed() })
-                  .attr('data-action', 'confirm')
-                  .class(buttonClasses.danger)
-                  .children('Remove'),
-                Button(h, { props: { type: 'button' }, onPress: TeamMessage.Cancelled() })
-                  .attr('data-action', 'cancel')
-                  .class(buttonClasses.secondarySm)
-                  .children('Cancel'),
-              ),
-            ),
     )
 })
 
@@ -675,7 +664,6 @@ export const TeamNoDeps = TeamDef.make({
       filter: url.owner,
       selected: url.picked,
       link: '',
-      pending: null,
       copied: '',
       notice: '',
       error: '',
@@ -734,15 +722,11 @@ export const TeamNoDeps = TeamDef.make({
       return $.evolve({ busy: true, error: '', notice: '' }).run(SetLevel.make({ team, level, ...scope }))
     },
     ClickedRole: ($, { team, member, role }) => $.evolve({ busy: true, error: '', notice: '' }).run(SetRole.make({ team, member, role })),
-    ClickedRemove: ($, { team, member, name }) => $.evolve({ pending: { team, member, name }, error: '' }),
-    Cancelled: $ => $.evolve({ pending: null }),
-    Confirmed: $ => {
-      const pending = $.model.pending
-      if (pending === null) return $.evolve({})
-      return $.evolve({ pending: null, busy: true, error: '' }).run(RemoveMember.make({ team: pending.team, member: pending.member }))
-    },
+    ClickedRemove: ($, { team, member, name }) => $.evolve({ error: '' }).run(AskRemoveMember.make({ team, member, name })),
+    Cancelled: $ => $.evolve({}),
+    Confirmed: ($, { team, member }) => $.evolve({ busy: true, error: '' }).run(RemoveMember.make({ team, member })),
     Changed: $ => $.evolve({ busy: false, error: '', notice: 'Team updated.' }).run(LoadTeam.make()),
-    Failed: ($, { message }) => $.evolve({ busy: false, pending: null, error: message }),
+    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
   subscriptions: () => [
     // Whose rows the feed shows is what a link carries, so Back and Forward are that choice again.
@@ -859,5 +843,6 @@ export const Team = TeamNoDeps.pipe(
     SetLevel.layer,
     SetRole.layer,
     RemoveMember.layer,
+    AskRemoveMember.layer.pipe(Layer.provide(PageDialog.layer)),
   ]),
 )

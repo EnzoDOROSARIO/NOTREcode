@@ -6,6 +6,8 @@ import type { PackSummary, PluginDetail, PluginSummary } from '@maocode/plugin-m
 import { PluginOperationFailed } from '@maocode/plugin-manager/contracts'
 import { Effect, Schema } from 'effect'
 import {
+  AskRemovePack,
+  AskRemovePlugin,
   ConfigurePlugin,
   failureText,
   InstallPlugin,
@@ -14,6 +16,7 @@ import {
   PluginManagerEvents,
   PluginManagerMessage,
   PluginManagerNoDeps,
+  RemovePack,
   RemovePlugin,
   SetPluginEnabled,
 } from '../src/web/views/plugin-manager-component.ts'
@@ -149,7 +152,7 @@ describe('Settings › Plugins on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: an installed plugin removes in two clicks, the second one asking the operation to confirm', () =>
+  it.effect('scene: an installed plugin removes only on a yes in the page dialog', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
       s.resolve(LoadPlugins, loaded([detail(greeterSchema, null)]))
@@ -157,12 +160,32 @@ describe('Settings › Plugins on Effect UI', () => {
         .expectExact(LoadPluginDetail.make({ id: 'greeter' }))
         .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail: detail(greeterSchema, null) }))
         .click(Locator.attr('id', 'plugin-remove'))
-        .expect(Locator.attr('id', 'plugin-remove-confirm'))
-        .toExist()
-        .click(Locator.attr('id', 'plugin-remove-confirm'))
+        .expectExact(AskRemovePlugin.make({ id: 'greeter' }))
+        .resolve(AskRemovePlugin, PluginManagerMessage.DeclinedConfirm())
+        .expectNone()
+        .click(Locator.attr('id', 'plugin-remove'))
+        .resolve(AskRemovePlugin, PluginManagerMessage.Remove())
         .expectExact(RemovePlugin.make({ id: 'greeter' }))
         .resolve(RemovePlugin, PluginManagerMessage.Changed({ notice: 'Removed greeter', open: '' }))
         .resolve(LoadPlugins, loaded([]))
+    }),
+  )
+
+  it.effect('scene: an installed pack removes only on a yes in the page dialog', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
+      s.resolve(LoadPlugins, PluginManagerMessage.Loaded({ plugins: [], packs: [{ ...pack, installed: { at: 0, source: null, items: 1 } }] }))
+        .click(Locator.attr('id', 'pack-remove-coding-default'))
+        .expectExact(AskRemovePack.make({ name: 'coding-default' }))
+        .resolve(AskRemovePack, PluginManagerMessage.DeclinedConfirm())
+        .expectNone()
+        .click(Locator.attr('id', 'pack-remove-coding-default'))
+        .resolve(AskRemovePack, PluginManagerMessage.RemovePack({ name: 'coding-default' }))
+        .expectExact(RemovePack.make({ name: 'coding-default' }))
+        .resolve(RemovePack, PluginManagerMessage.Changed({ notice: 'Removed pack coding-default (1 items reverted)', open: '' }))
+        .resolve(LoadPlugins, PluginManagerMessage.Loaded({ plugins: [], packs: [pack] }))
+        .expect(Locator.attr('id', 'pack-remove-coding-default'))
+        .toBeAbsent()
     }),
   )
 

@@ -79,7 +79,7 @@
         {
           "kind": "unit",
           "file": "apps/web/test/team.effect.test.ts",
-          "test": "scene: Remove asks first, naming the member, then removes with confirm: true"
+          "test": "scene: Remove asks the page dialog first, naming the member, then removes with confirm: true"
         },
         {
           "kind": "screenshot",

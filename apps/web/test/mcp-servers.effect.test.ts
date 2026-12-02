@@ -10,6 +10,7 @@ import {
   McpServersNoDeps,
   ReconnectServer,
   RefreshServers,
+  AskRemoveServer,
   RemoveServer,
 } from '../src/web/views/islands/mcp-servers-component.ts'
 
@@ -99,23 +100,18 @@ describe('MCP servers on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: Remove asks in the row, runs nothing until the second press, and a removed server leaves the list', () =>
+  it.effect('scene: Remove asks the page dialog, runs nothing on a no, and a yes removes the server from the list', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(McpServersNoDeps, {})
       s.resolve(LoadServers, loaded([server('fs'), server('git')]))
         .click(inRow('fs', button('Remove')))
+        .expectExact(AskRemoveServer.make({ name: 'fs' }))
+        .resolve(AskRemoveServer, McpServersMessage.CancelledRemove())
         .expectNone()
-        .expect(inRow('fs', Locator.text('Remove fs? Its tools go away; mao mcp add brings it back.')))
-        .toExist()
-        .expect(inRow('fs', button('Remove fs')))
-        .toExist()
-        .expect(inRow('fs', button('Cancel')))
-        .toExist()
-        .click(inRow('fs', button('Cancel')))
         .expect(inRow('fs', button('Remove')))
         .toExist()
         .click(inRow('fs', button('Remove')))
-        .click(inRow('fs', button('Remove fs')))
+        .resolve(AskRemoveServer, McpServersMessage.ConfirmedRemove({ name: 'fs' }))
         .expectExact(RemoveServer.make({ name: 'fs' }))
         .resolve(RemoveServer, McpServersMessage.Removed({ name: 'fs' }))
         .expect(Locator.attr('data-mcp-server', 'fs'))
@@ -132,7 +128,7 @@ describe('MCP servers on Effect UI', () => {
       const s = yield* HtmlScene.make(McpServersNoDeps, {})
       s.resolve(LoadServers, loaded([server('fs'), server('git')]))
         .click(inRow('fs', button('Remove')))
-        .click(inRow('fs', button('Remove fs')))
+        .resolve(AskRemoveServer, McpServersMessage.ConfirmedRemove({ name: 'fs' }))
         .resolve(RemoveServer, McpServersMessage.Failed({ message: 'boom' }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText('boom')

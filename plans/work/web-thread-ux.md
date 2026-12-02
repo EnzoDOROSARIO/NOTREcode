@@ -87,8 +87,10 @@ Fleet orders handed to this plan (lead, 2026-12-02), from `next-twenty-u14.md`:
 | Order | Decision | Why |
 | ----- | -------- | --- |
 | U6 page dialog host | folded, slice 7 | DSH asks every confirm in one dialog; it replaces the in-place confirm rows and the popovers slice 1 removed. |
-| U7 island confirms (plugin manager, MCP servers, skills, memory, invites, team) | folded, slice 8 | The same confirm UX everywhere; each island drops its own `role=alertdialog` row. |
+| U7 island confirms (plugin manager, MCP servers, skills, memory, invites, team) | done, slice 8 | The same confirm UX everywhere; each island drops its own `role=alertdialog` row. |
 | U8 plugin modules and frames ask the page dialog | folded, slice 9 | Golden rule 1: a plugin's question uses the page's dialog, not a DOM of its own (policies first). |
 | U10 built-in Settings sections as core slot items | deferred (plans/31) | Shell-region conformance, not the thread: it does not change what a person sees in a thread, so it waits for the next regions batch. |
 
-Resume here: slice 8 (U7 island confirms through the page dialog); owner feedback round; then queued messages, the `web.thread.toolCalls` setting, "since you left".
+| 8     | ◐     | `web-ux-9-confirms` | U7: plugin manager (pack remove, revert, plugin remove), MCP server remove, skill remove, memory forget, invite revoke and team member remove ask the page dialog (`Ask*` Commands over `shell/ask-person.ts`); their in-row `role=alertdialog` rows, `confirming`/`pending` fields and styles are gone. Left as they are (U7's trap): harnesses, backlog, budgets, portals, checkpoints, triggers, workspaces, improve, approval mode, past sessions, prompts, space media and the palette's destructive checkbox. |
+
+Resume here: slice 9 (U8 plugin modules and frames ask the page dialog); owner feedback round; then queued messages, the `web.thread.toolCalls` setting, "since you left".
