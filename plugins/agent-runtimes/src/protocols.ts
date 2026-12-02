@@ -322,19 +322,30 @@ export const claudeCodeProtocol: ExternalProtocol = {
   parseLine: claudeEvents,
 }
 
+/**
+ * The sandbox a `codex exec` turn runs in. `read-only` denies every write, inside the workspace and outside it, unless the
+ * thread's mode is `full-access`: this CLI cannot park a tool call for a person, so handing it a writable sandbox would run
+ * a guarded change nobody approved (quality-web-real finding 3). A guarded action goes to the native agent instead, where
+ * the kernel's approval card decides it.
+ */
+const codexSandbox = (fullAccess: boolean) => (fullAccess ? 'workspace-write' : 'read-only')
+
 const codexArgs = (input: ExternalProtocolArgs) => [
   'exec',
   '--json',
   '--skip-git-repo-check',
   '--sandbox',
-  'workspace-write',
+  codexSandbox(input.fullAccess),
   // `codex exec` takes its model before the `resume` subcommand and the prompt, which are the turn's positionals.
   ...(input.model == null ? [] : ['--model', input.model]),
   ...(input.sessionId === null ? [] : ['resume', input.sessionId]),
   input.prompt,
 ]
 
-/** `codex exec --json --skip-git-repo-check --sandbox workspace-write [--model <id>] [resume <s>] <prompt>`, no stdin. */
+/**
+ * `codex exec --json --skip-git-repo-check --sandbox read-only|workspace-write [--model <id>] [resume <s>] <prompt>`, no
+ * stdin.
+ */
 export const codexProtocol: ExternalProtocol = {
   id: codexProtocolId,
   binary: 'codex',

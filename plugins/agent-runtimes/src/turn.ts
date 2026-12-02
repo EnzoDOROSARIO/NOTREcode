@@ -34,6 +34,10 @@ import { RemoteTurnNotDispatched, runRemoteExternalProcess } from './remote-proc
 
 const participantIdOf = (agent: string) => `agent:${agent}`
 
+/** The journal key of the sandbox policy a non-full-access external turn imposes, and the policy it names. */
+const approvalPolicyProgressKey = 'external-approval-policy'
+const approvalPolicyLabel = 'read-only'
+
 /**
  * The agent loop's step stamp, `{ runId, step, promptThrough, model }`: the metadata every message a turn posts names its
  * model in, next to the loop's own messages, so `threads.model` reads a thread's model from any page of it.
@@ -67,8 +71,16 @@ const partOf = (event: ExternalEvent): MessagePart | undefined => {
   }
 }
 
+/**
+ * The way out of a refused guarded action on a subscription runtime: this lane cannot park a call for a person, so the CLI
+ * runs in a read-only sandbox and the write is denied, not queued. The hint names the native agent, never a wider mode:
+ * widening permissions is the person's own decision, made on the approval-mode panel, not a fix a failure suggests.
+ */
+const guardedActionRoute =
+  ' A CLI turn cannot ask a person, so the thread runs read-only and a guarded write is refused instead of parked. Run that action with the native agent on the same thread (agent.run without `agent`): it waits on the approval card, and runs once you approve it.'
+
 const failureHint = (binary: string, fullAccess: boolean, protocolHint: string | undefined) =>
-  `Check that ${binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. If the CLI says its session is gone, start a fresh one: run the turn again with freshSession: true (\`mao ops run agent.run '{"threadId":"<id>","freshSession":true}'\`).${protocolHint === undefined ? '' : ` ${protocolHint}`}${fullAccess ? '' : ' This thread is not in full-access mode, so the CLI refuses any tool it would have to ask about: switch it with approvals.setMode (or `mao config set approvals.mode full-access --thread <id>`), then retry agent.run.'}`
+  `Check that ${binary} is authenticated and can run in the workspace, read its stderr in the run reason, then call agent.run again. If the CLI says its session is gone, start a fresh one: run the turn again with freshSession: true (\`mao ops run agent.run '{"threadId":"<id>","freshSession":true}'\`).${protocolHint === undefined ? '' : ` ${protocolHint}`}${fullAccess ? '' : guardedActionRoute}`
 
 /** Quota first: a provider's rate-limit text often also says "sign in to upgrade". */
 const refusalOf = (text: string): 'quota' | 'auth' | null => {
@@ -187,10 +199,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const approvalsLoaded = Option.isSome(yield* Effect.option(kernel.operation(approvalsGetMode.id)))
     const mode = approvalsLoaded ? (yield* kernel.invoke(approvalsGetMode, { thread: input.threadId }).pipe(withInvocation(as))).mode : 'restricted'
     const fullAccess = mode !== 'restricted' && isFullAccess(mode)
-    if (!fullAccess)
-      yield* Effect.logWarning(
-        `External CLI runs in ${mode} mode and refuses every tool it would ask about; if you intend unrestricted access, opt in explicitly: use --permission-mode full-access for this run, or keep it for this thread with mao config set approvals.mode full-access --thread ${input.threadId}.`,
-      )
+    /**
+     * The policy this turn starts its CLI under, journaled once before the process exists, under a key a reader can find:
+     * a subscription turn cannot park a guarded action, so a non-full-access thread runs read-only and the write is refused.
+     * It is a `Progress` entry rather than a warning because a person never reads the server log (quality-web-real finding 3).
+     */
+    if (!fullAccess) yield* scope.progress({ key: approvalPolicyProgressKey, label: approvalPolicyLabel, phase: 'started' })
     const sessionId = yield* Ref.make<string | null>(input.sessionId)
     /**
      * What the session marker stores: the account the session was opened under, and the model it was opened with, which a

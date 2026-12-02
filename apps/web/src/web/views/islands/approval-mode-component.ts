@@ -101,6 +101,7 @@ export class SetMode extends Command.Service<SetMode>()('approval-mode-island/Se
 const styles = {
   effective: css.class({ margin: 0, fontSize: 'md', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }),
   choices: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
+  scope: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   choice: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -164,6 +165,14 @@ const sourceText = (source: ModeSource): string =>
 const choiceOf = (mode: Mode): Mode => (mode === 'full-auto' ? 'full-access' : mode)
 
 const choiceFor = (mode: Mode) => choices.find(choice => choice.mode === mode)
+
+/**
+ * What this mode governs: the native agent's guarded tools. A subscription runtime cannot park a call for a person, so it
+ * runs read-only and refuses the write — saying so here keeps the panel's promise honest (quality-web-real finding 3), and
+ * the way through is the native agent, never a wider mode.
+ */
+const scopeNote =
+  'This mode governs the native agent’s guarded tools. A subscription CLI runtime (Codex, Claude Code, Vibe…) does not park an action for approval: it runs read-only and refuses the write, so ask the native agent to run it instead.'
 
 /** The full-access step: it is the only mode that removes every question, so it is confirmed, not applied. */
 const confirmView = ApprovalModeDef.fragment(h =>
@@ -262,6 +271,7 @@ export const ApprovalModeNoDeps = ApprovalModeDef.make({
               .attrs({ 'data-approval-mode-effective': model.mode, 'data-approval-mode-source': model.source })
               .class(styles.effective)
               .children(`Now: ${modeName(model.mode)} — ${sourceText(model.source)}.`),
+        model.loaded ? h.p.attr('data-approval-mode-scope', '').class(styles.scope).children(scopeNote) : [],
         model.loaded
           ? h.div
               .attr('role', 'group')

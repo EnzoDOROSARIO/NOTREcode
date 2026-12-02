@@ -20,8 +20,10 @@ import { jsonOf, short } from './protocol-lines.ts'
  * decodes its notifications. Golden rule 7 holds either way: the server is the CLI the user signed into, and this module
  * never reads or passes a Codex token.
  *
- * Approvals: nothing here can ask a person, so the thread is opened with the policy that never asks and with the
- * thread's sandbox, and a request the server sends anyway is declined rather than left waiting.
+ * Approvals: nothing here can ask a person, so the thread is opened with the policy that never asks, in a read-only
+ * sandbox unless the thread's mode is `full-access`, and a request the server sends anyway is declined rather than left
+ * waiting. A writable sandbox would run a guarded change the app never parked (quality-web-real finding 3); the guarded
+ * action belongs to the native agent, whose approval card decides it.
  */
 const codexAppServerProtocolId = 'codex-app-server'
 
@@ -37,8 +39,11 @@ const stderrLines = 20
  */
 const approvalPolicy = 'never'
 
-/** The sandbox a thread opens in: what `codex exec --sandbox workspace-write` gives one turn, so a tool writes the same places. */
-const sandbox = 'workspace-write'
+/**
+ * The sandbox a thread opens in: read-only, exactly like `codex exec --sandbox read-only`, unless the thread's mode opted
+ * out of asking (`full-access`), which keeps the writable sandbox it always had.
+ */
+const sandbox = (fullAccess: boolean) => (fullAccess ? 'workspace-write' : 'read-only')
 
 /** The decision an approval ask is answered with: the one answer that runs nothing and keeps the turn moving. */
 const declineDecision = 'decline'
@@ -254,6 +259,11 @@ export interface CodexAppServerOptions {
   readonly model?: string | null
   /** The thread id the last turn stored: the server resumes it. Null starts a thread. */
   readonly threadId?: string | null
+  /**
+   * The thread's approval mode lets every tool run unasked; only then may the thread open writable. Absent or false opens
+   * read-only, because this transport cannot park a write for a person.
+   */
+  readonly fullAccess?: boolean
   /** Registers the way to stop the server (an interrupt); the release below drops it. */
   readonly register?: (kill: Effect.Effect<void>) => void
   readonly unregister?: () => void
@@ -405,14 +415,15 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
       yield* write({ method: 'initialized' })
       const stored = options.threadId ?? null
       // Both open a thread under the same policy and sandbox: a resumed thread must not fall back to Codex's asking default.
+      const threadSandbox = sandbox(options.fullAccess === true)
       const threadReply = yield* stored === null
         ? ask(2, 'thread/start', {
             cwd: options.cwd,
             approvalPolicy,
-            sandbox,
+            sandbox: threadSandbox,
             ...(options.model == null ? {} : { model: options.model }),
           })
-        : ask(2, 'thread/resume', { threadId: stored, approvalPolicy, sandbox })
+        : ask(2, 'thread/resume', { threadId: stored, approvalPolicy, sandbox: threadSandbox })
       const started = decodeThreadReply(threadReply)
       // The server's own id when it said one; the resumed id it was asked for otherwise.
       const threadId = Option.isSome(started) ? started.value.thread.id : stored
@@ -484,6 +495,7 @@ export const runCodexAppServerTurn = <E>(
           environment: request.environment,
           model: request.model,
           threadId: request.sessionId,
+          fullAccess: request.fullAccess,
           register: kill => request.register(Effect.andThen(Ref.set(killed, true), kill)),
           unregister: request.unregister,
         })
