@@ -44,7 +44,16 @@ describe('Markdown code blocks and tables in the web app', () => {
             yield* seeAttached(page, `[data-turn="agent"] pre[data-language="ts"] code`)
             assert.strictEqual(yield* Effect.promise(() => page.locator(copy).count()), 1, 'a code block draws one copy button')
             yield* seeText(page, `button${copy}`, 'Copy')
-            const box = yield* Effect.promise(() => page.locator(copy).first().boundingBox())
+            // Measured in one page task: the timeline redraws while the turn streams, and a box read through a handle the
+            // redraw just detached is null even though the button stays on screen.
+            const box = yield* Effect.promise(() =>
+              page
+                .waitForFunction(selector => {
+                  const rect = document.querySelector(selector)?.getBoundingClientRect()
+                  return rect !== undefined && rect.width > 0 && rect.height > 0 ? { width: rect.width, height: rect.height } : null
+                }, copy)
+                .then(drawn => drawn.jsonValue()),
+            )
             assert.isNotNull(box, 'the copy button is drawn')
             if (viewport.touch === true) assert.isAtLeast(Math.min(box.width, box.height), 44, 'a finger gets a 44 px target')
             yield* paths.shoot(page, `markdown/${viewport.name}-01-code.png`)
