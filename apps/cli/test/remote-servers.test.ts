@@ -1,8 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assert, describe, it } from '@effect/vitest'
+import { assert, describe, it, vi } from '@effect/vitest'
 import { presentation } from '@maocode/cli-plugin/presentation'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { recordOutput, runCliIn, scratch, type Scratch, startCli } from './harness.ts'
+
+// A cancelled test (--bail, a timeout) is interrupted inside a 2 s hook. Its in-process `mao serve` then finishes the
+// handlers a `--server` call it was answering had started, before the listener closes: 0.3-2.0 s measured on two pinned
+// cores (taskset -c 0,1, 2026-12-02) once the server stopped waiting on the client's idle sockets. The hook gets that
+// drain.
+vi.setConfig({ hookTimeout: 6_000 })
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
