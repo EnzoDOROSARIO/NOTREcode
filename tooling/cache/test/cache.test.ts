@@ -5,7 +5,7 @@ import { Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { type CacheContext, runTask, taskKey } from '../cache.ts'
+import { type CacheContext, runTask, runVitest, taskKey } from '../cache.ts'
 import { readTree } from '../inputs.ts'
 import { type Entry, Stores } from '../store.ts'
 
@@ -63,6 +63,99 @@ const repository = Effect.gen(function* () {
 })
 
 const task: Task = { name: 'probe', command: ['node', '-e', ''], roots: ['src'], env: ['PROBE_MODE'] }
+
+/** `tooling/cache/test` → `tooling/cache` → `tooling` → this checkout, whose installed tree the fixture links. */
+const checkout = [import.meta.dirname, '..', '..', '..'].join('/')
+
+/**
+ * A fixture repository with one Vitest project and a lane that reads `data/notes.txt` through Effect's FileSystem: a file
+ * the lane needs and never imports, so the server's module graph has no edge to it. `node_modules` is a symlink to this
+ * checkout's installed tree (its lane imports `effect`), and the cache directory lives inside the fixture, so the run
+ * writes nothing into that tree.
+ */
+const fixture = (input: { readonly lane: string; readonly notes: string }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cache-' })
+    const write = (file: string, text: string) =>
+      Effect.gen(function* () {
+        yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true })
+        yield* fs.writeFileString(path.join(root, file), text)
+      })
+    yield* write('package.json', '{"type":"module","private":true}\n')
+    yield* write('.gitignore', 'node_modules\n.cache\n')
+    yield* write(
+      'vitest.config.ts',
+      `import { defineConfig } from 'vitest/config'\n\nexport default defineConfig({\n  cacheDir: '.cache/vitest',\n  test: { isolate: false, projects: [{ test: { name: 'unit', include: ['lane.test.ts'] } }] },\n})\n`,
+    )
+    yield* write('lane.test.ts', input.lane)
+    yield* write('data/notes.txt', input.notes)
+    yield* fs.symlink(path.join(checkout, 'node_modules'), path.join(root, 'node_modules'))
+    yield* sh(root, ['init', '-q'])
+    yield* sh(root, ['add', '.'])
+    yield* sh(root, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'])
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cache-store-' })
+    const pair = yield* generateSigner()
+    const context: CacheContext = {
+      cwd: root,
+      stores: [localStore(directory)],
+      trust: 'signed',
+      trusted: { keys: [{ name: 'ci', publicKey: pair.publicKey }] },
+      signer: signerFromSeed({ name: 'ci', seed: pair.seed }),
+      environment: {},
+      read: true,
+    }
+    return { root, directory, write, context }
+  })
+
+/**
+ * One lane, as a string fixture with no `node:*` import: it reads the data file beside it through Effect's FileSystem and,
+ * when `rewrite` is set, writes that file before it returns — a pass whose own inputs moved under it. It never asserts on
+ * what it read: this suite drives it in-process, so a red lane would print its `FAIL` line into this suite's own log and
+ * every reader of that log — a person or a gate scraping it — would owe it a rerun to tell the two apart. The cache's own
+ * report (`hits`/`ran`/`stored`) says which bytes a pass describes.
+ */
+const laneOf = (input: { readonly rewrite?: string } = {}) => `import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Effect, FileSystem } from 'effect'
+import { expect, test } from 'vitest'
+
+const file = new URL('./data/notes.txt', import.meta.url).pathname
+
+test('reads the data file beside it', async () => {
+  const seen = await Effect.runPromise(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const text = yield* fs.readFileString(file)
+      ${input.rewrite === undefined ? '' : `yield* fs.writeFileString(file, ${JSON.stringify(input.rewrite)})`}
+      return text
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+  expect(seen.length).toBeGreaterThan(0)
+})
+`
+
+/**
+ * One `runVitest` over the fixture, with `process.exitCode` put back afterwards: an in-process Vitest sets it when the run
+ * it drove failed, and that status belongs to the nested run, not to this suite.
+ */
+const laneRun = (context: CacheContext) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => process.exitCode),
+    () => runVitest({ context, projects: ['unit'], filters: ['lane.test.ts'], cacheable: ['unit'] }),
+    code =>
+      Effect.sync(() => {
+        process.exitCode = code
+      }),
+  )
+
+/** Entries a local store directory holds, so "nothing was written" is a count of files rather than a field of the report. */
+const storedEntries = (directory: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const files = yield* fs.readDirectory(directory, { recursive: true }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+    return files.filter(file => file.endsWith('.json')).length
+  })
 
 const keyOf = (context: CacheContext, probe: Task = task) =>
   Effect.flatMap(readTree(context.cwd), tree => Effect.map(taskKey({ task: probe, tree, context }), result => result.key))
@@ -158,5 +251,48 @@ describe('signed entries', () => {
         }),
       ).pipe(Effect.provide(layer)),
     20_000,
+  )
+})
+
+describe('runVitest', () => {
+  it.effect(
+    'does not serve a signed pass to a lane whose data file changed',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const repo = yield* fixture({ lane: laneOf(), notes: 'one\n' })
+          const first = yield* laneRun(repo.context)
+          assert.strictEqual(first.stored, 1, `the first pass is stored: ${first.notes.join(' | ')}`)
+          const warm = yield* laneRun(repo.context)
+          assert.strictEqual(warm.hits, 1, 'the same bytes reuse the pass')
+          assert.strictEqual(warm.ran, 0)
+          yield* repo.write('data/notes.txt', 'two\n')
+          const changed = yield* laneRun(repo.context)
+          assert.strictEqual(changed.hits, 0, 'a data file the lane reads and never imports is an input of its pass')
+          assert.strictEqual(changed.ran, 1, 'so the lane runs again instead of reusing a verdict about the old bytes')
+          assert.strictEqual(changed.stored, 1, 'and the pass it earned describes the new bytes')
+          assert.deepStrictEqual([...changed.failed], [], 'the lane it ran is green')
+        }),
+      ).pipe(Effect.provide(layer)),
+    120_000,
+  )
+
+  it.effect(
+    'stores nothing when the data a lane read changed before it exited green',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const repo = yield* fixture({ lane: laneOf({ rewrite: 'two\n' }), notes: 'one\n' })
+          const run = yield* laneRun(repo.context)
+          assert.deepStrictEqual([...run.failed], [], 'the lane itself passed')
+          assert.strictEqual(run.stored, 0, 'a pass whose global inputs moved is not stored')
+          assert.isTrue(
+            run.notes.some(note => note.includes('global inputs changed')),
+            `the run says why it stored nothing: ${run.notes.join(' | ')}`,
+          )
+          assert.strictEqual(yield* storedEntries(repo.directory), 0, 'the store holds nothing from this run')
+        }),
+      ).pipe(Effect.provide(layer)),
+    120_000,
   )
 })
