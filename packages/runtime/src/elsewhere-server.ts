@@ -128,11 +128,13 @@ const pairedServers = (store: ConfigStoreShape): Effect.Effect<ReadonlyArray<Web
     return decoded.value.plugins?.builtin?.['web-app']?.config?.servers ?? []
   })
 
-/** One enrolled machine, in the fields a probe reads: only the owner installation may list them. */
+/**
+ * One enrolled machine, in the fields a probe reads: `harness.peers` keeps the address and the token reference under
+ * `endpoint`, and `null` there is a machine nothing is sent to. Only the owner installation may list them.
+ */
 const EnrolledPeer = Schema.Struct({
   peerId: Schema.String,
-  url: Schema.optionalKey(Schema.String),
-  tokenRef: Schema.optionalKey(Schema.String),
+  endpoint: Schema.NullOr(Schema.Struct({ url: Schema.String, tokenRef: Schema.String })),
 })
 type EnrolledPeer = typeof EnrolledPeer.Type
 
@@ -172,9 +174,9 @@ const serverJob = (options: { readonly store: ConfigStoreShape; readonly secrets
 /** One job for an enrolled machine; one with no endpoint recorded answers `unknown` with what records one. */
 const machineJob = (options: { readonly secrets: SecretsShape }, peer: EnrolledPeer): ElsewhereProbeJob => {
   const rowId = `machine:${peer.peerId}`
-  if (peer.url === undefined || peer.tokenRef === undefined)
+  if (peer.endpoint === null)
     return { rowId, group: `http:missing:${peer.peerId}`, check: Effect.succeed({ state: 'unknown', hint: missingHint(peer.peerId) }) }
-  const normalized = normalizeEndpoint(peer.url)
+  const normalized = normalizeEndpoint(peer.endpoint.url)
   if (!normalized.ok)
     return {
       rowId,
@@ -184,7 +186,7 @@ const machineJob = (options: { readonly secrets: SecretsShape }, peer: EnrolledP
   return {
     rowId,
     group: `http:${normalized.endpoint.origin}`,
-    check: probeEndpoint({ endpoint: normalized.endpoint, tokenRef: peer.tokenRef, secrets: options.secrets, repair: reEnrollOf(peer.peerId) }).pipe(
+    check: probeEndpoint({ endpoint: normalized.endpoint, tokenRef: peer.endpoint.tokenRef, secrets: options.secrets, repair: reEnrollOf(peer.peerId) }).pipe(
       Effect.provide(FetchHttpClient.layer),
     ),
   }

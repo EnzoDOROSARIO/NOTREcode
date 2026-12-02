@@ -154,11 +154,11 @@ const scenario = (body: (peers: Readonly<Record<string, EndpointPeer>>, jobs: Re
           const secrets = yield* Secrets
           const { jobs, kernel: probeKernel } = yield* probeJobs({ store, secrets }, [
             // An enrolled machine with its own recorded endpoint and token: dialled like a paired server.
-            { peerId: 'builder', kind: 'worker', machineId: 'm-builder', url: peers.busy.url, tokenRef: 'secret:BUSY' },
+            { peerId: 'builder', kind: 'worker', machineId: 'm-builder', endpoint: { url: peers.busy.url, tokenRef: 'secret:BUSY' } },
             // One enrolled with no endpoint: it answers `unknown` with what records one, and dials nothing.
-            { peerId: 'ghost', kind: 'worker', machineId: 'm-ghost' },
+            { peerId: 'ghost', kind: 'worker', machineId: 'm-ghost', endpoint: null },
             // One enrolled the way `mao serve` prints it: ws:// maps to http, and the machine is dialled like a server.
-            { peerId: 'wsbox', kind: 'worker', machineId: 'm-wsbox', url: peers.idle.url.replace('http://', 'ws://'), tokenRef: 'secret:IDLE' },
+            { peerId: 'wsbox', kind: 'worker', machineId: 'm-wsbox', endpoint: { url: peers.idle.url.replace('http://', 'ws://'), tokenRef: 'secret:IDLE' } },
           ])
           // Composition dials nothing: every server's log is empty until a check runs.
           assert.deepStrictEqual(
