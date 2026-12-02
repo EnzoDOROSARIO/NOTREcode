@@ -135,8 +135,9 @@ live(
       yield* term.press('return')
       const opened = yield* frameMatching(
         frames,
-        seen => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'devices' && seen.text.includes('Devices ·'),
-        'the devices screen',
+        // The box and its title ("Devices · 0") are drawn before `devices.list` answers: the rows are there once it stops loading.
+        seen => seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'devices' && !seen.model.overlay.loading && seen.text.includes('Devices ·'),
+        'the devices screen with its rows',
       )
       // The code the row would otherwise lose to the id: the field a person reads first is the field printed first.
       assert.include(opened.text, 'match code ABCD-EFGH · dev_ppppppp', 'the code leads the row the long id would fill')
