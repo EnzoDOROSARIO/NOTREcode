@@ -138,13 +138,13 @@ describe('the message chrome DSH draws around the rows', () => {
         items: [
           { _tag: 'Divider', key: 'divider:m1', at },
           { _tag: 'User', key: 'm1', messageId: 'm1', author: undefined, authorName: undefined, text: 'Ship it', steer: undefined, files: [], at },
-          { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 2, ms: 72_000, open: false },
+          { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 2, failed: 1, ms: 72_000, open: false },
           { _tag: 'Prose', key: 'm2:0', messageId: 'm2', author: undefined, authorName: undefined, text: 'Shipped.', live: false, at },
           { _tag: 'Working', key: 'working', since: 0, thought: 'Reading the tests' },
         ],
       })
       s.expect(Locator.attr('data-part', 'divider')).toExist()
-      s.expect(Locator.attr('data-part', 'fold')).toHaveText('Worked for 1m 12s · 2 tool calls')
+      s.expect(Locator.attr('data-part', 'fold')).toHaveText('Worked for 1m 12s · 2 tool calls1 failed')
       s.expect(Locator.attr('data-part', 'fold')).toHaveAttribute('aria-expanded', 'false')
       s.click(Locator.attr('data-part', 'fold')).emitted(TimelineEvents.ToggledTool({ callId: 'fold:r1' }))
       s.expect(Locator.attr('data-part', 'working')).toHaveText(/Working.*Reading the tests/u)

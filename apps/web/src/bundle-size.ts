@@ -161,8 +161,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Initial 335 100 → 335 200 for the island confirms on the page dialog (slice 8, U7): 335 090 → 335 116 B gz, all of it
  * the entry's preload map (+39 B gz), which now names the `ask-person` chunk the islands share. No initial module
  * changed: `askPerson` left `page-dialog.ts` (initial) for its own module so only the islands load it.
+ *
+ * Initial 335 200 → 335 300 for the turn fold (slice 10): 335 200 → 335 256 B gz, the timeline chunk's fold over a
+ * turn's thoughts, interim text and failed calls and its failed count (the replay page imports the timeline statically,
+ * so that chunk counts as initial).
  */
-export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 335_200 } as const
+export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 335_300 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

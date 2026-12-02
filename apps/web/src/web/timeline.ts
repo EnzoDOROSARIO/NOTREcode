@@ -72,7 +72,15 @@ export const TimelineItem = Schema.Union([
    * DSH's fold: a finished turn's tool calls under one "Worked for 1m 12s" row, closed unless the reader opened it.
    * Failed calls and calls waiting on a person stay outside it. `ms` is from the message that started the turn to its last.
    */
-  Schema.TaggedStruct('Fold', { key: Schema.String, runId: Schema.String, count: Schema.Number, ms: Schema.Number, open: Schema.Boolean }),
+  Schema.TaggedStruct('Fold', {
+    key: Schema.String,
+    runId: Schema.String,
+    /** The tool calls folded, and how many of them failed: the line says both. */
+    count: Schema.Number,
+    failed: Schema.Number,
+    ms: Schema.Number,
+    open: Schema.Boolean,
+  }),
   /** A step's reasoning, posted: one collapsed "Thought" row the reader may open. */
   Schema.TaggedStruct('Thought', { key: Schema.String, text: Schema.String, open: Schema.Boolean }),
   /**
@@ -182,7 +190,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   const items: Array<Item> = []
   const expanded = new Set(input.expanded ?? [])
   // Which run each tool row belongs to, and when each run started (the message before it) and last posted.
-  const runOfTool = new Map<string, string>()
+  const runOfItem = new Map<string, string>()
   const runSpan = new Map<string, { start: number; end: number }>()
   let lastHumanAt = 0
   // The time of the message before the current one: a long gap or a new day earns a divider.
@@ -230,6 +238,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       const key = `${message.id}:${index}`
       if (part._tag === 'Text' && part.text.trim() !== '') {
         items.push({ _tag: 'Prose', key, messageId: message.id, author, authorName, text: part.text, live: false, at: message.at })
+        if (runId !== '') runOfItem.set(key, runId)
         author = undefined
         authorName = undefined
       }
@@ -237,10 +246,11 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
         const thought = Option.getOrUndefined(decodeReasoning(part.data))
         if (thought !== undefined && thought.text.trim() !== '')
           items.push({ _tag: 'Thought', key: `thought:${key}`, text: thought.text, open: expanded.has(`thought:${key}`) })
+        if (runId !== '') runOfItem.set(`thought:${key}`, runId)
       }
       if (part._tag === 'ToolCall') {
         drawn.add(callKey(stamp, part.callId))
-        if (runId !== '') runOfTool.set(toolKey(stamp, part.callId, key), runId)
+        if (runId !== '') runOfItem.set(toolKey(stamp, part.callId, key), runId)
         items.push({
           _tag: 'Tool',
           key: toolKey(stamp, part.callId, key),
@@ -286,7 +296,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
         })
   }
   if (input.busy) shown.push({ _tag: 'Working', key: 'working', since: lastHumanAt, thought: lastLine(input.live.reasoning ?? '') })
-  return foldWork({ items: shown, runOfTool, runSpan, running, expanded, pinned: input.pinned ?? (() => false) })
+  return foldWork({ items: shown, runOfItem, runSpan, running, expanded, pinned: input.pinned ?? (() => false) })
 }
 
 /** A person's message after 30 minutes of quiet, on another day than the one before, or the thread's first. */
@@ -308,25 +318,37 @@ const lastLine = (text: string): string =>
  */
 const foldWork = (input: {
   readonly items: ReadonlyArray<Item>
-  readonly runOfTool: ReadonlyMap<string, string>
+  readonly runOfItem: ReadonlyMap<string, string>
   readonly runSpan: ReadonlyMap<string, { readonly start: number; readonly end: number }>
   readonly running: string
   readonly expanded: ReadonlySet<string>
   readonly pinned: (tool: string) => boolean
 }): ReadonlyArray<Item> => {
+  // The answer is the run's last text: it stays in view below the fold.
+  const answers = new Set<string>()
+  const lastProse = new Map<string, string>()
+  for (const item of input.items) {
+    const run = input.runOfItem.get(item.key)
+    if (item._tag === 'Prose' && run !== undefined) lastProse.set(run, item.key)
+  }
+  for (const key of lastProse.values()) answers.add(key)
   const runOf = (item: Item): string | undefined => {
-    if (item._tag !== 'Tool' || item.status !== 'done' || input.pinned(item.tool)) return undefined
-    const run = input.runOfTool.get(item.key)
+    if (answers.has(item.key)) return undefined
+    if (item._tag === 'Tool' && (item.status === 'approval' || item.status === 'running' || input.pinned(item.tool))) return undefined
+    if (item._tag !== 'Tool' && item._tag !== 'Prose' && item._tag !== 'Thought') return undefined
+    const run = input.runOfItem.get(item.key)
     return run === undefined || run === input.running ? undefined : run
   }
-  const counts = new Map<string, number>()
+  const counts = new Map<string, { calls: number; failed: number }>()
   // A row the reader opened keeps its fold open: a finished run never hides what someone was reading.
   const opened = new Set<string>()
   for (const item of input.items) {
     const run = runOf(item)
     if (run === undefined) continue
-    counts.set(run, (counts.get(run) ?? 0) + 1)
-    if (item._tag === 'Tool' && input.expanded.has(item.callId)) opened.add(run)
+    const count = counts.get(run) ?? { calls: 0, failed: 0 }
+    if (item._tag === 'Tool') counts.set(run, { calls: count.calls + 1, failed: count.failed + (item.status === 'failed' ? 1 : 0) })
+    else counts.set(run, count)
+    if ((item._tag === 'Tool' && input.expanded.has(item.callId)) || (item._tag === 'Thought' && item.open)) opened.add(run)
   }
   const placed = new Set<string>()
   return input.items.flatMap((item): ReadonlyArray<Item> => {
@@ -337,7 +359,16 @@ const foldWork = (input: {
     if (placed.has(key)) return open ? [item] : []
     placed.add(key)
     const span = input.runSpan.get(run)
-    const fold: Item = { _tag: 'Fold', key, runId: run, count: counts.get(run) ?? 0, ms: span === undefined ? 0 : Math.max(0, span.end - span.start), open }
+    const count = counts.get(run) ?? { calls: 0, failed: 0 }
+    const fold: Item = {
+      _tag: 'Fold',
+      key,
+      runId: run,
+      count: count.calls,
+      failed: count.failed,
+      ms: span === undefined ? 0 : Math.max(0, span.end - span.start),
+      open,
+    }
     return open ? [fold, item] : [fold]
   })
 }

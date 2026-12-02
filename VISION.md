@@ -319,6 +319,9 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 63. ◐ Above the composer, the thread's todos, goal, queued messages, background jobs and subagents stack in one ordered dock, and a thread's reminders live in one reminders part instead of a header popover. missing: queued messages, and setting a reminder from the part itself (the palette and the CLI set one today).
 64. ◐ A thread that cannot run yet says exactly what is missing and offers the one action that fixes it, instead of a generic setup hint. missing: a button that runs the step from a remote page (it names the host command today), and the same state inside an open thread whose model went away.
 65. ◐ Every question the web page asks (purge a thread, remove a plugin, a plugin's own confirm) is one dialog, a bottom sheet on a phone, answered by a person or, where the question allows, by an agent through the same commands. missing: the remaining island confirms (backlog, budgets, checkpoints and the others), and the TUI's dialog.
+66. ○ A finished turn folds everything between the person's message and the answer (tool calls, thoughts, interim text) into one "Worked for" line, and each tool row inside still opens on its own. missing: folding thoughts, interim text and failed calls with the tool calls.
+67. ○ The thread's column has a handle on its edge to make the conversation wider or narrower, kept per panel. missing: the handle.
+68. ○ Every tool row in the timeline is drawn by the plugin that owns the tool, core tools included: its label, icon, a one-line summary of its input, a result line, and its own body when opened (file lines, a diff, command output, matches, an image). missing: the tool view contribution, and the core plugins' views.
 
 ## 11. Distribution: federation, fleet, relay and pools
 

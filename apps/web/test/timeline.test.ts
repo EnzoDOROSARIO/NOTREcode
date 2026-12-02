@@ -53,8 +53,9 @@ describe('timeline', () => {
       rows(input({ messages, busy, live: { runId: busy ? 'r2' : '', step: 2, text: '', calls: [] } })).map(item =>
         item._tag === 'TurnEnd' ? `end:${item.runId}` : item._tag,
       )
-    assert.deepStrictEqual(tags(true), ['User', 'Prose', 'Prose', 'end:r1', 'User', 'Prose', 'Working'])
-    assert.deepStrictEqual(tags(false), ['User', 'Prose', 'Prose', 'end:r1', 'User', 'Prose', 'end:r2'])
+    // A finished turn folds its interim steps above its answer; the one still running shows every step.
+    assert.deepStrictEqual(tags(true), ['User', 'Fold', 'Prose', 'end:r1', 'User', 'Prose', 'Working'])
+    assert.deepStrictEqual(tags(false), ['User', 'Fold', 'Prose', 'end:r1', 'User', 'Prose', 'end:r2'])
   })
 
   it('a human message inside a run (a steer, a request for changes) leaves that run one footer, after its last step', () => {
@@ -68,7 +69,7 @@ describe('timeline', () => {
       rows(input({ messages, busy, live: { runId: busy ? 'r1' : '', step: 3, text: '', calls: [] } })).map(item =>
         item._tag === 'TurnEnd' ? `end:${item.runId}` : item._tag,
       )
-    assert.deepStrictEqual(tags(false), ['User', 'Prose', 'User', 'Prose', 'end:r1'], 'one footer, so one turn-footer slot')
+    assert.deepStrictEqual(tags(false), ['User', 'Fold', 'User', 'Prose', 'end:r1'], 'one footer, so one turn-footer slot')
     assert.deepStrictEqual(tags(true), ['User', 'Prose', 'User', 'Prose', 'Working'], 'no footer while the run goes on, and the working line')
   })
 
@@ -285,17 +286,18 @@ describe('timeline model changes', () => {
       ]),
     ]
     const tags = rows(input({ messages })).map(item => (item._tag === 'Notice' ? `notice:${item.text}` : item._tag))
+    // The notices stay in view; the interim answer folds above the last one.
     assert.deepStrictEqual(tags, [
       'User',
       'notice:Model scripted/default',
-      'Prose',
+      'Fold',
       'notice:Model primary/m → backup/m · high (failover: primary/m failed: rate-limited)',
       'Prose',
       'TurnEnd',
     ])
   })
 
-  it('folds a finished turn’s settled tool calls under one "Worked for" row, keeps a failed one out, and opens on request', () => {
+  it('folds everything a finished turn did before its answer under one "Worked for" row, failed calls counted, and opens on request', () => {
     // A step's call and its result carry the same step stamp: that pair is one row.
     const call = (seq: number, callId: string, step: number) =>
       message(seq, agent, [
@@ -319,8 +321,14 @@ describe('timeline model changes', () => {
     ]
     const shut = rows(input({ messages }))
     assert.deepStrictEqual(
-      shut.map(item => (item._tag === 'Fold' ? `fold:${item.count}:${item.ms}:${item.open}` : item._tag === 'Tool' ? `tool:${item.status}` : item._tag)),
-      ['User', 'fold:2:72000:false', 'tool:failed', 'Prose', 'TurnEnd'],
+      shut.map(item =>
+        item._tag === 'Fold'
+          ? `fold:${item.count}:${item.ms}:${item.open}${item.failed === 0 ? '' : `:failed${item.failed}`}`
+          : item._tag === 'Tool'
+            ? `tool:${item.status}`
+            : item._tag,
+      ),
+      ['User', 'fold:3:72000:false:failed1', 'Prose', 'TurnEnd'],
     )
     const open = rows(input({ messages, expanded: ['fold:r1'] }))
     assert.deepStrictEqual(
@@ -334,7 +342,7 @@ describe('timeline model changes', () => {
     )
   })
 
-  it('draws the working line with the newest thinking line while a turn runs, and a posted thought as one closed row', () => {
+  it('draws the working line with the newest thinking line while a turn runs, and a finished turn’s thought inside its fold', () => {
     const asked = message(1_000, me, [{ _tag: 'Text', text: 'Think' }])
     const working = rows(input({ messages: [asked], busy: true, live: { runId: 'r1', step: 1, text: '', reasoning: 'first\nsecond\n', calls: [] } }))
     assert.deepStrictEqual(working.at(-1), { _tag: 'Working', key: 'working', since: 1_000, thought: 'second' })
@@ -346,7 +354,7 @@ describe('timeline model changes', () => {
     const settled = rows(input({ messages: [asked, thought] }))
     assert.deepStrictEqual(
       settled.map(item => (item._tag === 'Thought' ? `thought:${item.open}` : item._tag)),
-      ['User', 'thought:false', 'Prose', 'TurnEnd'],
+      ['User', 'Fold', 'Prose', 'TurnEnd'],
     )
   })
 

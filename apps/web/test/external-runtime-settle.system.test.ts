@@ -2,6 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { openSession, platform, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { openFolds } from './fixtures/folds.ts'
 
 /**
  * A thread whose turn runs on an external CLI, in a real browser (VISION §10.55): the `claude-code` runtime spawns the
@@ -73,6 +74,9 @@ const Detail = Schema.fromJsonString(Schema.Struct({ state: Schema.String }))
  */
 const settled = <R>(page: Page, viewport: Viewport, shoot: (name: string) => Effect.Effect<void, unknown, R>) =>
   Effect.gen(function* () {
+    // The fixture's last text is its answer; its first reply, before the tool call, folds with the finished turn.
+    yield* seeText(page, '#messages', 'done')
+    yield* openFolds(page)
     yield* seeText(page, '#messages', reply)
     yield* shoot(`external-settle-${viewport.name}.png`)
     yield* seeVisible(page, '[data-part="composer-seat"] button[aria-label="Send"]', 15_000)

@@ -295,6 +295,7 @@ const styles = {
     '&[aria-expanded="true"] > [data-part="fold-chevron"]': { transform: 'rotate(90deg)' },
     phone: { minHeight: '44px' },
   }),
+  foldFailed: css.class({ color: 'danger-ink', '&::before': { content: '"· "', color: 'fg-subtle' } }),
   thoughtBody: css.class({
     margin: 0,
     marginLeft: 0.5,
@@ -554,7 +555,8 @@ export const Timeline = TimelineDef.make({
               .on('click', TimelineMessage.ToggledTool({ callId: item.key }))
               .children(
                 h.span.class(iconMasks.chevron).attr('data-part', 'fold-chevron').attr('aria-hidden', 'true'),
-                `Worked for ${elapsed(item.ms)} · ${item.count} ${item.count === 1 ? 'tool call' : 'tool calls'}`,
+                [`Worked for ${elapsed(item.ms)}`, ...(item.count === 0 ? [] : [`${item.count} ${item.count === 1 ? 'tool call' : 'tool calls'}`])].join(' · '),
+                ...(item.failed === 0 ? [] : [h.span.class(styles.foldFailed).attr('data-part', 'fold-failed').children(`${item.failed} failed`)]),
               ),
           ]
         case 'Thought':

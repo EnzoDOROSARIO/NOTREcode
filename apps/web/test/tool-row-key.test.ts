@@ -64,7 +64,8 @@ describe('a tool row keeps its key from the live step to its posted message', ()
 
   it('keeps two stamped steps that reuse a provider call id apart', () => {
     const posted = [message(2, [stamp('r1', 1), call('c1')]), message(3, [stamp('r1', 2), call('c1')])]
-    const keys = toolRows(timelineItems(input({ messages: posted }))).map(row => row.key)
+    // The run is over, so its calls fold: open the fold to read the rows.
+    const keys = toolRows(timelineItems(input({ messages: posted, expanded: ['fold:r1'] }))).map(row => row.key)
     assert.strictEqual(keys.length, 2)
     assert.strictEqual(new Set(keys).size, 2, 'the step disambiguates the call id')
 

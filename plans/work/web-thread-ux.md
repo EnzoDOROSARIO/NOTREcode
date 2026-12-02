@@ -95,4 +95,12 @@ Fleet orders handed to this plan (lead, 2026-12-02), from `next-twenty-u14.md`:
 
 | 9     | ◐     | `web-ux-10-plugin-dialog` | U8: `PageDialog` and the host moved to `@maocode/web-plugin/dialog` (with `askPerson` in `/ask-person`), so a plugin's island asks like the page's own; a `Module` gets `api.dialog.ask`/`confirm` and a `Frame` sends `mao.ask` and reads `mao.answer`, both asked in the entry's plugin name (`registerContributions({ dialogs })`, `DialogUnavailable` without one). The policies island's rule removal asks through it. Missing: a screenshot of a frame's question (the frame fixtures ask nothing yet). |
 
-Resume here: owner feedback round; then queued messages, the `web.thread.toolCalls` setting, "since you left".
+Owner review 2026-12-03 (DSH screenshots): three more slices.
+
+| Slice | What | Decision |
+| ----- | ---- | -------- |
+| 10 | One fold per finished turn: everything between the person's message and the answer (tool calls, failed ones too, thoughts, interim prose, notices) under "Worked for … · N steps", the answer below it; each tool row inside still opens on its own. | DECIDED: plugin cards (a question, a checks receipt) stay outside, as before. |
+| 11 | A width handle on the thread column's edge (DSH's `widthHandle`): drag wider or narrower, double-click resets; per panel, remembered for the next panel. | DECIDED |
+| 12 | Tool rows drawn by plugins: a `ToolView` contribution names a tool's label, icon, the input field its head shows and the result fields its meta shows, as data (the head draws with no chunk), and an optional body component (Read: lines with numbers, Edit: a diff, Bash: command and output, Grep: matches, images: a thumbnail). The core tools are contributed by their own plugins; a tool nobody describes gets the generic row. | DECIDED: PRINCIPLES 11 and golden rule 1 already require it; the timeline's own `Format.toolLabel` + JSON was the special case. |
+
+Resume here: slice 10; then queued messages, the `web.thread.toolCalls` setting, "since you left".

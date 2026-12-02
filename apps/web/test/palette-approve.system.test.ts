@@ -94,6 +94,8 @@ describe('web: deciding a parked tool call from the palette', () => {
           yield* seeDetached(page, '#approval')
           yield* seeText(page, '#messages', 'Dropped.')
           yield* seeAttached(page, '#run-state[data-state="completed"]')
+          // The rejected call folds with the rest of its finished turn: open it to read the row.
+          yield* openFolds(page)
           // Nothing parked a third time: the second call is answered, and the first keeps its own one result.
           assert.deepStrictEqual(yield* toolStatuses(page), ['done', 'failed'], 'one row per call: approved, then rejected')
           assert.isAtMost(yield* Effect.promise(() => page.locator('[data-part="turn-footer"]').count()), 2, 'two footers for the two runs')
