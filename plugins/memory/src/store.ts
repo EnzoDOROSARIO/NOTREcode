@@ -208,7 +208,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           ...(input.scope === undefined ? [] : [sql`n.scope = ${input.scope}`]),
           ...(input.kind === undefined ? [] : [sql`n.kind = ${input.kind}`]),
           ...(input.project === undefined ? [] : [sql`n.project = ${input.project}`]),
-        ])} ORDER BY n.created_at DESC, n.id DESC LIMIT ${input.limit}`,
+        ])} ORDER BY n.created_at DESC, n.rowid DESC LIMIT ${input.limit}`,
       ),
 
     /** Records which older notes a judge said this one replaces. The older notes are untouched: a suggestion, not a delete. */
@@ -258,7 +258,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
           ),
           ...(input.scope === undefined ? [] : [sql`n.scope = ${input.scope}`]),
           ...current(input.includeSuperseded),
-        ])} ORDER BY n.created_at DESC, n.id DESC LIMIT ${input.limit}`,
+        ])} ORDER BY n.created_at DESC, n.rowid DESC LIMIT ${input.limit}`,
       ),
 
     /**
@@ -274,7 +274,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
             ...(input.thread === undefined ? [] : [sql`n.thread = ${input.thread}`]),
           ]),
           sql`n.superseded_by IS NULL`,
-        ])} ORDER BY n.created_at DESC, n.id DESC LIMIT ${input.limit}`,
+        ])} ORDER BY n.created_at DESC, n.rowid DESC LIMIT ${input.limit}`,
       ),
   }
 }
