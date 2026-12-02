@@ -195,9 +195,9 @@
     },
     {
       "id": "live-tree",
-      "title": "The tree updates itself as people and agents change it",
-      "summary": "spaces.watch follows one space: a page created, moved, renamed or removed and media stored, each carrying identities and a kind, never the text. The notice travels on the events-bus, so a second process on the same database sees it.",
-      "surfaces": ["web", "cli"],
+      "title": "Changes to a space reach the processes following it",
+      "summary": "spaces.watch follows one space and delivers an event per change — a page created, moved, renamed or removed, media stored — each carrying identities and a kind, never the text. The events-bus carries it, so a second kernel on the same database sees it. This is event delivery, not a browser refresh: no test or capture yet shows a Spaces panel updating without a reload, so browser live refresh is not demonstrated.",
+      "surfaces": ["server"],
       "operations": ["spaces.watch"],
       "proof": [
         {
