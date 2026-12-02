@@ -493,3 +493,39 @@ against that listener, no substitute port was chosen, and neither existing serve
    run even with zero worker run directories. The account probe needed a longer configured bound on this host. The
    operator still assembled the exact `execution` binding and did the review, relay and queue registration by hand.
    Stopped only the pilot worker window. The coordinator stayed up (`HTTP 200`); native integration stayed disabled.
+
+## Cutover step 2
+
+**Production publish held.** Rebuilt `~/fleet/mao-coord` at `origin/main`
+`6e6b7bdbfff559d9b36b58a5c93b469f522394fd` and respawned only its existing tmux `serve` pane. The M4 could reach
+<http://100.117.188.61:7361> (`HTTP 200`); `ss -ltnp` showed the same process on fleet `:7362`. The `:7340`, `:7351`,
+and `:7352` listeners kept their original PIDs, and `dev.maocode.fleetloop` stayed running. Production integration
+queue and remote push stayed off.
+
+1. Wrote one native-only Vibe canary, `m12-canary-02` / `en20`, owning only `docs/guide/fleet-landing-gates.md`: document
+   verification of the published receipt SHA independently on origin. Served `plans.previewOrders` and the read-only
+   `order-handoff … dispatch` preflight accepted packet digest `f60bb1754393e56bba3fb78779c912308eb07acd69fd7b103a931a59ef3b8f43`
+   at that base. Kept the item in `inbox`; no `backlog.start`, model turn, native enqueue, legacy dispatch row, canary
+   branch, or push. Re-preview the packet on current main before any start.
+2. The coordinator and pilot worker launcher still use the same OS identity (UID 1000), including both persistent homes.
+   There is no separate, approved writer for this lane; the existing cachyos deploy credential is the read-only path.
+   The coordinator had no SSH agent socket or Git SSH override. A second directory or `0600` key under the same UID
+   would not isolate a production writer from the worker or agent tools. No credential was installed, forwarded, or
+   exercised for a production write. Keep native push off until an approved repo-scoped writer runs under an identity
+   inaccessible to the Vibe worker. The legacy fleet can continue its other orders.
+3. The native host lock cannot fence the legacy writer on `m1-perso`. The M4 LaunchAgent can hand it another batch as
+   soon as a legacy row arrives; disjoint order IDs or a momentarily empty queue do not reserve `origin/main` for the
+   native writer. Added M21 (`gm12-21-shared-writer-window`) to the cutover plan for a shared publish window that holds
+   legacy rows without stopping intake or consuming them. No production config, writer permissions, scripts or queue
+   policy changed. The new writer identity remains a separate operator prerequisite.
+4. On cachyos, ran the unchanged eight-gate manifest commands on a disposable checkout with a separate bare `origin`,
+   empty homes, and no production credentials. Frozen install, typecheck, lint, formatting, regeneration, map and
+   feature checks passed. The first regeneration run failed with a full `/tmp` (`SQLITE_FULL`); a private disk-backed
+   `TMPDIR` made the exact check pass, without changing code or clearing shared temporary files. The unfiltered tests
+   gate was red: the sealed home lacked Playwright's pinned Chromium, among other failures. No narrower suite or
+   timeout-only rerun can turn that into a passing production gate.
+5. The same test run passed the focused bare-origin fixtures for six-entry gates and red-member isolation, trusted
+   repair and genuine conflict, source pin, moved remote base, host lock and restart recovery. Those fixture receipts
+   do not qualify a real queued gate run. Still unverified: one- then six-entry landing with real green gates in the
+   served path, the isolated production writer window, and a published canary SHA. Resume only after those prerequisites
+   are met and M21 can be proved with legacy intake live.
