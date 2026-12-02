@@ -114,7 +114,7 @@ describe('a revoked team grant ends the watches it authorized', () => {
         assert.isDefined(ended, 'the watch of a removed member ends instead of streaming forever')
         assert.isTrue(ended !== undefined && Exit.isFailure(ended), 'and it ends with a refusal, never a clean close')
         assert.include(JSON.stringify(ended), 'OperationDenied', 'the end names the refusal')
-        assert.include(JSON.stringify(ended), 'no longer holds this team’s grant', 'and why the grant is gone')
+        assert.include(JSON.stringify(ended), 'capability was revoked by the owner', 'and why the grant is gone')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     60_000,
   )
