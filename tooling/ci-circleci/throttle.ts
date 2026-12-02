@@ -1,7 +1,7 @@
 /* oxlint-disable antislop/no-export-bag -- one throttle seam: the pure policy, the state helpers and the flag parser are what the CLI and the test share, and folding them into a class would hide that decide() reads no environment. */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Config, Console, Effect, FileSystem, Layer, Option, Path, Schema, Stdio, Stream } from 'effect'
+import { Config, Console, Effect, FileSystem, Layer, Option, Path, Schema, Stdio, Stream, type PlatformError } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpIncomingMessage } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -29,6 +29,14 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * `git ls-remote origin refs/heads/main`, keeps `~/.cache/maocode/ci-throttle.json` (the last trigger and today's count)
  * and starts the project's pipeline definition with `POST /api/v2/project/<slug>/pipeline/run` and `CIRCLECI_TOKEN`, which
  * is never printed.
+ *
+ * One decision is one critical section: the state read, the decision and the POST run while the kernel lock on
+ * `<state>.lock` is held (`flock(1)` on the Linux lane, `lockf(1)` on the owner's macOS host), so two processes cannot
+ * both read "no earlier trigger" and both spend. The spend is recorded before it happens: an `inFlight` marker is written
+ * atomically before the POST, replaced by the normal receipt once CircleCI answers, and kept when the reply never
+ * arrived — a second run then refuses to spend on the same SHA. An unread budget skips too: a write needs a read spend.
+ * Only evidence clears a marker (a conclusive refusal, or `--reconcile-pipeline <id>` reading the authenticated pipeline
+ * and its reported revision).
  */
 
 /** A run at most once an hour: the Free plan is 30,000 credits a month, so a busy day cannot spend the month in a burst. */
@@ -78,7 +86,20 @@ const MAX_INSIGHTS_PAGES = 20
 /** Reading a page takes a second; a period read that takes longer is worth less than the decision it holds up. */
 const INSIGHTS_TIMEOUT = '20 seconds'
 
-const pipelineRunUrl = (projectSlug: string) => `https://circleci.com/api/v2/project/${projectSlug}/pipeline/run`
+/**
+ * The CircleCI API base. `CIRCLECI_API_BASE` names it so a proof can point this tool at a loopback server: the token goes
+ * there, so the owner keeps the default and only a rehearsal sets it.
+ */
+const DEFAULT_API_BASE = 'https://circleci.com'
+
+/**
+ * How long the state lock waits for the process that holds it. One decision runs a 20 s Insights read, so the wait is
+ * longer than the read: the waiter then sees the receipt the holder wrote instead of racing past it.
+ */
+const LOCK_WAIT_SECONDS = 30
+
+const pipelineRunUrl = (input: { readonly apiBase: string; readonly projectSlug: string }) =>
+  `${input.apiBase}/api/v2/project/${input.projectSlug}/pipeline/run`
 
 /**
  * The credits reading: `GET /api/v2/insights/<slug>/workflows/<workflow>?all-branches=true` — the same Insights endpoint
@@ -86,17 +107,26 @@ const pipelineRunUrl = (projectSlug: string) => `https://circleci.com/api/v2/pro
  * https://circleci.com/docs/api/v2/index.html (Insights). Credits are the account's, not the branch's, so a
  * pull-request run that spends them counts against the month too.
  */
-export const insightsRunsRequest = (input: { readonly projectSlug: string; readonly workflowName: string; readonly pageToken?: string | null }) => ({
+export const insightsRunsRequest = (input: {
+  readonly projectSlug: string
+  readonly workflowName: string
+  readonly pageToken?: string | null
+  readonly apiBase?: string
+}) => ({
   url:
-    `https://circleci.com/api/v2/insights/${input.projectSlug}/workflows/${input.workflowName}?all-branches=true` +
+    `${input.apiBase ?? DEFAULT_API_BASE}/api/v2/insights/${input.projectSlug}/workflows/${input.workflowName}?all-branches=true` +
     (input.pageToken === undefined || input.pageToken === null || input.pageToken === '' ? '' : `&page-token=${encodeURIComponent(input.pageToken)}`),
 })
 
 const usage = `usage: node tooling/ci-circleci/throttle.ts --once [flags]
+       node tooling/ci-circleci/throttle.ts --reconcile-pipeline <id> [flags]
 
 Starts at most one CircleCI pipeline for main, at most once an hour, after a burst settles, inside the free credits.
+The state file is read, decided on and posted while flock(1)/lockf(1) holds <state>.lock, and a trigger whose reply never
+arrived stays pending until --reconcile-pipeline names the pipeline it created.
 
   --once                        decide, and start the pipeline when the rules say yes
+  --reconcile-pipeline <id>     record pipeline <id> as the run a pending trigger actually started (needs CIRCLECI_TOKEN)
   --plan-credits <n>            credits the plan allows a month, less what this period spent (default ${FREE_CREDITS_PER_MONTH}, the Free plan)
   --period-start <date>         the day this billing period started (default the first day of this UTC month)
   --credits-per-run <n>         credits one pipeline costs (default ${CREDITS_PER_FULL_RUN}, what CircleCI's Insights API measured for pipeline #645)
@@ -109,20 +139,42 @@ Starts at most one CircleCI pipeline for main, at most once an hour, after a bur
   --definition-id <id>          the pipeline definition to run (default ${DEFAULT_DEFINITION_ID})
   --help                        this text
 
-Environment: CIRCLECI_TOKEN (a personal API token from https://app.circleci.com/settings/user/tokens) and HOME.`
+Environment: CIRCLECI_TOKEN (a personal API token from https://app.circleci.com/settings/user/tokens), CIRCLECI_API_BASE
+(the API base, default ${DEFAULT_API_BASE}; a rehearsal points it at a loopback server, never the owner) and HOME.`
 
 class ThrottleFailed extends Schema.TaggedError<ThrottleFailed>()('ThrottleFailed', {
   message: Schema.String,
   hint: Schema.String,
+  /**
+   * Whether the POST this failure came from may have started a pipeline: `not-accepted` means nothing was sent or CircleCI
+   * refused outright, so the in-flight marker can go; `ambiguous` means the trigger may have been accepted, so it stays.
+   */
+  outcome: Schema.optional(Schema.Literals(['not-accepted', 'ambiguous'])),
 }) {}
 
 const TriggeredRun = Schema.Struct({ sha: Schema.String, at: Schema.String })
+
+/**
+ * A trigger whose POST was sent and whose acceptance is unknown: a connection that dropped, a reply this tool could not
+ * read, or a process that died between the POST and its receipt. Written before the POST and cleared only by evidence.
+ */
+const InFlightTrigger = Schema.Struct({
+  sha: Schema.String,
+  at: Schema.String,
+  state: Schema.Literal('in-flight'),
+})
+
+/** What a reconcile recorded: the pipeline a person named, and the revision CircleCI reports it checked out. */
+const Reconciled = Schema.Struct({ pipelineId: Schema.String, revision: Schema.String, at: Schema.String })
 
 /** What the state file holds: the last pipeline this tool started, and how many it started on `day` (UTC). */
 export const ThrottleState = Schema.Struct({
   lastTriggered: Schema.NullOr(TriggeredRun),
   day: Schema.String,
   runsToday: Schema.Int,
+  /** A file written before the fence holds none: the marker is optional so the old receipt still reads. */
+  inFlight: Schema.optional(Schema.NullOr(InFlightTrigger)),
+  lastReconciled: Schema.optional(Schema.NullOr(Reconciled)),
 })
 
 export type ThrottleState = typeof ThrottleState.Type
@@ -159,6 +211,16 @@ export interface DecideInput {
   readonly creditsPerRun: number
   /** Triggers already started today, from the state file: rule 4 spends the day's allowance, not only the hour's. */
   readonly runsToday: number
+  /**
+   * A trigger whose acceptance nobody confirmed yet: starting another would spend twice on one SHA and hide the first
+   * spend, so it holds every write until a person reconciles it. Absent in a state written before the fence.
+   */
+  readonly inFlight?: { readonly sha: string; readonly at: string } | null
+  /**
+   * Whether this answer may start a pipeline. A preview with no token cannot spend, so an unread budget holds a write and
+   * still prints what it would have done; it defaults to `true` because every other caller decides a real run.
+   */
+  readonly write?: boolean
   readonly policy: Policy
 }
 
@@ -240,6 +302,7 @@ export const creditsThisPeriod = (input: {
   readonly projectSlug: string
   readonly workflowName: string
   readonly periodStart: Date
+  readonly apiBase?: string
 }): Effect.Effect<CreditsReading, never, HttpClient.HttpClient> =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
@@ -285,8 +348,35 @@ const creditsLabel = (input: DecideInput) =>
     : `credits: unread (${input.credits.why}), so ${input.creditsLeft} left assumes the whole plan`
 
 export const decide = (input: DecideInput): Decision => {
-  const decision = policyDecision(input)
+  const decision = inFlightHold(input) ?? unreadBudgetHold(input) ?? policyDecision(input)
   return { trigger: decision.trigger, reason: `${decision.reason}; ${creditsLabel(input)}` }
+}
+
+/**
+ * A POST already went out for an earlier attempt and nobody has confirmed whether CircleCI accepted it. Starting another
+ * would spend twice on one SHA and leave the first spend unaccounted, so the marker holds every write until a person
+ * brings evidence: `--reconcile-pipeline <id>`. A guessed retry delay is exactly the double spend this refuses.
+ */
+const inFlightHold = (input: DecideInput): Decision | null => {
+  const pending = input.inFlight
+  if (pending === undefined || pending === null) return null
+  return {
+    trigger: false,
+    reason: `pending: a pipeline start for main ${short(pending.sha)} at ${pending.at} is unconfirmed, and a second trigger would spend twice on one SHA; next: read https://app.circleci.com/pipelines for the pipeline that attempt created, then run --reconcile-pipeline <id> (no run starts until then)`,
+  }
+}
+
+/**
+ * Insights is the only reading of this period's spend, so a write waits for it: the old fallback assumed the whole plan
+ * and could start a run on a month that had already spent it. The read is retryable — the next tick asks again — and a
+ * preview with no token cannot spend, so it still prints.
+ */
+const unreadBudgetHold = (input: DecideInput): Decision | null => {
+  if (input.credits.tag === 'read' || input.write === false) return null
+  return {
+    trigger: false,
+    reason: `unread budget: ${input.credits.why}, so no pipeline starts on an assumed plan; the read is retryable, and the next tick decides again once Insights answers`,
+  }
 }
 
 const policyDecision = (input: DecideInput): Decision => {
@@ -342,6 +432,55 @@ export const stateAfterTrigger = (input: { readonly state: ThrottleState; readon
   runsToday: runsTodayOf(input) + 1,
 })
 
+/** The marker as written, or `null` when nothing is pending: a state file from before the fence holds none. */
+const inFlightOf = (state: ThrottleState): { readonly sha: string; readonly at: string } | null => {
+  const pending = state.inFlight
+  return pending === undefined || pending === null ? null : { sha: pending.sha, at: pending.at }
+}
+
+/**
+ * The receipt written before the POST: the attempt's SHA and instant, tagged in-flight. It is the only record that a
+ * trigger may already have spent, so it is on disk before the request leaves.
+ */
+const stateWithInFlight = (input: { readonly state: ThrottleState; readonly marker: { readonly sha: string; readonly at: string } }): ThrottleState => ({
+  lastTriggered: input.state.lastTriggered,
+  day: input.state.day,
+  runsToday: input.state.runsToday,
+  inFlight: { sha: input.marker.sha, at: input.marker.at, state: 'in-flight' },
+})
+
+/** The state before an attempt, with its marker gone: what a conclusive refusal or a successful reconcile leaves. */
+const stateWithoutInFlight = (state: ThrottleState): ThrottleState => {
+  const kept: ThrottleState = { lastTriggered: state.lastTriggered, day: state.day, runsToday: state.runsToday }
+  const reconciled = state.lastReconciled
+  return reconciled === undefined || reconciled === null ? kept : { ...kept, lastReconciled: reconciled }
+}
+
+/**
+ * The normal receipt after CircleCI accepted the POST: the attempt counted on the day it started, timed at the attempt,
+ * and no marker. The SHA is the one observed when the attempt began, because the reply names no revision.
+ */
+const stateAfterAccepted = (input: { readonly state: ThrottleState; readonly marker: { readonly sha: string; readonly at: string } }): ThrottleState =>
+  stateAfterTrigger({ state: stateWithoutInFlight(input.state), now: new Date(input.marker.at), mainSha: input.marker.sha })
+
+/**
+ * The receipt a reconcile writes: the revision CircleCI reports — never the SHA observed before the POST, since the
+ * branch may have moved — counted on the day the unconfirmed attempt was made, plus the pipeline id as its evidence.
+ */
+const stateAfterReconcile = (input: {
+  readonly state: ThrottleState
+  readonly triggeredAt: Date
+  readonly pipelineId: string
+  readonly revision: string
+  readonly createdAt: Date
+  readonly learnedAt: Date
+}): ThrottleState => ({
+  lastTriggered: { sha: input.revision, at: input.createdAt.toISOString() },
+  day: dayOf(input.triggeredAt),
+  runsToday: (input.state.day === dayOf(input.triggeredAt) ? input.state.runsToday : 0) + 1,
+  lastReconciled: { pipelineId: input.pipelineId, revision: input.revision, at: input.learnedAt.toISOString() },
+})
+
 /** The last trigger as a clock, or `null` when the file holds no usable one yet. */
 export const lastTriggeredOf = (state: ThrottleState) => {
   if (state.lastTriggered === null) return null
@@ -365,7 +504,11 @@ interface Options {
   definitionId: string
 }
 
-type ParsedArgs = { readonly tag: 'options'; readonly options: Options } | { readonly tag: 'help' } | { readonly tag: 'problem'; readonly problem: string }
+type ParsedArgs =
+  | { readonly tag: 'options'; readonly options: Options }
+  | { readonly tag: 'reconcile'; readonly id: string; readonly options: Options }
+  | { readonly tag: 'help' }
+  | { readonly tag: 'problem'; readonly problem: string }
 
 const policyOf = (options: Options): Policy => ({
   minIntervalMinutes: options.minIntervalMinutes,
@@ -387,6 +530,7 @@ export const parseArgs = (input: { readonly args: ReadonlyArray<string>; readonl
     definitionId: DEFAULT_DEFINITION_ID,
   }
   let once = false
+  let reconcile: string | null = null
   for (let index = 0; index < input.args.length; index += 1) {
     const arg = input.args[index] ?? ''
     if (arg === '--help') return { tag: 'help' }
@@ -404,12 +548,17 @@ export const parseArgs = (input: { readonly args: ReadonlyArray<string>; readonl
       arg !== '--period-start' &&
       arg !== '--credits-per-run' &&
       arg !== '--project-slug' &&
-      arg !== '--definition-id'
+      arg !== '--definition-id' &&
+      arg !== '--reconcile-pipeline'
     )
       return { tag: 'problem', problem: `unknown argument '${arg}'` }
     const value = input.args[index + 1]
     if (value === undefined || value === '') return { tag: 'problem', problem: `${arg} needs a value (see --help)` }
     index += 1
+    if (arg === '--reconcile-pipeline') {
+      reconcile = value
+      continue
+    }
     if (arg === '--repo') {
       options.repo = value
       continue
@@ -440,6 +589,8 @@ export const parseArgs = (input: { readonly args: ReadonlyArray<string>; readonl
     if (arg === '--plan-credits') options.planCredits = number
     if (arg === '--credits-per-run') options.creditsPerRun = number
   }
+  if (reconcile !== null && once) return { tag: 'problem', problem: 'use --once or --reconcile-pipeline <id>, not both (see --help)' }
+  if (reconcile !== null) return { tag: 'reconcile', id: reconcile, options }
   if (!once) return { tag: 'problem', problem: 'nothing to do without --once (see --help)' }
   return { tag: 'options', options }
 }
@@ -510,8 +661,102 @@ const writeState = (input: { readonly file: string; readonly state: ThrottleStat
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     yield* fs.makeDirectory(path.dirname(input.file), { recursive: true })
-    yield* fs.writeFileString(input.file, yield* Schema.encodeEffect(stateJson)(input.state))
+    const next = `${input.file}.tmp`
+    yield* fs.writeFileString(next, yield* Schema.encodeEffect(stateJson)(input.state))
+    // One rename on one filesystem: a concurrent reader sees the old receipt or the new one, never half a JSON document.
+    yield* fs.rename(next, input.file)
   })
+
+/** The first non-empty line of what a child said: enough for a message, never a whole log. */
+const firstLine = (text: string) =>
+  text
+    .split('\n')
+    .map(line => line.trim())
+    .find(line => line.length > 0) ?? ''
+
+/** The path two throttle processes on one host contend on: one lock per state file, beside it. */
+const lockPathOf = (stateFile: string) => `${stateFile}.lock`
+
+/** The line the holder prints once its kernel lock is held: the only evidence the path is ours. */
+const lockReadyLine = 'held'
+
+/** What `flock`/`lockf` runs: print the ready line, then block on stdin until the caller's scope closes. */
+const lockHolderScript = `printf "%s\\n" ${lockReadyLine}; IFS= read -r _`
+
+/**
+ * The two tools that take a kernel advisory lock on one path and drop it when the holder dies: util-linux `flock(1)` on
+ * the Linux lane, `lockf(1)` on the owner's macOS host. Each host uses the one it has, and this tool fails closed on a
+ * host with neither rather than deciding without the lock.
+ */
+const lockCommand = (input: { readonly tool: 'flock' | 'lockf'; readonly path: string }) =>
+  input.tool === 'flock'
+    ? ChildProcess.make('flock', ['-x', '-w', String(LOCK_WAIT_SECONDS), input.path, '/bin/sh', '-c', lockHolderScript])
+    : ChildProcess.make('lockf', ['-k', '-t', String(LOCK_WAIT_SECONDS), input.path, '/bin/sh', '-c', lockHolderScript])
+
+const lockFailure = (input: { readonly path: string; readonly message: string; readonly detail: string }) =>
+  new ThrottleFailed({
+    message: input.message,
+    hint: `${input.detail === '' ? '' : `${input.detail} `}One throttle process per state path runs at a time, and this one could not hold ${input.path}. Wait for the process that holds it, or check that flock(1) (util-linux) or lockf(1) is installed, then run it again.`,
+  })
+
+const spawnLockHolder = Effect.fn('ci throttle lock')(function* (path: string) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  for (const tool of ['flock', 'lockf'] as const) {
+    const spawned = yield* Effect.option(spawner.spawn(lockCommand({ tool, path })))
+    if (Option.isSome(spawned)) return { handle: spawned.value, tool }
+  }
+  return yield* new ThrottleFailed(lockFailure({ path, message: `neither flock(1) nor lockf(1) could be started to lock ${path}`, detail: '' }))
+})
+
+/**
+ * Runs `body` while this host's lock for `path` is held: the state read, the decision and the POST are one critical
+ * section, so two processes cannot both read "no earlier trigger" and both spend. The lock is taken before the state is
+ * read and released when the body ends; a process that dies mid-body releases it too, because its descriptor closes.
+ */
+const withStateLock = <A, E, R>(input: {
+  readonly path: string
+  readonly body: Effect.Effect<A, E, R>
+}): Effect.Effect<A, E | ThrottleFailed | PlatformError.PlatformError, R | ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path> =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      yield* fs.makeDirectory(path.dirname(input.path), { recursive: true })
+      const holder = yield* spawnLockHolder(input.path)
+      const ready = yield* Stream.runHead(Stream.splitLines(Stream.decodeText(holder.handle.stdout))).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+      if (Option.isNone(ready) || ready.value.trim() !== lockReadyLine) {
+        const said = yield* Stream.runFold(
+          Stream.decodeText(holder.handle.stderr),
+          () => '',
+          (all, text) => `${all}${text}`,
+        ).pipe(Effect.orElseSucceed(() => ''))
+        const code = yield* holder.handle.exitCode.pipe(Effect.orElseSucceed(() => 1))
+        return yield* Effect.fail(
+          lockFailure({
+            path: input.path,
+            message: `the lock on ${input.path} was not free within ${LOCK_WAIT_SECONDS}s`,
+            detail: `${firstLine(said) === '' ? `${holder.tool} exited ${Number(code)}.` : `${firstLine(said)}.`}`,
+          }),
+        )
+      }
+      // The lock is held. Keep stdin open: the holder's `read` ends when it closes, which releases the lock.
+      yield* Effect.forkChild(Stream.run(Stream.never, holder.handle.stdin).pipe(Effect.catchCause(() => Effect.void)))
+      // The body and the holder's exit race: a holder that goes away mid-decision is a lock nobody holds.
+      const lost = holder.handle.exitCode.pipe(
+        Effect.catchCause(() => Effect.succeed(1)),
+        Effect.flatMap(code =>
+          Effect.fail(
+            lockFailure({
+              path: input.path,
+              message: `the lock on ${input.path} was released while this process worked (the holder exited ${Number(code)})`,
+              detail: '',
+            }),
+          ),
+        ),
+      )
+      return yield* Effect.raceFirst(input.body, lost)
+    }),
+  )
 
 const PipelineStarted = Schema.Struct({ id: Schema.optional(Schema.String), number: Schema.optional(Schema.Number) })
 
@@ -520,12 +765,23 @@ const PipelineStarted = Schema.Struct({ id: Schema.optional(Schema.String), numb
  * GitHub App project has no `gh/org/repo` slug, so its route is `/pipeline/run`, not `/pipeline`). Body shape from
  * https://circleci.com/docs/api/v2/index.html (Pipeline → "[Recommended] Trigger a new pipeline").
  */
-export const pipelineRunRequest = (input: { readonly projectSlug: string; readonly definitionId: string; readonly branch: string }) => ({
-  url: pipelineRunUrl(input.projectSlug),
+export const pipelineRunRequest = (input: {
+  readonly projectSlug: string
+  readonly definitionId: string
+  readonly branch: string
+  readonly apiBase?: string
+}) => ({
+  url: pipelineRunUrl({ apiBase: input.apiBase ?? DEFAULT_API_BASE, projectSlug: input.projectSlug }),
   body: { definition_id: input.definitionId, config: { branch: input.branch }, checkout: { branch: input.branch } },
 })
 
-export const startPipeline = (input: { readonly token: string; readonly sha: string; readonly projectSlug: string; readonly definitionId: string }) =>
+export const startPipeline = (input: {
+  readonly token: string
+  readonly sha: string
+  readonly projectSlug: string
+  readonly definitionId: string
+  readonly apiBase?: string
+}) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
     const run = pipelineRunRequest({ ...input, branch: 'main' })
@@ -538,6 +794,7 @@ export const startPipeline = (input: { readonly token: string; readonly sha: str
           new ThrottleFailed({
             message: `the pipeline trigger for main ${short(input.sha)} could not be encoded as JSON`,
             hint: 'Report this: the request builder in tooling/ci-circleci/throttle.ts sends a plain object, so an encoding failure is a bug in this tool.',
+            outcome: 'not-accepted',
           }),
       ),
     )
@@ -546,7 +803,8 @@ export const startPipeline = (input: { readonly token: string; readonly sha: str
         error =>
           new ThrottleFailed({
             message: `the CircleCI API could not be reached: ${error.message}`,
-            hint: 'Check this machine can reach https://circleci.com, then run it again.',
+            hint: `A POST that never got an answer may still have started a pipeline, so this trigger stays pending: read https://app.circleci.com/pipelines for a pipeline created after this attempt, then run --reconcile-pipeline <id>.`,
+            outcome: 'ambiguous',
           }),
       ),
     )
@@ -566,7 +824,8 @@ export const startPipeline = (input: { readonly token: string; readonly sha: str
         () =>
           new ThrottleFailed({
             message: `CircleCI accepted a pipeline for main ${short(input.sha)} but answered no pipeline id`,
-            hint: 'Read the pipeline on https://app.circleci.com/pipelines to confirm it started.',
+            hint: 'The trigger was accepted, so it may be spending: read the pipeline on https://app.circleci.com/pipelines and run --reconcile-pipeline <id> with it; no run starts until then.',
+            outcome: 'ambiguous',
           }),
       ),
     )
@@ -592,6 +851,221 @@ export const refusalOf = (input: { readonly summary: string; readonly status: nu
   return { message: `${input.summary}: HTTP ${input.status}${message === '' ? '' : `, ${message}`}`, hint: input.nextStep }
 }
 
+/**
+ * The evidence one pipeline answers, cut from CircleCI's v2 "Get a pipeline" shape (openapi.yml) to what a reconcile
+ * checks: its project, its branch, when it was created and the revision it checked out.
+ */
+const PipelineEvidenceBody = Schema.Struct({
+  id: Schema.optional(Schema.String),
+  project_slug: Schema.optional(Schema.String),
+  created_at: Schema.optional(Schema.String),
+  state: Schema.optional(Schema.String),
+  vcs: Schema.optional(
+    Schema.Struct({
+      branch: Schema.optional(Schema.String),
+      revision: Schema.optional(Schema.String),
+    }),
+  ),
+})
+
+/** What CircleCI says about one pipeline, as a reconcile reads it: absent fields stay `null`, never guessed. */
+const pipelineEvidenceOf = (input: { readonly fallbackId: string; readonly body: typeof PipelineEvidenceBody.Type }) => {
+  const createdAt = input.body.created_at === undefined ? null : new Date(Date.parse(input.body.created_at))
+  return {
+    id: input.body.id ?? input.fallbackId,
+    projectSlug: input.body.project_slug ?? null,
+    branch: input.body.vcs?.branch ?? null,
+    revision: input.body.vcs?.revision ?? null,
+    state: input.body.state ?? null,
+    createdAt: createdAt === null || Number.isNaN(createdAt.getTime()) ? null : createdAt,
+  }
+}
+
+const pipelineByIdRequest = (input: { readonly apiBase: string; readonly pipelineId: string }) => ({
+  url: `${input.apiBase}/api/v2/pipeline/${encodeURIComponent(input.pipelineId)}`,
+})
+
+/**
+ * What CircleCI says about one pipeline, read with the same token that sent the trigger: a reconcile's only source of
+ * truth. A refusal or an unreadable body fails instead of guessing, and the caller keeps the in-flight marker.
+ */
+const readPipeline = Effect.fn('ci throttle read pipeline')(function* (input: {
+  readonly token: string
+  readonly apiBase: string
+  readonly pipelineId: string
+}) {
+  const client = yield* HttpClient.HttpClient
+  const request = HttpClientRequest.get(pipelineByIdRequest(input).url).pipe(
+    HttpClientRequest.acceptJson,
+    HttpClientRequest.setHeader('circle-token', input.token),
+  )
+  const response = yield* client.execute(request).pipe(
+    Effect.mapError(
+      error =>
+        new ThrottleFailed({
+          message: `CircleCI could not be reached to describe pipeline ${input.pipelineId}: ${error.message}`,
+          hint: 'Check this machine can reach https://circleci.com, then run --reconcile-pipeline again; the pending trigger stays held until its evidence is read.',
+          outcome: 'ambiguous',
+        }),
+    ),
+  )
+  if (response.status >= 400) {
+    const body = yield* response.text.pipe(Effect.orElseSucceed(() => ''))
+    return yield* new ThrottleFailed(
+      refusalOf({
+        summary: `CircleCI refused to describe pipeline ${input.pipelineId}`,
+        status: response.status,
+        body,
+        nextStep: `Check the pipeline id on https://app.circleci.com/pipelines, then run --reconcile-pipeline <id> again; the pending trigger stays held until a pipeline matches.`,
+      }),
+    )
+  }
+  const body = yield* HttpIncomingMessage.schemaBodyJson(PipelineEvidenceBody)(response).pipe(
+    Effect.mapError(
+      () =>
+        new ThrottleFailed({
+          message: `CircleCI answered a body this tool cannot read for pipeline ${input.pipelineId}`,
+          hint: 'Run --reconcile-pipeline again; the pending trigger stays held until its evidence is read.',
+          outcome: 'ambiguous',
+        }),
+    ),
+  )
+  return pipelineEvidenceOf({ fallbackId: input.pipelineId, body })
+})
+
+const tokenOf = Config.String('CIRCLECI_TOKEN').pipe(Config.withDefault(''))
+
+const apiBaseOf = Config.String('CIRCLECI_API_BASE').pipe(Config.withDefault(DEFAULT_API_BASE))
+
+const reconcileHint =
+  'Read https://app.circleci.com/pipelines for the pipeline that attempt created, then run --reconcile-pipeline <id> with its id; the pending trigger stays held until a pipeline matches.'
+
+/**
+ * One decision, and only when it can spend: hold the state lock, read the state and the period's spend, decide, then write
+ * the in-flight marker before the POST. The marker is replaced by the receipt on a conclusive acceptance or refusal and
+ * kept on an ambiguous one, so a process that dies mid-POST leaves a state the next run refuses to spend past.
+ */
+const once = Effect.fn('ci throttle decide')(function* (input: { readonly options: Options; readonly apiBase: string }) {
+  const options = input.options
+  const now = new Date()
+  const main = yield* readMain({ repo: options.repo })
+  return yield* withStateLock({
+    path: lockPathOf(options.stateFile),
+    body: Effect.gen(function* () {
+      const state = yield* readState({ file: options.stateFile })
+      const token = yield* tokenOf
+      const credits =
+        token === ''
+          ? unreadReading("CIRCLECI_TOKEN is unset, so this period's spend cannot be read")
+          : yield* creditsThisPeriod({
+              token,
+              projectSlug: options.projectSlug,
+              workflowName: DEFAULT_WORKFLOW_NAME,
+              periodStart: options.periodStart ?? periodStartOf(now),
+              apiBase: input.apiBase,
+            })
+      const decision = decide({
+        now,
+        mainSha: main.sha,
+        mainCommittedAt: main.committedAt,
+        lastTriggered: lastTriggeredOf(state),
+        inFlight: inFlightOf(state),
+        write: token !== '',
+        credits,
+        creditsLeft: credits.tag === 'read' ? creditsLeftOf({ planCredits: options.planCredits, used: credits.used }) : options.planCredits,
+        daysLeftInPeriod: daysLeftInPeriod(now),
+        creditsPerRun: options.creditsPerRun,
+        runsToday: runsTodayOf({ state, now }),
+        policy: policyOf(options),
+      })
+      if (!decision.trigger) return yield* Console.log(`no run: ${decision.reason}`)
+      if (token === '') {
+        yield* Console.log(`would run: ${decision.reason}`)
+        return yield* Console.log(
+          'no pipeline started: CIRCLECI_TOKEN is unset. next: create a personal API token at https://app.circleci.com/settings/user/tokens, then export CIRCLECI_TOKEN=<token> (or store it with `mao secrets set CIRCLECI_TOKEN`) for the hourly run.',
+        )
+      }
+      const marker = { sha: main.sha, at: now.toISOString() }
+      const pending = stateWithInFlight({ state, marker })
+      yield* writeState({ file: options.stateFile, state: pending })
+      const started = yield* startPipeline({
+        token,
+        sha: main.sha,
+        projectSlug: options.projectSlug,
+        definitionId: options.definitionId,
+        apiBase: input.apiBase,
+      }).pipe(
+        // Only a conclusive refusal may drop the marker: an ambiguous reply may have started a pipeline that is spending.
+        Effect.catchTag('ThrottleFailed', error =>
+          error.outcome === 'not-accepted'
+            ? writeState({ file: options.stateFile, state: stateWithoutInFlight(pending) }).pipe(Effect.andThen(Effect.fail(error)))
+            : Effect.fail(error),
+        ),
+      )
+      yield* writeState({ file: options.stateFile, state: stateAfterAccepted({ state: pending, marker }) })
+      yield* Console.log(`started pipeline ${started} for main ${short(main.sha)}: ${decision.reason}`)
+    }),
+  })
+})
+
+/**
+ * A person's evidence for a pending trigger: CircleCI's own record of the pipeline. It must belong to this project, run
+ * `main`, be created at or after the attempt, and name a revision; only then is the attempt counted once, with the
+ * revision CircleCI reports — the SHA observed before the POST is not assumed to be the branch's checkout.
+ */
+const reconcile = (input: { readonly options: Options; readonly pipelineId: string; readonly apiBase: string }) =>
+  withStateLock({
+    path: lockPathOf(input.options.stateFile),
+    body: Effect.gen(function* () {
+      const state = yield* readState({ file: input.options.stateFile })
+      const pending = inFlightOf(state)
+      if (pending === null)
+        return yield* Console.log(
+          `nothing to reconcile: ${input.options.stateFile} holds no in-flight trigger, so every triggered pipeline already has its receipt`,
+        )
+      const token = yield* tokenOf
+      if (token === '')
+        return yield* new ThrottleFailed({
+          message: `reconciling pipeline ${input.pipelineId} needs CIRCLECI_TOKEN`,
+          hint: 'Create a personal API token at https://app.circleci.com/settings/user/tokens, then export CIRCLECI_TOKEN=<token> and run --reconcile-pipeline again; the pending trigger stays held until then.',
+        })
+      const evidence = yield* readPipeline({ token, apiBase: input.apiBase, pipelineId: input.pipelineId })
+      const triggeredAt = new Date(Date.parse(pending.at))
+      const problems: string[] = []
+      if (evidence.projectSlug !== input.options.projectSlug)
+        problems.push(`it belongs to ${evidence.projectSlug === null ? 'no project' : evidence.projectSlug}, not ${input.options.projectSlug}`)
+      if (evidence.branch !== 'main') problems.push(`it ran ${evidence.branch === null ? 'no branch' : `branch ${evidence.branch}`}, not main`)
+      if (evidence.createdAt === null) problems.push('CircleCI reports no creation time for it')
+      else if (!Number.isNaN(triggeredAt.getTime()) && evidence.createdAt.getTime() < triggeredAt.getTime())
+        problems.push(`it was created at ${evidence.createdAt.toISOString()}, before the attempt at ${pending.at}`)
+      if (evidence.revision === null) problems.push('CircleCI reports no revision for it')
+      if (problems.length > 0)
+        return yield* new ThrottleFailed({
+          message: `pipeline ${input.pipelineId} is not evidence of the trigger for main ${short(pending.sha)}: ${problems.join('; ')}`,
+          hint: reconcileHint,
+        })
+      const createdAt = evidence.createdAt
+      const revision = evidence.revision
+      if (createdAt === null || revision === null)
+        return yield* Effect.die('unreachable: the evidence checks above refused a pipeline without a creation time or revision')
+      yield* writeState({
+        file: input.options.stateFile,
+        state: stateAfterReconcile({
+          state,
+          triggeredAt,
+          pipelineId: evidence.id,
+          revision,
+          createdAt,
+          learnedAt: new Date(),
+        }),
+      })
+      const moved = revision === pending.sha ? '' : `; CircleCI checked out ${short(revision)}, not the ${short(pending.sha)} observed before the POST`
+      yield* Console.log(
+        `reconciled pipeline ${input.pipelineId} for main ${short(revision)} (state ${evidence.state ?? 'unread'}, created ${createdAt.toISOString()}): the attempt at ${pending.at} is accepted and counted once${moved}`,
+      )
+    }),
+  })
+
 const program = Effect.gen(function* () {
   const args = yield* (yield* Stdio.Stdio).args
   const path = yield* Path.Path
@@ -603,42 +1077,9 @@ const program = Effect.gen(function* () {
   })
   if (parsed.tag === 'help') return yield* Console.log(usage)
   if (parsed.tag === 'problem') return yield* new ThrottleFailed({ message: parsed.problem, hint: usage })
-  const options = parsed.options
-  const now = new Date()
-  const main = yield* readMain({ repo: options.repo })
-  const state = yield* readState({ file: options.stateFile })
-  const token = yield* Config.String('CIRCLECI_TOKEN').pipe(Config.withDefault(''))
-  const credits =
-    token === ''
-      ? unreadReading("CIRCLECI_TOKEN is unset, so this period's spend cannot be read")
-      : yield* creditsThisPeriod({
-          token,
-          projectSlug: options.projectSlug,
-          workflowName: DEFAULT_WORKFLOW_NAME,
-          periodStart: options.periodStart ?? periodStartOf(now),
-        })
-  const decision = decide({
-    now,
-    mainSha: main.sha,
-    mainCommittedAt: main.committedAt,
-    lastTriggered: lastTriggeredOf(state),
-    credits,
-    creditsLeft: credits.tag === 'read' ? creditsLeftOf({ planCredits: options.planCredits, used: credits.used }) : options.planCredits,
-    daysLeftInPeriod: daysLeftInPeriod(now),
-    creditsPerRun: options.creditsPerRun,
-    runsToday: runsTodayOf({ state, now }),
-    policy: policyOf(options),
-  })
-  if (!decision.trigger) return yield* Console.log(`no run: ${decision.reason}`)
-  if (token === '') {
-    yield* Console.log(`would run: ${decision.reason}`)
-    return yield* Console.log(
-      'no pipeline started: CIRCLECI_TOKEN is unset. next: create a personal API token at https://app.circleci.com/settings/user/tokens, then export CIRCLECI_TOKEN=<token> (or store it with `mao secrets set CIRCLECI_TOKEN`) for the hourly run.',
-    )
-  }
-  const started = yield* startPipeline({ token, sha: main.sha, projectSlug: options.projectSlug, definitionId: options.definitionId })
-  yield* writeState({ file: options.stateFile, state: stateAfterTrigger({ state, now, mainSha: main.sha }) })
-  yield* Console.log(`started pipeline ${started} for main ${short(main.sha)}: ${decision.reason}`)
+  const apiBase = yield* apiBaseOf
+  if (parsed.tag === 'reconcile') return yield* reconcile({ options: parsed.options, pipelineId: parsed.id, apiBase })
+  return yield* once({ options: parsed.options, apiBase })
 })
 
 /**
