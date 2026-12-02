@@ -382,8 +382,8 @@ Ranked by how much each blocks an owner watching a real run. Each one is an orde
 
 ## Cutover step 1 (2026-12-02)
 
-**Held before dispatch.** The requested HTTP endpoint for `mao-coord` is `http://100.117.188.61:7352`. On cachyos,
-`ss -ltnp` showed that the existing `mao-live` process (PID 3036561) owns both `100.117.188.61:7351` (web) and
+**Initial preflight (before the resumed attempt below).** The original HTTP endpoint requested for `mao-coord` was
+`http://100.117.188.61:7352`. On cachyos, `ss -ltnp` showed that the existing `mao-live` process (PID 3036561) owns both `100.117.188.61:7351` (web) and
 `100.117.188.61:7352` (its fleet worker listener). A fresh home does not isolate TCP ports. No bind or login was attempted
 against that listener, no substitute port was chosen, and neither existing server (`:7340`, `mao-live`) was changed.
 `launchctl print` showed `dev.maocode.fleetloop` running on the M4; it was not paused.
@@ -402,7 +402,7 @@ against that listener, no substitute port was chosen, and neither existing serve
 3. Neither `pending-orders.txt` nor `land-remote.txt` received the canary. The M4's `git ls-remote` saw no
    `refs/heads/gm12-canary-01`. There is no attempt, exact candidate SHA, hand-back or canary lander verdict.
 
-### Gaps and resume conditions
+### Initial gaps
 
 1. Resolve the `:7352` allocation without interrupting the existing installation. Once a distinct HTTP and fleet listener
    are authorized, start the dedicated tmux service and verify served owner access plus `fleet workers`. Enroll exactly
@@ -419,3 +419,36 @@ against that listener, no substitute port was chosen, and neither existing serve
 4. Served dispatch, worker placement and complete edit return, manual review, SHA-pinned relay, and legacy landing remain
    unverified. Only after the worker's reviewed result is pinned should the M4 fetch and push that exact SHA non-forced,
    verify the remote ref, and queue `gm12-canary-01`. Check `land-queue.log` and independently confirm publication.
+
+### Resumed attempt: coordinator up, strict Vibe lease refused
+
+1. `ss -ltnp` showed the authorized pair free. Tmux `mao-coord` now serves HTTP at <http://100.117.188.61:7361> and
+   fleet WebSocket at `ws://100.117.188.61:7362`; HTTP returned 200, and owner CLI calls reached the served installation.
+   Login from a cachyos terminal: `~/fleet/bin/mao-coord web login --remote-url http://100.117.188.61:7361`.
+   The fresh checkout was fast-forwarded to `origin/main` `ad7dc73dba73943122f89f21b2f490501c94f2cd` and rebuilt with
+   the frozen offline install. `ad7dc73db` is also the first report's `PUSHED` verdict, verified on `origin/main`.
+2. Served `fleet workers` showed one `cachy-coord` slot, Vibe 3.1.5 available on cachyos, and 207,084,666,880 free bytes.
+   The coordinator registered the target-local keyed Vibe profile as `vibe-cachy-coord`. No credential was copied and
+   no alternate provider was selected. Native integration was disabled. The existing servers and bash LaunchAgent stayed up.
+3. Re-previewed the same item `b5p9` on that base (digest `8bc9a1e40cd4ab17df0c2058a133381aa327f0c9a9b849d62769c0825293e625`).
+   The revised worker proof does not assume `.git` in a snapshot. `order-handoff … dispatch` checked the clean base;
+   `backlog.ready` returned `ready: true`. `ops describe` still returned `not_found` for `backlog.start` and
+   `plans.previewOrders`. The helper still emitted top-level `model`, so the single served start used the packet's exact
+   base and instructions and manually supplied `execution: { workerId: "cachy-coord", account: "vibe-cachy-coord", model:
+   "deepseek-v4-1-flash-1017" }` instead, with no top-level `model` or host fallback.
+4. `backlog.start` returned success and moved the item to `doing`, but `runs.get` showed run
+   `4a871800-8ebd-4e71-8b49-de66631eccff` failed in thread `229b2d20-f055-4971-b3c2-48fb94e2839a`:
+   `ExternalAgentFailure: no vibe account can take a strict vibe turn` (sign-in unknown). Direct `accounts.status` and
+   `accounts.quota` both said `unknown`; the pinned adapter cannot read the plan allowance from this CLI login. This is
+   not evidence the profile is signed out or out of credit. Strict bound leasing requires verified auth and fresh
+   positive quota, so it stopped before worker launch. `runs.inspect` was unavailable because tracing is off;
+   `runs.get` supplied the failure and null output. The workspace was clean and empty over the pinned base, the worker
+   had zero outstanding jobs, cached blobs and run directories, and the item had no completed attempt receipt. No model
+   turn ran; no `ranOn`, edit-return receipt, human review or checked candidate SHA exists.
+5. The approved `gm12-4-canary-01` passed the unchanged receipt branch guard and reached the empty-attempt refusal.
+   Neither canary branch exists on origin; no canary row or `VERDICT` was seen in the legacy queues or log. Nothing was
+   relayed. Preserved the failed run, item, workspace and evidence under the isolated lane; no replay. Stopped only the
+   idle pilot worker window and left the coordinator running (`HTTP 200` after cleanup).
+6. Resume only once this remote Vibe lane can supply fresh positive auth and quota to strict admission. Reconcile the
+   preserved failed attempt and recheck the main pin before authorizing any continuation. Do not remove the binding,
+   fabricate quota evidence, or route the same item through bash.
