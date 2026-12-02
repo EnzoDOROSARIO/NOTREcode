@@ -1,9 +1,9 @@
 import { Kernel, OperationDenied, type Participant, WireError } from '@maocode/kernel'
 import type { ProtocolRange } from '@maocode/transport'
 import { Effect, Option, Schema, Stream } from 'effect'
-import { HttpClientRequest } from 'effect/http'
+import { HttpClientRequest, type HttpClientResponse } from 'effect/http'
 import { type FederatedParticipant, type SignedCapability, type SignedHostRecord, resourcesAnnounce } from './contracts.ts'
-import { type FederationStorageFailure, HostUnreachable, PeerCallFailed, UnknownResource } from './errors.ts'
+import { type FederationStorageFailure, HostUnreachable, InvalidRecord, PeerCallFailed, UnknownResource } from './errors.ts'
 import type { KeyIdentity } from './identity.ts'
 import { ParticipantWire } from './participant.ts'
 import type { PeerError } from './peer-contracts.ts'
@@ -223,6 +223,43 @@ const announce = (signed: SignedHostRecord) =>
     yield* kernel.invoke(resourcesAnnounce, signed).pipe(Effect.ignore)
   })
 
+/** What a watch or a unary call is opening, for the move it may have to follow and the error it reports at the cap. */
+interface MoveOptions {
+  readonly resource: string
+  readonly opening: 'call' | 'watch'
+}
+
+const movedTooOften = (options: MoveOptions) =>
+  new UnknownResource({
+    resource: options.resource,
+    reason: `the resource moved more than ${maxMoveHops} times in one ${options.opening}`,
+    hint: options.opening === 'watch' ? 're-resolve the resource and subscribe again' : 're-resolve the resource and retry',
+  })
+
+/**
+ * One hop of the owner-signed redirect handshake a unary call and a watch share: a 409 carrying this resource's `Redirect`
+ * is verified and stored here, so the next attempt resolves the new host and signs a fresh request for it. `true` means
+ * another attempt may run; `false` means the answer is no redirect at all, which stays the caller's own error path.
+ *
+ * A signed record for another resource is never this resource's move: following it would make this caller sign a request
+ * for an address it was never pointed at. The cap is the same one, so a host that keeps redirecting settles instead of
+ * looping, and each attempt is one bounded request, never an unbounded retry.
+ */
+const followMove = Effect.fn('federation follow move')(function* (deps: FederationDeps, options: MoveOptions, hop: number, json: Json) {
+  const redirect = decodeRedirect(json)
+  if (Option.isNone(redirect)) return false
+  const host = redirect.value.host
+  if (host.record.resource !== options.resource) {
+    return yield* new InvalidRecord({
+      reason: `a 409 answer names a move of ${host.record.resource}, not of ${options.resource}`,
+      hint: 'only the owner signs a move; re-resolve this resource, and ask that installation to export it again if it still redirects',
+    })
+  }
+  if (hop >= maxMoveHops) return yield* movedTooOften(options)
+  yield* announce(host)
+  return true
+})
+
 /** One signed unary call to the installation hosting `resource`, following an owner-signed redirect. */
 const peerCall = (deps: FederationDeps, options: PeerCallOptions): Effect.Effect<Json, PeerError | OperationDenied, Kernel> =>
   Effect.gen(function* () {
@@ -232,12 +269,8 @@ const peerCall = (deps: FederationDeps, options: PeerCallOptions): Effect.Effect
         const response = yield* post(deps, `${host.record.url}/federation/call`, body, budgetOf(options))
         const json = asAnswer(yield* response.json.pipe(Effect.mapError(unreachable(host.record.url))))
         if (response.status === 200) return yield* decodeJson(json).pipe(Effect.mapError(error => unreachable(host.record.url)(error)))
-        if (response.status === 409 && hop < maxMoveHops) {
-          const redirect = decodeRedirect(json)
-          if (Option.isSome(redirect)) {
-            yield* announce(redirect.value.host)
-            return yield* attempt(hop + 1)
-          }
+        if (response.status === 409 && (yield* followMove(deps, { resource: options.resource, opening: 'call' }, hop, json))) {
+          return yield* attempt(hop + 1)
         }
         return yield* failWire(options.operation, host.record.installation, json)
       })
@@ -248,12 +281,22 @@ const peerCall = (deps: FederationDeps, options: PeerCallOptions): Effect.Effect
 const peerWatch = (deps: FederationDeps, options: PeerCallOptions): Stream.Stream<Json, PeerError | OperationDenied, Kernel> =>
   Stream.unwrap(
     Effect.gen(function* () {
-      const { host, body } = yield* prepared(deps, options)
-      const response = yield* post(deps, `${host.record.url}/federation/watch`, body, budgetOf(options))
-      if (response.status !== 200) {
-        const json = asAnswer(yield* response.json.pipe(Effect.mapError(unreachable(host.record.url))))
-        return yield* failWire(options.operation, host.record.installation, json)
-      }
+      const open = (
+        hop: number,
+      ): Effect.Effect<{ readonly host: SignedHostRecord; readonly response: HttpClientResponse.HttpClientResponse }, PeerError | OperationDenied, Kernel> =>
+        Effect.gen(function* () {
+          const { host, body } = yield* prepared(deps, options)
+          const response = yield* post(deps, `${host.record.url}/federation/watch`, body, budgetOf(options))
+          if (response.status === 200) return { host, response }
+          const json = asAnswer(yield* response.json.pipe(Effect.mapError(unreachable(host.record.url))))
+          // The record this installation held was stale: the old host answers with the owner-signed one, and the stream
+          // opens on the host that holds the resource now.
+          if (response.status === 409 && (yield* followMove(deps, { resource: options.resource, opening: 'watch' }, hop, json))) {
+            return yield* open(hop + 1)
+          }
+          return yield* failWire(options.operation, host.record.installation, json)
+        })
+      const { host, response } = yield* open(0)
       return response.stream.pipe(
         Stream.mapError(unreachable(host.record.url)),
         Stream.decodeText,
