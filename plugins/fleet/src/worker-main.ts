@@ -9,12 +9,18 @@ import { Command, Flag } from 'effect/cli'
 import type { CleanupReport } from './move-cleanup.ts'
 import type { CoordinatorMessage } from './protocol.ts'
 import { CoordinatorUnreachable, EnrollmentDenied, runWorker, WorkerError, type WorkerSessionEnd } from './worker.ts'
+import { WorkerJoinCredential } from './worker-join-credential.ts'
 
 export interface JoinWorkerInput {
   /** Coordinator URL, as `fleet.enroll` returned it. */
   readonly url: string
-  /** Short-lived enrollment token from `fleet.enroll`; reusable until it expires. */
-  readonly token: string
+  /**
+   * Enrollment token from `fleet.enroll`. Omitted means this home's own record is the credential: the rejoin token an
+   * earlier boot's `Welcome` handed out, kept in `<home>/join-credential.json` (`worker-join-credential.ts`), which is
+   * what lets a rebooted machine come back without a person issuing anything. An explicit token always wins, because
+   * re-enrolling a machine supersedes whatever the record held.
+   */
+  readonly token?: string | undefined
   /** Unique per coordinator: a second live connection with the same id is denied. */
   readonly workerId: string
   /** Blob cache and materialized snapshots. Default: `<maocode home>/workers/<workerId>` (`homeFor`). */
@@ -90,12 +96,41 @@ const reportLine = (report: CleanupReport) =>
  * A drained session is the other exception, and the reason `runWorker` says how it ended: the coordinator took this
  * machine out of the fleet on purpose and revoked the token the session held, so rejoining would undo the drain and
  * fight the operator doing it. The daemon ends with the one line that says how to bring the machine back.
+ *
+ * Between the two, the credential outlives the process: `<home>/join-credential.json` holds the rejoin token this home
+ * was last handed, bound to this coordinator's origin and this worker id, so a machine that loses every byte of memory —
+ * a power cut, a reboot, a `kill -9` — comes back with `mao worker join <url> --id <id>` and no token at all. It is
+ * dropped only when the coordinator says the credential is spent (a completed drain, or a token it no longer knows), and
+ * kept when the connection is merely gone.
  */
 const serve = (input: JoinWorkerInput, options: JoinWorkerOptions, home: string) =>
   Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
     const report = options.onStatus ?? ((line: string) => Console.error(line))
+    /**
+     * What this daemon presents on its first attempt: the token a person handed it, or the credential this home kept for
+     * this exact coordinator and worker id. A home that holds neither fails here, before a socket is opened, with the
+     * command that mints a token — an empty join that the coordinator would deny anyway is a worse error.
+     */
+    const enrollment = yield* WorkerJoinCredential.resolve({
+      homeDirectory: home,
+      url: input.url,
+      workerId: input.workerId,
+      token: input.token,
+    })
     /** The rejoin token the last `Welcome` handed out; a coordinator from before reconnection hands out none. */
     const rejoinToken = yield* Ref.make(Option.none<string>())
+    /**
+     * The record write as `runWorker`'s hooks can run it: a hook carries no requirements and no error channel, so the
+     * platform services are provided here and a refusal that cannot be reported travels as a defect (see `onWelcome`).
+     */
+    const remember = (token: string) =>
+      WorkerJoinCredential.remember({ homeDirectory: home, url: input.url, workerId: input.workerId, token }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+        Effect.orDie,
+      )
     const attempt = (presented: string, rejoining: boolean) =>
       Effect.gen(function* () {
         return yield* Effect.scoped(
@@ -112,10 +147,18 @@ const serve = (input: JoinWorkerInput, options: JoinWorkerOptions, home: string)
             keepRunDirectories: input.keepRunDirectories ?? false,
             keepAwake: input.keepAwake ?? true,
             onWelcome: welcome =>
-              Effect.andThen(
-                welcome.rejoinToken === undefined ? Effect.void : Ref.set(rejoinToken, Option.some(welcome.rejoinToken)),
-                options.onWelcome === undefined ? Effect.void : options.onWelcome(welcome),
-              ),
+              Effect.gen(function* () {
+                if (welcome.rejoinToken === undefined) return
+                /*
+                 * Kept before the ready line: a replacement this machine cannot write down is not a durable join, so the
+                 * session ends here with the step that fixes the permission instead of looking rejoinable until a reboot.
+                 * `runWorker`'s hooks are error-free (`Effect.Effect<void>`), so the refusal travels as a defect carrying
+                 * the same message and hint: the join never reaches `onJoined`, so nothing reports it as rejoinable.
+                 */
+                yield* remember(welcome.rejoinToken)
+                yield* Ref.set(rejoinToken, Option.some(welcome.rejoinToken))
+                if (options.onWelcome !== undefined) yield* options.onWelcome(welcome)
+              }),
             onJoined: Effect.gen(function* () {
               if (rejoining) yield* report(`fleet worker ${input.workerId}: rejoined ${input.url}`)
               if (options.onJoined !== undefined) yield* options.onJoined
@@ -129,8 +172,24 @@ const serve = (input: JoinWorkerInput, options: JoinWorkerOptions, home: string)
     const drained = `fleet worker ${input.workerId}: drained at ${input.url}, so it stays down; to use this machine again, ask for a fresh enrollment token (mao fleet enroll --worker-id ${input.workerId}), then run mao worker join ${input.url} --token <token> --id ${input.workerId}`
     /** Completes when a session ended drained: the rejoin loop races on it, so one drained session ends the daemon. */
     const stopped = yield* Deferred.make<void>()
-    const first = yield* attempt(input.token, false)
-    if (first === 'drained') return yield* report(drained)
+    const forget = WorkerJoinCredential.forget({ homeDirectory: home, url: input.url, workerId: input.workerId })
+    /**
+     * Whether a denial revokes the credential this machine keeps. The coordinator no longer knows the token (expired,
+     * never issued, or revoked by a drain) or it belongs to another worker: keeping it would make the next boot present a
+     * credential that buys nothing. A denial because this worker id is still answering is not about the credential — the
+     * session it replaced has not gone yet — so that one keeps the record.
+     */
+    const revokes = (denied: EnrollmentDenied) => denied.reason.includes('is already connected') === false
+    const first = yield* attempt(enrollment.token, false).pipe(
+      Effect.catchTag('EnrollmentDenied', denied =>
+        enrollment.source === 'record' && revokes(denied) ? Effect.andThen(forget, Effect.fail(denied)) : Effect.fail(denied),
+      ),
+    )
+    if (first === 'drained') {
+      // A completed drain is the operator taking this machine out of the fleet: the credential it ends with buys nothing.
+      yield* forget
+      return yield* report(drained)
+    }
     // A coordinator that handed out no rejoin token cannot take this worker back: it ends with its session, as before.
     if (Option.isNone(yield* Ref.get(rejoinToken))) return
     /*
@@ -142,7 +201,7 @@ const serve = (input: JoinWorkerInput, options: JoinWorkerOptions, home: string)
     yield* Effect.repeat(
       Effect.gen(function* () {
         const ended = yield* attempt(
-          Option.getOrElse(yield* Ref.get(rejoinToken), () => input.token),
+          Option.getOrElse(yield* Ref.get(rejoinToken), () => enrollment.token),
           true,
         ).pipe(
           Effect.match({
@@ -151,10 +210,13 @@ const serve = (input: JoinWorkerInput, options: JoinWorkerOptions, home: string)
           }),
         )
         if (ended._tag === 'Failed') {
+          // Nothing listening is this machine's connection, not its credential: the record stays and the loop retries.
           if (ended.error._tag === 'CoordinatorUnreachable') return
+          if (ended.error._tag === 'EnrollmentDenied' && revokes(ended.error)) yield* forget
           return yield* ended.error
         }
         if (ended.end !== 'drained') return yield* report(lost)
+        yield* forget
         yield* report(drained)
         yield* Deferred.succeed(stopped, undefined)
         return yield* Effect.never
@@ -216,7 +278,8 @@ const splitList = (value: string) =>
  */
 export const joinInputOf = (config: {
   readonly url: string
-  readonly token: string
+  /** The token a person passed, if any: absent means this home's own record is the credential. */
+  readonly token: string | undefined
   readonly id: string
   readonly home: Option.Option<string>
   readonly slots: number
@@ -265,11 +328,14 @@ const join = Command.make(
       Flag.withDescription('Let this machine sleep while it works. Default: it stays awake while a shard, a command or a turn runs here.'),
     ),
     token: Flag.String('token').pipe(
-      Flag.withDescription('Enrollment token from fleet.enroll; falls back to MAOCODE_ENROLLMENT_TOKEN.'),
+      Flag.withDescription(
+        'Enrollment token from fleet.enroll; falls back to MAOCODE_ENROLLMENT_TOKEN, then to the credential this home kept for this coordinator and id.',
+      ),
       Flag.withFallbackConfig(Config.String('MAOCODE_ENROLLMENT_TOKEN')),
+      Flag.optional,
     ),
   },
-  config => joinWorker(joinInputOf(config)),
+  config => joinWorker(joinInputOf({ ...config, token: Option.getOrUndefined(config.token) })),
 )
 
 /** Parse `mao worker join` flags and serve: the single entry point a CLI command calls. */

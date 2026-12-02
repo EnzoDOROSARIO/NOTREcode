@@ -24,7 +24,12 @@ const defaultId = () => `worker-${crypto.randomUUID().slice(0, 8)}`
 
 export interface JoinOptions {
   readonly url: string
-  readonly token: string
+  /**
+   * The token a person passed, if any. Absent means this worker home's own record is the credential: the rejoin token an
+   * earlier boot was handed, kept in `<home>/join-credential.json`, which is how a rebooted machine comes back with no
+   * new token. An explicit token supersedes that record, because re-enrolling is how a machine comes back for real.
+   */
+  readonly token: string | undefined
   readonly id: string | undefined
   readonly slots: number
   readonly home: string | undefined
@@ -35,7 +40,12 @@ export interface JoinOptions {
 
 /** `mao worker join`'s flags, named so the mapping onto the daemon's options can be read on its own. */
 const JoinFlags = Schema.Struct({
-  token: Schema.optionalKey(Schema.String.annotate({ description: 'Enrollment token from `mao fleet enroll`; falls back to MAOCODE_ENROLLMENT_TOKEN.' })),
+  token: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        'Enrollment token from `mao fleet enroll`; falls back to MAOCODE_ENROLLMENT_TOKEN, then to the credential this home kept for this coordinator and id.',
+    }),
+  ),
   id: Schema.optionalKey(Schema.String.annotate({ description: 'Worker id, unique per coordinator (default: a random one).' })),
   slots: Schema.optionalKey(Schema.Int.annotate({ description: 'Concurrent test processes this worker runs (default 1).' })),
   home: Schema.optionalKey(Schema.String.annotate({ description: 'Blob cache and materialized snapshots (default: <maocode home>/workers/<id>).' })),
@@ -50,7 +60,7 @@ const JoinFlags = Schema.Struct({
  * The flags a person typed, mapped onto the daemon's options. Exported beside the command so a test reads what
  * `--no-keep-awake` becomes without starting a worker: absent means the daemon holds, exactly as `true` means it may sleep.
  */
-export const joinOptionsOf = (input: { readonly url: string; readonly token: string; readonly flags: typeof JoinFlags.Type }): JoinOptions => ({
+export const joinOptionsOf = (input: { readonly url: string; readonly token: string | undefined; readonly flags: typeof JoinFlags.Type }): JoinOptions => ({
   url: input.url,
   token: input.token,
   id: input.flags.id,
@@ -98,15 +108,15 @@ const join = (options: JoinOptions) =>
 
 /**
  * `--token` is the flag, `MAOCODE_ENROLLMENT_TOKEN` is how a shell hands the same token over without putting it in
- * `ps`. Neither is a parse error, because the flag is only missing once the environment has been read: this reports
- * the failure a required flag would, with the same code and hint.
+ * `ps`. Neither is a parse error, because the flag is only missing once the environment has been read. Omitted
+ * altogether is not an error either: a machine that already joined keeps its own credential in its worker home, and the
+ * daemon presents it — which is what lets a rebooted worker come back with no token typed anywhere.
  */
 const tokenOf = (flag: string | undefined) =>
   Effect.gen(function* () {
     if (flag !== undefined) return flag
     const fromEnvironment = yield* Config.option(Config.String('MAOCODE_ENROLLMENT_TOKEN'))
-    if (Option.isSome(fromEnvironment)) return fromEnvironment.value
-    return yield* failure('Missing required flag: --token', '`mao worker join --help` lists its flags, or set MAOCODE_ENROLLMENT_TOKEN.', 'missing_required')
+    return Option.getOrUndefined(fromEnvironment)
   })
 
 export const workerJoinCommand = defineCliCommand({
@@ -118,7 +128,13 @@ export const workerJoinCommand = defineCliCommand({
   run: ({ args, flags }) =>
     Effect.gen(function* () {
       const token = yield* tokenOf(flags.token)
-      return yield* join(joinOptionsOf({ url: args.url, token, flags }))
+      /*
+       * A credential this machine cannot use is an invocation mistake, not a fleet failure: it is reported with the code a
+       * missing `--token` had before a worker could keep one, and its own hint names what to do next.
+       */
+      return yield* join(joinOptionsOf({ url: args.url, token, flags })).pipe(
+        Effect.catchTag('JoinCredentialError', error => Effect.fail(failure(error.message, error.hint, 'missing_required'))),
+      )
     }),
 })
 
