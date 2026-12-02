@@ -54,6 +54,7 @@ import {
 } from './chrome-parts.ts'
 import { paletteFrame } from './palette-frame.ts'
 import { draftKind } from './plugin-contributions.ts'
+import { makeRegion, ShellRegions } from './regions.ts'
 import { SettingsSectionsPart } from './settings-sections-part.ts'
 import { type ShellBodyRequirements, type ShellRegistry, shellKinds, shellSlots } from './shell-layout.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
@@ -86,6 +87,14 @@ const styles = {
   /** The thread list fills the panel it is drawn in: its host passes the column on. */
   threadListHost: css.class({ display: 'flex', flex: 1, flexDirection: 'column', minHeight: 0, minWidth: 0 }),
   settingsSubhead: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
+  /**
+   * What `shellStyles.main` puts on the work area's own children. Those are now a region's items, and a region and its
+   * items are `display: contents` wrappers, so the rule follows both wrappers down to the boxes it still styles.
+   */
+  mainRegions: css.class({
+    '& > [data-ui-region] > [data-ui-item] > *': { flex: 1, width: '100%', minWidth: 0, minHeight: 0 },
+    '& > [data-ui-region] > [data-ui-item] > [data-webmcp-pairing]': { flex: '0 0 auto' },
+  }),
 }
 
 export interface ShellViewOptions {
@@ -100,6 +109,9 @@ export const makeShellView = (options: ShellViewOptions) => {
   const filled = (name: string) => registry.slotItems(name).length > 0
   const slot = (h: H, model: ShellModel, input: { readonly name: string; readonly input: Panel['params']; readonly key?: string; readonly item?: string }) =>
     layoutView(h, model.panels, { wrap: toPanels, slot: input })
+
+  /** One of the shell's regions (`regions.ts`): the slot's items, the shell's own among them as core items. */
+  const { region } = makeRegion({ registry })
 
   /**
    * The thread list, its host publishing the shell's facts (the thread shown, the threads open in any panel). `compact`
@@ -141,7 +153,16 @@ export const makeShellView = (options: ShellViewOptions) => {
       ? h.div
           .class(classes(shellStyles.landing, phoneTargets))
           .attr('data-landing-threads', '')
-          .children(threadList(h, { activeId: '', openIds: ShellRead.openThreadIdsOf(model), compact: true }))
+          .children(
+            region(h, model, {
+              name: ShellRegions.phoneLanding,
+              input: {},
+              key: 'phone-landing',
+              core: {
+                'core:thread-list': () => threadList(h, { activeId: '', openIds: ShellRead.openThreadIdsOf(model), compact: true }),
+              },
+            }),
+          )
       : null
 
   /** The thread list as a panel, with the plugins' sidebar sections and status items. */
@@ -151,23 +172,32 @@ export const makeShellView = (options: ShellViewOptions) => {
       .class(classes(shellStyles.threadsPanel, phoneTargets))
       .attr('data-threads-panel', '')
       .children(
-        threadList(h, { activeId: ShellRead.currentThreadId(model), openIds: openThreadIds, compact: false }),
-        filled(shellSlots.sidebar)
-          ? h.div.class(shellStyles.sidebarSlot).children(slot(h, model, { name: shellSlots.sidebar, input: {}, key: 'sidebar' }))
-          : null,
-        // Plugin status items: one quiet row under the list; the slot carries the focused thread (else the first open one).
-        filled(shellSlots.statusbar)
-          ? h.div
-              .class(shellStyles.statusRow)
-              .attr('data-statusbar', '')
-              .children(
-                slot(h, model, {
-                  name: shellSlots.statusbar,
-                  input: { threadId: ShellRead.currentThreadId(model) || openThreadIds[0] || '' },
-                  key: 'statusbar',
-                }),
-              )
-          : null,
+        region(h, model, {
+          name: ShellRegions.threads,
+          input: { threadId: ShellRead.currentThreadId(model) || openThreadIds[0] || '' },
+          key: 'threads',
+          core: {
+            'core:thread-list': () => threadList(h, { activeId: ShellRead.currentThreadId(model), openIds: openThreadIds, compact: false }),
+            'core:sidebar-sections': () =>
+              filled(shellSlots.sidebar)
+                ? h.div.class(shellStyles.sidebarSlot).children(slot(h, model, { name: shellSlots.sidebar, input: {}, key: 'sidebar' }))
+                : null,
+            // Plugin status items: one quiet row under the list; the slot carries the focused thread (else the first open one).
+            'core:status-row': () =>
+              filled(shellSlots.statusbar)
+                ? h.div
+                    .class(shellStyles.statusRow)
+                    .attr('data-statusbar', '')
+                    .children(
+                      slot(h, model, {
+                        name: shellSlots.statusbar,
+                        input: { threadId: ShellRead.currentThreadId(model) || openThreadIds[0] || '' },
+                        key: 'statusbar',
+                      }),
+                    )
+                : null,
+          },
+        }),
       )
   }
 
@@ -508,75 +538,129 @@ export const makeShellView = (options: ShellViewOptions) => {
         .attr('data-plugins', model.pluginsLoaded ? 'loaded' : 'pending')
         .children(
           // A phone draws no rail: its app menu is a drawer the switcher's lead button opens.
-          model.panels.phone ? sidebarView(h, model, identity) : null,
-          model.panels.phone ? h.div.class(shellStyles.scrim).attr('aria-hidden', 'true').on('click', ShellMessage.ClosedSidebar()) : null,
+          region(h, model, {
+            name: ShellRegions.drawer,
+            input: {},
+            key: 'drawer',
+            core: { 'core:drawer': () => (model.panels.phone ? sidebarView(h, model, identity) : null) },
+          }),
+          region(h, model, {
+            name: ShellRegions.scrim,
+            input: {},
+            key: 'scrim',
+            core: {
+              'core:scrim': () =>
+                model.panels.phone ? h.div.class(shellStyles.scrim).attr('aria-hidden', 'true').on('click', ShellMessage.ClosedSidebar()) : null,
+            },
+          }),
           h.main
             .attr('id', 'thread-view')
-            .class(shellStyles.main)
+            .class(classes(shellStyles.main, styles.mainRegions))
             .attr('data-empty', empty ? 'true' : 'false')
             .children(
               // One line while the page is not connected: what the drop costs, and the way back (WW6).
-              connectionNotice(h, model.status),
-              webmcpStrip(h, model),
+              region(h, model, {
+                name: ShellRegions.notices,
+                input: {},
+                key: 'notices',
+                core: {
+                  'core:connection': () => connectionNotice(h, model.status),
+                  'core:webmcp': () => webmcpStrip(h, model),
+                },
+              }),
               layoutView(h, model.panels, {
                 wrap: toPanels,
                 panelView: panel => panelView(h, model, panel),
                 panelTitle: panel => ShellRead.panelTitle(model, panel),
                 // Everything moved into the sidebars or closed: the main area offers a new thread instead of a blank.
                 emptyMain: () =>
-                  ShellChrome.button(h, {
-                    label: 'New thread',
-                    icon: 'plus',
-                    variant: 'secondary',
-                    onClick: ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } }),
-                    id: 'main-new-thread',
+                  region(h, model, {
+                    name: ShellRegions.emptyMain,
+                    input: {},
+                    key: 'empty-main',
+                    core: {
+                      'core:new-thread': () =>
+                        ShellChrome.button(h, {
+                          label: 'New thread',
+                          icon: 'plus',
+                          variant: 'secondary',
+                          onClick: ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } }),
+                          id: 'main-new-thread',
+                        }),
+                    },
                   }),
                 // The left rail's foot: the app's own controls (Settings, theme, Install, Board, connection).
                 railFoot: side =>
                   side === 'left'
-                    ? h.div
-                        .class(shellStyles.menuList)
-                        .attr('data-rail-foot', '')
-                        .children(...ShellChrome.appControls(h, model, { compact: true, wrap: identity }))
+                    ? region(h, model, {
+                        name: ShellRegions.railFoot,
+                        input: {},
+                        key: 'rail-foot',
+                        core: {
+                          'core:app-controls': () =>
+                            h.div
+                              .class(shellStyles.menuList)
+                              .attr('data-rail-foot', '')
+                              .children(...ShellChrome.appControls(h, model, { compact: true, wrap: identity })),
+                        },
+                      })
                     : null,
                 // A thread panel draws its own drawer button; every other panel gets it before the phone's switcher.
                 phoneLead: panel =>
                   panel?.kind === shellKinds.thread
                     ? null
-                    : h.span.class(phoneTargets).children(ShellChrome.drawerButton(h, model, { id: 'open-sidebar', wrap: identity })),
+                    : region(h, model, {
+                        name: ShellRegions.phoneLead,
+                        input: {},
+                        key: 'phone-lead',
+                        core: {
+                          'core:drawer-button': () =>
+                            h.span.class(phoneTargets).children(ShellChrome.drawerButton(h, model, { id: 'open-sidebar', wrap: identity })),
+                        },
+                      }),
               }),
             ),
-          // Settings' dialog frame draws with its first open, then stays mounted so its focus trap gives the focus back
-          // to the control that opened it when it closes (the sections arrive as the frame's slot).
-          model.settingsShown
-            ? SettingsDialogChild(h, {
-                key: 'settings-dialog',
-                props: { id: model.settings.id, open: model.settings.isOpen, expanded: model.settingsExpanded },
-                slots: { sections: settingsSections(h, model) },
-                onEmit: event => {
-                  switch (event._tag) {
-                    case 'RequestedOpen':
-                      return ShellMessage.GotSettingsMessage({ message: SettingsDialogMessage.RequestedOpen() })
-                    case 'RequestedClose':
-                      return ShellMessage.GotSettingsMessage({ message: SettingsDialogMessage.RequestedClose() })
-                    case 'ToggledSize':
-                      return ShellMessage.ToggledSettingsSize()
-                    case 'OpenedTab':
-                      return ShellMessage.OpenedSettingsTab()
-                  }
-                },
-              })
-            : null,
-          backlog(h, model),
-          picker(h, model),
-          paletteFrame(h, {
-            palette: model.palette,
-            context,
-            onClose: ShellMessage.ClosedPalette(),
-            onRan: command => ShellMessage.PaletteCommandRan({ command }),
-            pluginActions: filled(shellSlots.palette) ? slot(h, model, { name: shellSlots.palette, input: context, key: 'palette' }) : null,
+          // The overlays last, in the order they stack: Settings' frame first, the `?` sheet on top of them all.
+          region(h, model, {
+            name: ShellRegions.overlays,
+            input: {},
+            key: 'overlays',
+            core: {
+              // Settings' dialog frame draws with its first open, then stays mounted so its focus trap gives the focus back
+              // to the control that opened it when it closes (the sections arrive as the frame's slot).
+              'core:settings': () =>
+                model.settingsShown
+                  ? SettingsDialogChild(h, {
+                      key: 'settings-dialog',
+                      props: { id: model.settings.id, open: model.settings.isOpen, expanded: model.settingsExpanded },
+                      slots: { sections: settingsSections(h, model) },
+                      onEmit: event => {
+                        switch (event._tag) {
+                          case 'RequestedOpen':
+                            return ShellMessage.GotSettingsMessage({ message: SettingsDialogMessage.RequestedOpen() })
+                          case 'RequestedClose':
+                            return ShellMessage.GotSettingsMessage({ message: SettingsDialogMessage.RequestedClose() })
+                          case 'ToggledSize':
+                            return ShellMessage.ToggledSettingsSize()
+                          case 'OpenedTab':
+                            return ShellMessage.OpenedSettingsTab()
+                        }
+                      },
+                    })
+                  : null,
+              'core:backlog': () => backlog(h, model),
+              'core:picker': () => picker(h, model),
+              'core:palette': () =>
+                paletteFrame(h, {
+                  palette: model.palette,
+                  context,
+                  onClose: ShellMessage.ClosedPalette(),
+                  onRan: command => ShellMessage.PaletteCommandRan({ command }),
+                  pluginActions: filled(shellSlots.palette) ? slot(h, model, { name: shellSlots.palette, input: context, key: 'palette' }) : null,
+                }),
+              'core:shortcuts': () => shortcuts(h, model),
+            },
           }),
-          shortcuts(h, model),
         )
     )
   }

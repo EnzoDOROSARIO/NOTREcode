@@ -1,0 +1,139 @@
+import type { View } from '@effect/ui'
+import type { Html } from '@effect/ui/html'
+import type { UiContribution } from '@maocode/docklayout/contracts'
+import { resolveSlot } from '@maocode/docklayout/order'
+import type { Panel } from '@maocode/docklayout/tree'
+import type { SlotItem } from '@maocode/docklayout/ui/body'
+import { makeLayoutView } from '@maocode/docklayout/ui/view'
+import { css } from '../design/css.ts'
+import type { KernelClient } from '../kernel-client.ts'
+import type { ShellBodyRequirements, ShellRegistry } from './shell-layout.ts'
+import { ShellMessage, type ShellModel } from './shell-model.ts'
+
+/**
+ * The shell's regions as slots (golden rule 1, VISION 1.30 and 10.56): every place the shell draws for itself is a
+ * named slot, and its own content is one core item in it. `resolveSlot` settles the slot once per draw — over the core
+ * items plus the registry's — so a plugin replaces (`replace`), reorders (`before`/`after`) or extends a region from
+ * `ui.contributions` alone, and the shell's view never learns which one.
+ *
+ * A region and each of its items is a `display: contents` wrapper: no box, no layout, no style of its own. The shell's
+ * own child rules (`shell/chrome.ts`) that a wrapper would hide are re-targeted in the shell's view (`styles.mainRegions`).
+ */
+
+/** The regions, by the name a plugin says in `contributeUi`: `shell.<part>`. */
+export const ShellRegions = {
+  drawer: 'shell.drawer',
+  scrim: 'shell.scrim',
+  notices: 'shell.notices',
+  emptyMain: 'shell.empty-main',
+  railFoot: 'shell.rail-foot',
+  phoneLead: 'shell.phone-lead',
+  threads: 'shell.threads',
+  phoneLanding: 'shell.phone-landing',
+  overlays: 'shell.overlays',
+} as const
+export type ShellRegions = typeof ShellRegions
+
+/** One region's name: what `data-ui-region` carries and what a plugin fills. */
+type ShellRegionName = ShellRegions[keyof ShellRegions]
+
+type ShellSlotItem = Extract<UiContribution, { readonly _tag: 'SlotItem' }>
+
+/** One core item: the shell's own content in a region, declared as data so the TUI, the palette and an agent read it. */
+const coreItem = (slot: ShellRegionName, id: string, rank: number): ShellSlotItem => ({
+  _tag: 'SlotItem',
+  plugin: 'core',
+  slot,
+  id,
+  rank,
+  source: { _tag: 'Builtin', id: `${slot}/${id}` },
+})
+
+/**
+ * The shell's own content, as the items it stands in for. `rank` is the order the shell drew them in: the thread list
+ * above the plugins' sidebar sections, those above the status row; Settings before the board, the picker, the palette
+ * and the `?` sheet.
+ */
+export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
+  coreItem(ShellRegions.drawer, 'core:drawer', 100),
+  coreItem(ShellRegions.scrim, 'core:scrim', 100),
+  coreItem(ShellRegions.notices, 'core:connection', 100),
+  coreItem(ShellRegions.notices, 'core:webmcp', 200),
+  coreItem(ShellRegions.emptyMain, 'core:new-thread', 100),
+  coreItem(ShellRegions.railFoot, 'core:app-controls', 100),
+  coreItem(ShellRegions.phoneLead, 'core:drawer-button', 100),
+  coreItem(ShellRegions.threads, 'core:thread-list', 100),
+  coreItem(ShellRegions.threads, 'core:sidebar-sections', 200),
+  coreItem(ShellRegions.threads, 'core:status-row', 300),
+  coreItem(ShellRegions.phoneLanding, 'core:thread-list', 100),
+  coreItem(ShellRegions.overlays, 'core:settings', 100),
+  coreItem(ShellRegions.overlays, 'core:backlog', 200),
+  coreItem(ShellRegions.overlays, 'core:picker', 300),
+  coreItem(ShellRegions.overlays, 'core:palette', 400),
+  coreItem(ShellRegions.overlays, 'core:shortcuts', 500),
+]
+
+const styles = {
+  /** A region and each of its items: no box, so the shell's layout is the one it had. */
+  contents: css.class({ display: 'contents' }),
+}
+
+type H = Html.H<ShellMessage>
+type Content = View.Content<ShellMessage, KernelClient>
+
+const toPanels = (message: Parameters<typeof ShellMessage.GotPanelsMessage>[0]['message']) => ShellMessage.GotPanelsMessage({ message })
+
+/**
+ * The item without the claim its region already settled: the layout draws one item of an already resolved slot, and its
+ * own `resolveSlot` would drop an item replacing a core one, the registry holding no core item.
+ */
+const settled = (item: SlotItem<ShellBodyRequirements>): SlotItem<ShellBodyRequirements> => {
+  const copy = { ...item }
+  delete copy.replace
+  return copy
+}
+
+export interface RegionOptions {
+  /** The region's slot name, its `data-ui-region`. */
+  readonly name: ShellRegionName
+  /** What a plugin's item receives as its `IslandParams` (the focused thread, for the threads list). */
+  readonly input: Panel['params']
+  /** The instance key: two regions of one slot draw two instances. */
+  readonly key: string
+  /**
+   * The shell's own content by core item id. Called only when the id resolved, so a plugin that replaced it takes its
+   * place; a thunk whose own gate is shut (`filled`, a phone, an open overlay) returns null and draws nothing.
+   */
+  readonly core: Readonly<Record<string, () => Content | null>>
+}
+
+/**
+ * A region's view: the slot's settled items in order, each in its own `data-ui-item` wrapper. A core id calls the
+ * shell's own thunk; any other id is a plugin's, drawn by the layout as any slot item is.
+ */
+export const makeRegion = (options: { readonly registry: ShellRegistry }) => {
+  const { registry } = options
+  const itemView = makeLayoutView<ShellBodyRequirements>({ ...registry, slotItems: name => registry.slotItems(name).map(settled) })
+  const region = (h: H, model: ShellModel, input: RegionOptions) => {
+    const core = coreRegionItems.filter(item => item.slot === input.name)
+    const { ordered } = resolveSlot([...core, ...registry.slotItems(input.name)])
+    return h.div
+      .class(styles.contents)
+      .attr('data-ui-region', input.name)
+      .children(
+        ordered.map(item => {
+          const content = input.core[item.id]
+          return h.div
+            .key(item.id)
+            .class(styles.contents)
+            .attr('data-ui-item', item.id)
+            .children(
+              content === undefined
+                ? itemView(h, model.panels, { wrap: toPanels, slot: { name: input.name, input: input.input, key: input.key, item: item.id } })
+                : content(),
+            )
+        }),
+      )
+  }
+  return { region }
+}

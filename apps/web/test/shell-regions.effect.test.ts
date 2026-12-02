@@ -3,9 +3,11 @@ import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
 import { LayoutMessage } from '@maocode/docklayout'
+import { UiContribution } from '@maocode/docklayout/contracts'
 import type { Body } from '@maocode/docklayout/ui/body'
 import { IslandEvents } from '@maocode/web-plugin'
 import { Effect, Schema } from 'effect'
+import { coreRegionItems, ShellRegions } from '../src/web/shell/regions.ts'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { appeared } from './fixtures/appeared.ts'
@@ -36,7 +38,7 @@ const regions = {
 
 const names = Object.keys(regions)
 
-const items = (root: Element, name: string) =>
+const items = (root: Element, name: string): ReadonlyArray<string | null> =>
   [...root.querySelectorAll(`[data-ui-region="${name}"] > [data-ui-item]`)].map(item => item.getAttribute('data-ui-item'))
 
 const drawn = (root: Element) => [...root.querySelectorAll('[data-ui-region]')].map(region => region.getAttribute('data-ui-region'))
@@ -48,20 +50,20 @@ const conform = (root: Element) => {
   assert.isNotNull(app, 'the shell draws its app element')
   assert.isNotNull(main, 'the shell draws its work area')
   if (app === null || main === null) return
-  for (const child of [...app.children]) {
+  for (const child of app.children) {
     if (child === main) continue
     assert.isTrue(child.hasAttribute('data-ui-region'), `every child of the app is a region: <${child.tagName.toLowerCase()}> is not`)
   }
-  for (const child of [...main.children]) {
+  for (const child of main.children) {
     // The dock's own root is the layout's, not the shell's: everything the shell draws in there is a region.
     if (child.hasAttribute('data-wb-root')) continue
     assert.isTrue(child.hasAttribute('data-ui-region'), `every child of the work area is a region: <${child.tagName.toLowerCase()}> is not`)
   }
-  for (const region of [...root.querySelectorAll('[data-ui-region]')]) {
+  for (const region of root.querySelectorAll('[data-ui-region]')) {
     const name = region.getAttribute('data-ui-region')
     assert.include(names, name, `${String(name)} is a region the shell names`)
     assert.isAtLeast(region.children.length, 1, `the region ${String(name)} draws an item`)
-    for (const item of [...region.children]) {
+    for (const item of region.children) {
       assert.isTrue(item.hasAttribute('data-ui-item'), `every child of ${String(name)} is an item: <${item.tagName.toLowerCase()}> is not`)
     }
   }
@@ -86,10 +88,10 @@ describe('the shell’s regions as slots', () => {
       yield* appeared(page.element, '#thread-title')
       assert.isAtLeast(page.element.querySelectorAll('[data-ui-region]').length, 1, 'the shell draws its regions through slots')
       conform(page.element)
-      assert.deepStrictEqual(items(page.element, 'shell.threads'), [...regions['shell.threads']])
-      assert.deepStrictEqual(items(page.element, 'shell.notices'), [...regions['shell.notices']])
-      assert.deepStrictEqual(items(page.element, 'shell.rail-foot'), [...regions['shell.rail-foot']])
-      assert.deepStrictEqual(items(page.element, 'shell.overlays'), [...regions['shell.overlays']])
+      assert.deepStrictEqual(items(page.element, 'shell.threads'), regions['shell.threads'])
+      assert.deepStrictEqual(items(page.element, 'shell.notices'), regions['shell.notices'])
+      assert.deepStrictEqual(items(page.element, 'shell.rail-foot'), regions['shell.rail-foot'])
+      assert.deepStrictEqual(items(page.element, 'shell.overlays'), regions['shell.overlays'])
       for (const name of Object.keys(regions)) assert.isAtMost(drawn(page.element).filter(region => region === name).length, 1, `${name} is drawn once`)
     }).pipe(Effect.scoped),
   )
@@ -119,7 +121,12 @@ describe('the shell’s regions as slots', () => {
   it.effect('offers a new thread through its own slot, and a replaced core item gives its place up', () =>
     Effect.gen(function* () {
       const registry = shellRegistry()
-      const unregister = registry.registerSlotItem({ slot: 'shell.empty-main', id: 'demo', replace: 'core:new-thread', body: () => Promise.resolve(demoBody('Replaced')) })
+      const unregister = registry.registerSlotItem({
+        slot: 'shell.empty-main',
+        id: 'demo',
+        replace: 'core:new-thread',
+        body: () => Promise.resolve(demoBody('Replaced')),
+      })
       const page = yield* bootShell({ registry })
       yield* appeared(page.element, '#thread-title')
       assert.isAtLeast(page.element.querySelectorAll('[data-ui-region]').length, 1, 'the shell draws its regions through slots')
@@ -166,16 +173,37 @@ describe('the shell’s regions as slots', () => {
       yield* appeared(page.element, '[data-ui-region="shell.drawer"] [data-ui-item="core:drawer"] #sidebar')
       yield* appeared(page.element, '[data-ui-region="shell.scrim"] [data-ui-item="core:scrim"]')
       yield* appeared(page.element, '[data-ui-region="shell.phone-landing"] [data-ui-item="core:thread-list"] #thread-list-island')
-      assert.deepStrictEqual(items(page.element, 'shell.drawer'), [...regions['shell.drawer']])
-      assert.deepStrictEqual(items(page.element, 'shell.scrim'), [...regions['shell.scrim']])
-      assert.deepStrictEqual(items(page.element, 'shell.phone-landing'), [...regions['shell.phone-landing']])
+      assert.deepStrictEqual(items(page.element, 'shell.drawer'), regions['shell.drawer'])
+      assert.deepStrictEqual(items(page.element, 'shell.scrim'), regions['shell.scrim'])
+      assert.deepStrictEqual(items(page.element, 'shell.phone-landing'), regions['shell.phone-landing'])
       conform(page.element)
 
       // A panel with no header of its own gets the shell's way back to the drawer, through its slot.
       page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'usage', params: {} }) }))
       yield* appeared(page.element, '[data-ui-region="shell.phone-lead"] [data-ui-item="core:drawer-button"] #open-sidebar')
-      assert.deepStrictEqual(items(page.element, 'shell.phone-lead'), [...regions['shell.phone-lead']])
+      assert.deepStrictEqual(items(page.element, 'shell.phone-lead'), regions['shell.phone-lead'])
       conform(page.element)
     }).pipe(Effect.scoped),
   )
+})
+
+describe('the shell’s region items as data', () => {
+  it('lists each built-in item as a UiContribution with a Builtin source, in the shell’s own order', () => {
+    assert.deepStrictEqual(Object.values(ShellRegions).toSorted(), names.toSorted(), 'the shell names every region it draws and no other')
+    const decoded = Schema.decodeUnknownSync(Schema.Array(UiContribution))(coreRegionItems)
+    const slots = decoded.flatMap(entry => {
+      if (entry._tag !== 'SlotItem') {
+        assert.fail('a core region item is a SlotItem')
+        return []
+      }
+      assert.strictEqual(entry.plugin, 'core')
+      assert.deepStrictEqual(entry.source, { _tag: 'Builtin', id: `${entry.slot}/${entry.id}` })
+      return [{ slot: entry.slot, id: entry.id, rank: entry.rank }]
+    })
+    const summary = (items: ReadonlyArray<{ readonly slot: string; readonly id: string; readonly rank?: number | undefined }>) =>
+      items.map(item => `${item.slot} ${item.id} ${String(item.rank)}`).sort()
+    // The rank is the order the shell drew them in: lowest first, one core item per step.
+    const expected = Object.entries(regions).flatMap(([slot, ids]) => ids.map((id, index) => ({ slot, id, rank: 100 * (index + 1) })))
+    assert.deepStrictEqual(summary(slots), summary(expected))
+  })
 })
