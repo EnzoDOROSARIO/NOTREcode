@@ -2,7 +2,7 @@ import { contribute, definePlugin, type KernelShape, whenLoaded } from '@maocode
 import { titleProcess } from '@maocode/host'
 import { ConfigStores, OwnerTokens, maoCommandFor, ownerAuthorityOf, Runtime, type RuntimeShape, runtimePaths, uiExposure } from '@maocode/runtime'
 import { webLogin, webRequestAccess } from '@maocode/web-app/contracts'
-import { Effect, Option, Path, Schema, Stdio } from 'effect'
+import { Config, Effect, Option, Path, Schema, Stdio, Stream } from 'effect'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { exposedManifest } from '../exposed/manifest.ts'
 import { Output, type OutputShape } from '../output.ts'
@@ -181,6 +181,54 @@ export const prepareServe = (options: ServeOptions): Effect.Effect<{ readonly ho
   }).pipe(Effect.mapError(cliErrors.renderError))
 
 /**
+ * The variable a bundle proof sets on the `mao serve` it launches: the private stdin pipe that launcher keeps is the
+ * server's owner, and EOF on it is the end of the server (`apps/web/test/served-app.ts`). Internal and opt-in; no
+ * installation, profile or shared server sets it.
+ */
+const ownerPipeVariable = 'MAOCODE_TEST_OWNER_PIPE'
+
+/** The `MAOCODE_HOME` this process was given explicitly, or none when a command would fall back to `$HOME/.maocode`. */
+const explicitHome = Config.option(Config.String('MAOCODE_HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+
+/**
+ * The owner loss a launched scratch server waits for, or `None` for every ordinary `mao serve`.
+ *
+ * A test that dies must take its server with it. `ignore`d stdin left nothing in the server to notice that, so an
+ * orphaned child kept its port and its home's claim until something swept `mao serve :<port>` by title and age — a guess
+ * at ownership, and the wrong one when the pid it guesses belongs to someone else. With `MAOCODE_TEST_OWNER_PIPE=1` the
+ * launcher hands the server a private stdin pipe and keeps the writer: closing it, or dying, is EOF, and EOF completes
+ * this effect. The caller races it against the whole boot-and-serve scope, so the listener closes and the claim is
+ * released by the same finalizers a stop signal runs, and no pid is ever signalled from here.
+ *
+ * Two launchers this mode must refuse before anything is claimed: one whose stdin is a terminal (nothing pipes into it,
+ * so the server would outlive everyone) and one that names no `MAOCODE_HOME` (the pipe would own a real installation).
+ */
+const ownerPipeLoss: Effect.Effect<Option.Option<Effect.Effect<void>>, CliFailure, Stdio.Stdio> = Effect.gen(function* () {
+  const enabled = yield* Config.option(Config.String(ownerPipeVariable)).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+  if (Option.getOrNull(enabled) !== '1') return Option.none<Effect.Effect<void>>()
+  const stdio = yield* Stdio.Stdio
+  if (yield* stdio.stdinIsTerminal)
+    return yield* cliErrors.failure(
+      `${ownerPipeVariable}=1 reads its owner from a stdin pipe, and stdin is a terminal here`,
+      `Unset ${ownerPipeVariable} to serve until you stop it, or launch this server from the test that owns it with stdin piped.`,
+      'config_invalid',
+    )
+  if (Option.getOrElse(yield* explicitHome, () => '').trim() === '')
+    return yield* cliErrors.failure(
+      `${ownerPipeVariable}=1 needs MAOCODE_HOME set to the scratch home it serves`,
+      `Set MAOCODE_HOME to the test's own directory, so a pipe that closes can never stop the installation at $HOME/.maocode.`,
+      'config_invalid',
+    )
+  // EOF ends the stream; a read that fails means no more terms can arrive on this pipe, which is the same news.
+  return Option.some(
+    stdio.stdin.pipe(
+      Stream.runDrain,
+      Effect.catchCause(() => Effect.void),
+    ),
+  )
+})
+
+/**
  * Prints the address and stays up, hot-reloading plugin files as `plugins.load` says (default `watch`). Always the runtime's server profile: `server.host` / `server.port` from config, or
  * `--port` through the profile's `server` override, so the exposure list and token resolution have one owner.
  *
@@ -189,44 +237,50 @@ export const prepareServe = (options: ServeOptions): Effect.Effect<{ readonly ho
  */
 export const runServe = (options: ServeOptions) =>
   Effect.gen(function* () {
-    // The token/config check runs before the runtime boots: a public bind with no tokens refuses at once.
-    const prepared = yield* prepareServe(options)
-    // One server per home: a second one would run its triggers and schedules twice, so it refuses before booting.
-    const maoCommand = yield* maoCommandFor({ home: prepared.home })
-    yield* served.claim({ home: prepared.home, maoCommand })
-    const announcer = accessRequestAnnouncer({ out: yield* Output, maoCommand })
-    return yield* withCliRuntime(
-      ({ kernel }) =>
-        Effect.gen(function* () {
-          // Each hot reload rewrites the generated-command manifest, so the next `mao --help` shows what changed.
-          yield* Effect.forkChild(exposedManifest.follow(kernel))
-          const out = yield* Output
-          const runtime = yield* Runtime
-          const running = Option.getOrNull(runtime.server)
-          if (running === null)
-            return yield* cliErrors.failure(
-              'the server profile did not bind an address',
-              'Set server.port with `mao config set server.port <n>`, or pass --port to bind another port.',
-            )
-          yield* announceEndpoints({ out, url: running.url, wsUrl: running.wsUrl })
-          // The address is known now: `mao serve :7340` is what a system monitor should show, not `mao serve`.
-          titleProcess(serveTitle(running.url))
-          // Record the address before announcing: `mao web login` in another terminal must find where the page answers.
-          yield* served.record({ home: runtime.config.home, url: running.url })
-          // A daemon another command started keeps serving this home after this pid dies: name it, and the one command that
-          // stops it, so "kill the pid mao serve printed" is not the advice somebody follows into a second runtime.
-          for (const other of yield* served.otherServers(runtime.config.home))
-            yield* out.status(
-              `a shared server (pid ${String(other.pid)}) also serves this home at ${other.url}: it keeps running after this pid stops, and \`mao server stop --yes\` stops it`,
-            )
-          yield* announce({ kernel, runtime, url: running.url, out })
-          return yield* Effect.scoped(whenStopped).pipe(Effect.ensuring(served.forget(runtime.config.home)))
-        }),
-      {
-        mode: 'server',
-        pluginLoad: 'config',
-        plugins: [announcer],
-        server: { host: prepared.host, ...(options.port === undefined ? {} : { port: options.port }) },
-      },
-    )
-  }).pipe(Effect.scoped)
+    const ownerLoss = yield* ownerPipeLoss
+    const serving = Effect.gen(function* () {
+      // The token/config check runs before the runtime boots: a public bind with no tokens refuses at once.
+      const prepared = yield* prepareServe(options)
+      // One server per home: a second one would run its triggers and schedules twice, so it refuses before booting.
+      const maoCommand = yield* maoCommandFor({ home: prepared.home })
+      yield* served.claim({ home: prepared.home, maoCommand })
+      const announcer = accessRequestAnnouncer({ out: yield* Output, maoCommand })
+      return yield* withCliRuntime(
+        ({ kernel }) =>
+          Effect.gen(function* () {
+            // Each hot reload rewrites the generated-command manifest, so the next `mao --help` shows what changed.
+            yield* Effect.forkChild(exposedManifest.follow(kernel))
+            const out = yield* Output
+            const runtime = yield* Runtime
+            const running = Option.getOrNull(runtime.server)
+            if (running === null)
+              return yield* cliErrors.failure(
+                'the server profile did not bind an address',
+                'Set server.port with `mao config set server.port <n>`, or pass --port to bind another port.',
+              )
+            yield* announceEndpoints({ out, url: running.url, wsUrl: running.wsUrl })
+            // The address is known now: `mao serve :7340` is what a system monitor should show, not `mao serve`.
+            titleProcess(serveTitle(running.url))
+            // Record the address before announcing: `mao web login` in another terminal must find where the page answers.
+            yield* served.record({ home: runtime.config.home, url: running.url })
+            // A daemon another command started keeps serving this home after this pid dies: name it, and the one command that
+            // stops it, so "kill the pid mao serve printed" is not the advice somebody follows into a second runtime.
+            for (const other of yield* served.otherServers(runtime.config.home))
+              yield* out.status(
+                `a shared server (pid ${String(other.pid)}) also serves this home at ${other.url}: it keeps running after this pid stops, and \`mao server stop --yes\` stops it`,
+              )
+            yield* announce({ kernel, runtime, url: running.url, out })
+            return yield* Effect.scoped(whenStopped).pipe(Effect.ensuring(served.forget(runtime.config.home)))
+          }),
+        {
+          mode: 'server',
+          pluginLoad: 'config',
+          plugins: [announcer],
+          server: { host: prepared.host, ...(options.port === undefined ? {} : { port: options.port }) },
+        },
+      )
+    }).pipe(Effect.scoped)
+    // The race covers the whole scope, readiness included: a launcher that dies while its server still boots leaves no
+    // listener, no claim and no record behind, and the losing side is interrupted through those same finalizers.
+    return yield* Option.match(ownerLoss, { onNone: () => serving, onSome: loss => Effect.raceFirst(serving, loss) })
+  })
