@@ -200,6 +200,7 @@ export const peersAuthorize = defineOperation({
     input: Schema.Json,
     participant: Schema.String,
     capability: Schema.optionalKey(Schema.Json),
+    recheck: Schema.optionalKey(Schema.Boolean),
   }),
   output: Schema.Union([Schema.TaggedStruct('Allowed', { resource: Schema.NullOr(Schema.String) }), Schema.TaggedStruct('Denied', { reason: Schema.String })]),
 })

@@ -599,13 +599,12 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
           const resource = matched.resource
           const entry = matched.entry
           // A moved resource is answered with the owner-signed redirect; its new host checks the capability.
-          const host = yield* store
-            .hostRecord(resource)
-            .pipe(
-              Effect.catchTag('FederationStorageFailure', error =>
-                Effect.as(Effect.logWarning('federation host record unreadable; the capability is checked here instead', { resource, error }), undefined),
-              ),
-            )
+          const hostResult = yield* Effect.result(store.hostRecord(resource))
+          if (hostResult._tag === 'Failure' && input.recheck) return yield* deny(resource, 'the host record is unavailable; retry when storage is available')
+          if (hostResult._tag === 'Failure') {
+            yield* Effect.logWarning('federation host record unreadable; the capability is checked here instead', { resource, error: hostResult.failure })
+          }
+          const host = hostResult._tag === 'Success' ? hostResult.success : undefined
           if (host !== undefined && host.record.installation !== self.did) return { _tag: 'Allowed' as const, resource }
           const signed = Option.flatMap(Option.fromNullishOr(input.capability), value => decodeSigned(value))
           if (Option.isNone(signed)) {
@@ -622,9 +621,11 @@ export const sharingContributions = (options: SharingOptions): ReadonlyArray<Con
           if (denial !== undefined) return yield* deny(resource, denial)
           const revoked = yield* store.isRevoked(signed.value.capability.id).pipe(Effect.orElseSucceed(() => true))
           if (revoked) return yield* deny(resource, 'capability was revoked by the owner; ask the owner for a new invitation')
-          yield* store
-            .audit({ at, resource, participant: input.participant, operation: input.operation, outcome: 'allowed', detail: signed.value.capability.id })
-            .pipe(auditFailure)
+          if (!input.recheck) {
+            yield* store
+              .audit({ at, resource, participant: input.participant, operation: input.operation, outcome: 'allowed', detail: signed.value.capability.id })
+              .pipe(auditFailure)
+          }
           return { _tag: 'Allowed' as const, resource }
         }),
     }),

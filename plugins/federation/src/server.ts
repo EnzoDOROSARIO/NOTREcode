@@ -1,5 +1,5 @@
 import { CurrentInvocation, type Invocation, type KernelShape, OperationDenied, WireError, InvalidInput } from '@maocode/kernel'
-import { Clock, Effect, Option, Schema, Stream } from 'effect'
+import { Clock, Effect, Option, Schema, Semaphore, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { makeNodeHttpServer, type ProtocolRange } from '@maocode/transport'
 import {
@@ -120,7 +120,7 @@ export const makeFederationApp = (
 
   const authenticate = (
     body: string,
-  ): Effect.Effect<{ readonly payload: RequestPayload; readonly resource: string | null; readonly version: number }, WireError> =>
+  ): Effect.Effect<{ readonly payload: RequestPayload; readonly resource: string | null; readonly version: number; readonly input: Json }, WireError> =>
     Effect.gen(function* () {
       const signed = yield* decodeSignedRequest(body).pipe(Effect.mapError(invalid))
       const payload = signed.payload
@@ -157,7 +157,7 @@ export const makeFederationApp = (
         })
         .pipe(Effect.mapError(error => deny(`the host could not authorize the request: ${error._tag}`)))
       if (verdict._tag === 'Denied') return yield* deny(verdict.reason, 'federation/capability')
-      return { payload, resource: verdict.resource, version }
+      return { payload, resource: verdict.resource, version, input: input.value }
     })
 
   const remoteHost = (resource: string | null): Effect.Effect<Option.Option<SignedHostRecord>> =>
@@ -197,16 +197,31 @@ export const makeFederationApp = (
 
   const watch = (body: string) =>
     Effect.gen(function* () {
-      const { payload, resource, version } = yield* authenticate(body)
+      const { payload, resource, version, input } = yield* authenticate(body)
       const remote = yield* remoteHost(resource)
       if (Option.isSome(remote)) return redirectResponse(remote.value)
+      const lock = yield* Semaphore.make(1)
+      let denied: OperationDenied | undefined
+      const recheck = lock.withPermits(1)(
+        Effect.gen(function* () {
+          if (denied !== undefined) return yield* denied
+          const authorization = { operation: payload.operation, input, participant: payload.participant.id, recheck: true }
+          const authorizationInput = payload.capability === undefined ? authorization : { ...authorization, capability: encodeCapability(payload.capability) }
+          const verdict = yield* options.kernel
+            .invoke(peersAuthorize, authorizationInput)
+            .pipe(Effect.mapError(error => deny(`the host could not authorize the request: ${error._tag}`)))
+          if (verdict._tag === 'Denied') {
+            denied = deny(verdict.reason, 'federation/capability')
+            return yield* denied
+          }
+        }),
+      )
       const elements = options.kernel.streamEncoded(payload.operation, payload.input).pipe(
         Stream.mapEffect(output =>
-          Effect.map(redact(Option.getOrElse(decodeJson(output), () => null)), redacted => encodeStreamLine({ _tag: 'Element', output: redacted })),
-        ),
-        // Errors after the headers travel in-band, as the last line, so the peer sees the typed error.
-        Stream.catch(error =>
-          Stream.fromEffect(Effect.map(redact(Option.getOrElse(decodeJson(encodeWireError(error)), () => null)), body => JSON.stringify(body))),
+          Effect.andThen(
+            resource === null ? Effect.void : recheck,
+            Effect.map(redact(Option.getOrElse(decodeJson(output), () => null)), redacted => encodeStreamLine({ _tag: 'Element', output: redacted })),
+          ),
         ),
         Stream.map(line => utf8.encode(`${line}\n`)),
         Stream.provideService(CurrentInvocation, invocationOf(payload, resource)),
@@ -217,7 +232,20 @@ export const makeFederationApp = (
         Stream.take(1),
         Stream.map(record => utf8.encode(`${movedLine(record)}\n`)),
       )
-      return HttpServerResponse.stream(Stream.merge(elements, moved, { haltStrategy: 'either' }), {
+      const checked =
+        resource === null
+          ? elements
+          : Stream.merge(elements, Stream.fromEffectRepeat(Effect.sleep('1 second').pipe(Effect.andThen(recheck))).pipe(Stream.drain), {
+              haltStrategy: 'either',
+            })
+      const stream = Stream.merge(checked, moved, { haltStrategy: 'either' }).pipe(
+        Stream.catch(error =>
+          Stream.fromEffect(
+            Effect.map(redact(Option.getOrElse(decodeJson(encodeWireError(error)), () => null)), body => utf8.encode(`${JSON.stringify(body)}\n`)),
+          ),
+        ),
+      )
+      return HttpServerResponse.stream(stream, {
         contentType: 'application/x-ndjson',
         headers: { [FederationProtocol.header]: String(version) },
       })
