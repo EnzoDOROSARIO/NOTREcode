@@ -1625,12 +1625,12 @@ export interface RunsOptions {
    */
   readonly storageWarning?: RunsStorageWarning | false
   /**
-   * A check a composition supplies beside this plugin's own (`runs.elsewhere` with `probe`): the runtime reads this
-   * installation's paired servers with their stored credentials. Absent, a check covers only the shares this
-   * installation holds, and never spends a stored bearer.
+   * The jobs a composition supplies beside this plugin's own (`runs.elsewhere` with `probe`): the runtime builds one per
+   * paired server and enrolled machine, deferred and carrying their private host group. Absent, a check covers only the
+   * threads this installation holds, and never spends a stored bearer.
    */
   readonly probes?: ElsewhereProbes
-  /** The share check's budgets, so a composition or a test can bound it: 4 at once, 2 s per peer, 5 s in all by default. */
+  /** The one scan's budgets, so a composition or a test can bound it: 4 host groups at once, 2 s per host, 5 s in all by default. */
   readonly elsewhereProbe?: ElsewhereProbeBudgets
   readonly version?: string
 }

@@ -1,4 +1,4 @@
-import { defineOperation, OperationDenied, PlanDrift } from '@maocode/kernel'
+import { defineOperation, type Kernel, OperationDenied, PlanDrift } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
 import { CompensationState, PendingApproval, PendingWait, runMachineId, runMachineVersion, RunState, RunStateFilter } from './run-schemas.ts'
 
@@ -833,16 +833,44 @@ export const ElsewhereCacheRow = Schema.Struct({
   fetchedAt: Schema.Number,
   run: Schema.NullOr(Schema.Struct({ id: Schema.String, status: Schema.String })),
   team: Schema.NullOr(Schema.String),
+  /**
+   * The installation a signed host record names for this target, when this installation holds one: a did, never a url.
+   * Only a probe target carries it; it is the private grouping key a scan serializes on and never reaches a report.
+   */
+  host: Schema.optionalKey(Schema.String),
 })
 export type ElsewhereCacheRow = typeof ElsewhereCacheRow.Type
 
 /**
- * A check a composition supplies beside the ones this plugin can make: the runtime reads this installation's paired
- * servers with their stored credentials and answers a state per `elsewherePlaces` row id. Absent, a check covers only
- * the shares this installation holds, and no stored bearer is spent.
+ * One check a composition supplies beside the ones this plugin can make: the row it answers for, the host group it is
+ * scheduled in, and the deferred ask. The composition builds the jobs without dialing anything; `runs.elsewhere` runs
+ * them on the one bounded host schedule, so a status screen never waits on a host that stopped answering.
+ *
+ * Every field is an input to the scheduler only: `rowId` is the `elsewherePlaces` row a client already draws, `group`
+ * is private (two jobs with the same key share one host's window and run one at a time, never combined into one call)
+ * and never reaches a report, and `check` runs only when the scheduler starts it.
+ */
+export interface ElsewhereProbeJob {
+  /** The `elsewherePlaces` row id this check answers for (`server:<name>`, `machine:<peerId>`, `shared:<owner>:<resource>`). */
+  readonly rowId: string
+  /**
+   * The private grouping key, prefixed by its transport: a signed host DID for a peer target (`peer:<did>`) or the exact
+   * recorded normalized origin for an HTTP endpoint (`http:<origin>`). Equal keys share one host window and run one at a
+   * time; two jobs never combine their grants or credentials into a single call.
+   */
+  readonly group: string
+  /** The deferred check: what it answers is what the report shows for `rowId`. It runs inside the kernel a scan serves. */
+  readonly check: Effect.Effect<ElsewhereProbe, never, Kernel>
+}
+
+/**
+ * The jobs a composition supplies beside the ones this plugin can make: the runtime reads this installation's paired
+ * servers and enrolled machines with their stored credentials and answers a state per `elsewherePlaces` row id. Absent,
+ * a check covers only the shares this installation holds, and no stored bearer is spent. The list is an effect so a scan
+ * sees the endpoints that exist when it starts, and it dials nothing by itself.
  */
 export interface ElsewhereProbes {
-  readonly read: Effect.Effect<Readonly<Record<string, ElsewhereProbe>>, never, never>
+  readonly jobs: Effect.Effect<ReadonlyArray<ElsewhereProbeJob>, never, Kernel>
 }
 
 /**
@@ -950,10 +978,10 @@ export const runsElsewhere = defineOperation({
   id: 'runs.elsewhere',
   kind: 'query',
   description:
-    'What runs somewhere other than this machine: the servers it pairs (names only), the machines it may coordinate, the connected fleet workers, and the shared and team threads it holds. Without `probe` nothing touches the network and the read is this installation’s own cache. With `probe` each held share is asked once through the signed peer route (2 s per peer, 5 s in all) and each paired server once with its stored token; `probes` says what each check found, and `null` marks a place nothing checked — never that nothing runs.',
+    'What runs somewhere other than this machine: the servers it pairs (names only), the machines it may coordinate, the connected fleet workers, and the shared and team threads it holds. Without `probe` nothing touches the network and the read is this installation’s own cache. With `probe` one bounded host schedule asks each thread this installation holds a live grant on through the signed peer route, each paired server once with its stored token, and each enrolled machine once with its recorded token: four hosts at a time, two seconds per host and five seconds in all, whatever answered keeps its answer and every row the cutoff left unfinished says `pending`. `probes` says what each check found, and `null` marks a place nothing checked — never that nothing runs.',
   input: Schema.Struct({
     probe: Schema.optionalKey(Schema.Boolean).annotate({
-      description: 'Ask the peers and paired servers what they run (bounded: 4 at a time, 2 s each, 5 s in all).',
+      description: 'Ask the peers, paired servers and enrolled machines what they run (one bounded scan: 4 hosts at a time, 2 s per host, 5 s in all).',
     }),
   }),
   output: ElsewhereReport,

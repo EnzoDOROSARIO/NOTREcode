@@ -1,7 +1,7 @@
 import { CallerGrant, CallerOwner, CallerSession, CurrentInvocation, Kernel } from '@maocode/kernel'
-import { Effect, Schema } from 'effect'
+import { Clock, Effect, Schema } from 'effect'
 import { ElsewhereCacheRow, type ElsewhereProbe, type ElsewhereProbes, type ElsewhereReport, RunState } from './contracts.ts'
-import { type ElsewhereProbeBudgets, elsewhereShareProbe } from './elsewhere-probe.ts'
+import { type ElsewhereProbeBudgets, scheduleElsewhereProbes, shareProbeJob } from './elsewhere-probe.ts'
 
 /**
  * One read of an operation another plugin serves, by id: a plugin this installation leaves off, a server that does
@@ -62,9 +62,8 @@ const ownerCaller: Effect.Effect<boolean> = Effect.gen(function* () {
   return participant.kind === 'human'
 })
 
-/** The place ids a check supplied by the composition answers for, merged over the ones this plugin can check itself. */
-const supplied = (probes: ElsewhereProbes | undefined): Effect.Effect<Readonly<Record<string, ElsewhereProbe>>> =>
-  probes === undefined ? Effect.succeed({}) : probes.read
+/** The threads a check may dial: D16's signed targets, one per thread this installation holds a live grant on. */
+const probeTargets = read('federation.remoteThreads.cached', { probeTargets: true }, Schema.Array(ElsewhereCacheRow))
 
 /** A cached run's reported status as a run state, or `null` when it is not one this installation knows. */
 const cachedState = (row: ElsewhereCacheRow): RunState | null => {
@@ -90,11 +89,11 @@ const cacheRows = (rows: ReadonlyArray<ElsewhereCacheRow>) => {
 
 export interface ElsewhereOptions {
   /**
-   * A check the runtime supplies: it reads this installation's paired servers with their stored credentials. Absent, a
-   * check covers only the shares this installation holds, and no stored bearer is spent.
+   * The runtime's jobs: one per paired server and enrolled machine, each deferred and each carrying its private host
+   * group. Absent, a check covers only the shares this installation holds, and no stored bearer is spent.
    */
   readonly probes?: ElsewhereProbes | undefined
-  /** The share check's budgets (4 at once, 2 s per peer, 5 s in all by default). */
+  /** The one scan's budgets: 4 host groups at once, 2 s per host, 5 s in all by default. */
   readonly budgets?: ElsewhereProbeBudgets | undefined
 }
 
@@ -131,25 +130,40 @@ const elsewhere = () =>
   })
 
 /**
- * `runs.elsewhere`: the local read above, plus — when the caller asks for a check and is the owner — one bounded ask per
- * held share and per paired server. The shares keep their cached rows; the ones that answered with an active run are the
- * report's `runs`, and `probes` carries what each place answered, so a refusal, a host that did not answer and a check
- * that stopped early are all readable as themselves.
+ * `runs.elsewhere`: the local read above, plus — when the caller asks for a check and is the owner — one bounded host
+ * schedule over every job a scan has. The shares are D16's signed targets (one per live grant, cached or not), and the
+ * composition's jobs cover paired servers and enrolled machines; the schedule groups by host DID or normalized origin,
+ * runs one job per host at a time, four hosts at once, two seconds per host and five seconds for the scan. Whatever
+ * answered keeps its answer, every row the cutoff left unfinished says `pending`, and nothing a caller or a project
+ * supplies becomes a destination or a credential.
  */
 export const elsewhereChecked = (input: { readonly probe?: boolean | undefined }, options: ElsewhereOptions = {}) =>
   Effect.gen(function* () {
     const local = yield* elsewhere()
     const owner = yield* ownerCaller
     if (input.probe !== true || !owner) return local
-    const [shares, extra] = yield* Effect.all([elsewhereShareProbe(options.budgets), supplied(options.probes)], { concurrency: 'unbounded' })
-    const running = shares.running.map(row => ({
-      owner: row.owner,
-      threadId: row.threadId,
-      title: row.title,
-      state: 'running' as const,
-      updatedAt: row.updatedAt,
-    }))
-    const probes = { ...extra, ...shares.probes } satisfies Readonly<Record<string, ElsewhereProbe>>
+    // The scan's clocks start here, before the jobs are collected: collecting a target list is part of the five seconds.
+    const startedAt = yield* Clock.currentTimeMillis
+    const [targets, runtime] = yield* Effect.all([probeTargets, options.probes === undefined ? Effect.succeed([]) : options.probes.jobs], {
+      concurrency: 'unbounded',
+    })
+    const rows = new Map<string, ElsewhereCacheRow>((targets ?? []).map(row => [`shared:${row.owner}:${row.resource}`, row] as const))
+    const jobs = [...(targets ?? []).map(shareProbeJob), ...runtime]
+    const probes = yield* scheduleElsewhereProbes({ jobs, startedAt, budgets: options.budgets })
+    // One running row per target the scan found live, joined to the cached row that already named it by its owner and
+    // thread id: the report never lists the same thread twice.
+    const running = [...new Set(jobs.flatMap(job => (probes[job.rowId]?.state === 'running' ? [job.rowId] : [])))]
+      .flatMap(rowId => {
+        const row = rows.get(rowId)
+        return row === undefined || row.team !== null ? [] : [row]
+      })
+      .map(row => ({
+        owner: row.owner,
+        threadId: row.resource,
+        title: row.title,
+        state: 'running' as const,
+        updatedAt: row.fetchedAt,
+      }))
     return {
       ...local,
       // A check has run: `runs` names what it found running, which is an answer even when it found nothing.

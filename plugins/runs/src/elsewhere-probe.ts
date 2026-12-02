@@ -1,6 +1,6 @@
 import { Kernel } from '@maocode/kernel'
-import { Clock, Duration, Effect, Ref, Schema } from 'effect'
-import { type ElsewhereCacheRow, ElsewhereCacheRow as CachedRow, type ElsewhereProbe } from './contracts.ts'
+import { Clock, Duration, Effect, Option, Ref, Schema } from 'effect'
+import { type ElsewhereCacheRow, type ElsewhereProbe, type ElsewhereProbeJob } from './contracts.ts'
 
 /** One `runs.list` answer, in the field a check reads: the state of each run the owner listed. */
 const ListedRun = Schema.Struct({ state: Schema.String })
@@ -14,19 +14,23 @@ const activeRunsInput = { states: ['queued', 'running', 'waitingApproval', 'wait
 /** States a run is settled in: a listing with nothing else in it means the thread is idle. */
 const settled = new Set(['completed', 'failed', 'cancelled'])
 
-/** The budgets a check runs on, each overridable so a composition or a test can move them. The defaults are the contract. */
+/**
+ * How one scan is bounded, each overridable so a composition or a test can move them. The defaults are the contract: a
+ * status screen answers in five seconds while a host that stopped answering costs two.
+ */
 export interface ElsewhereProbeBudgets {
-  /** Peer calls in flight at once. Default 4. */
-  readonly concurrency?: number
-  /** How long one peer may take to answer. Default 2 seconds. */
-  readonly perPeer?: Duration.Input
-  /** How long the whole check may take. Default 5 seconds. */
-  readonly total?: Duration.Input
+  /** Host groups asked at once. Default 4. */
+  readonly hosts?: number
+  /** How long one host group's jobs may take together, timed from the scan's start. Default 2 seconds. */
+  readonly hostWindow?: Duration.Input
+  /** How long the whole scan may take, timed from the scan's start. Default 5 seconds. */
+  readonly scan?: Duration.Input
 }
 
 const refusedHint = 'the peer refused this installation’s grant on this thread: `mao sharing list` names what it still holds'
 const unreachableHint = 'the peer did not answer: check it is running `mao serve` and reachable from here'
-const pendingHint = 'the check stopped before this peer answered: run Check now again'
+/** What a row says when the scan stopped before its own check could answer: a cut-off check is never `idle`. */
+export const pendingHint = 'the check stopped before this place answered: run Check now again'
 const unsignableHint =
   'this installation cannot sign a peer call: the federation plugin is not loaded here, so shares it cached cannot be checked (`mao plugins list`)'
 
@@ -37,9 +41,9 @@ const placeId = (row: ElsewhereCacheRow) => `shared:${row.owner}:${row.resource}
  * One peer's answer about one thread. The call goes through `peers.call`, so it is signed as the calling participant with
  * the capability it holds there and the peer's own guards decide; nothing here borrows a credential. A refusal, a host
  * that did not answer, a peer read this installation cannot make and a check the shared deadline cut short are four
- * different answers, and none of them is `idle`.
+ * different answers, and none of them is `idle`. The timeout belongs to the schedule, so this check never sets one.
  */
-const checkOne = (row: ElsewhereCacheRow, budget: number, cutShort: boolean): Effect.Effect<ElsewhereProbe, never, Kernel> =>
+const checkShare = (row: ElsewhereCacheRow): Effect.Effect<ElsewhereProbe, never, Kernel> =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const answer = yield* kernel
@@ -51,82 +55,74 @@ const checkOne = (row: ElsewhereCacheRow, budget: number, cutShort: boolean): Ef
       .pipe(
         Effect.flatMap(output => Schema.decodeUnknownEffect(Schema.Array(ListedRun))(output)),
         Effect.result,
-        Effect.timeoutOption(budget),
       )
-    if (answer._tag === 'Some') {
-      if (answer.value._tag === 'Failure') {
-        const failure = answer.value.failure
-        if (failure._tag === 'OperationDenied') return { state: 'refused', hint: refusedHint }
-        // `ResolutionError` is this installation's own gap: `peers.call` is not served here at all.
-        if (failure._tag === 'ResolutionError') return { state: 'unknown', hint: unsignableHint }
-        return { state: 'unreachable', hint: unreachableHint }
-      }
-      const live = answer.value.success.some(run => !settled.has(run.state))
-      return { state: live ? 'running' : 'idle' }
+    if (answer._tag === 'Failure') {
+      const failure = answer.failure
+      if (failure._tag === 'OperationDenied') return { state: 'refused', hint: refusedHint }
+      // `ResolutionError` is this installation's own gap: `peers.call` is not served here at all.
+      if (failure._tag === 'ResolutionError') return { state: 'unknown', hint: unsignableHint }
+      return { state: 'unreachable', hint: unreachableHint }
     }
-    // Out of time: the whole check's deadline is not the peer's fault, and a peer that never answered is not idle either.
-    return cutShort ? { state: 'pending', hint: pendingHint } : { state: 'unreachable', hint: unreachableHint }
+    const live = answer.success.some(run => !settled.has(run.state))
+    return { state: live ? 'running' : 'idle' }
   })
+
+/**
+ * The share jobs one scan may dial: one per thread this installation holds a live grant on (D16's signed targets), keyed
+ * by the row a client draws and grouped by the installation the signed host record names — the owner when no record
+ * names one. Two shares on one host share a window and run one at a time, and never in one call.
+ */
+export const shareProbeJob = (row: ElsewhereCacheRow): ElsewhereProbeJob => ({
+  rowId: placeId(row),
+  group: `peer:${row.host ?? row.owner}`,
+  check: checkShare(row),
+})
 
 /** A duration input in whole milliseconds, never below one: `Math.min` on it must still leave a call time to answer. */
 const millisOf = (input: Duration.Input) => Math.max(1, Math.round(Duration.toMillis(input)))
 
 /**
- * Checks the shares this installation holds, one bounded ask per share: `peers.call` to the owner's
- * `peers.thread.read`, with a fixed `runs.list` and never this installation's own `runs.list` (whose around contribution
- * redirects to a host). Only rows the federation cache answers for the calling participant are asked, so nothing here
- * discovers a host or reaches beyond a grant.
+ * One bounded host schedule over every job a scan has: shares asked through the signed peer route, and the composition's
+ * own runtime jobs (paired servers, enrolled machines).
  *
- * Bounded: at most `concurrency` peers at once, `perPeer` for one, `total` for the whole check. Whatever answered before
- * the deadline keeps its result; every share the deadline cut short answers `pending`, never `idle`.
+ * Hosts run at most `hosts` at once; inside one host its jobs run one at a time and share one window. Both clocks start
+ * at the explicit `startedAt` the caller read before collecting the jobs, so the scan's five seconds cover exactly the
+ * work it schedules. Whatever answered before the cutoff keeps its answer, and every unfinished row says `pending` —
+ * never `idle`, and never a truncated list a client could read as complete.
  */
-export const elsewhereShareProbe = (
-  budgets: ElsewhereProbeBudgets = {},
-): Effect.Effect<
-  {
-    /** What the check found about each held share, keyed by the `elsewherePlaces` row id the report gives it. */
-    readonly probes: Readonly<Record<string, ElsewhereProbe>>
-    /** The shares with an active run, as the report's `runs` rows: when the owner last answered for the thread. */
-    readonly running: ReadonlyArray<{ readonly owner: string; readonly threadId: string; readonly title: string; readonly updatedAt: number }>
-  },
-  never,
-  Kernel
-> =>
+export const scheduleElsewhereProbes = (input: {
+  readonly jobs: ReadonlyArray<ElsewhereProbeJob>
+  /** The scan's own start, read once before the jobs were collected: both windows count from here. */
+  readonly startedAt: number
+  readonly budgets?: ElsewhereProbeBudgets | undefined
+}): Effect.Effect<Readonly<Record<string, ElsewhereProbe>>, never, Kernel> =>
   Effect.gen(function* () {
-    const kernel = yield* Kernel
-    // The cache read answers with what this installation already holds; either it answers or the check has nothing to ask.
-    const rows = yield* kernel.invokeEncoded('federation.remoteThreads.cached', {}).pipe(
-      Effect.flatMap(output => Schema.decodeUnknownEffect(Schema.Array(CachedRow))(output)),
-      Effect.orElseSucceed((): ReadonlyArray<ElsewhereCacheRow> => []),
-    )
-    // A feed row is a teammate's listing, not a grant this installation holds: only held shares are asked.
-    const shares = rows.filter(row => row.team === null)
-    if (shares.length === 0) return { probes: {}, running: [] }
-
-    const perPeer = millisOf(budgets.perPeer ?? '2 seconds')
-    const deadline = (yield* Clock.currentTimeMillis) + millisOf(budgets.total ?? '5 seconds')
-    const answered = yield* Ref.make<Readonly<Record<string, ElsewhereProbe>>>({})
-    yield* Effect.all(
-      shares.map(row =>
+    const hosts = Math.max(1, input.budgets?.hosts ?? 4)
+    const hostWindow = millisOf(input.budgets?.hostWindow ?? '2 seconds')
+    const scanDeadline = input.startedAt + millisOf(input.budgets?.scan ?? '5 seconds')
+    const groups = new Map<string, Array<ElsewhereProbeJob>>()
+    for (const job of input.jobs) {
+      const held = groups.get(job.group)
+      if (held === undefined) groups.set(job.group, [job])
+      else held.push(job)
+    }
+    const answered = yield* Ref.make<ReadonlyMap<string, ElsewhereProbe>>(new Map())
+    yield* Effect.forEach(
+      [...groups.values()],
+      jobs =>
         Effect.gen(function* () {
-          // Every probe shares one deadline: what is left decides whether a timeout is the peer's or the check's.
-          const remaining = deadline - (yield* Clock.currentTimeMillis)
-          if (remaining <= 0) return yield* Effect.void
-          const budget = Math.min(perPeer, remaining)
-          const probe = yield* checkOne(row, budget, budget < perPeer)
-          yield* Ref.update(answered, seen => ({ ...seen, [row.resource]: probe }))
+          const hostDeadline = Math.min(input.startedAt + hostWindow, scanDeadline)
+          for (const job of jobs) {
+            const remaining = hostDeadline - (yield* Clock.currentTimeMillis)
+            if (remaining <= 0) break
+            const answer = yield* Effect.timeoutOption(job.check, remaining)
+            if (Option.isSome(answer)) yield* Ref.update(answered, seen => new Map(seen).set(job.rowId, answer.value))
+          }
         }),
-      ),
-      { concurrency: budgets.concurrency ?? 4 },
+      { concurrency: hosts, discard: true },
     )
-
     const seen = yield* Ref.get(answered)
     const probes: Record<string, ElsewhereProbe> = {}
-    for (const row of shares) probes[placeId(row)] = seen[row.resource] ?? { state: 'pending', hint: pendingHint }
-    return {
-      probes,
-      running: shares
-        .filter(row => seen[row.resource]?.state === 'running')
-        .map(row => ({ owner: row.owner, threadId: row.resource, title: row.title, updatedAt: row.fetchedAt })),
-    }
+    for (const job of input.jobs) probes[job.rowId] = seen.get(job.rowId) ?? { state: 'pending', hint: pendingHint }
+    return probes
   })
