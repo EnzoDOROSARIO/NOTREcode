@@ -4,6 +4,10 @@ import { localConnection } from '@maocode/sdk'
 import { skillsPlugin } from '@maocode/skills'
 import { Effect, Fiber, FileSystem, Path, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
+import { view } from '../src/app/view.ts'
+import { darkTheme } from '../src/app/theme.ts'
+import { maskLease } from '../src/replay/frames.ts'
+import { Canvas } from '../src/render/screen.ts'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
@@ -20,19 +24,14 @@ const skillMd = (description: string, body: string) => `---\nname: ignored\ndesc
 
 /**
  * One installed skill and one another harness keeps: the two sources `skills.list` and `skills.importable` answer from.
- * A fixed root, not a temp home: the body view prints the skill's folder, so pinning it keeps the frame a plain-text
- * snapshot. Only this test uses the directory, and it starts empty.
+ * A scoped temp root under TMPDIR, removed after the connection closes (its finalizer runs last).
  */
-const scratchRoot = '/tmp/maocode-tui-skills-scratch'
-const installed = `${scratchRoot}/src/skills`
-const harness = `${scratchRoot}/src/harness`
-
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  yield* fs.remove(scratchRoot, { recursive: true }).pipe(Effect.ignore)
-  // Removed with the test's scope: the run's leak check fails on a /tmp/maocode-* directory the run left behind.
-  yield* Effect.addFinalizer(() => fs.remove(scratchRoot, { recursive: true }).pipe(Effect.ignore))
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-skills-' })
+  const installed = path.join(root, 'src', 'skills')
+  const harness = path.join(root, 'src', 'harness')
   const write = (file: string, text: string) =>
     Effect.gen(function* () {
       yield* fs.makeDirectory(path.dirname(file), { recursive: true })
@@ -44,10 +43,22 @@ const scratch = Effect.gen(function* () {
     path.join(harness, '.claude', 'skills', 'draft', 'SKILL.md'),
     skillMd('Draft a changelog entry from the merged changes.', '# Draft\n\nWrite the entry.'),
   )
+  return { root, installed, harness }
 })
 
-const snapshot = (name: string, seen: Seen) =>
-  Effect.promise(() => expect(seen.text).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))
+/**
+ * The body view prints the skill's folder, whose length depends on TMPDIR: the frame is drawn again with the root
+ * written `<scratch>`, so the snapshot is the same text on every machine.
+ */
+const atScratch = (seen: Seen, root: string): string => {
+  const overlay = seen.model.overlay
+  if (overlay._tag !== 'OpResult') return seen.text
+  const model = { ...seen.model, overlay: { ...overlay, text: overlay.text.replaceAll(root, '<scratch>') } }
+  return maskLease(Canvas.toPlainText(view(model, darkTheme).screen))
+}
+
+const snapshot = (name: string, seen: Seen, text = seen.text) =>
+  Effect.promise(() => expect(text).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))
 
 const settled = (seen: Seen) => seen.model.connection === 'ready'
 const inScreen = (seen: Seen) =>
@@ -69,14 +80,14 @@ describe('the skills screen', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        yield* scratch
+        const dirs = yield* scratch
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false }, skills: { enabled: false } } } })
         const connection = localConnection({
           home,
           project: null,
           capabilities: ['models', 'agent-loop'],
           scripted: [{ text: ['Ready.'] }],
-          plugins: [skillsPlugin({ installed, project: [], harnessHome: harness, expose: false })],
+          plugins: [skillsPlugin({ installed: dirs.installed, project: [], harnessHome: dirs.harness, expose: false })],
         })
         yield* Effect.addFinalizer(() => connection.close)
 
@@ -105,7 +116,8 @@ describe('the skills screen', () => {
         const body = yield* frameMatching(frames, seen => shows(seen, 'Run scripts/tag.sh.'), 'the skill body')
         assert.include(body.text, 'skills.get', 'the result names the operation it ran')
         assert.include(body.text, 'files: SKILL.md, reference.md')
-        yield* snapshot('skills-body', body)
+        assert.include(body.text, 'installed · ', 'the result says where the skill lives')
+        yield* snapshot('skills-body', body, atScratch(body, dirs.root))
 
         // Esc goes back to the list, still on the row that was picked.
         yield* term.press('escape')
@@ -117,7 +129,7 @@ describe('the skills screen', () => {
         yield* term.type('i')
         const armed = yield* frameMatching(frames, seen => armedWith(seen, 'i'), 'the armed import')
         assert.include(armed.text, 'press i again to run it · any other key cancels')
-        assert.isFalse(yield* fs.exists(path.join(installed, 'draft')), 'the first press runs nothing')
+        assert.isFalse(yield* fs.exists(path.join(dirs.installed, 'draft')), 'the first press runs nothing')
         yield* snapshot('skills-armed', armed)
 
         yield* term.type('i')
@@ -125,7 +137,7 @@ describe('the skills screen', () => {
         assert.include(imported.text, '● draft', 'the imported skill is an installed row now')
         assert.include(imported.text, 'installed · Draft a changelog entry from the merged')
         assert.notInclude(imported.text, '+ draft', 'and it is no longer offered as an import')
-        assert.isTrue(yield* fs.exists(path.join(installed, 'draft', 'SKILL.md')), 'the import wrote the skill folder')
+        assert.isTrue(yield* fs.exists(path.join(dirs.installed, 'draft', 'SKILL.md')), 'the import wrote the skill folder')
         yield* snapshot('skills-imported', imported)
 
         // `x` removes the installed skill after a second press, and the list comes back without it.
@@ -141,7 +153,7 @@ describe('the skills screen', () => {
           'the list without the imported skill',
         )
         assert.include(removed.text, '+ draft', 'the harness still keeps it, so it is offered as an import again')
-        assert.isFalse(yield* fs.exists(path.join(installed, 'draft')), 'the removal deleted the skill folder')
+        assert.isFalse(yield* fs.exists(path.join(dirs.installed, 'draft')), 'the removal deleted the skill folder')
         yield* snapshot('skills-removed', removed)
 
         yield* term.press('escape', 'ctrl+q')

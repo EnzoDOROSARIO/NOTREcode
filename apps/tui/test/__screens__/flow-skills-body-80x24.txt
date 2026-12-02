@@ -4,7 +4,7 @@
 │ │                                                                          │ │
 │ │ Run scripts/tag.sh.                                                      │ │
 │ │                                                                          │ │
-│ │ installed · /tmp/maocode-tui-skills-scratch/src/skills/release           │ │
+│ │ installed · <scratch>/src/skills/release                                 │ │
 │ │ files: SKILL.md, reference.md                                            │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
