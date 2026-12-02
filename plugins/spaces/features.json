@@ -4,8 +4,8 @@
     {
       "id": "tree",
       "title": "A tree of pages for a thread, a project or the team",
-      "summary": "Create a space, add nested pages under it, and address every page by the path an agent holds (launch/plan).",
-      "surfaces": ["cli", "agent", "mcp"],
+      "summary": "Create a space, add nested pages under it, and address every page by the path an agent holds (launch/plan). The Spaces panel draws that tree in the browser, the nested page indented one step under its parent.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["spaces.create", "spaces.list", "spaces.get", "spaces.page.create", "spaces.page.read", "spaces.page.move", "spaces.page.rename"],
       "settings": ["spaces.maxPages"],
       "proof": [
@@ -18,6 +18,16 @@
           "kind": "unit",
           "file": "plugins/spaces/test/address.test.ts",
           "test": "names the siblings in the hint when a segment is missing"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/spaces-panel.system.test.ts",
+          "test": "draws the tree, reads a page, saves an edit, names a stale revision and rewinds one, at 1280 and 390"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/desktop-spaces-01-tree.png",
+          "phone": "apps/web/artifacts/phone-spaces-01-tree.png"
         },
         {
           "kind": "cli",
