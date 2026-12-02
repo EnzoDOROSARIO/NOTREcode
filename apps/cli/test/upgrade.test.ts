@@ -268,7 +268,7 @@ describe('mao upgrade: the verdict a person reads', () => {
         assert.include(upToDate.stdout, 'next       `mao upgrade` gates and promotes it')
         // A version, an id, a path and a command are printed whole; only the prose rows are short enough to promise 80
         // cells. A checkout's update route (`jj git fetch && jj rebase …`) is wider than 80 once its key is in front of it.
-        assert.deepStrictEqual(tooWide(upToDate.stdout, /^(installed|update|candidate|migrations) {2,}|^ {11}\S/u), [])
+        assert.deepStrictEqual(tooWide(upToDate.stdout, /^(installed|update|candidate|migrations) +|^ {11}\S/u), [])
 
         const newer = path.join(dirs.root, 'newer')
         yield* fixtureDist({ into: newer, version: '99.0.0' })
