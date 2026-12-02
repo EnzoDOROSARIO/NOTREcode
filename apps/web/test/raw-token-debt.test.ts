@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, PlatformError } from 'effect'
 import { parseSync, type Expression, type ObjectProperty, Visitor } from 'oxc-parser'
 
 /**
@@ -13,6 +13,11 @@ import { parseSync, type Expression, type ObjectProperty, Visitor } from 'oxc-pa
  * no longer exists. The inventory only shrinks: fix a recipe and lower its row in the same change, never add a row to
  * make a build pass. `test/theme-tokens.test.ts` covers the literal colors and `test/styles.test.ts` the pane durations
  * and viewport rules; neither reads a raw spacing, and this one does not read either of theirs.
+ *
+ * The scan reads the app's `src` and the UI folder a plugin serves its islands from (`plugins/agent-browser/src/ui`),
+ * each identity a path from `apps/web`, because an island a plugin draws renders in this page and escapes the same
+ * preset. Only those roots are read: this is not a claim that every plugin's UI has been checked, and a plugin whose
+ * island lands in a new folder is added here in the same change as that folder.
  */
 
 /** One authored `$raw` declaration: a value the token types cannot express, now paid for. */
@@ -160,6 +165,46 @@ const rawTokenDiff = (pinned: ReadonlyArray<RawEscape>, found: ReadonlyArray<Raw
 }
 
 /**
+ * The directories the scan reads, each relative to the web root and each identity a module's path relative to that same
+ * root: an app module keeps its `src/web/…` name, and an island a plugin serves from its own `ui/` folder keeps its
+ * repository path (`../../plugins/agent-browser/src/ui/…`) instead of collapsing into the app's tree. A plugin island is
+ * drawn by this page and escapes the same preset, so it pays in the same ratchet; only the UI folders a plugin exposes
+ * are read, never the plugin's process-side modules.
+ */
+const sourceDirectories: ReadonlyArray<string> = ['src', '../../plugins/agent-browser/src/ui']
+
+/** A walk of `sourceDirectories`: the modules it read, and the escapes those modules write. */
+interface CollectedSources {
+  readonly files: ReadonlyArray<string>
+  readonly escapes: ReadonlyArray<Omit<RawEscape, 'count'>>
+}
+
+/** Every `$raw` escape the given directories write, read once per directory so a relative identity can name both trees. */
+const collectRawEscapes = (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  root: string,
+  directories: ReadonlyArray<string>,
+): Effect.Effect<CollectedSources, PlatformError.PlatformError> =>
+  Effect.gen(function* () {
+    const files: Array<string> = []
+    const escapes: Array<Omit<RawEscape, 'count'>> = []
+    for (const directory of directories) {
+      const sources = path.join(root, directory)
+      const found = (yield* fs.readDirectory(sources, { recursive: true }))
+        .filter(file => file.endsWith('.ts') || file.endsWith('.tsx'))
+        .map(file => path.join(sources, file))
+      files.push(...found)
+      for (const file of found) {
+        const text = yield* fs.readFileString(file)
+        if (!text.includes('$raw')) continue
+        escapes.push(...rawEscapesIn(path.relative(root, file), text))
+      }
+    }
+    return { files, escapes }
+  })
+
+/**
  * The raw CSS the tree writes today, measured from its syntax tree, one row per module and recipe. Each row is a value
  * the preset cannot spell and the browser needs: a safe-area inset, a `dvh`, a hairline, a gradient over a token, the
  * hand-tuned paddings of the pill and row recipes ported from the design. Counts only ever go down.
@@ -241,10 +286,7 @@ describe('raw css escapes', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const root = path.resolve(import.meta.dirname, '..')
-        const sources = path.join(root, 'src')
-        const files = (yield* fs.readDirectory(sources, { recursive: true }))
-          .filter(file => file.endsWith('.ts') || file.endsWith('.tsx'))
-          .map(file => path.join(sources, file))
+        const { files, escapes } = yield* collectRawEscapes(fs, path, root, sourceDirectories)
         assert.isAbove(files.length, 100)
         const identities = rawTokenDebt.map(identityOf)
         assert.deepStrictEqual(
@@ -252,15 +294,10 @@ describe('raw css escapes', () => {
           [],
           'a raw escape is pinned once: its count carries the repeats',
         )
-        const found: Array<Omit<RawEscape, 'count'>> = []
-        for (const file of files) {
-          const text = yield* fs.readFileString(file)
-          if (!text.includes('$raw')) continue
-          found.push(...rawEscapesIn(path.relative(root, file), text))
-        }
-        assert.deepStrictEqual(rawTokenDiff(rawTokenDebt, tally(found)), [], hint)
+        assert.deepStrictEqual(rawTokenDiff(rawTokenDebt, tally(escapes)), [], hint)
       }),
     )
+
   })
 
   // The rule, proven on fixtures first so a guard that stopped matching cannot pass as "no debt": a tokenized recipe is
