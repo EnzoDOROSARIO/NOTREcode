@@ -383,6 +383,12 @@ export const agentExternalAccount = defineOperation({
      * never swapped for another account. A wrong kind, an unknown id or a spent account is a refusal.
      */
     requiredAccount: Schema.optionalKey(Schema.String),
+    /**
+     * The Vibe login this turn runs, from the runtime's own `auth`: `oidc` admits only a profile whose own status names
+     * its browser sign-in, `cli` keeps a profile key. A strict or bound Vibe turn carries it, so a lease is never
+     * certified for a sign-in that turn would not run; absent leaves every kind's own rules and never reads as either.
+     */
+    vibeAuth: Schema.optionalKey(Schema.Literals(['oidc', 'cli'])),
   }),
   output: ExternalAccountLease,
   error: ExternalAccountUnavailable,

@@ -237,6 +237,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * another account, another worker or the CLI's ambient login.
      */
     const binding = input.execution
+    // A turn that proves an account before it starts, or that was bound to one: its lease must be certified for the login
+    // it will really run, never for another of the profile's sign-ins.
+    const boundTurn = input.strictQuota === true || binding !== undefined
+    /**
+     * The Vibe login this turn runs, from the same `deps.auth` that builds the CLI environment below. Only a strict or
+     * bound Vibe turn carries it: an unbound turn lets the CLI keep its own login, so it has no policy to prove.
+     */
+    const vibeAuth = deps.protocol.id === vibeProtocolId && boundTurn ? deps.auth : undefined
     /**
      * The account request a lease sends: the model this turn asks for, plus what strict quota adds — the rule itself, and
      * the account the turn proved. A turn without strict quota and without a binding sends exactly the request it always
@@ -244,11 +252,11 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      */
     const leaseRequest = (exclude: ReadonlyArray<string>) => {
       const request = accountRequest(exclude)
-      if (binding !== undefined) return { ...request, strictQuota: true, requiredAccount: pinned === null ? binding.account : pinned.account }
-      if (input.strictQuota !== true) return pinned === null ? request : { ...request, requiredAccount: pinned.account }
-      return pinned === null ? { ...request, strictQuota: true } : { ...request, strictQuota: true, requiredAccount: pinned.account }
+      const policy = vibeAuth === undefined ? {} : { vibeAuth }
+      if (binding !== undefined) return { ...request, ...policy, strictQuota: true, requiredAccount: pinned === null ? binding.account : pinned.account }
+      if (input.strictQuota !== true) return pinned === null ? { ...request, ...policy } : { ...request, ...policy, requiredAccount: pinned.account }
+      return pinned === null ? { ...request, ...policy, strictQuota: true } : { ...request, ...policy, strictQuota: true, requiredAccount: pinned.account }
     }
-    const boundTurn = input.strictQuota === true || binding !== undefined
     const lease = (exclude: ReadonlyArray<string>) =>
       accountsLoaded
         ? kernel.invoke(agentExternalAccount, leaseRequest(exclude)).pipe(
@@ -658,11 +666,13 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 message: `a strict ${input.agent} turn cannot prove an account's quota headroom: no account plugin is loaded`,
                 hint: 'Load the account plugin (`mao plugins enable ai-accounts`), sign an account in (`mao accounts login <account>`), then call agent.run again.',
               }
-            // A bound turn proves the account it was bound to, not whichever account routing would pick.
+            // A bound turn proves the account it was bound to, not whichever account routing would pick. The login it
+            // will run is proven here too: an admission for another sign-in certifies nothing.
+            const policy = vibeAuth === undefined ? {} : { vibeAuth }
             const asked =
               binding === undefined
-                ? { ...accountRequest([]), strictQuota: true }
-                : { ...accountRequest([]), strictQuota: true, requiredAccount: binding.account }
+                ? { ...accountRequest([]), ...policy, strictQuota: true }
+                : { ...accountRequest([]), ...policy, strictQuota: true, requiredAccount: binding.account }
             const answer = yield* kernel.invoke(agentExternalAccount, asked).pipe(withInvocation(as), Effect.result)
             if (answer._tag === 'Failure') {
               // Only a confirmed finite quota hold names a reset: every other refusal is final, and nothing starts.

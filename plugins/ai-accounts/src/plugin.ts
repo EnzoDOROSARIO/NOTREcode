@@ -315,6 +315,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         readonly threadId: string
         readonly exclude: ReadonlyArray<string>
         readonly requiredAccount?: string | undefined
+        /** The Vibe login the turn runs (`agent-runtimes.auth`): `oidc` is proven only by that sign-in's own reading. */
+        readonly vibeAuth?: 'oidc' | 'cli' | undefined
       }
 
       /** The hosts a strict lease may use: this machine, then the workers holding an account of this kind (opt-in). */
@@ -326,16 +328,27 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         })
 
       /** What a strict refusal says: every account it skipped, and the one reset a caller may wait for. */
-      const strictRefusal = (agent: string, kind: CliKind, skipped: ReadonlyArray<Skipped>, resetAt: number | null, elsewhere: ReadonlyArray<string>) => {
+      const strictRefusal = (
+        agent: string,
+        kind: CliKind,
+        skipped: ReadonlyArray<Skipped>,
+        resetAt: number | null,
+        elsewhere: ReadonlyArray<string>,
+        signInHint?: string | undefined,
+      ) => {
+        /** The way out: the confirmed reset first, then the sign-in the turn itself needed, then the host it lives on. */
+        const hintOf = () => {
+          if (resetAt !== null)
+            return `Every otherwise eligible ${kind} account is spent; the earliest resets at ${new Date(resetAt).toISOString()}. Wait for it, or add another account with accounts.add.`
+          if (signInHint !== undefined) return signInHint
+          if (elsewhere.length > 0)
+            return `Its profile lives on ${elsewhere.join(', ')}, and turns on workers are off: set this plugin's remoteTurns option, or add a local account with accounts.add.`
+          return `Add a ${kind} account (accounts.add), sign it in (accounts.login), enable it (accounts.enable), then read it once (accounts.quota) and retry.`
+        }
         const refused = {
           agent,
           message: `no ${kind} account can take a strict ${agent} turn: ${skipped.length === 0 ? 'there is none' : skipped.map(entry => `${entry.account} (${entry.reason})`).join('; ')}`,
-          hint:
-            resetAt !== null
-              ? `Every otherwise eligible ${kind} account is spent; the earliest resets at ${new Date(resetAt).toISOString()}. Wait for it, or add another account with accounts.add.`
-              : elsewhere.length > 0
-                ? `Its profile lives on ${elsewhere.join(', ')}, and turns on workers are off: set this plugin's remoteTurns option, or add a local account with accounts.add.`
-                : `Add a ${kind} account (accounts.add), sign it in (accounts.login), enable it (accounts.enable), then read it once (accounts.quota) and retry.`,
+          hint: hintOf(),
         }
         // Only a confirmed finite quota hold names a reset: every other refusal omits the field rather than sending null.
         return resetAt === null ? new ExternalAccountUnavailable(refused) : new ExternalAccountUnavailable({ ...refused, resetAt })
@@ -343,9 +356,14 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
 
       type StrictAnswer =
         | { readonly _tag: 'Lease'; readonly lease: ExternalAccountLease }
-        | { readonly _tag: 'None'; readonly skipped: ReadonlyArray<Skipped>; readonly resetAt: number | null }
+        | { readonly _tag: 'None'; readonly skipped: ReadonlyArray<Skipped>; readonly resetAt: number | null; readonly signInHint?: string | undefined }
 
-      const noStrictAnswer = (skipped: ReadonlyArray<Skipped>, resetAt: number | null): StrictAnswer => ({ _tag: 'None', skipped, resetAt })
+      const noStrictAnswer = (skipped: ReadonlyArray<Skipped>, resetAt: number | null, signInHint?: string | undefined): StrictAnswer => ({
+        _tag: 'None',
+        skipped,
+        resetAt,
+        signInHint,
+      })
 
       /**
        * One host's strict answer. The readings that are stale here are re-read through the official CLIs first (bounded,
@@ -359,7 +377,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           yield* accounts.refresh({ kind, host }).pipe(Effect.timeoutOption(settings.probeDeadline), Effect.ignore)
           const views = yield* accounts.list({ kind, host })
           const now = yield* Clock.currentTimeMillis
-          const readings = views.map(view => ({ view, now, quotaTtlMs: settings.quotaTtlMs }))
+          const readings = views.map(view => ({ view, now, quotaTtlMs: settings.quotaTtlMs, vibeAuth: input.vibeAuth }))
           const verdict = strictQuota(readings)
           /** The others are what `select` must not pick: a strategy never sees them as candidates. */
           const excluding = (allowed: ReadonlyArray<string>) => [
@@ -385,10 +403,13 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             Effect.gen(function* () {
               if (answer._tag === 'None') return answer
               const again = (yield* accounts.list({ kind, host })).find(view => view.account.id === answer.lease.account)
-              const checked = again === undefined ? null : strictAccount({ view: again, now: yield* Clock.currentTimeMillis, quotaTtlMs: settings.quotaTtlMs })
-              if (checked === null) return noStrictAnswer(verdict.skipped, null)
+              const checked =
+                again === undefined
+                  ? null
+                  : strictAccount({ view: again, now: yield* Clock.currentTimeMillis, quotaTtlMs: settings.quotaTtlMs, vibeAuth: input.vibeAuth })
+              if (checked === null) return noStrictAnswer(verdict.skipped, null, verdict.hint ?? undefined)
               if (checked._tag === 'Held') return noStrictAnswer([{ account: checked.id, reason: checked.reason }], checked.resetAt)
-              if (checked._tag === 'Ineligible') return noStrictAnswer([checked.skipped], null)
+              if (checked._tag === 'Ineligible') return noStrictAnswer([checked.skipped], null, checked.hint)
               if (checked.quota === 'unreported') return { ...answer, lease: { ...answer.lease, quota: checked.quota } }
               return answer
             })
@@ -399,7 +420,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             if (wanted === undefined) return noStrictAnswer([], null)
             const state = strictAccount(wanted)
             if (state._tag === 'Held') return noStrictAnswer([{ account: required, reason: state.reason }], state.resetAt)
-            if (state._tag === 'Ineligible') return noStrictAnswer([state.skipped], null)
+            if (state._tag === 'Ineligible') return noStrictAnswer([state.skipped], null, state.hint)
             const answer = yield* choose([required])
             if (answer._tag === 'None') return answer
             // The ranking may not hand back another account: a required account is leased as itself or not at all.
@@ -407,7 +428,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
               ? yield* confirm(answer)
               : noStrictAnswer([{ account: required, reason: 'the ranking returned another account' }], null)
           }
-          if (verdict.eligible.length === 0) return noStrictAnswer(verdict.skipped, verdict.resetAt)
+          if (verdict.eligible.length === 0) return noStrictAnswer(verdict.skipped, verdict.resetAt, verdict.hint ?? undefined)
           const answer = yield* choose(verdict.eligible)
           if (answer._tag === 'None') return noStrictAnswer([...verdict.skipped, ...answer.skipped], verdict.resetAt)
           return yield* confirm(answer)
@@ -419,8 +440,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
        */
       const strictLease = (agent: string, kind: CliKind, input: StrictLeaseInput) =>
         Effect.gen(function* () {
-          const refuse = (skipped: ReadonlyArray<Skipped>, resetAt: number | null, elsewhere: ReadonlyArray<string> = []) =>
-            Effect.fail(strictRefusal(agent, kind, skipped, resetAt, elsewhere))
+          const refuse = (skipped: ReadonlyArray<Skipped>, resetAt: number | null, elsewhere: ReadonlyArray<string> = [], signInHint?: string | undefined) =>
+            Effect.fail(strictRefusal(agent, kind, skipped, resetAt, elsewhere, signInHint))
           const required = input.requiredAccount
           if (required !== undefined) {
             const entry = (yield* store.list({})).find(stored => stored.account.id === required)
@@ -432,11 +453,13 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                 entry.account.host,
               ])
             const answer = yield* strictAt(agent, kind, entry.account.host, input)
-            return answer._tag === 'Lease' ? answer.lease : yield* refuse(answer.skipped, answer.resetAt)
+            return answer._tag === 'Lease' ? answer.lease : yield* refuse(answer.skipped, answer.resetAt, [], answer.signInHint)
           }
           const hosts = yield* strictHosts(kind)
           const skipped: Array<Skipped> = []
           const holds: Array<number> = []
+          /** The way out a skipped account's own sign-in needs: the first one names a step the caller can take. */
+          let signInHint: string | undefined
           // Sequential and early-exit on purpose: the first host with an eligible account answers the turn.
           // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop
           for (const host of hosts) {
@@ -444,10 +467,11 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             if (answer._tag === 'Lease') return answer.lease
             skipped.push(...answer.skipped)
             if (answer.resetAt !== null) holds.push(answer.resetAt)
+            if (signInHint === undefined) signInHint = answer.signInHint
           }
           const elsewhere =
             remoteTurns === true ? [] : [...new Set((yield* store.list({ kind })).map(stored => stored.account.host))].filter(host => host !== localHost)
-          return yield* refuse(skipped, holds.length === 0 ? null : Math.min(...holds), elsewhere)
+          return yield* refuse(skipped, holds.length === 0 ? null : Math.min(...holds), elsewhere, signInHint)
         })
 
       const strategies = [
@@ -625,6 +649,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                   threadId: input.threadId,
                   exclude: input.exclude,
                   requiredAccount: input.requiredAccount,
+                  vibeAuth: input.vibeAuth,
                 })
               const configured = yield* store.list({ kind, host: localHost })
               // No local account of that kind: the CLI keeps its own default login, as without this plugin (a remote one
