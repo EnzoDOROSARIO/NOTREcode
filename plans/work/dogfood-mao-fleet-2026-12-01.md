@@ -452,3 +452,44 @@ against that listener, no substitute port was chosen, and neither existing serve
 6. Resume only once this remote Vibe lane can supply fresh positive auth and quota to strict admission. Reconcile the
    preserved failed attempt and recheck the main pin before authorizing any continuation. Do not remove the binding,
    fabricate quota evidence, or route the same item through bash.
+
+### L5: official Vibe admission and retry
+
+1. `gl14-5-vibe-unreported-quota`: legacy `VERDICT PUSHED` at `ba80be711`; verified against `origin/main`. L5 reads
+   the official Vibe 3.1.5 `setup/status` reply on the profile host without opening a session or running a turn. A named
+   profile with a CLI-confirmed sign-in and no supported quota reading now yields `unreported`; failed reads remain
+   `unknown` and exhausted accounts stay held. The lease records `quota: unreported` in the run journal. Red before the
+   change: 3 of 4 targeted status/admission cases failed as expected; green after: 55 focused tests, typecheck, changed
+   lint, format, and regeneration. Two existing timer-sensitive cases failed when wider checks ran concurrently, then
+   passed in the separate runtime suite. The broad principles audit flagged an unchanged device-login consent description.
+2. Rebuilt the isolated coordinator at `ba80be7111e7cc075ba17098e914910034f10487` and respawned just the tmux `serve`
+   pane. HTTP `:7361` returned 200; fleet `:7362` accepted one `cachy-coord` slot. The existing `:7340`, `:7351`, `:7352`
+   listeners and the legacy LaunchAgent were not restarted. Initial status reads were inconclusive with the stock probe
+   bound. A temporary diagnostic logged only method/reply shapes, and was removed. With the coordinator's
+   account probe/selection bounds set to 15/16 seconds the unwrapped official CLI returned `authenticated` (profile-owned
+   key) and `unreported` quota, with no remaining percentage invented.
+3. Reconciliation confirmed that run `4a871800-8ebd-4e71-8b49-de66631eccff` had no dispatch record, terminal output or
+   workspace edits. `backlog.reconcile` released its claim and returned the same item `b5p9` to `todo`; the failed run
+   and its workspace were retained. Main had advanced, so the retry uses a separate JJ base workspace on
+   `070666713503a144d8b123dc88ee0cf35eb1ff57` rather than modifying the running coordinator's serving checkout.
+4. Served `plans.previewOrders` and `order-handoff … dispatch` checked packet
+   `2c1a2658aee6aa2116671619eb2b46cc2c463bd963a7bcc5b5717aa202498f03` for `m12-canary-01`. The one bound retry used
+   `cachy-coord`, `vibe-cachy-coord`, and `deepseek-v4-1-flash-1017`. The pilot Vibe invocation offered only
+   `read_file` and `write_file`; the dedicated coordinator allowed writes for that dispatch only, then returned to
+   the default `ask` mode. Review and publication stayed separate. No other order or provider ran here.
+5. Run `8b08df27-865b-4420-acfa-7ebb3c381ca3` (thread `1fa3def8-b79a-4a69-a30b-f0154b870ede`) completed in 44.6 seconds,
+   exit 0, five tool calls, `ranOn: cachy-coord`, `quota: unreported`. `runs.record` has one `external-intent` and a
+   `quota-admission` naming the worker and account. The worker's exact file SHA-256 matched the coordinator workspace:
+   `02b27e0323292c82306fbbe42f4110adf05ecb1a5251280ac7f9adb6f52290aa`. `order-handoff … review` allowed one file,
+   `docs/guide/fleet-coordinator-service.md`; manual diff and whitespace review confirmed one four-line note, no deletions.
+6. `legacy-receipt` accepted the reviewed, linear commit `deda63022536c5038484431be7f4a2e3811be7ee` at
+   `gm12-4-canary-01`, with an empty child on the coordinator. The M4 fetched that ref over SSH, verified the parent,
+   owned path and content checksum, pushed the exact tip non-forced, verified the remote ref, and only then registered
+   it with the legacy lander. The canary never entered legacy dispatch.
+7. The legacy log recorded `VERDICT agent-imp-gm12-4-canary-01 PUSHED (git batch of 2) deda63022`. Independently,
+   `origin/main` contained the exact reviewed commit and its guide bytes matched the worker SHA-256. Step 1 is complete:
+   one real Vibe turn through the persistent coordinator, exact review and M4 relay, and legacy publication.
+8. Remaining gaps: the completed output still had no Vibe session ID; the worker reported `outstanding: -1` after the
+   run even with zero worker run directories. The account probe needed a longer configured bound on this host. The
+   operator still assembled the exact `execution` binding and did the review, relay and queue registration by hand.
+   Stopped only the pilot worker window. The coordinator stayed up (`HTTP 200`); native integration stayed disabled.
