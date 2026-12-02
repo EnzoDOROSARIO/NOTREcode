@@ -285,36 +285,33 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           match: { keys: [definition.id] },
           run: start,
         }),
+        /**
+         * This runtime's row, and — when the caller asked (`includeModels: true`) — this CLI's own model ids on it, read
+         * through the account plugin's seam: a picker then offers a (agent, model) pair the CLI can run, instead of a name
+         * it may refuse. The read decorates the row this finalize publishes, so it runs after the list exists and never
+         * on a plain list, whichever plugin put the row there and whatever an installation without an account plugin
+         * answers.
+         */
         contribute(agentsList).finalize({
           name: definition.id,
-          map: agents =>
-            // `agent-loop.defaultAgent` selects this runtime's agent by id: add its entry and mark it the default where
-            // the caller reads it, leaving every other entry as its own plugin described it.
-            Effect.map(selectedDefaultAgent, selected => {
-              const listed = agents.some(agent => agent.id === definition.id) ? agents : [...agents, { ...info, isDefault: selected === definition.id }]
-              if (selected !== definition.id) return listed
-              return listed.map(agent => (agent.isDefault === (agent.id === definition.id) ? agent : { ...agent, isDefault: agent.id === definition.id }))
-            }),
-        }),
-        /**
-         * `agents.list { includeModels: true }` also answers this CLI's own model ids, read through the account plugin's
-         * seam: a picker then offers a (agent, model) pair the CLI can run, instead of a name it may refuse. A plain list
-         * starts nothing, and an installation without an account plugin answers its rows unchanged.
-         */
-        contribute(agentsList).around({
-          name: `${definition.id}-models`,
-          band: 'policy',
-          wrap: next => input =>
+          map: (agents, input) =>
             Effect.gen(function* () {
-              const rows = yield* next(input)
-              if (input.includeModels !== true) return rows
+              // `agent-loop.defaultAgent` selects this runtime's agent by id: add its entry and mark it the default where
+              // the caller reads it, leaving every other entry as its own plugin described it.
+              const selected = yield* selectedDefaultAgent
+              const listed = agents.some(agent => agent.id === definition.id) ? agents : [...agents, { ...info, isDefault: selected === definition.id }]
+              const marked =
+                selected !== definition.id
+                  ? listed
+                  : listed.map(agent => (agent.isDefault === (agent.id === definition.id) ? agent : { ...agent, isDefault: agent.id === definition.id }))
+              if (input.includeModels !== true) return marked
               const kernel = yield* Kernel
               const knows = Option.isSome(yield* Effect.option(kernel.operation(agentExternalModels.id)))
-              if (!knows) return rows
+              if (!knows) return marked
               const catalog = yield* kernel
                 .invoke(agentExternalModels, { agent: definition.id })
                 .pipe(Effect.orElseSucceed((): ExternalModelCatalog => ({ choices: [], state: 'unavailable', detail: 'the catalog read failed' })))
-              return rows.map(row =>
+              return marked.map(row =>
                 row.id === definition.id ? { ...row, modelChoices: catalog.choices, modelCatalog: { state: catalog.state, detail: catalog.detail } } : row,
               )
             }),
