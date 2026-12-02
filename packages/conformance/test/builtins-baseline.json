@@ -1,5 +1,12 @@
 {
+  "runs": ["exposure-classified"],
+  "tracing": ["exposure-classified"],
+  "best-of": ["exposure-classified", "isolated-setup", "hot-reload"],
   "integration-queue": ["exposure-classified", "isolated-setup", "hot-reload"],
-  "members": ["destructive-confirm"],
-  "workspace-jj": ["exposure-classified"]
+  "members": ["destructive-confirm", "exposure-classified"],
+  "drop": ["destructive-confirm", "exposure-classified"],
+  "tools-core": ["exposure-classified"],
+  "workspace-jj": ["exposure-classified"],
+  "processes": ["exposure-classified"],
+  "ai-accounts": ["exposure-classified"]
 }
