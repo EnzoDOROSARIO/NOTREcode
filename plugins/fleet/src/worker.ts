@@ -1,7 +1,7 @@
 import { Host } from '@maocode/host'
 import type { SleepInhibitorShape } from '@maocode/keep-awake'
 import { WorkerHold } from '@maocode/keep-awake/worker-hold'
-import { Duration, Effect, Exit, FileSystem, Fiber, Option, Path, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
+import { Duration, Effect, Exit, FileSystem, Fiber, Option, Path, Queue, Redacted, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
@@ -22,6 +22,7 @@ import { HostReadings, type HostReading } from './host-reading.ts'
 import { type CleanupReport, makeMoveCleanup } from './move-cleanup.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { deniedDirectory, deniedFile } from './snapshot.ts'
+import { WorkerClaudeProfile } from './worker-claude-profile.ts'
 import { defaultWorkerCacheGcIntervalMs, defaultWorkerCacheLimits, pruneWorkerCache } from './worker-cache.ts'
 import { WorkspaceRefusal } from './workspace-transport.ts'
 import { makeWorkspaceWorker } from './workspace-worker.ts'
@@ -66,6 +67,17 @@ export class EnrollmentDenied extends Schema.TaggedError<EnrollmentDenied>()('En
  * expired, a drain that gave up on work in flight), which the daemon rejoins from.
  */
 export type WorkerSessionEnd = 'drained' | 'disconnected'
+
+/** One program a `RunStream` frame starts: what to run, and the environment it runs in. */
+interface StreamProgram {
+  readonly binary: string
+  readonly args: ReadonlyArray<string>
+  readonly stdin: string | null
+  readonly stdoutAs: 'stdout' | 'stderr'
+  readonly env: Record<string, string | Redacted.Redacted<string> | undefined>
+  /** True for an ordinary run, whose environment is merged under the worker's; false for a bound launch, which gets exactly `env`. */
+  readonly extendEnv: boolean
+}
 
 export interface WorkerOptions {
   readonly url: string
@@ -456,7 +468,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   ): Effect.Effect<
     { readonly exitCode: number | null; readonly timedOut: boolean } | undefined,
     WorkerError,
-    ChildProcessSpawner.ChildProcessSpawner | Scope.Scope
+    ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path | Scope.Scope
   > =>
     Effect.gen(function* () {
       const requestId = message.requestId
@@ -476,17 +488,15 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
        * One program in this snapshot: its output forwarded under `stdoutAs`, then its exit. Writing stdin and draining
        * both pipes concurrently keeps a program that writes before it reads from filling a pipe.
        */
-      const runOne = (binary: string, args: ReadonlyArray<string>, stdin: string | null, stdoutAs: 'stdout' | 'stderr') =>
+      const runOne = (launch: StreamProgram) =>
         Effect.gen(function* () {
           const spawned = yield* Effect.result(
             spawner.spawn(
-              ChildProcess.make(binary, args, {
+              ChildProcess.make(launch.binary, launch.args, {
                 cwd: directory,
-                // PWD too: a program that reads it instead of its own cwd (opencode does) would otherwise start in the
-                // worker's own directory, not in the snapshot this run was materialized into.
-                env: { ...Object.fromEntries(Object.entries(message.env).map(([name, value]) => [name, value ?? undefined])), PWD: directory },
-                extendEnv: true,
-                stdin: stdin === null ? 'ignore' : 'pipe',
+                env: launch.env,
+                extendEnv: launch.extendEnv,
+                stdin: launch.stdin === null ? 'ignore' : 'pipe',
                 stdout: 'pipe',
                 stderr: 'pipe',
                 forceKillAfter: '1 second',
@@ -498,9 +508,9 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
           const finished = Effect.all(
             [
               Effect.result(handle.exitCode),
-              forward(handle.stdout, stdoutAs),
+              forward(handle.stdout, launch.stdoutAs),
               forward(handle.stderr, 'stderr'),
-              stdin === null ? Effect.void : Stream.run(Stream.make(new TextEncoder().encode(stdin)), handle.stdin).pipe(Effect.ignore),
+              launch.stdin === null ? Effect.void : Stream.run(Stream.make(new TextEncoder().encode(launch.stdin)), handle.stdin).pipe(Effect.ignore),
             ],
             { concurrency: 'unbounded' },
           )
@@ -515,12 +525,30 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
           }
         })
       const setup = message.setup
+      // The private Claude selector is this worker's marker, never a child variable: `setup` loses it, and only the
+      // final program may be launched through the binding it names.
+      const selector = message.env[WorkerClaudeProfile.selector] ?? undefined
+      const requested = Object.fromEntries(
+        Object.entries(message.env)
+          .filter(([name]) => name !== WorkerClaudeProfile.selector)
+          // PWD too: a program that reads it instead of its own cwd (opencode does) would otherwise start in the worker's
+          // own directory, not in the snapshot this run was materialized into.
+          .map(([name, value]) => [name, value ?? undefined]),
+      )
+      const plain = (): StreamProgram => ({
+        binary: message.binary,
+        args: message.args,
+        stdin: message.stdin,
+        stdoutAs: 'stdout',
+        env: { ...requested, PWD: directory },
+        extendEnv: true,
+      })
       if (setup !== undefined && setup.length > 0) {
         const [head, ...rest] = setup
         if (head !== undefined) {
           const argv = setup.join(' ')
           // Its stdout is stderr too: it installs dependencies, it does not answer the turn.
-          const ran = yield* runOne(head, rest, null, 'stderr')
+          const ran = yield* runOne({ binary: head, args: rest, stdin: null, stdoutAs: 'stderr', env: { ...requested, PWD: directory }, extendEnv: true })
           if (!ran.started) {
             yield* send({ _tag: 'Failed', requestId, message: `could not start setup ${argv}: ${ran.why}` })
             return undefined
@@ -535,9 +563,31 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
           }
         }
       }
-      const program = yield* runOne(message.binary, message.args, message.stdin, 'stdout')
+      /**
+       * A run that names an approved Claude account is launched from this worker's own binding: its CLI, its profile
+       * home and its token, in an environment built here and never from the coordinator's. A binding that does not hold
+       * is a start failure with the step that fixes it, never a fallback to a credential this worker inherited.
+       */
+      const launch = yield* Effect.result(
+        Effect.gen(function* () {
+          if (selector === undefined) return plain()
+          const resolved = yield* WorkerClaudeProfile.resolveLaunch({
+            homeDirectory: options.homeDirectory,
+            selector,
+            binary: message.binary,
+            args: message.args,
+            environment: yield* WorkerClaudeProfile.trustedEnvironment,
+          })
+          return { binary: resolved.binary, args: resolved.args, stdin: message.stdin, stdoutAs: 'stdout' as const, env: resolved.env, extendEnv: false }
+        }),
+      )
+      if (launch._tag === 'Failure') {
+        yield* send({ _tag: 'Failed', requestId, message: `could not start ${message.binary}: ${launch.failure.message}; ${launch.failure.hint}` })
+        return undefined
+      }
+      const program = yield* runOne(launch.success)
       if (!program.started) {
-        yield* send({ _tag: 'Failed', requestId, message: `could not start ${message.binary}: ${program.why}` })
+        yield* send({ _tag: 'Failed', requestId, message: `could not start ${launch.success.binary}: ${program.why}` })
         return undefined
       }
       const outcome = { exitCode: program.exitCode, timedOut: program.timedOut }
@@ -549,7 +599,9 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
 
   const workspaces = yield* makeWorkspaceWorker({ homeDirectory: options.homeDirectory })
 
-  const handleFrame = (message: CoordinatorMessage): Effect.Effect<void, WorkerError | WorkspaceRefusal, ChildProcessSpawner.ChildProcessSpawner> => {
+  const handleFrame = (
+    message: CoordinatorMessage,
+  ): Effect.Effect<void, WorkerError | WorkspaceRefusal, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path> => {
     switch (message._tag) {
       case 'Prepare':
         return Effect.suspend(() => {
@@ -729,7 +781,9 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   }
 
   /** Every frame first reaches the observer (a progress line, a test's signal), then the worker's own handling. */
-  const handle = (message: CoordinatorMessage): Effect.Effect<void, WorkerError | WorkspaceRefusal, ChildProcessSpawner.ChildProcessSpawner> =>
+  const handle = (
+    message: CoordinatorMessage,
+  ): Effect.Effect<void, WorkerError | WorkspaceRefusal, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path> =>
     WorkerHold.hold(
       keepAwake,
       WorkerHold.workOf(options.workerId, message._tag),

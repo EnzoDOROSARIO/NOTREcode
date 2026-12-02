@@ -45,6 +45,11 @@ export interface JoinWorkerInput {
  * `mao worker cache clear` empties it in place; the 2026-11-30 dogfood found 126 MB left in `$TMPDIR` long after the
  * worker that made it drained (G26). `$TMPDIR/maocode-worker-<workerId>` is the fallback for a machine with neither
  * variable set, which has no installation to belong to.
+ *
+ * This home is also how a worker opts into holding Claude accounts: `workers/<id>/claude-profiles.json` (mode 0600) maps
+ * an opaque account id to the CLI home approved for it and the `secrets/` alias its token lives in. There is no flag
+ * and no default: a worker that keeps no such file binds nothing and refuses every `MAOCODE_FLEET_CLAUDE_PROFILE` run
+ * (`worker-claude-profile.ts`), so a joined host never spends the coordinator's subscription.
  */
 export const homeFor = (workerId: string) =>
   Effect.gen(function* () {
