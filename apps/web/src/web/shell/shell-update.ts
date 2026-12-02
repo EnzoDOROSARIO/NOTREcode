@@ -11,7 +11,7 @@ import type * as PageCommands from '../ui-control/run-command.ts'
 import { PageUrl, type PageUrlState } from '../url-state.ts'
 import { Palette, paletteInitial } from '../views/palette.ts'
 import { Picker, pickerInitial } from '../views/picker.ts'
-import { ChromeParts, type IslandHostMessage, type ThreadListMessage } from './chrome-parts.ts'
+import { ChromeParts, type IslandHostMessage, SettingsDialogMessage, type ThreadListMessage } from './chrome-parts.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from './rail-offers.ts'
 import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sections-part.ts'
 import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-layout.ts'
@@ -166,13 +166,27 @@ const ReturnFocus = Command.make('ReturnFocus', { args: { launcher: Schema.Strin
 const loadingSettings = (): ReadonlyArray<ShellCommand> => [LoadSettings.make({}), LoadPluginManager.make({})]
 
 /**
+ * Opens the Settings frame its first time on a render after the frame is in the page. The ui-kit Dialog hides
+ * everything outside it from assistive tools as it opens; a frame that mounted open did that while its lazy subtree was
+ * still detached, so it hid the whole app, the dialog with it. The frame mounts closed with its chunk, and the open
+ * arrives once the chunk has loaded and the render that inserts it has run (a task boundary drains it).
+ */
+const OpenSettingsFrame = Command.make('OpenSettingsFrame', { args: {} }, () =>
+  Effect.promise(() => import('./settings-dialog.ts')).pipe(
+    Effect.andThen(Effect.yieldNow),
+    Effect.as(ShellMessage.GotSettingsMessage({ message: SettingsDialogMessage.RequestedOpen() })),
+  ),
+)
+
+/**
  * Opens Settings and reads its sections: the dialog, or the Settings tab when it is one already (VS Code's settings
  * editor: a dialog first, "Open as tab" from there).
  */
 const openSettings = (model: ShellModel): ShellStep => {
   if (Object.values(model.panels.layout.panels).some(panel => panel.kind === shellKinds.settings))
     return step(model, [OpenSettingsPanel.make({}), ...loadingSettings()])
-  return step({ ...model, settings: { ...model.settings, isOpen: true }, settingsShown: true }, loadingSettings())
+  if (!model.settingsShown) return step({ ...model, settingsShown: true }, [OpenSettingsFrame.make({}), ...loadingSettings()])
+  return step({ ...model, settings: { ...model.settings, isOpen: true } }, loadingSettings())
 }
 
 const closeSettings = (model: ShellModel): ShellModel => ({ ...model, settings: { ...model.settings, isOpen: false } })
