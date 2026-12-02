@@ -1,18 +1,13 @@
 import { Kernel } from '@maocode/kernel'
 import { Clock, Duration, Effect, Option, Ref, Schema } from 'effect'
-import { type ElsewhereCacheRow, type ElsewhereProbe, type ElsewhereProbeJob } from './contracts.ts'
-
-/** One `runs.list` answer, in the field a check reads: the state of each run the owner listed. */
-const ListedRun = Schema.Struct({ state: Schema.String })
+import { elsewhereActiveStates, ElsewhereListedRuns, type ElsewhereCacheRow, type ElsewhereProbe, type ElsewhereProbeJob } from './contracts.ts'
 
 /**
  * The one input a check sends: the active states of one thread's runs, and one row of them. Fixed here rather than taken
- * from a caller, so a check can never ask a peer for more than "is anything running on this thread".
+ * from a caller, so a check can never ask a peer for more than "is anything running on this thread", and the same list
+ * the answer decodes against, so a query and its decoder cannot drift apart.
  */
-const activeRunsInput = { states: ['queued', 'running', 'waitingApproval', 'waiting'], limit: 1 } as const
-
-/** States a run is settled in: a listing with nothing else in it means the thread is idle. */
-const settled = new Set(['completed', 'failed', 'cancelled'])
+const activeRunsInput = { states: elsewhereActiveStates, limit: 1 } as const
 
 /**
  * How one scan is bounded, each overridable so a composition or a test can move them. The defaults are the contract: a
@@ -31,6 +26,8 @@ const refusedHint = 'the peer refused this installation’s grant on this thread
 const unreachableHint = 'the peer did not answer: check it is running `mao serve` and reachable from here'
 /** What a row says when the scan stopped before its own check could answer: a cut-off check is never `idle`. */
 const pendingHint = 'the check stopped before this place answered: run Check now again'
+/** A listing that is not the answer this check's own query asked for: a settled state, or one nothing here has. */
+const unexpectedHint = 'the peer listed a run state this check did not ask for: update it, then run Check now again'
 const unsignableHint =
   'this installation cannot sign a peer call: the federation plugin is not loaded here, so shares it cached cannot be checked (`mao plugins list`)'
 
@@ -40,8 +37,9 @@ const placeId = (row: ElsewhereCacheRow) => `shared:${row.owner}:${row.resource}
 /**
  * One peer's answer about one thread. The call goes through `peers.call`, so it is signed as the calling participant with
  * the capability it holds there and the peer's own guards decide; nothing here borrows a credential. A refusal, a host
- * that did not answer, a peer read this installation cannot make and a check the shared deadline cut short are four
- * different answers, and none of them is `idle`. The timeout belongs to the schedule, so this check never sets one.
+ * that did not answer, a peer read this installation cannot make, a listing outside the query's own contract, and a check
+ * the shared deadline cut short are five different answers, and none of them is `idle` or `running`. The timeout belongs
+ * to the schedule, so this check never sets one.
  */
 const checkShare = (row: ElsewhereCacheRow): Effect.Effect<ElsewhereProbe, never, Kernel> =>
   Effect.gen(function* () {
@@ -52,10 +50,7 @@ const checkShare = (row: ElsewhereCacheRow): Effect.Effect<ElsewhereProbe, never
         operation: 'peers.thread.read',
         input: { thread: row.resource, operation: 'runs.list', input: activeRunsInput },
       })
-      .pipe(
-        Effect.flatMap(output => Schema.decodeUnknownEffect(Schema.Array(ListedRun))(output)),
-        Effect.result,
-      )
+      .pipe(Effect.result)
     if (answer._tag === 'Failure') {
       const failure = answer.failure
       if (failure._tag === 'OperationDenied') return { state: 'refused', hint: refusedHint }
@@ -63,8 +58,11 @@ const checkShare = (row: ElsewhereCacheRow): Effect.Effect<ElsewhereProbe, never
       if (failure._tag === 'ResolutionError') return { state: 'unknown', hint: unsignableHint }
       return { state: 'unreachable', hint: unreachableHint }
     }
-    const live = answer.success.some(run => !settled.has(run.state))
-    return { state: live ? 'running' : 'idle' }
+    // Decoded against the very states the query sent: an empty listing is idle and a listed run is running, while a state
+    // this check did not ask for is a listing it cannot read — `unknown`, never a claim about that thread.
+    const listed = yield* Schema.decodeUnknownEffect(ElsewhereListedRuns)(answer.success).pipe(Effect.result)
+    if (listed._tag === 'Failure') return { state: 'unknown', hint: unexpectedHint }
+    return { state: listed.success.length === 0 ? 'idle' : 'running' }
   })
 
 /**

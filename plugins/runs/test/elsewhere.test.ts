@@ -38,6 +38,9 @@ const feedShare = 'mao://z6dteam/thread/feed'
 const refusedShare = 'mao://z6drefused/thread/refused'
 const unreachableShare = 'mao://z6dunreachable/thread/unreachable'
 const hungShare = 'mao://z6dhung/thread/hung'
+/** Two granted threads whose peer lists a run state this check never asked for: a settled one, and one no lifecycle has. */
+const pausedShare = 'mao://z6dpaused/thread/paused'
+const futureShare = 'mao://z6dfuture/thread/future'
 
 /**
  * What `federation.remoteThreads.cached` answers here: the rows this installation already holds. Two are shared with
@@ -69,6 +72,10 @@ const targets = [
     team: null,
     host: 'did:key:z6dotherhost',
   },
+  // Two answers the composed query rules out: a state it did not ask for, and one no run lifecycle has. Neither is a
+  // verdict about that thread, so neither may read as running or idle.
+  { resource: pausedShare, owner: 'did:key:z6dpaused', title: 'the paused one', fetchedAt: 8_000, run: null, team: null, host: 'did:key:z6dotherhost' },
+  { resource: futureShare, owner: 'did:key:z6dfuture', title: 'the future one', fetchedAt: 9_000, run: null, team: null, host: 'did:key:z6dotherhost' },
 ]
 
 const configGet = defineOperation({
@@ -143,6 +150,12 @@ const answerOf = (resource: string): Effect.Effect<unknown, OperationDenied | In
       return Effect.never
     case uncachedShare:
       return Effect.succeed([{ runId: 'run-7', kind: 'fixture', threadId: resource, state: 'running' }])
+    case pausedShare:
+      // A settled state the check never asked for: `runs.list` was given the active ones only.
+      return Effect.succeed([{ runId: 'run-2', kind: 'fixture', threadId: resource, state: 'paused' }])
+    case futureShare:
+      // A state this installation's own lifecycle does not have: a peer newer than this decoder.
+      return Effect.succeed([{ runId: 'run-3', kind: 'fixture', threadId: resource, state: 'future-state' }])
     case slowShare:
       // A share on a host whose window runs out before it answers.
       // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- TestClock-driven: the host window cuts this before it answers
@@ -384,7 +397,7 @@ describe('runs.elsewhere', () => {
           assert.deepStrictEqual(
             ordered(seen.map(call => [call.resource, call.operation, call.input] as const)),
             ordered(
-              [activeShare, idleShare, refusedShare, unreachableShare, hungShare, uncachedShare].map(
+              [activeShare, idleShare, refusedShare, unreachableShare, hungShare, uncachedShare, pausedShare, futureShare].map(
                 resource =>
                   [
                     resource,
@@ -414,6 +427,16 @@ describe('runs.elsewhere', () => {
               hint: 'the check stopped before this place answered: run Check now again',
             },
             [`shared:did:key:z6duncached:${uncachedShare}`]: { state: 'running' },
+            // A state the composed query rules out is not a verdict: an answer this check did not ask for reads `unknown`
+            // with what to do about it, never `running` (a state nothing asked about) and never `idle`.
+            [`shared:did:key:z6dpaused:${pausedShare}`]: {
+              state: 'unknown',
+              hint: 'the peer listed a run state this check did not ask for: update it, then run Check now again',
+            },
+            [`shared:did:key:z6dfuture:${futureShare}`]: {
+              state: 'unknown',
+              hint: 'the peer listed a run state this check did not ask for: update it, then run Check now again',
+            },
           })
           // The rows a check found running are the `runs` list, probe-only targets included; the cache rows stay under
           // `shared`, and a thread both lists appears once as a place.
@@ -590,6 +613,8 @@ describe('one report from every source', () => {
               `shared:did:key:z6dhung:${hungShare}`,
               `shared:did:key:z6drunning:${activeShare}`,
               `shared:did:key:z6duncached:${uncachedShare}`,
+              `shared:did:key:z6dpaused:${pausedShare}`,
+              `shared:did:key:z6dfuture:${futureShare}`,
               `shared:did:key:z6dunreachable:${unreachableShare}`,
               'machine:box',
               'machine:ghost',

@@ -95,6 +95,9 @@ const scenario = (body: (peers: Readonly<Record<string, EndpointPeer>>, jobs: Re
         const refused = yield* serving({ status: 401, body: { _tag: 'Unauthenticated', reason: 'no' } })
         const forbidden = yield* serving({ status: 403, body: { _tag: 'OperationDenied', reason: 'no read' } })
         const destination = yield* serving({ body: [{ runId: 'run-9', state: 'running' }] })
+        // An answer the composed query rules out: a settled state, and one no run lifecycle has.
+        const pausedAnswer = yield* serving({ body: [{ runId: 'run-2', kind: 'agent.turn', threadId: 'th-2', state: 'paused' }] })
+        const futureAnswer = yield* serving({ body: [{ runId: 'run-3', kind: 'agent.turn', threadId: 'th-3', state: 'future-state' }] })
         const redirected = yield* serving({ location: `${destination.url}/invoke/runs.list` })
         const slowScope = yield* Scope.make()
         const gate = yield* Deferred.make<void>()
@@ -107,6 +110,8 @@ const scenario = (body: (peers: Readonly<Record<string, EndpointPeer>>, jobs: Re
           refused: { ...refused, name: 'refused' },
           forbidden: { ...forbidden, name: 'forbidden' },
           redirected: { ...redirected, name: 'redirected' },
+          pausedAnswer: { ...pausedAnswer, name: 'paused-answer' },
+          futureAnswer: { ...futureAnswer, name: 'future-answer' },
           destination: { ...destination, name: 'destination' },
           slow: { ...slow, name: 'slow' },
           projectOnly: { ...projectOnly, name: 'project-only' },
@@ -128,6 +133,9 @@ const scenario = (body: (peers: Readonly<Record<string, EndpointPeer>>, jobs: Re
                         { name: 'redirected', url: peers.redirected.url, token: 'secret:IDLE' },
                         // The same origin and port, another path: one host group, one window, two rows.
                         { name: 'redirected-path', url: `${peers.redirected.url}/mao`, token: 'secret:IDLE' },
+                        // Two endpoints that list a state this probe never asked for.
+                        { name: 'paused-answer', url: peers.pausedAnswer.url, token: 'secret:IDLE' },
+                        { name: 'future-answer', url: peers.futureAnswer.url, token: 'secret:IDLE' },
                         { name: 'slow', url: peers.slow.url, token: 'secret:IDLE' },
                         // Nothing sets this alias on this machine: the row must say so instead of dialling it.
                         { name: 'unset', url: peers.idle.url, token: 'secret:UNSET' },
@@ -185,6 +193,15 @@ const scenario = (body: (peers: Readonly<Record<string, EndpointPeer>>, jobs: Re
           assert.include(answers.get('server:forbidden')?.hint ?? '', 'permission', 'a 403 names the missing read permission')
           assert.strictEqual(answers.get('server:redirected')?.state, 'unknown')
           assert.include(answers.get('server:redirected')?.hint ?? '', 'never follows one', 'a 3xx is a repair hint, not a follow')
+          // A listing the composed query rules out is not a verdict about that endpoint: never running, never idle.
+          assert.deepStrictEqual(answers.get('server:paused-answer'), {
+            state: 'unknown',
+            hint: 'that endpoint listed a run state this probe did not ask for: update it, then run Check now again',
+          })
+          assert.deepStrictEqual(answers.get('server:future-answer'), {
+            state: 'unknown',
+            hint: 'that endpoint listed a run state this probe did not ask for: update it, then run Check now again',
+          })
           assert.deepStrictEqual(peers.destination.seen, [], 'the redirect destination was never asked')
           assert.deepStrictEqual(answers.get('machine:builder'), { state: 'running' }, 'an enrolled endpoint answers like a paired server')
           const ghost = answers.get('machine:ghost')

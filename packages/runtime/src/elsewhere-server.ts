@@ -1,5 +1,5 @@
 import { Kernel, type KernelShape } from '@maocode/kernel'
-import { type ElsewhereProbe, type ElsewhereProbeJob } from '@maocode/runs/contracts'
+import { elsewhereActiveStates, ElsewhereListedRuns, type ElsewhereProbe, type ElsewhereProbeJob } from '@maocode/runs/contracts'
 import { PairedServers, type WebServer } from '@maocode/runtime-contracts/servers'
 import { Effect, Option, Redacted, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
@@ -10,19 +10,15 @@ import type { SecretsShape } from './secrets.ts'
  * The status probe `runs.elsewhere` asks a paired server or an enrolled machine for: one `runs.list` bounded to a single
  * active run, sent with the token this installation stored for that endpoint, resolved here and never handed to a
  * client. It carries no thread id and reads no title, so an installation-wide check learns whether anything runs there
- * and nothing else.
+ * and nothing else. The states it asks for are the runs plugin's own, the same list the answer decodes against.
  */
-const statusInput = { states: ['queued', 'running', 'waitingApproval', 'waiting'], limit: 1 } as const
-
-/** One `runs.list` answer, in the fields a status probe reads. */
-const ListedRun = Schema.Struct({ state: Schema.String })
-
-/** States a run is settled in: a listing with nothing else in it means that endpoint is idle. */
-const settled = new Set(['completed', 'failed', 'cancelled'])
+const statusInput = { states: elsewhereActiveStates, limit: 1 } as const
 
 const tokenHint = 'its stored token is not set on this machine: `mao secrets list` shows which, then `mao secrets set <ALIAS>`'
 const unreachableHint = 'the endpoint did not answer: check that `mao serve` is running there, then run Check now again'
 const olderHint = 'that endpoint does not serve `runs.list`: update it, then run Check now again'
+/** A 200 whose listing is not the answer this probe's own query asked for: a settled state, or one nothing here has. */
+const unexpectedHint = 'that endpoint listed a run state this probe did not ask for: update it, then run Check now again'
 const redirectHint = (repair: string) => `the endpoint answered with a redirect, and a probe never follows one: ${repair}`
 const forbiddenHint = 'that token may not read runs there: grant it the runs.list read (the owner sees the missing permission), then run Check now again'
 const missingHint = (peerId: string) =>
@@ -96,10 +92,11 @@ const probeEndpoint = (options: {
     if (status === 403) return { state: 'refused', hint: forbiddenHint }
     if (status === 404) return { state: 'unknown', hint: olderHint }
     if (status !== 200) return { state: 'unknown', hint: unreachableHint }
-    const listed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(ListedRun)))(body)
-    if (Option.isNone(listed)) return { state: 'unknown', hint: unreachableHint }
-    const live = listed.value.some(run => !settled.has(run.state))
-    return { state: live ? 'running' : 'idle' }
+    // Decoded against the very states the query sent, so a state this probe never asked for is a listing it cannot read:
+    // `unknown`, never a claim about that endpoint.
+    const listed = Schema.decodeUnknownOption(Schema.fromJsonString(ElsewhereListedRuns))(body)
+    if (Option.isNone(listed)) return { state: 'unknown', hint: unexpectedHint }
+    return { state: listed.value.length === 0 ? 'idle' : 'running' }
   })
 
 /**

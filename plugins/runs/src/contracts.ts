@@ -784,6 +784,19 @@ const ElsewhereThread = Schema.Struct({
 })
 
 /**
+ * The states a check asks an owner for: every state that means work is outstanding there, and nothing else. One list, so
+ * the query a probe sends and the answer it accepts cannot drift apart — an answer outside it is not a verdict.
+ */
+export const elsewhereActiveStates = ['queued', 'running', 'waitingApproval', 'waiting'] as const satisfies ReadonlyArray<RunState>
+
+/**
+ * One owner's answer to that bounded query, in the one field a check reads. Decoding with this rejects every state the
+ * check did not ask for: a settled run, or one this installation's lifecycle does not have, is an answer the check cannot
+ * read, so the place stays `unknown` instead of being claimed as `running`.
+ */
+export const ElsewhereListedRuns = Schema.Array(Schema.Struct({ state: Schema.Literals(elsewhereActiveStates) }))
+
+/**
  * What one check of a place found: `running` or `idle` when its owner answered, and otherwise why nothing is claimed.
  * `pending` means the check stopped before that place answered, `refused` that its owner declined the read and
  * `unreachable` that it did not answer at all. A refusal or a stale read is never `idle`.
