@@ -35,14 +35,14 @@ const movesBaseOnce = (input: { readonly marker: string; readonly change: string
   args: ['-c', 'test -f "$1" || { jj --no-pager --ignore-working-copy bookmark set main -r "$2" && touch "$1"; }', 'move-main', input.marker, input.change],
 })
 
-/** A declared check that fails its first run and passes every later one: a transient failure, not a real one. */
+/** A declared check that fails its first run and passes every later one: a red no runner watchdog explains. */
 const failsOnce = (marker: string): CheckDefinition => ({
   id: 'flaky',
   command: '/bin/sh',
   args: ['-c', 'test -f "$1" && exit 0; touch "$1"; exit 1', 'flaky', marker],
 })
 
-/** A declared check that always fails: the isolated rerun must not turn it into a pass. */
+/** A declared check that always fails. */
 const alwaysFails: CheckDefinition = { id: 'always-bad', command: '/bin/sh', args: ['-c', 'exit 1'] }
 
 /** A declared check that moves `main` onto the next commit of `changes` on every run: the base never holds still. */
@@ -90,10 +90,11 @@ describe('integration queue (requeue)', () => {
   )
 
   it.live(
-    'a check that fails once is rerun alone, and the entry lands with a flake note',
+    'a check that fails once is not rerun unless its red is a proven timeout, so the landing refuses',
     () =>
       Effect.gen(function* () {
-        const { root } = yield* initRepo
+        const { root, command } = yield* initRepo
+        const before = yield* mainCommit(command, root)
         const kernel = yield* boot({ filename: yield* database, declared: [failsOnce(yield* markerPath)] })
         const thread = yield* preparedThread(kernel, { root, title: 'flaky', file: 'f.txt', content: 'f\n', message: 'adds f.txt' })
 
@@ -102,22 +103,21 @@ describe('integration queue (requeue)', () => {
         const outcome = yield* Fiber.join(watched)
 
         const entry = [...outcome.latest.values()][0]
-        assert.strictEqual(entry?.status, 'landed', entry?.note ?? undefined)
-        assert.deepStrictEqual([...(entry?.failedChecks ?? [])], ['flaky'], 'the entry names the check that flaked')
-        assert.include(entry?.note ?? '', 'landed with a flake: flaky', 'the landing says the pass came after a rerun')
+        assert.strictEqual(entry?.status, 'refused', 'a red that is not a proven timeout is never turned into a flake')
+        assert.deepStrictEqual([...(entry?.failedChecks ?? [])], ['flaky'], 'the entry names the check that failed')
+        assert.strictEqual(yield* mainCommit(command, root), before, 'the base did not move')
         const receipts = yield* kernel.invoke(checksRuns, { threadId: thread.id })
-        assert.deepStrictEqual(receipts.map(receipt => receipt.status).reverse(), ['failed', 'passed'], 'the batch failed, the isolated rerun passed')
         assert.deepStrictEqual(
-          receipts[0]?.results.map(result => result.checkId),
-          ['flaky'],
-          'the rerun ran the failed check alone, not the whole batch again',
+          receipts.map(receipt => receipt.status),
+          ['failed'],
+          'one run: the check that would pass a second time was not rerun',
         )
       }).pipe(Effect.provide(platform)),
     90_000,
   )
 
   it.live(
-    'a check that fails alone too refuses the landing after one rerun',
+    'a check that always fails refuses the landing without a rerun',
     () =>
       Effect.gen(function* () {
         const { root, command } = yield* initRepo
@@ -130,14 +130,14 @@ describe('integration queue (requeue)', () => {
         const outcome = yield* Fiber.join(watched)
 
         const entry = [...outcome.latest.values()][0]
-        assert.strictEqual(entry?.status, 'refused', 'one rerun, then the landing refuses: never a third try')
+        assert.strictEqual(entry?.status, 'refused')
         assert.deepStrictEqual([...(entry?.failedChecks ?? [])], ['always-bad'])
         assert.strictEqual(yield* mainCommit(command, root), before, 'the base did not move')
         const receipts = yield* kernel.invoke(checksRuns, { threadId: thread.id })
         assert.deepStrictEqual(
           receipts.map(receipt => receipt.status),
-          ['failed', 'failed'],
-          'the batch and the isolated rerun both failed',
+          ['failed'],
+          'the batch failed and nothing reran it',
         )
         assert.strictEqual(entry?.checkRunId, receipts[0]?.id, 'the entry points at the receipt that decided it')
       }).pipe(Effect.provide(platform)),

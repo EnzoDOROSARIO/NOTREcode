@@ -115,20 +115,20 @@
     },
     {
       "id": "flaky-retry",
-      "title": "A check that failed once is rerun alone",
-      "summary": "A batch of checks that fails is rerun once, alone: exactly the checks that failed, so the second answer costs one command. Passing again is a flake: the entry lands with a note naming it and the entry keeps the failed check ids; failing again refuses the landing and points at the receipt that decided it.",
+      "title": "Only a proven timeout is rerun, alone",
+      "summary": "A red batch is rerun once, alone and on the same candidate, only when every failed check is a proven runner-watchdog timeout; passing then lands the entry. Any other red refuses on its first receipt, without a rerun, and leaves the target where it was.",
       "surfaces": ["agent", "server"],
       "operations": ["integrations.enqueue", "integrations.list"],
       "proof": [
         {
           "kind": "system",
           "file": "plugins/integration-queue/test/requeue.system.test.ts",
-          "test": "a check that fails once is rerun alone, and the entry lands with a flake note"
+          "test": "a check that fails once is not rerun unless its red is a proven timeout, so the landing refuses"
         },
         {
           "kind": "system",
-          "file": "plugins/integration-queue/test/requeue.system.test.ts",
-          "test": "a check that fails alone too refuses the landing after one rerun"
+          "file": "plugins/integration-queue/test/timeout-gate.system.test.ts",
+          "test": "lands an entry whose only red was the runner watchdog, after one isolated rerun on the same candidate"
         }
       ]
     },
