@@ -3,7 +3,7 @@ import { agentExternalAccount } from '@maocode/agent-runtime-contracts'
 import { contribute, defineOperation, definePlugin, type KernelShape } from '@maocode/kernel'
 import { Clock, Effect, Schema, Tracer } from 'effect'
 import { TestClock } from 'effect/testing'
-import { accountsAdd, accountsObserveRateLimits } from '../src/contracts.ts'
+import { accountsAdd, accountsMarkRefused, accountsObserveRateLimits, accountsQuota, accountsStatus } from '../src/contracts.ts'
 import { accountsKernel, recordingTracer } from './harness.ts'
 
 const minute = 60_000
@@ -197,6 +197,92 @@ describe('a strict lease across hosts', () => {
       assert(failure._tag === 'ExternalAccountUnavailable')
       assert.isUndefined(failure.resetAt)
       assert.match(failure.hint, /remoteTurns/, 'the way out names the setting that would make the worker-held account usable')
+    }),
+  )
+})
+
+/**
+ * Vibe's own sessionless `setup/status` through the real stdio runner: a keyed profile, the browser sign-in, and an
+ * ambient keyring that proves nothing. No provider, no subscription and no turn is touched.
+ */
+const vibeKernel = () =>
+  accountsKernel({
+    accounts: {
+      vibeAppServer: { binary: process.execPath, args: [new URL('./fixtures/fake-vibe-app-server.mjs', import.meta.url).pathname] },
+    },
+  })
+
+/** A strict Vibe turn that names the login it will run: `oidc` bills the browser sign-in, `cli` keeps a profile key. */
+const vibeAsk = (vibeAuth: 'oidc' | 'cli' | undefined, requiredAccount?: string) => {
+  const strict = { agent: 'vibe', threadId: 'vibe-auth', exclude: [], strictQuota: true }
+  // Both keys are left out when unnamed: the lease then keeps every kind's own rules, as it always did.
+  const wanted = requiredAccount === undefined ? strict : { ...strict, requiredAccount }
+  return vibeAuth === undefined ? wanted : { ...wanted, vibeAuth }
+}
+
+describe("a strict Vibe lease under the turn's auth policy", () => {
+  it.live('refuses a key-only profile for OIDC before any turn, and leases it in explicit cli mode', () =>
+    Effect.gen(function* () {
+      const { kernel, profilesRoot } = yield* vibeKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'keyed', kind: 'vibe' })
+      const failure = yield* Effect.flip(kernel.invoke(agentExternalAccount, vibeAsk('oidc', 'keyed')))
+      assert(failure._tag === 'ExternalAccountUnavailable')
+      assert.isUndefined(failure.resetAt, 'a sign-in the policy refuses names no quota reset')
+      assert.match(failure.message, /keyed \(.*api-key/)
+      assert.match(failure.hint, /browser sign-in/, 'the way out is the sign-in this turn needs')
+      assert.match(failure.hint, /accounts\.refresh/)
+      assert.notInclude(JSON.stringify(failure), 'SENTINEL')
+
+      // The same fresh reading admits the profile in explicit cli mode: the policy is what refused it above.
+      const cli = yield* kernel.invoke(agentExternalAccount, vibeAsk('cli', 'keyed'))
+      assert.deepInclude(cli, { account: 'keyed', quota: 'unreported', environment: { VIBE_HOME: `${profilesRoot}/vibe/keyed` } })
+      // A caller that names no policy keeps the reading's own rules, as before.
+      assert.deepInclude(yield* kernel.invoke(agentExternalAccount, vibeAsk(undefined, 'keyed')), { account: 'keyed', quota: 'unreported' })
+    }),
+  )
+
+  it.live('ranks only the profile whose own status names its browser sign-in', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* vibeKernel()
+      // The keyed profile is the strategy favourite (lowest priority): the policy must take it out of the ranking.
+      yield* kernel.invoke(accountsAdd, { id: 'keyed', kind: 'vibe', priority: -1 })
+      yield* kernel.invoke(accountsAdd, { id: 'oidc', kind: 'vibe' })
+      const lease = yield* kernel.invoke(agentExternalAccount, vibeAsk('oidc'))
+      assert.strictEqual(lease.account, 'oidc', 'the keyed profile is never certified for OIDC')
+      assert.strictEqual(lease.quota, 'unreported', 'a signed-in profile that reports no quota stays explicitly unreported')
+    }),
+  )
+
+  it.live('refuses an ambiguous reading and a spent plan that a signed-in profile still holds', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* vibeKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'ambient-keyring', kind: 'vibe' })
+      const ambiguous = yield* Effect.flip(kernel.invoke(agentExternalAccount, vibeAsk('oidc', 'ambient-keyring')))
+      assert(ambiguous._tag === 'ExternalAccountUnavailable')
+      assert.match(ambiguous.message, /sign-in unknown/, 'a reading nobody can attribute to this profile is not OIDC')
+      assert.isUndefined(ambiguous.resetAt)
+
+      yield* kernel.invoke(accountsAdd, { id: 'oidc', kind: 'vibe' })
+      assert.deepInclude(yield* kernel.invoke(accountsStatus, { account: 'oidc' }), { state: 'authenticated', method: 'vibe-oidc' })
+      assert.strictEqual((yield* kernel.invoke(accountsQuota, { account: 'oidc' })).state, 'unreported')
+      const until = (yield* Clock.currentTimeMillis) + 60_000
+      yield* kernel.invoke(accountsMarkRefused, { account: 'oidc', refusal: 'quota', message: '429: account allowance', until })
+      const spent = yield* Effect.flip(kernel.invoke(agentExternalAccount, vibeAsk('oidc', 'oidc')))
+      assert(spent._tag === 'ExternalAccountUnavailable')
+      assert.strictEqual(spent.resetAt, until, 'a signed-in OIDC profile with a confirmed reset is held for it, never certified')
+    }),
+  )
+
+  it.live('never certifies a worker-held profile from a reading nobody could take', () =>
+    Effect.gen(function* () {
+      // The stand-in worker answers `fleet.run` and no stream: `vibe-app-server` cannot be probed on w1 from here.
+      const { kernel } = yield* accountsKernel({ accounts: { remoteTurns: true, probeOnSelect: false }, plugins: [standInWorker] })
+      yield* kernel.invoke(accountsAdd, { id: 'vibe-w1', kind: 'vibe', host: 'w1', profileDir: '/srv/maocode/profiles/vibe/vibe-w1' })
+      const failure = yield* Effect.flip(kernel.invoke(agentExternalAccount, vibeAsk('oidc', 'vibe-w1')))
+      assert(failure._tag === 'ExternalAccountUnavailable')
+      assert.match(failure.message, /vibe-w1/)
+      assert.match(failure.message, /sign-in unknown/, 'the same auth fence runs on the worker-held branch')
+      assert.isUndefined(failure.resetAt)
     }),
   )
 })
