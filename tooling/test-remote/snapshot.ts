@@ -37,7 +37,10 @@ export interface PackSnapshotInput {
   readonly root: string
   /** The workspace's tracked files, relative to `root` (`jj file list`, `git ls-files`). */
   readonly files: ReadonlyArray<string>
-  /** Refuse an archive larger than this, before anything is written. Unset carries no cap. */
+  /**
+   * Refuse an archive whose wire bytes would be larger than this, before anything is written: a header block, the padded
+   * content and the two closing blocks of every entry, not the content alone. Unset carries no cap.
+   */
   readonly maxBytes?: number | undefined
   /** Refuse one file larger than this. Unset carries no cap. */
   readonly maxFileBytes?: number | undefined
@@ -132,12 +135,35 @@ const content = (file: PackedFile, source: string, fs: FileSystem.FileSystem) =>
 
 const padLength = (size: number) => (blockSize - (size % blockSize)) % blockSize
 
+/** What one entry costs on the wire: its header block, its content, then the padding that rounds that content up. */
+const framedBytes = (size: number) => blockSize + size + padLength(size)
+
+/** The two zero blocks that close an archive: a reader receives them, so a byte cap counts them. */
+const closingBytes = blockSize * 2
+
+/**
+ * The inventory must already name the entry the archive stores: `/`-separated, relative, with no empty, `.` or `..`
+ * segment. A name that would need normalizing is refused rather than normalized, so what a server writes is exactly the
+ * name the caller asked for, and two spellings of one path cannot become two archive entries.
+ */
+const nameSegments = (file: string) => {
+  const portable = file.replaceAll('\\', '/')
+  const segments = portable.split('/')
+  return {
+    portable,
+    segments,
+    outside: segments.includes('..'),
+    canonical: portable !== '' && !portable.startsWith('/') && !segments.some(segment => segment === '' || segment === '.'),
+  }
+}
+
 const isDenied = (file: string) => file.split('/').some(segment => deniedDirectory(segment)) || deniedFile(file.slice(file.lastIndexOf('/') + 1))
 
 /**
  * Packs the workspace's tracked files into one `ustar` archive through Effect streams: a header per file, then its
- * content read off disk, then the padding and the two closing blocks. Refuses rather than guesses — a path outside the
- * root, a directory or a link the inventory should not have named, a file that changes mid-pack, a size over its cap.
+ * content read off disk, then the padding and the two closing blocks. Refuses rather than guesses — a path that is not
+ * the canonical name the archive stores, the same name twice, a path component that is a link, a file that resolves
+ * outside the root, one that changes mid-pack, a size over its cap — and does so before any byte exists.
  */
 export const packSnapshot = Effect.fn('test-remote snapshot pack')(function* (
   input: PackSnapshotInput,
@@ -145,44 +171,78 @@ export const packSnapshot = Effect.fn('test-remote snapshot pack')(function* (
   const path = yield* Path.Path
   const fs = yield* FileSystem.FileSystem
   const root = path.resolve(input.root)
+  // The canonical root, so containment is proven against the directory a server's files will sit in, not a spelling of it.
+  const canonicalRoot = yield* fs
+    .realPath(root)
+    .pipe(
+      Effect.mapError(() =>
+        refusal(root, 'the workspace root could not be resolved', 'Pack a workspace root that exists and is readable; run the inventory again.'),
+      ),
+    )
 
   const kept: Array<string> = []
   const skipped: Array<string> = []
+  const named = new Set<string>()
   for (const file of input.files) {
-    const relative = file.replaceAll('\\', '/')
-    if (relative === '' || path.isAbsolute(relative) || relative.split('/').includes('..'))
+    const name = nameSegments(file)
+    if (name.outside)
       return yield* refusal(
         file,
         'the inventory names a path outside the workspace',
         'Pack only paths relative to the workspace root; a snapshot never carries what sits above or beside it.',
       )
-    if (isDenied(relative)) skipped.push(relative)
-    else kept.push(relative)
+    if (!name.canonical)
+      return yield* refusal(
+        file,
+        'the inventory names a path that is not the canonical name the archive stores',
+        'Name a `/`-separated path relative to the workspace root, with no empty, `.` or `..` segment; run the inventory again.',
+      )
+    if (named.has(name.portable))
+      return yield* refusal(file, 'the inventory names the same path twice', 'Pack one entry per path: run the inventory again, or drop the repeated name.')
+    named.add(name.portable)
+    if (isDenied(name.portable)) skipped.push(name.portable)
+    else kept.push(name.portable)
   }
   // Sorted so the same workspace always packs to the same bytes, whatever order the VCS answered in.
   kept.sort()
 
+  const unreadable = (file: string) =>
+    refusal(file, 'the inventory names a path the workspace does not hold as a file', 'Run the inventory again; a file deleted since it ran is not packed.')
+
   const files: Array<PackedFile> = []
   const sources: Array<string> = []
-  let total = 0
+  // A workspace lists many files under one directory, so each ancestor is inspected once rather than per entry.
+  const directories = new Set<string>()
+  let wire = closingBytes
   for (const file of kept) {
-    const source = path.join(root, file)
-    const info = yield* fs
-      .stat(source)
-      .pipe(
-        Effect.mapError(() =>
-          refusal(
-            file,
-            'the inventory names a path the workspace does not hold as a file',
-            'Run the inventory again; a file deleted since it ran is not packed.',
-          ),
-        ),
-      )
+    const { segments } = nameSegments(file)
+    for (let depth = 1; depth < segments.length; depth += 1) {
+      const ancestor = segments.slice(0, depth).join('/')
+      if (directories.has(ancestor)) continue
+      const info = yield* fs.lstat(path.join(canonicalRoot, ancestor)).pipe(Effect.mapError(() => unreadable(file)))
+      if (info.type !== 'Directory')
+        return yield* refusal(
+          file,
+          `the inventory reaches ${ancestor}, which is a ${info.type.toLowerCase()}, not a directory`,
+          'Every component of a packed path must be a real directory: a snapshot never follows a link out of the workspace.',
+        )
+      directories.add(ancestor)
+    }
+    const source = path.join(canonicalRoot, file)
+    // `lstat`, never `stat`: a link is refused as a link instead of being followed to whatever it points at.
+    const info = yield* fs.lstat(source).pipe(Effect.mapError(() => unreadable(file)))
     if (info.type !== 'File')
       return yield* refusal(
         file,
         `the inventory names a ${info.type.toLowerCase()}, not a file`,
         'Pack only regular files: a symlink or a directory is never followed.',
+      )
+    const resolved = yield* fs.realPath(source).pipe(Effect.mapError(() => unreadable(file)))
+    if (resolved !== source)
+      return yield* refusal(
+        file,
+        'the file resolves to a path the archive does not name',
+        'Pack a workspace whose files sit where its inventory says; a link anywhere on the way out is refused.',
       )
     if (splitName(file) === undefined)
       return yield* refusal(
@@ -197,14 +257,14 @@ export const packSnapshot = Effect.fn('test-remote snapshot pack')(function* (
         `the file is ${size} bytes, over the ${input.maxFileBytes}-byte limit`,
         'Raise the limit, or leave the file out of the snapshot.',
       )
-    total += size
+    wire += framedBytes(size)
     files.push({ path: file, size })
     sources.push(source)
   }
-  if (input.maxBytes !== undefined && total > input.maxBytes)
+  if (input.maxBytes !== undefined && wire > input.maxBytes)
     return yield* refusal(
       root,
-      `the workspace is ${total} bytes, over the ${input.maxBytes}-byte limit`,
+      `the archive would be ${wire} bytes, over the ${input.maxBytes}-byte limit`,
       'Pack fewer paths, or raise the limit for this run; nothing was sent.',
     )
 
