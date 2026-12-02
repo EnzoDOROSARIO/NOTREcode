@@ -206,6 +206,25 @@ const installation = (root: string, name: string) =>
     const project = path.join(directory, 'project')
     const modes = path.join(directory, 'modes')
     for (const created of [home, project, modes]) yield* fs.makeDirectory(created, { recursive: true })
+    // `mao tui` in the default `auto` mode starts this home's shared server, which outlives the pane by its idle window
+    // and then writes into the home: stop it before the temporary root is removed, so nothing writes there afterwards.
+    // Each test calls this before `server`, so the stop runs after `kill-server` ended the pane: a TUI still running
+    // would start the shared server again.
+    yield* Effect.addFinalizer(() =>
+      Effect.gen(function* () {
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+        const stop = yield* spawner.spawn(
+          ChildProcess.make(process.execPath, [cli, 'server', 'stop', '--now', '--yes'], {
+            env: { HOME: home, MAOCODE_HOME: home },
+            extendEnv: true,
+            stdin: 'ignore',
+            stdout: 'ignore',
+            stderr: 'ignore',
+          }),
+        )
+        yield* stop.exitCode
+      }).pipe(Effect.scoped, Effect.ignore),
+    )
     const scripted = path.join(directory, 'scripted.json')
     yield* fs.writeFileString(scripted, JSON.stringify([{ text: [reply] }]))
     return {
@@ -246,8 +265,8 @@ describe('maotui in tmux', () => {
         const path = yield* Path.Path
         const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'mao-tmux-' }))
         const mux: Multiplexer = { socket: path.join(root, 'mux') }
-        yield* server(mux)
         const tui = yield* installation(root, 'narrow')
+        yield* server(mux)
         yield* tmux(mux, ['new-session', '-d', '-s', 'tui', '-x', '80', '-y', '24', '-c', tui.project, '/bin/sh', '-c', paneScript(tui)], 'new-session 80x24')
         // A person's tmux has mouse on; the TUI's own request (`#{mouse_any_flag}`) is what makes the wheel reach it.
         yield* tmux(mux, ['set-option', '-g', 'mouse', 'on'], 'set-option mouse')
@@ -335,8 +354,8 @@ describe('maotui in tmux', () => {
         const path = yield* Path.Path
         const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'mao-tmux-wide-' }))
         const mux: Multiplexer = { socket: path.join(root, 'mux') }
-        yield* server(mux)
         const tui = yield* installation(root, 'wide')
+        yield* server(mux)
         yield* tmux(mux, ['new-session', '-d', '-s', 'tui', '-x', '200', '-y', '50', '-c', tui.project, '/bin/sh', '-c', paneScript(tui)], 'new-session 200x50')
         yield* tmux(mux, ['set-option', '-g', 'mouse', 'on'], 'set-option mouse')
 
@@ -370,8 +389,8 @@ describe('maotui in tmux', () => {
         const path = yield* Path.Path
         const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'mao-tmux-term-' }))
         const mux: Multiplexer = { socket: path.join(root, 'mux') }
-        yield* server(mux)
         const tui = yield* installation(root, 'term')
+        yield* server(mux)
         // The pane writes the `mao` pid before it starts, so the signal reaches the TUI itself and nothing else.
         yield* tmux(
           mux,
