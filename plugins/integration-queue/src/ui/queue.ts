@@ -300,7 +300,9 @@ export const QueueNoDeps = QueueDef.make({
                   .attr('id', 'queue-empty')
                   .attr('data-queue-empty', '')
                   .class(settingsNote)
-                  .children('Nothing queued: `mao integrations enqueue <thread>` adds a thread, and its entry lists here as it lands.')
+                  .children(
+                    'Nothing queued. The command palette’s “Integrations: Enqueue” adds a thread once its workspace is snapshotted (“Workspaces: Snapshot”); from the CLI, `mao integrations enqueue <thread>`.',
+                  )
               : h.p.attr('id', 'queue-reading').attr('role', 'status').class(settingsNote).children('Reading the landing queue…')
           : h.div
               .attr('id', 'queue-groups')

@@ -371,6 +371,10 @@ export const adminOperations: ReadonlyArray<string> = [
   'capabilities.grant',
   'capabilities.accept',
   'workspaces.create',
+  // Describing the workspace's change is the write that makes its work landable: the same repository write as the two
+  // below, and the operation `mao workspaces snapshot` runs. It was in no group at all, so a served owner's palette row
+  // for it was refused while its CLI knew it.
+  'workspaces.snapshot',
   'workspaces.integrate',
   'workspaces.remove',
   // Opening a pull request publishes the workspace branch on the forge: a write on a remote repository, and one

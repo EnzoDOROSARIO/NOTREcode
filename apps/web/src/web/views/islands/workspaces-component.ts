@@ -500,7 +500,9 @@ export const WorkspacesNoDeps = WorkspacesDef.make({
             ? h.p
                 .attr('id', 'workspaces-empty')
                 .class(settingsNote)
-                .children('No thread workspace yet. `mao workspaces create <thread>` makes one for a thread, branched from the configured base.')
+                .children(
+                  'No thread workspace yet. The command palette’s “Workspaces: Create” makes one for a thread; from the CLI, `mao workspaces create <thread>`.',
+                )
             : []
           : h.ul
               .attr('id', 'workspaces-list')
