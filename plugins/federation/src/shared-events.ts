@@ -1,5 +1,5 @@
 import { type InvokeError, Kernel, type KernelShape, contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { messagesWatch, threadsWatch } from '@maocode/threads/contracts'
+import { messagesWatch, type ThreadsEvent, threadsWatch } from '@maocode/threads/contracts'
 import { Context, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { FederatedRequest, resourcesResolve } from './contracts.ts'
 import { FederationStorageFailure, HostUnreachable, InvalidRecord, PeerCallFailed, UnknownResource } from './errors.ts'
@@ -123,9 +123,27 @@ const boundThread = (resource: string) => {
 }
 
 /**
- * The `thread` topic: one bare invalidation on subscribe, then one per change of exactly this thread. The global
- * `threads.watch` snapshot is dropped rather than output, and every other thread's row is ignored, so a subscription
- * never leaks the shape of the installation's thread list.
+ * One `threads.watch` event as an invalidation of `thread`: the first snapshot is the subscribe invalidation, a later
+ * one is the watch telling its reader it fell behind, an upsert or removal of this thread is a change, and any other
+ * thread's row is dropped rather than forwarded.
+ */
+const threadChange = (thread: string, started: boolean, event: ThreadsEvent): ReadonlyArray<SharedChange> => {
+  switch (event._tag) {
+    case 'Snapshot':
+      return [started ? { _tag: 'Resync', reason: 'lag' } : { _tag: 'Snapshot' }]
+    case 'Upserted':
+      return event.thread.id === thread ? [{ _tag: 'Changed' }] : []
+    case 'Removed':
+      return event.thread === thread ? [{ _tag: 'Changed' }] : []
+  }
+}
+
+/**
+ * The `thread` topic: one bare invalidation on subscribe, then one per change of exactly this thread. The source's own
+ * snapshot is the subscribe invalidation, so the bridge never invents one ahead of the read; a later snapshot means the
+ * watch could not resume (`threads.watch` re-reads the whole list when it lags) and is one `Resync` for the reader to
+ * re-read. Every other thread's row is ignored, so a subscription never leaks the shape of the installation's thread
+ * list.
  */
 const threadInvalidations: SharedEventSource = {
   topic: 'thread',
@@ -133,16 +151,15 @@ const threadInvalidations: SharedEventSource = {
   open: ({ resource, kernel }) => {
     const parsed = boundThread(resource)
     if (parsed instanceof SharedEventRefused) return Stream.fail(parsed)
-    return Stream.concat(
-      Stream.succeed<SharedChange>({ _tag: 'Snapshot' }),
-      kernel.stream(threadsWatch, {}).pipe(
-        Stream.filter(event =>
-          event._tag === 'Upserted' ? event.thread.id === parsed.thread : event._tag === 'Removed' ? event.thread === parsed.thread : false,
-        ),
-        Stream.map((): SharedChange => ({ _tag: 'Changed' })),
-        // A read that fails while the topic is open is one invalidation to re-read, never a silent gap.
-        Stream.catch(() => Stream.succeed<SharedChange>({ _tag: 'Resync', reason: 'reconnect' })),
+    return kernel.stream(threadsWatch, {}).pipe(
+      // The watch subscribes before its first read, so its own snapshot is the subscribe invalidation; a later one is
+      // the watch re-reading because it could not resume.
+      Stream.mapAccum(
+        () => false,
+        (started, event) => [started || event._tag === 'Snapshot', threadChange(parsed.thread, started, event)] as const,
       ),
+      // A read that fails while the topic is open is one invalidation to re-read, never a silent gap.
+      Stream.catch(() => Stream.succeed<SharedChange>({ _tag: 'Resync', reason: 'reconnect' })),
     )
   },
 }

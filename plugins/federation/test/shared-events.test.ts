@@ -281,6 +281,45 @@ describe.concurrent('federation: a shared watch fans a domain change out to auth
 
 describe.concurrent('federation: the shared-event bridge', () => {
   it.live(
+    'a thread watcher starts from the source snapshot and reports resync',
+    () =>
+      Effect.gen(function* () {
+        // A fanout queue wide enough that nothing below can be a shed backlog: every `Resync` here is the source's own.
+        const a = yield* startSourced({ capacity: 64 })
+        const thread = yield* a.kernel.invoke(threadsCreate, { title: 'watched thread' })
+        const other = yield* a.kernel.invoke(threadsCreate, { title: 'unrelated thread' })
+        const resource = ResourceIds.of({ owner: a.did, thread: thread.id })
+        const watch = yield* watchShared(a, { id: a.did, kind: 'human' }, resource, ['thread'])
+        const rename = (id: string, title: string) => a.kernel.invoke(threadsRename, { thread: id, title })
+
+        // The watch subscribes before it reads, so its first invalidation is that read: a bare `Snapshot`, carrying no
+        // row of the installation's thread list.
+        assert.deepStrictEqual(yield* watch.take, { _tag: 'Snapshot', resource, topic: 'thread' })
+
+        // A change of exactly this thread is one bare `Changed`, and another thread's upsert is dropped rather than
+        // forwarded: every frame this watch carries names the one resource the caller is authorized for.
+        yield* rename(other.id, 'noise before the change')
+        yield* rename(thread.id, 'renamed')
+        assert.deepStrictEqual(yield* nextMatching(watch, resource, seen => seen._tag === 'Changed'), {
+          _tag: 'Changed',
+          resource,
+          topic: 'thread',
+        })
+
+        // The source can no longer resume: `threads.watch` restarts on a generation change and re-reads the whole list
+        // instead of the changes it missed. The reader must be told to re-read — one bare `Resync` naming why — and
+        // never handed the snapshot the source re-read.
+        yield* a.kernel.refresh()
+        assert.deepStrictEqual(yield* watch.take, { _tag: 'Resync', resource, topic: 'thread', reason: 'lag' })
+
+        // And the topic keeps working once it resynced: the next change of this thread is one `Changed` again.
+        yield* rename(thread.id, 'after the resync')
+        assert.deepStrictEqual(yield* watch.take, { _tag: 'Changed', resource, topic: 'thread' })
+      }).pipe(Effect.scoped, Effect.provide(nodeFederationLayer)),
+    30_000, // one installation, a real bus and the generation swap that restarts the source's watch
+  )
+
+  it.live(
     'serves a topic of a second resource kind from a registered pub/sub source, once per subscriber',
     () =>
       Effect.gen(function* () {
