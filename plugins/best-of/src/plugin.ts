@@ -566,6 +566,19 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
           const kernel = yield* Kernel
           const comparison = yield* compare({ batch: input.batch })
           const keep = input.keep ?? (comparison.recommended === null ? [] : [comparison.recommended])
+          // An explicit keep names candidate rows or nothing: an index the batch does not have would otherwise be
+          // "kept" while covering no attempt, and every attempt would be derived as a loser and removed.
+          if (input.keep !== undefined) {
+            const indices = comparison.candidates.map(candidate => candidate.index)
+            const unknown = input.keep.filter(index => !indices.includes(index))
+            if (unknown.length > 0)
+              return yield* new BestOfRefused({
+                message: `keep names ${unknown.length === 1 ? 'attempt' : 'attempts'} this batch does not have: ${unknown.join(', ')} (${
+                  indices.length === 0 ? 'it has none' : `its attempts are ${indices.join(', ')}`
+                })`,
+                hint: 'Read the attempt indices with `mao best-of compare <batch>` (best-of.compare), then pass them again.',
+              })
+          }
           if (comparison.candidates.length > 0 && keep.length === 0)
             return yield* new BestOfRefused({
               message: 'nothing is kept, so every attempt would be discarded',
