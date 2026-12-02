@@ -7,12 +7,18 @@
  * `review` reads the workspace's real JJ changed-path inventory against the planned base (deletions, both paths of a
  * rename and uncommitted changes included), refuses any path the order does not own, and prints a verdict.
  *
+ * `legacy-receipt` is the one-way bridge for a host whose deploy key is read-only and whose work a legacy lander must
+ * import: it runs the same ownership review, then requires a clean empty working-copy child over a nonempty, linear
+ * attempt and an exact operator-supplied branch from the canary lane, and prints the five-field receipt one owner-side
+ * import consumes. Registering the tip, fetching it, pushing that branch and verifying the writer's ref stay the
+ * operator's, on the designated writer: this tool emits data and never runs a push, edits a queue or reads a credential.
+ *
  * It runs only read-only JJ argv, starts no model and pushes nothing: claiming, the thread, the workspace, the run and
  * the review gate stay `backlog.start`'s, the landing stays `integrations.enqueue`'s. A `hostHint` is a hint and never
  * proof of placement: the attempt's run records where it really ran (`ranOn`), and this tool never forwards the hint as
  * `backlog.start.host`, which would only bill a slot for a turn that may run elsewhere.
  *
- * Usage: node tooling/fleet-lead/order-handoff.ts <packet-file> <order-key> <workspace> <dispatch|review>
+ * Usage: node tooling/fleet-lead/order-handoff.ts <packet-file> <order-key> <workspace> <dispatch|review|legacy-receipt [branch]>
  * Exit codes: 1 unexpected, 2 usage, 3 the packet is not the preview's, 4 the hand-off is refused.
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
@@ -26,6 +32,14 @@ const HexCommit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u))
 
 /** The packet's landing is a bookmark name, not a revision expression: it is what `backlog.start.base` carries. */
 const LandingName = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/u))
+
+/**
+ * The one canary lane a legacy hand-off may name: this batch's per-order branches. A literal prefix, never a `gm*` glob
+ * — an out-of-lane name is refused rather than matched by shape, and `main` is not a lane at all.
+ */
+const canaryLanePrefix = 'gm12-4-'
+
+const CanaryBranch = Schema.String.check(Schema.isPattern(/^gm12-4-[a-z0-9]+(?:-[a-z0-9]+)*$/u), Schema.isMaxLength(160))
 
 /** One order as `plans.previewOrders` encodes it: every field present, so a digest covers the same bytes everywhere. */
 const HandoffOrder = Schema.Struct({
@@ -67,6 +81,21 @@ export const BacklogStartInput = Schema.Struct({
   wait: Schema.optionalKey(Schema.Boolean),
 })
 type BacklogStartInput = typeof BacklogStartInput.Type
+
+/**
+ * What `legacy-receipt` prints, and all it prints: the data one owner-side import consumes. `base` and `tip` are full
+ * commit ids — never bookmark names — so the writer compares the whole SHA it fetched, `digest` names the packet the
+ * attempt was judged against, and `branch` is the exact canary lane the operator named, so no model output ever picks a
+ * publication destination.
+ */
+export const LegacyReceipt = Schema.Struct({
+  orderKey: Schema.String,
+  digest: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u)),
+  base: HexCommit,
+  tip: HexCommit,
+  branch: CanaryBranch,
+})
+type LegacyReceipt = typeof LegacyReceipt.Type
 
 class HandoffRefused extends Schema.TaggedError<HandoffRefused>()('HandoffRefused', {
   code: Schema.Int,
@@ -432,10 +461,104 @@ const review = Effect.fn('order review')(function* (input: { readonly packet: Ha
   } satisfies Verdict
 })
 
+/** The commits in `base..tip`, each with how many parents it has: an attempt must be nonempty and every commit linear. */
+const attemptRangeOf = Effect.fn('attempt range')(function* (root: string, base: string, tip: string) {
+  const answer = yield* runJj(['log', '--no-graph', '-r', `${base}..${tip}`, '-T', 'commit_id ++ " " ++ parents.len() ++ "\\n"'], root)
+  const lines = (yield* answerOf(
+    answer,
+    `Cannot read the commits from ${base} to ${tip} in ${root}`,
+    'Repair the workspace with `jj workspace update-stale`, then run the hand-off again.',
+  ))
+    .split('\n')
+    .filter(line => line !== '')
+  return lines.map(line => {
+    const [commit = '', parents = ''] = line.split(' ')
+    return { commit, parentCount: Number(parents) }
+  })
+})
+
+/**
+ * Legacy receipt: the review's own ownership verdict, then the shape a legacy lander can import without a worker push —
+ * a clean empty working-copy child over a nonempty, linear attempt inside the order's paths, and one exact canary branch
+ * the operator named. Everything past the printed receipt is the owner's, on the designated writer.
+ */
+const legacyReceiptOf = Effect.fn('legacy receipt')(function* (input: {
+  readonly packet: HandoffPacket
+  readonly order: HandoffOrder
+  readonly workspace: string
+  readonly branch: string
+}) {
+  const branch = yield* Schema.decodeUnknownEffect(CanaryBranch)(input.branch).pipe(
+    Effect.mapError(() =>
+      refused(
+        `The branch ${JSON.stringify(input.branch)} is not a canary lane a legacy hand-off may name`,
+        `Name the order's own branch, ${canaryLanePrefix}<order> (for example ${canaryLanePrefix}legacy-handoff-receipt): this tool never guesses a branch and never matches a \`gm*\` glob.`,
+      ),
+    ),
+  )
+  const verdict = yield* review({ packet: input.packet, order: input.order, workspace: input.workspace })
+  if (verdict.unowned.length > 0)
+    return yield* refused(
+      `The order owns ${input.order.own.length} path(s) and the workspace changed ${verdict.unowned.length} it does not: ${verdict.unowned.join(', ')}`,
+      `Revert, move or commit only what the order owns (${input.order.own.join(', ')}), then print the receipt again.`,
+    )
+  const root = yield* workspaceRoot(input.workspace)
+  const workingCopy = yield* workingCopyOf(root)
+  if (workingCopy.parentCount !== 1)
+    return yield* refused(
+      `The working copy of ${root} is not one child of the commit to hand over`,
+      'Hand over one linear attempt: leave a single empty working-copy change on top of the commit to land.',
+    )
+  const [tip] = yield* parentIdsOf(root)
+  if (tip === undefined)
+    return yield* refused(
+      `The working copy of ${root} has no parent commit to pin`,
+      'Commit the attempt (`jj describe` with its message, then `jj new`) so its tip is a real commit the writer can fetch.',
+    )
+  // The whole point of the check: what the worker wrote is in the commit, not in a filesystem the writer cannot fetch.
+  const child = yield* runJj(['diff', '--from', tip, '--to', '@', '--summary'], root)
+  const childSummary = yield* answerOf(
+    child,
+    `Cannot read the working copy of ${root} against ${tip}`,
+    'Repair the workspace with `jj workspace update-stale`, then print the receipt again.',
+  )
+  if (childSummary !== '')
+    return yield* refused(
+      `The workspace ${root} has uncommitted changes over the reviewed commit ${tip}: ${childSummary.split('\n').join(', ')}`,
+      'Commit every change of the attempt (`jj describe` with its message, then `jj new`), then print the receipt again: the legacy lander fetches the commit, never the filesystem.',
+    )
+  const range = yield* attemptRangeOf(root, input.packet.base, tip)
+  if (range.length === 0)
+    return yield* refused(
+      `The attempt from ${input.packet.base} to ${tip} in ${root} changes nothing`,
+      'Hand over a real attempt: a commit that changes nothing is not work to land.',
+    )
+  const merge = range.find(commit => commit.parentCount !== 1)
+  if (merge !== undefined)
+    return yield* refused(
+      `The attempt from ${input.packet.base} to ${tip} is not linear: ${merge.commit} has ${merge.parentCount} parents`,
+      'Hand over a linear attempt: one pinned commit per hand-off, since a merge cannot say which parent the writer lands.',
+    )
+  return yield* Schema.decodeUnknownEffect(LegacyReceipt)({
+    orderKey: input.order.key,
+    digest: input.packet.digest,
+    base: input.packet.base,
+    tip,
+    branch,
+  } satisfies LegacyReceipt).pipe(
+    Effect.mapError(error =>
+      refused(
+        `The receipt this tool built is not one a legacy lander decodes: ${error.message}`,
+        'This is a bug in the tool: the receipt and its contract disagree on a field.',
+      ),
+    ),
+  )
+})
+
 const usage = `order-handoff — one planner order from its preview packet to the product operations that run and land it.
 
 Usage:
-  node tooling/fleet-lead/order-handoff.ts <packet-file> <order-key> <workspace> <dispatch|review>
+  node tooling/fleet-lead/order-handoff.ts <packet-file> <order-key> <workspace> <dispatch|review|legacy-receipt [branch]>
 
 dispatch  Proves the packet's exact commit is the named landing bookmark's tip and the workspace sits clean on it, then
           prints ONE backlog.start input as JSON — the project, the landing bookmark (never the immutable hash), the
@@ -443,22 +566,46 @@ dispatch  Proves the packet's exact commit is the named landing bookmark's tip a
 review    Reads the real JJ changed-path inventory from the packet base to the workspace's working copy, deletions, both
           paths of a rename and uncommitted changes included, and prints ALLOWED or REFUSED. Committing, landing and
           enqueueing stay yours, after a matching diff.
+legacy-receipt
+          The one-way bridge for a host whose deploy key is read-only: the same ownership review, then a clean empty
+          working-copy child over a nonempty, linear attempt and an exact ${canaryLanePrefix}<order> branch, and it prints
+          ONE JSON receipt — orderKey, digest, base, tip, branch, all pinned commit ids. On the designated writer you
+          fetch that exact commit through a read-only transport, compare the whole SHA, push that branch non-forced and
+          verify the remote ref. This tool runs no push and edits no queue, and a refused writer ref holds the order.
 
 It runs read-only JJ argv, starts no model and pushes nothing. A hostHint in the packet is a hint, never placement: the
 attempt's run records where it really ran. Exit codes: 1 unexpected, 2 usage, 3 the packet is not the preview's, 4 the
 hand-off is refused.`
 
+/** The modes this tool answers; `legacy-receipt` takes the operator's branch as its one more argument. */
+const modes = ['dispatch', 'review', 'legacy-receipt'] as const
+
+const isMode = (value: string): value is (typeof modes)[number] => modes.some(mode => mode === value)
+
 const program = Effect.gen(function* () {
   const args = yield* (yield* Stdio.Stdio).args
   if (args.includes('--help') || args.includes('-h')) return yield* Console.log(usage)
   const [packetFile, orderKey, workspace, mode, ...extra] = args
-  const dispatchMode = mode === 'dispatch'
-  if (packetFile === undefined || orderKey === undefined || workspace === undefined || (!dispatchMode && mode !== 'review') || extra.length > 0) {
+  const receiptMode = mode === 'legacy-receipt'
+  if (
+    packetFile === undefined ||
+    orderKey === undefined ||
+    workspace === undefined ||
+    mode === undefined ||
+    !isMode(mode) ||
+    extra.length !== (receiptMode ? 1 : 0)
+  ) {
     return yield* Effect.fail(new HandoffRefused({ code: 2, message: 'Invalid arguments.', hint: usage }))
   }
   const packet = yield* readPacket(packetFile)
   const order = yield* orderOf(packet, orderKey)
-  if (dispatchMode) {
+  if (receiptMode) {
+    const [branch] = extra
+    if (branch === undefined) return yield* Effect.fail(new HandoffRefused({ code: 2, message: 'The receipt mode needs a branch.', hint: usage }))
+    const receipt = yield* legacyReceiptOf({ packet, order, workspace, branch })
+    return yield* Console.log(JSON.stringify(receipt))
+  }
+  if (mode === 'dispatch') {
     const start = yield* dispatch({ packet, order, workspace })
     return yield* Console.log(JSON.stringify(start))
   }
