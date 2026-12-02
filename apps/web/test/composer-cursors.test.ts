@@ -252,5 +252,66 @@ describe('the shared composer decides when to bind', () => {
       // Justified: a real kernel over SQLite, two Yjs documents and the page's timers.
       15_000,
     )
+
+    it.effect(
+      'a page that draws the binder’s reports late never takes an older one for an edit',
+      () =>
+        Effect.gen(function* () {
+          const kernel = yield* makeKernel([draftsPlugin])
+          const alice = composerDom()
+          const bob = composerDom()
+          const twoPeople = presence([
+            { id: 'alice', name: 'Alice' },
+            { id: 'bob', name: 'Bob' },
+          ])
+          // Alice's page lags: the binder already wrote Bob's newer text into her field when her update draws an older
+          // report back over it, as the composer does when it drains several remote edits after one render.
+          const backlog: Array<string> = []
+          yield* Effect.forkScoped(
+            bindWhenShared({
+              client: browserOf({ kernel, id: 'alice' }),
+              threadId: 'thread-late',
+              field: alice.field,
+              container: alice.container,
+              updated: H1Message.UpdatedDraft,
+              emit: message => backlog.push(message.value),
+              presenceOf: () => Effect.succeed(twoPeople),
+            }),
+          )
+          yield* Effect.forkScoped(
+            bindWhenShared({
+              client: browserOf({ kernel, id: 'bob' }),
+              threadId: 'thread-late',
+              field: bob.field,
+              container: bob.container,
+              updated: H1Message.UpdatedDraft,
+              emit: message => {
+                bob.field.value = message.value
+              },
+              presenceOf: () => Effect.succeed(twoPeople),
+            }),
+          )
+          yield* until('both fields bound to the thread’s composer draft', () =>
+            alice.field.dataset.shared === 'on' && bob.field.dataset.shared === 'on' ? true : undefined,
+          )
+
+          typeInto(bob.field, 'hello wor')
+          yield* until('Alice sees the first part', () => (alice.field.value === 'hello wor' ? true : undefined))
+          typeInto(bob.field, 'ld')
+          yield* until('Alice sees the rest', () => (alice.field.value === 'hello world' ? true : undefined))
+          assert.deepStrictEqual(backlog, ['hello wor', 'hello world'])
+
+          // The page draws the older report; the binder reconciles the field (250 ms) and must put the document back.
+          alice.field.value = 'hello wor'
+          yield* until('Alice’s field shows the document again', () => (alice.field.value === 'hello world' ? true : undefined))
+          // The newest report lands as the page catches up, and no keystroke was deleted for anyone.
+          alice.field.value = 'hello world'
+          typeInto(bob.field, '!')
+          yield* until('Alice sees the next keystroke', () => (alice.field.value === 'hello world!' ? true : undefined))
+          assert.strictEqual(bob.field.value, 'hello world!', 'the late draw deleted nothing from the shared draft')
+        }),
+      // Justified: a real kernel over SQLite, two Yjs documents and the binder's 250 ms reconcile.
+      15_000,
+    )
   })
 })

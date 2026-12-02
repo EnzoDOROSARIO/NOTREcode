@@ -112,6 +112,18 @@ export const bindDraft = (options: {
      */
     const caretAnchors = () => [field.selectionStart, field.selectionEnd].map(index => Y.createRelativePositionFromTypeIndex(text, index, -1))
 
+    /**
+     * The texts reported to a controlled parent that it may still draw back. It draws them in order, each after its own
+     * update, while the binder already wrote newer text into the field: a field holding one of them is the page catching
+     * up, not an edit, and diffing it into the document would delete the newer characters for everyone.
+     */
+    let reported: Array<string> = []
+    const report = (value: string) => {
+      if (options.onText === undefined) return
+      reported.push(value)
+      options.onText(value)
+    }
+
     /** Applies the server's bytes, holding the selection as relative positions across them. */
     const applyRemote = (base64: string) => {
       const bytes = decodeBytes(base64)
@@ -122,7 +134,7 @@ export const bindDraft = (options: {
       refreshField(anchors)
       // Only a change is reported: the echo of this tab's own edit reaches the parent after its next keystroke, and the
       // older text it carries would be drawn back over that keystroke.
-      if (field.value !== shown) options.onText?.(field.value)
+      if (field.value !== shown) report(field.value)
       renderCarets()
     }
 
@@ -232,8 +244,16 @@ export const bindDraft = (options: {
     }
     /** The page rewrote the field without typing in it: the cleared text is a draft edit like any other. */
     const reconcile = () => {
-      if (composing || field.value === text.toString()) return
-      onInput()
+      if (composing) return
+      // In step: the parent has drawn the reports it holds, so the next write to the field is the page's own again.
+      if (field.value === text.toString()) {
+        reported = []
+        return
+      }
+      const late = reported.indexOf(field.value)
+      if (late === -1) return onInput()
+      reported = reported.slice(late + 1)
+      refreshField(undefined)
     }
     const onSubmit = () => {
       // The page clears its model draft while handling the submit; its re-render lands in the same task.
@@ -279,7 +299,7 @@ export const bindDraft = (options: {
       }
       const caret = Y.createRelativePositionFromTypeIndex(text, Math.min(text.length, at + diff.insert.length), -1)
       refreshField([caret, caret])
-      options.onText?.(field.value)
+      report(field.value)
       announce()
     }
     yield* Effect.acquireRelease(
