@@ -219,20 +219,29 @@ export const renderReport = (input: ReportInput): string => {
   return lines.join('\n')
 }
 
+/** Where one sample reads: the process the harness recorded, and the proc mount every file below is joined under. */
+export interface SampleOptions {
+  readonly root: ProcessIdentity
+  readonly procRoot: string
+}
+
 const procRoot = '/proc'
 
 /** One process's stat row, or `undefined` once it is gone (a read of a vanished pid fails instead of inventing one). */
-const readStat = (fs: FileSystem.FileSystem, pid: number) =>
-  fs.readFileString(`${procRoot}/${pid}/stat`).pipe(
-    Effect.map(parseStat),
-    Effect.orElseSucceed(() => undefined),
+const readStat = (procRoot: string, pid: number) =>
+  Effect.flatMap(FileSystem.FileSystem, fs =>
+    fs.readFileString(`${procRoot}/${pid}/stat`).pipe(
+      Effect.map(parseStat),
+      Effect.orElseSucceed((): ProcStat | undefined => undefined),
+    ),
   )
 
 /**
  * Every process this user owns, from the `/proc` listing: a pid whose directory another user owns is never opened, and
  * only the stat rows of the harness's own processes are read. `/proc/self/status` names the uid the filter compares.
  */
-const ownedRows = Effect.fn('scratch memory listing')(function* (fs: FileSystem.FileSystem) {
+const ownedRows = Effect.fn('scratch memory listing')(function* (procRoot: string) {
+  const fs = yield* FileSystem.FileSystem
   const self = yield* fs.readFileString(`${procRoot}/self/status`)
   const uidLine = self.split('\n').find(line => line.startsWith('Uid:'))
   const uid = uidLine === undefined ? null : Number(uidLine.slice('Uid:'.length).trim().split(/\s+/u)[0])
@@ -245,15 +254,16 @@ const ownedRows = Effect.fn('scratch memory listing')(function* (fs: FileSystem.
       Effect.orElseSucceed(() => null),
     )
     if (uid === null || owner !== uid) continue
-    const row = yield* readStat(fs, pid)
+    const row = yield* readStat(procRoot, pid)
     if (row !== undefined) rows.push(row)
   }
   return rows
 })
 
 /** One selected process's readings: `status` for RSS as a fallback, `smaps_rollup` for the number that splits shared pages. */
-const readMemory = (fs: FileSystem.FileSystem, stat: ProcStat): Effect.Effect<ProcessMemory> =>
+const readMemory = (procRoot: string, stat: ProcStat): Effect.Effect<ProcessMemory, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
     const status = yield* fs.readFileString(`${procRoot}/${stat.pid}/status`).pipe(
       Effect.map(parseStatus),
       Effect.orElseSucceed(() => undefined),
@@ -267,19 +277,20 @@ const readMemory = (fs: FileSystem.FileSystem, stat: ProcStat): Effect.Effect<Pr
   })
 
 /** Every process the harness owns right now: a fresh listing, so a process that exited is not reported from an old read. */
-const sample = Effect.fn('scratch memory sample')(function* (root: ProcessIdentity) {
-  const fs = yield* FileSystem.FileSystem
-  const rows = yield* ownedRows(fs)
+export const sample = Effect.fn('scratch memory sample')(function* ({ root, procRoot }: SampleOptions) {
+  const rows = yield* ownedRows(procRoot)
   const selected = selectOwned(root, rows)
-  const memories = yield* Effect.forEach(selected, row => readMemory(fs, row))
+  const memories = yield* Effect.forEach(selected, row => readMemory(procRoot, row))
   return { memories, totals: totalsOf(memories), pids: selected.map(row => row.pid) }
 })
 
 /** The kernel and host banner: two static strings from `/proc/sys`, never a process's data. */
-const banner = (fs: FileSystem.FileSystem, name: string) =>
-  fs.readFileString(`${procRoot}/sys/kernel/${name}`).pipe(
-    Effect.map(text => text.trim()),
-    Effect.orElseSucceed(() => 'unknown'),
+const banner = (procRoot: string, name: string) =>
+  Effect.flatMap(FileSystem.FileSystem, fs =>
+    fs.readFileString(`${procRoot}/sys/kernel/${name}`).pipe(
+      Effect.map(text => text.trim()),
+      Effect.orElseSucceed(() => 'unknown'),
+    ),
   )
 
 const repoRoot = Effect.gen(function* () {
@@ -348,7 +359,7 @@ const run = Effect.gen(function* () {
   const pid = Number(handle.pid)
   // The identity is read once, right after the spawn: every later sample compares against this start time.
   const identity = yield* Effect.gen(function* () {
-    const row = yield* readStat(fs, pid)
+    const row = yield* readStat(procRoot, pid)
     if (row === undefined) return undefined
     return { pid: row.pid, startTime: row.startTime }
   })
@@ -387,7 +398,7 @@ const run = Effect.gen(function* () {
       hint: 'Read the log lines above: the serve command failed or bound nothing; fix that and rerun the recipe.',
     })
   }
-  const readyPhase = yield* sample(identity)
+  const readyPhase = yield* sample({ root: identity, procRoot })
   const runId = yield* Effect.scoped(
     Effect.gen(function* () {
       const client = yield* connect(ws.value, { token })
@@ -399,18 +410,18 @@ const run = Effect.gen(function* () {
       return `${run.runId} (thread ${thread.id})`
     }),
   ).pipe(Effect.provide(NodeSocket.layerWebSocketConstructor))
-  const turnPhase = yield* sample(identity)
+  const turnPhase = yield* sample({ root: identity, procRoot })
   // Teardown of the process this recipe spawned, and of nothing else: its group id is its pid.
   yield* host.signalGroup({ pid, signal: 'SIGKILL' }).pipe(Effect.ignore)
   yield* handle.exitCode.pipe(Effect.ignore)
   const gone = yield* Effect.gen(function* () {
-    const still = yield* sample(identity)
+    const still = yield* sample({ root: identity, procRoot })
     return still.pids.length === 0
   })
-  const afterPhase = yield* sample(identity)
+  const afterPhase = yield* sample({ root: identity, procRoot })
   const report = renderReport({
-    host: yield* banner(fs, 'hostname'),
-    kernel: yield* banner(fs, 'osrelease'),
+    host: yield* banner(procRoot, 'hostname'),
+    kernel: yield* banner(procRoot, 'osrelease'),
     root: identity,
     phases: [
       { label: 'ready', totals: readyPhase.totals, pids: readyPhase.pids },
