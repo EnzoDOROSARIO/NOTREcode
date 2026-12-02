@@ -383,7 +383,9 @@ export const makeMoveCleanup = (deps: MoveCleanupDeps) =>
     const reconcile = (input: ReconcileInput = {}) =>
       Effect.gen(function* () {
         const current = yield* readLedger
-        const ordered = [...current].sort((left, right) => left.acquiredAt - right.acquiredAt || left.id.localeCompare(right.id))
+        // The ledger holds the newest record first, so reversed it is acquisition order; the stable sort keeps that order
+        // for records acquired in the same millisecond instead of falling back to their ids.
+        const ordered = current.toReversed().sort((left, right) => left.acquiredAt - right.acquiredAt)
         const visited = ordered.slice(0, input.limit ?? 50)
         const judged = yield* Effect.forEach(visited, classify(input), { concurrency: 1 })
         const reapedIds = new Set(judged.filter(item => !item.kept).map(item => item.receipt.id))
