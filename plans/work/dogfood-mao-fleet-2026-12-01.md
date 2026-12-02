@@ -163,3 +163,219 @@ Each step retires one bash script once its orders land, with the bash fallback k
 6. Cleanup: every PID started here was stopped (serve 896606 and its supervisor 903853 on cachyos; workers 119651,
    122091, 122616, 130873 and 134614 on emi). The scratch homes, the clone and both CLI worktrees were removed; the live
    `:7340` server and `~/.maocode` were not touched.
+
+## Round 2 (same day, after F1–F21)
+
+**Answer: yes, with workarounds: maocode drove the same order end to end, on the worker, through the queue, into a
+scratch remote.** The Vibe turn ran on emi (4m28s, 42 tool calls), and its edits came back to the coordinator's thread
+workspace. A `run` trigger enqueued the thread. The queue gated it with 7 checks, landed it and pushed the scratch
+remote's `main` in 80 s. The source and both snapshots are byte-identical to the bash landing. Getting there took three
+hand-fixes that a night run cannot make, so the bash executor stays for now. (1) `agent-runtimes.auth` defaults to
+`oidc`, which drops the API key the fleet's Vibe login uses (G15). (2) A coordinator restart, or a quick worker restart,
+leaves the worker stopped until someone re-enrolls it by hand (G16, G17). (3) Two runs of the same snapshot share one
+run directory on the worker: a `tests run` reverted the live turn's edits halfway through, and the agent noticed and
+reapplied them (G14). Orders F22–F33 are in `thread-410c9f/.tmp/plans/next-twenty-f7.md`.
+
+### Setup (round 2)
+
+1. Both hosts: a CLI worktree at `main@origin` `029a1adad`, `pnpm install --offline --frozen-lockfile`, and a wrapper
+   with `MAOCODE_HOME=~/fleet/tmp/df2/home`. The live `:7340` server (cachyos pid 148619) and `~/.maocode` were not
+   touched.
+2. Project: a jj-colocated clone at `ab378fbbc`, the parent of the gq56 landing. Its `origin` is a bare scratch repo
+   `~/fleet/tmp/df2/remote.git`, not GitHub.
+3. Coordinator config: `fleet.enabled`, `fleet.listen {192.168.1.78, port 0, later 40659}`, the plugins `integration-queue`,
+   `project-checks` and `agent-runtimes`, `integration-queue.remote {name: origin}` and `batchSize 6`,
+   `agent-runtimes.remoteSetup ["pnpm","install","--offline","--frozen-lockfile"]` and `auth cli`,
+   `ai-accounts.remoteTurns true`, and `approvals.mode full-access`. `fleet.testCommand` was written by hand into
+   `config.json` (G18).
+4. Gates (`project-checks.checks`): install, typecheck, **lint**, fmt, **regen**, features, and tests (the order's three
+   files). Lint and regen were left out in round 1. Baseline on the clone: typecheck 14 s, lint 27 s, fmt 1 s, regen 23 s,
+   features 0 s, all green.
+5. Order: q20 brief 56, behind a four-line header: there is no git, leave the edits in place, and write no notes file.
+   Model: Vibe `deepseek-v4-1-flash-1017` with an account on emi (`--host emi`). No Opus or Codex tokens were spent.
+
+### Steps
+
+| # | Step | Status | Evidence |
+| --- | --- | --- | --- |
+| 1 | Enroll without `--url` (F11) | ✓ | `mao fleet enroll` found the serve this home recorded and printed `mao worker join ws://192.168.1.78:40659 --token …` |
+| 2 | Worker joins over the LAN | ✓ | `joined … as emi`; `mao fleet workers` → `emi 2 16 node,vibe,git,pnpm linux 912.0 GB` (free disk shown, F17) |
+| 3 | `mao fleet run` (F13) | ✓ | `--worker emi -- "hostname; uname -r"` → `emi-fixe`, `exit 0 on emi in 7 ms` |
+| 4 | Cold sync of the 130 MB workspace (G2 → F4) | ✓ | `--workspace proj` → `7588` files, `130M`, worker still joined with 7,550 blobs cached; the warm rerun's command took 56 ms (cold wall time not captured) |
+| 5 | A config change keeps the listener and the worker (G4 → F3) | ✓ | `config set integration-queue.batchSize 6` → the same pid holds :40659, emi still listed, `fleet run` 10 ms |
+| 6 | Pin `fleet.listen` to the port it already holds | ✗ | `WARN … plugin fleet failed to set up … EADDRINUSE 192.168.1.78:40659 … The previous plugins keep serving` (G24) |
+| 7 | `mao config set fleet.testCommand …` (F10) | ✗ | `error: no setting is named fleet.testCommand`; `config search fleet` lists only enabled/heartbeatMs/leaseTtlMs/listen (G18) |
+| 8 | `mao plugins enable a b c` | ◐ | `Unexpected positional arguments`; three calls work |
+| 9 | Account on the worker | ◐ | Without `--remote`: `fleet.run on worker emi failed (ResolutionError)`, hint `Load the fleet plugin…` (G19). With `--remote-url`: `vibe-emi vibe emi on` |
+| 10 | Coordinator restart: worker reconnect (F2) | ◐ | `fleet worker emi: lost the coordinator …; reconnecting`, then `enrollment denied: enrollment token unknown or expired`; the hint names `mao fleet enroll --worker-id emi`, a flag that does not exist (G16) |
+| 11 | Restart a worker under the same id | ✗ | `enrollment denied: worker id emi is already connected`; the new worker exits, and the next turn fails `lease expired after 19618 ms of silence` (G17) |
+| 12 | `mao chat new --workspace --remote` (F15) | ✓ | Thread `b0c7a194` and its workspace were created on the server |
+| 13 | `remoteSetup` before the turn (F5) | ✓ | `pnpm install` on emi: `Packages: +499 … Done in 1.6s`; Vibe argv carries `--trust` |
+| 14 | Vibe auth on the worker | ✗→✓ | `Missing MISTRAL_API_KEY environment variable for mistral provider`: the builtin default `auth: oidc` sets `VIBE_CLI_OIDC_ENABLED` and drops the key. The hint blames sign-in, and the README says the default is `cli` (G15). After `config set agent-runtimes.auth cli` it ran |
+| 15 | Remote turn on emi (G1 → F1) | ✓ | 20:00:24 → 20:04:52, `run d77c11af: completed`, 42 tool calls. The agent reported red then green, typecheck, lint, fmt, regen and features green |
+| 16 | `mao tests run --remote` with `fleet.testCommand` (F10) | ✓ | `remote (forced): 1 file(s) on emi`, vitest `2 passed`, 2.8 s. **But** it ran in the agent's own run directory `runs/e0ecf51bd6d3df77`, and its materialize reverted `health.ts` and both snapshots at 20:01:25. The agent: "Something outside the tests reverted `health.ts` … I reapplied" (G14) |
+| 17 | Edits come back to the thread workspace | ✓ | `jj diff --stat`: health.ts, two snapshots, the new test, the new artifact (5 files, +65 −7) |
+| 18 | Session and usage of the remote turn | ✗ | `WARN this CLI reports its session and usage in a file, which a fleet worker cannot return; this turn keeps neither` (G22, round 1 G6 remainder) |
+| 19 | Trigger created over the transport (F6) | ✓ | `mao triggers create --remote` → `trg_98091163` (`run`, `agent.external.vibe`, `completed` → `integrations.enqueue {thread}`), fired once |
+| 20 | Gate and land (batch of up to 6) | ✓ | `d70d5965 landed` in 80 s. Receipt `0d1ba3fc` 7/7: install 11.7 s, typecheck 7.8 s, lint 28.0 s, fmt 0.5 s, regen 23.5 s, features 0.6 s, tests 6.9 s (12/12) |
+| 21 | Push to the scratch remote (G8 → F8) | ✓ | `git --git-dir remote.git log main` → `7c8c87a8` on top of `ab378fbb`; `origin` on GitHub untouched |
+| 22 | Landed description (G7 → F7) | ◐ | Not empty any more. It is the thread title, which `chat new` took from the brief's first line: `# Run header (replaces the git steps below)`. One squashed commit instead of the order's three (G23) |
+| 23 | Result against the bash landing `1bca1d684` | ✓ | `health.ts`, `screen-health-80x24.txt`, `screen-health-120x40.txt` sha1 identical. The test has 29 lines against 129, and the artifact 68 against 25 |
+| 24 | Parked landing (no tokens): a misformatted file | ✓ | `68179f25 refused`, checks lint and fmt; posted to the thread and the inbox (`✗ failed Integration 68179f25…`); the remote `main` did not move |
+| 25 | The refusal note names the failure | ✗ | Note and `firstLine`: `lint, fmt failed alone: oxlint: 0 errors, 556 warnings within caps…`. The real line is `over cap: apps/tui files 1 > 0 / parked-probe.ts:1 unused file` (G21) |
+| 26 | `integration.parked` reaches automations (G12 → F9) | ✓ | Re-enqueued `fcba51e8` → event trigger `trg_7ae456b4` fired with `data.threadId`, `check: lint`, `failedChecks [lint, fmt]`. Its action failed on my template path (`{{event.data.threadId}}` must be `{{event.data.data.threadId}}`) |
+| 27 | The owner reads events over the transport | ✗ | `events.recent is not exposed by this server` (G20) |
+| 28 | Drain (F19) | ✓ | `mao fleet drain emi --confirm` → `drained emi: 0 still running`; the worker printed `drained …, so it stays down` and exited. Its message names the missing `--worker-id` flag again (G16) |
+| 29 | Worker cleanup | ◐ | `runs/` was empty after each run and after the drain (F20/F21). The blob cache, 126 MB in `/tmp/maocode-worker-emi`, outside the scratch home, outlived the worker. No command clears it (G26) |
+| 30 | Coordinator cleanup | ◐ | `mao leftovers --remote` → `✓ nothing left over`. After `kill <serve>`, its `mao supervisor home` child (1385648) kept running until I killed it |
+| 31 | Human output | ◐ | `mao tests run` and `mao accounts add` print raw JSON without `--json`. `mao fleet drain` still has `--url` next to `--remote-url` (G25) |
+
+### Gaps (round 2)
+
+Ranked by how much each blocks the switch-over. Each one is an order in `next-twenty-f7.md`.
+
+1. **G14, blocker: concurrent runs of one snapshot share its worker run directory.** A second run re-materializes the
+   directory over a live agent turn. A night with tests and turns on one worker would corrupt the turns. → F22.
+2. **G15, blocker for API-key logins:** the builtin `agent-runtimes.auth` defaults to `oidc`, unlike the README. The hint
+   for `Missing MISTRAL_API_KEY` never says `mao config set agent-runtimes.auth cli`. → F23.
+3. **G16/G17: workers do not survive a coordinator restart or a quick worker restart.** Rejoin tokens live in memory,
+   the hint names a flag that does not exist, and a rejoin is refused while the old socket is still held. → F24–F26.
+4. **G18: three fleet settings cannot be set from the CLI** (`commandTimeoutMs`, `testCommand`, `minFreeDiskMb`). → F27.
+5. **G19: `accounts add --host <worker>` fails in-process with a wrong hint.** → F28.
+6. **G22: a remote turn keeps no session or usage.** Resume and budgets do not work for worker turns. → F29.
+7. **G23: an order cannot name its landed description** (no `--title` on `chat new`). → F30.
+8. **G21: the refusal note quotes a summary line, not the failure.** An auto-fix turn would start from the wrong line.
+   → F31.
+9. **G20: the owner cannot read events over the transport.** → F32.
+10. **G24, G25, G26: listen pinning, human output, worker cache location.** → F33–F35.
+
+### Switch-over order (round 2)
+
+1. F22, F23 → run one Linux host's Vibe orders through `mao chat --agent vibe --remote` for one night, with tests kept
+   off that worker. Retire `run-vibe.sh`, `vibe-cleanup.sh` and `relay-cachyos.sh` once it runs clean.
+2. F24–F28 → the fleet survives restarts and is configured from the CLI alone. Retire `evacuate-host.sh`: drain already
+   works.
+3. F29–F31 → a run trigger plus the queue replaces `import-branches.sh`, `land-remote.sh` and `land-git.sh`. Remote
+   push works today. A parked trigger with `Wake` replaces `auto-fix.sh`.
+4. F32–F35 → retire `sweep-*.sh` and `gc-remote.sh`. `launch-pending.sh` waits on a test of F16–F18 under load. Plan
+   parsing (`dispatch-batch.sh`) stays a planner convention.
+
+### Limits (round 2)
+
+1. One order, one worker. Batching of six, bisection, the slot cap under load (F16), a disk-floor refusal (F17) and
+   `backlog.start` holds (F18) were not exercised.
+2. Single runs on named hosts, not benchmarks. The cold-sync wall time was not captured.
+3. Cleanup: cachyos serve 1380798 and 1382170 and supervisor 1385648 were killed. On emi, workers 1098913 and 1123381
+   exited on denial, 1112481 was killed, and 1128544 exited on the drain. Removed: both CLI worktrees (`git worktree
+   remove`), `~/fleet/tmp/df2` on both hosts (scratch homes, clone, bare remote, thread workspaces) and
+   `/tmp/maocode-worker-emi`. No `~/notes-*` file was written. Afterwards, `pgrep` found no process of the run on either
+   host.
+
+## Round 3 (same night, a persistent home the owner can watch)
+
+**Answer: yes: one order ran on a worker, the queue gated and landed it, the scratch remote's `main` moved, and the
+owner can watch the thread live in the web UI.** One machine is both coordinator and worker (emi is out), the home is
+persistent (`~/fleet/mao-live-home`), and `mao serve` lives in a tmux session bound to the tailnet address, so nothing
+here needs my shell after it starts. The Vibe turn ran on the local worker (32 tool calls, 7m23s) and its five files
+came back to the thread workspace. A run trigger enqueued the thread; the queue gated it with 7 checks and landed and
+pushed it in 2m16s. `health.ts` and both snapshots are byte-identical to the bash landing `1bca1d684`. Two gaps remain:
+the owner's own CLI cannot do the setup over the transport without a `server.expose` edit per command (G27), and the
+automatic run→enqueue handoff is unproven because the first trigger's template path was wrong (G28).
+
+### How to open it
+
+1. **URL**: <http://100.117.188.61:7351> (the tailnet address of `cachyos-x8664-alex`; the server is the tmux session
+   `mao-live` on that host).
+2. **Login**, in a terminal on cachyos:
+   `~/fleet/bin/mao-live web login --remote-url http://100.117.188.61:7351`
+   It prints a one-use link that expires in 10 minutes. Run it in a terminal: a pipe gets the address and the command
+   instead of the link (that is the product's rule, not a bug).
+3. **What the owner sees**: the thread list with project `mao-live-proj` and thread `gq56 health hint width`. Opening
+   the thread shows the live timeline: the model chip `deepseek-v4-1-flash-1017`, one row per tool call, `Running` and
+   `2 watching` while the turn runs, then the final answer with the red-then-green and the checks it ran. `⌘K` →
+   `Landing queue` opens the queue panel, where entry `8737c177` reads `landed`; `mao integrations list` says the same
+   over the CLI.
+
+### Setup (round 3)
+
+1. cachyos only, coordinator AND worker. CLI worktree `~/fleet/mao-live` at `main@origin` `efe249222`
+   (`git worktree add --detach`), `pnpm install --offline --frozen-lockfile` (13.1 s), web built with
+   `node apps/web/src/build.ts` (the page needs `apps/web/dist`).
+2. Home `~/fleet/mao-live-home`, persistent. `~/fleet/bin/mao-live` is the wrapper (`MAOCODE_HOME` + `node
+   ~/fleet/mao-live/apps/cli/src/main.ts`). `~/.maocode` and the live `:7340` server were not touched.
+3. Config: `fleet.enabled`, `fleet.listen {host: 100.117.188.61, port: 7352}`, `server.host/port` =
+   `100.117.188.61:7351`, `server.expose` = `@default`, `@ui` plus the setup operations G27 lists,
+   `integration-queue.remote {name: origin}`, `integration-queue.checks` = install, typecheck, lint, fmt, regen,
+   features, tests, `agent-runtimes.auth cli`, `agent-runtimes.remoteSetup` = `pnpm install --offline --frozen-lockfile`,
+   `ai-accounts.remoteTurns`.
+4. Project: `~/fleet/mao-live-proj`, a jj-colocated clone at `ab378fbbc` (the parent of the gq56 landing). Its `origin`
+   is the bare scratch repo `~/fleet/mao-live-remote.git`, never GitHub.
+5. tmux session `mao-live`: window 0 runs `mao serve`; window 1 runs
+   `mao worker join ws://100.117.188.61:7352 --id cachy --slots 2 --tools node,vibe,git,pnpm --labels vibe`.
+   `mao fleet workers` → `cachy 2 slots 12 cpus 191.5 GB free, 7550 cached blobs`.
+6. Account `vibe-cachy`: the Vibe CLI profile at `~/.vibe` (model `deepseek-v4-1-flash-1017`), `--host cachy`, so the
+   turn is placed on the worker. No Opus or Codex tokens were spent.
+7. Order: q20 brief 56 behind the same four-line header as round 2 (no git, leave the edits, no notes file). Thread
+   `6d23cd3a` and its workspace.
+
+### Steps (round 3)
+
+| # | Step | Status | Evidence |
+| --- | --- | --- | --- |
+| 1 | Worktree at `main@origin` + deps + web build | ✓ | `~/fleet/mao-live` at `efe249222`; install `Done in 13.1s`; `apps/web/dist/index.html` 4 125 B |
+| 2 | Persistent home, serve on the tailnet in tmux | ✓ | tmux `mao-live` window 0; `curl http://100.117.188.61:7351/` → `200`, 4 165 B; the pane printed the web UI URL and a one-use link |
+| 3 | Local worker joins (same host, no emi) | ✓ | `mao fleet workers` → `cachy 2 12 node,vibe,git,pnpm linux x64 191.5 GB 0 blobs` |
+| 4 | The owner's CLI over the transport | ✗ | `accounts.add`, `workspaces.create`, `config.set`, `integrations.enqueue/list`, `triggers.create/fire`, `web.login`, `threads.export` were each refused until added to `server.expose` (G27) |
+| 5 | Vibe turn on the worker | ✓ | `run faad3d2e` 06:48:19→06:55:42Z, 32 tool calls, `ranOn cachy`; `jj diff --stat` 5 files, +145 −8 |
+| 6 | Run→enqueue trigger | ◐ | `trg_6298e539` fired on completion and failed on `{{event.data.data.threadId}}` (round 2's path, wrong for this source); `{{event.data.threadId}}` on `trg_982ad363` works when fired by hand (G28) |
+| 7 | Queue gates | ✓ | entry `8737c177`; receipt `315cacda` 7/7: install 14.9 s, typecheck 11.5 s, lint 43.1 s (7/7), fmt 1.4 s, regen 46.0 s, features 0.9 s, tests 12.1 s (13/13) |
+| 8 | Land and push to the scratch remote | ✓ | `main` → `5c0f3f355b9a` in 2m16s (rebase 4.3 s, gates 130.4 s, push 0.9 s); `git --git-dir ~/fleet/mao-live-remote.git log main` → `5c0f3f35` on top of `ab378fbb`; the GitHub `origin` did not move |
+| 9 | Result against the bash landing `1bca1d684` | ✓ | `health.ts`, `screen-health-80x24.txt`, `screen-health-120x40.txt` sha1 identical. The artifact has 67 lines against 25, the test 110 against 129 |
+| 10 | Landed description | ◐ | `gq56 health hint width`: the thread title, not the order's three commits. One squashed revision |
+| 11 | Watch it in the browser | ✓ | Signed in with the one-use link (through an ssh tunnel to `127.0.0.1:7351`: the preview browser loads loopback only). The list shows `mao-live-proj` and the thread; the thread shows the model chip, every tool call, `Running`/`2 watching` during the turn and the final answer after it |
+| 12 | A worker turn's session and usage | ✗ | `WARN … this CLI reports its session and usage in a file, which a fleet worker cannot return; this turn keeps neither` (round 2 G22) |
+| 13 | `mao triggers delete` | ✗ | `Unknown subcommand "delete" for "mao triggers"`, so the wrong trigger stays listed (G29) |
+| 14 | Worker hygiene | ✓ | `workers/cachy/runs/` empty after the turn; the 126 MB blob cache lives under the home, not `/tmp` (F20/F21 held) |
+| 15 | Server survives my exit | ✓ | tmux session `mao-live` still up, `curl` 200 after my ssh commands closed; serve, worker and login window are its three windows |
+
+### Gaps (round 3)
+
+Ranked by how much each blocks an owner watching a real run. Each one is an order in `next-twenty-f7.md` or a new one.
+
+1. **G27: the owner's own CLI cannot set the installation up over the transport.** Seven commands of this walkthrough
+   (`accounts.add`, `workspaces.create`, `config.set`, `integrations.enqueue`/`list`, `triggers.create`/`fire`,
+   `web.login`, `threads.export`) were refused with "not exposed by this server" and a `server.expose` hint. Each edit
+   applies live (F3 held: the listener and the worker survived it), but the list grows with every new command the walk
+   needs. The web UI itself needs none of them: `@ui` covers the page.
+2. **G28: a trigger's template paths are not discoverable.** The run source's event data is
+   `{runId, kind, threadId, state, reason, output}`, so the action reads `{{event.data.threadId}}`; round 2's note
+   recorded `{{event.data.data.threadId}}` for another source. The refusal is `InvalidInput: Expected string at
+   ["thread"]`, which names the target field, not the paths that exist. Fixing it cost a second `triggers.create` and a
+   manual fire, so the *automatic* run→enqueue handoff is unproven here (the queue path itself is proven).
+3. **G29: no `triggers delete`.** A wrong trigger cannot be removed from the CLI; the round-3 walk leaves
+   `trg_6298e539` listed next to the working `trg_982ad363`.
+4. **G22 (round 2, still open): a worker turn keeps no session or usage.** Resume and budgets do not cover fleet turns;
+   the web Usage view shows the turn's tokens from the provider, not the run.
+5. **Minor: no `mao messages` group and `threads.export` is not exposed.** `messages.list` exists as an operation only,
+   so reading a thread's messages from the CLI goes through `mao ops run` or the in-process export.
+
+### Switch-over order (round 3)
+
+1. G27 → a `server.expose` preset (or `@owner`) that covers the walkthrough, so an owner never edits a list to run the
+   product from its own CLI.
+2. G28, G29 → a template path that names what exists, and `triggers delete`/`remove`; then the run→enqueue handoff is
+   one `triggers.create` with no manual fire.
+3. G22 → a worker turn returns its session and usage, so resume and budgets reach fleet turns.
+4. Then the round-2 order stands: F22, F23 → one Linux host's Vibe orders for a night, with tests kept off that worker.
+
+### Limits (round 3)
+
+1. One order, one worker on the coordinator host. Batching of six, bisection, a parked entry, the slot cap under load
+   and `fleet drain` were not exercised.
+2. The host was busy: another agent's `vitest run --project system` was running during the turn and the gates, so the
+   7m23s turn and the 130s gate are single runs on a loaded box, not benchmarks.
+3. The automatic run→enqueue handoff is unproven (G28); the enqueue that landed came from a hand-fired trigger carrying
+   the run's thread.
+4. Cleanup: the ssh tunnel and the preview page were closed. The tmux session `mao-live` (serve, worker, login window),
+   `~/fleet/mao-live`, `~/fleet/mao-live-home`, `~/fleet/mao-live-proj` and `~/fleet/mao-live-remote.git` are left in
+   place on purpose. `~/.maocode` and the live `:7340` server were not touched; no process outside tmux was started.
