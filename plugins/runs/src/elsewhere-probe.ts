@@ -30,7 +30,7 @@ export interface ElsewhereProbeBudgets {
 const refusedHint = 'the peer refused this installation’s grant on this thread: `mao sharing list` names what it still holds'
 const unreachableHint = 'the peer did not answer: check it is running `mao serve` and reachable from here'
 /** What a row says when the scan stopped before its own check could answer: a cut-off check is never `idle`. */
-export const pendingHint = 'the check stopped before this place answered: run Check now again'
+const pendingHint = 'the check stopped before this place answered: run Check now again'
 const unsignableHint =
   'this installation cannot sign a peer call: the federation plugin is not loaded here, so shares it cached cannot be checked (`mao plugins list`)'
 
@@ -112,6 +112,9 @@ export const scheduleElsewhereProbes = (input: {
       jobs =>
         Effect.gen(function* () {
           const hostDeadline = Math.min(input.startedAt + hostWindow, scanDeadline)
+          // One host's jobs run one at a time on purpose: two checks against the same host must not overlap or share a
+          // window, and a scan serializes a host rather than batching its grants into one call.
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- serializing one host is the rule
           for (const job of jobs) {
             const remaining = hostDeadline - (yield* Clock.currentTimeMillis)
             if (remaining <= 0) break

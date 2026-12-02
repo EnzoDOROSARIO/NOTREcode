@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, Kernel, makeKernel, type KernelShape } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
 import { makeNodeHttpServer } from '@maocode/transport'
 import { ConfigProvider, Deferred, Effect, Exit, FileSystem, Layer, Option, Path, Schema, Scope } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'

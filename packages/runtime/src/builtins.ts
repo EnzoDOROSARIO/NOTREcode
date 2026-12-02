@@ -481,17 +481,18 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
       const options = runsOptionsOf(config)
       // Built once for its metadata: the run engine only exists inside a setup, which is where the probe's stores are.
       const built = runsPlugin(options)
-      const { pairedServerProbe } = await import('./elsewhere-server.ts')
+      const { elsewhereProbeJobs } = await import('./elsewhere-server.ts')
       return [
         definePlugin({
           id: built.id,
           version: built.version,
           operations: built.operations ?? [],
           setup: Effect.gen(function* () {
-            // `runs.elsewhere` asks, the runtime answers: the paired servers' tokens are this composition's credential, and
-            // the probe reads the installation-scope setting itself, so no caller and no project can redirect one.
+            // `runs.elsewhere` asks, the runtime answers: the paired servers' and enrolled machines' tokens are this
+            // composition's credential. The jobs are deferred and read the installation-scope records only, so no caller and
+            // no project can redirect one, and the runs side puts them on its one bounded host schedule.
             const probes = {
-              read: pairedServerProbe({
+              jobs: elsewhereProbeJobs({
                 store: yield* ConfigStore,
                 secrets: yield* Secrets,
               }),

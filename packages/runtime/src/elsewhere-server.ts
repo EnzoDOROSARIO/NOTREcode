@@ -1,72 +1,99 @@
-import { type ElsewhereProbe } from '@maocode/runs/contracts'
+import { Kernel, type KernelShape } from '@maocode/kernel'
+import { type ElsewhereProbe, type ElsewhereProbeJob } from '@maocode/runs/contracts'
 import { PairedServers, type WebServer } from '@maocode/runtime-contracts/servers'
-import { Duration, Effect, Layer, Option, Redacted, Schema } from 'effect'
+import { Effect, Option, Redacted, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import type { ConfigStoreShape, JsonObject } from './config-store.ts'
 import type { SecretsShape } from './secrets.ts'
 
 /**
- * The status probe `runs.elsewhere` asks a paired server for: one `runs.list` bounded to a single active run, sent with
- * the token this installation paired that server under, resolved here and never handed to a client. It carries no thread
- * id and reads no title, so an installation-wide check learns whether anything runs there and nothing else.
+ * The status probe `runs.elsewhere` asks a paired server or an enrolled machine for: one `runs.list` bounded to a single
+ * active run, sent with the token this installation stored for that endpoint, resolved here and never handed to a
+ * client. It carries no thread id and reads no title, so an installation-wide check learns whether anything runs there
+ * and nothing else.
  */
 const statusInput = { states: ['queued', 'running', 'waitingApproval', 'waiting'], limit: 1 } as const
 
 /** One `runs.list` answer, in the fields a status probe reads. */
 const ListedRun = Schema.Struct({ state: Schema.String })
 
-/** States a run is settled in: a listing with nothing else in it means that server is idle. */
+/** States a run is settled in: a listing with nothing else in it means that endpoint is idle. */
 const settled = new Set(['completed', 'failed', 'cancelled'])
 
-/** The budgets one probe runs on, each overridable: a status screen must never wait on a server that stopped answering. */
-export interface PairedServerProbeOptions {
-  /** The installation's own config store: only its installation scope is read, so a project can never redirect a token. */
-  readonly store: ConfigStoreShape
-  /** The installation's secret store: a paired server's token is a `secret:ALIAS` resolved here, server-side. */
-  readonly secrets: SecretsShape
-  /** The client a probe dials with; a host without one gets Node's. */
-  readonly client?: Layer.Layer<HttpClient.HttpClient> | undefined
-  /** How long one server may take to answer. Default 2 seconds. */
-  readonly timeout?: Duration.Input | undefined
-  /** Servers asked at once. Default 4. */
-  readonly concurrency?: number | undefined
-}
-
 const tokenHint = 'its stored token is not set on this machine: `mao secrets list` shows which, then `mao secrets set <ALIAS>`'
-const unreachableHint = 'the server did not answer: check that `mao serve` is running there, then run Check now again'
-const olderHint = 'that server does not serve `runs.list`: update it, then run Check now again'
-const refusedHint = 'the server refused the token this installation keeps for it: pair it again with `mao servers add <name> <url> --code <code>`'
+const unreachableHint = 'the endpoint did not answer: check that `mao serve` is running there, then run Check now again'
+const olderHint = 'that endpoint does not serve `runs.list`: update it, then run Check now again'
+const redirectHint = (repair: string) => `the endpoint answered with a redirect, and a probe never follows one: ${repair}`
+const forbiddenHint = 'that token may not read runs there: grant it the runs.list read (the owner sees the missing permission), then run Check now again'
+const missingHint = (peerId: string) =>
+  `no endpoint is recorded for ${peerId}: record one with \`mao harness peer-enroll ${peerId} --url <ws url> --token-ref secret:ALIAS\``
 
-/** `POST <address>/invoke/<operation>`: the transport's own unary channel, at the address the pairing recorded. */
+/** One `POST <address>/invoke/<operation>`: the transport's own unary channel, at the address the pairing recorded. */
 const endpointOf = (url: string, operation: string) => `${url.replace(/\/+$/u, '')}/invoke/${operation}`
 
+/** A normalized endpoint: the origin a scan groups on, and the address a check dials (never a caller's). */
+interface Endpoint {
+  /** Scheme and host only, `ws`/`wss` mapped to `http`/`https`: the exact key a scan serializes a host on. */
+  readonly origin: string
+  /** The same endpoint with its path, what a check posts to. */
+  readonly url: string
+}
+
 /**
- * What one paired server answered. The token is the credential this installation stored for it, so a refusal is about
- * that token and never a signal to try another one; nothing here forwards a credential to a third host or follows a
- * redirect (`HttpClient` follows none by default).
+ * One recorded address, normalized: `ws`/`wss` become `http`/`https`, and a userinfo, a query or a fragment is refused
+ * rather than resolved — two spellings of one endpoint must group together, and a credential or a destination smuggled
+ * in a URL is never one this installation dials. Only installation-scope records reach this, never a caller's or a
+ * project's destination.
  */
-const probeServer = (options: PairedServerProbeOptions, server: WebServer): Effect.Effect<ElsewhereProbe, never, HttpClient.HttpClient> =>
+export const normalizeEndpoint = (raw: string): { readonly ok: true; readonly endpoint: Endpoint } | { readonly ok: false; readonly reason: string } => {
+  let parsed: URL
+  try {
+    parsed = new URL(raw.trim())
+  } catch {
+    return { ok: false, reason: 'is not a URL' }
+  }
+  const scheme = parsed.protocol === 'ws:' ? 'http:' : parsed.protocol === 'wss:' ? 'https:' : parsed.protocol
+  if (!['http:', 'https:'].includes(scheme)) return { ok: false, reason: `uses ${parsed.protocol}, not http(s) or ws(s)` }
+  if (parsed.username !== '' || parsed.password !== '') return { ok: false, reason: 'carries userinfo' }
+  if (parsed.search !== '') return { ok: false, reason: 'carries a query' }
+  if (parsed.hash !== '') return { ok: false, reason: 'carries a fragment' }
+  if (parsed.hostname === '') return { ok: false, reason: 'names no host' }
+  const origin = `${scheme}//${parsed.host}`
+  return { ok: true, endpoint: { origin, url: `${origin}${parsed.pathname.replace(/\/+$/u, '')}` } }
+}
+
+/** What one endpoint answered. The token is the credential this installation stored, so a refusal is about that token. */
+const probeEndpoint = (options: {
+  readonly endpoint: Endpoint
+  readonly tokenRef: string
+  readonly secrets: SecretsShape
+  /** What a person runs to replace the credential, named by the surface that recorded it. */
+  readonly repair: string
+}): Effect.Effect<ElsewhereProbe, never, HttpClient.HttpClient> =>
   Effect.gen(function* () {
-    const token = yield* options.secrets.resolve(server.token).pipe(
+    const token = yield* options.secrets.resolve(options.tokenRef).pipe(
       Effect.mapError(() => null),
       Effect.orElseSucceed(() => null),
     )
     if (token === null) return { state: 'refused', hint: tokenHint }
     const client = yield* HttpClient.HttpClient
-    const request = HttpClientRequest.post(endpointOf(server.url, 'runs.list')).pipe(
+    const request = HttpClientRequest.post(endpointOf(options.endpoint.url, 'runs.list')).pipe(
       HttpClientRequest.setHeader('authorization', `Bearer ${Redacted.value(token)}`),
       HttpClientRequest.setHeader('accept', 'application/json'),
       HttpClientRequest.bodyJsonUnsafe(statusInput),
     )
+    // `fetch` follows redirects itself by default; the probe opts into manual explicitly, so a 3xx is an answer to
+    // repair and never a request to wherever it points.
     const answer = yield* client.execute(request).pipe(
+      Effect.provideService(FetchHttpClient.RequestInit, { redirect: 'manual' }),
       Effect.flatMap(response => response.text.pipe(Effect.map(body => ({ status: response.status, body })))),
       Effect.result,
-      Effect.timeoutOption(options.timeout ?? '2 seconds'),
     )
-    if (answer._tag === 'None') return { state: 'unreachable', hint: unreachableHint }
-    if (answer.value._tag === 'Failure') return { state: 'unreachable', hint: unreachableHint }
-    const { status, body } = answer.value.success
-    if (status === 401 || status === 403) return { state: 'refused', hint: refusedHint }
+    if (answer._tag === 'Failure') return { state: 'unreachable', hint: unreachableHint }
+    const { status, body } = answer.success
+    if (status >= 300 && status < 400) return { state: 'unknown', hint: redirectHint(options.repair) }
+    if (status === 401) return { state: 'refused', hint: options.repair }
+    if (status === 403) return { state: 'refused', hint: forbiddenHint }
     if (status === 404) return { state: 'unknown', hint: olderHint }
     if (status !== 200) return { state: 'unknown', hint: unreachableHint }
     const listed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(ListedRun)))(body)
@@ -92,41 +119,86 @@ const SettingsDocument = Schema.Struct({
  * name an address, a name or a token reference, and none of them reaches a probe: the pairs to spend a stored credential
  * on are the installation's own, written by `mao servers add`.
  */
-const pairedServers = (options: PairedServerProbeOptions): Effect.Effect<ReadonlyArray<WebServer>> =>
+const pairedServers = (store: ConfigStoreShape): Effect.Effect<ReadonlyArray<WebServer>> =>
   Effect.gen(function* () {
-    const document = yield* options.store.read({ scope: 'installation' }).pipe(Effect.orElseSucceed(() => Option.none<JsonObject>()))
+    const document = yield* store.read({ scope: 'installation' }).pipe(Effect.orElseSucceed(() => Option.none<JsonObject>()))
     if (Option.isNone(document)) return []
     const decoded = Schema.decodeUnknownOption(SettingsDocument)(document.value)
     if (Option.isNone(decoded)) return []
     return decoded.value.plugins?.builtin?.['web-app']?.config?.servers ?? []
   })
 
-/**
- * The HTTP client one probe run dials with: the one a caller supplied, else the platform's own `fetch`. `fetch` aborts the
- * request when the probe's budget interrupts it, which is what keeps a status screen answering while a paired server
- * hangs; the Node agent's socket read does not.
- */
-const clientLayer = (explicit: Layer.Layer<HttpClient.HttpClient> | undefined): Layer.Layer<HttpClient.HttpClient> => explicit ?? FetchHttpClient.layer
+/** One enrolled machine, in the fields a probe reads: only the owner installation may list them. */
+const EnrolledPeer = Schema.Struct({
+  peerId: Schema.String,
+  url: Schema.optionalKey(Schema.String),
+  tokenRef: Schema.optionalKey(Schema.String),
+})
+type EnrolledPeer = typeof EnrolledPeer.Type
 
-/** One shared index: the probe results a report reads, keyed by the `elsewherePlaces` row id each is about. */
-const rowId = (server: WebServer) => `server:${server.name}`
+/** The machines this installation enrolled (`harness.peers`): an admin read, so a restricted caller reads none of them. */
+const enrolledMachines = (kernel: KernelShape): Effect.Effect<ReadonlyArray<EnrolledPeer>> =>
+  kernel.invokeEncoded('harness.peers', {}).pipe(
+    Effect.flatMap(output => Schema.decodeUnknownEffect(Schema.Array(EnrolledPeer))(output)),
+    Effect.orElseSucceed((): ReadonlyArray<EnrolledPeer> => []),
+  )
+
+/** What re-pairs one paired server, in the command its own surface prints. */
+const rePairOf = (name: string) => `pair it again with \`mao servers add ${name} <url> --code <code> --replace\`, then run Check now again`
+
+/** What re-enrolls one machine, in the command its own surface prints. */
+const reEnrollOf = (peerId: string) =>
+  `re-enroll it with \`mao harness peer-enroll ${peerId} --url <ws url> --token-ref secret:ALIAS\`, then run Check now again`
+
+/** One job for a paired server: its own row, its private origin group, and its deferred check. */
+const serverJob = (options: { readonly store: ConfigStoreShape; readonly secrets: SecretsShape }, server: WebServer): ElsewhereProbeJob => {
+  const rowId = `server:${server.name}`
+  const normalized = normalizeEndpoint(server.url)
+  if (!normalized.ok)
+    return {
+      rowId,
+      group: `http:invalid:${server.name}`,
+      check: Effect.succeed({ state: 'unknown', hint: `the paired address ${normalized.reason}: ${rePairOf(server.name)}` }),
+    }
+  return {
+    rowId,
+    group: `http:${normalized.endpoint.origin}`,
+    check: probeEndpoint({ endpoint: normalized.endpoint, tokenRef: server.token, secrets: options.secrets, repair: rePairOf(server.name) }).pipe(
+      Effect.provide(FetchHttpClient.layer),
+    ),
+  }
+}
+
+/** One job for an enrolled machine; one with no endpoint recorded answers `unknown` with what records one. */
+const machineJob = (options: { readonly secrets: SecretsShape }, peer: EnrolledPeer): ElsewhereProbeJob => {
+  const rowId = `machine:${peer.peerId}`
+  if (peer.url === undefined || peer.tokenRef === undefined)
+    return { rowId, group: `http:missing:${peer.peerId}`, check: Effect.succeed({ state: 'unknown', hint: missingHint(peer.peerId) }) }
+  const normalized = normalizeEndpoint(peer.url)
+  if (!normalized.ok)
+    return {
+      rowId,
+      group: `http:invalid:${peer.peerId}`,
+      check: Effect.succeed({ state: 'unknown', hint: `the recorded address ${normalized.reason}: ${reEnrollOf(peer.peerId)}` }),
+    }
+  return {
+    rowId,
+    group: `http:${normalized.endpoint.origin}`,
+    check: probeEndpoint({ endpoint: normalized.endpoint, tokenRef: peer.tokenRef, secrets: options.secrets, repair: reEnrollOf(peer.peerId) }).pipe(
+      Effect.provide(FetchHttpClient.layer),
+    ),
+  }
+}
 
 /**
- * The status probe for the servers this installation paired, as `runs.elsewhere` with `probe` asks it: one bounded
- * `runs.list` per server through the transport's authenticated unary channel, with that server's own stored token.
- *
- * It reads the installation-scope `PairedServers` setting, never a project's and never a URL from the caller, so nothing
- * a project sets can redirect a credential. It answers a state per `server:<name>` row and nothing else: no address, no
- * token reference, no remote thread id and no title, and no raw failure. The budgets are 4 at a time and 2 s each, so a
- * status screen answers while a server hangs.
+ * Every endpoint this installation may check, as deferred jobs: one per paired server and one per enrolled machine, each
+ * with the credential its own record names. Nothing is dialed here — the runs side schedules them on one bounded host
+ * schedule — and two jobs that resolve to the same origin share that host's window instead of being combined into one
+ * call, so a grant or a token is never spent for another endpoint.
  */
-export const pairedServerProbe = (options: PairedServerProbeOptions): Effect.Effect<Readonly<Record<string, ElsewhereProbe>>> =>
+export const elsewhereProbeJobs = (options: { readonly store: ConfigStoreShape; readonly secrets: SecretsShape }) =>
   Effect.gen(function* () {
-    const servers = yield* pairedServers(options)
-    if (servers.length === 0) return {}
-    const client = clientLayer(options.client)
-    const answers = yield* Effect.forEach(servers, server => probeServer(options, server).pipe(Effect.map(probe => [rowId(server), probe] as const)), {
-      concurrency: options.concurrency ?? 4,
-    }).pipe(Effect.provide(client))
-    return Object.fromEntries(answers)
+    const kernel = yield* Kernel
+    const [paired, enrolled] = yield* Effect.all([pairedServers(options.store), enrolledMachines(kernel)], { concurrency: 'unbounded' })
+    return [...paired.map(server => serverJob(options, server)), ...enrolled.map(peer => machineJob(options, peer))] satisfies ReadonlyArray<ElsewhereProbeJob>
   })

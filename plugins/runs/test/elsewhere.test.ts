@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { CallerGrant, contribute, defineOperation, definePlugin, InvalidInput, Kernel, makeKernel, OperationDenied, Verdict } from '@maocode/kernel'
 import { temporaryDatabase } from '@maocode/kernel-test/database'
-import { Clock, Effect, Fiber, Layer, Ref, Schema } from 'effect'
+import { Effect, Fiber, Layer, Ref, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { HttpClient, HttpClientResponse } from 'effect/http'
 import { type ElsewhereProbeJob, elsewherePlaces, elsewhereProbed, runsElsewhere } from '../src/contracts.ts'
@@ -145,6 +145,7 @@ const answerOf = (resource: string): Effect.Effect<unknown, OperationDenied | In
       return Effect.succeed([{ runId: 'run-7', kind: 'fixture', threadId: resource, state: 'running' }])
     case slowShare:
       // A share on a host whose window runs out before it answers.
+      // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- TestClock-driven: the host window cuts this before it answers
       return Effect.andThen(Effect.sleep('10 seconds'), Effect.succeed([]))
     case fastShare:
       return Effect.succeed([])
@@ -455,6 +456,7 @@ const trackedJob = (
     yield* Ref.update(state.starts, rows => [...rows, name])
     const running = yield* Ref.modify(state.inflight, seen => [seen + 1, seen + 1] as const)
     yield* Ref.update(state.max, highest => Math.max(highest, running))
+    // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- TestClock-driven: the schedule's window is what ends it
     yield* Effect.sleep(delay)
     return { state: 'idle' as const }
   }).pipe(Effect.ensuring(Ref.update(state.inflight, seen => seen - 1))),
@@ -482,7 +484,7 @@ describe('one bounded host schedule', () => {
           trackedJob(state, 'g6', 'http://g6', '10 seconds'),
           ...shareRows.map(shareProbeJob),
         ]
-        const startedAt = yield* Clock.currentTimeMillis
+        const startedAt = 0
         const fiber = yield* Effect.forkChild(
           scheduleElsewhereProbes({ jobs, startedAt, budgets: { hosts: 4, hostWindow: '2 seconds', scan: '5 seconds' } }).pipe(
             Effect.provideService(Kernel, kernel),
@@ -525,7 +527,7 @@ describe('one bounded host schedule', () => {
         const starts = yield* Ref.make<ReadonlyArray<string>>([])
         const state = { inflight, max, starts }
         const jobs = [trackedJob(state, 'fast', 'http://fast', '100 millis'), trackedJob(state, 'slow', 'http://slow', '10 seconds')]
-        const startedAt = yield* Clock.currentTimeMillis
+        const startedAt = 0
         const fiber = yield* Effect.forkChild(
           scheduleElsewhereProbes({ jobs, startedAt, budgets: { hosts: 4, hostWindow: '10 seconds', scan: '500 millis' } }).pipe(
             Effect.provideService(Kernel, kernel),
