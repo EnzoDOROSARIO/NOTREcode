@@ -56,6 +56,42 @@ The first matching rule wins, in that order. A path that is both added and a too
 about what it read. It costs precision on a change to a file no unit test touches at all, and it is the reason a data
 file's edit can no longer answer with an empty selection.
 
+## What the shape of the change adds: the table readers
+
+One class of change reaches a test file through no import at all, so no record can name it and refusing the record would
+be wrong too — the answer is a short, named addition instead of the whole project.
+
+A plugin contributes a command, and `apps/cli` reads it through `cliTree` and `commandTable`: the contributed commands
+come from generated indexes and dynamic imports, so `apps/cli/test/contract.test.ts` has no recorded edge to a plugin's
+`src/cli/*.ts`, and an import graph can never select it. On 2026-12-01 `mao fleet drain` and `mao worker cache clear`
+landed that way: the record did not name the contract test, the land gate passed, and main went red — CircleCI's full
+unit run caught it. The same shape covers the tests that read the manifests and the rules table rather than a module.
+
+So a change to any of these adds the fixed **table readers** set to the selection:
+
+| A changed path that…      | Example                                       |
+| ------------------------- | --------------------------------------------- |
+| is a plugin's CLI command | `plugins/fleet/src/cli/fleet.ts`              |
+| is a generated index      | `apps/cli/src/exposed/manifest.gen.ts`        |
+| is the command table      | `apps/cli/src/command-table.ts`               |
+| is a plugin manifest      | `plugins/fleet/package.json`, `features.json` |
+| is the boundaries config  | `tooling/plugin-boundaries/imports.json`      |
+
+The set is one named constant, `tableReaders`, in `plugins/project-checks/src/test-select.ts`, with the reason above it:
+
+```
+apps/cli/test/contract.test.ts      apps/cli/test/w1.test.ts      apps/cli/test/render-parity.test.ts
+tooling/plugin-boundaries/test/*.test.ts                          tooling/agents-md/test/*.test.ts
+```
+
+Each name is expanded against `vitest list`'s universe, so a file the `unit` project no longer collects is not selected
+and a name that does not exist is not an error. A plugin's `package.json` is also a `toolchain` path, and that rule comes
+first: the whole project runs, which covers the table readers many times over. The table rule is the answer for the
+paths that are not toolchain — a plugin command, a generated index, a features list, the boundaries config.
+
+The selection also says so: `Selected.added` carries `['table-readers']`, `node --run test:select` prints
+`added: table-readers` at the end of its summary line, and the land gate's receipt says `plus table-readers`.
+
 ## Usage
 
 ```sh
@@ -80,12 +116,14 @@ The answer is a Schema (`plugins/project-checks/src/test-select.ts`):
 
 ```ts
 Selection =
-  | { _tag: 'Selected'; files: string[]; recorded: number; unrecorded: string[] }
+  | { _tag: 'Selected'; files: string[]; recorded: number; unrecorded: string[]; added?: ('table-readers')[] }
   | { _tag: 'Full'; reason: 'toolchain' | 'added' | 'deleted' | 'no-record' | 'unrecorded-input'; paths: string[] }
 ```
 
 `recorded` counts the selected files the map knows, and `unrecorded` names the selected files that run only because they
-have no record. `Full.paths` are the changed paths that decided the reason; `no-record` names none, because no path did.
+have no record. `added` names what the answer carries beyond the record, from the shape of the change
+([the table readers](#what-the-shape-of-the-change-adds-the-table-readers)). `Full.paths` are the changed paths that
+decided the reason; `no-record` names none, because no path did.
 
 `--run` starts nothing for `Selected` with no file: no Vitest process, exit `0`, and the summary says `nothing to run`.
 That answer and a full run read differently on purpose — one says the change decides nothing, the other says the record
@@ -141,3 +179,9 @@ it imports through this installation. It proves what only the entry can: an untr
 one added path, an identical tree selects no file and `--run` then starts no Vitest at all (the test file's body writes a
 marker, and the marker is the evidence, never a timing), `--run` records the import only that run traversed while the same
 diff still names the test, and a bad flag exits `2` instead of answering nothing.
+
+It also carries the table-readers case, the one the record can never answer: the fixture commits a plugin command, a
+test that imports it and a test file that reads the command table without importing any command, records the project,
+then modifies the plugin command. The record names it through the importing test only, so the assertion is that the
+selection names `apps/cli/test/contract.test.ts` as well and reports `added: ['table-readers']` — red on a selector that
+answers from the record alone, which is exactly how main went red on 2026-12-01.

@@ -89,6 +89,14 @@ const reason = (selection: Extract<Selection, { _tag: 'Full' }>) => {
   }
 }
 
+/**
+ * What the answer adds beyond the record, in the words the `Selection` uses: a change that touches a contributed command
+ * or a generated table selects the files that read it, and the line says so, because those files have no recorded edge
+ * to the change and a reader would otherwise wonder why they are here.
+ */
+const added = (selection: Extract<Selection, { _tag: 'Selected' }>) =>
+  selection.added === undefined || selection.added.length === 0 ? '' : `, added: ${selection.added.join(', ')}`
+
 /** What a person reads, and what a `$(...)` in a shell can hand to `vitest`: one path per line. */
 const summary = (selection: Selection) =>
   selection._tag === 'Full'
@@ -104,7 +112,7 @@ const summary = (selection: Selection) =>
           'No Vitest process starts; a change that decides nothing is not the same answer as a full run.',
         ].join('\n')
       : [
-          `test-select: ${String(selection.files.length)} unit test file(s) from the records (${String(selection.recorded)} recorded, ${String(selection.unrecorded.length)} without a record)`,
+          `test-select: ${String(selection.files.length)} unit test file(s) from the records (${String(selection.recorded)} recorded, ${String(selection.unrecorded.length)} without a record)${added(selection)}`,
           ...selection.files,
         ].join('\n')
 

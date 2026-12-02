@@ -332,6 +332,52 @@ const namedBy = (records: RecordedFiles, cwd: string): ReadonlySet<string> => {
 const testFile = (file: string) => file.endsWith('.test.ts') && !file.endsWith('.system.test.ts')
 
 /**
+ * The `unit` files that read a contribution table, and so can be broken by a change the record has no edge to. A plugin
+ * contributes a command, a tool or a generated index, and these files load the result: `cliTree` and `commandTable`
+ * reach the contributed commands through generated indexes and dynamic imports, log nothing to an import graph, and the
+ * plugin-boundaries and agents-md tests read the manifests and the rules table. On 2026-12-01 `mao fleet drain` and `mao
+ * worker cache clear` landed with `apps/cli/test/contract.test.ts` unselected, the land gate passed and main went red;
+ * CI's full unit run caught it. One named constant, because a path shape is the whole of the trigger: whatever matches
+ * `tableChange` runs every file here.
+ */
+const tableReaders: ReadonlyArray<string> = [
+  'apps/cli/test/contract.test.ts',
+  'apps/cli/test/w1.test.ts',
+  'apps/cli/test/render-parity.test.ts',
+  'tooling/plugin-boundaries/test/*.test.ts',
+  'tooling/agents-md/test/*.test.ts',
+]
+
+/** A `tableReaders` name as a matcher: `*` stays inside one path segment, which is the whole of the globbing needed. */
+const tableReaderPattern = (pattern: string) =>
+  new RegExp(
+    `^${pattern
+      .split('*')
+      .map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('[^/]*')}$`,
+  )
+
+const tableReaderPatterns = tableReaders.map(tableReaderPattern)
+
+/**
+ * Whether a changed path can change what a contribution table says without any import edge to show it: a plugin's CLI
+ * command, a generated index, the command table, a plugin's manifest or feature list, a plugin-boundaries config.
+ */
+const tableChange = (path: string): boolean =>
+  /^plugins\/[^/]+\/src\/cli\//.test(path) ||
+  path.endsWith('.gen.ts') ||
+  path === 'apps/cli/src/command-table.ts' ||
+  /^plugins\/[^/]+\/(package\.json|features\.json)$/.test(path) ||
+  /^tooling\/plugin-boundaries\/[^/]+\.json$/.test(path)
+
+/**
+ * The `unit` files the change must run because it reaches them through a table and never through an import, from the
+ * names `vitest list` collects: a name no `unit` project collects is not a file anything would run.
+ */
+const tableReadersFor = (input: { readonly changed: ReadonlyArray<string>; readonly universe: ReadonlyArray<string> }) =>
+  input.changed.some(tableChange) ? input.universe.filter(file => tableReaderPatterns.some(pattern => pattern.test(file))) : []
+
+/**
  * The files a change selects: a test file it touched, a test file whose recorded dependencies include a modified or
  * renamed module — Vitest's own rule, applied to the paths `base` names rather than to the last run's timestamps — and
  * every test file on disk the record does not know.
@@ -339,12 +385,16 @@ const testFile = (file: string) => file.endsWith('.test.ts') && !file.endsWith('
  * `universe` is what Vitest collects, so an unrecorded file is one the record never saw run. It runs (Vitest's own rule:
  * a file without a record always runs), whether or not the change touched it: an executor workspace records the few
  * files it ran, and the ones it did not are exactly the ones a change must not skip.
+ *
+ * `readers` are the files `tableReadersFor` names: selected by the change's shape, not by the record, and counted as
+ * unrecorded when the record does not know them, exactly like every other file a record cannot answer for.
  */
 const selectedBy = (input: {
   readonly records: Recorded
   readonly changed: ReadonlyArray<Change>
   readonly universe: ReadonlyArray<string>
   readonly cwd: string
+  readonly readers: ReadonlyArray<string>
 }) => {
   const touched = new Set(input.changed.filter(decides).map(change => absolute(input.cwd, change.path)))
   const files: Array<string> = []
@@ -356,6 +406,11 @@ const selectedBy = (input: {
     if (input.records.has(file) || files.includes(file)) continue
     files.push(file)
     unrecorded.push(file)
+  }
+  for (const file of input.readers) {
+    if (files.includes(file)) continue
+    files.push(file)
+    if (!input.records.has(file)) unrecorded.push(file)
   }
   return { files: files.sort(), unrecorded: unrecorded.sort() }
 }
@@ -437,8 +492,12 @@ export const select = (input: {
           unknown.map(change => change.path),
         )
       const universe = yield* unitFiles(root)
-      const { files, unrecorded } = selectedBy({ records: records.value.files, changed: changes, universe, cwd: root })
-      return { _tag: 'Selected' as const, files, recorded: files.length - unrecorded.length, unrecorded }
+      const readers = tableReadersFor({ changed: changes.map(change => change.path), universe })
+      const { files, unrecorded } = selectedBy({ records: records.value.files, changed: changes, universe, cwd: root, readers })
+      const answer = { _tag: 'Selected' as const, files, recorded: files.length - unrecorded.length, unrecorded }
+      // The receipt: what the answer carries that no recorded import edge can, so a reader can tell a file the shape of
+      // the change selected from a file the record named.
+      return readers.length === 0 ? answer : { ...answer, added: ['table-readers' as const] }
     })
     return { root, base, selection }
   }).pipe(

@@ -538,8 +538,9 @@ const affectedPlan = (input: { readonly selection: Selection; readonly alreadyRu
   }
   const running = new Set(input.alreadyRunning)
   const files = input.selection.files.filter(file => !running.has(file))
+  const added = input.selection.added === undefined || input.selection.added.length === 0 ? '' : `, plus ${input.selection.added.join(', ')}`
   if (files.length === 0) return { kind: 'none', why: 'checks.select selected no unit file this batch does not already run' }
-  return { kind: 'selected', files, why: `selected by checks.select against ${input.base}` }
+  return { kind: 'selected', files, why: `selected by checks.select against ${input.base}${added}` }
 }
 
 /** `MAOCODE_LAND_SELECT_UNIT=0`: the diagnostic opt-out, for comparing this gate with the `vitest related` one. */

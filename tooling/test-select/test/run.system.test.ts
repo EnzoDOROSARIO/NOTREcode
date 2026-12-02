@@ -53,7 +53,27 @@ const run = (input: {
 const manifest = `${JSON.stringify({ name: 'test-select-run-fixture', private: true, type: 'module' }, undefined, 2)}\n`
 
 /** One `unit` project whose record lands inside the fixture: the same switch `vitest.config.ts` of this checkout sets. */
-const config = `import { defineConfig } from 'vitest/config'\n\nexport default defineConfig({\n  cacheDir: 'node_modules/.vitest',\n  test: { experimental: { recordDependencies: true }, projects: [{ test: { name: 'unit', include: ['*.test.ts'] } }] },\n})\n`
+const config = `import { defineConfig } from 'vitest/config'\n\nexport default defineConfig({\n  cacheDir: 'node_modules/.vitest',\n  test: { experimental: { recordDependencies: true }, projects: [{ test: { name: 'unit', include: ['**/*.test.ts'] } }] },\n})\n`
+
+/**
+ * A test file that reads the CLI's contribution table and imports no plugin command — the shape of
+ * `apps/cli/test/contract.test.ts` when a plugin adds `mao fleet drain`: `cliTree` and `commandTable` reach the
+ * contributed commands through generated indexes and dynamic imports, so the record has no edge to a plugin's
+ * `src/cli/*.ts` and an import graph can never select this file for that change.
+ */
+const tableReadingTest = [`import { expect, it } from 'vitest'`, '', `it('contract', () => {`, `  expect('a command').toBe('a command')`, `})`, ''].join('\n')
+
+/** A unit test file that loads a plugin command directly, so the record names the plugin source the change modifies. */
+const pluginTest = (command: string) =>
+  [
+    `import { expect, it } from 'vitest'`,
+    `import { ${command} } from '../src/cli/${command}.ts'`,
+    '',
+    `it('${command}', () => {`,
+    `  expect(${command}()).toBeGreaterThan(0)`,
+    `})`,
+    '',
+  ].join('\n')
 
 const moduleFile = (name: string, value: number) => `export const ${name} = (): number => ${value}\n`
 
@@ -110,6 +130,11 @@ const build = Effect.gen(function* () {
   // Committed, and imported by nothing until a case edits the test file to import it: a module only a new run traverses.
   yield* write('g.ts', moduleFile('g', 7))
   yield* write('a.test.ts', markedTest([]))
+  // A plugin command, the test that imports it, and a test file that reads the contribution table without importing any
+  // command: the record names the plugin source from the first, never from the second.
+  yield* write('plugins/fleet/src/cli/fleet.ts', moduleFile('fleet', 5))
+  yield* write('plugins/fleet/test/fleet.test.ts', pluginTest('fleet'))
+  yield* write('apps/cli/test/contract.test.ts', tableReadingTest)
   // The workspace's installed links: the fixture resolves vitest and every package the entry imports through this
   // checkout's `node_modules`, so the copy behaves like an installation and not like a mock.
   yield* fs.makeDirectory(path.join(root, 'node_modules'), { recursive: true })
@@ -232,6 +257,32 @@ describe('node --run test:select', () => {
         yield* fs.remove(path.join(fixture.root, 'notes and data.md'))
         expect(yield* selected, 'the tree the base commits').toStrictEqual({ _tag: 'Selected', files: [], recorded: 0, unrecorded: [] })
       }).pipe(Effect.provide(NodeServices.layer)),
+    180_000,
+  )
+
+  it.live(
+    'selects the file that reads a contribution table for a changed plugin command the record has no edge to',
+    () =>
+      Effect.gen(function* () {
+        // The record names the plugin source through `fleet.test.ts`, which imports it, and never through
+        // `contract.test.ts`, which reads the command table: a contributed command is reached by a generated index and a
+        // dynamic import, so no import edge exists to follow. Landing on that record alone is how main went red.
+        expect([...(yield* loadedBy('apps/cli/test/contract.test.ts'))], 'the record').not.toContain('plugins/fleet/src/cli/fleet.ts')
+        yield* fixture.write('plugins/fleet/src/cli/fleet.ts', moduleFile('fleet', 9))
+        expect(yield* selected).toStrictEqual({
+          _tag: 'Selected',
+          files: ['apps/cli/test/contract.test.ts', 'plugins/fleet/test/fleet.test.ts'],
+          recorded: 2,
+          unrecorded: [],
+          added: ['table-readers'],
+        })
+      }).pipe(
+        // The change is put back whether or not the answer was the one expected: the cases share one checkout, and a
+        // failing assertion must not leave a modification behind for the next one to answer. A write that cannot happen
+        // is a defect in the fixture, which is what `orDie` reports.
+        Effect.ensuring(Effect.orDie(fixture.write('plugins/fleet/src/cli/fleet.ts', moduleFile('fleet', 5)))),
+        Effect.provide(NodeServices.layer),
+      ),
     180_000,
   )
 
