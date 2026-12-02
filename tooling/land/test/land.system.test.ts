@@ -63,7 +63,8 @@ const scratch = () =>
     const jj = (cwd: string, args: ReadonlyArray<string>) =>
       run({ command: 'jj', args: ['--no-pager', '--color', 'never', '-R', cwd, ...args], cwd, env }, `jj ${args.join(' ')}`)
     const git = (cwd: string, args: ReadonlyArray<string>) => run({ command: 'git', args: ['-C', cwd, ...args], cwd, env }, `git ${args.join(' ')}`)
-    yield* run({ command: 'git', args: ['init', '--bare', bare], cwd: root, env }, 'git init --bare')
+    // The bare remote's HEAD names `main` whatever `init.defaultBranch` this machine sets, so a plain clone checks it out.
+    yield* run({ command: 'git', args: ['init', '--bare', '--initial-branch=main', bare], cwd: root, env }, 'git init --bare')
     // `-R` needs an existing repository: the one call that creates it runs unpinned, then every call is pinned twice.
     yield* run({ command: 'jj', args: ['--no-pager', '--color', 'never', 'git', 'init', '--colocate', repo], cwd: root, env }, 'jj git init')
     yield* fs.makeDirectory(path.join(repo, 'src'), { recursive: true })
