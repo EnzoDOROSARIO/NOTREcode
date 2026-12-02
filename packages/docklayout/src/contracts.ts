@@ -50,6 +50,8 @@ const Ordering = {
   before: Schema.optionalKey(Schema.Array(Schema.String)),
   after: Schema.optionalKey(Schema.Array(Schema.String)),
   rank: Schema.optionalKey(Schema.Number),
+  /** The id of another item in the same slot this item stands in for. */
+  replace: Schema.optional(Schema.NonEmptyString),
 }
 
 /** A UI contribution as data: what `ui.contributions` lists, so the TUI and the palette can reflect it too. */

@@ -1,6 +1,6 @@
 import { Command, Component, UiSchema, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { orderContributions } from '@maocode/docklayout/order'
+import { resolveSlot } from '@maocode/docklayout/order'
 import { Effect, Schema } from 'effect'
 import { css } from '../design/css.ts'
 import { islands } from '../effect-ui/islands.ts'
@@ -94,7 +94,7 @@ const sections = (registry: ShellRegistry): ReadonlyArray<Section> => [
   { value: 'accounts', label: 'Accounts' },
   { value: 'harnesses', label: 'Harnesses' },
   ...islands.filter(entry => entry.place === 'settings').map(entry => ({ value: `island:${entry.id}`, label: entry.label })),
-  ...orderContributions(registry.slotItems(shellSlots.settings)).ordered.map(item => ({ value: `plugin:${item.id}`, label: item.title ?? item.id })),
+  ...resolveSlot(registry.slotItems(shellSlots.settings)).ordered.map(item => ({ value: `plugin:${item.id}`, label: item.title ?? item.id })),
 ]
 
 const styles = {

@@ -1,6 +1,6 @@
 import { Component } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { orderContributions, slotItemKey } from '@maocode/docklayout'
+import { resolveSlot, slotItemKey } from '@maocode/docklayout'
 import { IslandParams } from '@maocode/web-plugin'
 import { Layer } from 'effect'
 import { pageRegistry as registry } from '../shell/page-registry.ts'
@@ -37,7 +37,7 @@ const cachedChild = (slot: string, id: string, params: Readonly<Record<string, s
 
 /** The items contributed to `slot`, one keyed host and child each: two rows never share a child, nor its state. */
 export const slotItems = <Msg>(h: Html.H<Msg>, options: { readonly slot: string; readonly params: Readonly<Record<string, string>>; readonly key: string }) =>
-  orderContributions(registry.slotItems(options.slot)).ordered.map(item =>
+  resolveSlot(registry.slotItems(options.slot)).ordered.map(item =>
     h.div
       .key(`${options.key}:${item.id}`)
       .attr('data-slot-item', item.id)

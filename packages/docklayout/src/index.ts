@@ -2,6 +2,6 @@ export { createRegistry, slotItemKey, type Body, type PanelRequest, type Registr
 export { LayoutMessage } from './ui/model.ts'
 export { kernelStore, LayoutStore, type Invoke, type LayoutStoreShape } from './store.ts'
 export { browserStore } from './browser-store.ts'
-export { orderContributions, type Orderable } from './order.ts'
+export { resolveSlot, type Orderable } from './order.ts'
 export type { DropTarget, Layout, Panel } from './layout/schema.ts'
 export type { LayoutDocument } from './layout/document.ts'
