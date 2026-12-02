@@ -2,7 +2,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { assert, beforeAll, describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { openThreadBrowser, StaleRef } from '../src/browser.ts'
 
@@ -11,33 +11,29 @@ import { openThreadBrowser, StaleRef } from '../src/browser.ts'
  * ref that outlived its navigation is refused, and a thread that ends takes its browser with it.
  *
  * The server runs on an ephemeral port and a fresh scratch home under the run's temporary directory, so a run never
- * touches a live installation and never fights another checkout for a port or a home; the page is whatever
- * `apps/web/dist` holds, which `node apps/web/src/build.ts` produces in a checkout.
+ * touches a live installation and never fights another checkout for a port or a home; the page is this run's own build.
+ * The two server tests run on the live clock: they poll the server and wait on real processes, which a test clock that
+ * nobody advances would hold forever instead of failing.
  */
 
 /**
- * `mao serve` answers 503 while `apps/web/dist` is missing, which every assertion here reads as "the page". The dist is
- * gitignored, so it is built once when absent (3–5 s, Vite) instead of depending on a developer's copy: the same guard
- * `packages/runtime/test/web-serve.test.ts` carries, and the reason this file failed on a checkout that never ran it.
+ * The page `mao serve` answers, built into this run's own directory (3–5 s, Vite) and named by `MAOCODE_WEB_DIST`. The
+ * shared `apps/web/dist` is emptied and rewritten by every other build in the checkout, and the server reads its build
+ * once: a read that met it half-written answered 503 for the server's whole life, which every assertion here reads as
+ * "the page".
  */
-beforeAll(
-  () =>
-    Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem
-          const path = yield* Path.Path
-          const repositoryRoot = path.resolve(yield* path.fromFileUrl(new URL('.', import.meta.url)), '..', '..', '..')
-          if (yield* fs.exists(path.join(repositoryRoot, 'apps/web/dist/index.html'))) return
-          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-          const child = yield* spawner.spawn(ChildProcess.make('node', ['apps/web/src/build.ts'], { cwd: repositoryRoot, extendEnv: true }))
-          const [stderr, exitCode] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode], { concurrency: 'unbounded' })
-          assert.strictEqual(exitCode, 0, `node apps/web/src/build.ts built the served UI: ${stderr}`)
-        }).pipe(Effect.provide(NodeServices.layer)),
-      ),
-    ),
-  180_000,
-)
+const buildPage = (repositoryRoot: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const outDir = yield* fs.makeTempDirectoryScoped({ prefix: 'e-browser-test-web-' })
+    const child = yield* spawner.spawn(
+      ChildProcess.make('node', ['apps/web/src/build.ts', '--out-dir', outDir], { cwd: repositoryRoot, extendEnv: true, stdin: 'ignore', stdout: 'ignore' }),
+    )
+    const [stderr, exitCode] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode], { concurrency: 'unbounded' })
+    assert.strictEqual(exitCode, 0, `node apps/web/src/build.ts --out-dir built the served UI: ${stderr}`)
+    return outDir
+  })
 
 const waitForServer = (url: string) =>
   Effect.gen(function* () {
@@ -76,10 +72,11 @@ const withServer = <A, E, R>(use: (url: string) => Effect.Effect<A, E, R>) =>
       // A fixed `/tmp/...` home ignored TMPDIR and outlived every run: a full /tmp or a lock another run left in it made
       // `mao serve` refuse to start, so this run's home is its own and goes with the scope.
       const home = yield* fs.makeTempDirectoryScoped({ prefix: 'e-browser-test-home-' })
+      const webDist = yield* buildPage(repositoryRoot)
       const handle = yield* spawner.spawn(
         ChildProcess.make('node', ['apps/cli/src/main.ts', 'serve', '--port', '0'], {
           cwd: repositoryRoot,
-          env: { MAOCODE_HOME: home },
+          env: { MAOCODE_HOME: home, MAOCODE_WEB_DIST: webDist },
           extendEnv: true,
           stdin: 'ignore',
           stdout: 'pipe',
@@ -131,7 +128,7 @@ describe('per-thread agent browser', () => {
     { timeout: 30_000 },
   )
 
-  it.effect(
+  it.live(
     'one browser per thread, closed with the thread',
     () =>
       Effect.scoped(
@@ -168,7 +165,7 @@ describe('per-thread agent browser', () => {
     { timeout: 180_000 },
   )
 
-  it.effect(
+  it.live(
     'a ref is refused once the page has navigated',
     () =>
       Effect.scoped(
