@@ -1,6 +1,6 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
-import { askPerson } from '../shell/ask-person.ts'
-import { PageDialog } from '../shell/page-dialog.ts'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { AgentEvent, agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'

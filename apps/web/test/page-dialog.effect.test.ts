@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber } from 'effect'
-import { pageDialogs } from '../src/web/shell/page-dialog.ts'
+import { pageDialogs } from '@maocode/web-plugin/dialog'
 import { pageActions } from '../src/web/shell-actions.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { WebOverlays, webPlaceOf, webUiSnapshot } from '../src/web/ui-control/snapshot.ts'
@@ -23,12 +23,18 @@ const run = (name: string, model: ShellModel, input: { readonly id: string; read
   return action.run({ m: ShellMessage, model, correlationId: '', input })
 }
 
+/** The boot's lazy reads answered (the onboarding checklist), so no chunk loads after the test tears down. */
+const booted = (page: { readonly element: Element; readonly model: () => ShellModel }) =>
+  until(page.element, () => page.model().onboarding.placed > 0 || page.model().onboarding.error !== '')
+
 const purgeQuestion = { plugin: 'threads', title: 'Purge “Old” for good?', body: 'There is no Undo.', confirmLabel: 'Purge for good', tone: 'danger' } as const
 
 describe('the page dialog', () => {
   it.live('shows the question as overlay `dialog`, refuses an agent on a person’s question, and settles on the person’s answer', () =>
     Effect.gen(function* () {
       const page = yield* bootShell()
+      // The shell reads its checklist through a lazy contract chunk at boot: let it land before the test ends.
+      yield* booted(page)
       const asked = yield* Effect.forkChild(pageDialogs.confirm(purgeQuestion))
       yield* appeared(page.element, '#page-dialog', /Purge “Old” for good\?There is no Undo\.CancelPurge for good/u)
       const open = page.model().dialog
@@ -70,6 +76,8 @@ describe('the page dialog', () => {
   it.live('Cancel, and a dialog the page closes, answer `false`', () =>
     Effect.gen(function* () {
       const page = yield* bootShell()
+      // The shell reads its checklist through a lazy contract chunk at boot: let it land before the test ends.
+      yield* booted(page)
       const first = yield* Effect.forkChild(pageDialogs.confirm(purgeQuestion))
       const cancel = yield* appeared(page.element, '#page-dialog-cancel')
       if (cancel instanceof HTMLElement) cancel.click()

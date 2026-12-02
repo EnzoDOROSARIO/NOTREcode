@@ -10,7 +10,16 @@ import { Effect, FileSystem, Layer, Path } from 'effect'
 import type { ListedRule } from '../src/contracts.ts'
 import { policiesList, policiesPlugin } from '../src/index.ts'
 import { policiesPanel } from '../src/ui-metadata.ts'
-import policiesIsland, { CheckPolicy, LoadPolicies, Policies, PoliciesEvents, PoliciesMessage, PoliciesNoDeps, RemovePolicy } from '../src/ui/policies.ts'
+import policiesIsland, {
+  AskRemovePolicy,
+  CheckPolicy,
+  LoadPolicies,
+  Policies,
+  PoliciesEvents,
+  PoliciesMessage,
+  PoliciesNoDeps,
+  RemovePolicy,
+} from '../src/ui/policies.ts'
 
 /**
  * The Policies panel (`plans/work/plugin-ui.md` §7, row `policies`): the rules in force with the scope each comes from
@@ -173,23 +182,19 @@ describe('Policies panel', () => {
     }),
   )
 
-  it.effect('scene: Remove asks a second time, then removes the saved rule with confirm', () =>
+  it.effect('scene: Remove asks a person in the page dialog, then removes the saved rule with confirm', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PoliciesNoDeps, {})
       s.resolve(LoadPolicies, loaded([forcePush, fromConfig]))
         .click(Locator.attr('data-policy-remove', forcePush.name))
-        // The first press only asks: nothing is sent, and the row offers the confirm and the way back.
-        .expect(Locator.attr('data-policy-remove-confirm', forcePush.name))
-        .toExist()
-        .expect(Locator.attr('data-policy-remove', forcePush.name))
-        .toBeAbsent()
-        .expect(Locator.attr('data-policy-remove-cancel', forcePush.name))
-        .toExist()
-        .click(Locator.attr('data-policy-remove-cancel', forcePush.name))
+        // The press only asks: a no sends nothing and the row is as it was.
+        .expectExact(AskRemovePolicy.make({ name: forcePush.name }))
+        .resolve(AskRemovePolicy, PoliciesMessage.CancelledRemove())
+        .expectNone()
         .expect(Locator.attr('data-policy-remove', forcePush.name))
         .toExist()
         .click(Locator.attr('data-policy-remove', forcePush.name))
-        .click(Locator.attr('data-policy-remove-confirm', forcePush.name))
+        .resolve(AskRemovePolicy, PoliciesMessage.ClickedConfirmRemove({ name: forcePush.name }))
         .expectExact(RemovePolicy.make({ name: forcePush.name }))
         .resolve(RemovePolicy, PoliciesMessage.Removed({ name: forcePush.name }))
         .expect(Locator.attr('data-policy', forcePush.name))
@@ -202,7 +207,7 @@ describe('Policies panel', () => {
     }),
   )
 
-  it.effect('scene: two panels keep their own check and their own pending removal (writing plugins, rule 7)', () =>
+  it.effect('scene: two panels keep their own check, and a removal asked in one asks nothing in the other (writing plugins, rule 7)', () =>
     Effect.gen(function* () {
       const one = yield* HtmlScene.make(PoliciesNoDeps, {})
       const two = yield* HtmlScene.make(PoliciesNoDeps, {})
@@ -216,11 +221,11 @@ describe('Policies panel', () => {
           PoliciesMessage.Checked({ decision: { tool: 'demo.run', denied: true, rule: forcePush.name, reason: 'Denied by policy “no force push”.' } }),
         )
       two.resolve(LoadPolicies, rows).click(Locator.attr('data-policy-remove', forcePush.name))
+      two.expectExact(AskRemovePolicy.make({ name: forcePush.name })).resolve(AskRemovePolicy, PoliciesMessage.CancelledRemove())
       one.expect(Locator.attr('data-policies-decision')).toExist()
-      one.expect(Locator.attr('data-policy-remove-confirm', forcePush.name)).toBeAbsent()
-      // The second panel typed nothing: it holds no decision, and its own row is the one asking for a confirm.
+      one.expectNone()
+      // The second panel typed nothing: it holds no decision; the removal it asked about was its own.
       two.expect(Locator.attr('data-policies-decision')).toBeAbsent()
-      two.expect(Locator.attr('data-policy-remove-confirm', forcePush.name)).toExist()
       one.expect(Locator.attr('data-policy-remove', forcePush.name)).toExist()
     }),
   )

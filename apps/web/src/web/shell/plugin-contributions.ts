@@ -1,4 +1,5 @@
 import { Effect } from 'effect'
+import { pageDialogs } from '@maocode/web-plugin/dialog'
 import { pluginEffectUi } from '../effect-ui/plugin-module.ts'
 import { iconMasks } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
@@ -74,6 +75,8 @@ export const makePluginContributions = (registry: ShellRegistry) => {
       grants: PluginUi.grantTable(plugins),
       // `api.toast`: the thread list draws the page's one toast, from this same store.
       toast: toasts.show,
+      // `api.dialog` and a frame's `mao.ask`: the page's one dialog, in the asking plugin's name.
+      dialogs: pageDialogs,
     })
     unregister()
     unregister = next

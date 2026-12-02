@@ -4,10 +4,12 @@ import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { askPerson } from '@maocode/web-plugin/ask-person'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { describeError } from '@maocode/web-plugin/errors'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Layer, Option, Schema } from 'effect'
 import { ListedRule, policiesCheck, policiesList, policiesRemove } from '../contracts.ts'
 
 /**
@@ -112,7 +114,30 @@ export class CheckPolicy extends Command.Service<CheckPolicy>()('policies-island
   )
 }
 
-/** `policies.remove`: the second press of Remove, with the `confirm: true` the operation requires. */
+/** Remove asks a person first, in the page dialog: the rule stops applying at once, to every call. */
+export class AskRemovePolicy extends Command.Service<AskRemovePolicy>()('policies-island/AskRemovePolicy', {
+  args: { name: Schema.String },
+  success: PoliciesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({ name }: { readonly name: string }) =>
+        askPerson<typeof PoliciesMessage.Type>(dialogs, {
+          plugin: 'policies',
+          title: 'Remove this rule?',
+          body: `“${name}” stops applying now, to every call.`,
+          confirmLabel: 'Remove',
+          tone: 'danger',
+          yes: PoliciesMessage.ClickedConfirmRemove({ name }),
+          no: PoliciesMessage.CancelledRemove(),
+          busy: message => PoliciesMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
+/** `policies.remove`: after a person's yes, with the `confirm: true` the operation requires. */
 export class RemovePolicy extends Command.Service<RemovePolicy>()('policies-island/RemovePolicy', {
   args: { name: Schema.String },
   success: PoliciesMessage,
@@ -184,8 +209,6 @@ const PoliciesModel = Schema.Struct({
   callInput: Schema.String,
   /** What `policies.check` answered for the last Check; null until one ran. */
   decision: Schema.NullOr(Decision),
-  /** The saved rule waiting for its second press; `''` when none is. */
-  confirming: Schema.String,
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
@@ -217,23 +240,12 @@ const rowView = PoliciesDef.fragment((h, model: PoliciesModel, rule: PolicyRow) 
       // An installation rule is changed in the configuration: a button here could only pretend.
       rule.source === 'config'
         ? h.p.attr('data-policy-locked', rule.name).class(settingsNote).children('Installation rule: change it in the configuration, not here.')
-        : model.confirming === rule.name
-          ? h.div.class(styles.actions).children(
-              Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PoliciesMessage.ClickedConfirmRemove({ name: rule.name }) })
-                .attr('data-policy-remove-confirm', rule.name)
-                .class(buttonClasses.danger)
-                .children(`Remove “${rule.name}” now`),
-              Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PoliciesMessage.CancelledRemove() })
-                .attr('data-policy-remove-cancel', rule.name)
-                .class(buttonClasses.ghostSm)
-                .children('Keep it'),
-            )
-          : h.div.class(styles.actions).children(
-              Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PoliciesMessage.ClickedRemove({ name: rule.name }) })
-                .attr('data-policy-remove', rule.name)
-                .class(buttonClasses.dangerGhost)
-                .children('Remove'),
-            ),
+        : h.div.class(styles.actions).children(
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PoliciesMessage.ClickedRemove({ name: rule.name }) })
+              .attr('data-policy-remove', rule.name)
+              .class(buttonClasses.dangerGhost)
+              .children('Remove'),
+          ),
     ),
 )
 
@@ -261,7 +273,7 @@ const decisionView = PoliciesDef.fragment((h, decision: Decision) =>
 )
 
 export const PoliciesNoDeps = PoliciesDef.make({
-  init: $ => $.set({ rules: [], tool: '', callInput: '', decision: null, confirming: '', notice: '', error: '', busy: false }).run(LoadPolicies.make()),
+  init: $ => $.set({ rules: [], tool: '', callInput: '', decision: null, notice: '', error: '', busy: false }).run(LoadPolicies.make()),
   update: {
     Loaded: ($, { rules }) => $.evolve({ rules, busy: false, error: '' }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
@@ -271,13 +283,12 @@ export const PoliciesNoDeps = PoliciesDef.make({
     ClickedCheck: $ => $.evolve({ busy: true, notice: '', error: '' }).run(CheckPolicy.make({ tool: $.model.tool.trim(), callInput: $.model.callInput })),
     Checked: ($, { decision }) => $.evolve({ decision, busy: false, error: '' }),
     BadInput: ($, { message }) => $.evolve({ busy: false, decision: null, error: message }),
-    ClickedRemove: ($, { name }) => $.evolve({ confirming: name, notice: '', error: '' }),
-    CancelledRemove: $ => $.evolve({ confirming: '', error: '' }),
+    ClickedRemove: ($, { name }) => $.evolve({ notice: '', error: '' }).run(AskRemovePolicy.make({ name })),
+    CancelledRemove: $ => $.evolve({ error: '' }),
     ClickedConfirmRemove: ($, { name }) => $.evolve({ busy: true, notice: '', error: '' }).run(RemovePolicy.make({ name })),
     Removed: ($, { name }) =>
       $.evolve({
         busy: false,
-        confirming: '',
         notice: `Removed “${name}”: the rule stops applying now, to every call.`,
         rules: $.model.rules.filter(rule => rule.name !== name),
       }),
@@ -350,6 +361,8 @@ export const PoliciesNoDeps = PoliciesDef.make({
 export const PoliciesEvents = IslandEvents
 
 /** Policies on Effect UI: its two reads and its one write go through the page's connection. */
-export const Policies = PoliciesNoDeps.pipe(Component.provide([LoadPolicies.layer, CheckPolicy.layer, RemovePolicy.layer]))
+export const Policies = PoliciesNoDeps.pipe(
+  Component.provide([LoadPolicies.layer, CheckPolicy.layer, RemovePolicy.layer, AskRemovePolicy.layer.pipe(Layer.provide(PageDialog.layer))]),
+)
 
 export default { component: Policies, events: PoliciesEvents } satisfies IslandModule

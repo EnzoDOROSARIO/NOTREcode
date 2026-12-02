@@ -5,6 +5,7 @@ import { defineOperation } from '@maocode/kernel'
 import { type IslandModule, IslandParams } from '@maocode/web-plugin'
 import type { PluginModuleEffectUi } from '@maocode/web-plugin/module'
 import { PluginUrl } from '@maocode/web-plugin/url'
+import type { DialogBusy, DialogDecision, DialogHost, DialogRequest } from '@maocode/ui-control/dialog'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { type UiContribution, uiModule, UiModuleUnavailable } from '../contracts.ts'
 import type { Invoke } from '../store.ts'
@@ -23,6 +24,39 @@ interface PluginToastInput {
   readonly message: string
 }
 
+/**
+ * The page has no dialog to ask in (an older page, or a host that gave the bridge none). Recovery: update the web app.
+ */
+export class DialogUnavailable extends Schema.TaggedError<DialogUnavailable>()('DialogUnavailable', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** A question as a plugin writes it: the page fills in `plugin` with the asking plugin's own id. */
+type PluginQuestion = Omit<DialogRequest, 'plugin'>
+
+/** What a plugin asks a person with: the page dialog, in its own plugin's name (never one it names itself). */
+interface PluginDialogApi {
+  readonly ask: (request: PluginQuestion) => Effect.Effect<DialogDecision, DialogBusy | DialogUnavailable>
+  readonly confirm: (input: {
+    readonly title: string
+    readonly body?: string
+    readonly confirmLabel: string
+    readonly tone: 'primary' | 'danger'
+    readonly decidedBy?: DialogRequest['decidedBy']
+  }) => Effect.Effect<boolean, DialogBusy | DialogUnavailable>
+}
+
+const unavailable = Effect.fail(
+  new DialogUnavailable({ message: 'this page has no dialog for plugins to ask in', hint: 'Update the web app, then reload the page.' }),
+)
+
+/** The dialog API bound to one plugin: `plugin` is the entry's, whatever the module or frame put in the request. */
+const dialogApi = (plugin: string, dialogs: DialogHost | undefined): PluginDialogApi => ({
+  ask: request => (dialogs === undefined ? unavailable : dialogs.ask({ ...request, plugin })),
+  confirm: input => (dialogs === undefined ? unavailable : dialogs.confirm({ ...input, plugin })),
+})
+
 /** What every plugin UI module's factory and frame call reaches the kernel with. */
 export interface PluginSharedApi {
   readonly Schema: typeof Schema
@@ -32,6 +66,8 @@ export interface PluginSharedApi {
   readonly invoke: (operation: string, input: Schema.Json) => Effect.Effect<Schema.Json, unknown>
   /** Says something happened, without opening a panel: the shell's one toast (`role=status`, five seconds). */
   readonly toast: (input: PluginToastInput) => void
+  /** Asks a person a question in the page dialog, as this plugin (`api.dialog.confirm` for a yes/no). */
+  readonly dialog: PluginDialogApi
 }
 
 /** What a `Module` body receives: the shared API and the Effect UI namespaces it draws with. */
@@ -60,12 +96,16 @@ const sharedApi = (options: {
   readonly invoke: Invoke
   readonly invokeById?: InvokeById
   readonly toast?: (input: PluginToastInput) => void
+  /** The plugin this API answers for: its dialog questions carry this id. */
+  readonly plugin: string
+  readonly dialogs?: DialogHost | undefined
 }): PluginSharedApi => ({
   Schema,
   Effect,
   Option,
   invoke: invokeById(options.invoke, options.invokeById),
   toast: options.toast ?? (() => undefined),
+  dialog: dialogApi(options.plugin, options.dialogs),
 })
 
 /**
@@ -209,8 +249,12 @@ const frameBody = (options: {
   readonly allowed: ReadonlyArray<string>
   readonly invoke: Invoke
   readonly invokeById?: InvokeById | undefined
+  /** The plugin the frame belongs to: its questions are asked in this plugin's name. */
+  readonly plugin: string
+  readonly dialogs?: DialogHost | undefined
 }): Body<IslandParams> => {
   const call = invokeById(options.invoke, options.invokeById)
+  const dialog = dialogApi(options.plugin, options.dialogs)
   const Bridge = Mount.makeStream('LayoutFrameBridge', { args: {} }, (frame: HTMLIFrameElement) =>
     Stream.callback<never, never, IslandParams>(() =>
       Effect.gen(function* () {
@@ -225,6 +269,20 @@ const frameBody = (options: {
           if (Option.isNone(message)) return
           // A frame that loaded before this listener asks for its input instead of waiting for a load event.
           if (message.value.type === 'mao.ready') return reply({ type: 'mao.init', input, theme: pageTheme() })
+          // A question needs no operation grant: it runs nothing, and the answer is a person's (or the host's refusal).
+          if (message.value.type === 'mao.ask') {
+            const { id, request } = message.value
+            const { plugin: _named, ...question } = request
+            Effect.runForkWith(services)(
+              dialog.ask(question).pipe(
+                Effect.match({
+                  onSuccess: decision => reply({ type: 'mao.answer', id, decision }),
+                  onFailure: error => reply({ type: 'mao.answer', id, error: { _tag: error._tag, message: error.message, hint: error.hint } }),
+                }),
+              ),
+            )
+            return
+          }
           const { id, operation } = message.value
           if (!granted(options.allowed, operation)) {
             reply({
@@ -312,8 +370,9 @@ const registerContributions = <R>(options: {
   readonly toast?: (input: PluginToastInput) => void
   /** The page's address bar query, for the URL parameters an island declares. Default `location.search`. */
   readonly search?: () => string
+  /** The page dialog plugin modules and frames ask through (`api.dialog`, `mao.ask`); absent refuses `DialogUnavailable`. */
+  readonly dialogs?: DialogHost
 }): (() => void) => {
-  const shared = sharedApi(options)
   const search = options.search ?? pageSearch
   const read = (plugin: string, path: string) =>
     // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- the registry's loaders are Promises: the kernel call leaves Effect here.
@@ -338,8 +397,8 @@ const registerContributions = <R>(options: {
         // entry and the upgrade.
         if (effectUi === undefined) return Promise.reject(new Error(`this page cannot host the module ${name}: update the web app`))
         return Promise.all([read(entry.plugin, source.path), effectUi.load()]).then(([text, namespaces]) =>
-          importModuleBody({ source: text, plugin: entry.plugin, name, api: { ...shared, ...namespaces } }).then(island =>
-            islandBody({ id: entry.id, island, search }),
+          importModuleBody({ source: text, plugin: entry.plugin, name, api: { ...sharedApi({ ...options, plugin: entry.plugin }), ...namespaces } }).then(
+            island => islandBody({ id: entry.id, island, search }),
           ),
         )
       }
@@ -354,6 +413,8 @@ const registerContributions = <R>(options: {
             allowed: options.grants?.[entry.plugin] ?? [],
             invoke: options.invoke,
             invokeById: options.invokeById,
+            plugin: entry.plugin,
+            dialogs: options.dialogs,
           }),
         )
     }

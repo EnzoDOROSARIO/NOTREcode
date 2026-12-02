@@ -1,12 +1,12 @@
+import type { DialogHost } from '@maocode/ui-control/dialog'
 import { Effect } from 'effect'
-import type { pageDialogs } from './page-dialog.ts'
 
 /**
  * A yes/no a person answers in the page dialog, as the message the asking view handles next: `yes` once they confirm,
  * `no` for Cancel, Escape or a dialog the page closed, and `busy` with the host's words when another question is open.
  */
 export const askPerson = <M>(
-  dialogs: typeof pageDialogs,
+  dialogs: DialogHost,
   options: {
     readonly plugin: string
     readonly title: string

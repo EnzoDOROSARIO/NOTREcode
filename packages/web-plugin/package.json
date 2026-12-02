@@ -14,12 +14,15 @@
     "./button-classes": "./src/button-classes.ts",
     "./module": "./src/module.ts",
     "./errors": "./src/errors.ts",
-    "./chunk-load": "./src/chunk-load.ts"
+    "./chunk-load": "./src/chunk-load.ts",
+    "./dialog": "./src/dialog.ts",
+    "./ask-person": "./src/ask-person.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
     "@maocode/design": "workspace:*",
     "@maocode/transport": "workspace:*",
+    "@maocode/ui-control": "workspace:*",
     "effect": "catalog:"
   }
 }

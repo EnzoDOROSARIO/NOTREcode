@@ -1438,6 +1438,9 @@ importers:
       '@maocode/storage':
         specifier: workspace:*
         version: link:../storage
+      '@maocode/ui-control':
+        specifier: workspace:*
+        version: link:../ui-control
       '@maocode/web-plugin':
         specifier: workspace:*
         version: link:../web-plugin
@@ -2014,6 +2017,9 @@ importers:
       '@maocode/transport':
         specifier: workspace:*
         version: link:../transport
+      '@maocode/ui-control':
+        specifier: workspace:*
+        version: link:../ui-control
       effect:
         specifier: 'catalog:'
         version: 4.1.5

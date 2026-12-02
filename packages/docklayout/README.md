@@ -62,7 +62,7 @@ Where the code comes from (`UiSource`, decision in [plans/09-decisions.md](../..
 
 1. `Builtin { id }`: first-party views bundled with the shell, resolved from its own lazy imports.
 2. `Module { path }`: a trusted plugin's prebuilt ES module under its folder's `ui/`. The page reads it with `ui.module` (the kernel channel, so it works over the relay and needs no static file route) and imports it from a `data:` URL; its default export receives the plugin UI API and answers `{ component, events }` drawn with the page's Effect UI namespaces. A default export that throws or answers anything else is refused when it loads, naming the plugin and the module, with the module's error as the cause ([docs/guide/plugin-author.md §4b](../../docs/guide/plugin-author.md#4b-user-interface-panels-and-slots)).
-3. `Frame { path }`: an isolated plugin's HTML page in `<iframe sandbox="allow-scripts">` (opaque origin: no cookies, storage or DOM of the page). It talks only through `postMessage` (`mao.invoke` → `mao.result`, `mao.init` with its input); the page refuses an operation outside the plugin's grants before any network, and the kernel checks exposure as for any client.
+3. `Frame { path }`: an isolated plugin's HTML page in `<iframe sandbox="allow-scripts">` (opaque origin: no cookies, storage or DOM of the page). It talks only through `postMessage` (`mao.invoke` → `mao.result`, `mao.init` with its input, `mao.ask` → `mao.answer` for a question in the page dialog, asked in the frame's plugin name); the page refuses an operation outside the plugin's grants before any network, and the kernel checks exposure as for any client.
 
 ### Rendering (`src/ui/view.ts`, `src/ui/update.ts`)
 

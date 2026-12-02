@@ -162,6 +162,11 @@ export default definePlugin({
      work that calls the kernel.
    - `api.Schema`, `api.Effect`, `api.invoke(operationId, input)`, `api.toast(...)`: the page's own Effect, so a call is
      the same kernel call as any client's, checked and granted the same way.
+   - `api.dialog.confirm({ title, body, confirmLabel, tone })` and `api.dialog.ask(request)`: a question a person answers
+     in the page's one dialog, asked in your plugin's name (the page sets `plugin`; a module cannot ask as another). It
+     resumes with the decision (`true` for a confirm's yes), or fails `DialogBusy` while another question is open and
+     `DialogUnavailable` on a page too old to ask. An island bundled with the page asks through the `PageDialog` service
+     from `@maocode/web-plugin/dialog` instead (`askPerson` in `@maocode/web-plugin/ask-person` for a yes/no).
    - `api.params`: the slot item's input or the panel's params as text (`{ threadId, callId }`), read inside a Command
      with `api.params.use(params => …)` (`api.params.useSync` outside one).
 
@@ -221,7 +226,9 @@ panel names the plugin and the module, points here and keeps the module's own er
 4. **An isolated plugin** cannot run code in the page: it ships a `Frame` (`{ _tag: 'Frame', path: 'ui/settings.html' }`),
 a sandboxed iframe that reaches the kernel only through `postMessage` (`mao.invoke` → `mao.result`; it gets its input
 as `mao.init`, and may ask for it again with `mao.ready`), for the operations its plugin serves plus the cross-plugin
-reads its manifest declares it calls (`capabilities.access.operations`).
+reads its manifest declares it calls (`capabilities.access.operations`). It asks a person a question with
+`mao.ask { id, request }` and gets `mao.answer { id, decision }` (or `{ id, error: { _tag, message, hint } }`); a question
+needs no grant, runs nothing, and is asked in the frame's own plugin name.
 5. **A frame gets the app's tokens.** It cannot read the page's stylesheet, so `mao.init` also carries
 `theme: { scheme: 'light' | 'dark', tokens: { '--mao-color-fg': '#171717', … } }`: every `--mao-*` variable of the
 styling contract ([apps/web README](../../apps/web/README.md#styling-a-plugin-view)) as it resolves in the page right

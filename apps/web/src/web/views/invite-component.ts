@@ -9,8 +9,8 @@ import { IslandEvents, IslandParams } from '@maocode/web-plugin'
 import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { askPerson } from '../shell/ask-person.ts'
-import { PageDialog } from '../shell/page-dialog.ts'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { buttonClasses } from '../ui/button-classes.ts'
 
 /**

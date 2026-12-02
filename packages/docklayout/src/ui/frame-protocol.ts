@@ -1,3 +1,4 @@
+import { DialogDecision, DialogRequest } from '@maocode/ui-control/dialog'
 import { Schema } from 'effect'
 
 /**
@@ -20,10 +21,19 @@ export const FrameTheme = Schema.Struct({
 })
 export type FrameTheme = typeof FrameTheme.Type
 
-/** What a frame sends: it loaded and wants its input, or it calls an operation with encoded JSON. */
+/**
+ * What a frame sends: it loaded and wants its input, it calls an operation with encoded JSON, or it asks a person a
+ * question in the page dialog. A question names no plugin: the page sets it to the frame's own, so a frame cannot ask in
+ * another plugin's name.
+ */
 const FrameRequest = Schema.Union([
   Schema.Struct({ type: Schema.Literal('mao.ready') }),
   Schema.Struct({ type: Schema.Literal('mao.invoke'), id: Schema.String, operation: Schema.String, input: Schema.Json }),
+  Schema.Struct({
+    type: Schema.Literal('mao.ask'),
+    id: Schema.String,
+    request: DialogRequest.mapFields(fields => ({ ...fields, plugin: Schema.optionalKey(Schema.String) })),
+  }),
 ])
 
 /**
@@ -39,6 +49,13 @@ export const FrameReply = Schema.Union([
     id: Schema.String,
     ok: Schema.Literal(false),
     error: Schema.Struct({ message: Schema.String, hint: Schema.optionalKey(Schema.String) }),
+  }),
+  /** The answer to a `mao.ask`: the decision, or why the page could not ask (another question is open, no dialog). */
+  Schema.Struct({ type: Schema.Literal('mao.answer'), id: Schema.String, decision: DialogDecision }),
+  Schema.Struct({
+    type: Schema.Literal('mao.answer'),
+    id: Schema.String,
+    error: Schema.Struct({ _tag: Schema.String, message: Schema.String, hint: Schema.String }),
   }),
 ])
 export type FrameReply = typeof FrameReply.Type

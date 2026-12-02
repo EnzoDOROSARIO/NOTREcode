@@ -26,6 +26,7 @@
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/storage": "workspace:*",
+    "@maocode/ui-control": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "xstate": "catalog:"

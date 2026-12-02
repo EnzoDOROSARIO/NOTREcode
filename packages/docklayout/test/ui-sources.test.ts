@@ -81,7 +81,7 @@ describe('plugin UI sources on the Effect UI registry', () => {
   })
 
   it('refuses a module without a default export, or whose default export throws or does not answer { component, events }', async () => {
-    const api = { ...PluginUi.sharedApi({ invoke: () => Effect.die('unused') }), ...(await effectUi.load()) }
+    const api = { ...PluginUi.sharedApi({ invoke: () => Effect.die('unused'), plugin: 'graph' }), ...(await effectUi.load()) }
     await expect(PluginUi.importModuleBody({ source: 'export const body = 1', plugin: 'graph', name: 'graph/ui/a.js', api })).rejects.toMatchObject({
       _tag: 'UiModuleUnavailable',
       message: expect.stringContaining('has no default export'),

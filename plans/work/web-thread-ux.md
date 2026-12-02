@@ -88,9 +88,11 @@ Fleet orders handed to this plan (lead, 2026-12-02), from `next-twenty-u14.md`:
 | ----- | -------- | --- |
 | U6 page dialog host | folded, slice 7 | DSH asks every confirm in one dialog; it replaces the in-place confirm rows and the popovers slice 1 removed. |
 | U7 island confirms (plugin manager, MCP servers, skills, memory, invites, team) | done, slice 8 | The same confirm UX everywhere; each island drops its own `role=alertdialog` row. |
-| U8 plugin modules and frames ask the page dialog | folded, slice 9 | Golden rule 1: a plugin's question uses the page's dialog, not a DOM of its own (policies first). |
+| U8 plugin modules and frames ask the page dialog | done, slice 9 | Golden rule 1: a plugin's question uses the page's dialog, not a DOM of its own (policies first). |
 | U10 built-in Settings sections as core slot items | deferred (plans/31) | Shell-region conformance, not the thread: it does not change what a person sees in a thread, so it waits for the next regions batch. |
 
 | 8     | ◐     | `web-ux-9-confirms` | U7: plugin manager (pack remove, revert, plugin remove), MCP server remove, skill remove, memory forget, invite revoke and team member remove ask the page dialog (`Ask*` Commands over `shell/ask-person.ts`); their in-row `role=alertdialog` rows, `confirming`/`pending` fields and styles are gone. Left as they are (U7's trap): harnesses, backlog, budgets, portals, checkpoints, triggers, workspaces, improve, approval mode, past sessions, prompts, space media and the palette's destructive checkbox. |
 
-Resume here: slice 9 (U8 plugin modules and frames ask the page dialog); owner feedback round; then queued messages, the `web.thread.toolCalls` setting, "since you left".
+| 9     | ◐     | `web-ux-10-plugin-dialog` | U8: `PageDialog` and the host moved to `@maocode/web-plugin/dialog` (with `askPerson` in `/ask-person`), so a plugin's island asks like the page's own; a `Module` gets `api.dialog.ask`/`confirm` and a `Frame` sends `mao.ask` and reads `mao.answer`, both asked in the entry's plugin name (`registerContributions({ dialogs })`, `DialogUnavailable` without one). The policies island's rule removal asks through it. Missing: a screenshot of a frame's question (the frame fixtures ask nothing yet). |
+
+Resume here: owner feedback round; then queued messages, the `web.thread.toolCalls` setting, "since you left".
