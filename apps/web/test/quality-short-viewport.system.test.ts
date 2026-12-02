@@ -172,7 +172,7 @@ describe('a short viewport', () => {
 
           // 5. Back leaves the thread and Forward resumes it, and the composer is on screen where the person left it.
           yield* Effect.promise(() => page.goBack())
-          yield* Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ timeout: 10_000 }))
+          yield* Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 10_000 }))
           yield* Effect.promise(() => page.goForward())
           yield* Effect.promise(() => page.locator('#thread-title', { hasText: title }).first().waitFor({ timeout: 10_000 }))
           yield* Effect.promise(() => page.locator('#message-draft').click())
