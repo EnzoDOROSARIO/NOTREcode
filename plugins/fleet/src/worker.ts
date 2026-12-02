@@ -255,22 +255,28 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   // The reading is re-sampled on its own slower clock: a `df` on every heartbeat is a probe per second for one number.
   yield* Effect.forkScoped(sample.pipe(Effect.ignore, Effect.repeat(Schedule.spaced(options.probeEveryMs ?? 30_000))))
 
-  const materialize = Effect.fn('worker materialize')(function* (snapshotId: string, manifest: ReadonlyArray<FileEntry>) {
-    const root = path.join(runDirectory, snapshotId)
+  const materialize = Effect.fn('worker materialize')(function* (input: {
+    readonly snapshotId: string
+    readonly manifest: ReadonlyArray<FileEntry>
+    /** The run directory to fill: `runs/<snapshotId>` for a synced snapshot, `runs/<snapshotId>.<requestId>` for a stream. */
+    readonly directory: string
+  }) {
+    // The name to record is the run directory's own: a stream's private copy is one more run directory of the same kind.
+    const name = path.basename(input.directory)
     // An empty workspace is a valid snapshot: its run directory still has to exist, or a command in it fails to start.
-    yield* fs.makeDirectory(root, { recursive: true }).pipe(Effect.mapError(toWorkerError))
+    yield* fs.makeDirectory(input.directory, { recursive: true }).pipe(Effect.mapError(toWorkerError))
     // Recorded under this epoch so a daemon that dies with the run still in flight is reaped by the next one; a run
     // directory the caller asked to keep is not recorded, because keeping it is the point.
     if (options.keepRunDirectories !== true)
       yield* cleanup
-        .acquire({ kind: 'root', key: `runs/${snapshotId}`, title: `the run directory of snapshot ${snapshotId}`, path: root })
+        .acquire({ kind: 'root', key: `runs/${name}`, title: `the run directory ${name}`, path: input.directory })
         .pipe(Effect.mapError(toWorkerError))
     // No run started in it yet, so a cache pass would see an unheld directory and delete it under the coming run.
-    materialized.add(snapshotId)
+    materialized.add(name)
     yield* Effect.forEach(
-      manifest,
+      input.manifest,
       entry => {
-        const target = resolveInside(root, entry.path)
+        const target = resolveInside(input.directory, entry.path)
         if (target === undefined) return Effect.fail(new WorkerError({ message: `manifest path ${entry.path} escapes the run directory` }))
         return fs.makeDirectory(path.dirname(target), { recursive: true }).pipe(
           // Copied, not linked: a program that writes a file in place would otherwise rewrite the content-addressed blob
@@ -439,11 +445,13 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   // A pass that fails leaves the cache as it was and the session serving frames: the next tick tries again.
   if (gcIntervalMs > 0) yield* Effect.forkScoped(cachePass().pipe(Effect.ignore, Effect.repeat(Schedule.spaced(gcIntervalMs))))
   /**
-   * One `RunStream` program: streams its output, then answers its exit, or sends `Failed` and answers nothing. An opt-in
-   * `setup` program runs once in the same snapshot first, with the same environment and timeout: a snapshot carries no
-   * `node_modules`, so a turn that needs its dependencies installs them here.
+   * One `RunStream` program in `ownDirectory`, the private copy of its snapshot: streams its output, then answers its
+   * exit, or sends `Failed` and answers nothing. An opt-in `setup` program runs once in the same snapshot first, with the
+   * same environment and timeout: a snapshot carries no `node_modules`, so a turn that needs its dependencies installs
+   * them here.
    */
   const streamProgram = (
+    ownDirectory: string,
     message: Extract<CoordinatorMessage, { _tag: 'RunStream' }>,
   ): Effect.Effect<
     { readonly exitCode: number | null; readonly timedOut: boolean } | undefined,
@@ -452,7 +460,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
   > =>
     Effect.gen(function* () {
       const requestId = message.requestId
-      const directory = commandDirectory(message.snapshotId, message.cwd)
+      const directory = resolveInside(ownDirectory, message.cwd)
       if (directory === undefined) {
         yield* send({ _tag: 'Failed', requestId, message: `cwd ${message.cwd} is outside the workspace snapshot; use a relative path inside it` })
         return undefined
@@ -535,7 +543,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
       const outcome = { exitCode: program.exitCode, timedOut: program.timedOut }
       // The program's edits go back before its exit, while the run directory still exists here. A program the timeout
       // killed may still be writing, so only a run that ended on its own reports what it changed.
-      if (!outcome.timedOut) yield* reportChanges(message.snapshotId, requestId, path.join(runDirectory, message.snapshotId))
+      if (!outcome.timedOut) yield* reportChanges(message.snapshotId, requestId, ownDirectory)
       return outcome
     })
 
@@ -572,7 +580,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
             yield* send({ _tag: 'Ready', requestId: message.requestId })
             return
           }
-          yield* materialize(message.snapshotId, manifest)
+          yield* materialize({ snapshotId: message.snapshotId, manifest, directory: path.join(runDirectory, message.snapshotId) })
           yield* send({ _tag: 'Ready', requestId: message.requestId })
         }).pipe(
           // Only the final batch ends a sync, and a failed one ends it too: the coordinator reads `Failed`, no `Ready`.
@@ -643,10 +651,31 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
         return Effect.scoped(
           Effect.gen(function* () {
             const requestId = message.requestId
+            /*
+             * A streamed run edits its snapshot for as long as it runs, so it gets a run directory of its own. A second
+             * run of the same content — a `fleet.run`, another turn — syncs the same snapshot id and would otherwise
+             * materialize the manifest over the directory this one is editing, reverting its files under it.
+             */
+            const own = `${message.snapshotId}.${requestId}`
+            const ownDirectory = resolveInside(runDirectory, own)
+            if (ownDirectory === undefined)
+              return yield* new WorkerError({
+                message: `the run directory ${own} escapes the worker's run directory`,
+                hint: 'Re-sync the snapshot and retry; a request id carries no path of its own.',
+              })
+            const manifest = manifests.get(message.snapshotId)
+            if (manifest === undefined) {
+              yield* send({ _tag: 'Failed', requestId, message: `snapshot ${message.snapshotId} is not prepared on this worker; sync it first` })
+              return
+            }
+            yield* materialize({ snapshotId: message.snapshotId, manifest, directory: ownDirectory })
+            // The shared copy the sync made has done its job: this run reads its own. Released now, exactly as the end of
+            // the run would have released it, so a shard or command that still holds it keeps it.
+            yield* requestCleanup(message.snapshotId)
             const exit = yield* Effect.acquireUseRelease(
-              beginRun(message.snapshotId),
-              () => streamProgram(message),
-              () => endRun(message.snapshotId, true),
+              beginRun(own),
+              () => streamProgram(ownDirectory, message),
+              () => endRun(own, true),
             )
             if (exit === undefined) return
             // `signal` stays null: Effect's process handle reports a killed child as a failed exit code, not a signal name.

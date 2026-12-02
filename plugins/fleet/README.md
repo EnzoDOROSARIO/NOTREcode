@@ -131,7 +131,10 @@ closes it (`test/hosted-shared-coordinator.test.ts`).
 4. **Hard-link materialization, deleted when the run ends.** A worker builds `runs/<snapshotId>` from its blob cache with
    hard links, so a run does not copy the workspace, and removes it once the run ends: a command or stream when it ends
    (`Cancel` included), a `tests.run` when the coordinator sends `Release` at the end of the run (success, failure or
-   cancel) and the last in-flight shard has finished. A copy of the coordinator's files must not outlive the run that
+   cancel) and the last in-flight shard has finished. A streamed run — an agent turn edits its snapshot for as long as it
+   runs — gets a directory of its own, `runs/<snapshotId>.<requestId>`, and releases the shared one at once: a second run
+   of the same content (`fleet.run`, another turn) would otherwise materialize the same manifest over the files the turn
+   is editing and revert them. A copy of the coordinator's files must not outlive the run that
    needed it; a later run syncs the same snapshot again and re-materializes it from the still-cached blobs. A worker
    started with `--keep-run-directories` keeps every run for debugging.
 5. **Leases decide, not sockets.** A lease is renewed by any message. Socket close is deliberately not trusted (a frozen

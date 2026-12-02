@@ -37,6 +37,9 @@ const adapters = [
   // dependency is what a setup program exists to produce; `require('fs')` is the child's import, not this file's.
   "plugins/fleet/test/exec.test.ts: require('fs",
   "plugins/fleet/test/exec.test.ts: require('fs",
+  // The stream-isolation turn writes `a.txt` and reads it back in its own copy of the snapshot, held open until the test
+  // releases it: `require('fs')` is the child's import, not this file's.
+  "plugins/fleet/test/stream-isolation.test.ts: require('fs",
   // The forge PoCs measure the runtime itself, in hand-run scripts with no Effect runtime in the process: GNU time and
   // `/proc` for the paired benchmark, the V8 snapshot API for the snapshot builder, and a CJS script it emits, which
   // reaches its built-ins through `require` (those strings are the emitted program, not this file's own imports).
