@@ -159,7 +159,11 @@ export const shellStyles = {
 
 type ButtonVariant = 'icon' | 'iconHeader' | 'ghost' | 'secondary'
 
-/** `Button.view` on Effect UI: the glyph, then the label; an icon button keeps its label as its accessible name only. */
+/**
+ * `Button.view` on Effect UI: the glyph, then the label; an icon button keeps its label as its accessible name only.
+ * A button with an id is keyed on it: a plugin that turns on adds a sibling before it, and an unkeyed row hands the
+ * focused button's node to the newcomer, so a dialog giving the focus back landed on Notifications instead of Settings.
+ */
 const shellButton = <M>(
   h: Html.H<M>,
   options: {
@@ -171,7 +175,7 @@ const shellButton = <M>(
     readonly className?: string
   },
 ) =>
-  h.button
+  (options.id === undefined ? h.button : h.button.key(options.id))
     .attr('type', 'button')
     .attr('id', options.id)
     .attr('aria-label', options.variant === 'icon' || options.variant === 'iconHeader' ? options.label : undefined)
@@ -240,6 +244,7 @@ const appControls = <M>(h: Html.H<M>, model: ShellModel, options: { readonly com
           icon: 'bell',
           variant,
           onClick: options.wrap(ShellMessage.OpenedNotificationInbox()),
+          id: 'open-notifications',
           className: width,
         }).attr('title', 'Notifications')
       : null,
