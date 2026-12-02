@@ -293,6 +293,24 @@ const roleOf = (role: string): Role => {
   return decoded.value
 }
 
+/**
+ * Clicks one control and, when it declares that it opens a dialog (`aria-haspopup="dialog"`), waits for a dialog that
+ * was not drawn before the click: the next step searches the topmost dialog, and Settings mounts its frame from a lazy
+ * chunk a moment after the click, so a step that looked at once searched the page under it instead. Bounded: a control
+ * that opens a tab rather than its dialog leaves the next step to report what it found.
+ */
+const clickAndAwaitDialog = async (page: Page, control: Locator): Promise<void> => {
+  if ((await control.getAttribute('aria-haspopup')) !== 'dialog') return control.click()
+  const before = await page.evaluateHandle(() => [...document.querySelectorAll('[role="dialog"]')].filter(dialog => dialog.checkVisibility()))
+  await control.click()
+  await page
+    .waitForFunction(shown => [...document.querySelectorAll('[role="dialog"]')].some(dialog => dialog.checkVisibility() && !shown.includes(dialog)), before, {
+      timeout: 30_000,
+    })
+    .catch(() => undefined)
+  await before.dispose()
+}
+
 /** Runs the ordered steps on one viewport's page; a dialog opened by an earlier step scopes the later ones. */
 const runSteps = async (page: Page, steps: ReadonlyArray<ShotStep>): Promise<void> => {
   for (const step of steps) {
@@ -310,15 +328,16 @@ const runSteps = async (page: Page, steps: ReadonlyArray<ShotStep>): Promise<voi
           await page.getByText(step.text, { exact: true }).first().click()
           break
         case 'select':
-          await (await onlyVisible(dialog === undefined ? page.locator(step.selector) : dialog.locator(step.selector))).click()
+          await clickAndAwaitDialog(page, await onlyVisible(dialog === undefined ? page.locator(step.selector) : dialog.locator(step.selector)))
           break
         case 'role': {
           const role = roleOf(step.role)
-          await (
+          await clickAndAwaitDialog(
+            page,
             await onlyVisible(
               dialog === undefined ? page.getByRole(role, { name: step.name, exact: true }) : dialog.getByRole(role, { name: step.name, exact: true }),
-            )
-          ).click()
+            ),
+          )
           break
         }
       }

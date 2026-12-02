@@ -266,7 +266,9 @@ const appControls = <M>(h: Html.H<M>, model: ShellModel, options: { readonly com
       onClick: options.wrap(ShellMessage.OpenedSettings()),
       id: 'open-settings',
       className: width,
-    }).attr('title', 'Settings'),
+    })
+      .attr('title', 'Settings')
+      .attr('aria-haspopup', 'dialog'),
     // The dot is the readiness hook (`#connection[data-status]`) and a glance, not an announcement: the status strip
     // under the panel header is the one place that says it in words (WW6).
     h.span
