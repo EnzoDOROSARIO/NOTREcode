@@ -160,6 +160,15 @@ const backup = Effect.fn('installation backup')(function* (options: {
 
 const DataLocation = Schema.Struct({ dataDir: Schema.optionalKey(Schema.String), sqlite: Schema.optionalKey(Schema.String) })
 
+/**
+ * Whether `child` is `parent` or inside it, by path components rather than by string prefix: `…/home-sibling` is not
+ * inside `…/home`, and neither is a `..` that climbs out. `Path.relative` answers exactly that.
+ */
+const contained = (path: Pick<Path.Path, 'relative' | 'sep' | 'isAbsolute'>, parent: string, child: string) => {
+  const relative = path.relative(parent, child)
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
+}
+
 /** Where the restored config puts the data directory and the database: the runtime's own defaults (`data/maocode.sqlite`). */
 const locationsOf = (options: { readonly home: string; readonly config: Uint8Array | undefined }) =>
   Effect.gen(function* () {
@@ -230,6 +239,21 @@ const plan = Effect.fn('installation restore plan')(function* (options: {
     home,
     config: Option.getOrUndefined(yield* opened.bytesOf('home/config.json').pipe(Effect.option)),
   })
+  // A config may name absolute `dataDir` and `sqlite` paths, and a restore joins nothing onto those: restoring a foreign
+  // archive would then write its database over the installation that wrote it, still in use elsewhere. So an archive
+  // from another home only counts as portable when both paths resolve inside the destination.
+  const sourceHome = path.resolve(manifest.source.home)
+  if (sourceHome !== home) {
+    const escaped = [
+      { key: 'dataDir', target: locations.dataDir },
+      { key: 'sqlite', target: locations.sqlite },
+    ].filter(each => !contained(path, home, each.target))
+    if (escaped.length > 0)
+      return yield* new ArchiveInvalid({
+        message: `${archivePath} comes from ${sourceHome} and its config puts ${escaped.map(each => `${each.key} at ${each.target}`).join(' and ')}, outside ${home}`,
+        hint: `Restoring it there would overwrite the installation that wrote it. Export a copy from a home whose config uses relative \`dataDir\` and \`sqlite\` paths (the defaults), then restore that archive into ${home}. Nothing was written.`,
+      })
+  }
   const targetOf = (file: string) => (file.startsWith('home/') ? path.join(home, file.slice(5)) : path.join(locations.dataDir, file.slice(5)))
   const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false))
   // A file counts as unchanged when its bytes hash to what the manifest recorded: the copy on disk is read, never held.

@@ -1,8 +1,17 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
 import { threadsCreate, threadsList } from '@maocode/threads/contracts'
-import { Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
-import { BackupManifest, installationBackup, installationRestore, installationRestorePreview, local, type ProfileOptions, type Runtime } from '../src/index.ts'
+import { Effect, Exit, FileSystem, Layer, Path, Schema, Stream } from 'effect'
+import {
+  ArchiveInvalid,
+  BackupManifest,
+  installationBackup,
+  installationRestore,
+  installationRestorePreview,
+  local,
+  type ProfileOptions,
+  type Runtime,
+} from '../src/index.ts'
 import { BackupArchive } from '../src/backup-archive.ts'
 import { environment, platform, scratch } from './harness.ts'
 
@@ -29,6 +38,63 @@ const seeded = Effect.gen(function* () {
   yield* dirs.writeText(path.join(dirs.home, 'artifacts', 'blob.txt'), 'large attachment')
   yield* dirs.writeText(path.join(dirs.home, 'ai-accounts', 'profiles', 'claude', '.credentials.json'), '{"token":"never copied"}')
   return dirs
+})
+
+const encoder = new TextEncoder()
+
+/** The sha256 of a file on disk, so a test can prove a refused restore left it alone. */
+const hashOf = (fs: FileSystem.FileSystem, file: string) => BackupArchive.hash(fs.stream(file))
+
+/** The refusal, or a failure that names what came instead: a plan must not pass as a refusal. */
+const refusalOf = (error: unknown) =>
+  error instanceof ArchiveInvalid ? Effect.succeed(error) : Effect.fail(new Error(`expected ArchiveInvalid, got: ${String(error)}`))
+
+/**
+ * A `.tar.gz` whose manifest claims `sourceHome` and whose restored config is `config`. Every checksum it declares is
+ * correct, so the only thing that can be wrong with it is where the config says the data lives.
+ */
+const archiveFrom = (
+  fileSystem: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path },
+  options: { readonly name: string; readonly sourceHome: string; readonly config: typeof Schema.Json.Type },
+) =>
+  Effect.gen(function* () {
+    const { fs, path } = fileSystem
+    const dirs = yield* scratch
+    const database = encoder.encode('database bytes')
+    const config = encoder.encode(JSON.stringify(options.config))
+    const manifest = {
+      format: 'maocode-backup',
+      version: 1,
+      createdAt: 1_700_000_000_000,
+      source: { home: options.sourceHome, dataDir: `${options.sourceHome}/data`, sqlite: `${options.sourceHome}/data/maocode.sqlite` },
+      database: { bytes: database.length, sha256: yield* BackupArchive.hash(Stream.make(database)), migrations: [] },
+      files: [{ path: 'home/config.json', bytes: config.length, sha256: yield* BackupArchive.hash(Stream.make(config)) }],
+      artifacts: false,
+      skipped: [],
+      excluded: [],
+    } satisfies BackupManifest
+    const archive = path.join(dirs.home, '..', options.name)
+    yield* fs.makeDirectory(path.dirname(archive), { recursive: true })
+    yield* BackupArchive.write({
+      target: archive,
+      mtime: 1,
+      entries: [
+        { path: 'manifest.json', bytes: encoder.encode(`${JSON.stringify(manifest)}\n`) },
+        { path: 'database.sqlite', bytes: database },
+        { path: 'home/config.json', bytes: config },
+      ],
+    })
+    return archive
+  })
+
+/** A home whose config names absolute `dataDir` and `sqlite` paths inside it, as a hand-edited config leaves it. */
+const absoluteHome = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const dirs = yield* scratch
+  const store = path.join(dirs.home, 'store')
+  const sqlite = path.join(store, 'maocode.sqlite')
+  yield* dirs.writeJson(dirs.installationFile, { secrets: { openai: 'MY_OPENAI_KEY' }, dataDir: store, sqlite })
+  return { dirs, store, sqlite }
 })
 
 describe('installation backup and restore', () => {
@@ -171,6 +237,128 @@ describe('installation backup and restore', () => {
         assert.isTrue(Exit.isFailure(exit))
         assert.include(String(exit), 'checksums do not match for 1 entry: home/config.json')
         assert.isFalse(yield* fs.exists(target))
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // Several runtime boots on real SQLite files (backup, preview, restore, the restored home).
+    10_000,
+  )
+
+  it.live(
+    'a foreign archive cannot restore into source paths',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { dirs, sqlite } = yield* absoluteHome
+        const archive = path.join(dirs.home, '..', 'absolute.tar.gz')
+        const other = path.join(dirs.home, '..', 'other')
+        const refusal = yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(threadsCreate, { title: 'lives at an absolute path' })
+            yield* kernel.invoke(installationBackup, { out: archive })
+            // The source database moved on after the backup: a restore of this archive into another home would write
+            // over the installation that is still using it, at the absolute path its own config names.
+            yield* kernel.invoke(threadsCreate, { title: 'after the backup' })
+            const before = yield* hashOf(fs, sqlite)
+            const planned = yield* refusalOf(yield* Effect.flip(kernel.invoke(installationRestorePreview, { archive, home: other })))
+            const applied = yield* refusalOf(yield* Effect.flip(kernel.invoke(installationRestore, { archive, home: other, confirm: true })))
+            assert.include(applied.message, planned.message, 'the applied restore is refused for the same reason')
+            assert.strictEqual(yield* hashOf(fs, sqlite), before, 'the source database is untouched')
+            return planned
+          }),
+        })
+        assert.include(refusal.message, sqlite, 'the refusal names the source path it refused')
+        assert.include(refusal.message, other, 'the refusal names the home it would have restored into')
+        assert.include(refusal.hint, 'relative')
+        assert.isFalse(yield* fs.exists(other), 'nothing is written into the destination home')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // Several runtime boots on real SQLite files (backup, preview, restore, the restored home).
+    10_000,
+  )
+
+  it.live(
+    'a foreign archive cannot reach a prefix sibling or climb out of the destination',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const other = path.join(dirs.home, '..', 'other')
+        // A prefix sibling shares a string prefix with the home (`/tmp/x/other` and `/tmp/x/other-sibling`) without being
+        // inside it, and `..` climbs out of it; both are refused, and so is the data directory that holds the database.
+        const cases = [
+          { name: 'sibling.tar.gz', config: { sqlite: `${other}-sibling/maocode.sqlite` }, refused: `${other}-sibling/maocode.sqlite` },
+          { name: 'climbing.tar.gz', config: { dataDir: `${other}/../elsewhere` }, refused: path.join(path.dirname(other), 'elsewhere') },
+          { name: 'data.tar.gz', config: { dataDir: `${other}-sibling/data`, sqlite: 'maocode.sqlite' }, refused: `${other}-sibling` },
+        ]
+        const archives = yield* Effect.forEach(cases, each =>
+          Effect.map(archiveFrom({ fs, path }, { name: each.name, sourceHome: path.join(dirs.home, '..', 'source'), config: each.config }), archive => ({
+            ...each,
+            archive,
+          })),
+        )
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            for (const each of archives) {
+              const refusal = yield* refusalOf(yield* Effect.flip(kernel.invoke(installationRestorePreview, { archive: each.archive, home: other })))
+              assert.include(refusal.message, each.refused, 'the refusal names the path it refused')
+              assert.isNotEmpty(refusal.hint)
+            }
+          }),
+        })
+        assert.isFalse(yield* fs.exists(other), 'nothing is written into the destination home')
+        assert.isFalse(yield* fs.exists(`${other}-sibling`), 'and nothing beside it')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // Several runtime boots on real SQLite files (backup, preview, restore, the restored home).
+    10_000,
+  )
+
+  it.live(
+    'the home that wrote the archive still restores its own absolute paths',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { dirs, sqlite } = yield* absoluteHome
+        const archive = path.join(dirs.home, '..', 'own.tar.gz')
+        const plan = yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(threadsCreate, { title: 'before the backup' })
+            yield* kernel.invoke(installationBackup, { out: archive })
+            yield* kernel.invoke(threadsCreate, { title: 'after the backup' })
+            const preview = yield* kernel.invoke(installationRestorePreview, { archive, home: dirs.home })
+            assert.deepInclude(preview.database, { target: sqlite, action: 'change', atRestart: true })
+            return yield* kernel.invoke(installationRestore, { archive, home: dirs.home, confirm: true })
+          }),
+        })
+        assert.isTrue(plan.applied)
+        assert.isTrue(yield* fs.exists(`${sqlite}.restore`), 'the database is staged beside the open one')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    // Several runtime boots on real SQLite files (backup, preview, restore, the restored home).
+    10_000,
+  )
+
+  it.live(
+    'a portable archive names no absolute path, so it restores into another home',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const dirs = yield* scratch
+        const other = path.join(dirs.home, '..', 'other')
+        const archive = yield* archiveFrom({ fs, path }, { name: 'portable.tar.gz', sourceHome: path.join(dirs.home, '..', 'source'), config: { secrets: {} } })
+        const preview = yield* session({
+          home: dirs.home,
+          use: Effect.flatMap(Kernel, kernel => kernel.invoke(installationRestorePreview, { archive, home: other })),
+        })
+        assert.deepInclude(preview, { fresh: true, verified: true, applied: false, home: other })
+        assert.deepInclude(preview.database, { target: path.join(other, 'data', 'maocode.sqlite'), action: 'add' })
+        assert.isFalse(yield* fs.exists(other), 'a preview writes nothing')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     // Several runtime boots on real SQLite files (backup, preview, restore, the restored home).
     10_000,
