@@ -1,0 +1,333 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Path } from 'effect'
+import { parseSync, type Expression, type ObjectProperty, Visitor } from 'oxc-parser'
+
+/**
+ * `$raw` is the one hole in the token types: `css()` checks every token-typed property against the preset, and `$raw`
+ * passes its object straight to CSS. It is for a value the preset cannot spell (a safe-area inset, a `dvh`, a gradient
+ * over a token) and it stays visible in review; what review cannot do is notice the tenth one.
+ *
+ * So the escapes are counted: the syntax tree is read for `$raw` object properties, each one is pinned here by module,
+ * recipe, property and value, and the guard fails on a new value, a changed one, a repeat of a pinned one and a row that
+ * no longer exists. The inventory only shrinks: fix a recipe and lower its row in the same change, never add a row to
+ * make a build pass. `test/theme-tokens.test.ts` covers the literal colors and `test/styles.test.ts` the pane durations
+ * and viewport rules; neither reads a raw spacing, and this one does not read either of theirs.
+ */
+
+/** One authored `$raw` declaration: a value the token types cannot express, now paid for. */
+interface RawEscape {
+  /** The module that writes it, relative to `apps/web` (`src/web/views/…`). */
+  readonly file: string
+  /** The recipe that writes it: its declaration and the object keys around the escape (`styles.panel.phone`). */
+  readonly recipe: string
+  /** The CSS property the escape sets, or `<spread>`, `<computed>` or `<opaque>` when it is not a plain one. */
+  readonly property: string
+  /** The authored value, as `css()` hands it to the browser. */
+  readonly value: string
+  /** How many times the module writes exactly this escape. */
+  readonly count: number
+}
+
+/** A key a recipe writes, with its source range: the ranges around an escape name the recipe that owns it. */
+interface RecipeRange {
+  readonly name: string
+  readonly start: number
+  readonly end: number
+  /** Whether the range is a declaration: a recipe lives inside the innermost one, not in the helper declaring it. */
+  readonly declares: boolean
+}
+
+/** A `$raw` value found in a syntax tree, before the recipe around it has a name. */
+interface FoundEscape {
+  /** Offset of the property that sets the value: the ranges around it name the recipe. */
+  readonly start: number
+  readonly property: string
+  readonly value: string
+}
+
+/** What to do with an escape instead of widening the ratchet: a token, or one reviewed exception. */
+const hint =
+  'raw CSS is for a value the preset cannot spell: use a token instead (spacing is the 8 px scale, `1` = 8 px, `0.5` = 4 px, `px` = 1 px; colors and radii come from @maocode/design), or, when the browser needs exactly this value, add its row to rawTokenDebt in the same change with a comment saying why — never widen the ratchet to make a build pass'
+
+const staticKey = (property: ObjectProperty): string | undefined => {
+  if (property.computed) return undefined
+  if (property.key.type === 'Identifier') return property.key.name
+  if (property.key.type === 'Literal') return String(property.key.value)
+  return undefined
+}
+
+/** A value as the preset would hand it to CSS: a string literal's text, else the source of whatever was written. */
+const authoredValue = (text: string, expression: Expression | undefined): string => {
+  if (expression === undefined) return ''
+  if (expression.type === 'Literal' && typeof expression.value === 'string') return expression.value
+  return text.slice(expression.start, expression.end)
+}
+
+/**
+ * The recipe an escape belongs to, from the ranges around it: outermost first, starting at the innermost declaration,
+ * so the same `const styles` in two helpers is one name. A range that starts on the escape is the escape's own property
+ * (or its `$raw` key), never part of the name.
+ */
+const recipeOf = (ranges: ReadonlyArray<RecipeRange>, start: number): string => {
+  const around = ranges.filter(range => range.start < start && start < range.end).sort((left, right) => right.end - right.start - (left.end - left.start))
+  let declaration = 0
+  around.forEach((range, index) => {
+    if (range.declares) declaration = index
+  })
+  return (
+    around
+      .slice(declaration)
+      .map(range => range.name)
+      .join('.') || '<module>'
+  )
+}
+
+/**
+ * The `$raw` escapes one module writes, read from its syntax tree rather than its text: a comment or an ordinary string
+ * that spells `$raw: { paddingInline: '7px' }` writes nothing, and a value reindented or rewrapped keeps its identity.
+ */
+const rawEscapesIn = (file: string, text: string): ReadonlyArray<Omit<RawEscape, 'count'>> => {
+  const parsed = parseSync(file, text, { lang: file.endsWith('.tsx') ? 'tsx' : 'ts' })
+  const ranges: Array<RecipeRange> = []
+  const found: Array<FoundEscape> = []
+  for (const message of parsed.errors.map(error => error.message ?? 'a syntax error')) assert.fail(`${file} parses: ${message}`)
+  new Visitor({
+    VariableDeclarator(node) {
+      if (node.id.type === 'Identifier') ranges.push({ name: node.id.name, start: node.start, end: node.end, declares: true })
+    },
+    ObjectExpression(node) {
+      for (const property of node.properties) {
+        if (property.type !== 'Property') continue
+        const key = staticKey(property)
+        if (key !== '$raw') {
+          if (key !== undefined) ranges.push({ name: key, start: property.start, end: property.end, declares: false })
+          continue
+        }
+        // `$raw` itself names no recipe step: the ranges around it are its recipe.
+        if (property.value.type !== 'ObjectExpression') {
+          found.push({ start: property.start, property: '<opaque>', value: authoredValue(text, property.value) })
+          continue
+        }
+        for (const escape of property.value.properties) {
+          if (escape.type !== 'Property') {
+            found.push({ start: escape.start, property: '<spread>', value: text.slice(escape.start, escape.end) })
+            continue
+          }
+          found.push({ start: escape.start, property: staticKey(escape) ?? '<computed>', value: authoredValue(text, escape.value) })
+        }
+      }
+    },
+  }).visit(parsed.program)
+  return found.map(escape => ({
+    file,
+    recipe: recipeOf(ranges, escape.start),
+    property: escape.property,
+    value: escape.value,
+  }))
+}
+
+/** What makes two escapes the same one: the module, the recipe, the property and the exact value. */
+const identityOf = (escape: Omit<RawEscape, 'count'>): string => `${escape.file}\u0000${escape.recipe}\u0000${escape.property}\u0000${escape.value}`
+
+/** The escapes, one row per identity and the number of times it is written. */
+const tally = (escapes: ReadonlyArray<Omit<RawEscape, 'count'>>): ReadonlyArray<RawEscape> => {
+  const rows = new Map<string, RawEscape>()
+  for (const escape of escapes) {
+    const key = identityOf(escape)
+    rows.set(key, { ...escape, count: (rows.get(key)?.count ?? 0) + 1 })
+  }
+  return [...rows.values()].sort((left, right) => identityOf(left).localeCompare(identityOf(right)))
+}
+
+const describeEscape = (escape: Omit<RawEscape, 'count'>): string => `${escape.file} ${escape.recipe} $raw.${escape.property} "${escape.value}"`
+
+/**
+ * What separates the tree from the pin: a value nobody pinned, a pinned value written more or fewer times than pinned,
+ * and a pinned row the tree no longer writes. Each finding names the module, the recipe, the property and the value.
+ */
+const rawTokenDiff = (pinned: ReadonlyArray<RawEscape>, found: ReadonlyArray<RawEscape>): ReadonlyArray<string> => {
+  const pinnedById = new Map(pinned.map(escape => [identityOf(escape), escape]))
+  const foundById = new Map(found.map(escape => [identityOf(escape), escape]))
+  const findings: Array<string> = []
+  for (const escape of found) {
+    const row = pinnedById.get(identityOf(escape))
+    if (row === undefined) findings.push(`new ${describeEscape(escape)}`)
+    else if (row.count !== escape.count) findings.push(`changed ${describeEscape(escape)}: written ${escape.count}×, pinned ${row.count}×`)
+  }
+  for (const escape of pinned) if (!foundById.has(identityOf(escape))) findings.push(`stale ${describeEscape(escape)}`)
+  return findings.sort()
+}
+
+/**
+ * The raw CSS the tree writes today, measured from its syntax tree, one row per module and recipe. Each row is a value
+ * the preset cannot spell and the browser needs: a safe-area inset, a `dvh`, a hairline, a gradient over a token, the
+ * hand-tuned paddings of the pill and row recipes ported from the design. Counts only ever go down.
+ */
+const rawTokenDebt: ReadonlyArray<RawEscape> = [
+  // Markdown: a 5 px span pad, the list indent and the fade under a table's scroll bar.
+  { file: 'src/web/markdown-blocks.ts', recipe: 'codeSpan', property: 'paddingInline', value: '5px', count: 1 },
+  { file: 'src/web/markdown-blocks.ts', recipe: 'prose.& ul, & ol', property: 'paddingLeft', value: '22px', count: 1 },
+  {
+    file: 'src/web/markdown-blocks.ts',
+    recipe: 'tableFrame.&::after',
+    property: 'backgroundImage',
+    value: 'linear-gradient(to right, transparent, var(--mao-color-bg))',
+    count: 1,
+  },
+  // The notch and the home bar: no token can read the device's insets, and a sheet is where they bite.
+  {
+    file: 'src/web/shell/settings-dialog.ts',
+    recipe: 'styles.sheet.phone',
+    property: 'paddingBottom',
+    value: 'max(16px, env(safe-area-inset-bottom))',
+    count: 1,
+  },
+  { file: 'src/web/shell/settings-dialog.ts', recipe: 'styles.sheet.phone', property: 'paddingTop', value: 'max(16px, env(safe-area-inset-top))', count: 1 },
+  {
+    file: 'src/web/shell/thread/thread-panel-part.ts',
+    recipe: 'styles.composerColumn',
+    property: 'paddingBottom',
+    value: 'max(16px, env(safe-area-inset-bottom))',
+    count: 1,
+  },
+  {
+    file: 'src/web/shell/thread/thread-panel-part.ts',
+    recipe: 'styles.composerColumn.[data-thread-empty="true"] &',
+    property: 'paddingBottom',
+    value: '12dvh',
+    count: 1,
+  },
+  // The card tone bar: the inset offset is a hairline, only the color is a token.
+  { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.accent', property: 'boxShadow', value: 'inset 2px 0 0 var(--mao-color-accent)', count: 1 },
+  { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.danger', property: 'boxShadow', value: 'inset 2px 0 0 var(--mao-color-danger)', count: 1 },
+  { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.success', property: 'boxShadow', value: 'inset 2px 0 0 var(--mao-color-success)', count: 1 },
+  { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.warning', property: 'boxShadow', value: 'inset 2px 0 0 var(--mao-color-warning)', count: 1 },
+  // A QR code is a bit grid: 6 px modules, off the type scale on purpose.
+  { file: 'src/web/views/invite-component.ts', recipe: 'styles.qr', property: 'fontSize', value: '6px', count: 1 },
+  // The pill recipes ported from the design: a 7 px side pad between the 4 px and 8 px steps.
+  { file: 'src/web/views/islands/improve-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
+  { file: 'src/web/views/islands/instructions-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
+  { file: 'src/web/views/islands/memory-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
+  { file: 'src/web/views/islands/models-component.ts', recipe: 'styles.badge', property: 'paddingInline', value: '7px', count: 1 },
+  { file: 'src/web/views/islands/past-sessions-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
+  { file: 'src/web/views/islands/skills-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
+  { file: 'src/web/views/palette-component.ts', recipe: 'styles.row', property: 'padding', value: '7px 10px', count: 1 },
+  { file: 'src/web/views/picker-component.ts', recipe: 'styles.row', property: 'padding', value: '5px 8px', count: 1 },
+  { file: 'src/web/views/plugin-manager-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
+  { file: 'src/web/views/plugins-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
+  // The phone sheets sit off the dock's own inset: an 8 px gutter each side.
+  { file: 'src/web/views/thread-branches-component.ts', recipe: 'styles.panel.phone', property: 'left', value: '8px', count: 1 },
+  { file: 'src/web/views/thread-branches-component.ts', recipe: 'styles.panel.phone', property: 'right', value: '8px', count: 1 },
+  { file: 'src/web/views/thread-context-component.ts', recipe: 'styles.panel.phone', property: 'left', value: '8px', count: 1 },
+  { file: 'src/web/views/thread-context-component.ts', recipe: 'styles.panel.phone', property: 'right', value: '8px', count: 1 },
+  // A thread row is a 44 px floor with the archive affordance inside it, so its text pad is asymmetric.
+  { file: 'src/web/views/thread-list-component.ts', recipe: 'styles.hitSelect', property: 'paddingBlock', value: '7px', count: 1 },
+  { file: 'src/web/views/thread-list-component.ts', recipe: 'styles.hitSelect', property: 'paddingRight', value: '44px', count: 1 },
+  // The tool body's rail: 3 px of hairline offset beside the 8 px indent.
+  { file: 'src/web/views/timeline-component.ts', recipe: 'styles.toolBody', property: 'marginLeft', value: '3px', count: 1 },
+  // The wake menu is anchored under a 48 px header and hangs over the phone sheet's gutter.
+  { file: 'src/web/views/wake-menu-component.ts', recipe: 'styles.field', property: 'padding', value: '4px 8px', count: 1 },
+  { file: 'src/web/views/wake-menu-component.ts', recipe: 'styles.panel.phone', property: 'left', value: '8px', count: 1 },
+  { file: 'src/web/views/wake-menu-component.ts', recipe: 'styles.panel.phone', property: 'marginTop', value: '48px', count: 1 },
+  { file: 'src/web/views/wake-menu-component.ts', recipe: 'styles.panel.phone', property: 'right', value: '8px', count: 1 },
+  { file: 'src/web/views/wake-menu-component.ts', recipe: 'styles.panel.phone', property: 'top', value: 'auto', count: 1 },
+]
+
+describe('raw css escapes', () => {
+  it.layer(NodeServices.layer)(it => {
+    it.effect('every raw CSS escape in the tree is a pinned one, written exactly as often as pinned', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = path.resolve(import.meta.dirname, '..')
+        const sources = path.join(root, 'src')
+        const files = (yield* fs.readDirectory(sources, { recursive: true }))
+          .filter(file => file.endsWith('.ts') || file.endsWith('.tsx'))
+          .map(file => path.join(sources, file))
+        assert.isAbove(files.length, 100)
+        const identities = rawTokenDebt.map(identityOf)
+        assert.deepStrictEqual(
+          identities.filter((identity, index) => identities.indexOf(identity) !== index),
+          [],
+          'a raw escape is pinned once: its count carries the repeats',
+        )
+        const found: Array<Omit<RawEscape, 'count'>> = []
+        for (const file of files) {
+          const text = yield* fs.readFileString(file)
+          if (!text.includes('$raw')) continue
+          found.push(...rawEscapesIn(path.relative(root, file), text))
+        }
+        assert.deepStrictEqual(rawTokenDiff(rawTokenDebt, tally(found)), [], hint)
+      }),
+    )
+  })
+
+  // The rule, proven on fixtures first so a guard that stopped matching cannot pass as "no debt": a tokenized recipe is
+  // clean, an escape beside one is caught, and the finding names the module, the recipe, the property and the value.
+  it('a raw spacing escape beside a tokenized one is the finding, named by recipe and property', () => {
+    const source = `const styles = {
+      row: css.class({ display: 'flex', gap: 1, paddingInline: 1, $raw: { paddingInline: '7px' } }),
+    }`
+    const found = tally(rawEscapesIn('src/web/views/demo.ts', source))
+    assert.deepStrictEqual(found, [{ file: 'src/web/views/demo.ts', recipe: 'styles.row', property: 'paddingInline', value: '7px', count: 1 }])
+    assert.deepStrictEqual(rawTokenDiff([], found), ['new src/web/views/demo.ts styles.row $raw.paddingInline "7px"'])
+    assert.deepStrictEqual(rawTokenDiff(found, found), [], 'the pinned row is clean')
+  })
+
+  it('a comment or ordinary text that spells $raw writes no escape', () => {
+    const source = `// $raw: { paddingInline: '7px' } is left for the preset to grow a token for
+    /* $raw: { marginLeft: '3px' } */
+    const note = "css.class({ $raw: { paddingTop: '12px' } })"
+    const styles = { row: css.class({ paddingInline: 1 }) }`
+    assert.deepStrictEqual(tally(rawEscapesIn('src/web/views/demo.ts', source)), [])
+  })
+
+  it('a repeat of a pinned escape changes its row, and a write it no longer makes is stale', () => {
+    const once = `const styles = { row: css.class({ $raw: { paddingInline: '7px' } }) }`
+    // The same recipe name in two helpers is one identity written twice: the count carries it.
+    const twice = `const first = () => {
+      const styles = { row: css.class({ $raw: { paddingInline: '7px' } }) }
+      return styles
+    }
+    const second = () => {
+      const styles = { row: css.class({ $raw: { paddingInline: '7px' } }) }
+      return styles
+    }`
+    const pinned = tally(rawEscapesIn('src/web/views/demo.ts', once))
+    assert.strictEqual(pinned[0]?.count, 1)
+    assert.deepStrictEqual(
+      tally(rawEscapesIn('src/web/views/demo.ts', twice)).map(escape => escape.count),
+      [2],
+    )
+    assert.deepStrictEqual(rawTokenDiff(pinned, tally(rawEscapesIn('src/web/views/demo.ts', twice))), [
+      'changed src/web/views/demo.ts styles.row $raw.paddingInline "7px": written 2×, pinned 1×',
+    ])
+    assert.deepStrictEqual(
+      rawTokenDiff(
+        [{ file: 'src/web/views/demo.ts', recipe: 'styles.row', property: 'paddingInline', value: '7px', count: 1 }],
+        tally(rawEscapesIn('src/web/views/demo.ts', `const styles = { row: css.class({ paddingInline: 1 }) }`)),
+      ),
+      ['stale src/web/views/demo.ts styles.row $raw.paddingInline "7px"'],
+      'a row the tree no longer writes is stale: lower the inventory when a recipe is fixed',
+    )
+  })
+
+  it('a changed value is one new row and one stale row, so a fix and a drift both show', () => {
+    const pinned = [{ file: 'src/web/views/demo.ts', recipe: 'styles.row', property: 'paddingInline', value: '7px', count: 1 }]
+    const drifted = `const styles = { row: css.class({ paddingInline: 1, $raw: { paddingInline: '8px' } }) }`
+    assert.deepStrictEqual(rawTokenDiff(pinned, tally(rawEscapesIn('src/web/views/demo.ts', drifted))), [
+      'new src/web/views/demo.ts styles.row $raw.paddingInline "8px"',
+      'stale src/web/views/demo.ts styles.row $raw.paddingInline "7px"',
+    ])
+  })
+
+  it('an escape written opaquely still counts, so a value cannot ride in behind a variable', () => {
+    const source = `const inset = '7px'
+    const styles = { row: css.class({ $raw: { paddingInline: inset, ...more } }) }`
+    assert.deepStrictEqual(
+      tally(rawEscapesIn('src/web/views/demo.ts', source)).map(escape => `${escape.recipe} $raw.${escape.property} "${escape.value}"`),
+      ['styles.row $raw.<spread> "...more"', 'styles.row $raw.paddingInline "inset"'],
+    )
+  })
+})
