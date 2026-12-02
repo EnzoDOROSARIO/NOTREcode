@@ -227,7 +227,24 @@ const toolchain = (path: string): boolean =>
  */
 const absolute = (cwd: string, file: string) => (file.startsWith('/') ? file : `${cwd.replace(/\/+$/, '')}/${file}`)
 
-/** The test files every record in the pinned cache directory knows, with the modules each one loaded, or `none`. */
+/**
+ * Whether one decoded record can answer for itself: every dependency index it holds is a whole number inside its own
+ * module list. Vitest interns modules per project and writes their indices, so a negative, fractional or out-of-range
+ * index is a file a crash or a partial write left behind, and reading it as "this row loaded no such module" would turn
+ * one damaged number into a unit that looks recorded while the edge it lost is exactly the edge the change touched.
+ */
+const completeRecord = (record: ProjectRecord): boolean => {
+  const modules = record.modules ?? []
+  const inside = (index: number) => Number.isInteger(index) && index >= 0 && index < modules.length
+  return [...(record.config?.deps ?? []), ...(record.globalSetup?.deps ?? []), ...Object.values(record.files ?? {}).flatMap(row => row.deps)].every(inside)
+}
+
+/**
+ * The test files every record in the pinned cache directory knows, with the modules each one loaded, or `none`. A record
+ * whose own indices do not all name its own modules is dropped whole, before it contributes a row or an input: the rows
+ * it cannot complete would otherwise read as recorded units that nothing selects, and a unit without a valid row runs
+ * through the unrecorded-universe path instead, which is the answer a record that cannot be trusted deserves.
+ */
 const recordedFiles = (cwd: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -249,6 +266,7 @@ const recordedFiles = (cwd: string) =>
     const inputs = new Set<string>()
     for (const facts of records) {
       if (Option.isNone(facts)) continue
+      if (!completeRecord(facts.value)) continue
       const modules = (facts.value.modules ?? []).map(file => absolute(cwd, file))
       for (const index of [...(facts.value.config?.deps ?? []), ...(facts.value.globalSetup?.deps ?? [])]) {
         const module = modules[index]
