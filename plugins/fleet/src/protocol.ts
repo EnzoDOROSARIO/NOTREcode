@@ -1,9 +1,12 @@
 import { Schema } from 'effect'
-import { CommandResult, CollectedFile, TestResult } from './contracts.ts'
+import { CommandResult, CollectedFile, maxRepositoryKeys, RepositoryKey, TestResult } from './contracts.ts'
 import { HostReading } from './host-reading.ts'
 
 export const FileEntry = Schema.Struct({ path: Schema.String, hash: Schema.String, size: Schema.Number })
 export type FileEntry = typeof FileEntry.Type
+
+/** A worker lists each checkout once: the same key twice is one repository, so repeating it is a malformed advertisement. */
+const listedOnce = Schema.makeFilter((keys: ReadonlyArray<string>) => (new Set(keys).size === keys.length ? undefined : 'a repository key is listed once'))
 
 export const WorkerCapabilities = Schema.Struct({
   cpus: Schema.Number,
@@ -12,6 +15,12 @@ export const WorkerCapabilities = Schema.Struct({
   platform: Schema.String,
   /** `arm64`, `x64`, … or `unknown` off Node. Absent on a worker from before this field. */
   arch: Schema.optionalKey(Schema.String),
+  /**
+   * Keys of the checkouts this machine holds (`checkout-a`), which `fleet.run` and `tests.run` may prefer. A hint, never a
+   * promise that the files are the ones a caller wants, and never counted as synced bytes. Absent on a worker from before
+   * this field: such a worker is placed normally, it just never wins a preference.
+   */
+  repositories: Schema.optionalKey(Schema.Array(RepositoryKey).check(Schema.isMaxLength(maxRepositoryKeys), listedOnce)),
   /** Free-form `key` or `key=value` tags (`gpu`, `region=eu`); `fleet.run { labels }` places only on a worker carrying all of them. Absent on older workers. */
   labels: Schema.optionalKey(Schema.Array(Schema.String)),
   /**

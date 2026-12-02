@@ -46,6 +46,7 @@ import {
 } from './coordinator.ts'
 import { type AppliedEdits, applyEdits } from './apply-edits.ts'
 import { workerRunLeftovers } from './leftovers.ts'
+import { PlacementCapabilities } from './placement-capabilities.ts'
 import { PlacementPlanner } from './planner.ts'
 import { commandOutputLimit, runProcess, runTestFile } from './run-process.ts'
 import { runSharded, type ShardStep } from './run-sharded.ts'
@@ -129,21 +130,26 @@ const workerFailure = (error: LeaseExpired | WorkerUnavailable | SnapshotFailed)
           : 'Check `fleet.workers`; the worker may have left. Enroll a new one with `fleet.enroll`, or pass `placement: "local"` to run here.',
   })
 
-const summaryOf = (worker: WorkerInfo) => ({
-  id: worker.id,
-  cpus: worker.capabilities.cpus,
-  slots: worker.capabilities.slots,
-  tools: worker.capabilities.tools,
-  platform: worker.capabilities.platform,
-  arch: worker.capabilities.arch ?? 'unknown',
-  cachedBlobs: worker.cachedBlobs.size,
-  labels: worker.capabilities.labels ?? [],
-  outstanding: worker.outstanding,
-  draining: worker.draining,
-  // What the worker last reported, or null when it reported nothing: a dash in the table, never a zero it did not say.
-  freeDiskBytes: worker.reading?.freeDiskBytes ?? null,
-  freeMemoryBytes: worker.reading?.freeMemoryBytes ?? null,
-})
+const summaryOf = (worker: WorkerInfo) => {
+  const summary = {
+    id: worker.id,
+    cpus: worker.capabilities.cpus,
+    slots: worker.capabilities.slots,
+    tools: worker.capabilities.tools,
+    platform: worker.capabilities.platform,
+    arch: worker.capabilities.arch ?? 'unknown',
+    cachedBlobs: worker.cachedBlobs.size,
+    labels: worker.capabilities.labels ?? [],
+    outstanding: worker.outstanding,
+    draining: worker.draining,
+    // What the worker last reported, or null when it reported nothing: a dash in the table, never a zero it did not say.
+    freeDiskBytes: worker.reading?.freeDiskBytes ?? null,
+    freeMemoryBytes: worker.reading?.freeMemoryBytes ?? null,
+  }
+  // Only the keys, each once: a worker that never sent them says nothing, which is not the same as holding none.
+  const repositories = worker.capabilities.repositories
+  return repositories === undefined ? summary : { ...summary, repositories: [...new Set(repositories)] }
+}
 
 /** A byte count as a placement refusal reads it: whole GB with one decimal, which is what a person compares to a floor. */
 const gigabytes = (bytes: number) => (bytes / 1024 ** 3).toFixed(1)
@@ -200,6 +206,11 @@ const admissionError = (
       hint: 'Wait for one to finish (`mao fleet workers` shows busy), join another worker, or start this worker with more --slots.',
     })
   if (refusal._tag === 'disk') return diskFloorRefusal(refusal.worker, input.floorBytes)
+  if (refusal._tag === 'arch')
+    return new PlacementFailed({
+      message: `worker ${refusal.worker.id} runs ${refusal.worker.capabilities.arch ?? 'an unattested architecture'}, and this call needs ${refusal.arch}${suffix}`,
+      hint: `Join a ${refusal.arch} machine (\`mao worker join <url> --token <token>\` on it), or drop arch to run on any architecture.`,
+    })
   if (refusal._tag === 'tool')
     return new PlacementFailed({
       message: `worker ${refusal.worker.id} does not advertise ${refusal.tool}${suffix}`,
@@ -209,6 +220,11 @@ const admissionError = (
     return new PlacementFailed({
       message: `worker ${refusal.worker.id} does not advertise labels ${refusal.labels.join(', ')}${suffix}`,
       hint: 'Omit workerId to pick a worker carrying the labels, or drop the labels you do not need.',
+    })
+  if (refusal.reason === 'arch')
+    return new PlacementFailed({
+      message: `no connected worker advertising ${input.wanted} runs ${refusal.arch ?? 'the required architecture'}${suffix}`,
+      hint: `Join a machine of that architecture (\`mao worker join <url> --token <token>\` on it), or drop arch to run on any architecture.`,
     })
   if (refusal.reason === 'disk') {
     const short = refusal.blocked.find(worker => worker.reading !== undefined && worker.reading.freeDiskBytes < input.floorBytes)
@@ -355,17 +371,54 @@ export const fleetPlugin = (options: FleetOptions) =>
       /** A command ships a snapshot only when it names a workspace: the coordinator's cwd may hold the installation. */
       const commandSnapshot = (input: { readonly workspace?: string | undefined }) =>
         input.workspace === undefined ? Effect.succeed(emptySnapshot) : snapshotOf(input.workspace)
-      const eligibleWorkers = Effect.gen(function* () {
-        const live = yield* coordinator.liveWorkers
-        return live.filter(
-          worker => worker.capabilities.tools.includes(requiredTool) && worker.capabilities.slots > 0 && DiskFloor.clears(worker, coordinator.minFreeDiskBytes),
+      /**
+       * The live workers that could take test work: the required tool, a free slot, room on the disk, and the architecture
+       * the call requires. The architecture is a requirement here too, so a fleet of another architecture is an empty
+       * fleet rather than a fallback.
+       */
+      const eligibleWorkers = (arch: string | undefined) =>
+        Effect.map(coordinator.liveWorkers, live =>
+          live.filter(
+            worker =>
+              worker.capabilities.tools.includes(requiredTool) &&
+              worker.capabilities.slots > 0 &&
+              DiskFloor.clears(worker, coordinator.minFreeDiskBytes) &&
+              PlacementCapabilities.attests(worker.capabilities, { arch }),
+          ),
         )
-      })
+
+      /**
+       * The workers a lost shard may be rescheduled onto. A checkout preference only reorders them: the machine holding the
+       * code goes first, and a fleet holding none keeps the order it had.
+       */
+      const replacementsFor = (input: { readonly arch?: string | undefined; readonly preferRepository?: string | undefined }) =>
+        Effect.map(eligibleWorkers(input.arch), workers =>
+          [...workers]
+            .sort(
+              (left, right) =>
+                PlacementCapabilities.repositoryRank(left.capabilities, input.preferRepository) -
+                PlacementCapabilities.repositoryRank(right.capabilities, input.preferRepository),
+            )
+            .map(worker => worker.id),
+        )
 
       const plan = Effect.fn('fleet tests-plan')(function* (input: TestsInput) {
-        const mode = input.placement ?? 'auto'
-        const live = yield* eligibleWorkers
-        const workers = live.map(worker => ({ id: worker.id, slots: worker.capabilities.slots, tools: worker.capabilities.tools }))
+        const asked = input.placement ?? 'auto'
+        // A hard architecture cannot be satisfied here, so a run that asks for both is refused before anything is hashed.
+        if (input.arch !== undefined && asked === 'local')
+          return yield* new PlacementFailed({
+            message: `this run needs ${input.arch} and asked for local placement, which cannot satisfy it`,
+            hint: `Drop placement local to run on a ${input.arch} worker, or drop arch to run here.`,
+          })
+        // With an architecture the placement is remote whatever was asked for: the requirement decides, as labels do.
+        const mode = input.arch === undefined ? asked : 'remote'
+        const live = yield* eligibleWorkers(input.arch)
+        const workers = live.map(worker => ({
+          id: worker.id,
+          slots: worker.capabilities.slots,
+          tools: worker.capabilities.tools,
+          repositories: worker.capabilities.repositories,
+        }))
         const localMs = PlacementPlanner.estimateLocalMs({ files: input.files, slots: input.localSlots, model })
         const remoteFloorMs = workers.length === 0 ? undefined : PlacementPlanner.estimateRemoteFloorMs({ files: input.files, workers, model })
         const local = { totalMs: localMs, slots: input.localSlots }
@@ -373,14 +426,32 @@ export const fleetPlugin = (options: FleetOptions) =>
         if (early !== undefined) return { local, costModel: model, chosen: early.chosen, reason: early.reason, summary: early.summary, remoteFloorMs }
         if (workers.length === 0)
           return yield* new PlacementFailed({
-            message: `caller asked for worker placement, but no connected worker advertises ${requiredTool}`,
-            hint: 'Enroll one with fleet.enroll, then run `mao worker join <url> --token <token>` on the other machine; or ask for local placement.',
+            message:
+              input.arch === undefined
+                ? `caller asked for worker placement, but no connected worker advertises ${requiredTool}`
+                : `no connected worker advertises ${requiredTool} and attests ${input.arch}`,
+            hint:
+              input.arch === undefined
+                ? 'Enroll one with fleet.enroll, then run `mao worker join <url> --token <token>` on the other machine; or ask for local placement.'
+                : `Join a ${input.arch} machine (\`mao worker join <url> --token <token>\` on it), or drop arch to run on any architecture.`,
           })
 
         const snapshot = yield* snapshotOf(yield* rootOf(input))
+        /**
+         * The order shards are handed out in. A checkout preference sorts machines holding it first, but only after the
+         * bytes each one is missing: preferring a checkout never costs a transfer, and never counts as one.
+         */
+        const ordered =
+          input.preferRepository === undefined
+            ? workers
+            : [...workers].sort(
+                (left, right) =>
+                  coordinator.missingBytes(left.id, snapshot) - coordinator.missingBytes(right.id, snapshot) ||
+                  PlacementCapabilities.repositoryRank(left, input.preferRepository) - PlacementCapabilities.repositoryRank(right, input.preferRepository),
+              )
         const remote = PlacementPlanner.estimateRemote({
           files: input.files,
-          workers,
+          workers: ordered,
           missingBytes: workerId => coordinator.missingBytes(workerId, snapshot),
           snapshotHashMs: snapshot.hashMs,
           model,
@@ -402,8 +473,6 @@ export const fleetPlugin = (options: FleetOptions) =>
         Effect.forEach(paths, file => runTestFile({ directory: root, path: file, ranOn: 'local', command: options.testCommand }), {
           concurrency: input.localSlots,
         }).pipe(Effect.provide(services))
-
-      const replacements = Effect.map(eligibleWorkers, workers => workers.map(worker => worker.id))
 
       /**
        * The snapshot `execute` runs against. A plan made in another invocation, or before a restart, leaves nothing in the
@@ -448,8 +517,9 @@ export const fleetPlugin = (options: FleetOptions) =>
                 snapshot,
                 shards: placement.remote.shards,
                 runLocally: runLocallyFor,
-                replacements,
+                replacements: replacementsFor(input),
                 testCommand: options.testCommand,
+                arch: input.arch,
                 ...(step === undefined ? {} : { step }),
               })
             : {
@@ -513,13 +583,22 @@ export const fleetPlugin = (options: FleetOptions) =>
           })
         const timeoutMs = input.timeoutMs ?? commandTimeoutMs
         const labels = input.labels ?? []
+        const arch = input.arch
+        const preferRepository = input.preferRepository
         const wanted = labels.length === 0 ? requiredTool : `${requiredTool} and labels ${labels.join(', ')}`
+        // An architecture is a requirement, so it cannot be satisfied here: asking for local as well is a refusal, never a
+        // quiet run on a machine nobody asked for.
+        if (arch !== undefined && mode === 'local')
+          return yield* new PlacementFailed({
+            message: `this command needs ${arch} and asked for local placement, which cannot satisfy it`,
+            hint: `Drop placement local to run on a ${arch} worker, or drop arch to run here.`,
+          })
         // Placement and the slot it needs are decided together, synchronously on the coordinator before this call hashes
         // any workspace: two calls cannot both take the last free slot while neither has dispatched a frame yet.
         const decided: CommandDecision = yield* Effect.gen(function* () {
           if (mode === 'local') return localDecision('forced', 'caller asked for local placement')
           if (input.workerId !== undefined) {
-            const admitted = yield* Effect.result(coordinator.admit({ workerId: input.workerId, tool: requiredTool, labels }))
+            const admitted = yield* Effect.result(coordinator.admit({ workerId: input.workerId, tool: requiredTool, labels, arch, preferRepository }))
             if (admitted._tag === 'Success') return remoteDecision(admitted.success, 'chosen-worker', `caller asked for worker ${input.workerId}`)
             const live = yield* coordinator.liveWorkers
             return yield* admissionError(admitted.failure, {
@@ -528,7 +607,7 @@ export const fleetPlugin = (options: FleetOptions) =>
               live: live.map(worker => worker.id),
             })
           }
-          const admitted = yield* Effect.result(coordinator.admit({ tool: requiredTool, labels }))
+          const admitted = yield* Effect.result(coordinator.admit({ tool: requiredTool, labels, arch, preferRepository }))
           if (admitted._tag === 'Success') {
             const live = yield* coordinator.liveWorkers
             return remoteDecision(
@@ -538,10 +617,10 @@ export const fleetPlugin = (options: FleetOptions) =>
             )
           }
           // Labels and remote placement never fall back: ask the on-demand seam once, then fail with its reason.
-          if (mode === 'remote' || labels.length > 0) {
+          if (mode === 'remote' || labels.length > 0 || arch !== undefined) {
             const acquired = yield* kernel.invoke(fleetAcquire, { labels, tool: requiredTool, reason: input.command })
             if (acquired.workerId !== null) {
-              const provisioned = yield* Effect.result(coordinator.admit({ workerId: acquired.workerId, tool: requiredTool, labels }))
+              const provisioned = yield* Effect.result(coordinator.admit({ workerId: acquired.workerId, tool: requiredTool, labels, arch, preferRepository }))
               if (provisioned._tag === 'Success')
                 return remoteDecision(provisioned.success, 'provisioned-worker', `no connected worker advertised ${wanted}; ${acquired.summary}`)
               return yield* admissionError(provisioned.failure, {
@@ -585,7 +664,7 @@ export const fleetPlugin = (options: FleetOptions) =>
           const snapshot = yield* commandSnapshot(input)
           yield* coordinator.syncSnapshot(workerId, snapshot, admission).pipe(Effect.mapError(workerFailure))
           const result = yield* coordinator
-            .runCommand({ workerId, snapshotId: snapshot.id, command: input.command, cwd, timeoutMs, admission })
+            .runCommand({ workerId, snapshotId: snapshot.id, command: input.command, cwd, timeoutMs, admission, arch })
             .pipe(Effect.mapError(workerFailure))
           return { placement, result }
         }).pipe(

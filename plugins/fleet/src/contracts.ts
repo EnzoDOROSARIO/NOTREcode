@@ -120,6 +120,31 @@ export class FleetFailure extends Schema.TaggedError<FleetFailure>()('FleetFailu
 export const FleetError = Schema.Union([PlacementFailed, NoSuchWorker, FleetFailure])
 export type FleetError = typeof FleetError.Type
 
+/**
+ * The most distinct repository keys a worker may advertise: one machine's checkouts, bounded so a summary stays a summary.
+ */
+export const maxRepositoryKeys = 32
+
+/**
+ * One checkout a worker holds, as the key a caller prefers: lower-case letters, digits, dot, dash and underscore, at most
+ * 64 characters. A key is a label the worker was given, never a path this side scans for.
+ */
+export const RepositoryKey = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,63}$/u, {
+    message: 'a repository key is lower-case letters, digits, dot, dash and underscore, at most 64 characters',
+  }),
+)
+
+/**
+ * An architecture a worker attests, and the one a caller may require: an exact lower-case name (`x64`, `arm64`). `unknown`
+ * is refused, because a worker that cannot attest its architecture must never satisfy a hard requirement.
+ */
+const ArchName = Schema.String.check(
+  Schema.isPattern(/^(?!unknown$)[a-z0-9][a-z0-9._-]{0,31}$/u, {
+    message: 'an architecture is an exact lower-case name such as arm64 or x64',
+  }),
+)
+
 const enrollHint = 'Run `mao worker join <url> --token <token>` on the other machine; the token is reusable until it expires.'
 
 export const WorkerSummary = Schema.Struct({
@@ -130,6 +155,11 @@ export const WorkerSummary = Schema.Struct({
   platform: Schema.String,
   /** `arm64`, `x64`, … or `unknown` when a worker joined before it advertised one. */
   arch: Schema.String,
+  /**
+   * Keys of the checkouts this worker holds (`checkout-a`), at most 32 distinct ones. Absent on a worker from before this
+   * field, and absent always means "nobody said": never "holds none".
+   */
+  repositories: Schema.optional(Schema.Array(RepositoryKey)),
   /** Content-addressed blobs the worker already holds, so the next sync can skip them. */
   cachedBlobs: Schema.Number,
   /** Labels the worker advertises (`gpu`, `region=eu`); `fleet.run { labels }` matches them. */
@@ -181,6 +211,18 @@ export const TestsInput = Schema.Struct({
   /** Concurrent test processes this machine may run when the run stays local. */
   localSlots: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   placement: Schema.optional(Schema.Literals(['auto', 'local', 'remote'])),
+  arch: Schema.optional(
+    ArchName.annotate({
+      description:
+        'Run only on a worker that attests this architecture (`arm64`, `x64`). A requirement, like the labels of fleet.run: it never runs here and never falls back to another architecture.',
+    }),
+  ),
+  preferRepository: Schema.optional(
+    RepositoryKey.annotate({
+      description:
+        'Prefer a worker advertising this checkout (`fleet.workers` lists the keys a worker holds). A hint, not a requirement: among equally cheap choices a worker holding it goes first.',
+    }),
+  ),
 })
 export type TestsInput = typeof TestsInput.Type
 
@@ -231,6 +273,18 @@ export const FleetRunInput = Schema.Struct({
   placement: Schema.optional(
     Schema.Literals(['auto', 'local', 'remote']).annotate({
       description: 'auto (default): a worker when one is eligible, here otherwise. remote: require a worker. local: run here.',
+    }),
+  ),
+  arch: Schema.optional(
+    ArchName.annotate({
+      description:
+        'Run only on a worker that attests this architecture (`arm64`, `x64`). A requirement: it never runs here and never falls back to another architecture.',
+    }),
+  ),
+  preferRepository: Schema.optional(
+    RepositoryKey.annotate({
+      description:
+        'Prefer a worker advertising this checkout key (`fleet.workers` lists the keys a worker holds). A hint, not a requirement: among equally cheap choices a worker holding it goes first.',
     }),
   ),
   timeoutMs: Schema.optional(

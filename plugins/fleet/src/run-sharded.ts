@@ -1,6 +1,7 @@
 import { Config, Deferred, Effect, Option, PubSub, Queue, Ref, Result, Stream } from 'effect'
 import { PlacementFailed, type ShardEstimate, type TestResult } from './contracts.ts'
 import type { Coordinator, CoordinatorEvent, LeaseExpired, WorkerUnavailable } from './coordinator.ts'
+import { PlacementCapabilities } from './placement-capabilities.ts'
 import type { Snapshot } from './snapshot.ts'
 
 interface PendingShard {
@@ -67,11 +68,27 @@ export const runSharded = Effect.fn('fleet run-sharded')(function* <E = never, R
   readonly replacements?: Effect.Effect<ReadonlyArray<string>>
   /** The installation's per-file argv template, carried to each worker with the shard; unset runs `node <file>`. */
   readonly testCommand?: ReadonlyArray<string> | undefined
+  /**
+   * The architecture every shard needs. A hard requirement, so a planned worker that does not attest it is not synced, the
+   * shard it would have taken goes to a replacement, and a leftover fails the run instead of running here: a test binary
+   * for one architecture does not run on another, and never silently on this machine.
+   */
+  readonly arch?: string | undefined
 }) {
   const coordinator = input.coordinator
   const step: ShardStep<E, R> = input.step ?? ((_, run) => run)
   const workerIds = [...new Set(input.shards.map(shard => shard.workerId))]
-  const syncResults = yield* Effect.forEach(workerIds, workerId => Effect.result(coordinator.syncSnapshot(workerId, input.snapshot)), {
+  /**
+   * A plan can name a machine that does not attest the required architecture: it was made for another fleet, in another
+   * invocation, or before the worker rejoined under its id on a different machine. Such a worker is not synced at all, so
+   * its shard is a loss the replacement lane handles like any other.
+   */
+  const live = input.arch === undefined ? [] : yield* coordinator.liveWorkers
+  const plannedIds =
+    input.arch === undefined
+      ? workerIds
+      : workerIds.filter(workerId => live.some(worker => worker.id === workerId && PlacementCapabilities.attests(worker.capabilities, { arch: input.arch })))
+  const syncResults = yield* Effect.forEach(plannedIds, workerId => Effect.result(coordinator.syncSnapshot(workerId, input.snapshot)), {
     concurrency: 'unbounded',
   })
   const planned = syncResults.filter(Result.isSuccess).map(result => result.success)
@@ -124,6 +141,7 @@ export const runSharded = Effect.fn('fleet run-sharded')(function* <E = never, R
                 attempt: shard.attempt,
                 files: shard.files,
                 command: input.testCommand,
+                arch: input.arch,
               }),
             ).pipe(
               Effect.matchEffect({
@@ -208,6 +226,13 @@ export const runSharded = Effect.fn('fleet run-sharded')(function* <E = never, R
       }
       const leftovers = yield* Queue.clear(queue)
       const leftoverFiles = leftovers.flatMap(shard => shard.files)
+      // A hard architecture never runs here and never elsewhere: the leftovers name the next step instead of quietly
+      // executing a binary this machine was not asked to run.
+      if (leftoverFiles.length > 0 && input.arch !== undefined)
+        return yield* new PlacementFailed({
+          message: `shard(s) ${leftovers.map(shard => shard.index).join(', ')} need ${input.arch}, and no ${input.arch} worker is left to run them`,
+          hint: `Join a ${input.arch} machine (\`mao worker join <url> --token <token>\`) and retry, or drop arch to let these shards run on any architecture.`,
+        })
       const localResults =
         leftovers.length === 0
           ? []

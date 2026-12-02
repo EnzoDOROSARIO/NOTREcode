@@ -13,6 +13,7 @@ import {
   workerDrainedCloseCode,
 } from './protocol.ts'
 import type { HostReading } from './host-reading.ts'
+import { PlacementCapabilities } from './placement-capabilities.ts'
 import type { Snapshot } from './snapshot.ts'
 import { type WorkspaceOperationResult, WorkspaceRefusal, WorkspaceTransfer } from './workspace-transport.ts'
 
@@ -92,13 +93,17 @@ export type AdmissionRefusal =
   | { readonly _tag: 'disk'; readonly worker: WorkerInfo }
   | { readonly _tag: 'tool'; readonly worker: WorkerInfo; readonly tool: string }
   | { readonly _tag: 'labels'; readonly worker: WorkerInfo; readonly labels: ReadonlyArray<string> }
+  /** The worker cannot attest the architecture the caller required (or attested another one): a hard requirement. */
+  | { readonly _tag: 'arch'; readonly worker: WorkerInfo; readonly arch: string }
   | {
       readonly _tag: 'no-worker'
       readonly tool: string
       readonly labels: ReadonlyArray<string>
+      /** The architecture the caller required, when it required one. */
+      readonly arch: string | undefined
       /** Every live worker that advertises the tool and labels, and why none of them could take the work. */
       readonly blocked: ReadonlyArray<WorkerInfo>
-      readonly reason: 'none' | 'full' | 'disk' | 'draining'
+      readonly reason: 'none' | 'full' | 'disk' | 'draining' | 'arch'
     }
 
 /** A live worker as callers see it, read at one instant. */
@@ -770,9 +775,22 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     readonly files: ReadonlyArray<string>
     /** The installation's per-file argv template, sent with the frame; absent keeps a worker on `node <file>`. */
     readonly command?: ReadonlyArray<string> | undefined
+    /**
+     * The architecture this shard needs. Checked against the session that is live now — a worker that rejoined under its id
+     * on another machine attests another architecture — so a replacement is asked for instead of a frame it cannot run.
+     */
+    readonly arch?: string | undefined
   }) {
     yield* Effect.annotateCurrentSpan({ workerId: input.workerId, shard: input.shard, attempt: input.attempt, files: input.files.length })
     const session = yield* liveSession(input.workerId)
+    if (!PlacementCapabilities.attests(session.capabilities, input)) {
+      const attested = session.capabilities.arch
+      return yield* new WorkerUnavailable({
+        workerId: input.workerId,
+        message: `${input.workerId} runs ${attested === undefined ? 'an unattested architecture' : attested}, and this shard needs ${input.arch}`,
+        hint: 'Send the shard to a worker attesting that architecture (`mao fleet workers` shows each one), or omit arch to run it anywhere.',
+      })
+    }
     publish({ _tag: 'ShardDispatched', workerId: input.workerId, shard: input.shard, attempt: input.attempt })
     const frame = (requestId: string): CoordinatorMessage => {
       const shard = { snapshotId: input.snapshotId, leaseId: `${input.shard}:${input.attempt}`, files: input.files } as const
@@ -791,12 +809,25 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     readonly timeoutMs: number | undefined
     /** The slot this work was admitted with: verified here, before the frame is sent to whatever session holds the id. */
     readonly admission?: Admission | undefined
+    /**
+     * The architecture this command needs, checked against the session that is live now: a worker that rejoined under its
+     * id on another machine fails here instead of receiving a program it cannot run.
+     */
+    readonly arch?: string | undefined
   }) {
     yield* Effect.annotateCurrentSpan({ workerId: input.workerId, snapshotId: input.snapshotId })
     const session = yield* liveSession(input.workerId)
     if (input.admission !== undefined) {
       const lost = admissionHeld(session, input.admission)
       if (lost !== undefined) return yield* lost
+    }
+    if (!PlacementCapabilities.attests(session.capabilities, input)) {
+      const attested = session.capabilities.arch
+      return yield* new WorkerUnavailable({
+        workerId: input.workerId,
+        message: `${input.workerId} runs ${attested === undefined ? 'an unattested architecture' : attested}, and this command needs ${input.arch}`,
+        hint: 'Send the command to a worker attesting that architecture (`mao fleet workers` shows each one), or omit arch to run it anywhere.',
+      })
     }
     const done = yield* request(
       session,
@@ -1140,6 +1171,10 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       readonly workerId?: string | undefined
       readonly tool: string
       readonly labels?: ReadonlyArray<string> | undefined
+      /** A hard architecture requirement: the worker must attest exactly this, and an old one that attested none never qualifies. */
+      readonly arch?: string | undefined
+      /** A soft checkout preference: it only sorts a worker that holds it ahead of one that does not. */
+      readonly preferRepository?: string | undefined
     }): Effect.Effect<Admission, AdmissionRefusal> =>
       Effect.suspend((): Effect.Effect<Admission, AdmissionRefusal> => {
         const hold = (session: WorkerSession): Admission => {
@@ -1154,6 +1189,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
           if (session.draining) return { _tag: 'draining', worker: info }
           if (!session.capabilities.tools.includes(input.tool)) return { _tag: 'tool', worker: info, tool: input.tool }
           if (!hasLabels(session.capabilities.labels, labels)) return { _tag: 'labels', worker: info, labels }
+          if (!PlacementCapabilities.attests(session.capabilities, input)) return { _tag: 'arch', worker: info, arch: input.arch ?? '' }
           if (inFlight(session) >= session.capabilities.slots) return { _tag: 'full', worker: info }
           if (!DiskFloor.clears(session, minFreeDiskBytes)) return { _tag: 'disk', worker: info }
           return undefined
@@ -1168,27 +1204,34 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         const advertising = liveSessions()
           .filter(session => session.capabilities.tools.includes(input.tool) && hasLabels(session.capabilities.labels, labels))
           .map(infoOf)
-        // The same order `pickWorker` uses: fewest requests in flight, then most slots, then lowest id.
-        const ranked = [...advertising].sort(
-          (left, right) => left.outstanding - right.outstanding || right.capabilities.slots - left.capabilities.slots || left.id.localeCompare(right.id),
+        // The architecture is a requirement, so the machines that cannot attest it are not candidates at all.
+        const eligible = advertising.filter(worker => PlacementCapabilities.attests(worker.capabilities, input))
+        // The same order `pickWorker` uses — fewest requests in flight, then most slots, then lowest id — with the checkout
+        // preference in front of it: a hint only decides between choices the rest of the ranking already called equal.
+        const ranked = [...eligible].sort(
+          (left, right) =>
+            PlacementCapabilities.repositoryRank(left.capabilities, input.preferRepository) -
+              PlacementCapabilities.repositoryRank(right.capabilities, input.preferRepository) ||
+            left.outstanding - right.outstanding ||
+            right.capabilities.slots - left.capabilities.slots ||
+            left.id.localeCompare(right.id),
         )
         const available = ranked.find(
           worker => !worker.draining && worker.outstanding < worker.capabilities.slots && DiskFloor.clears(worker, minFreeDiskBytes),
         )
         const chosen = available === undefined ? undefined : sessions.get(available.id)
         if (chosen !== undefined) return Effect.succeed(hold(chosen))
-        const full = advertising.find(worker => !worker.draining && worker.outstanding >= worker.capabilities.slots)
-        const short = advertising.find(
-          worker => !worker.draining && worker.outstanding < worker.capabilities.slots && !DiskFloor.clears(worker, minFreeDiskBytes),
-        )
-        const draining = advertising.find(worker => worker.draining)
-        const reason = (): 'none' | 'full' | 'disk' | 'draining' => {
+        const full = eligible.find(worker => !worker.draining && worker.outstanding >= worker.capabilities.slots)
+        const short = eligible.find(worker => !worker.draining && worker.outstanding < worker.capabilities.slots && !DiskFloor.clears(worker, minFreeDiskBytes))
+        const draining = eligible.find(worker => worker.draining)
+        const reason = (): 'none' | 'full' | 'disk' | 'draining' | 'arch' => {
+          if (advertising.length > 0 && eligible.length === 0) return 'arch'
           if (full !== undefined) return 'full'
           if (short !== undefined) return 'disk'
           if (draining !== undefined) return 'draining'
           return 'none'
         }
-        return Effect.fail({ _tag: 'no-worker', tool: input.tool, labels, blocked: advertising, reason: reason() })
+        return Effect.fail({ _tag: 'no-worker', tool: input.tool, labels, arch: input.arch, blocked: advertising, reason: reason() })
       }),
     /** Frees a ticket and wakes every drain waiter: the slot is back, so a drain that was waiting on it can decide. */
     releaseAdmission: (ticket: string) =>
