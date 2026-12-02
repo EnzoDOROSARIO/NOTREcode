@@ -1,6 +1,6 @@
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
-import { Cause, Deferred, Effect, Exit, Fiber, Option, PubSub, Queue, Ref, Schedule, Schema, Stream, type Scope } from 'effect'
-import { SecureRandom } from 'effect/crypto'
+import { Cause, Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Stream, type Scope } from 'effect'
+import { Digest, SecureRandom } from 'effect/crypto'
 import { Socket, SocketServer } from 'effect/socket'
 import {
   type CachedRun,
@@ -129,6 +129,27 @@ interface IssuedToken {
   readonly workerId: string | undefined
 }
 
+/**
+ * The rejoin tokens a coordinator has handed out, as they are kept between processes: the hash of each token, never the
+ * token, so the file admits the worker that holds one and gives nobody who reads it a way in. `version` is what lets a
+ * later build recognise a shape it cannot read instead of admitting what it happens to parse.
+ */
+const RejoinTokensFile = Schema.Struct({
+  version: Schema.Literal(1),
+  tokens: Schema.Array(Schema.Struct({ sha256: Schema.String, workerId: Schema.String, expiresAt: Schema.Number })),
+})
+const RejoinTokensFileJson = Schema.fromJsonString(RejoinTokensFile)
+const encodeRejoinTokens = Schema.encodeSync(RejoinTokensFileJson)
+const decodeRejoinTokens = Schema.decodeUnknownOption(RejoinTokensFileJson)
+
+/** One kept rejoin token: whose it is, and when it stops being admitted. Keyed by the SHA-256 of the token. */
+interface KeptToken {
+  readonly workerId: string
+  readonly expiresAt: number
+}
+
+const tokenEncoder = new TextEncoder()
+
 /** True when `labels` carries every requested label. */
 export const hasLabels = (labels: ReadonlyArray<string> | undefined, requested: ReadonlyArray<string>) =>
   requested.every(label => labels?.includes(label) === true)
@@ -170,6 +191,11 @@ export interface CoordinatorOptions {
    * batch. Default 8 MiB.
    */
   readonly blobBatchBytes?: number
+  /**
+   * Where rejoin tokens are kept, as SHA-256 hashes, so a restarted coordinator still admits its workers. Unset keeps them
+   * in memory.
+   */
+  readonly rejoinFile?: string | undefined
 }
 
 /** The default `blobBatchBytes`: eight times under the frame a cold 130 MB sync would otherwise encode in one go. */
@@ -284,12 +310,99 @@ const portOf = (address: SocketServer.SocketServer['Service']['address']) =>
  */
 export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (options: CoordinatorOptions) {
   const random = yield* SecureRandom.SecureRandom
+  const digest = yield* Digest.Digest
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
   const minFreeDiskBytes = options.minFreeDiskBytes ?? DiskFloor.defaultBytes
   // Observers (logs, UI) keep the newest 1024 events when they lag; scheduling never reads this hub.
   const events = yield* PubSub.sliding<CoordinatorEvent>(1_024)
   const sessions = new Map<string, WorkerSession>()
   const tokens = new Map<string, IssuedToken>()
+  /** The rejoin tokens earlier processes handed out, by hash: what a restart would otherwise have to refuse. */
+  const kept = new Map<string, KeptToken>()
   const publish = (event: CoordinatorEvent) => PubSub.publishUnsafe(events, event)
+
+  /**
+   * Rewrites the rejoin file: hashes only, through a temporary file and a rename so a reader never sees half a document,
+   * readable by its owner alone. Best effort — a coordinator whose directory is read-only still admits the workers it
+   * issued a token to in this process, and says why the restart would not.
+   */
+  const keepTokens = Effect.suspend(() => {
+    const file = options.rejoinFile
+    if (file === undefined) return Effect.void
+    const now = Date.now()
+    for (const [sha256, token] of kept) if (token.expiresAt < now) kept.delete(sha256)
+    const temporary = `${file}.tmp`
+    return fs.makeDirectory(path.dirname(file), { recursive: true }).pipe(
+      Effect.andThen(
+        fs.writeFileString(temporary, encodeRejoinTokens({ version: 1, tokens: [...kept].map(([sha256, token]) => ({ sha256, ...token })) }), { mode: 0o600 }),
+      ),
+      Effect.andThen(fs.rename(temporary, file)),
+      Effect.catch(error =>
+        Effect.logWarning(
+          `fleet: could not write the rejoin tokens to ${file} (${error.reason._tag}); workers that lose this coordinator will need a fresh enrollment token`,
+        ),
+      ),
+    )
+  })
+
+  /** Keeps a rejoin token under its hash, and on disk with it; with no rejoin file, `tokens` is the only store there is. */
+  const keepToken = (sha256: string, token: KeptToken) =>
+    options.rejoinFile === undefined
+      ? Effect.void
+      : Effect.suspend(() => {
+          kept.set(sha256, token)
+          return keepTokens
+        })
+
+  /** Forgets a rejoin token everywhere it is kept, so a drain stays final even across a restart. */
+  const revokeToken = (token: string) =>
+    Effect.gen(function* () {
+      tokens.delete(token)
+      if (kept.size === 0) return
+      const sha256 = yield* digest.digestHex(Digest.sha256, tokenEncoder.encode(token))
+      if (kept.delete(sha256)) yield* keepTokens
+    })
+
+  /**
+   * What the file this coordinator inherited says about a presented token, if it is not one this process issued: the hash
+   * makes a token the previous process handed out usable again, and nothing else in the file matters.
+   */
+  const keptToken = (token: string) =>
+    Effect.gen(function* () {
+      if (kept.size === 0) return undefined
+      const sha256 = yield* digest.digestHex(Digest.sha256, tokenEncoder.encode(token))
+      const stored = kept.get(sha256)
+      return stored === undefined ? undefined : { sha256, issued: { expiresAt: stored.expiresAt, workerId: stored.workerId } }
+    })
+
+  /**
+   * Reads the rejoin file once, at start. A missing one is an empty set (a first start, or a coordinator that keeps tokens
+   * in memory); anything else it cannot use is empty too, with one line naming the path, because a coordinator that cannot
+   * read its file is still a coordinator — its workers just have to be enrolled again.
+   */
+  const loadTokens = Effect.suspend(() => {
+    const file = options.rejoinFile
+    if (file === undefined) return Effect.void
+    const empty = (reason: string) =>
+      Effect.andThen(Effect.logWarning(`fleet: ${file} holds no usable rejoin tokens (${reason}); workers will need a fresh enrollment token`), Effect.void)
+    const decode = (text: string) =>
+      Option.match(decodeRejoinTokens(text), {
+        onNone: () => empty('unreadable'),
+        onSome: decoded => {
+          const now = Date.now()
+          for (const token of decoded.tokens) if (token.expiresAt >= now) kept.set(token.sha256, { workerId: token.workerId, expiresAt: token.expiresAt })
+          return Effect.void
+        },
+      })
+    return fs.readFileString(file).pipe(
+      Effect.matchEffect({
+        onFailure: error => (error.reason._tag === 'NotFound' ? Effect.void : empty(error.reason._tag)),
+        onSuccess: decode,
+      }),
+    )
+  })
+  yield* loadTokens
 
   /**
    * Ends a session: what it held fails, observers hear why, and the connection closes. The close code is the default
@@ -320,16 +433,22 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     )
 
   const enroll = (connection: Connection, message: Extract<WorkerMessage, { _tag: 'Hello' }>) =>
-    Effect.suspend(() => {
-      const issued = tokens.get(message.token)
+    Effect.gen(function* () {
+      // A token this process never issued may be one a previous one handed out, which only its hash is left of.
+      const fromMemory = tokens.get(message.token)
+      const inherited = fromMemory === undefined ? yield* keptToken(message.token) : undefined
+      const issued = fromMemory ?? inherited?.issued
       const existing = sessions.get(message.workerId)
       const reason = enrollmentRefusal({ issued, existing, workerId: message.workerId, heartbeatMs: options.heartbeatMs, now: Date.now() })
-      if (reason !== undefined) return deny(connection, message.workerId, reason)
+      if (reason !== undefined) return yield* deny(connection, message.workerId, reason)
       // The version is settled before the token is spent: a worker whose first Hello named an incompatible version still
       // presents the same enrollment after it is upgraded, instead of needing a fresh token.
       const wireVersion = negotiateFleetWireVersion(message.wireVersions)
-      if (wireVersion === undefined) return deny(connection, message.workerId, noCommonWireVersion)
-      if (issued?.workerId !== undefined) tokens.delete(message.token)
+      if (wireVersion === undefined) return yield* deny(connection, message.workerId, noCommonWireVersion)
+      if (inherited !== undefined) {
+        kept.delete(inherited.sha256)
+        yield* keepTokens
+      } else if (issued?.workerId !== undefined) tokens.delete(message.token)
       const session: WorkerSession = {
         id: message.workerId,
         capabilities: message.capabilities,
@@ -351,18 +470,21 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
        * The token this worker comes back with: bound to its id and spent by that rejoin, which hands out the next one.
        * A day is long enough for a machine that was rebooting, and a worker id that is already connected cannot use it
        * (`enrollmentRefusal` refuses a live id), so the window is not a way in. The session keeps it, so a drain can
-       * revoke the exact token its `Welcome` handed out and leave every other token alone.
+       * revoke the exact token its `Welcome` handed out and leave every other token alone. Only its hash outlives this
+       * process, in the rejoin file a coordinator keeps its tokens in.
        */
-      const rejoinToken = Effect.map(random.randomBytes(24), bytes => {
+      const rejoinToken = Effect.gen(function* () {
         const now = Date.now()
         for (const [token, issuedToken] of tokens) if (issuedToken.expiresAt < now) tokens.delete(token)
-        const token = toHex(bytes)
+        const token = toHex(yield* random.randomBytes(24))
         tokens.set(token, { expiresAt: now + rejoinTokenTtlMs, workerId: session.id })
         session.rejoinToken = token
+        const sha256 = yield* digest.digestHex(Digest.sha256, tokenEncoder.encode(token))
+        yield* keepToken(sha256, { expiresAt: now + rejoinTokenTtlMs, workerId: session.id })
         return token
       })
       // Welcome before WorkerJoined: a caller that syncs on the join event must never send a frame before the handshake.
-      return Effect.as(
+      return yield* Effect.as(
         Effect.andThen(
           replaced,
           Effect.andThen(
@@ -382,7 +504,11 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   const stop = Effect.succeed(undefined)
 
   /** Routes one frame; yields the session to keep reading with, or undefined once the connection should stop being read. */
-  const receive = (connection: Connection, session: WorkerSession | undefined, frame: string): Effect.Effect<WorkerSession | undefined> =>
+  const receive = (
+    connection: Connection,
+    session: WorkerSession | undefined,
+    frame: string,
+  ): Effect.Effect<WorkerSession | undefined, never, Digest.Digest | FileSystem.FileSystem | Path.Path> =>
     Effect.suspend(() => {
       const decoded = decodeInbound(frame)
       if (Exit.isFailure(decoded)) return Effect.andThen(connection.close(1003, 'invalid message'), stop)
@@ -875,7 +1001,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
           return left
         }
         // Revoked before the close frame: a worker that cannot read the code still finds its rejoin refused.
-        if (session.rejoinToken !== undefined) tokens.delete(session.rejoinToken)
+        if (session.rejoinToken !== undefined) yield* revokeToken(session.rejoinToken)
         yield* markLost(session, 'drained', workerDrainedCloseCode)
         return left
       }),

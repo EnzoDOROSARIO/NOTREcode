@@ -7,7 +7,7 @@ import { fleetPlugin, makeCoordinator } from '@maocode/fleet'
 import { modelsInvoke } from '@maocode/models/contracts'
 import { toolsCorePlugin } from '@maocode/tools-core'
 import { Effect, Exit, FileSystem, Layer, Schema, Stream } from 'effect'
-import { SecureRandom, Signature } from 'effect/crypto'
+import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { TestClock } from 'effect/testing'
 import {
   poolsCreate,
@@ -192,7 +192,9 @@ describe('pools', () => {
   )
   it.effect("a compute lease runs the command through the owner's fleet.run and charges its duration as slot time", () =>
     Effect.gen(function* () {
-      const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 }).pipe(Effect.provide(SecureRandom.layerWebCrypto))
+      const coordinator = yield* makeCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 }).pipe(
+        Effect.provide(Layer.mergeAll(SecureRandom.layerWebCrypto, Digest.layerWebCrypto)),
+      )
       const kernel = yield* localInstallation({ plugins: [toolsCorePlugin(), fleetPlugin({ coordinator })] })
       yield* kernel.invoke(poolsCreate, { id: 'team' }).pipe(as(alice))
       yield* kernel.invoke(poolsJoin, { pool: 'team' }).pipe(as(bob))

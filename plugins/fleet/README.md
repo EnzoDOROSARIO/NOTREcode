@@ -225,6 +225,9 @@ exist any more. It is `localOnly` for the same reason: no other installation can
 - `test/worker-reconnect.test.ts` — a loopback coordinator fixture that closes the first connection on the ordinary `1001`
   code: the daemon rejoins and presents the token its lost session was handed, and a rejoin the coordinator never issued
   stops with the `mao fleet enroll --worker-id <id>` step.
+- `test/rejoin-persisted.test.ts` — a coordinator closed and replaced on its port with the same rejoin file (what `mao serve`
+  restarting looks like to a worker): the daemon rejoins it and prints `lost the coordinator` then `rejoined`, the file
+  never holds a token in clear, the spent one leaves it, and only its owner can read it (mode 0600).
 - `test/worker-cache-clear.test.ts` — the worker home default (`MAOCODE_HOME`, then `$HOME/.maocode`, then `$TMPDIR`), the
   pid a joined daemon records in the home it serves and removes when it ends, `mao worker cache clear` refusing that live
   home, its `--confirm` refusal touching nothing, and a confirmed run removing `blobs/` and `runs/` and reporting the bytes.
@@ -300,7 +303,7 @@ two runs:
    on the wire, there is no compression, the worker blob cache is never garbage-collected, and a per-worker in-flight cap
    (how much a slow worker may owe at once) is still open. The transfer caps above refuse an oversized snapshot before the
    first blob.
-4. **Enrollment tokens are reusable until they expire** unless `fleet.enroll { workerId }` binds one to a worker id, which the first join spends (what [compute](../compute/README.md) issues per machine). Each `Welcome` also hands the worker a rejoin token bound to its id and valid for 24 h, spent by its next join: that is how `mao worker join` comes back by itself, with backoff and one stderr line per disconnect, after a lease expiry, a generation swap or a coordinator restart, and a refused rejoin stops with the `mao fleet enroll --worker-id <id>` step instead of retrying a token that coordinator never issued. A completed `fleet.drain` revokes that token and closes on `workerDrainedCloseCode`, so a drained machine ends instead of coming back (see [Draining a worker](#draining-a-worker)). Nothing authenticates the coordinator to the worker. Workers
+4. **Enrollment tokens are reusable until they expire** unless `fleet.enroll { workerId }` binds one to a worker id, which the first join spends (what [compute](../compute/README.md) issues per machine). Each `Welcome` also hands the worker a rejoin token bound to its id and valid for 24 h, spent by its next join: that is how `mao worker join` comes back by itself, with backoff and one stderr line per disconnect, after a lease expiry, a generation swap or a coordinator restart, and a refused rejoin stops with the `mao fleet enroll --worker-id <id>` step instead of retrying a token that coordinator never issued. The coordinator keeps the SHA-256 hash of every rejoin token it handed out in `<dataDir>/fleet/rejoin-tokens.json` (`rejoinFile`; mode 0600, rewritten through a temp file and a rename whenever a token is issued, spent or revoked, and read back once at start with expired entries dropped), never the token itself, so a coordinator that restarted in a new process still admits the workers that were talking to the old one — the file is what makes a restart a restart instead of a fleet-wide re-enrollment. A completed `fleet.drain` revokes that token and closes on `workerDrainedCloseCode`, so a drained machine ends instead of coming back (see [Draining a worker](#draining-a-worker)), and the revocation reaches the file too, so a drain stays final across those restarts. Only rejoin tokens are kept there: a `fleet.enroll` token lives in memory and dies with the process. Nothing authenticates the coordinator to the worker. Workers
    run arbitrary commands with no sandbox (security hardening is a later plan).
 5. **Retries are unbounded** at the shard level; a shard that kills every worker it touches cycles through them.
 6. **Durable only with the runs plugin.** When `runs.start` is loaded, `tests.run` starts run kind `tests.run`: the
@@ -342,8 +345,8 @@ two runs:
 12. **A setting that decides the listener still restarts the hosted coordinator.** `fleet.leaseTtlMs`,
     `fleet.heartbeatMs`, `fleet.maxPayloadBytes`, `fleet.blobBatchBytes`, `fleet.minFreeDiskMb` and a `fleet.listen` naming
     another host or port build a new coordinator, and the connected workers are left behind; each one retries the URL it was
-    given, so a worker only comes back if that port is the one the new coordinator listens on (Open 4 has the rejoin token
-    that makes the retry work). Reusing instead is per listener: the same settings, or `fleet.listen.port` pinned to the
+    given, so a worker only comes back if that port is the one the new coordinator listens on (the rejoin token it holds is
+    what makes that retry work, and the data directory is what keeps it valid across a restart). Reusing instead is per listener: the same settings, or `fleet.listen.port` pinned to the
     port the coordinator already bound, keep the listener, the url and the joined workers. On a pinned port, a changed
     setting that cannot reuse therefore fails with `EADDRINUSE` and the kernel's `plugin fleet failed to set up … The
     previous plugins keep serving`; restart `mao serve` to apply it, and the workers rejoin by themselves.

@@ -171,6 +171,8 @@ const loadHostedExtras = Effect.fn('runtime hosted extras')(function* (options: 
         commandTimeoutMs: settings.commandTimeoutMs,
         testCommand: settings.testCommand,
         minFreeDiskMb: settings.minFreeDiskMb,
+        // The rejoin tokens live in the installation's data directory, so a restart of `mao serve` admits its workers again.
+        stateDirectory: options.config.dataDir,
       }),
     )
     ids.push('fleet')

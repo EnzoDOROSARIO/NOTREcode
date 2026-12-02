@@ -98,6 +98,12 @@ export interface HostedFleetOptions extends Omit<FleetOptions, 'coordinator'> {
    * bytes for the coordinator, so one number describes the floor on every channel.
    */
   readonly minFreeDiskMb?: number | undefined
+  /**
+   * Where the coordinator keeps what it has to remember across a restart: the rejoin tokens it handed out, as SHA-256
+   * hashes, under `<stateDirectory>/fleet/rejoin-tokens.json`. Unset keeps them in memory, so every worker needs a fresh
+   * enrollment token after a restart. The runtime passes the installation's `dataDir`.
+   */
+  readonly stateDirectory?: string | undefined
 }
 
 /** The run kind `tests.run` becomes when the runs plugin is loaded: plan and every shard are journaled activities. */
@@ -702,6 +708,8 @@ interface HostedShape {
   readonly maxPayloadBytes: number | undefined
   readonly blobBatchBytes: number
   readonly minFreeDiskBytes: number | undefined
+  /** Where the rejoin tokens are kept between processes; `undefined` keeps them in memory. */
+  readonly stateDirectory: string | undefined
 }
 
 /** A listening coordinator and the generations of one kernel holding it. */
@@ -739,6 +747,7 @@ const hostedShape = (options: HostedFleetOptions): HostedShape => ({
   maxPayloadBytes: options.maxPayloadBytes,
   blobBatchBytes: options.blobBatchBytes ?? defaultBlobBatchBytes,
   minFreeDiskBytes: options.minFreeDiskMb === undefined ? undefined : Math.round(options.minFreeDiskMb * 1024 * 1024),
+  stateDirectory: options.stateDirectory,
 })
 
 /**
@@ -752,6 +761,7 @@ const sharesListener = (entry: HostedEntry, shape: HostedShape) =>
   entry.shape.maxPayloadBytes === shape.maxPayloadBytes &&
   entry.shape.blobBatchBytes === shape.blobBatchBytes &&
   entry.shape.minFreeDiskBytes === shape.minFreeDiskBytes &&
+  entry.shape.stateDirectory === shape.stateDirectory &&
   (shape.port === entry.shape.port || shape.port === entry.boundPort)
 
 /** A coordinator of this shape in a scope of its own, so it outlives every generation holding it. */
@@ -759,6 +769,7 @@ const buildHosted = (shape: HostedShape) =>
   Effect.gen(function* () {
     const scope = yield* Scope.make()
     return yield* Effect.gen(function* () {
+      const path = yield* Path.Path
       // The coordinator's tokens and request ids come from Node's crypto; both layers live as long as the coordinator.
       const crypto = yield* Layer.buildWithScope(Layer.mergeAll(NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom), scope)
       const coordinator = yield* Effect.provideContext(
@@ -770,6 +781,7 @@ const buildHosted = (shape: HostedShape) =>
           ...(shape.maxPayloadBytes === undefined ? {} : { maxPayloadBytes: shape.maxPayloadBytes }),
           blobBatchBytes: shape.blobBatchBytes,
           ...(shape.minFreeDiskBytes === undefined ? {} : { minFreeDiskBytes: shape.minFreeDiskBytes }),
+          rejoinFile: shape.stateDirectory === undefined ? undefined : path.join(shape.stateDirectory, 'fleet', 'rejoin-tokens.json'),
         }),
         crypto,
       ).pipe(Scope.provide(scope))
