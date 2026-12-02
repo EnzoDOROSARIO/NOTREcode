@@ -103,4 +103,4 @@ Owner review 2026-12-03 (DSH screenshots): three more slices.
 | 11 | A width handle on the thread column's edge (DSH's `widthHandle`): drag wider or narrower, double-click resets; per panel, remembered for the next panel. | DECIDED |
 | 12 | Tool rows drawn by plugins: a `ToolView` contribution names a tool's label, icon, the input field its head shows and the result fields its meta shows, as data (the head draws with no chunk), and an optional body component (Read: lines with numbers, Edit: a diff, Bash: command and output, Grep: matches, images: a thumbnail). The core tools are contributed by their own plugins; a tool nobody describes gets the generic row. | DECIDED: PRINCIPLES 11 and golden rule 1 already require it; the timeline's own `Format.toolLabel` + JSON was the special case. |
 
-Resume here: slice 10; then queued messages, the `web.thread.toolCalls` setting, "since you left".
+Resume here: slice 12 (tool views as plugin contributions); then queued messages, the `web.thread.toolCalls` setting, "since you left".

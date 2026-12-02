@@ -47,3 +47,11 @@ Slice 5 (dock above the card): the same thread after `mao wake <thread id> on ti
 | ------------------ | -------- | ------------- | -------- |
 | `dock-desktop.png` | 1280×800 | `--at` thread | `Cancel` |
 | `dock-phone.png`   | 390×844  | same          | `Cancel` |
+
+Slice 11 (column width handle): one `mao -p "hello there"` turn, at 1440×860 in Chromium (Playwright), the handle
+focused and ArrowRight pressed ten times.
+
+| File                     | Viewport | Actions                      | Width   |
+| ------------------------ | -------- | ---------------------------- | ------- |
+| `width-default-1440.png` | 1440×860 | none                         | 768 px  |
+| `width-wide-1440.png`    | 1440×860 | focus `#column-handle`, →×10 | 1088 px |

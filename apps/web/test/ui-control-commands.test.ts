@@ -150,6 +150,7 @@ describe('the web command catalog', () => {
       'thread.holds',
       'thread.new',
       'thread.open',
+      'thread.width',
       'timeline.earlier',
       'timeline.tool.toggle',
       'webmcp.hide',

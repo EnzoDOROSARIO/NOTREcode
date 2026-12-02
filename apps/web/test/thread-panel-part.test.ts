@@ -106,4 +106,15 @@ describe('two thread panels', () => {
     assert.strictEqual(new Set(keys).size, keys.length, keys.join(' '))
     assert.includeMembers(keys, ['p1/runs:"run-1"', 'p2/runs:"run-1"', 'p1/messages:"t1",1,false', 'p2/messages:"t1",1,false'])
   })
+
+  it('keeps the column width the handle asked for, inside 480 to 2400 px, per panel, and resets to the default', () => {
+    const one = onThread('t1', 'One')
+    const two = onThread('t2', 'Two')
+    const wide = ThreadPanelPart.update(one, ThreadPanelMessage.ResizedColumn({ width: 5000 }))
+    assert.strictEqual(wide.model.columnWidth, 2400, 'a drag past the widest stops there')
+    assert.strictEqual(wide.commands[0]?.name, 'RememberColumn', 'the width is kept for the next panel')
+    assert.strictEqual(ThreadPanelPart.update(one, ThreadPanelMessage.ResizedColumn({ width: 100 })).model.columnWidth, 480)
+    assert.strictEqual(two.columnWidth, one.columnWidth, 'the other panel keeps its own width')
+    assert.isNull(ThreadPanelPart.update(wide.model, ThreadPanelMessage.ResizedColumn({ width: null })).model.columnWidth, 'a reset is the default')
+  })
 })

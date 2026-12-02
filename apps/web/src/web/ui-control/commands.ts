@@ -79,6 +79,7 @@ const specs = {
   // One held run, and the confirm the island's own Resume or Retry button puts before it: the button is this command's binding.
   'budget.resumerun': { affects: [`items.${WebItems.runs}`] },
   'thread.remind': { affects: ['thread.reminders'], when: focused },
+  'thread.width': { affects: [`items.${WebItems.column}`], when: focused },
   // The page dialog's answers: only while it shows a question; settling it closes the overlay.
   'dialog.answer': { affects: [Overlays], when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.dialog) },
   'dialog.choose': { affects: [Overlays], when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.dialog) },

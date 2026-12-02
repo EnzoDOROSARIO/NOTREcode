@@ -37,6 +37,8 @@ export interface WebShellFace {
 
 /** One thread tab's state, as `ThreadPanel` holds it. */
 interface WebThreadTab {
+  /** The conversation column's width the reader chose (`page.thread.width`); `null` is the default. */
+  readonly columnWidth: number | null
   readonly threadView: {
     readonly threadId: string
     readonly draft: string
@@ -82,6 +84,8 @@ export class WebItems {
   static readonly holds = 'holds'
   /** The composer's effort: one selected row named by the effort (`page.picker.effort`). */
   static readonly effort = 'effort'
+  /** The conversation column's width: one selected row, its px or `default` (`page.thread.width`). */
+  static readonly column = 'column'
   /** The page dialog's open question: one row named by its id (what page.dialog.answer and .choose take). */
   static readonly dialog = 'dialog'
   /** The open question's answers, by choice id, then `cancel`. */
@@ -128,7 +132,7 @@ const marked = (list: string, id: string, selected: boolean): UiListItem => ({ i
  */
 const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> => {
   if (tab === undefined) return []
-  const { threadView, reviewCard, runControl, holds } = tab
+  const { threadView, reviewCard, runControl, holds, columnWidth } = tab
   const review = reviewCard.review
   return [
     ...rows(
@@ -152,6 +156,8 @@ const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> =>
     ...(holds.open ? rows(WebItems.holds, ['holds']) : []),
     // The reasoning effort the next turn asks for: one row, `default` while the provider decides.
     marked(WebItems.effort, threadView.effort === '' ? 'default' : threadView.effort, true),
+    // The column's width: one row named by its px, `default` until the handle moved.
+    marked(WebItems.column, columnWidth === null ? 'default' : String(columnWidth), true),
   ]
 }
 

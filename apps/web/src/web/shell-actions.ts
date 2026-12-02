@@ -533,6 +533,26 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => answerDialog(call, 'agent'),
   }),
   action({
+    name: 'thread.width',
+    title: 'Set the conversation width',
+    description: "Sets the focused thread's conversation column to `width` px (480 to 2400), as dragging its edge does, or back to the default with `default`.",
+    input: Schema.Struct({ width: Schema.Union([Schema.Literal('default'), Schema.Int.check(Schema.isBetween({ minimum: 480, maximum: 2400 }))]) }),
+    webmcpLocal: true,
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      const width = call.input.width === 'default' ? null : call.input.width
+      return [call.m.GotThreadsMessage({ key: call.model.currentPanel, message: ThreadPanelMessage.ResizedColumn({ width }) })]
+    },
+    palette: query =>
+      query.threadId === ''
+        ? []
+        : [
+            { label: 'Wider conversation', keywords: 'width column resize wide', input: { width: 1200 }, onQuery: true },
+            { label: 'Default conversation width', keywords: 'width column resize reset', input: { width: 'default' as const }, onQuery: true },
+          ],
+  }),
+  action({
     name: 'thread.remind',
     title: 'Remind me about this thread',
     description:

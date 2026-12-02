@@ -18,6 +18,7 @@ import { openThread, pendingCall, type ThreadViewOut, ThreadViewMessage, ThreadV
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
 const Reminders = Component.lazy('Reminders', () => import('../../views/reminders-component.ts').then(module => module.Reminders))
 const LiveWork = Component.lazy('LiveWork', () => import('../../views/live-work-component.ts').then(module => module.LiveWork))
+const ColumnHandle = Component.lazy('ColumnHandle', () => import('../../views/column-handle-component.ts').then(module => module.ColumnHandle))
 const MeterLine = Component.lazy('MeterLine', () => import('../../views/meter-line-component.ts').then(module => module.MeterLine))
 const TurnRail = Component.lazy('TurnRail', () => import('../../views/turn-rail-component.ts').then(module => module.TurnRail))
 const GoalChip = Component.lazy('GoalChip', () => import('../../views/goal-chip-component.ts').then(module => module.GoalChip))
@@ -54,6 +55,11 @@ export const ThreadPanelModel = Schema.Struct({
   threadView: ThreadViewModel,
   /** The reader is at the newest message: false once they scroll up, which shows DSH's back-to-bottom button. */
   following: Schema.Boolean,
+  /**
+   * The conversation column's width in px, from its handle (DSH's width handle); `null` is the default 768 px. Each
+   * panel keeps its own, and a new panel starts from the last one chosen (`localStorage`).
+   */
+  columnWidth: Schema.NullOr(Schema.Number),
   /** Reminders this panel set: each one reads the thread's reminders part again. */
   reminders: Schema.Number,
 })
@@ -74,6 +80,10 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   Followed: { following: Schema.Boolean },
   /** The back-to-bottom button: scroll to the newest message. */
   PressedBottom: {},
+  /** The column's handle moved (a drag, an arrow key, `page.thread.width`): `null` resets it. */
+  ResizedColumn: { width: Schema.NullOr(Schema.Number) },
+  /** The width is kept for the next panel (`RememberColumn`). */
+  RememberedColumn: {},
   /** "Remind me in 30 minutes" (`page.thread.remind`): wake this thread after `after`. */
   Remind: { after: Schema.Literals(['30m', '2h', '1d']) },
   /** The reminder was set, or why not. */
@@ -113,6 +123,36 @@ const ScrollToBottom = Command.make('ScrollToBottom', { args: { elementId: Schem
 )
 
 /** Whether the reader is within 40 px of the newest message, reported only when it changes. */
+/** The column's default width (DESIGN.md's reading measure), and the range its handle moves in. */
+const defaultColumn = 768
+const narrowestColumn = 480
+const widestColumn = 2400
+const columnKey = 'mao.thread.column-width'
+const clampColumn = (width: number) => Math.round(Math.min(widestColumn, Math.max(narrowestColumn, width)))
+
+/** The width the last panel chose: a new panel starts there. Storage a browser refuses reads as the default. */
+const readColumnWidth = (): number | null => {
+  try {
+    const stored = Number(globalThis.localStorage?.getItem(columnKey) ?? '')
+    return Number.isFinite(stored) && stored > 0 ? clampColumn(stored) : null
+  } catch {
+    return null
+  }
+}
+
+/** Keeps the chosen width for the next panel; `null` forgets it. */
+const RememberColumn = Command.make('RememberColumn', { args: { width: Schema.NullOr(Schema.Number) } }, ({ width }) =>
+  Effect.sync(() => {
+    try {
+      if (width === null) globalThis.localStorage?.removeItem(columnKey)
+      else globalThis.localStorage?.setItem(columnKey, String(width))
+    } catch {
+      // A browser that refuses storage keeps the width for this panel only.
+    }
+    return ThreadPanelMessage.RememberedColumn()
+  }),
+)
+
 const FollowTail = Mount.makeStream('FollowTail', { args: {} }, (element: Element) =>
   Stream.fromEventListener<Event>(element, 'scroll', { passive: true }).pipe(
     Stream.map(() => element.scrollTop > -40),
@@ -155,6 +195,7 @@ const init = (): ThreadPanelStep => {
       threadView: opened.model,
       following: true,
       reminders: 0,
+      columnWidth: readColumnWidth(),
     },
     commands: wrapped(opened.commands, fromThreadView),
   }
@@ -210,6 +251,12 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
         : { model: { ...model, threadView: { ...model.threadView, error: `The reminder was not set: ${message.error}` } }, commands: [] }
     case 'OpenedPanel':
       return { model: { ...model, outbox: { _tag: 'OpenPanel', kind: message.kind, params: message.params } }, commands: [] }
+    case 'ResizedColumn': {
+      const width = message.width === null ? null : clampColumn(message.width)
+      return { model: { ...model, columnWidth: width }, commands: [RememberColumn.make({ width })] }
+    }
+    case 'RememberedColumn':
+      return { model, commands: [] }
     case 'PressedBottom':
       return { model, commands: [ScrollToBottom.make({ elementId: scopedId('thread-scroll') })] }
     case 'GotThreadViewMessage':
@@ -248,6 +295,7 @@ export const showThread = (
   holds: HoldsPart.initial,
   following: true,
   reminders: 0,
+  columnWidth: readColumnWidth(),
 })
 
 /** A finished run says nothing; the rest show in the header. */
@@ -294,6 +342,8 @@ const columnBase = {
 const styles = {
   // The panel is the box its rows measure (DESIGN.md "a pane, not the viewport"): the rail hides in a narrow pane.
   panel: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, containerType: 'inline-size' }),
+  // Where the lazy handle sits: on the column's right edge, between the header and the composer.
+  columnHandle: css.class({ position: 'absolute', top: '56px', bottom: '160px', zIndex: 1, width: '12px', marginLeft: 0.75, paneCompact: { display: 'none' } }),
   rail: css.class({
     position: 'absolute',
     top: '64px',
@@ -504,116 +554,142 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
     .children(
       headerView(h, model, inputs),
       inputs.region(ThreadRegions.rail, { 'core:rail': () => railView(h, model, inputs) }),
+      columnHandle(h, model, inputs),
       h.div
         .attr('id', scopedId('thread-scroll'))
         .class(styles.scroll)
         .onMount(FollowTail({}).pipe(Mount.map(following => inputs.wrap(ThreadPanelMessage.Followed({ following })))))
         .children(
-          h.div.class(styles.timelineColumn).children(
-            inputs.region(ThreadRegions.body, {
-              'core:landing': () => inputs.landing(),
-              'core:onboarding': () => inputs.onboarding(),
-              'core:timeline': () => ThreadViewPart.view(h, model.threadView, { part: 'timeline', panel: inputs.panel, wrap: toThreadView }),
-              'core:run-control': () =>
-                RunControlPart.view(h, model.runControl, {
-                  call: pendingCall(model.threadView),
-                  panel: inputs.panel,
-                  wrap: message => inputs.wrap(fromRunControl(message)),
-                }),
-              'core:review': () => ReviewCardPart.view(h, model.reviewCard, { panel: inputs.panel, wrap: message => inputs.wrap(fromReviewCard(message)) }),
-              'core:holds': () =>
-                HoldsPart.view(h, model.holds, {
-                  threadId: model.threadView.threadId,
-                  panel: inputs.panel,
-                  wrap: message => inputs.wrap(ThreadPanelMessage.GotHoldsMessage({ message })),
-                }),
-            }),
-          ),
+          h.div
+            .class(styles.timelineColumn)
+            .style(columnStyle(model))
+            .children(
+              inputs.region(ThreadRegions.body, {
+                'core:landing': () => inputs.landing(),
+                'core:onboarding': () => inputs.onboarding(),
+                'core:timeline': () => ThreadViewPart.view(h, model.threadView, { part: 'timeline', panel: inputs.panel, wrap: toThreadView }),
+                'core:run-control': () =>
+                  RunControlPart.view(h, model.runControl, {
+                    call: pendingCall(model.threadView),
+                    panel: inputs.panel,
+                    wrap: message => inputs.wrap(fromRunControl(message)),
+                  }),
+                'core:review': () => ReviewCardPart.view(h, model.reviewCard, { panel: inputs.panel, wrap: message => inputs.wrap(fromReviewCard(message)) }),
+                'core:holds': () =>
+                  HoldsPart.view(h, model.holds, {
+                    threadId: model.threadView.threadId,
+                    panel: inputs.panel,
+                    wrap: message => inputs.wrap(ThreadPanelMessage.GotHoldsMessage({ message })),
+                  }),
+              }),
+            ),
         ),
-      h.div.class(styles.composerColumn).children(
-        h.div
-          .class(styles.dock)
-          .attr('data-part', 'composer-dock')
-          .children(
-            inputs.region(ThreadRegions.composerDock, {
-              'core:goal': () =>
-                model.threadView.threadId === ''
-                  ? null
-                  : h.div
-                      .key(`goal-chip:${inputs.panel}`)
-                      .attr('data-goal-chip-island', '')
-                      .children(GoalChip(h, { key: `goal-chip:${inputs.panel}`, props: { panel: inputs.panel } })),
-              'core:reminders': () =>
-                model.threadView.threadId === ''
-                  ? null
-                  : h.div.key(`reminders:${inputs.panel}:${model.threadView.threadId}:${model.reminders}`).children(
-                      Reminders(h, {
-                        key: `reminders:${inputs.panel}:${model.threadView.threadId}:${model.reminders}`,
-                        props: { threadId: model.threadView.threadId, version: model.reminders },
-                      }),
+      h.div
+        .class(styles.composerColumn)
+        .style(columnStyle(model))
+        .children(
+          h.div
+            .class(styles.dock)
+            .attr('data-part', 'composer-dock')
+            .children(
+              inputs.region(ThreadRegions.composerDock, {
+                'core:goal': () =>
+                  model.threadView.threadId === ''
+                    ? null
+                    : h.div
+                        .key(`goal-chip:${inputs.panel}`)
+                        .attr('data-goal-chip-island', '')
+                        .children(GoalChip(h, { key: `goal-chip:${inputs.panel}`, props: { panel: inputs.panel } })),
+                'core:reminders': () =>
+                  model.threadView.threadId === ''
+                    ? null
+                    : h.div.key(`reminders:${inputs.panel}:${model.threadView.threadId}:${model.reminders}`).children(
+                        Reminders(h, {
+                          key: `reminders:${inputs.panel}:${model.threadView.threadId}:${model.reminders}`,
+                          props: { threadId: model.threadView.threadId, version: model.reminders },
+                        }),
+                      ),
+                'core:live': () =>
+                  model.threadView.threadId === ''
+                    ? null
+                    : h.div.key(`live:${inputs.panel}:${model.threadView.threadId}`).children(
+                        LiveWork(h, {
+                          key: `live:${inputs.panel}:${model.threadView.threadId}`,
+                          props: { threadId: model.threadView.threadId },
+                          onEmit: event => inputs.wrap(ThreadPanelMessage.OpenedPanel({ kind: event.kind, params: event.params })),
+                        }),
+                      ),
+              }),
+            ),
+          model.following
+            ? null
+            : h.button
+                .attr('type', 'button')
+                .attr('id', scopedId('to-bottom'))
+                .class(classes(styles.toBottom, phoneTargets))
+                .attr('aria-label', 'Back to the newest message')
+                .attr('title', 'Back to the newest message')
+                .on('click', inputs.wrap(ThreadPanelMessage.PressedBottom()))
+                .children(h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true')),
+          inputs.region(ThreadRegions.composer, {
+            'core:notices': () =>
+              ThreadViewPart.view(h, model.threadView, { part: 'notices', showStarters: inputs.showStarters, panel: inputs.panel, wrap: toThreadView }),
+            'core:composer': () =>
+              h.div
+                .class(styles.card)
+                .attr('data-part', 'composer-card')
+                .dropTarget({ accepts: ['Files'] })
+                .on('drop', ({ files }) => toThreadView(ThreadViewMessage.GotFiles({ files })))
+                .children(
+                  ThreadViewPart.view(h, model.threadView, { part: 'composer', panel: inputs.panel, wrap: toThreadView }),
+                  h.div
+                    .class(styles.bar)
+                    .attr('data-part', 'composer-bar')
+                    .children(
+                      h.div.class(classes(styles.barStart, phoneTargets)).children(
+                        inputs.region(ThreadRegions.composerStart, {
+                          'core:attach': () => ComposerBar.attach(h, model.threadView, toThreadView),
+                          'core:plan': () => contextView(h, { panel: inputs.panel, part: 'plan', wrap: inputs.wrap }),
+                        }),
+                      ),
+                      h.div.class(classes(styles.barEnd, phoneTargets)).children(
+                        inputs.region(ThreadRegions.composerEnd, {
+                          'core:model': () => inputs.model(),
+                          'core:context': () => contextView(h, { panel: inputs.panel, part: 'meter', wrap: inputs.wrap }),
+                          'core:send': () => h.span.class(styles.host).children(...ComposerBar.send(h, model.threadView, toThreadView)),
+                        }),
+                      ),
                     ),
-              'core:live': () =>
-                model.threadView.threadId === ''
-                  ? null
-                  : h.div.key(`live:${inputs.panel}:${model.threadView.threadId}`).children(
-                      LiveWork(h, {
-                        key: `live:${inputs.panel}:${model.threadView.threadId}`,
-                        props: { threadId: model.threadView.threadId },
-                        onEmit: event => inputs.wrap(ThreadPanelMessage.OpenedPanel({ kind: event.kind, params: event.params })),
-                      }),
-                    ),
-            }),
-          ),
-        model.following
-          ? null
-          : h.button
-              .attr('type', 'button')
-              .attr('id', scopedId('to-bottom'))
-              .class(classes(styles.toBottom, phoneTargets))
-              .attr('aria-label', 'Back to the newest message')
-              .attr('title', 'Back to the newest message')
-              .on('click', inputs.wrap(ThreadPanelMessage.PressedBottom()))
-              .children(h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true')),
-        inputs.region(ThreadRegions.composer, {
-          'core:notices': () =>
-            ThreadViewPart.view(h, model.threadView, { part: 'notices', showStarters: inputs.showStarters, panel: inputs.panel, wrap: toThreadView }),
-          'core:composer': () =>
-            h.div
-              .class(styles.card)
-              .attr('data-part', 'composer-card')
-              .dropTarget({ accepts: ['Files'] })
-              .on('drop', ({ files }) => toThreadView(ThreadViewMessage.GotFiles({ files })))
-              .children(
-                ThreadViewPart.view(h, model.threadView, { part: 'composer', panel: inputs.panel, wrap: toThreadView }),
-                h.div
-                  .class(styles.bar)
-                  .attr('data-part', 'composer-bar')
-                  .children(
-                    h.div.class(classes(styles.barStart, phoneTargets)).children(
-                      inputs.region(ThreadRegions.composerStart, {
-                        'core:attach': () => ComposerBar.attach(h, model.threadView, toThreadView),
-                        'core:plan': () => contextView(h, { panel: inputs.panel, part: 'plan', wrap: inputs.wrap }),
-                      }),
-                    ),
-                    h.div.class(classes(styles.barEnd, phoneTargets)).children(
-                      inputs.region(ThreadRegions.composerEnd, {
-                        'core:model': () => inputs.model(),
-                        'core:context': () => contextView(h, { panel: inputs.panel, part: 'meter', wrap: inputs.wrap }),
-                        'core:send': () => h.span.class(styles.host).children(...ComposerBar.send(h, model.threadView, toThreadView)),
-                      }),
-                    ),
-                  ),
-              ),
-        }),
-        inputs.region(ThreadRegions.composerMeter, {
-          'core:meter': () =>
-            model.threadView.threadId === ''
-              ? null
-              : h.div
-                  .key(`meter:${inputs.panel}:${model.threadView.threadId}`)
-                  .children(MeterLine(h, { key: `meter:${inputs.panel}:${model.threadView.threadId}`, props: { threadId: model.threadView.threadId } })),
-        }),
-      ),
+                ),
+          }),
+          inputs.region(ThreadRegions.composerMeter, {
+            'core:meter': () =>
+              model.threadView.threadId === ''
+                ? null
+                : h.div
+                    .key(`meter:${inputs.panel}:${model.threadView.threadId}`)
+                    .children(MeterLine(h, { key: `meter:${inputs.panel}:${model.threadView.threadId}`, props: { threadId: model.threadView.threadId } })),
+          }),
+        ),
+    )
+}
+
+/** A width the reader chose overrides the column's default measure, for the transcript and the composer alike. */
+const columnStyle = (model: ThreadPanelModel) => (model.columnWidth === null ? {} : { maxWidth: `${model.columnWidth}px` })
+
+/** DSH's width handle (`views/column-handle-component.ts`, lazy): a narrow pane has no room to resize, so it draws none. */
+const columnHandle = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
+  const width = model.columnWidth ?? defaultColumn
+  return h.div
+    .key(`column-handle:${inputs.panel}`)
+    .class(styles.columnHandle)
+    .style({ left: `calc(50% + min(${width}px, 100%) / 2)` })
+    .children(
+      ColumnHandle(h, {
+        key: `column-handle:${inputs.panel}`,
+        props: { id: scopedId('column-handle'), width, min: narrowestColumn, max: widestColumn },
+        onEmit: event => inputs.wrap(ThreadPanelMessage.ResizedColumn({ width: event.width })),
+      }),
     )
 }
 

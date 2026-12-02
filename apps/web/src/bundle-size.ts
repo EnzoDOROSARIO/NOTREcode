@@ -165,8 +165,13 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Initial 335 200 → 335 300 for the turn fold (slice 10): 335 200 → 335 256 B gz, the timeline chunk's fold over a
  * turn's thoughts, interim text and failed calls and its failed count (the replay page imports the timeline statically,
  * so that chunk counts as initial).
+ *
+ * Initial 335 300 → 335 800 for the column width handle (slice 11): 335 256 → 335 736 B gz, all in the thread panel's
+ * chunk: the panel's width (Model field, message, clamp, the stored default and the Command that keeps it) and the lazy
+ * handle's host. Tried first: the handle itself (its drag, keys and separator) is a lazy component
+ * (`views/column-handle-component.ts`, 361 B gz saved), and arrow keys send absolute widths (one message fewer).
  */
-export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 335_300 } as const
+export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 335_800 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
