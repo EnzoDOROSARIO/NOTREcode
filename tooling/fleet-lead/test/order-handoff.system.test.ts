@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Digest } from 'effect/crypto'
 import { Effect, FileSystem, Layer, Path, Queue, Schema, Stream, type Scope } from 'effect'
+import { backlogStart } from '../../../plugins/backlog/src/contracts.ts'
 import { type OrdersRequest } from '../../../plugins/plans/src/contracts.ts'
 import { PlanOrders } from '../../../plugins/plans/src/orders.ts'
 import { BacklogStartInput, HandoffPacket } from '../order-handoff.ts'
@@ -263,6 +264,140 @@ describe('order hand-off: dispatch from the preview packet', () => {
         assert.strictEqual(unknown.exitCode, 3)
         assert.include(unknown.stderr, 'has no order keyed "other"')
         assert.include(unknown.stderr, 'handoff', 'the refusal names the key the packet carries')
+      }),
+    60_000,
+  )
+})
+
+/** The owning contract's own decoder: a printed input a `backlog.start` caller could not decode is not one. */
+const decodeContractStart = Schema.decodeUnknownSync(Schema.fromJsonString(backlogStart.input))
+
+/** Everything a dispatch must leave alone: the commits, the uncommitted tree and the landing bookmark's tip. */
+const repositoryState = (root: string, landing: string) =>
+  Effect.gen(function* () {
+    const commits = yield* jj(['log', '--no-graph', '-r', 'all()', '-T', 'commit_id ++ "\\n"'], root)
+    const summary = yield* jj(['diff', '--summary'], root)
+    const tip = yield* jj(['log', '--no-graph', '-r', `bookmarks(exact:"${landing}")`, '-T', 'commit_id'], root)
+    return { commits: commits.split('\n').sort(), summary, tip }
+  })
+
+describe('order hand-off: dispatch bound to the operator’s worker and account', () => {
+  live(
+    'emits one execution naming the worker, the account and the packet model, with no top-level host or model',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const workspace = yield* scratchWorkspace()
+        const orderOne = order(['tooling/fleet-lead/order-handoff.ts'], { model: 'deepseek-v4.1-flash', hostHint: 'vibe-linux' })
+        const packet = yield* packetFor({ base: workspace.baseline, landing: workspace.landing, orders: [orderOne] })
+        const file = yield* packetFile(packet)
+        const root = yield* jj(['root'], workspace.root)
+        const before = yield* repositoryState(workspace.root, workspace.landing)
+        const packetBefore = yield* fs.readFileString(file)
+
+        const ran = yield* runTool([file, 'handoff', workspace.root, 'dispatch', '--worker', 'vibe-linux', '--account', 'owner-a'], workspace.root)
+        const input = startInputOf(ran)
+        assert.deepStrictEqual(Object.keys(input).sort(), ['agent', 'base', 'execution', 'id', 'instructions', 'project', 'wait'])
+        assert.strictEqual(input['id'], 'b-handoff')
+        assert.strictEqual(input['agent'], 'codex')
+        assert.strictEqual(input['base'], workspace.landing)
+        assert.strictEqual(input['project'], root)
+        assert.isFalse('host' in input, 'the binding carries the host: a top-level host would bill a second slot')
+        assert.isFalse('model' in input, 'the binding is exclusive with a top-level model')
+        const execution = input['execution']
+        assert.strictEqual(execution?.workerId, 'vibe-linux')
+        assert.strictEqual(execution?.account, 'owner-a')
+        assert.strictEqual(execution?.model, 'deepseek-v4.1-flash', 'the attempt runs the packet order’s model')
+        assert.deepStrictEqual(execution === undefined ? [] : Object.keys(execution).sort(), ['account', 'model', 'workerId'])
+        assert.strictEqual(ran.stderr, '', 'a clean bound dispatch says nothing on stderr')
+
+        // The preview the tool printed decodes with the owning contract, not with this test's reading of it.
+        const decoded = decodeContractStart(ran.stdout.trim(), { onExcessProperty: 'error' })
+        assert.deepStrictEqual(decoded.execution, { workerId: 'vibe-linux', account: 'owner-a', model: 'deepseek-v4.1-flash' })
+
+        // Data only: the commits, the uncommitted tree, the bookmark and the packet are exactly where they were.
+        assert.deepStrictEqual(yield* repositoryState(workspace.root, workspace.landing), before, 'a bound preview mutated nothing')
+        assert.strictEqual(yield* fs.readFileString(file), packetBefore, 'the packet file is untouched')
+      }),
+    60_000,
+  )
+
+  live(
+    'leaves the model out of the execution when the order names none, keeping the local shape otherwise',
+    () =>
+      Effect.gen(function* () {
+        const workspace = yield* scratchWorkspace()
+        const packet = yield* packetFor({ base: workspace.baseline, landing: workspace.landing, orders: [order(['tooling/fleet-lead/order-handoff.ts'])] })
+        const file = yield* packetFile(packet)
+
+        const ran = yield* runTool([file, 'handoff', workspace.root, 'dispatch', '--worker', 'vibe-linux', '--account', 'owner-b'], workspace.root)
+        const input = startInputOf(ran)
+        assert.isNull(packet.orders[0]?.model ?? null, 'the fixture order carries no model')
+        assert.deepStrictEqual(input['execution'], { workerId: 'vibe-linux', account: 'owner-b' })
+        assert.deepStrictEqual(decodeContractStart(ran.stdout.trim(), { onExcessProperty: 'error' }).execution, {
+          workerId: 'vibe-linux',
+          account: 'owner-b',
+        })
+        assert.strictEqual(ran.stderr, '')
+      }),
+    60_000,
+  )
+
+  live(
+    'refuses one option alone, a duplicate, an empty value and any other argument, and prints nothing',
+    () =>
+      Effect.gen(function* () {
+        const workspace = yield* scratchWorkspace()
+        const packet = yield* packetFor({ base: workspace.baseline, landing: workspace.landing, orders: [order(['tooling/fleet-lead/order-handoff.ts'])] })
+        const file = yield* packetFile(packet)
+        const before = yield* repositoryState(workspace.root, workspace.landing)
+
+        const refusals: ReadonlyArray<{ readonly extra: ReadonlyArray<string>; readonly says: string }> = [
+          { extra: ['--worker', 'vibe-linux'], says: '--account' },
+          { extra: ['--account', 'owner-a'], says: '--worker' },
+          { extra: ['--worker', 'vibe-linux', '--worker', 'vibe-mac', '--account', 'owner-a'], says: 'once' },
+          { extra: ['--worker', 'vibe-linux', '--account', 'owner-a', '--account', 'owner-b'], says: 'once' },
+          { extra: ['--worker', '', '--account', 'owner-a'], says: 'value' },
+          { extra: ['--worker', 'vibe-linux', '--account', ''], says: 'value' },
+          { extra: ['--worker', '--account', 'owner-a'], says: 'value' },
+          { extra: ['--worker', 'vibe-linux', '--account', 'owner-a', '--host', 'vibe-linux'], says: '--host' },
+          { extra: ['--worker', 'vibe-linux', '--account', 'owner-a', '--model', 'deepseek-v4.1-flash'], says: '--model' },
+          { extra: ['vibe-linux'], says: 'only --worker' },
+        ]
+        for (const refusal of refusals) {
+          const ran = yield* runTool([file, 'handoff', workspace.root, 'dispatch', ...refusal.extra], workspace.root)
+          assert.strictEqual(ran.exitCode, 2, `${refusal.extra.join(' ')} was not a usage refusal: ${ran.stderr}`)
+          assert.strictEqual(ran.stdout, '', `${refusal.extra.join(' ')} printed an input`)
+          assert.include(ran.stderr, refusal.says, `the refusal for ${refusal.extra.join(' ')} does not say ${refusal.says}: ${ran.stderr}`)
+        }
+        assert.deepStrictEqual(yield* repositoryState(workspace.root, workspace.landing), before, 'every refusal mutated nothing')
+      }),
+    60_000,
+  )
+
+  live(
+    'keeps the packet digest and the landing base gates with the binding on, printing no execution',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const workspace = yield* scratchWorkspace()
+        const packet = yield* packetFor({ base: workspace.baseline, landing: workspace.landing, orders: [order(['tooling/fleet-lead/order-handoff.ts'])] })
+        const file = yield* packetFile(packet)
+
+        yield* fs.writeFileString(file, JSON.stringify({ ...packet, orders: [{ ...packet.orders[0], agent: 'vibe' }] }))
+        const forged = yield* runTool([file, 'handoff', workspace.root, 'dispatch', '--worker', 'vibe-linux', '--account', 'owner-a'], workspace.root)
+        assert.strictEqual(forged.exitCode, 3, 'a stale digest is refused before any binding is printed')
+        assert.strictEqual(forged.stdout, '')
+        assert.include(forged.stderr, 'does not match its digest')
+
+        yield* fs.writeFileString(file, JSON.stringify(packet))
+        yield* write(workspace.root, 'moved.txt', 'later\n')
+        yield* jj(['describe', '-m', 'later work'], workspace.root)
+        yield* jj(['bookmark', 'set', workspace.landing, '-r', '@'], workspace.root)
+        const stale = yield* runTool([file, 'handoff', workspace.root, 'dispatch', '--worker', 'vibe-linux', '--account', 'owner-a'], workspace.root)
+        assert.strictEqual(stale.exitCode, 4, 'a landing bookmark off the packet base is still refused with a binding')
+        assert.strictEqual(stale.stdout, '')
+        assert.include(stale.stderr, 'not the packet base')
       }),
     60_000,
   )
