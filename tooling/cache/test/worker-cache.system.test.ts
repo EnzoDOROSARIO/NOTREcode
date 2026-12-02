@@ -76,8 +76,10 @@ const git = (cwd: string, args: ReadonlyArray<string>) => command({ command: 'gi
 
 /**
  * Every installed `node_modules` this checkout has, symlinked into the worktree: resolution starts at the importing
- * file's own directory, so a package directory without one cannot load its dependencies. They are ignored files, so the
- * worktree stays clean and no key sees them.
+ * file's own directory, so a package directory without one cannot load its dependencies. Only a package's own
+ * `node_modules` (one beside a `package.json`) is an installation: a build cache such as the docs site's
+ * `docs/site/node_modules/.astro`, which a concurrent test can create between two worktrees of one reviewed SHA, would
+ * otherwise appear in the later worktree only, as an untracked file the reviewed commit does not hold.
  */
 const mirrorInstalled = (input: { readonly root: string }) =>
   Effect.gen(function* () {
@@ -91,7 +93,8 @@ const mirrorInstalled = (input: { readonly root: string }) =>
           const installed = path.join(repository, child)
           if (entry === 'node_modules') {
             const target = path.join(input.root, child)
-            if (!(yield* fs.exists(target))) yield* fs.symlink(installed, target)
+            const isInstall = yield* fs.exists(path.join(repository, relative, 'package.json'))
+            if (isInstall && !(yield* fs.exists(target))) yield* fs.symlink(installed, target)
             continue
           }
           if (entry.startsWith('.') || child.split('/').length > 4) continue
