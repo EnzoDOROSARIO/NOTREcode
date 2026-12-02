@@ -17,7 +17,7 @@ const QuotaWindow = Schema.Struct({
 })
 
 const Quota = Schema.Struct({
-  state: Schema.Literals(['known', 'unknown']),
+  state: Schema.Literals(['known', 'unreported', 'unknown']),
   windows: Schema.Array(QuotaWindow),
   exhausted: Schema.Boolean,
   remainingPercent: Schema.NullOr(Schema.Number),
@@ -72,6 +72,7 @@ const quotaText = (view: Schema.Schema.Type<typeof AccountView>) => {
   if (view.quota === null) return 'quota not read'
   if (view.quota.state === 'unknown') return 'quota unknown'
   if (view.quota.exhausted) return 'quota spent'
+  if (view.quota.state === 'unreported') return 'quota not reported by CLI'
   if (view.quota.remainingPercent === null) return 'remaining amount unavailable'
   if (view.quota.remainingPercent > 0 && view.quota.remainingPercent < 1) return '<1% left'
   return `${Math.round(view.quota.remainingPercent)}% left`

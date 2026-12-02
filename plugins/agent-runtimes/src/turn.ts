@@ -97,7 +97,7 @@ const noAccount: ExternalAccountLease = { account: null, environment: {} }
  * it is read again, by account id, immediately before the CLI starts.
  */
 const QuotaAdmission = Schema.Union([
-  Schema.TaggedStruct('ready', { account: Schema.String, host: Schema.String }),
+  Schema.TaggedStruct('ready', { account: Schema.String, host: Schema.String, quota: Schema.optionalKey(Schema.Literal('unreported')) }),
   Schema.TaggedStruct('held', { until: Schema.Number }),
   Schema.TaggedStruct('refused', {
     // A fixed tag, never the seam's own text: the journal keeps why, and the message it gave, apart.
@@ -230,7 +230,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      * The account a strict turn proved ready, with the host it proved it on. Null outside strict mode, where the turn
      * leases whatever routing answers; in strict mode every lease names this account instead of a fresh choice.
      */
-    let pinned: { readonly account: string; readonly host: string } | null = null
+    let pinned: Extract<QuotaAdmission, { readonly _tag: 'ready' }> | null = null
     /**
      * The executor this turn was bound to, when its start named one: the account and the worker that profile lives on. A
      * bound turn is strict (it proves the account's headroom first), leases that account only, and refuses rather than run
@@ -678,7 +678,8 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                 hint: 'Check the account plugin routes this agent to an account (`mao accounts list`), then call agent.run again.',
               }
             // A profile living on a fleet worker is a different host: the turn runs there, so the pin keeps both.
-            return { _tag: 'ready' as const, account: answer.success.account, host: answer.success.host ?? 'local' }
+            const ready = { _tag: 'ready' as const, account: answer.success.account, host: answer.success.host ?? 'local' }
+            return answer.success.quota === undefined ? ready : { ...ready, quota: answer.success.quota }
           }),
         { output: QuotaAdmission },
       )
@@ -698,7 +699,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       let check = 1
       while (pinned === null) {
         const admission: QuotaAdmission = yield* admit(check)
-        if (admission._tag === 'ready') pinned = { account: admission.account, host: admission.host }
+        if (admission._tag === 'ready') pinned = admission
         else if (admission._tag === 'refused') return yield* new ExternalAgentFailure({ message: admission.message, hint: admission.hint })
         else {
           // A reset this turn already waited through would spin a plan nobody refreshed: refuse instead of asking again.
@@ -730,6 +731,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             : `${input.agent} runs ${binding.account} on ${pinned.host}, and this start named ${binding.workerId}, so this turn was not started`,
         hint: `Start it where the account lives (execution: { workerId: "${pinned.host}", account: "${pinned.account}" }), or move that account to ${binding.workerId} first (\`mao accounts list\` shows where each one lives). Nothing ran, so retrying repeats no work.`,
       })
+    if (pinned?.quota === 'unreported') yield* scope.record('quota-admission', { quota: pinned.quota, account: pinned.account, host: pinned.host })
 
     /**
      * The dispatch this drive recorded, and the fence every CLI start passes: one intent per drive, written before the
@@ -814,11 +816,12 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         message: `the external agent exited with ${outcome.exitCode === null ? 'a signal' : `code ${outcome.exitCode}`}${outcome.signal === null ? '' : ` (${outcome.signal})`}${outcome.stderr === '' ? '' : ` (stderr: ${outcome.stderr})`}`,
         hint: failureHint(deps.binary, fullAccess, deps.protocol.failureHint),
       })
-    return {
+    const output = {
       sessionId: storedSession,
       exitCode: outcome.exitCode,
       toolCalls: settled.value.toolCalls,
       account: outcome.account ?? null,
       ranOn: outcome.ranOn ?? 'local',
     }
+    return pinned?.quota === undefined ? output : { ...output, quota: pinned.quota }
   })

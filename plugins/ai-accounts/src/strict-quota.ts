@@ -41,15 +41,14 @@ export interface StrictReading {
 }
 
 export type StrictAccount =
-  | { readonly _tag: 'Eligible'; readonly id: string }
+  | { readonly _tag: 'Eligible'; readonly id: string; readonly quota: 'known' | 'unreported' }
   /** Otherwise eligible, but every plan window is spent: this account is ready again at `resetAt`. */
   | { readonly _tag: 'Held'; readonly id: string; readonly resetAt: number; readonly reason: string }
   | { readonly _tag: 'Ineligible'; readonly skipped: Skipped }
 
 /**
- * One account, decided on its own readings: eligible only when routing would take it *and* its own reading proves plan
- * headroom now. A signed-out, disabled, unread, stale or unknown account is ineligible; a spent one with a reset the CLI
- * named is held for it.
+ * Require a signed-in profile and either fresh plan headroom or an explicit lack of quota reporting. A failed read is
+ * not the lack of a reporting capability; a provider refusal still holds the account even with no plan windows.
  */
 export const strictAccount = (reading: StrictReading): StrictAccount => {
   const { view, now } = reading
@@ -62,20 +61,21 @@ export const strictAccount = (reading: StrictReading): StrictAccount => {
   if (auth.state !== 'authenticated') return skip(`sign-in unknown: ${auth.detail}`)
   const quota = view.quota
   if (quota === null) return skip('no quota reading yet; read it with accounts.quota')
-  if (quota.state !== 'known') return skip(`quota unknown${quota.reason === null ? '' : `: ${quota.reason}`}`)
-  if (pastAReset(quota, now))
-    return skip(`a plan window reset after its last reading (${new Date(quota.checkedAt).toISOString()}); refresh it with accounts.refresh`)
-  if (now - quota.checkedAt >= reading.quotaTtlMs)
-    return skip(`quota reading from ${new Date(quota.checkedAt).toISOString()} is stale; refresh it with accounts.refresh`)
+  if (quota.state === 'unknown') return skip(`quota unknown${quota.reason === null ? '' : `: ${quota.reason}`}`)
   const held = holds(quota, now)
   if (held.length > 0) {
     const resetAt = Math.max(...held)
     return { _tag: 'Held', id, resetAt, reason: `quota exhausted until ${new Date(resetAt).toISOString()}${quota.reason === null ? '' : ` (${quota.reason})`}` }
   }
+  if (pastAReset(quota, now))
+    return skip(`a plan window reset after its last reading (${new Date(quota.checkedAt).toISOString()}); refresh it with accounts.refresh`)
+  if (now - quota.checkedAt >= reading.quotaTtlMs)
+    return skip(`quota reading from ${new Date(quota.checkedAt).toISOString()} is stale; refresh it with accounts.refresh`)
   if (quota.exhausted) return skip(quota.reason ?? 'quota exhausted and no reset is known; wait for a reset or add another account')
+  if (quota.state === 'unreported') return { _tag: 'Eligible', id, quota: quota.state }
   if (quota.remainingPercent === null) return skip('its last reading has no plan window, so no headroom is proven; read it with accounts.quota')
   if (quota.remainingPercent <= 0) return skip(quota.reason ?? 'no plan headroom left')
-  return { _tag: 'Eligible', id }
+  return { _tag: 'Eligible', id, quota: quota.state }
 }
 
 export interface StrictVerdict {

@@ -73,6 +73,7 @@ interface StreamProgram {
   readonly binary: string
   readonly args: ReadonlyArray<string>
   readonly stdin: string | null
+  readonly keepStdinOpen?: boolean | undefined
   readonly stdoutAs: 'stdout' | 'stderr'
   readonly env: Record<string, string | Redacted.Redacted<string> | undefined>
   /** True for an ordinary run, whose environment is merged under the worker's; false for a bound launch, which gets exactly `env`. */
@@ -513,13 +514,14 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
        */
       const runOne = (launch: StreamProgram) =>
         Effect.gen(function* () {
+          const input = launch.stdin === null ? null : Stream.make(new TextEncoder().encode(launch.stdin))
           const spawned = yield* Effect.result(
             spawner.spawn(
               ChildProcess.make(launch.binary, launch.args, {
                 cwd: directory,
                 env: launch.env,
                 extendEnv: launch.extendEnv,
-                stdin: launch.stdin === null ? 'ignore' : 'pipe',
+                stdin: input === null ? 'ignore' : launch.keepStdinOpen === true ? { stream: input, endOnDone: false } : 'pipe',
                 stdout: 'pipe',
                 stderr: 'pipe',
                 forceKillAfter: '1 second',
@@ -533,7 +535,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
               Effect.result(handle.exitCode),
               forward(handle.stdout, launch.stdoutAs),
               forward(handle.stderr, 'stderr'),
-              launch.stdin === null ? Effect.void : Stream.run(Stream.make(new TextEncoder().encode(launch.stdin)), handle.stdin).pipe(Effect.ignore),
+              input === null || launch.keepStdinOpen === true ? Effect.void : Stream.run(input, handle.stdin).pipe(Effect.ignore),
             ],
             { concurrency: 'unbounded' },
           )
@@ -562,6 +564,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
         binary: message.binary,
         args: message.args,
         stdin: message.stdin,
+        keepStdinOpen: message.keepStdinOpen,
         stdoutAs: 'stdout',
         env: { ...requested, PWD: directory },
         extendEnv: true,
@@ -601,7 +604,7 @@ export const runWorker = Effect.fn('fleet worker serve')(function* (options: Wor
             args: message.args,
             environment: yield* WorkerClaudeProfile.trustedEnvironment,
           })
-          return { binary: resolved.binary, args: resolved.args, stdin: message.stdin, stdoutAs: 'stdout' as const, env: resolved.env, extendEnv: false }
+          return { ...plain(), binary: resolved.binary, args: resolved.args, env: resolved.env, extendEnv: false }
         }),
       )
       if (launch._tag === 'Failure') {

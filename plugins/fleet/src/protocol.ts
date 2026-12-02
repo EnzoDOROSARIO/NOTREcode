@@ -220,6 +220,7 @@ export const CoordinatorMessage = Schema.Union([
     /** `null` removes an inherited name; a value overrides it. The rest of the environment is inherited. */
     env: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
     stdin: Schema.NullOr(Schema.String),
+    keepStdinOpen: Schema.optionalKey(Schema.Boolean),
     cwd: Schema.String,
     timeoutMs: Schema.optional(Schema.Number),
     /**

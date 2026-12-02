@@ -645,6 +645,7 @@ export const fleetPlugin = (options: FleetOptions) =>
                 setup: input.setup,
                 env: input.env ?? {},
                 stdin: input.stdin ?? null,
+                keepStdinOpen: input.keepStdinOpen,
                 cwd,
                 timeoutMs: input.timeoutMs ?? commandTimeoutMs,
                 // Absent stays absent: no caller but a turn that needs a report file collects anything.

@@ -180,6 +180,34 @@ describe('fleet.exec', () => {
     deadline,
   )
 
+  it.live(
+    'keeps probe stdin open after its request until the worker deadline',
+    () =>
+      live(
+        Effect.gen(function* () {
+          const cluster = yield* startCluster({ workers: 1 })
+          const workspace = yield* makeWorkspace([])
+          const events = Array.from(
+            yield* Stream.runCollect(
+              cluster.kernel.stream(fleetExec, {
+                workerId: 'worker-1',
+                binary: process.execPath,
+                args: ['-e', 'process.stdin.once("data", () => console.log("reply")); process.stdin.once("end", () => process.exit(0))'],
+                stdin: 'query\n',
+                keepStdinOpen: true,
+                workspace: workspace.root,
+                timeoutMs: 1_000,
+              }),
+            ),
+          )
+          const stdout = events.flatMap(event => (event._tag === 'Stdout' ? [event.text] : [])).join('')
+          assert.strictEqual(stdout, 'reply\n')
+          assert.deepInclude(events.at(-1), { _tag: 'Exited', timedOut: true })
+        }),
+      ),
+    deadline,
+  )
+
   // 15 s: a real worker over a loopback WebSocket plus a real `node` process group to kill.
   it.live(
     'interrupting the stream sends a Cancel that kills the process group, and the exited child is gone',

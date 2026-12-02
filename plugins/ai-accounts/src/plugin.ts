@@ -205,6 +205,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         cliTimeout: decoded.cliTimeoutMs ?? 20_000,
         loginTimeout: decoded.loginTimeoutMs ?? 15 * minute,
         cli: decoded.cli ?? {},
+        vibeAppServer: decoded.vibeAppServer,
         defaultProfiles: yield* Logins.defaults(yield* Path.Path),
         declarations: profile?.accounts ?? [],
       }
@@ -380,6 +381,17 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
                     ),
               ),
             )
+          const confirm = (answer: StrictAnswer) =>
+            Effect.gen(function* () {
+              if (answer._tag === 'None') return answer
+              const again = (yield* accounts.list({ kind, host })).find(view => view.account.id === answer.lease.account)
+              const checked = again === undefined ? null : strictAccount({ view: again, now: yield* Clock.currentTimeMillis, quotaTtlMs: settings.quotaTtlMs })
+              if (checked === null) return noStrictAnswer(verdict.skipped, null)
+              if (checked._tag === 'Held') return noStrictAnswer([{ account: checked.id, reason: checked.reason }], checked.resetAt)
+              if (checked._tag === 'Ineligible') return noStrictAnswer([checked.skipped], null)
+              if (checked.quota === 'unreported') return { ...answer, lease: { ...answer.lease, quota: checked.quota } }
+              return answer
+            })
           const required = input.requiredAccount
           if (required !== undefined) {
             const wanted = readings.find(reading => reading.view.account.id === required)
@@ -391,20 +403,18 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             const answer = yield* choose([required])
             if (answer._tag === 'None') return answer
             // The ranking may not hand back another account: a required account is leased as itself or not at all.
-            return answer.lease.account === required ? answer : noStrictAnswer([{ account: required, reason: 'the ranking returned another account' }], null)
+            return answer.lease.account === required
+              ? yield* confirm(answer)
+              : noStrictAnswer([{ account: required, reason: 'the ranking returned another account' }], null)
           }
           if (verdict.eligible.length === 0) return noStrictAnswer(verdict.skipped, verdict.resetAt)
           const answer = yield* choose(verdict.eligible)
           if (answer._tag === 'None') return noStrictAnswer([...verdict.skipped, ...answer.skipped], verdict.resetAt)
-          // Recheck what routing returned: a strict turn never runs on an account this check would refuse.
-          const again = (yield* accounts.list({ kind, host })).find(view => view.account.id === answer.lease.account)
-          const checked = again === undefined ? null : strictAccount({ view: again, now: yield* Clock.currentTimeMillis, quotaTtlMs: settings.quotaTtlMs })
-          if (checked === null || checked._tag !== 'Eligible') return noStrictAnswer(verdict.skipped, verdict.resetAt)
-          return answer
+          return yield* confirm(answer)
         })
 
       /**
-       * A strict lease: no ambient login, no paid overage, and no account whose own reading does not prove headroom now.
+       * A strict lease: no ambient login, no paid overage, and no failed quota read. A signed-in CLI that cannot report quota is explicit.
        * An exact `requiredAccount` is answered as itself, or refused with the reason and its own reset.
        */
       const strictLease = (agent: string, kind: CliKind, input: StrictLeaseInput) =>

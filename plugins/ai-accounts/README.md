@@ -170,8 +170,9 @@ A subscription is not a model route: its turns run through the official CLI as a
 
 1. `accounts.select` lists the accounts of the kind on the host (`local` by default: a local CLI turn needs a local
    profile), drops disabled, excluded, signed-out (`auth.state === 'unauthenticated'`) and exhausted ones, and asks
-   `accounts.rank` with the configured strategy. `unknown` auth and quota are usable: Vibe has no status command and
-   Copilot/Vibe expose no quota through the CLI.
+   `accounts.rank` with the configured strategy. Ordinary routing can use `unknown` auth and quota; strict routing
+   refuses them. Strict Vibe leases can use `unreported` quota only after the CLI identifies a sign-in owned by that
+   profile. The run records that distinction, and known exhaustion still takes precedence.
 2. Status and quota are what `accounts.status`/`accounts.quota`, turn reports and runtime refusals recorded; see
    [Keeping quota fresh](#keeping-quota-fresh).
 3. An account is exhausted when a plan window (session, weekly, monthly; never a model-scoped one) is at 100% and the
@@ -201,9 +202,9 @@ the option off: a remote account is not leased, and with no local account the CL
 The worker must be connected (`fleet.workers`) and run a maocode with `fleet.exec`; without the fleet plugin, or with a
 worker disconnected, the turn fails with the way out.
 
-Status and quota read on the worker that holds the profile: status is one shell command through `fleet.run`, and a quota
-is the driver's exchange through `fleet.exec` (Claude's `get_usage`, Codex's app-server), so a remote account reports its
-real windows. A probe with no stdin lines starts with its stdin closed, here and on a worker, so a one-reply command that
+Status and quota read on the worker that holds the profile through `fleet.run` for one-shot commands or `fleet.exec`
+for exchanges (Claude's `get_usage`, Codex's app-server, or Vibe 3.1.5+ `setup/status`). Vibe's status read starts no
+session or turn, consumes no key values, and does not treat the host's ambient keyring as a profile sign-in. A probe with no stdin lines starts with its stdin closed, here and on a worker, so a one-reply command that
 prints once it sees end-of-file answers; `unknown` keeps a real failure's reason and the command to run by hand.
 
 ## Keeping quota fresh

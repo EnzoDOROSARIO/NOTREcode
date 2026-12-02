@@ -84,14 +84,14 @@ export type ExtraUsage = typeof ExtraUsage.Type
 
 export const Quota = Schema.Struct({
   account: AccountId,
-  /** `unknown` is honest: the CLI exposes no quota for this kind or host, or the read failed (see `reason`). */
-  state: Schema.Literals(['known', 'unknown']),
+  /** `unreported`: the signed-in CLI has no quota read. `unknown`: the plugin could not obtain a trustworthy reading. */
+  state: Schema.Literals(['known', 'unreported', 'unknown']),
   windows: Schema.Array(QuotaWindow),
   extraUsage: Schema.NullOr(ExtraUsage),
   /** The plan is spent (or a runtime reported a quota error) and routing skips the account until `exhaustedUntil`. */
   exhausted: Schema.Boolean,
   exhaustedUntil: Schema.NullOr(Millis),
-  /** Least remaining percent over the plan windows; null when unknown. */
+  /** Least remaining percent over the plan windows; null when no amount was read. */
   remainingPercent: Schema.NullOr(Percent),
   reason: Schema.NullOr(Schema.String),
   checkedAt: Millis,
@@ -249,7 +249,7 @@ export const accountsQuota = defineOperation({
   id: 'accounts.quota',
   kind: 'query',
   description:
-    'Reads and records usage windows through the official CLI where available. For a Mistral API-key account, reads API credit and Vibe & Studio from Mistral billing. A read that fails or times out reports `unknown` with the reason. Spends no tokens.',
+    'Reads and records usage windows through the official CLI where available. A signed-in Vibe CLI profile reports unreported quota; a read that fails or times out stays unknown. For a Mistral API-key account, reads API credit and Vibe & Studio from Mistral billing. Spends no tokens.',
   input: AccountRef,
   output: Quota,
   error: AccountsError,

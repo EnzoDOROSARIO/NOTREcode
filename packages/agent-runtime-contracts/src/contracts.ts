@@ -210,6 +210,8 @@ export const ExternalTurnOutput = Schema.Struct({
   toolCalls: Count,
   /** `local`, or the idle worker that ran the CLI when the account's profile lives there. */
   ranOn: Schema.optionalKey(Schema.String),
+  /** Strict admission accepted an authenticated CLI that cannot report quota. */
+  quota: Schema.optionalKey(Schema.Literal('unreported')),
 })
 export type ExternalTurnOutput = typeof ExternalTurnOutput.Type
 
@@ -348,6 +350,8 @@ export const ExternalAccountLease = Schema.Struct({
    * worker, inside its synced copy of the workspace, with `environment` selecting the profile that lives there.
    */
   host: Schema.optionalKey(Schema.String),
+  /** A strict lease whose official CLI does not report quota, distinct from a failed read. */
+  quota: Schema.optionalKey(Schema.Literal('unreported')),
 })
 export type ExternalAccountLease = typeof ExternalAccountLease.Type
 
@@ -370,9 +374,8 @@ export const agentExternalAccount = defineOperation({
      */
     model: Schema.optionalKey(Schema.String),
     /**
-     * Strict quota: lease only an account whose own reading is known, fresh and positive on its plan windows, and
-     * refuse the turn (with the reset that makes one ready) instead of running the CLI's ambient login. Absent keeps
-     * the recorded-reading routing.
+     * Strict quota: require known, fresh plan headroom or a signed-in CLI whose quota is explicitly unreported.
+     * Refuse failed reads and exhausted accounts (with the reset if known), never using ambient login.
      */
     strictQuota: Schema.optionalKey(Schema.Boolean),
     /**

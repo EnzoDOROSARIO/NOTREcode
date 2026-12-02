@@ -109,6 +109,9 @@ export const AiAccountsOptions = Schema.Struct({
       vibe: Schema.optionalKey(CliOverride),
     }),
   ).annotate({ description: 'Override a CLI binary (and leading args, and the exact model ids it offers) per kind.' }),
+  vibeAppServer: Schema.optionalKey(CliOverride).annotate({
+    description: 'Override the vibe-app-server binary (and leading args) on the account host for status reads.',
+  }),
   /**
    * How long one profile's model catalog read may take before `agents.list { includeModels: true }` answers with what it
    * has. Default 5 s: a read is one short exchange with a CLI that is already installed.

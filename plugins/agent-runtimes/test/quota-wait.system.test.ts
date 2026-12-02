@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentInterrupt, agentRun } from '@maocode/agent-loop'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
-import { runsGet, runsWatch } from '@maocode/runs'
+import { runsGet, runsRecord, runsWatch } from '@maocode/runs'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Clock, ConfigProvider, Effect, FileSystem, Ref, Stream, type Scope } from 'effect'
 import { agentExternalAccount, agentExternalAccountFailed, type ExternalAccountLease, ExternalAccountUnavailable, vibeProtocol } from '../src/index.ts'
@@ -32,6 +32,7 @@ interface Script {
   readonly account: string
   /** The host that account's CLI profile lives on; the default, `local`, is this machine. */
   readonly host?: string
+  readonly quota?: 'unreported'
   /** What the dispatch-time re-lease of the proved account answers. Default: the same account, on the same host. */
   readonly recheck?: { readonly _tag: 'moved'; readonly host: string } | { readonly _tag: 'refused' }
 }
@@ -63,7 +64,8 @@ const quotaAccounts = (input: {
             const host = script.host ?? 'local'
             const lease = (account: string, on: string): ExternalAccountLease => {
               const environment = { CLAUDE_CONFIG_DIR: `${input.profiles}/${account}` }
-              return on === 'local' ? { account, environment } : { account, environment, host: on }
+              const lease = on === 'local' ? { account, environment } : { account, environment, host: on }
+              return script.quota === undefined ? lease : { ...lease, quota: script.quota }
             }
             const refuse = (message: string, hint: string, resetAt: number | null) =>
               Effect.fail(
@@ -204,6 +206,21 @@ describe.concurrent('a strict external turn waits for quota before it starts a C
         }),
       )
     }),
+  )
+
+  live('keeps unreported quota in the journal and completed run output', () =>
+    boot({ script: { account: 'cli-profile', quota: 'unreported' } }, fixture =>
+      Effect.gen(function* () {
+        yield* Ref.set(fixture.probes, [{ _tag: 'ready' }])
+        const { started: run } = yield* startTurn('one admitted turn')
+        const done = yield* settled(run.runId)
+        assert.strictEqual(done.state, 'completed')
+        assert.deepInclude(done.output, { quota: 'unreported', account: 'cli-profile' })
+        const kernel = yield* Kernel
+        const record = yield* kernel.invoke(runsRecord, { runId: run.runId })
+        assert.deepInclude(record.entries.find(entry => entry.name === 'quota-admission')?.data, { quota: 'unreported' })
+      }),
+    ),
   )
 
   live('cancellation while held ends the run without ever starting a CLI', () =>

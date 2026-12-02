@@ -35,6 +35,7 @@ import { type CliKind, type DefaultProfiles, Logins } from './detect.ts'
 import { type Driver, drivers, type ProfileEnvironment, quotaProbeFailure, ShellCommands, TurnWindows } from './drivers.ts'
 import { isMistralApi, readMistralBilling, unreadMistral } from './mistral-billing.ts'
 import type { AccountState, Store, StoredAccount } from './store.ts'
+import { readVibeAccountStatus } from './vibe-account-status.ts'
 
 interface CliOverride {
   readonly binary: string
@@ -56,6 +57,7 @@ export interface AccountsSettings {
   readonly cliTimeout: Duration.Input
   readonly loginTimeout: Duration.Input
   readonly cli: Partial<Record<Exclude<AccountKind, 'api'>, CliOverride>>
+  readonly vibeAppServer?: CliOverride | undefined
   /** Each CLI's default profile on this machine: an account there runs the CLI without moving its home. */
   readonly defaultProfiles: DefaultProfiles
   /** The accounts the active user profile declares (`accounts.declare`), reconciled on first use. */
@@ -416,6 +418,16 @@ export const makeAccounts = (deps: AccountsDeps) => {
           : { state: 'unauthenticated', method: 'api-key', detail: resolved.failure.message },
       )
     }
+    if (account.kind === 'vibe' && account.profileDir !== null) {
+      const reading = yield* readVibeAccountStatus({
+        runner: runnerFor(account),
+        binary: deps.settings.vibeAppServer?.binary ?? 'vibe-app-server',
+        args: deps.settings.vibeAppServer?.args ?? [],
+        profileDir: account.profileDir,
+        timeout: deps.settings.probeTimeout,
+      })
+      return yield* recorded(reading)
+    }
     if (driver.status === null) {
       // No status command: a kind that tracks its turns reports the last recorded outcome (the CLI login, or a
       // refusal) with the time it was seen, instead of erasing it with an `unknown` on every check.
@@ -508,6 +520,14 @@ export const makeAccounts = (deps: AccountsDeps) => {
       return yield* save(value)
     }
     if (driver === null) return yield* save(unknownQuota(account, 'API keys have no plan windows; spend shows in usage.report.', now))
+    if (account.kind === 'vibe') {
+      const auth = yield* status(id)
+      if (auth.state !== 'authenticated') return yield* save(unknownQuota(account, auth.detail, now))
+      const state = yield* deps.store.state(id)
+      const reported = effectiveQuota(state, now)
+      if (reported?.state === 'known' && (reported.exhausted || !quotaStale(reported, now))) return reported
+      return yield* save({ ...unknownQuota(account, driver.quotaUnknown, now), state: 'unreported' })
+    }
     if (driver.quota === null) return yield* save(unknownQuota(account, driver.quotaUnknown, now))
     const { binary, prefix } = binaryOf(driver)
     const environment = environmentOf(account)
@@ -753,7 +773,8 @@ export const makeAccounts = (deps: AccountsDeps) => {
     const statusDue = stale(state.auth?.checkedAt, deps.settings.statusTtlMs, now)
     const signedOut = !statusDue && state.auth?.state === 'unauthenticated'
     const driver = driverOf(stored.account)
-    const readable = driver === null ? stored.account.host === localHost && isMistralApi(stored.account) : driver.quota !== null
+    const readable =
+      driver === null ? stored.account.host === localHost && isMistralApi(stored.account) : driver.quota !== null || stored.account.kind === 'vibe'
     const quotaDue = readable && !exhausted && !signedOut && quotaStale(state.quota, now)
     return { status: statusDue && !exhausted, quota: quotaDue }
   }
@@ -767,6 +788,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       const id = account.id
       if (due.quota) {
         const read = yield* Effect.result(quota(id))
+        if (account.kind === 'vibe') return // Its quota read already checked the profile sign-in.
         if (read._tag === 'Success' && read.success.state === 'known') {
           if (!due.status) return
           const state = yield* deps.store.state(id)

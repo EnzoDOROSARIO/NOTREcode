@@ -827,6 +827,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     readonly setup?: ReadonlyArray<string> | undefined
     readonly env: Readonly<Record<string, string | null>>
     readonly stdin: string | null
+    readonly keepStdinOpen?: boolean | undefined
     readonly cwd: string
     readonly timeoutMs: number | undefined
     readonly collect?: ReadonlyArray<string> | undefined
@@ -860,6 +861,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         }
         // Absent stays absent: a worker from before either key ignores it instead of failing the frame.
         if (input.setup !== undefined) frame = { ...frame, setup: [...input.setup] }
+        if (input.keepStdinOpen === true) frame = { ...frame, keepStdinOpen: true }
         if (input.collect !== undefined) frame = { ...frame, collect: [...input.collect] }
         yield* session.connection.send(frame)
         const finished = yield* Ref.make(false)

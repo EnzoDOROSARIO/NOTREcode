@@ -344,6 +344,10 @@ export const FleetExecInput = Schema.Struct({
     }),
   ),
   stdin: Schema.optionalKey(Schema.String.annotate({ description: 'Text written to the program stdin. Omit for no input at all (stdin is closed).' })),
+  keepStdinOpen: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Keep stdin open after writing the provided text, for a CLI that needs to reply before EOF. The timeout and stream cancellation still close it.',
+  }),
   cwd: Schema.optionalKey(Schema.String.annotate({ description: 'Working directory inside the workspace snapshot; `.` by default.' })),
   workspace: Schema.optionalKey(Schema.String.annotate({ description: "Workspace root to snapshot. Default: the calling thread's `workspace.root`." })),
   timeoutMs: Schema.optionalKey(

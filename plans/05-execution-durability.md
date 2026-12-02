@@ -49,6 +49,12 @@ Scope note: this makes the harness an embedded alternative to n8n or GitHub Acti
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DECIDED` | Run repository system and acceptance tests on Linux through `fleet.exec` from the caller's current jj workspace. Adopt fleet snapshots and streams and pnpm's dependency layout; use SSH only to bootstrap the ephemeral worker. A CI dispatch (see [README](../README.md#ci)) does not carry an unpushed tree. A raw SSH test command bypasses the operation the run needs to prove. See the [remaining gap](14-gap-audit.md#6-fleet-and-distributed-execution-p06-plan-05-distributed-work--fleet). |
 
+`DECIDED` (2026-12-02, L5): Distinguish an official CLI that reports no quota (`unreported`) from an unreadable or
+failed check (`unknown`). A strict bound Vibe turn can use the former only with a positively identified sign-in for its
+profile. Exhaustion still holds the account; record `quota: unreported` in the turn's admission journal. Adopt Vibe
+3.1.5's sessionless `setup/status` over the existing local/fleet CLI runner. Reject profile-file/key parsing, ambient
+keyring sign-in as proof for a named profile, and any prompt-based quota probe.
+
 ## Open questions
 
 1. Storage capabilities durability needs: append, CAS, transactions, leases, blobs, indexes. See [07-deployment-storage.md](07-deployment-storage.md).

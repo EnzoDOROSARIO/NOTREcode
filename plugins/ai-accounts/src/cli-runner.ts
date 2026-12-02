@@ -77,6 +77,8 @@ interface CliCall {
   readonly cwd?: string | undefined
   /** Lines written to stdin, which then stays open until `done` matches or the process exits. */
   readonly stdin?: ReadonlyArray<string> | undefined
+  /** On fleet workers, opt out of EOF after the fixed input when it cancels the protocol exchange. */
+  readonly keepStdinOpen?: boolean | undefined
   readonly done?: ((line: string) => boolean) | undefined
   readonly timeout: Duration.Input
 }
@@ -347,24 +349,23 @@ const fleetExchange = (workerId: string, call: CliCall): Effect.Effect<CliOutput
         returnEdits: false,
         timeoutMs: Duration.toMillis(timeout),
       }
-      const exchange = kernel
-        // Absent, not empty: a program that reads no stdin sees it closed, as for a local spawn with stdin: 'ignore'.
-        .streamEncoded('fleet.exec', stdin === undefined ? exec : { ...exec, stdin })
-        .pipe(
-          Stream.mapError(error => exchangeFailure(workerId, error, call.binary)),
-          Stream.mapEffect(frame =>
-            decodeExecEvent(frame).pipe(
-              Effect.mapError(
-                () =>
-                  new CliUnavailable({
-                    message: 'the worker streamed a frame this plugin does not understand',
-                    hint: 'Upgrade maocode on this machine and on the worker (`mao upgrade`) so both speak the same fleet protocol, then retry.',
-                  }),
-              ),
+      // Absent, not empty: a program that reads no stdin sees it closed, as for a local spawn with stdin: 'ignore'.
+      const request = stdin === undefined ? exec : call.keepStdinOpen === true ? { ...exec, stdin, keepStdinOpen: true } : { ...exec, stdin }
+      const exchange = kernel.streamEncoded('fleet.exec', request).pipe(
+        Stream.mapError(error => exchangeFailure(workerId, error, call.binary)),
+        Stream.mapEffect(frame =>
+          decodeExecEvent(frame).pipe(
+            Effect.mapError(
+              () =>
+                new CliUnavailable({
+                  message: 'the worker streamed a frame this plugin does not understand',
+                  hint: 'Upgrade maocode on this machine and on the worker (`mao upgrade`) so both speak the same fleet protocol, then retry.',
+                }),
             ),
           ),
-          Stream.runForEach(handle),
-        )
+        ),
+        Stream.runForEach(handle),
+      )
       const fiber = yield* Effect.forkScoped(exchange)
       const outcome = yield* Effect.raceFirst(
         Fiber.join(fiber).pipe(Effect.as('Exited' as const)),
