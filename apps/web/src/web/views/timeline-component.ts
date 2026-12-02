@@ -1,4 +1,4 @@
-import { Subscription, UiSchema, type View } from '@effect/ui'
+import { Command, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '../design/common.ts'
@@ -9,6 +9,7 @@ import { iconMasks } from '../icons.ts'
 import { prose } from '../markdown-blocks.ts'
 import type { FileRef, Item, SteerStatus, ToolRow } from '../timeline.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
+import { copyText } from '../clipboard.ts'
 import { Attachments } from './attachments.ts'
 import { markdownNodes } from './markdown-view.ts'
 import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
@@ -32,7 +33,15 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   ShowedEarlier: {},
   /** A second passed while the turn works: the "Working for 12s" clock reads it. */
   Ticked: { now: Schema.Number },
+  /** Copy on a message: its text onto the clipboard, the row says "Copied" until another copy. */
+  Copied: { key: Schema.String, text: Schema.String },
+  CopyAnswered: { key: Schema.String, copied: Schema.Boolean },
 })
+
+/** The clipboard write behind a message's Copy: typed, so a replay or a test reads which message it copied. */
+export const CopyMessage = Command.make('CopyMessage', { args: { key: Schema.String, text: Schema.String } }, ({ key, text }) =>
+  Effect.map(copyText(text), copied => TimelineMessage.CopyAnswered({ key, copied })),
+)
 
 /** What the timeline asks the thread view to do: the same messages its Foldkit rows sent. */
 export const TimelineEvents = UiSchema.TaggedEnum({
@@ -207,6 +216,50 @@ const styles = {
   }),
   chipName: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
   chipMeta: css.class({ flex: 'none', whiteSpace: 'nowrap' }),
+  /** Under a message: its time and Copy, quiet until the message is hovered or focused (always on touch and the last answer). */
+  actions: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.5,
+    minHeight: '24px',
+    marginTop: 0.5,
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    fontVariantNumeric: 'tabular-nums',
+    opacity: 0,
+    transitionProperty: 'opacity',
+    transitionDuration: 'fast',
+    _groupHover: { opacity: 1 },
+    '&:focus-within, &[data-last="true"]': { opacity: 1 },
+    '[data-turn="user"] > &': { justifyContent: 'flex-end' },
+    touch: { opacity: 1 },
+    phone: { opacity: 1 },
+  }),
+  action: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    minHeight: '24px',
+    paddingInline: 0.75,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    font: 'inherit',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    phone: { minHeight: '44px', minWidth: '44px', justifyContent: 'center' },
+  }),
+  divider: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.5,
+    margin: 0,
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    fontVariantNumeric: 'tabular-nums',
+    '&::before, &::after': { content: '""', flex: 1, height: '1px', backgroundColor: 'border' },
+  }),
   // DSH's working line: a label that pulses while the turn runs (static under reduced motion).
   working: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, margin: 0, color: 'fg-muted', fontSize: 'sm' }),
   // Live state pulses its opacity, the one loop DESIGN.md allows; the text keeps its contrast at every frame's peak.
@@ -264,7 +317,28 @@ const elapsed = (ms: number): string => {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
 
-const TimelineModel = Schema.Struct({ facts: TimelineFacts, now: Schema.Number })
+/** "21:40" today, "Yesterday 21:40", "Dec 1, 21:40" this year, "Dec 1, 2025, 21:40" before: DSH's date-aware clock. */
+const clockOf = (at: number, now: number): string => {
+  const date = new Date(at)
+  const time = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  const today = new Date(now)
+  if (date.toDateString() === today.toDateString()) return time
+  const yesterday = new Date(now - 86_400_000)
+  if (date.toDateString() === yesterday.toDateString()) return `Yesterday ${time}`
+  const day = date.toLocaleDateString(
+    undefined,
+    date.getFullYear() === today.getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' },
+  )
+  return `${day}, ${time}`
+}
+
+/** A divider names the day too, even today: "Today 21:40". */
+const dividerOf = (at: number, now: number): string => {
+  const clock = clockOf(at, now)
+  return /^\d/u.test(clock) ? `Today ${clock}` : clock
+}
+
+const TimelineModel = Schema.Struct({ facts: TimelineFacts, now: Schema.Number, copied: Schema.String })
 
 const TimelineDef = Html.component({
   name: 'Timeline',
@@ -275,7 +349,7 @@ const TimelineDef = Html.component({
 })
 
 export const Timeline = TimelineDef.make({
-  init: $ => $.set({ facts: timelineChannels.of($.props.panel).current(), now: Date.now() }),
+  init: $ => $.set({ facts: timelineChannels.of($.props.panel).current(), now: Date.now(), copied: '' }),
   subscriptions: $ => [
     Subscription.make('facts', timelineChannels.of($.props.panel).changes.pipe(Stream.map(facts => TimelineMessage.Received({ facts })))),
     // The clock runs only while a turn works: an idle thread costs no timer.
@@ -289,6 +363,8 @@ export const Timeline = TimelineDef.make({
   update: {
     Received: ($, { facts }) => $.evolve({ facts }),
     Ticked: ($, { now }) => $.evolve({ now }),
+    Copied: ($, { key, text }) => $.run(CopyMessage.make({ key, text })),
+    CopyAnswered: ($, { key, copied }) => $.evolve({ copied: copied ? key : '' }),
     ToggledTool: ($, { callId }) => $.emit(TimelineEvents.ToggledTool({ callId })),
     ShowedEarlier: $ => $.emit(TimelineEvents.ShowedEarlier()),
   },
@@ -389,12 +465,39 @@ export const Timeline = TimelineDef.make({
       ]
     }
 
+    /** The newest finished answer keeps its actions in view, as DSH's latest turn does. */
+    const lastProse = facts.items.findLast(item => item._tag === 'Prose' && !item.live)?.key ?? ''
+
+    /** A message's time and Copy (DSH's MessageIconActions): the time before Copy on a person's message, after on an answer. */
+    const actionsView = (item: { readonly key: string; readonly text: string; readonly at: number }, side: 'user' | 'agent') => {
+      const copied = model.copied === item.key
+      const clock =
+        item.at === 0
+          ? []
+          : [h.time.attr('datetime', new Date(item.at).toISOString()).attr('title', new Date(item.at).toLocaleString()).children(clockOf(item.at, model.now))]
+      const copy = h.button
+        .attr('type', 'button')
+        .class(styles.action)
+        .attr('data-part', 'copy-message')
+        .attr('data-copy', item.key)
+        .attr('aria-label', copied ? 'Copied' : 'Copy message')
+        .attr('title', copied ? 'Copied' : 'Copy')
+        .on('click', TimelineMessage.Copied({ key: item.key, text: item.text }))
+        .children(h.span.class(copied ? iconMasks.check : iconMasks.copy).attr('aria-hidden', 'true'), copied ? 'Copied' : '')
+      return h.div
+        .class(styles.actions)
+        .attr('data-part', 'message-actions')
+        .attr('data-last', item.key === lastProse ? 'true' : 'false')
+        .children(...(side === 'user' ? [...clock, copy] : [copy, ...clock]))
+    }
+
     const itemView = (item: Item): View.Children<typeof TimelineMessage.Type> => {
       switch (item._tag) {
         case 'User':
           return [
             h.div
               .key(item.key)
+              .attr('id', id(`msg-${item.messageId}`))
               .class(classes(styles.turnUser, 'group'))
               .attr('data-turn', 'user')
               .children(
@@ -402,6 +505,7 @@ export const Timeline = TimelineDef.make({
                 ...(item.files.length === 0 ? [] : [filesView(item.files)]),
                 ...(item.text === '' ? [] : [h.div.class(styles.bubble).children(item.text)]),
                 ...(item.steer === undefined ? [] : [steerView(item.steer)]),
+                ...(item.text === '' ? [] : [actionsView(item, 'user')]),
               ),
           ]
         case 'Prose':
@@ -415,12 +519,15 @@ export const Timeline = TimelineDef.make({
               .children(
                 ...(item.author === undefined ? [] : [h.p.class(styles.author).children(item.author)]),
                 h.div.class(classes(prose, item.live && styles.liveCaret)).children(...markdownNodes(h, item.text)),
+                ...(item.live ? [] : [actionsView(item, 'agent')]),
               ),
           ]
         case 'Tool':
           return toolView(item)
         case 'Notice':
           return [h.p.key(item.key).class(styles.notice).children(item.text)]
+        case 'Divider':
+          return [h.p.key(item.key).class(styles.divider).attr('data-part', 'divider').children(dividerOf(item.at, model.now))]
         case 'Working':
           return [
             h.p

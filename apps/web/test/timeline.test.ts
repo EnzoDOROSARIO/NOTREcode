@@ -31,6 +31,9 @@ const input = (overrides: Partial<TimelineInput>): TimelineInput => ({
   ...overrides,
 })
 
+/** The rows without the time dividers: what each case below is about. */
+const rows = (options: TimelineInput) => timelineItems(options).filter(item => item._tag !== 'Divider')
+
 const stamped = (seq: number, runId: string, step: number, text: string) =>
   message(seq, agent, [
     { _tag: 'Text', text },
@@ -47,7 +50,7 @@ describe('timeline', () => {
       stamped(5, 'r2', 1, 'Working'),
     ]
     const tags = (busy: boolean) =>
-      timelineItems(input({ messages, busy, live: { runId: busy ? 'r2' : '', step: 2, text: '', calls: [] } })).map(item =>
+      rows(input({ messages, busy, live: { runId: busy ? 'r2' : '', step: 2, text: '', calls: [] } })).map(item =>
         item._tag === 'TurnEnd' ? `end:${item.runId}` : item._tag,
       )
     assert.deepStrictEqual(tags(true), ['User', 'Prose', 'Prose', 'end:r1', 'User', 'Prose', 'Working'])
@@ -62,7 +65,7 @@ describe('timeline', () => {
       stamped(4, 'r1', 2, 'After the steer'),
     ]
     const tags = (busy: boolean) =>
-      timelineItems(input({ messages, busy, live: { runId: busy ? 'r1' : '', step: 3, text: '', calls: [] } })).map(item =>
+      rows(input({ messages, busy, live: { runId: busy ? 'r1' : '', step: 3, text: '', calls: [] } })).map(item =>
         item._tag === 'TurnEnd' ? `end:${item.runId}` : item._tag,
       )
     assert.deepStrictEqual(tags(false), ['User', 'Prose', 'User', 'Prose', 'end:r1'], 'one footer, so one turn-footer slot')
@@ -72,7 +75,7 @@ describe('timeline', () => {
   it('draws the streamed step until its posted message arrives, then only the message', () => {
     const live = { runId: 'r1', step: 1, text: 'Hello', calls: [] }
     const asked = message(1, me, [{ _tag: 'Text', text: 'Say hi' }])
-    const streaming = timelineItems(input({ messages: [asked], live, busy: true }))
+    const streaming = rows(input({ messages: [asked], live, busy: true }))
     assert.deepStrictEqual(
       streaming.map(item => item._tag === 'Prose' && item.live),
       [false, true, false],
@@ -82,7 +85,7 @@ describe('timeline', () => {
       { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step: 1, promptThrough: 1 } },
       { _tag: 'Text', text: 'Hello' },
     ])
-    const settled = timelineItems(input({ messages: [asked, posted], live, busy: true }))
+    const settled = rows(input({ messages: [asked, posted], live, busy: true }))
     assert.deepStrictEqual(
       settled.map(item => item._tag),
       ['User', 'Prose', 'Working'],
@@ -95,7 +98,7 @@ describe('timeline', () => {
       { _tag: 'ToolCall', callId: 'c1', tool: 'demo.write', input: {} },
       { _tag: 'ToolResult', callId: 'c1', output: {}, isError: false },
     ])
-    const items = timelineItems(
+    const items = rows(
       input({
         messages: [posted],
         busy: true,
@@ -122,7 +125,7 @@ describe('timeline', () => {
       { _tag: 'Extension', kind: 'agent.step', data: { runId: 'other', step: 1 } },
       { _tag: 'ToolCall', callId: 'c1', tool: 'demo.write', input: {} },
     ])
-    const items = timelineItems(
+    const items = rows(
       input({
         messages: [posted],
         busy: true,
@@ -138,7 +141,7 @@ describe('timeline', () => {
   })
 
   it('folds a tool result into its call row and names only participants other than me and the default agent', () => {
-    const items = timelineItems(
+    const items = rows(
       input({
         messages: [
           message(1, { id: 'alice', kind: 'human', installation: null }, [{ _tag: 'Text', text: 'Write it' }]),
@@ -164,7 +167,7 @@ describe('timeline', () => {
     const alice = { id: 'alice', kind: 'human', installation: null } as const
     const bob = { id: 'bob', kind: 'human', installation: null } as const
     const labels = (messages: ReadonlyArray<ThreadMessage>) =>
-      timelineItems(input({ messages })).map(item => (item._tag === 'Prose' || item._tag === 'User' ? (item.author ?? '') : item._tag))
+      rows(input({ messages })).map(item => (item._tag === 'Prose' || item._tag === 'User' ? (item.author ?? '') : item._tag))
     const said = [{ _tag: 'Text', text: 'Checked.' }] as const
 
     assert.deepStrictEqual(labels([message(1, auditor, said, [coordinator, alice])]), ['auditor for alice'], 'the root person names the chain')
@@ -186,7 +189,7 @@ describe('timeline', () => {
     ])
     const items = (mapped: ReadonlyMap<string, AuthorName> | undefined) => {
       const base = input({ messages: [message(1, librarian, [{ _tag: 'Text', text: 'Reading.' }])] })
-      return timelineItems(mapped === undefined ? base : { ...base, names: mapped })
+      return rows(mapped === undefined ? base : { ...base, names: mapped })
     }
     const label = (item: ReturnType<typeof items>[number]) => (item._tag === 'Prose' ? (item.author ?? '') : item._tag)
     const authorName = (item: ReturnType<typeof items>[number]) => (item._tag === 'Prose' || item._tag === 'User' ? item.authorName : undefined)
@@ -214,12 +217,12 @@ describe('timeline', () => {
       ['agent:auditor', { name: 'Auditor', kind: 'agent', initials: 'AU', color: 'cobalt' }],
       ['alice', { name: 'Alex', kind: 'human', initials: 'AL', color: 'ink' }],
     ])
-    const [item] = timelineItems(input({ messages: [message(1, auditor, [{ _tag: 'Text', text: 'Checked.' }], [alice])], names }))
+    const [item] = rows(input({ messages: [message(1, auditor, [{ _tag: 'Text', text: 'Checked.' }], [alice])], names }))
     assert.strictEqual(item?._tag === 'Prose' ? item.author : undefined, 'Auditor for Alex')
   })
 
   it('marks the call a run waits on', () => {
-    const items = timelineItems(
+    const items = rows(
       input({ messages: [message(1, agent, [{ _tag: 'ToolCall', callId: 'c1', tool: 'demo.write', input: {} }])], toolStatus: { c1: 'approval' }, busy: true }),
     )
     assert.strictEqual(items[0]?._tag === 'Tool' ? items[0].status : undefined, 'approval')
@@ -227,12 +230,12 @@ describe('timeline', () => {
 
   it('draws the last page of rows and counts the earlier ones it hides', () => {
     const many = Array.from({ length: 200 }, (_, index) => message(index + 1, me, [{ _tag: 'Text', text: `#${index + 1}` }]))
-    const windowed = windowItems({ items: timelineItems(input({ messages: many })), shown: timelinePage })
+    const windowed = windowItems({ items: rows(input({ messages: many })), shown: timelinePage })
     assert.strictEqual(windowed.items.length, 80)
     assert.strictEqual(windowed.earlier, 120)
     assert.strictEqual(windowed.items.at(-1)?.key, 'm200', 'the newest row is the last one drawn')
 
-    const short = windowItems({ items: timelineItems(input({ messages: many.slice(0, 10) })), shown: timelinePage })
+    const short = windowItems({ items: rows(input({ messages: many.slice(0, 10) })), shown: timelinePage })
     assert.strictEqual(short.items.length, 10)
     assert.strictEqual(short.earlier, 0)
   })
@@ -281,8 +284,8 @@ describe('timeline model changes', () => {
         { _tag: 'Text', text: 'Again' },
       ]),
     ]
-    const rows = timelineItems(input({ messages })).map(item => (item._tag === 'Notice' ? `notice:${item.text}` : item._tag))
-    assert.deepStrictEqual(rows, [
+    const tags = rows(input({ messages })).map(item => (item._tag === 'Notice' ? `notice:${item.text}` : item._tag))
+    assert.deepStrictEqual(tags, [
       'User',
       'notice:Model scripted/default',
       'Prose',
@@ -314,36 +317,61 @@ describe('timeline model changes', () => {
       result(7_000, 'c3', 3, false),
       stamped(73_000, 'r1', 9, 'Done.'),
     ]
-    const shut = timelineItems(input({ messages }))
+    const shut = rows(input({ messages }))
     assert.deepStrictEqual(
       shut.map(item => (item._tag === 'Fold' ? `fold:${item.count}:${item.ms}:${item.open}` : item._tag === 'Tool' ? `tool:${item.status}` : item._tag)),
       ['User', 'fold:2:72000:false', 'tool:failed', 'Prose', 'TurnEnd'],
     )
-    const open = timelineItems(input({ messages, expanded: ['fold:r1'] }))
+    const open = rows(input({ messages, expanded: ['fold:r1'] }))
     assert.deepStrictEqual(
       open.map(item => (item._tag === 'Fold' ? `fold:${item.open}` : item._tag === 'Tool' ? item.callId : item._tag)),
       ['User', 'fold:true', 'c1', 'c2', 'c3', 'Prose', 'TurnEnd'],
     )
     // A run still going folds nothing: its calls are the work the person is watching.
     assert.notInclude(
-      timelineItems(input({ messages, busy: true, live: { runId: 'r1', step: 10, text: '', calls: [] } })).map(item => item._tag),
+      rows(input({ messages, busy: true, live: { runId: 'r1', step: 10, text: '', calls: [] } })).map(item => item._tag),
       'Fold',
     )
   })
 
   it('draws the working line with the newest thinking line while a turn runs, and a posted thought as one closed row', () => {
     const asked = message(1_000, me, [{ _tag: 'Text', text: 'Think' }])
-    const working = timelineItems(input({ messages: [asked], busy: true, live: { runId: 'r1', step: 1, text: '', reasoning: 'first\nsecond\n', calls: [] } }))
+    const working = rows(input({ messages: [asked], busy: true, live: { runId: 'r1', step: 1, text: '', reasoning: 'first\nsecond\n', calls: [] } }))
     assert.deepStrictEqual(working.at(-1), { _tag: 'Working', key: 'working', since: 1_000, thought: 'second' })
     const thought = message(2_000, agent, [
       { _tag: 'Extension', kind: 'agent.reasoning', data: { text: 'Plan the change' } },
       { _tag: 'Text', text: 'Done.' },
       { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step: 1, promptThrough: 1 } },
     ])
-    const settled = timelineItems(input({ messages: [asked, thought] }))
+    const settled = rows(input({ messages: [asked, thought] }))
     assert.deepStrictEqual(
       settled.map(item => (item._tag === 'Thought' ? `thought:${item.open}` : item._tag)),
       ['User', 'thought:false', 'Prose', 'TurnEnd'],
+    )
+  })
+
+  it('puts a time divider above the first message, a new day and a person’s message after 30 quiet minutes, and pages without counting them', () => {
+    const minute = 60_000
+    const day = new Date(2026, 11, 1, 9, 0).getTime()
+    const at = (seq: number, when: number, author: ThreadMessage['author'], text: string) => ({ ...message(seq, author, [{ _tag: 'Text', text }]), at: when })
+    const messages = [
+      at(1, day, me, 'Morning'),
+      at(2, day + minute, agent, 'Hi'),
+      at(3, day + 10 * minute, me, 'Soon after'),
+      at(4, day + 50 * minute, me, 'After a break'),
+      at(5, day + 24 * 60 * minute, me, 'Next day'),
+    ]
+    const items = timelineItems(input({ messages }))
+    assert.deepStrictEqual(
+      items.map(item => (item._tag === 'Divider' ? 'divider' : item._tag === 'User' || item._tag === 'Prose' ? item.text : item._tag)),
+      ['divider', 'Morning', 'Hi', 'Soon after', 'divider', 'After a break', 'divider', 'Next day'],
+    )
+    // Two rows shown are two messages, each with its divider: a divider never takes a message's place in a page.
+    const page = windowItems({ items, shown: 2 })
+    assert.strictEqual(page.earlier, 3)
+    assert.deepStrictEqual(
+      page.items.map(item => item._tag),
+      ['Divider', 'User', 'Divider', 'User'],
     )
   })
 })

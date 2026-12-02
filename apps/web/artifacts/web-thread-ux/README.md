@@ -26,3 +26,10 @@ calls that park on approval (`mao -p`, approval mode `ask`), approved with `mao 
 | `work-folded-phone.png`   | 390×844  | same                                                           | `Worked for` |
 | `work-open-desktop.png`   | 1280×800 | same, `--select '[data-part="fold"]'`, then the Thought button | `Worked for` |
 | `work-open-phone.png`     | 390×844  | same                                                           | `Worked for` |
+
+Slice 3 (message chrome): the same thread after three more `mao -p … -r <thread> --yes` turns.
+
+| File                 | Viewport | Actions       | Expect              |
+| -------------------- | -------- | ------------- | ------------------- |
+| `chrome-desktop.png` | 1280×800 | `--at` thread | `One more question` |
+| `chrome-phone.png`   | 390×844  | same          | `One more question` |

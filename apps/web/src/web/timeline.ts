@@ -50,6 +50,8 @@ export const TimelineItem = Schema.Union([
     text: Schema.String,
     steer: Schema.UndefinedOr(SteerStatus),
     files: Schema.Array(FileRef),
+    /** When it was posted (ms since the epoch): the message's time on hover. */
+    at: Schema.Number,
   }),
   Schema.TaggedStruct('Prose', {
     key: Schema.String,
@@ -59,6 +61,8 @@ export const TimelineItem = Schema.Union([
     authorName: Schema.UndefinedOr(AuthorName),
     text: Schema.String,
     live: Schema.Boolean,
+    /** When it was posted; `0` for the streamed preview. */
+    at: Schema.Number,
   }),
   Schema.TaggedStruct('Tool', { ...toolRowFields, key: Schema.String }),
   Schema.TaggedStruct('Notice', { key: Schema.String, text: Schema.String }),
@@ -71,6 +75,11 @@ export const TimelineItem = Schema.Union([
   Schema.TaggedStruct('Fold', { key: Schema.String, runId: Schema.String, count: Schema.Number, ms: Schema.Number, open: Schema.Boolean }),
   /** A step's reasoning, posted: one collapsed "Thought" row the reader may open. */
   Schema.TaggedStruct('Thought', { key: Schema.String, text: Schema.String, open: Schema.Boolean }),
+  /**
+   * A quiet centered line above a person's message that starts a new day or follows more than 30 minutes of quiet, and
+   * above the thread's first message: `at` is that message's time, the view words it ("Today 21:40", "Dec 1, 09:12").
+   */
+  Schema.TaggedStruct('Divider', { key: Schema.String, at: Schema.Number }),
   /** The turn is running: "Working for 12s", from `since` (the message that started it), with the newest thinking line. */
   Schema.TaggedStruct('Working', { key: Schema.String, since: Schema.Number, thought: Schema.String }),
 ])
@@ -176,6 +185,8 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   const runOfTool = new Map<string, string>()
   const runSpan = new Map<string, { start: number; end: number }>()
   let lastHumanAt = 0
+  // The time of the message before the current one: a long gap or a new day earns a divider.
+  let previousAt = 0
   // The turn the agent rows so far belong to: a human message or another run's step ends it.
   let turn = ''
   // The call ids that turn already drew, so the live preview never draws one twice.
@@ -197,6 +208,9 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     let authorName: AuthorName | undefined = named ? input.names?.get(message.author.id) : undefined
     if (author !== undefined && principal !== undefined) author = `${author} for ${principal}`
     if (isHuman) lastHumanAt = message.at
+    // Decided before this message becomes the one the next is measured against.
+    const divided = needsDivider(previousAt, message.at)
+    previousAt = message.at
     if (runId !== '') {
       const span = runSpan.get(runId)
       runSpan.set(runId, span === undefined ? { start: lastHumanAt === 0 ? message.at : lastHumanAt, end: message.at } : { ...span, end: message.at })
@@ -206,14 +220,16 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       const files = message.parts.flatMap(part =>
         part._tag === 'AttachmentRef' ? [{ uri: part.uri, name: part.name ?? part.uri, mediaType: part.mediaType, size: part.size }] : [],
       )
-      if (text.trim() !== '' || files.length > 0)
-        items.push({ _tag: 'User', key: message.id, messageId: message.id, author, authorName, text, steer: input.steers?.[message.id], files })
+      if (text.trim() !== '' || files.length > 0) {
+        if (divided) items.push({ _tag: 'Divider', key: `divider:${message.id}`, at: message.at })
+        items.push({ _tag: 'User', key: message.id, messageId: message.id, author, authorName, text, steer: input.steers?.[message.id], files, at: message.at })
+      }
       continue
     }
     message.parts.forEach((part, index) => {
       const key = `${message.id}:${index}`
       if (part._tag === 'Text' && part.text.trim() !== '') {
-        items.push({ _tag: 'Prose', key, messageId: message.id, author, authorName, text: part.text, live: false })
+        items.push({ _tag: 'Prose', key, messageId: message.id, author, authorName, text: part.text, live: false, at: message.at })
         author = undefined
         authorName = undefined
       }
@@ -256,7 +272,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   const shown = items.filter((item, index) => item._tag !== 'TurnEnd' || (item.runId !== running && lastEnd.get(item.runId) === index))
   if (input.live.runId !== '' && !livePosted(input.messages, input.live)) {
     if (input.live.text !== '')
-      shown.push({ _tag: 'Prose', key: 'live', messageId: '', author: undefined, authorName: undefined, text: input.live.text, live: true })
+      shown.push({ _tag: 'Prose', key: 'live', messageId: '', author: undefined, authorName: undefined, text: input.live.text, live: true, at: 0 })
     for (const call of input.live.calls)
       if (!drawn.has(callKey(input.live, call.callId)) && !drawn.has(call.callId))
         shown.push({
@@ -272,6 +288,11 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   if (input.busy) shown.push({ _tag: 'Working', key: 'working', since: lastHumanAt, thought: lastLine(input.live.reasoning ?? '') })
   return foldWork({ items: shown, runOfTool, runSpan, running, expanded, pinned: input.pinned ?? (() => false) })
 }
+
+/** A person's message after 30 minutes of quiet, on another day than the one before, or the thread's first. */
+const quietMs = 30 * 60 * 1000
+const needsDivider = (before: number, at: number): boolean =>
+  before === 0 || at - before > quietMs || new Date(before).toDateString() !== new Date(at).toDateString()
 
 /** The newest non-empty line of a reasoning stream: what DSH's shimmer preview shows. */
 const lastLine = (text: string): string =>
@@ -323,8 +344,18 @@ const foldWork = (input: {
 
 /** Rows a thread draws at first; "Show earlier messages" adds as many again. */
 export const timelinePage = 80
-/** The last `shown` rows (the live step included, it is last) and how many earlier ones are hidden. */
-export const windowItems = (options: { readonly items: ReadonlyArray<Item>; readonly shown: number }) => ({
-  items: options.items.slice(Math.max(0, options.items.length - options.shown)),
-  earlier: Math.max(0, options.items.length - options.shown),
-})
+/**
+ * The last `shown` rows (the live step included, it is last) and how many earlier ones are hidden. A divider is not a
+ * row of its own: it rides with the message after it, so a page of 80 messages stays 80 rows.
+ */
+export const windowItems = (options: { readonly items: ReadonlyArray<Item>; readonly shown: number }) => {
+  const rows = options.items.filter(item => item._tag !== 'Divider').length
+  const hidden = Math.max(0, rows - options.shown)
+  let skipped = 0
+  let start = 0
+  while (start < options.items.length && skipped < hidden) {
+    if (options.items[start]?._tag !== 'Divider') skipped += 1
+    start += 1
+  }
+  return { items: options.items.slice(start), earlier: hidden }
+}

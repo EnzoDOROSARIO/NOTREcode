@@ -20,7 +20,7 @@ const factsOf = (text: string): TimelineFacts => ({
   items:
     text === ''
       ? []
-      : [{ _tag: 'User', key: `u:${text}`, messageId: `m:${text}`, text, files: [], author: undefined, authorName: undefined, steer: undefined }],
+      : [{ _tag: 'User', key: `u:${text}`, messageId: `m:${text}`, text, files: [], author: undefined, authorName: undefined, steer: undefined, at: 0 }],
   earlier: false,
   expanded: [],
   thumbs: {},

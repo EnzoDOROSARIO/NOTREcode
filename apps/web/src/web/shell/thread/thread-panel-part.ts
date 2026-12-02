@@ -1,8 +1,9 @@
-import { Command, Component, type Subscription, UiSchema, type View } from '@effect/ui'
+import { Command, Component, Mount, type Subscription, UiSchema, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { Layer, Schema } from 'effect'
+import { Effect, Layer, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
+import { iconMasks } from '../../icons.ts'
 import { scopedId } from '../../id-scope.ts'
 import type { KernelClient } from '../../kernel-client.ts'
 import { threadHeaderChannels } from '../../views/thread-header-facts.ts'
@@ -14,6 +15,7 @@ import { ThreadRegions, type ThreadRegionName } from './thread-regions.ts'
 import { openThread, pendingCall, type ThreadViewOut, ThreadViewMessage, ThreadViewModel, ThreadViewPart, type ThreadViewStep } from './thread-view-part.ts'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
+const TurnRail = Component.lazy('TurnRail', () => import('../../views/turn-rail-component.ts').then(module => module.TurnRail))
 const GoalChip = Component.lazy('GoalChip', () => import('../../views/goal-chip-component.ts').then(module => module.GoalChip))
 const ThreadContext = Component.lazy('ThreadContext', () => import('../../views/thread-context-component.ts').then(module => module.ThreadContext))
 
@@ -42,6 +44,8 @@ export const ThreadPanelModel = Schema.Struct({
   reviewCard: ReviewCardModel,
   holds: HoldsModel,
   threadView: ThreadViewModel,
+  /** The reader is at the newest message: false once they scroll up, which shows DSH's back-to-bottom button. */
+  following: Schema.Boolean,
 })
 export type ThreadPanelModel = typeof ThreadPanelModel.Type
 
@@ -52,7 +56,42 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   GotReviewCardMessage: { message: ReviewCardMessage },
   GotHoldsMessage: { message: HoldsMessage },
   GotThreadViewMessage: { message: ThreadViewMessage },
+  /** A rail mark was pressed: scroll the timeline to that person's message. */
+  PressedTurn: { elementId: Schema.String },
+  /** The timeline scrolled the message into view (`ScrollToTurn`). */
+  ScrolledToTurn: {},
+  /** The scroll column left or reached the newest message (`FollowTail`). */
+  Followed: { following: Schema.Boolean },
+  /** The back-to-bottom button: scroll to the newest message. */
+  PressedBottom: {},
 })
+
+/**
+ * Scrolls one of the timeline's messages into view: the rail's binding. The message's element id is the timeline's own
+ * (`msg-<id>`, scoped per tab), so the command needs nothing but that id.
+ */
+/** Back to the newest message: the column is reversed, so its bottom is scroll offset 0. */
+const ScrollToBottom = Command.make('ScrollToBottom', { args: { elementId: Schema.String } }, ({ elementId }) =>
+  Effect.sync(() => {
+    document.getElementById(elementId)?.scrollTo({ top: 0 })
+    return ThreadPanelMessage.Followed({ following: true })
+  }),
+)
+
+/** Whether the reader is within 40 px of the newest message, reported only when it changes. */
+const FollowTail = Mount.makeStream('FollowTail', { args: {} }, (element: Element) =>
+  Stream.fromEventListener<Event>(element, 'scroll', { passive: true }).pipe(
+    Stream.map(() => element.scrollTop > -40),
+    Stream.changes,
+  ),
+)
+
+const ScrollToTurn = Command.make('ScrollToTurn', { args: { elementId: Schema.String } }, ({ elementId }) =>
+  Effect.sync(() => {
+    document.getElementById(elementId)?.scrollIntoView({ block: 'center' })
+    return ThreadPanelMessage.ScrolledToTurn()
+  }),
+)
 export type ThreadPanelMessage = typeof ThreadPanelMessage.Type
 
 /** What every thread panel's Commands need: the page's connection. */
@@ -80,6 +119,7 @@ const init = (): ThreadPanelStep => {
       reviewCard: ReviewCardPart.init(''),
       holds: HoldsPart.initial,
       threadView: opened.model,
+      following: true,
     },
     commands: wrapped(opened.commands, fromThreadView),
   }
@@ -118,6 +158,14 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     }
     case 'GotHoldsMessage':
       return { model: { ...model, holds: HoldsPart.update(message.message) }, commands: [] }
+    case 'PressedTurn':
+      return { model, commands: [ScrollToTurn.make({ elementId: message.elementId })] }
+    case 'ScrolledToTurn':
+      return { model, commands: [] }
+    case 'Followed':
+      return { model: model.following === message.following ? model : { ...model, following: message.following }, commands: [] }
+    case 'PressedBottom':
+      return { model, commands: [ScrollToBottom.make({ elementId: scopedId('thread-scroll') })] }
     case 'GotThreadViewMessage':
       return threadViewStepped(model, ThreadViewPart.update(model.threadView, message.message))
   }
@@ -152,6 +200,7 @@ export const showThread = (
   runControl: RunControlPart.init(thread.runId),
   reviewCard: ReviewCardPart.init(thread.threadId),
   holds: HoldsPart.initial,
+  following: true,
 })
 
 /** A finished run says nothing; the rest show in the header. */
@@ -196,7 +245,16 @@ const columnBase = {
 } as const
 
 const styles = {
-  panel: css.class({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }),
+  // The panel is the box its rows measure (DESIGN.md "a pane, not the viewport"): the rail hides in a narrow pane.
+  panel: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, containerType: 'inline-size' }),
+  rail: css.class({
+    position: 'absolute',
+    top: '64px',
+    right: '6px',
+    bottom: '160px',
+    zIndex: 1,
+    paneCompact: { display: 'none' },
+  }),
   // DSH's header: no model, no context, no palette button (those live in the composer card); the title, the plugins'
   // actions and the run state. A phone wraps the controls under the drawer button and the title.
   header: css.class({
@@ -240,6 +298,7 @@ const styles = {
   }),
   timelineColumn: css.class(columnBase, { paddingTop: 2, paddingBottom: 2, phone: { paddingTop: 2, paddingBottom: 1.5 } }),
   composerColumn: css.class(columnBase, {
+    position: 'relative',
     flex: 'none',
     paddingTop: 0,
     display: 'flex',
@@ -273,6 +332,27 @@ const styles = {
     paddingInline: 1,
   }),
   // The start group gives way first: on a phone it scrolls sideways under the model chip, the ring and Send.
+  // DSH's back-to-bottom: a round button floating above the composer's right edge once the reader scrolls up.
+  toBottom: css.class({
+    position: 'absolute',
+    right: 0,
+    top: '-48px',
+    zIndex: 2,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '36px',
+    height: '36px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'full',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'raised',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+  }),
   barStart: css.class({
     display: 'flex',
     flex: '1 1 auto',
@@ -373,29 +453,44 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
     .attr('data-thread-empty', model.threadView.threadId === '' ? 'true' : 'false')
     .children(
       headerView(h, model, inputs),
-      h.div.class(styles.scroll).children(
-        h.div.class(styles.timelineColumn).children(
-          inputs.region(ThreadRegions.body, {
-            'core:landing': () => inputs.landing(),
-            'core:onboarding': () => inputs.onboarding(),
-            'core:timeline': () => ThreadViewPart.view(h, model.threadView, { part: 'timeline', panel: inputs.panel, wrap: toThreadView }),
-            'core:run-control': () =>
-              RunControlPart.view(h, model.runControl, {
-                call: pendingCall(model.threadView),
-                panel: inputs.panel,
-                wrap: message => inputs.wrap(fromRunControl(message)),
-              }),
-            'core:review': () => ReviewCardPart.view(h, model.reviewCard, { panel: inputs.panel, wrap: message => inputs.wrap(fromReviewCard(message)) }),
-            'core:holds': () =>
-              HoldsPart.view(h, model.holds, {
-                threadId: model.threadView.threadId,
-                panel: inputs.panel,
-                wrap: message => inputs.wrap(ThreadPanelMessage.GotHoldsMessage({ message })),
-              }),
-          }),
+      inputs.region(ThreadRegions.rail, { 'core:rail': () => railView(h, model, inputs) }),
+      h.div
+        .attr('id', scopedId('thread-scroll'))
+        .class(styles.scroll)
+        .onMount(FollowTail({}).pipe(Mount.map(following => inputs.wrap(ThreadPanelMessage.Followed({ following })))))
+        .children(
+          h.div.class(styles.timelineColumn).children(
+            inputs.region(ThreadRegions.body, {
+              'core:landing': () => inputs.landing(),
+              'core:onboarding': () => inputs.onboarding(),
+              'core:timeline': () => ThreadViewPart.view(h, model.threadView, { part: 'timeline', panel: inputs.panel, wrap: toThreadView }),
+              'core:run-control': () =>
+                RunControlPart.view(h, model.runControl, {
+                  call: pendingCall(model.threadView),
+                  panel: inputs.panel,
+                  wrap: message => inputs.wrap(fromRunControl(message)),
+                }),
+              'core:review': () => ReviewCardPart.view(h, model.reviewCard, { panel: inputs.panel, wrap: message => inputs.wrap(fromReviewCard(message)) }),
+              'core:holds': () =>
+                HoldsPart.view(h, model.holds, {
+                  threadId: model.threadView.threadId,
+                  panel: inputs.panel,
+                  wrap: message => inputs.wrap(ThreadPanelMessage.GotHoldsMessage({ message })),
+                }),
+            }),
+          ),
         ),
-      ),
       h.div.class(styles.composerColumn).children(
+        model.following
+          ? null
+          : h.button
+              .attr('type', 'button')
+              .attr('id', scopedId('to-bottom'))
+              .class(classes(styles.toBottom, phoneTargets))
+              .attr('aria-label', 'Back to the newest message')
+              .attr('title', 'Back to the newest message')
+              .on('click', inputs.wrap(ThreadPanelMessage.PressedBottom()))
+              .children(h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true')),
         inputs.region(ThreadRegions.composer, {
           'core:notices': () =>
             ThreadViewPart.view(h, model.threadView, { part: 'notices', showStarters: inputs.showStarters, panel: inputs.panel, wrap: toThreadView }),
@@ -428,6 +523,31 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
               ),
         }),
       ),
+    )
+}
+
+/** The newest marks the rail draws: past this many turns the earliest ones are reached by scrolling. */
+const railMarks = 60
+
+/** DSH's turn rail: a mark per message a person sent, the message's first words as its name; a press scrolls to it. */
+const railView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
+  const turns = model.threadView.messages
+    .filter(message => message.author.kind === 'human' && message.parts.some(part => part._tag === 'Text' && part.text.trim() !== ''))
+    .slice(-railMarks)
+    .map(message => {
+      const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
+      return { elementId: scopedId(`msg-${message.id}`), name: text.length > 80 ? `${text.slice(0, 80)}…` : text }
+    })
+  if (turns.length < 2) return null
+  return h.div
+    .key(`rail:${inputs.panel}`)
+    .class(styles.rail)
+    .children(
+      TurnRail(h, {
+        key: `rail:${inputs.panel}`,
+        props: { turns },
+        onEmit: event => inputs.wrap(ThreadPanelMessage.PressedTurn({ elementId: event.elementId })),
+      }),
     )
 }
 

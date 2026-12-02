@@ -131,8 +131,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * frame's `sections` slot: moving them into the chunk would have taken the Settings panels and the plugin sections with
  * it. `apps/web/test/bundle-budget.test.ts` pins the frame and the ui-kit Dialog out of every initial chunk, and
  * `apps/web/test/shell-root.effect.test.ts` opens Settings and finds the sections inside the dialog.
+ *
+ * Initial raised 331 900 → 332 400 on 2026-12-02 for DSH's message chrome (plans/work/web-thread-ux.md, slice 3),
+ * measured with `node apps/web/src/bundle-size.ts` on this M-series Mac: main 331 352 → 332 337 B gz. The growth is the
+ * timeline chunk's message actions, time dividers and date-aware clock (+726 B gz; that chunk counts as initial because
+ * the replay page imports the timeline statically) and the thread panel's back-to-bottom button with its follow mount and
+ * scroll commands (+791). Tried first: the turn rail moved to its own lazy component (`views/turn-rail-component.ts`,
+ * −85 B gz) and the back-to-bottom glyph reuses the chevron (no new icon); the rest is the feature.
  */
-export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 331_900 } as const
+export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 332_400 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

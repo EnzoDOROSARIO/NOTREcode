@@ -72,4 +72,6 @@ Tests deleted in slice 1 (they tested removed surfaces): `thread-branches.{effec
 
 | 2     | ◐     | `web-ux-2-working` | Working line with a ticking clock and the newest thinking line, a reopened active run counts as working (Stop shows), posted reasoning as a closed Thought row, a finished turn's settled tool calls folded under "Worked for … · N tool calls" (failed and waiting calls stay out; `page.timeline.tool.toggle` opens a fold). Missing: the `web.thread.toolCalls` setting (folded is the only mode). |
 
-Resume here: slice 3 (message chrome).
+| 3     | ◐     | `web-ux-3-chrome` | Time dividers (first message, a new day, 30 quiet minutes) that pages do not count, a message's time and Copy (typed `CopyMessage` command) on hover and always on the newest answer and on touch, the turn rail (`thread.rail` region, lazy `TurnRail`, hidden in a narrow pane), back-to-bottom while scrolled up. Missing: "since you left" needs a durable last-seen read per person (an operation), and per-message Fork. |
+
+Resume here: slice 4 (meter line).

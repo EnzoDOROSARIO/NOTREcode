@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { Item } from '../src/web/timeline.ts'
-import { Timeline, TimelineEvents, TimelineMessage } from '../src/web/views/timeline-component.ts'
+import { CopyMessage, Timeline, TimelineEvents, TimelineMessage } from '../src/web/views/timeline-component.ts'
 import { type TimelineFacts, timelineChannels } from '../src/web/views/timeline-facts.ts'
 
 /**
@@ -23,6 +23,7 @@ const items: ReadonlyArray<Item> = [
     text: 'Explain add',
     steer: { state: 'queued', mode: 'next-step' },
     files: [{ uri: 'artifact:notes', name: 'notes.txt', mediaType: 'text/plain', size: 2048 }],
+    at: 0,
   },
   {
     _tag: 'Prose',
@@ -32,6 +33,7 @@ const items: ReadonlyArray<Item> = [
     authorName: undefined,
     text: 'Here is a helper:\n\n```ts\nexport const add = (a: number, b: number) => a + b\n```\n\n| a | b |\n| - | -: |\n| 1 | 2 |\n\nSee [docs](https://example.com) and [the file](src/add.ts).',
     live: false,
+    at: 0,
   },
   { _tag: 'Tool', key: 'call-1', callId: 'call-1', tool: 'fs.read', input: { path: 'notes.txt' }, result: { output: 'hello', isError: false }, status: 'done' },
   { _tag: 'Notice', key: 'notice:1', text: 'The run was interrupted.' },
@@ -124,6 +126,33 @@ describe('the timeline draws the rows the thread view publishes', () => {
       s.expect(Locator.attr('id', 'messages--t-other')).toExist()
       s.expect(Locator.attr('id', 'messages')).toBeAbsent()
       s.click(Locator.attr('id', 'timeline-earlier--t-other')).emitted(TimelineEvents.ShowedEarlier())
+    }),
+  )
+})
+
+describe('the message chrome DSH draws around the rows', () => {
+  it.effect('a time divider, Copy under an answer, a closed fold that opens on request and the working line', () =>
+    Effect.gen(function* () {
+      const at = new Date(2026, 11, 2, 21, 40).getTime()
+      const s = yield* opened('t-chrome', {
+        items: [
+          { _tag: 'Divider', key: 'divider:m1', at },
+          { _tag: 'User', key: 'm1', messageId: 'm1', author: undefined, authorName: undefined, text: 'Ship it', steer: undefined, files: [], at },
+          { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 2, ms: 72_000, open: false },
+          { _tag: 'Prose', key: 'm2:0', messageId: 'm2', author: undefined, authorName: undefined, text: 'Shipped.', live: false, at },
+          { _tag: 'Working', key: 'working', since: 0, thought: 'Reading the tests' },
+        ],
+      })
+      s.expect(Locator.attr('data-part', 'divider')).toExist()
+      s.expect(Locator.attr('data-part', 'fold')).toHaveText('Worked for 1m 12s · 2 tool calls')
+      s.expect(Locator.attr('data-part', 'fold')).toHaveAttribute('aria-expanded', 'false')
+      s.click(Locator.attr('data-part', 'fold')).emitted(TimelineEvents.ToggledTool({ callId: 'fold:r1' }))
+      s.expect(Locator.attr('data-part', 'working')).toHaveText(/Working.*Reading the tests/u)
+      // The newest answer keeps its actions in view; Copy puts that answer's text on the clipboard.
+      s.expect(Locator.attr('data-last', 'true')).toExist()
+      s.click(Locator.attr('data-copy', 'm2:0'))
+      s.expectHas(CopyMessage.make({ key: 'm2:0', text: 'Shipped.' })).resolve(CopyMessage, TimelineMessage.CopyAnswered({ key: 'm2:0', copied: true }))
+      s.expect(Locator.attr('data-copy', 'm2:0')).toHaveAttribute('aria-label', 'Copied')
     }),
   )
 })
