@@ -32,7 +32,7 @@ describe('Mermaid fences in the web app', () => {
                   external.push(url.origin)
                   return route.abort()
                 }
-                if (/\/node_modules\/(?:\.pnpm\/pele@|pele\/|\.vite\/deps\/pele(?:_|\.))/u.test(url.pathname)) pele.push(url.pathname)
+                if (/\/node_modules\/(?:\.pnpm\/pele@|pele\/|\.vite(?:-worker-\d+)?\/deps\/pele(?:_|\.))/u.test(url.pathname)) pele.push(url.pathname)
                 return route.continue()
               }),
             )
