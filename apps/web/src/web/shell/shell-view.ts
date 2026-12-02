@@ -248,11 +248,26 @@ export const makeShellView = (options: ShellViewOptions) => {
     }
   }
 
+  // While the chunk loads, the panel's own section and one busy line, so a first open is never a blank box.
   const usage = (h: H, key: string) =>
     h.div
       .key(key)
       .attr('id', 'usage-island')
-      .children(UsageChild(h, { key, onEmit: () => ShellMessage.GotUsageMessage({ message: UsageMessage.StartThread() }) }))
+      .children(
+        UsageChild(h, {
+          key,
+          onEmit: () => ShellMessage.GotUsageMessage({ message: UsageMessage.StartThread() }),
+          fallback: result =>
+            h.section
+              .attr('id', 'usage')
+              .class(settingsPanel)
+              .children(
+                result._tag === 'Failure'
+                  ? h.p.attr('role', 'alert').class(settingsNote).children('Usage could not load: reload the page.')
+                  : h.p.attr('aria-busy', 'true').class(settingsNote).children('Reading usage…'),
+              ),
+        }),
+      )
 
   const traces = (h: H, key: string) =>
     h.div

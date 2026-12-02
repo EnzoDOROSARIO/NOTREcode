@@ -30,8 +30,9 @@ describe('usage and traces in a tab and in Settings', () => {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]))
           const page = yield* open(desktop)
           yield* ready(page)
-          yield* openKind(page, 'usage')
+          // One group draws its active tab only: Usage opens last so its panel is drawn behind the dialog.
           yield* openKind(page, 'traces')
+          yield* openKind(page, 'usage')
           yield* Effect.promise(() => page.locator('#open-settings').click())
           yield* Effect.promise(() => page.getByRole('dialog').getByRole('tab', { name: 'Usage', exact: true }).click())
           // Nothing was recorded in this session, so the chart names the first step and draws no bar.
@@ -41,7 +42,10 @@ describe('usage and traces in a tab and in Settings', () => {
           // The panel behind the dialog still draws its own Usage view.
           // It mounts on its own schedule: wait for it instead of counting at once (counting raced it, 2 runs in 6).
           yield* Effect.promise(() =>
-            page.getByText('No model call recorded per provider in this window yet.').first().waitFor({ state: 'attached', timeout: 0 }),
+            page
+              .locator('[data-wb-body] #usage-island')
+              .getByText('No model call recorded per provider in this window yet.')
+              .waitFor({ state: 'attached', timeout: 0 }),
           )
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
@@ -74,7 +78,7 @@ describe('Settings › Usage while its island chunk loads', () => {
                 release = resolve
               })
               return page
-                .route('**/usage-body*', async route => {
+                .route('**/usage-component*', async route => {
                   await waiting
                   await route.continue()
                 })
