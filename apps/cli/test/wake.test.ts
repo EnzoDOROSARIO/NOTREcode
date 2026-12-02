@@ -68,6 +68,13 @@ describe('mao wake / mao triggers', () => {
         const quickId = /(trg_\w+)/.exec(quick.stdout)?.[1] ?? ''
         const supervisor = yield* startCli({ home: dir.home, project: dir.project, args: ['triggers', 'run'], env })
         const fireLine = yield* supervisor.nextLine
+        // The fire above only started the agent's turn: that one-shot command, like `mao wake`, exits mid-turn, and only a
+        // process that recovers runs (this supervisor; a narrowed read never does) finishes it. Keep the supervisor up until
+        // a read sees the answer, instead of racing its exit on a slow machine.
+        yield* runCliIn({ home: dir.home, project: dir.project, args: ['threads', 'messages', thread], env }).pipe(
+          Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: result => /On it: the deploy check is green\./u.test(result.output) }),
+          Effect.timeout('10 seconds'),
+        )
         yield* supervisor.stop
         transcript.push(`$ mao triggers run   # Ctrl-C after the first fire\n${fireLine}\n`)
         assert.match(fireLine, new RegExp(`✓ fired ${quickId} · timer: 200 ms elapsed`))
