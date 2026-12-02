@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Redacted, Schema, type Scope } from 'effect'
-import { exposureOf, OwnerTokens, ownerAuthorityOf } from '../src/index.ts'
+import { OwnerTokens, ownerAuthorityOf } from '../src/index.ts'
 import { layerEnvSecrets, Secrets } from '../src/secrets.ts'
 import { scratch } from './harness.ts'
 
@@ -21,35 +21,27 @@ describe('which addresses may mint an owner token', () => {
 })
 
 /**
- * Pins the credential scope the zero-config serve path relies on: a minted owner token adds the UI and admin groups, the
- * two approval-mode ids and `profiles.create` — none of them in a static group, so the served owner page can read and set
- * a thread's mode and save a profile from Settings — and nothing else widens. `server.expose` stays every other
- * credential's ceiling, and a public bind never gets the owner's groups.
+ * Pins who the owner credential is: the token `mao serve` mints on a loopback or tailnet bind, whatever `server.expose`
+ * says — the owner at their own machine reaches every operation the local CLI reaches, so a list it set limits other
+ * callers only (`server.ts` asks this per participant). No minted token, or a bind anyone else can reach, has no owner
+ * authority at all, and `server.expose` stays the most such a credential may call.
  */
-describe('the exposure the minted owner credential gets', () => {
-  const minted = {
-    host: '127.0.0.1',
-    expose: ['@default'],
-    tokens: [{ token: 'secret:SERVER_OWNER', participant: owner }],
-  }
+describe('who the minted owner credential is', () => {
+  /** The config `mao serve` writes, passed as a whole so `server.expose` is present and visibly unread. */
+  const minted = (host: string, expose: ReadonlyArray<string> = ['@default']) => ({
+    server: { host, expose, tokens: [{ token: 'secret:SERVER_OWNER', participant: owner }] },
+  })
 
-  it('adds exactly @default, @ui, @admin, the two approval-mode ids and profiles.create, only for a minted credential on a reachable-only bind with the built-in exposure', () => {
-    const authority = ownerAuthorityOf({ server: minted })
-    assert.isDefined(authority)
-    assert.strictEqual(authority.participantId, 'owner')
-    assert.deepStrictEqual(
-      [...authority.granted].sort(),
-      [...exposureOf(['@default', '@ui', '@admin']), 'approvals.getMode', 'approvals.setMode', 'profiles.create'].sort(),
+  it('is the owner participant on a reachable-only bind, whatever server.expose says', () => {
+    for (const expose of [['@default'], ['@default', '@ui'], ['@ui'], ['@admin'], ['@default', '@tools'], ['@default', 'agent.run']])
+      assert.deepStrictEqual(ownerAuthorityOf(minted('127.0.0.1', expose)), { participantId: 'owner' }, expose.join(','))
+
+    for (const host of ['localhost', '::1', '100.64.0.2', 'box.tail1234.ts.net']) assert.isDefined(ownerAuthorityOf(minted(host)), host)
+    for (const host of ['0.0.0.0', '192.168.1.5', '10.0.0.1', 'example.com']) assert.isUndefined(ownerAuthorityOf(minted(host)), host)
+    assert.isUndefined(
+      ownerAuthorityOf({ server: { ...minted('127.0.0.1').server, tokens: [{ token: 'secret:ALICE', participant: owner }] } }),
+      'no minted owner token',
     )
-    assert.includeMembers([...authority.granted], ['approvals.getMode', 'approvals.setMode'], 'the owner page reads and sets the thread mode')
-    // Settings › Profile's Create form: no static group hands out a profile write, so the served owner page needs this id.
-    assert.isFalse(exposureOf(['@default', '@ui', '@admin']).includes('profiles.create'), 'no static group carries profiles.create')
-
-    for (const host of ['localhost', '::1', '100.64.0.2', 'box.tail1234.ts.net']) assert.isDefined(ownerAuthorityOf({ server: { ...minted, host } }), host)
-    for (const host of ['0.0.0.0', '192.168.1.5', '10.0.0.1', 'example.com']) assert.isUndefined(ownerAuthorityOf({ server: { ...minted, host } }), host)
-    for (const expose of [['@default', '@ui'], ['@ui'], ['@admin'], ['@default', '@tools']])
-      assert.isUndefined(ownerAuthorityOf({ server: { ...minted, expose } }), expose.join(','))
-    assert.isUndefined(ownerAuthorityOf({ server: { ...minted, tokens: [{ token: 'secret:ALICE', participant: owner }] } }), 'no minted owner token')
   })
 })
 

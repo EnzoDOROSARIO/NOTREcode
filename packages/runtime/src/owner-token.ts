@@ -1,8 +1,7 @@
 import { localParticipant, type Participant } from '@maocode/kernel'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { ConfiguredParticipant, defaultExposure } from './config.ts'
+import { ConfiguredParticipant } from './config.ts'
 import { ConfigStores, type JsonObject } from './config-store.ts'
-import { adminExposure, exposureOf, uiExposure } from './exposure.ts'
 import { HomeSecrets } from './secrets.ts'
 
 const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Json))
@@ -87,53 +86,48 @@ export class OwnerTokens {
     }).pipe(Effect.withSpan('server owner token'))
 }
 
-/** The owner credential's own scope: the participant it speaks for and the groups it may use beyond `server.expose`. */
+/**
+ * The owner credential's own authority: the participant it speaks for. Such a credential reaches every operation this
+ * process registers — what a local CLI call reaches — whatever `server.expose` says.
+ */
 export interface OwnerAuthority {
   /** The participant the minted owner token speaks for; its browser sessions inherit the same authority. */
   readonly participantId: string
-  /**
-   * `@default`, `@ui` and `@admin`, expanded, plus the approval mode the owner's own page sets on a thread: the
-   * installation owner has locally, on this machine, what a local CLI call has.
-   */
-  readonly granted: ReadonlySet<string>
 }
 
 /** The slice of the installation config the owner's scope depends on; `Pick<MaocodeConfig, 'server'>` satisfies it. */
 export interface OwnerAuthorityConfig {
   readonly server: {
     readonly host: string
-    readonly expose: ReadonlyArray<string>
     readonly tokens: ReadonlyArray<{ readonly token: string; readonly participant: Pick<Participant, 'id'> }>
   }
 }
 
 /**
- * What the minted owner credential adds beside the three visible groups: the approval mode a thread's tools run under,
- * and saving a profile from Settings. None of the ids is in `@default`, `@ui`, `@admin` or `@guest` — setting an
+ * The operations the served owner page calls that no exposure group carries: the approval mode a thread's tools run
+ * under, and saving a profile from Settings. None of the ids is in `@default`, `@ui`, `@admin` or `@guest` — setting an
  * approval mode widens what every agent may do unasked, and creating a profile writes a file the boot then layers — so
- * without them the served owner page can neither read the thread's mode, change it, nor keep the setup it just made. A
- * guest, an ordinary browser session and every other credential keep their own ceiling.
+ * they stay out of the groups a guest or a paired device carries. Named here so the page guard
+ * (`test/exposure-groups.test.ts`) can tell an owner-only id from one no caller may reach.
  */
-const ownerOnlyOperations: ReadonlyArray<string> = ['approvals.getMode', 'approvals.setMode', 'profiles.create']
+export const ownerOnlyOperations: ReadonlyArray<string> = ['approvals.getMode', 'approvals.setMode', 'profiles.create']
 
 /**
- * What the owner credential `mao serve` minted gets on top of `server.expose`, or `undefined` when it gets nothing.
+ * Who the installation's owner credential is, or `undefined` when this installation has none.
  *
- * The zero-config path: on a fresh home, a loopback or tailnet `mao serve` mints the owner token and the served page
- * names `@default` only, so the page cannot call `@ui`. Rather than widen `server.expose` (which is every token's
- * ceiling) or rewrite the user's config, the minted credential itself carries the owner's full grant. Deliberately
- * narrow: no minted owner token, a bind anyone else can reach, or a `server.expose` the owner set all keep today's
- * behavior, where `server.expose` is the most any credential may call.
+ * `server.expose` is the list of operations *other* callers may call — guests, peers, paired devices, a browser session
+ * that is not the owner's. The owner at their own machine is not such a caller: the credential `mao serve` minted (and
+ * every browser session speaking for that participant) reaches every operation the local CLI reaches, whether or not
+ * the owner ever listed it, so a served palette row or a settings panel never hits "not exposed" while `mao` on the same
+ * home works. Human-only decisions keep their own rules: an operation that asks a person still asks.
+ *
+ * Deliberately narrow in the other direction: a bind anyone else can reach is not the owner at their machine, so it
+ * keeps today's behavior, where `server.expose` is the most any credential may call.
  */
 export const ownerAuthorityOf = (config: OwnerAuthorityConfig): OwnerAuthority | undefined => {
   const owner = config.server.tokens.find(token => token.token === OwnerTokens.reference)
   if (owner === undefined) return undefined
   // A public bind is reached from a network the owner did not name: the owner's full authority stays with loopback and the tailnet.
   if (!OwnerTokens.isConnectableHost(config.server.host)) return undefined
-  // The built-in default is the zero-config list; an exposure list the owner set stays the ceiling for the owner too.
-  if (config.server.expose.length !== 1 || config.server.expose[0] !== defaultExposure) return undefined
-  return {
-    participantId: owner.participant.id,
-    granted: new Set([...exposureOf([defaultExposure, uiExposure, adminExposure]), ...ownerOnlyOperations]),
-  }
+  return { participantId: owner.participant.id }
 }

@@ -127,10 +127,8 @@ interface Live {
    * granted. `server.expose` stays this set's ceiling.
    */
   granted: ReadonlySet<string>
-  /** The minted owner credential's own groups, when `mao serve` created it on a loopback or tailnet bind. */
+  /** The installation owner's credential, when `mao serve` minted one on a loopback or tailnet bind: it is served every operation. */
   owner: OwnerAuthority | undefined
-  /** Everything the transport serves: `granted` plus the owner's groups. Every other credential's ceiling is `granted`. */
-  served: ReadonlySet<string>
   routes: ReadonlyArray<MountedRoute>
   web: WebAppMountShape | undefined
 }
@@ -166,10 +164,6 @@ export const grantOf = (options: { readonly expose: ReadonlySet<string>; readonl
   return granted
 }
 
-/** The transport's exposure: the ordinary grant, plus the minted owner credential's groups when it has them. */
-const servedOf = (options: { readonly granted: ReadonlySet<string>; readonly owner: OwnerAuthority | undefined }) =>
-  options.owner === undefined ? options.granted : new Set([...options.granted, ...options.owner.granted])
-
 /**
  * Binds the transport for the server profile; lives as long as the runtime's scope. One `HttpServer` carries the
  * transport and every mount (federation, MCP), so peers, MCP clients and WebSocket clients reach one port.
@@ -184,28 +178,31 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     exposedTools: new Set(),
     granted: new Set(),
     owner: undefined,
-    served: new Set(),
     routes: [],
     web: undefined,
   }
   /**
-   * The most one credential may call. The owner credential (and a browser session speaking for the owner participant)
-   * reaches `served`; every other one stays on the ordinary grant, so `server.expose` remains its ceiling.
+   * The installation owner's own credential: the token `mao serve` minted, or a browser session speaking for that
+   * participant. `server.expose` limits what *other* callers may call, so this one is served every operation the local
+   * CLI reaches, and hands the kernel no `CallerGrant` — the same standing as a call in this process. A bind anyone can
+   * reach has no owner authority at all (`ownerAuthorityOf`).
    */
-  const ceilingOf = (participant: Participant) => (live.owner !== undefined && live.owner.participantId === participant.id ? live.served : live.granted)
+  const isOwner = (participant: Participant) => live.owner !== undefined && live.owner.participantId === participant.id
   /**
-   * The credential the door returns: the grant is what the server serves, but a credential that brought its own ceiling
-   * (an invitation's browser guest) keeps it, narrowed to what this server serves. Replacing it with the server's grant
-   * would widen a guest to every exposed operation instead of the `@guest` family.
+   * The credential the door returns: everyone else gets `granted` as both its grant and its ceiling, and a credential
+   * that brought its own ceiling (an invitation's browser guest) keeps it, narrowed to what this server serves. Replacing
+   * it with the server's grant would widen a guest to every exposed operation instead of the `@guest` family.
    */
   const credentialOf = (authenticated: Authenticated): Authenticated => {
-    const ceiling = ceilingOf(authenticated.participant)
+    // The owner at their own machine: `server.expose` is not its ceiling and nothing here hands the kernel a
+    // `CallerGrant` (neither the token table nor a login session carries one), the standing of a local call.
+    if (isOwner(authenticated.participant)) return { ...authenticated, owner: true }
+    const { ceiling } = authenticated
     return {
       ...authenticated,
-      granted: live.served,
-      ceiling: authenticated.ceiling === undefined ? ceiling : new Set([...authenticated.ceiling].filter(id => ceiling.has(id))),
-      // The owner credential and the browser sessions speaking for it: the person at this machine, over a transport.
-      owner: live.owner !== undefined && live.owner.participantId === authenticated.participant.id,
+      granted: live.granted,
+      ceiling: ceiling === undefined ? live.granted : new Set([...ceiling].filter(id => live.granted.has(id))),
+      owner: false,
     }
   }
   const authenticate = Layer.succeed(Authenticate, {
@@ -228,9 +225,9 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       )
     },
   })
-  const served = (id: string) => live.served.has(id)
+  // Per caller: the owner's own credential is served every operation; every other one stays on `server.expose`.
   const transportApp = yield* makeTransportApp({
-    expose: operation => served(operation.id),
+    expose: (operation, participant) => isOwner(participant) || live.granted.has(operation.id),
     health: true,
     maxFrameBytes: options.config.server.maxFrameBytes,
     maxInFlight: options.config.server.maxInFlight,
@@ -290,7 +287,6 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
         tools,
         granted,
         owner,
-        served: servedOf({ granted, owner }),
         routes: [...(settings.mounts ?? []), ...mcp],
         web: settings.web,
       }
@@ -305,7 +301,6 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       Effect.sync(() => {
         live.exposedTools = ids
         live.granted = grantOf({ expose: live.expose, tools: live.tools, exposedTools: ids })
-        live.served = servedOf({ granted: live.granted, owner: live.owner })
       }),
     ),
     Effect.catchCause(cause => Effect.logDebug('the server could not list the exposed tools; @tools serves none until the next generation', cause)),

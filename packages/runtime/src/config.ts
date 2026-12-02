@@ -324,6 +324,12 @@ export const InstallationConfigFile = Schema.Struct({
       host: Schema.optionalKey(Schema.NonEmptyString),
       port: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 65_535 }))),
       tokens: Schema.optionalKey(Schema.Array(ServerToken)),
+      /**
+       * What callers other than the installation's owner may call: operation ids and the groups `@default`, `@ui`,
+       * `@admin`, `@tools` (guests and peers carry `@guest` as an extra ceiling of their own). The owner's own
+       * credential — the token `mao serve` mints, and the browser sessions it signs in — reaches every operation the
+       * local CLI reaches whatever this list says, so listing an id here grants it to a peer, never to the owner.
+       */
       expose: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
       /** Largest transport request frame (and `POST /invoke` body) in UTF-8 bytes. Default 1 MiB; read when the server starts. */
       maxFrameBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_024, maximum: 64 * 1024 * 1024 }))),

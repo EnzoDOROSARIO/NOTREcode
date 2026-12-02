@@ -37,30 +37,32 @@ const post = (options: { readonly url: string; readonly body: string; readonly h
 const postInvokeBody = (url: string, operation: string, bearer: string, body: Schema.Json) =>
   post({ url: `${url}/invoke/${operation}`, body: JSON.stringify(body), headers: { authorization: `Bearer ${bearer}` } })
 
+/**
+ * `server.expose` no longer caps the owner: what is worth pinning is *who* the owner credential is, and where the ids
+ * its page calls live in the groups a paired device carries, so a guest never inherits one by accident.
+ */
 describe('the operations the minted owner credential reaches', () => {
-  it('the minted owner authority includes the trigger, queue and checks operations', () => {
-    const authority = ownerAuthorityOf({
-      server: { host: '127.0.0.1', expose: ['@default'], tokens: [{ token: OwnerTokens.reference, participant: { id: 'owner' } }] },
-    })
-    assert.isDefined(authority, 'a zero-config loopback serve grants the minted owner its authority')
-    const granted = authority.granted
-    for (const operation of [...ownerWrites, ...ownerReads]) assert.include([...granted], operation, `the owner reaches ${operation}`)
-    // The assignment, not just the outcome: a write is an owner decision, a read is a full-client read.
+  it('is the owner participant whatever server.expose says, while the trigger and queue ids stay out of @default', () => {
+    for (const expose of [['@default'], ['@default', '@ui'], ['@ui'], ['@admin'], ['@default', '@tools']]) {
+      // Passed as a whole, so the exposure list is present in the config and visibly unread.
+      const payoff = { server: { host: '127.0.0.1', expose, tokens: [{ token: OwnerTokens.reference, participant: { id: 'owner' } }] } }
+      assert.deepStrictEqual(ownerAuthorityOf(payoff), { participantId: 'owner' }, `a loopback serve mints the owner for ${expose.join(',')}`)
+    }
+    // The assignment, not just the outcome: a write is an owner decision, a read is a full-client read, and neither is a
+    // `@default` call, so a paired phone on `@default` never reaches one.
     for (const operation of ownerWrites) assert.include(adminOperations, operation, `${operation} is an owner decision`)
     for (const operation of ownerReads) assert.include(uiOperations, operation, `${operation} is a page read`)
     const plain = exposureOf(['@default'])
-    for (const operation of ownerWrites) assert.notInclude(plain, operation, `${operation} starts work or writes a repository: never a @default call`)
-    for (const operation of ownerReads) assert.notInclude(plain, operation, `${operation} is a page read, not a @default one`)
-    // The event bus: the owner reads and follows it, a page read does not, and a paired phone (which carries `@ui`) sees
-    // neither, so a parked landing stays the owner's to act on.
+    for (const operation of [...ownerWrites, ...ownerReads]) assert.notInclude(plain, operation, `${operation} is not a @default call`)
+    // The event bus: reading it (`events.recent`) or following it (`events.watch`) is the owner's view, and a paired
+    // phone (which carries `@ui`) sees neither, so a parked landing stays the owner's to act on.
     for (const operation of ownerBusReads) {
-      assert.include([...granted], operation, `the owner reaches ${operation}`)
       assert.include(adminOperations, operation, `${operation} carries every plugin's payloads: an owner decision`)
       assert.notInclude(uiOperations, operation, `${operation} is not a full-client page read: a paired phone must not follow the bus`)
       assert.notInclude(plain, operation, `${operation} is an owner read, not a @default one`)
       assert.notInclude(exposureOf(['@default', '@ui']), operation, `${operation} stays out of the served page's groups`)
     }
-    assert.notInclude([...granted], 'events.publish', 'publishing an event stays in no exposure group')
+    assert.notInclude(exposureOf(['@default', '@ui', '@admin']), 'events.publish', 'publishing an event stays in no exposure group')
   })
 })
 
@@ -114,6 +116,59 @@ describe('the minted owner credential over HTTP', () => {
             })
             assert.strictEqual(refused.status, 403, refused.body)
             assert.include(refused.body, 'not exposed', 'a @default token learns nothing about the group it is missing')
+          }).pipe(Effect.provide(ownerLayer(dirs.home)))
+        }).pipe(Effect.scoped),
+      timeout,
+    )
+  })
+})
+
+/**
+ * `server.expose` says what a caller that is not the installation's owner may call: the owner credential, and every
+ * browser session speaking for the owner participant, reaches whatever the local CLI reaches, whatever list the owner
+ * set. A guest token stays on `server.expose`, with the same refusal and hint it always got.
+ */
+describe('the owner credential beside an exposure list the owner set', () => {
+  it.layer(Layer.mergeAll(NodeSocket.layerWebSocketConstructor, FetchHttpClient.layer, platform), { excludeTestServices: true })(it => {
+    it.effect(
+      'reaches web.login while the guest token on the same server stays on server.expose',
+      () =>
+        Effect.gen(function* () {
+          const dirs = yield* scratch
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          // An exposure the owner set: `@admin` is not in it, so `web.login` (an @admin write) is only reachable through
+          // the owner's own credential. `alice` is a paired guest, not the installation owner.
+          yield* dirs.writeJson(dirs.installationFile, {
+            participant: { id: 'owner', kind: 'human' },
+            server: {
+              host: '127.0.0.1',
+              port: 0,
+              expose: ['@default', '@ui'],
+              tokens: [
+                { token: 'secret:SERVER_OWNER', participant: { id: 'owner', kind: 'human' } },
+                { token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } },
+              ],
+            },
+          })
+          yield* fs.makeDirectory(path.join(dirs.home, 'secrets'), { recursive: true })
+          yield* fs.writeFileString(path.join(dirs.home, 'secrets', 'SERVER_OWNER'), `${ownerToken}\n`)
+          yield* fs.writeFileString(path.join(dirs.home, 'secrets', 'ALICE'), `${aliceToken}\n`)
+          yield* Effect.gen(function* () {
+            const running = Option.getOrThrow((yield* Runtime).server)
+            const byOwner = yield* postInvokeBody(running.url, 'web.login', ownerToken, {})
+            assert.strictEqual(byOwner.status, 200, byOwner.body)
+            assert.include(byOwner.body, 'link', 'the owner minted the login link the served page asks for')
+
+            const byGuest = yield* postInvokeBody(running.url, 'web.login', aliceToken, {})
+            assert.strictEqual(byGuest.status, 403, byGuest.body)
+            assert.include(byGuest.body, 'not exposed', 'a guest is refused in the words it always was')
+            assert.include(byGuest.body, 'server.expose', 'and the hint still names the setting to change')
+
+            // Only the owner widened: the guest keeps the exposure it was paired with.
+            const guestRead = yield* postInvokeBody(running.url, 'threads.list', aliceToken, {})
+            assert.strictEqual(guestRead.status, 200, guestRead.body)
+            assert.strictEqual((yield* postInvokeBody(running.url, 'ui.contributions', aliceToken, {})).status, 200, 'a @ui read stays the guest’s')
           }).pipe(Effect.provide(ownerLayer(dirs.home)))
         }).pipe(Effect.scoped),
       timeout,

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { adminOperations, clientOperations, exposureOf, guestExposure, OwnerTokens, ownerAuthorityOf, toolsExposure, uiOperations } from '../src/index.ts'
+import { adminOperations, clientOperations, exposureOf, guestExposure, ownerOnlyOperations, toolsExposure, uiOperations } from '../src/index.ts'
 
 /**
  * Whether a credential carrying these exposure groups reaches an operation, as the transport decides it: the expanded
@@ -268,40 +268,37 @@ const operationsThePageInvokes = Effect.gen(function* () {
 })
 
 /**
- * The page ships to the owner's browser, and `mao serve` hands that session `@default` + `@ui` + `@admin` plus the
- * owner-only ids (the minted owner credential, plans/ui-parity.md W0, `ownerAuthorityOf`). Every operation the page invokes must be served there: an operation missing
- * from the hand-written groups is refused to the owner's own page, which renders "Plan unavailable" or a red "!"
- * instead of hiding the control. A page control that must stay refused is listed in `refusedByDesign` with its reason.
+ * The page ships to the owner's browser, and the owner's session reaches every operation the server registers
+ * (`ownerAuthorityOf`: `server.expose` limits other callers). What is worth pinning is where each id the page invokes
+ * lives: one in no group at all is reachable by the owner alone and by no paired client, so it belongs in `@ui` (a read)
+ * or `@admin` (a write) unless it is one of the documented `ownerOnlyOperations`. A page control that must stay refused
+ * is listed in `refusedByDesign` with its reason.
  */
 const refusedByDesign: ReadonlyArray<{ readonly operation: string; readonly reason: string }> = []
 
 describe('the operations the page invokes', () => {
   it.layer(NodeServices.layer)(it => {
     it.effect(
-      "are all served to the owner's browser session",
+      'are all named by an exposure group or by the owner-only list',
       () =>
         Effect.gen(function* () {
           const invoked = yield* operationsThePageInvokes
           for (const operation of ['web.accessRequests', 'web.approveAccess', 'web.denyAccess'])
             assert.isTrue(invoked.has(operation), `the Access requests panel invokes ${operation}; the scan missed the island`)
-          const authority = ownerAuthorityOf({
-            server: { host: '127.0.0.1', expose: ['@default'], tokens: [{ token: OwnerTokens.reference, participant: { id: 'owner' } }] },
-          })
-          assert.isDefined(authority, 'a zero-config loopback serve grants the minted owner its full authority')
-          const owner = [...authority.granted]
+          const named = [...exposureOf(['@default', '@ui', '@admin']), ...ownerOnlyOperations]
           const refused = new Map(refusedByDesign.map(entry => [entry.operation, entry.reason]))
           const missing = [...invoked]
-            .filter(([operation]) => !owner.includes(operation) && !refused.has(operation))
+            .filter(([operation]) => !named.includes(operation) && !refused.has(operation))
             .map(([operation, where]) => `${operation} (${where})`)
           assert.deepStrictEqual(
             missing,
             [],
-            "the page invokes operations the owner's session is not served; add each to @ui (a read) or @admin (a write), or list it in refusedByDesign",
+            'the page invokes operations no exposure group names; add each to @ui (a read) or @admin (a write), or list it in ownerOnlyOperations',
           )
           assert.deepStrictEqual(
-            [...refused.keys()].filter(operation => owner.includes(operation)),
+            [...refused.keys()].filter(operation => named.includes(operation)),
             [],
-            'a refusedByDesign entry is actually served: drop the entry or move the control out of the page',
+            'a refusedByDesign entry is actually served to some caller: drop the entry or move the control out of the page',
           )
         }),
       // Justified: the scan reads the contract definitions and every page source (~700 files) from disk; measured ~2 s
