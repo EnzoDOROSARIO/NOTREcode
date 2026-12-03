@@ -284,4 +284,35 @@ Calls made (the owner asked for DSH's calls, no question form):
 | C8    | ◐     | `r3-c8-no-native-select` | `SelectField` (`@maocode/web-plugin/select-field`): ui-kit's Select drawn as the app's controls, its own open state, one `Changed` event, the trigger keeping the native select's id and label, anchored by that id, hidden until placed. Every native select (twenty, in fifteen files: Settings, backlog, budgets, onboarding, palette tool forms, profiles, traces, members, portals, goals, thread notifications, replay, the design gallery) now draws it; `no-native-select.test.ts` fails on any new one. Tests pick with `pickOption` (browser) or `childEmit(SelectField, …)` (scenes). Entry 49 400 / initial 339 500 B gz for the shared chunk's name in the preload map. |
 | C2b   | ◐     | `r3-c2b-mention-sections` | DSH's `@` sections (item 11, r3-img16/17): Skills, Threads and files (threads, folders, files), Agents, Backlog, with the hint `@t: @f: @agent: @skill: @b:`. Mention kinds gain `skill` and `backlog`; the short prefixes narrow the list. A folder row carries › and a pick steps into it (`@file:<folder>/` lists its files and folders). The loop resolves only files, threads and agents; the skills plugin loads `@skill:<name>` as it loads `/name`, and the backlog plugin gives the turn a mentioned item (`mention` context entry), both through `agent.context.inject`. A section whose plugin is off is left out, not an error. |
 
-Resume here: round 3 slices C1–C8 landed; next the owner's next round, and the deferrals in plans/31.
+Resume here: round 3 landed; round 4 below.
+
+## Owner round 4 (2026-12-03, screenshots r4-img1..10, the owner's text in `r4-brief.md`)
+
+The owner's text and screenshots are in `thread-410c9f/.tmp/owner-ux-2026-12-02/r4-brief.md` and `r4-img*.webp`. References are the dshfiles plugins in `~/dev/dshfiles/plugins/@dshfiles/` (`jujutsu`, `main-tabs`, `frame-layout`, `ui-styles`, `workbench`, `thread-sidebar`, `workspace-nav`).
+
+| #   | Owner says | DSH | maocode now | Slice |
+| --- | --- | --- | --- | --- |
+| 1   | The model picker offers "default model" rows | an agent's own model only when configured | every agent has a "· default model" row | D1 |
+| 2   | Accounts not logged in and models not enabled are listed | only what can run | unavailable rows listed (r4-img1) | D1 |
+| 3   | The remote clients popover still sucks | — | a raw list of every stream each session holds (r4-img2) | D1 |
+| 4   | The rail's icons have no tooltips and are too big | small icons with tooltips (r4-img4) | larger, untitled (r4-img3) | D1 |
+| 5   | The sidebar needs DSH's top bar, and its icon column is too wide | collapse, back, forward, new thread, palette (r4-img5) | none | D2 |
+| 6   | A + opens a new tab right of the tabs, whenever there are tabs, vertically centred | DSH's + (r4-img6/7) | none | D2 |
+| 7   | The column width hairline sits left of the conversation and shows only near it | — | right edge, shown on any thread hover | D2 |
+| 8   | Drag a thread row into the dock to open it there | — | rows are not draggable | D3 |
+| 9   | The sidebar's default width is DSH's | — | narrower | D2 |
+| 10  | The main view's top bar under the tabs | workspace chip, ⋯ menu, panel toggle (r4-img8) | none | D2 |
+| 11  | A VCS history view, jj and git, like DSH's History tab | r4-img9 | none | D4 |
+| 12  | Right click a tab for DSH's menu | Pin, Edit title, Show plugin in thread panel, @Mention, Change status, Show in thread panel, Copy, Close / others / right, Layout (r4-img10) | none | D2 |
+| 13  | Take DSH's colours, backgrounds, radii and spacing for most elements | dshfiles `ui-styles` | maocode's own preset | D5 |
+
+| Slice | State | Branch | Notes |
+| ----- | ----- | ------ | ----- |
+| D1    | ○     | | Picker filters, clients popover, rail icon size and tooltips (lead). |
+| D2    | ○     | | Shell chrome: sidebar top bar and widths, tab +, tab menu, main top bar, column edge (lead). |
+| D3    | ○     | | Thread rows dragged into the dock (helper). |
+| D4    | ○     | | VCS history panel, jj and git (helper). |
+| D5    | ○     | | DSH's design values in the preset (helper). |
+
+Resume here: D1 (lead); D3, D4, D5 delegated.
+
