@@ -64,7 +64,8 @@ export const TimelineItem = Schema.Union([
     /** When it was posted; `0` for the streamed preview. */
     at: Schema.Number,
   }),
-  Schema.TaggedStruct('Tool', { ...toolRowFields, key: Schema.String }),
+  /** `at`: when the step that called it was posted; `0` for a call of the step still streaming. */
+  Schema.TaggedStruct('Tool', { ...toolRowFields, key: Schema.String, at: Schema.Number }),
   Schema.TaggedStruct('Notice', { key: Schema.String, text: Schema.String }),
   /** After the last item of a finished agent turn: where plugins draw the turn's summary (`timeline.turn.footer`). */
   Schema.TaggedStruct('TurnEnd', { key: Schema.String, runId: Schema.String }),
@@ -271,6 +272,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
           input: part.input,
           result: results.get(callKey(stamp, part.callId)),
           status: statusOf(callKey(stamp, part.callId), part.callId),
+          at: message.at,
         })
       }
       if (part._tag === 'Extension' && part.kind === compactionKind) items.push({ _tag: 'Notice', key, text: 'Context compacted' })
@@ -305,6 +307,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
           input: call.input,
           result: results.get(callKey(input.live, call.callId)),
           status: statusOf(callKey(input.live, call.callId), call.callId),
+          at: 0,
         })
   }
   if (input.busy) shown.push({ _tag: 'Working', key: 'working', since: lastHumanAt, thought: lastLine(input.live.reasoning ?? '') })
@@ -402,4 +405,12 @@ export const windowItems = (options: { readonly items: ReadonlyArray<Item>; read
     start += 1
   }
   return { items: options.items.slice(start), earlier: hidden }
+}
+
+/** A person's long message, folded to its first lines until "Show all N lines" opens it (DSH's r10-img8). */
+export class MessageLines {
+  /** Past this many lines a message folds. */
+  static readonly fold = 12
+  /** The `expanded` entry that keeps the message `messageId` open. */
+  static readonly key = (messageId: string) => `lines:${messageId}`
 }

@@ -174,6 +174,7 @@ describe('the web command catalog', () => {
       'thread.rename',
       'thread.width',
       'timeline.earlier',
+      'timeline.message.lines',
       'timeline.tool.toggle',
       'webmcp.hide',
       'webmcp.menu',

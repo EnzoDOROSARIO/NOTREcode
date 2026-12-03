@@ -2,7 +2,7 @@ import { Component } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { resolveSlot, slotItemKey } from '@maocode/docklayout'
 import { IslandEvents, IslandParams } from '@maocode/web-plugin'
-import { Layer, Option, Schema } from 'effect'
+import { Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { pageRegistry as registry } from '../shell/page-registry.ts'
 
 /**
@@ -14,6 +14,17 @@ import { pageRegistry as registry } from '../shell/page-registry.ts'
 class SlotItemGone extends Error {
   override readonly name = 'SlotItemGone'
 }
+
+/** The page registry's version on every registration: a view drawing slots redraws as plugin UI arrives after its first frame. */
+export const registryVersions = Stream.callback<number>(queue =>
+  Effect.gen(function* () {
+    yield* Effect.acquireRelease(
+      Effect.sync(() => registry.subscribe(() => Queue.offerUnsafe(queue, registry.version()))),
+      unsubscribe => Effect.sync(unsubscribe),
+    )
+    return yield* Effect.never
+  }),
+)
 
 /** What an item emits, decoded once: the host acts on the events it knows and drops the rest. */
 const decodeEvent = Schema.decodeUnknownOption(IslandEvents)

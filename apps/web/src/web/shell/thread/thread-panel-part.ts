@@ -849,11 +849,17 @@ const turnKind = (tools: ReadonlyArray<string>) => {
  * its kind and its preview.
  */
 const turnsOf = (messages: ReadonlyArray<ThreadMessage>) => {
-  const turns: Array<{ elementId: string; title: string; preview: string; tools: Array<string> }> = []
+  const turns: Array<{ elementId: string; title: string; preview: string; at: number; tools: Array<string> }> = []
   for (const message of messages) {
     const text = textOf(message)
     if (message.author.kind === 'human' && text !== '') {
-      turns.push({ elementId: scopedId(`msg-${message.id}`), title: text.length > 120 ? `${text.slice(0, 120)}…` : text, preview: '', tools: [] })
+      turns.push({
+        elementId: scopedId(`msg-${message.id}`),
+        title: text.length > 120 ? `${text.slice(0, 120)}…` : text,
+        preview: '',
+        at: message.at,
+        tools: [],
+      })
       continue
     }
     const turn = turns.at(-1)
@@ -861,7 +867,7 @@ const turnsOf = (messages: ReadonlyArray<ThreadMessage>) => {
     for (const part of message.parts) if (part._tag === 'ToolCall') turn.tools.push(part.tool)
     if (turn.preview === '' && text !== '') turn.preview = text.length > 240 ? `${text.slice(0, 240)}…` : text
   }
-  return turns.slice(-railMarks).map(turn => ({ elementId: turn.elementId, title: turn.title, preview: turn.preview, ...turnKind(turn.tools) }))
+  return turns.slice(-railMarks).map(turn => ({ elementId: turn.elementId, title: turn.title, preview: turn.preview, at: turn.at, ...turnKind(turn.tools) }))
 }
 
 const railView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
@@ -873,7 +879,7 @@ const railView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPa
     .children(
       TurnRail(h, {
         key: `rail:${inputs.panel}`,
-        props: { turns },
+        props: { threadId: model.threadView.threadId, turns },
         onEmit: event => inputs.wrap(ThreadPanelMessage.PressedTurn({ elementId: event.elementId })),
       }),
     )

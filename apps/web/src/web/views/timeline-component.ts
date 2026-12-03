@@ -1,16 +1,16 @@
-import { Command, Subscription, UiSchema, type View } from '@effect/ui'
+import { Command, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import { ToolViews } from '@maocode/runtime-contracts/tool-view'
 import { Html } from '@effect/ui/html'
 import { PreviewCard, type PreviewCardTriggerElement } from '@effect/ui-kit'
 import { Clock, Effect, Queue, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { slotItems } from '../effect-ui/slot-items.ts'
+import { registryVersions, slotItems } from '../effect-ui/slot-items.ts'
 import { Format } from '../format.ts'
 import { iconMasks, isMask } from '../icons.ts'
 import { pageRegistry } from '../shell/page-registry.ts'
 import { prose } from '../markdown-blocks.ts'
-import type { FileRef, Item, SteerStatus, ToolRow } from '../timeline.ts'
+import { type FileRef, type Item, MessageLines, type SteerStatus, type ToolRow } from '../timeline.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import { Attachments } from './attachments.ts'
@@ -33,6 +33,8 @@ const TimelineProps = Schema.Struct({
 export const TimelineMessage = UiSchema.TaggedEnum({
   Received: { facts: TimelineFacts },
   ToggledTool: { callId: Schema.String },
+  /** A long message's "Show all N lines" or "Show less". */
+  ToggledLines: { messageId: Schema.String },
   ShowedEarlier: {},
   OpenedImage: { uri: Schema.String },
   /** A second passed while the turn works: the "Working for 12s" clock reads it. */
@@ -67,6 +69,33 @@ export const TimelineEvents = UiSchema.TaggedEnum({
   /** A plugin's inline item asked for a panel (`IslandEvents.OpenPanel`): the shell opens it beside the thread. */
   OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
 })
+
+/**
+ * The page before the loaded rows, read as the reader nears the top: an observer on the "Show earlier messages" row
+ * inside the thread's scroll box. The box scrolls from its end (column-reverse), so rows drawn above keep the one
+ * under the reader's eye where it was. The row is keyed by the oldest row it sits above, so each page mounts a fresh
+ * observer, which reports at once when the page that arrived still leaves the row in reach.
+ */
+export const ReachTop = Mount.makeStream('TimelineReachTop', { args: {} }, (row: Element) =>
+  Stream.callback<void>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const observer = new IntersectionObserver(
+          entries => {
+            if (entries.some(entry => entry.isIntersecting)) Queue.offerUnsafe(queue, undefined)
+          },
+          { root: row.closest('[id^="thread-scroll"]'), rootMargin: '600px 0px 0px 0px' },
+        )
+        observer.observe(row)
+        return observer
+      }),
+      observer => Effect.sync(() => observer.disconnect()),
+    ).pipe(Effect.andThen(Effect.never)),
+  ),
+)
+
+/** One mount value for every draw: a fresh one each render would observe again. */
+const reachTop = ReachTop({}).pipe(Mount.map(() => TimelineMessage.ShowedEarlier()))
 
 const statusWords = {
   running: 'Running',
@@ -110,6 +139,30 @@ const styles = {
     whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
   }),
+  /** A long message folded to its first lines (DSH's r10-img8): the last of them fade out above "Show all N lines". */
+  foldedBubble: css.class({
+    // `MessageLines.fold` lines: the stylesheet is extracted at build time, so the number is written out.
+    maxHeight: '12lh',
+    overflow: 'hidden',
+    // A mask reads only the alpha: any opaque token draws the lines, and the last three fade to nothing.
+    $raw: { maskImage: 'linear-gradient(to bottom, var(--mao-color-fg) calc(100% - 3lh), transparent)' },
+  }),
+  lines: css.class({
+    minHeight: '24px',
+    marginTop: 0.5,
+    paddingInline: 0.75,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    font: 'inherit',
+    fontSize: 'xs',
+    fontVariantNumeric: 'tabular-nums',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    phone: { minHeight: '44px' },
+  }),
   turnAgent: css.class({ minWidth: 0 }),
   /** The blinking caret after the last block of an answer that is still streaming. */
   liveCaret: css.class({
@@ -128,7 +181,16 @@ const styles = {
   notice: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', textAlign: 'center' }),
   tool: css.class({ '& + &': { marginTop: '-1.5' } }),
   toolHeadRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
-  toolMeta: css.class({ flex: 'none', marginLeft: 'auto', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  toolMeta: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    flex: 'none',
+    marginLeft: 'auto',
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    fontVariantNumeric: 'tabular-nums',
+  }),
   turnFooter: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
   toolHead: css.class({
     display: 'flex',
@@ -432,15 +494,7 @@ const sourceOf = (facts: TimelineFacts, uri: string): string => (/^https?:\/\//i
 const domId = (text: string) => text.replaceAll(/[^\w-]/gu, '-')
 
 /** Every registration on the page's registry: plugin UI loads after the first frame, and the rows redraw with it. */
-const registryChanges = Stream.callback<typeof TimelineMessage.Type>(queue =>
-  Effect.gen(function* () {
-    yield* Effect.acquireRelease(
-      Effect.sync(() => pageRegistry.subscribe(() => Queue.offerUnsafe(queue, TimelineMessage.RegistryChanged({ version: pageRegistry.version() })))),
-      unsubscribe => Effect.sync(unsubscribe),
-    )
-    return yield* Effect.never
-  }),
-)
+const registryChanges = registryVersions.pipe(Stream.map(version => TimelineMessage.RegistryChanged({ version })))
 
 const TimelineDef = Html.component({
   name: 'Timeline',
@@ -477,6 +531,7 @@ export const Timeline = TimelineDef.make({
     Copied: ($, { key, text }) => $.run(CopyMessage.make({ key, text })),
     CopyAnswered: ($, { key, copied }) => $.evolve({ copied: copied ? key : '' }),
     ToggledTool: ($, { callId }) => $.emit(TimelineEvents.ToggledTool({ callId })),
+    ToggledLines: ($, { messageId }) => $.emit(TimelineEvents.ToggledTool({ callId: MessageLines.key(messageId) })),
     ShowedEarlier: $ => $.emit(TimelineEvents.ShowedEarlier()),
     OpenedImage: ($, { uri }) => $.evolve({ preview: { ...$.model.preview, open: false } }).emit(TimelineEvents.OpenedImage({ uri })),
     HoveredImage: ($, { uri }) =>
@@ -628,7 +683,11 @@ export const Timeline = TimelineDef.make({
           h.span.class(iconMasks.chevron).attr('data-part', 'tool-chevron').attr('aria-hidden', 'true'),
         )
       // Plugin details beside the row's head (`timeline.tool.meta`), outside its button.
-      const meta = slotItems(h, { slot: 'timeline.tool.meta', params: { threadId: facts.threadId, callId: row.callId }, key: `meta:${row.callId}` })
+      const meta = slotItems(h, {
+        slot: 'timeline.tool.meta',
+        params: { threadId: facts.threadId, callId: row.callId, at: String(row.at) },
+        key: `meta:${row.callId}`,
+      })
       const card = slotItems(h, { slot: `timeline.card:${row.tool}`, params: { threadId: facts.threadId, callId: row.callId }, key: `card:${row.callId}` })
       // The opened row: the tool's own body when its plugin draws one, the call's JSON otherwise. The call travels with
       // the slot: the page holds it already, and the body decodes it with the tool's own contract.
@@ -686,13 +745,21 @@ export const Timeline = TimelineDef.make({
     /** The newest finished answer keeps its actions in view, as DSH's latest turn does. */
     const lastProse = facts.items.findLast(item => item._tag === 'Prose' && !item.live)?.key ?? ''
 
-    /** A message's time and Copy (DSH's MessageIconActions): the time before Copy on a person's message, after on an answer. */
-    const actionsView = (item: { readonly key: string; readonly text: string; readonly at: number }, side: 'user' | 'agent') => {
+    /**
+     * A message's Copy and what plugins put beside it (`timeline.message.meta`: its time, from the timestamps plugin),
+     * DSH's MessageIconActions: the meta before Copy on a person's message, after on an answer.
+     */
+    const actionsView = (item: { readonly key: string; readonly messageId: string; readonly text: string; readonly at: number }, side: 'user' | 'agent') => {
       const copied = model.copied === item.key
       const clock =
         item.at === 0
           ? []
-          : [h.time.attr('datetime', new Date(item.at).toISOString()).attr('title', new Date(item.at).toLocaleString()).children(clockOf(item.at, model.now))]
+          : slotItems(h, {
+              slot: 'timeline.message.meta',
+              params: { threadId: facts.threadId, messageId: item.messageId, at: String(item.at) },
+              key: `message-meta:${item.key}`,
+              inline: true,
+            })
       const copy = h.button
         .attr('type', 'button')
         .class(styles.action)
@@ -711,7 +778,11 @@ export const Timeline = TimelineDef.make({
 
     const itemView = (item: Item, triggerOf: Trigger): View.Children<typeof TimelineMessage.Type> => {
       switch (item._tag) {
-        case 'User':
+        case 'User': {
+          const lineCount = item.text.split('\n').length
+          const foldable = lineCount > MessageLines.fold
+          const unfolded = facts.expanded.includes(MessageLines.key(item.messageId))
+          const textId = id(`msg-${item.messageId}-text`)
           return [
             h.div
               .key(item.key)
@@ -721,11 +792,40 @@ export const Timeline = TimelineDef.make({
               .children(
                 ...(item.author === undefined ? [] : [h.p.class(styles.author).children(item.author)]),
                 ...(item.files.length === 0 ? [] : [filesView(item.files)]),
-                ...(item.text === '' ? [] : [h.div.class(styles.bubble).children(...refNodes(item.text, refsOf(item.key, triggerOf)))]),
+                ...(item.text === ''
+                  ? []
+                  : [
+                      h.div
+                        .attr('id', foldable ? textId : undefined)
+                        .class(styles.bubble)
+                        .children(
+                          ...(foldable && !unfolded
+                            ? [
+                                h.div
+                                  .class(styles.foldedBubble)
+                                  .attr('data-part', 'message-folded')
+                                  .children(...refNodes(item.text, refsOf(item.key, triggerOf))),
+                              ]
+                            : refNodes(item.text, refsOf(item.key, triggerOf))),
+                        ),
+                    ]),
+                ...(foldable
+                  ? [
+                      h.button
+                        .attr('type', 'button')
+                        .class(styles.lines)
+                        .attr('data-part', 'message-lines')
+                        .attr('aria-expanded', unfolded ? 'true' : 'false')
+                        .attr('aria-controls', textId)
+                        .on('click', TimelineMessage.ToggledLines({ messageId: item.messageId }))
+                        .children(unfolded ? 'Show less' : `Show all ${lineCount} lines`),
+                    ]
+                  : []),
                 ...(item.steer === undefined ? [] : [steerView(item.steer)]),
                 ...(item.text === '' ? [] : [actionsView(item, 'user')]),
               ),
           ]
+        }
         case 'Prose':
           return [
             h.div
@@ -828,8 +928,9 @@ export const Timeline = TimelineDef.make({
             ...(facts.earlier
               ? [
                   h.div
-                    .key('earlier')
+                    .key(`earlier:${facts.items[0]?.key ?? ''}`)
                     .class(classes(styles.earlier, phoneTargets))
+                    .onMount(reachTop)
                     .children(
                       h.button
                         .attr('type', 'button')

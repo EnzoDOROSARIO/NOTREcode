@@ -220,6 +220,14 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'linear-gradient(to right, transparent, var(--mao-color-bg))',
     count: 1,
   },
+  // A long message's fold: the mask fades its last lines into the bubble, and no token spells a mask.
+  {
+    file: 'src/web/views/timeline-component.ts',
+    recipe: 'styles.foldedBubble',
+    property: 'maskImage',
+    value: 'linear-gradient(to bottom, var(--mao-color-fg) calc(100% - 3lh), transparent)',
+    count: 1,
+  },
   // The notch and the home bar: no token can read the device's insets, and a sheet is where they bite.
   {
     file: 'src/web/shell/settings-dialog.ts',

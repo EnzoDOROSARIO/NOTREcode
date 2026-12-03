@@ -5,7 +5,7 @@ import { describe, it } from '@effect/vitest'
 import { PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
 import type { Item } from '../src/web/timeline.ts'
-import { CopyMessage, Timeline, TimelineEvents, TimelineMessage } from '../src/web/views/timeline-component.ts'
+import { CopyMessage, ReachTop, Timeline, TimelineEvents, TimelineMessage } from '../src/web/views/timeline-component.ts'
 import { type TimelineFacts, timelineChannels } from '../src/web/views/timeline-facts.ts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
 
@@ -37,7 +37,16 @@ const items: ReadonlyArray<Item> = [
     live: false,
     at: 0,
   },
-  { _tag: 'Tool', key: 'call-1', callId: 'call-1', tool: 'fs.read', input: { path: 'notes.txt' }, result: { output: 'hello', isError: false }, status: 'done' },
+  {
+    _tag: 'Tool',
+    key: 'call-1',
+    callId: 'call-1',
+    tool: 'fs.read',
+    input: { path: 'notes.txt' },
+    result: { output: 'hello', isError: false },
+    status: 'done',
+    at: 0,
+  },
   { _tag: 'Notice', key: 'notice:1', text: 'The run was interrupted.' },
 ]
 
@@ -97,6 +106,7 @@ describe('the timeline draws the rows the thread view publishes', () => {
             input: { command: 'exit 1' },
             result: { output: 'boom', isError: true },
             status: 'failed',
+            at: 0,
           },
           {
             _tag: 'Tool',
@@ -106,6 +116,7 @@ describe('the timeline draws the rows the thread view publishes', () => {
             input: { command: 'rm -rf build' },
             result: undefined,
             status: 'approval',
+            at: 0,
           },
         ],
       })
@@ -128,7 +139,43 @@ describe('the timeline draws the rows the thread view publishes', () => {
       const s = yield* opened('t-other', { scope: 't-other', earlier: true })
       s.expect(Locator.attr('id', 'messages--t-other')).toExist()
       s.expect(Locator.attr('id', 'messages')).toBeAbsent()
-      s.click(Locator.attr('id', 'timeline-earlier--t-other')).emitted(TimelineEvents.ShowedEarlier())
+      s.expectMount(ReachTop({})).click(Locator.attr('id', 'timeline-earlier--t-other')).emitted(TimelineEvents.ShowedEarlier())
+    }),
+  )
+
+  it.effect('nearing the top reads the page before, with no press', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-reach', { earlier: true })
+      s.mounted(ReachTop, undefined).emitted(TimelineEvents.ShowedEarlier())
+    }),
+  )
+
+  it.effect('a long message folds to its first lines behind "Show all N lines", and opens to "Show less"', () =>
+    Effect.gen(function* () {
+      const long: Item = {
+        _tag: 'User',
+        key: 'm-long',
+        messageId: 'm-long',
+        author: undefined,
+        authorName: undefined,
+        text: Array.from({ length: 20 }, (_, index) => `line ${index + 1}`).join('\n'),
+        steer: undefined,
+        files: [],
+        at: 0,
+      }
+      const short: Item = { ...long, key: 'm-short', messageId: 'm-short', text: 'one\ntwo' }
+      const s = yield* opened('t-lines', { items: [long, short] })
+      // Only the long one folds: the short one draws no button.
+      s.expect(Locator.attr('data-part', 'message-lines')).toHaveCount(1)
+      s.expect(Locator.attr('data-part', 'message-lines')).toHaveText('Show all 20 lines')
+      s.expect(Locator.attr('data-part', 'message-lines')).toHaveAttribute('aria-expanded', 'false')
+      s.expect(Locator.attr('data-part', 'message-lines')).toHaveAttribute('aria-controls', 'msg-m-long-text')
+      s.expect(Locator.attr('data-part', 'message-folded')).toHaveText(/line 1.*line 20/su)
+      s.click(Locator.attr('data-part', 'message-lines')).emitted(TimelineEvents.ToggledTool({ callId: 'lines:m-long' }))
+      s.subscription('facts', TimelineMessage.Received({ facts: facts({ items: [long, short], expanded: ['lines:m-long'] }) }))
+      s.expect(Locator.attr('data-part', 'message-folded')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'message-lines')).toHaveText('Show less')
+      s.expect(Locator.attr('data-part', 'message-lines')).toHaveAttribute('aria-expanded', 'true')
     }),
   )
 })
@@ -183,8 +230,9 @@ describe('a tool row drawn by the plugin that owns the tool', () => {
             input: { command: 'pnpm test' },
             result: { output: { exitCode: 1 }, isError: false },
             status: 'done',
+            at: 0,
           },
-          { _tag: 'Tool', key: 'c2', callId: 'c2', tool: 'demo.write', input: { text: 'hi' }, result: undefined, status: 'running' },
+          { _tag: 'Tool', key: 'c2', callId: 'c2', tool: 'demo.write', input: { text: 'hi' }, result: undefined, status: 'running', at: 0 },
         ],
       })
       s.expect(Locator.text('Run')).toExist()

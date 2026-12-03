@@ -1,8 +1,9 @@
-import { Component, Mount, UiSchema } from '@effect/ui'
+import { Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Effect, Queue, Schema, Stream } from 'effect'
 import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
+import { registryVersions, slotItems } from '../effect-ui/slot-items.ts'
 import { iconMasks } from '../icons.ts'
 
 /**
@@ -10,8 +11,9 @@ import { iconMasks } from '../icons.ts'
  * pill of marks, one per turn (a message a person sent and what answered it), the turn in view longer and darker while
  * the transcript scrolls; a turn that changed files is darker than one that only talked. Above it the filter keeps only
  * the turns that changed files, and ↑ ↓ step to the turn before or after the one in view. A mark's card (hover or focus)
- * names what the turn did, the person's words and the start of the answer; a press reports the message's element id, and
- * the thread panel scrolls to it.
+ * names what the turn did, the person's words and the start of the answer, with what plugins put beside the kind
+ * (`timeline.rail.meta`, `{ threadId, at }`: the turn's time); a press reports the message's element id, and the thread
+ * panel scrolls to it.
  */
 
 const Turn = Schema.Struct({
@@ -24,15 +26,19 @@ const Turn = Schema.Struct({
   kind: Schema.String,
   /** It edited files: the filter keeps it, and its mark is darker. */
   changed: Schema.Boolean,
+  /** When the person sent it (ms since the epoch). */
+  at: Schema.Number,
 })
 
-const TurnRailProps = Schema.Struct({ turns: Schema.Array(Turn) })
+const TurnRailProps = Schema.Struct({ threadId: Schema.String, turns: Schema.Array(Turn) })
 
 const TurnRailMessage = UiSchema.TaggedEnum({
   Pressed: { elementId: Schema.String },
   Scrolled: { current: Schema.String },
   ToggledFilter: {},
   Stepped: { delta: Schema.Number },
+  /** Plugin UI arrived: the cards read their slot again. */
+  RegistryChanged: { version: Schema.Number },
 })
 
 const TurnRailEvents = UiSchema.TaggedEnum({ Pressed: { elementId: Schema.String } })
@@ -185,7 +191,7 @@ const styles = {
     transitionDuration: 'fast',
     transitionTimingFunction: 'out',
   }),
-  cardKind: css.class({ color: 'fg-muted', fontSize: 'sm' }),
+  cardHead: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, color: 'fg-muted', fontSize: 'sm' }),
   cardTitle: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 'semibold', fontSize: 'md' }),
   // Two lines of the answer, as DSH's card shows.
   cardPreview: css.class({ maxHeight: '2lh', overflow: 'hidden', color: 'fg-muted', fontSize: 'sm' }),
@@ -219,14 +225,16 @@ export const PlaceCard = Mount.makeStream('PlaceTurnCard', { args: {} }, (rail: 
 const TurnRailDef = Html.component({
   name: 'TurnRail',
   props: TurnRailProps,
-  model: Schema.Struct({ current: Schema.String, changedOnly: Schema.Boolean }),
+  model: Schema.Struct({ current: Schema.String, changedOnly: Schema.Boolean, registry: Schema.Number }),
   message: TurnRailMessage,
   events: TurnRailEvents,
 })
 
 export const TurnRail = TurnRailDef.make({
-  init: $ => $.set({ current: '', changedOnly: false }),
+  init: $ => $.set({ current: '', changedOnly: false, registry: 0 }),
+  subscriptions: () => [Subscription.make('registry', registryVersions.pipe(Stream.map(version => TurnRailMessage.RegistryChanged({ version }))))],
   update: {
+    RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
     Pressed: ($, { elementId }) => $.emit(TurnRailEvents.Pressed({ elementId })),
     Scrolled: ($, { current }) => $.evolve({ current }),
     ToggledFilter: $ => $.evolve({ changedOnly: !$.model.changedOnly }),
@@ -286,7 +294,15 @@ export const TurnRail = TurnRailDef.make({
                     .attr('data-part', 'turn-card')
                     .attr('aria-hidden', 'true')
                     .children(
-                      h.span.class(styles.cardKind).children(turn.kind),
+                      h.span.class(styles.cardHead).children(
+                        h.span.children(turn.kind),
+                        ...slotItems(h, {
+                          slot: 'timeline.rail.meta',
+                          params: { threadId: h.props.threadId, at: String(turn.at) },
+                          key: `rail-meta:${turn.elementId}`,
+                          inline: true,
+                        }),
+                      ),
                       h.span.class(styles.cardTitle).children(turn.title),
                       ...(turn.preview === '' ? [] : [h.span.class(styles.cardPreview).children(turn.preview)]),
                     ),

@@ -93,6 +93,8 @@ const specs = {
   'composer.removeattachment': { affects: [Attachments], when: listed(WebItems.attachments) },
   // A tool row's head: it opens on the focused thread, and the frame lists the open ones (`items.tools`).
   'timeline.tool.toggle': { affects: [`items.${WebItems.tools}`], when: focused },
+  // A long message's "Show all N lines": the frame lists the unfolded ones with the open tool rows (`items.tools`).
+  'timeline.message.lines': { affects: [`items.${WebItems.tools}`], when: focused },
   // "Show earlier messages": the frame carries the row only while a page before the loaded ones is left to read.
   // The gallery's open image is one `items.gallery` row: opening, stepping and closing move it.
   'thread.image.open': { affects: [`items.${WebItems.gallery}`], when: focused },

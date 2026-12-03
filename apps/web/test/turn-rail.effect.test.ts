@@ -7,12 +7,15 @@ import { PlaceCard, TurnRail, WatchTurns } from '../src/web/views/turn-rail-comp
 
 /** DSH's minimap (owner round 3, r3-img14): the cards, the filter and the arrows, without a browser. */
 
-const turn = (id: string, kind: string, changed: boolean) => ({ elementId: id, title: `Ask ${id}`, preview: `Answer ${id}`, kind, changed })
+const turn = (id: string, kind: string, changed: boolean) => ({ elementId: id, title: `Ask ${id}`, preview: `Answer ${id}`, kind, changed, at: 0 })
 
 describe('the turn rail', () => {
   it.effect('cards each turn, keeps the turns that changed files under the filter, and steps with its arrows', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(TurnRail, { turns: [turn('a', 'Answered', false), turn('b', 'Edited files', true), turn('c', 'Ran commands', false)] })
+      const s = yield* HtmlScene.make(TurnRail, {
+        threadId: 't1',
+        turns: [turn('a', 'Answered', false), turn('b', 'Edited files', true), turn('c', 'Ran commands', false)],
+      })
       s.expectMount(WatchTurns({}))
       s.expectMount(PlaceCard({}))
       s.expect(Locator.attr('data-turn-mark', 'b')).toHaveAttribute('aria-label', 'Edited files: Ask b')

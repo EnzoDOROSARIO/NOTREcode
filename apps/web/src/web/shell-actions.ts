@@ -18,6 +18,7 @@ import { ReviewCardMessage as ReviewMessage } from './shell/thread/review-card-p
 import { ThreadPanelMessage, type ThreadPanelModel } from './shell/thread/thread-panel-part.ts'
 import { ThreadViewMessage } from './shell/thread/thread-view-part.ts'
 import { themeModes, themeNames } from './theme.ts'
+import { MessageLines } from './timeline.ts'
 import type { PaletteContext } from './views/palette.ts'
 import { QueueChange } from './views/queue-change.ts'
 
@@ -758,6 +759,17 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
+    name: 'timeline.message.lines',
+    webmcpLocal: true,
+    title: 'Show all of a long message',
+    description: 'Unfolds the long message `messageId`, or folds it again, as its "Show all N lines" and "Show less" do.',
+    input: Schema.Struct({ messageId: Schema.String.check(Schema.isNonEmpty()) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      return typeof thread === 'string' ? thread : toThreadView(call, [ThreadViewMessage.ToggledTool({ callId: MessageLines.key(call.input.messageId) })])
+    },
+  }),
+  action({
     name: 'thread.image.open',
     webmcpLocal: true,
     title: 'Open an image in the gallery',
@@ -1267,6 +1279,7 @@ export const paletteless = {
   'composer.removeattachment': 'each attached file has its own × button in the tray',
   'composer.sendnow': 'the message box has its own interrupt-and-send button, and ⌘/Ctrl+Enter',
   'timeline.tool.toggle': 'each tool row’s head is the toggle',
+  'timeline.message.lines': 'each long message has its own button',
   'timeline.earlier': 'the timeline lists its own Show earlier messages row',
   'thread.image.open': 'each sent image’s thumbnail opens it',
   'thread.image.step': 'the gallery has its own previous and next buttons, and ← and →',
