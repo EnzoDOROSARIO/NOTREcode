@@ -354,6 +354,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       offered: model.railOffered,
     })
     if (offer.length === 0) return step(model)
+    // An offer adds a tab quietly: what was on screen stays on screen (a phone shows one panel, and opening one shows
+    // it) and the caret stays where it was, so the layout's focus move for an opened tab is dropped.
+    const shown = model.panels.layout.groups[model.panels.layout.active ?? '']?.active
     let done = step({ ...model, railOffered: [...model.railOffered, ...offer] })
     for (const kind of offer) {
       const group = done.model.panels.layout.docks?.left.group ?? null
@@ -363,7 +366,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind, params: {}, to: { _tag: 'Dock', side: 'left', index } }) }),
       )
     }
-    return step(done.model, [...done.commands, RememberRailOffered.make({ kinds: done.model.railOffered })])
+    const restored =
+      shown === undefined ? done.model : update(done.model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: shown }) })).model
+    return step(restored, [RememberRailOffered.make({ kinds: restored.railOffered })])
   }
 
   /**

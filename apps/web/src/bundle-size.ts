@@ -311,8 +311,10 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  *
  * Entry 54 600 → 54 650 for the @ chips' lazy-load list entries rebased onto the annotations and timestamps slots:
  * 54 602 B gz measured.
+ *
+ * Initial 348 750 → 348 800 for a rail offer that keeps the shown panel (a phone jumped to it): 348 780 B gz measured.
  */
-export const webBudgets = { entryGzipBytes: 54_650, initialGzipBytes: 348_750 } as const
+export const webBudgets = { entryGzipBytes: 54_650, initialGzipBytes: 348_800 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
