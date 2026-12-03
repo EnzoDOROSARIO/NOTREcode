@@ -5,7 +5,7 @@ import { describe, it } from '@effect/vitest'
 import { PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
 import type { Item } from '../src/web/timeline.ts'
-import { CopyMessage, ReachTop, Timeline, TimelineEvents, TimelineMessage } from '../src/web/views/timeline-component.ts'
+import { CopyMessage, ReachTop, RevealQuote, Timeline, TimelineEvents, TimelineMessage } from '../src/web/views/timeline-component.ts'
 import { type TimelineFacts, timelineChannels } from '../src/web/views/timeline-facts.ts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
 
@@ -25,6 +25,7 @@ const items: ReadonlyArray<Item> = [
     text: 'Explain add',
     steer: { state: 'queued', mode: 'next-step' },
     files: [{ uri: 'artifact:notes', name: 'notes.txt', mediaType: 'text/plain', size: 2048 }],
+    quotes: [],
     at: 0,
   },
   {
@@ -134,6 +135,32 @@ describe('the timeline draws the rows the thread view publishes', () => {
     }),
   )
 
+  it.effect('a sent message draws its annotations as numbered quotes; pressing one shows the passage in this tab', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-quotes', {
+        items: [
+          {
+            _tag: 'User',
+            key: 'm9',
+            messageId: 'm9',
+            author: undefined,
+            authorName: undefined,
+            text: 'See my notes',
+            steer: undefined,
+            files: [],
+            quotes: [{ text: 'We retry three times.', comment: 'Make it configurable', messageId: 'm2' }],
+            at: 0,
+          },
+        ],
+      })
+      s.expect(Locator.attr('data-message-id', 'm9')).toExist()
+      s.expect(Locator.attr('data-part', 'message-quote')).toHaveText('1We retry three times.Make it configurable')
+      s.click(Locator.attr('data-part', 'message-quote'))
+      s.expectHas(RevealQuote.make({ root: 'thread-scroll', text: 'We retry three times.', messageId: 'm2' }))
+      s.resolve(RevealQuote, TimelineMessage.QuoteShown({ found: true }))
+    }),
+  )
+
   it.effect('"Show earlier messages" asks the thread view, under another tab’s own ids', () =>
     Effect.gen(function* () {
       const s = yield* opened('t-other', { scope: 't-other', earlier: true })
@@ -161,6 +188,7 @@ describe('the timeline draws the rows the thread view publishes', () => {
         text: Array.from({ length: 20 }, (_, index) => `line ${index + 1}`).join('\n'),
         steer: undefined,
         files: [],
+        quotes: [],
         at: 0,
       }
       const short: Item = { ...long, key: 'm-short', messageId: 'm-short', text: 'one\ntwo' }
@@ -187,7 +215,7 @@ describe('the message chrome DSH draws around the rows', () => {
       const s = yield* opened('t-chrome', {
         items: [
           { _tag: 'Divider', key: 'divider:m1', at },
-          { _tag: 'User', key: 'm1', messageId: 'm1', author: undefined, authorName: undefined, text: 'Ship it', steer: undefined, files: [], at },
+          { _tag: 'User', key: 'm1', messageId: 'm1', author: undefined, authorName: undefined, text: 'Ship it', steer: undefined, files: [], quotes: [], at },
           { _tag: 'Fold', key: 'fold:r1', runId: 'r1', count: 2, failed: 1, ms: 72_000, open: false },
           { _tag: 'Prose', key: 'm2:0', messageId: 'm2', author: undefined, authorName: undefined, text: 'Shipped.', live: false, at },
           { _tag: 'Working', key: 'working', since: 0, thought: 'Reading the tests' },

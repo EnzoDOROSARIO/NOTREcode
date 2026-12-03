@@ -16,6 +16,11 @@ export const ThreadRegions = {
   header: 'thread.header',
   body: 'thread.body',
   composer: 'thread.composer',
+  /**
+   * The composer card's attachment row, above the draft (DSH's): the files the person attached (`core:files`) and what
+   * a plugin attaches beside them (the annotations' chip).
+   */
+  composerAttachments: 'thread.composer.attachments',
   /** The composer card's control row, start group: attach, plan mode, then plugin controls (an agent preset). */
   composerStart: 'thread.composer.start',
   /** The composer card's control row, end group: the model and effort picker, the context ring, Send. */
@@ -71,6 +76,7 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.body, 'core:holds', 600),
   coreItem(ThreadRegions.composer, 'core:notices', 100),
   coreItem(ThreadRegions.composer, 'core:composer', 200),
+  coreItem(ThreadRegions.composerAttachments, 'core:files', 100),
   coreItem(ThreadRegions.composerStart, 'core:attach', 100),
   coreItem(ThreadRegions.composerStart, 'core:plan', 200),
   // DSH's order (owner round 5): more actions, the model, the tool running now, the context ring, the send seat.

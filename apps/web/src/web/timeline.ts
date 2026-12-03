@@ -1,4 +1,4 @@
-import { type Message as ThreadMessage, ModelChanges, modelChangePartKind } from '@maocode/threads/contracts'
+import { type Message as ThreadMessage, ModelChanges, modelChangePartKind, Quote, Quotes } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
 import type { Json } from 'effect/Schema'
 
@@ -50,6 +50,8 @@ export const TimelineItem = Schema.Union([
     text: Schema.String,
     steer: Schema.UndefinedOr(SteerStatus),
     files: Schema.Array(FileRef),
+    /** The passages of the thread it quotes, with the person's comments (annotations): drawn as quote blocks. */
+    quotes: Schema.Array(Quote),
     /** When it was posted (ms since the epoch): the message's time on hover. */
     at: Schema.Number,
   }),
@@ -241,9 +243,21 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       const files = message.parts.flatMap(part =>
         part._tag === 'AttachmentRef' ? [{ uri: part.uri, name: part.name ?? part.uri, mediaType: part.mediaType, size: part.size }] : [],
       )
-      if (text.trim() !== '' || files.length > 0) {
+      const quotes = Quotes.of(message.parts)
+      if (text.trim() !== '' || files.length > 0 || quotes.length > 0) {
         if (divided) items.push({ _tag: 'Divider', key: `divider:${message.id}`, at: message.at })
-        items.push({ _tag: 'User', key: message.id, messageId: message.id, author, authorName, text, steer: input.steers?.[message.id], files, at: message.at })
+        items.push({
+          _tag: 'User',
+          key: message.id,
+          messageId: message.id,
+          author,
+          authorName,
+          text,
+          steer: input.steers?.[message.id],
+          files,
+          quotes,
+          at: message.at,
+        })
       }
       continue
     }

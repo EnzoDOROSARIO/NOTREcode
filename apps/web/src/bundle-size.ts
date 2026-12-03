@@ -295,8 +295,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * a lazy island (35 kB, 11.3 kB gz); what the first frame gains is the agent identity fields on `AgentInfo` (the thread
  * view decodes `agents.list`), the six agent colour tokens and their tints in the theme sheet, and a new-thread tab
  * reading its `agent` param.
+ *
+ * Initial 348 300 → 348 700 for round 10's annotations (a1): 348 216 → 348 634 B gz measured with
+ * `node apps/web/src/bundle-size.ts` (entry 54 522 → 54 552). The plugin's three islands, the composer's files tray and
+ * the quote-marking code are lazy chunks; what the first frame gains is the composer's attachment row as a slot
+ * (`thread.composer.attachments`) with its files part, the quote parts a sent message carries in the timeline's rows
+ * (`Quote` from the threads contracts) and the timeline's quote blocks. Tried first, measured: loading the marking code
+ * with the first quote pressed (`RevealQuote`) took 29 B gz back.
  */
-export const webBudgets = { entryGzipBytes: 54_600, initialGzipBytes: 348_300 } as const
+export const webBudgets = { entryGzipBytes: 54_600, initialGzipBytes: 348_700 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

@@ -239,6 +239,11 @@ export const maocodePreset = define.preset(
       ':focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
       'p:empty': { display: 'none' },
       '::selection': { backgroundColor: 'accent-subtle', color: 'fg' },
+      // Quoted passages (`@maocode/web-plugin/quote-marks`, CSS Custom Highlights): a draft annotation is underlined in
+      // the accent, the one its pin or popover points at and a passage a quote reveals take the selection's wash.
+      '::highlight(mao-quote)': { textDecorationLine: 'underline', textDecorationColor: 'accent', textDecorationThickness: '2px' },
+      '::highlight(mao-quote-active)': { backgroundColor: 'accent-subtle', color: 'fg' },
+      '::highlight(mao-quote-flash)': { backgroundColor: 'accent-subtle', color: 'fg' },
       // A control's label is not content: no long-press selection, no double-tap zoom delay.
       'button, [role="button"], [role="tab"]': {
         touchAction: 'manipulation',

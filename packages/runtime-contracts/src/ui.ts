@@ -21,6 +21,7 @@ export const knownSlots = [
   'thread.header.actions',
   'thread.composer.start',
   'thread.composer.end',
+  'thread.composer.attachments',
   'timeline.card:<type>',
   'timeline.tool.body:<tool>',
   'markdown.inline:<scheme>',

@@ -51,11 +51,31 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   ClosedPreview: {},
   /** A plugin's inline item (a revision chip) asked for a panel. */
   OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
+  /** A quote of a sent message was pressed: the passage it quotes scrolls into view, washed for a moment. */
+  RevealedQuote: { root: Schema.String, text: Schema.String, messageId: Schema.String },
+  /** Whether the quoted passage is still drawn: a quote of a message the timeline no longer holds says so. */
+  QuoteShown: { found: Schema.Boolean },
 })
 
 /** The clipboard write behind a message's Copy: typed, so a replay or a test reads which message it copied. */
 export const CopyMessage = Command.make('CopyMessage', { args: { key: Schema.String, text: Schema.String } }, ({ key, text }) =>
   Effect.map(copyText(text), copied => TimelineMessage.CopyAnswered({ key, copied })),
+)
+
+/**
+ * Scrolls the tab's timeline (`root`, its scroller's id) to a quoted passage and washes it (`QuoteMarks.reveal`). The
+ * marking code loads with the first quote pressed, so a thread that quotes nothing never carries it.
+ */
+export const RevealQuote = Command.make(
+  'RevealQuote',
+  { args: { root: Schema.String, text: Schema.String, messageId: Schema.String } },
+  ({ root, text, messageId }) =>
+    Effect.promise(() => import('@maocode/web-plugin/quote-marks')).pipe(
+      Effect.map(({ QuoteMarks }) => {
+        const scroller = document.getElementById(root)
+        return TimelineMessage.QuoteShown({ found: scroller !== null && QuoteMarks.reveal({ root: scroller, text, messageId }) })
+      }),
+    ),
 )
 
 /** What the timeline asks the thread view to do: the same messages its Foldkit rows sent. */
@@ -164,6 +184,53 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   turnAgent: css.class({ minWidth: 0 }),
+  quotes: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.5,
+    alignSelf: 'stretch',
+    margin: 0,
+    marginBottom: 0.5,
+    padding: 0,
+    listStyle: 'none',
+  }),
+  // A link back into the thread: the accent edge says where it leads, the passage reads quieter than the comment.
+  quote: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'auto minmax(0, 1fr)',
+    columnGap: 1,
+    rowGap: 0.25,
+    boxSizing: 'border-box',
+    width: '100%',
+    minHeight: '36px',
+    paddingBlock: 0.75,
+    paddingInline: 1.25,
+    borderWidth: 0,
+    borderLeftWidth: '2px',
+    borderStyle: 'solid',
+    borderColor: 'accent',
+    borderRadius: 'md',
+    backgroundColor: 'bg-muted',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    lineHeight: 'tight',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-active' },
+    phone: { minHeight: '44px' },
+  }),
+  quoteNumber: css.class({ gridRow: 'span 2', fontFamily: 'mono', fontSize: 'xs', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
+  quoteText: css.class({
+    // Two lines of the passage, cut: the full text is one press away in the thread.
+    maxHeight: '3em',
+    overflow: 'hidden',
+    color: 'fg-muted',
+    overflowWrap: 'anywhere',
+    '&::before': { content: '"“"' },
+    '&::after': { content: '"”"' },
+  }),
+  quoteComment: css.class({ gridColumn: '2', color: 'fg', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
   /** The blinking caret after the last block of an answer that is still streaming. */
   liveCaret: css.class({
     '& > :last-child::after': {
@@ -539,6 +606,8 @@ export const Timeline = TimelineDef.make({
     RequestedPreview: ($, { trigger }) => $.evolve({ preview: { ...$.model.preview, open: $.model.preview.uri !== '', trigger } }),
     ClosedPreview: $ => $.evolve({ preview: { ...$.model.preview, open: false } }),
     OpenedPanel: ($, { kind, params }) => $.emit(TimelineEvents.OpenedPanel({ kind, params })),
+    RevealedQuote: ($, { root, text, messageId }) => $.run(RevealQuote.make({ root, text, messageId })),
+    QuoteShown: $ => $.evolve({}),
   },
   view: (h, model) => {
     const facts = model.facts
@@ -776,6 +845,34 @@ export const Timeline = TimelineDef.make({
         .children(...(side === 'user' ? [...clock, copy] : [copy, ...clock]))
     }
 
+    /**
+     * The passages a sent message quotes, with the person's comments (annotations, DSH's quote blocks): numbered, the
+     * passage cut to two lines, the comment under it. Pressing one shows the passage where the thread says it.
+     */
+    const quotesView = (quotes: Extract<Item, { readonly _tag: 'User' }>['quotes']) =>
+      h.ol
+        .class(styles.quotes)
+        .attr('data-part', 'message-quotes')
+        .attr('aria-label', quotes.length === 1 ? 'One annotation' : `${quotes.length.toString()} annotations`)
+        .children(
+          ...quotes.map((quote, index) => {
+            const number = (index + 1).toString()
+            return h.li.key(`${number}:${quote.text}`).children(
+              h.button
+                .attr('type', 'button')
+                .class(styles.quote)
+                .attr('data-part', 'message-quote')
+                .attr('aria-label', `Show annotation ${number} in the thread: ${quote.text}`)
+                .on('click', TimelineMessage.RevealedQuote({ root: id('thread-scroll'), text: quote.text, messageId: quote.messageId }))
+                .children(
+                  h.span.class(styles.quoteNumber).children(number),
+                  h.span.class(styles.quoteText).children(quote.text),
+                  quote.comment === '' ? null : h.span.class(styles.quoteComment).children(quote.comment),
+                ),
+            )
+          }),
+        )
+
     const itemView = (item: Item, triggerOf: Trigger): View.Children<typeof TimelineMessage.Type> => {
       switch (item._tag) {
         case 'User': {
@@ -789,9 +886,11 @@ export const Timeline = TimelineDef.make({
               .attr('id', id(`msg-${item.messageId}`))
               .class(classes(styles.turnUser, 'group'))
               .attr('data-turn', 'user')
+              .attr('data-message-id', item.messageId)
               .children(
                 ...(item.author === undefined ? [] : [h.p.class(styles.author).children(item.author)]),
                 ...(item.files.length === 0 ? [] : [filesView(item.files)]),
+                ...(item.quotes.length === 0 ? [] : [quotesView(item.quotes)]),
                 ...(item.text === ''
                   ? []
                   : [
@@ -832,6 +931,7 @@ export const Timeline = TimelineDef.make({
               .key(item.key)
               .class(classes(styles.turnAgent, 'group'))
               .attr('data-turn', 'agent')
+              .attr('data-message-id', item.live ? undefined : item.messageId)
               .attr('id', item.live ? id('thread-streaming') : undefined)
               .attr('aria-busy', item.live ? 'true' : undefined)
               .children(

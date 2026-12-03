@@ -24,6 +24,7 @@ import { directStreams, makeKeptStreams } from '../../kept-streams.ts'
 import { type Item, type SteerStatus, timelineItems, timelinePage, windowItems, type ToolRow } from '../../timeline.ts'
 import { Attachments, maxPending, Pending, PickedFile } from '../../views/attachments.ts'
 import type { ComposerEvents } from '../../views/composer-component.ts'
+import type { ComposerTrayEvents } from '../../views/composer-tray-component.ts'
 import { composerChannels } from '../../views/composer-facts.ts'
 import { keepDraft, readDraft } from '../../views/draft-store.ts'
 import { Starters } from '../../views/starters-mount.ts'
@@ -33,6 +34,7 @@ import { type TimelineFacts, timelineChannels } from '../../views/timeline-facts
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
 const Composer = Component.lazy('Composer', () => import('../../views/composer-component.ts').then(module => module.Composer))
+const ComposerTray = Component.lazy('ComposerTray', () => import('../../views/composer-tray-component.ts').then(module => module.ComposerTray))
 const ImageGallery = Component.lazy('ImageGallery', () => import('../../views/image-gallery-component.ts').then(module => module.ImageGallery))
 const Timeline = Component.lazy('Timeline', () => import('../../views/timeline-component.ts').then(module => module.Timeline))
 
@@ -1191,6 +1193,11 @@ const fromComposer = (event: typeof ComposerEvents.Type): ThreadViewMessage => {
       return ThreadViewMessage.SubmittedNow()
     case 'SubmittedQueue':
       return ThreadViewMessage.SubmittedQueue()
+  }
+}
+
+const fromTray = (event: typeof ComposerTrayEvents.Type): ThreadViewMessage => {
+  switch (event._tag) {
     case 'RemovedFile':
       return ThreadViewMessage.RemovedFile({ index: event.index })
     case 'OpenedPending':
@@ -1201,11 +1208,13 @@ const fromComposer = (event: typeof ComposerEvents.Type): ThreadViewMessage => {
 const noticeStyles = {
   starters: css.class({ marginBottom: 1 }),
   error: css.class({ marginBottom: 1 }),
+  /** No box of its own: the tray is the attachment row's item, beside a plugin's chip. */
+  files: css.class({ display: 'contents' }),
 }
 
 interface ThreadViewInputs<M> {
   /** The shell draws the timeline in its scroll column; above the composer card its notices, then the card's field. */
-  readonly part: 'timeline' | 'notices' | 'composer'
+  readonly part: 'timeline' | 'notices' | 'composer' | 'files'
   /** The layout's panel id: the composer's and the timeline's facts channels (`composer-facts.ts`, `timeline-facts.ts`). */
   readonly panel: string
   /** The shell drew no first-run card: an empty thread may offer its starter tasks (one prompt at a time). */
@@ -1269,8 +1278,26 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     .children(Composer(h, { key: `composer:${inputs.panel}`, props: { panel: inputs.panel }, onEmit: event => inputs.wrap(fromComposer(event)) }))
 }
 
-const view = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) =>
-  inputs.part === 'timeline' ? timelineView(h, model, inputs) : inputs.part === 'notices' ? noticesView(h, model, inputs) : composerView(h, model, inputs)
+/** The card's files, the core item of its attachment row (`thread.composer.attachments`): they read the composer's facts. */
+const filesView = <M>(h: Html.H<M>, inputs: ThreadViewInputs<M>) =>
+  h.div
+    .key(`files:${inputs.panel}`)
+    .attr('data-files-island', '')
+    .class(noticeStyles.files)
+    .children(ComposerTray(h, { key: `files:${inputs.panel}`, props: { panel: inputs.panel }, onEmit: event => inputs.wrap(fromTray(event)) }))
+
+const view = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {
+  switch (inputs.part) {
+    case 'timeline':
+      return timelineView(h, model, inputs)
+    case 'notices':
+      return noticesView(h, model, inputs)
+    case 'files':
+      return filesView(h, inputs)
+    case 'composer':
+      return composerView(h, model, inputs)
+  }
+}
 
 /** The thread view part: what the thread panel part calls for its thread. */
 export class ThreadViewPart {

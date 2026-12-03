@@ -488,6 +488,11 @@ const styles = {
     boxShadow: 'raised',
     _focusWithin: { borderColor: 'fg-subtle', outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
   }),
+  /**
+   * The card's attachment row (`thread.composer.attachments`): the files and plugins' attachments side by side, each
+   * bringing its own top inset, so an empty row takes no height.
+   */
+  attachments: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 1, minWidth: 0, paddingInline: 1.5 }),
   bar: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -741,6 +746,14 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                 .dropTarget({ accepts: ['Files'] })
                 .on('drop', ({ files }) => toThreadView(ThreadViewMessage.GotFiles({ files })))
                 .children(
+                  h.div
+                    .class(styles.attachments)
+                    .attr('data-part', 'composer-attachments')
+                    .children(
+                      inputs.region(ThreadRegions.composerAttachments, {
+                        'core:files': () => ThreadViewPart.view(h, model.threadView, { part: 'files', panel: inputs.panel, wrap: toThreadView }),
+                      }),
+                    ),
                   ThreadViewPart.view(h, model.threadView, { part: 'composer', panel: inputs.panel, wrap: toThreadView }),
                   h.div
                     .class(styles.bar)

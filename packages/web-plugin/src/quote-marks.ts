@@ -1,0 +1,178 @@
+/**
+ * Quoted passages in a thread's timeline, ported from DSH's chat annotations (`@dshfiles/chat`
+ * `src/annotate-selection.ts`, MIT): what a selection covers, where a quoted passage lives again, and the marks a page
+ * paints on it. The timeline draws every posted message under an element carrying `data-message-id`; a quote names that
+ * message and its text, and is found again whitespace-blind (rendered Markdown and a selection's text differ in line
+ * breaks).
+ *
+ * Marks are CSS Custom Highlights, never wrapping elements: the timeline's DOM stays the timeline's, so a redraw cannot
+ * lose or duplicate one. Their look is the design preset's (`::highlight(mao-quote)` and its two siblings).
+ */
+
+const messageSelector = '[data-message-id]'
+const blockSelector = 'p, li, blockquote, h1, h2, h3, h4, h5, h6, td, th, pre'
+
+/** The highlight names the preset styles. */
+const quoteHighlights = { drafts: 'mao-quote', active: 'mao-quote-active', flash: 'mao-quote-flash' } as const
+
+interface QuoteBox {
+  readonly left: number
+  readonly top: number
+  readonly right: number
+  readonly bottom: number
+}
+
+/** A selection inside one message of the timeline. */
+interface SelectedPassage {
+  readonly text: string
+  readonly messageId: string
+  /** Viewport bounds of the whole selection. */
+  readonly rect: QuoteBox
+  /** The selection's last line, where a touch selection's end handle sits. */
+  readonly end: QuoteBox
+}
+
+const elementOf = (node: Node): Element | null => (node instanceof Element ? node : node.parentElement)
+const messageOf = (node: Node): Element | null => elementOf(node)?.closest(messageSelector) ?? null
+const squash = (text: string | null): string => (text ?? '').replace(/\s+/gu, '')
+const boxOf = (rect: DOMRect): QuoteBox => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom })
+
+/** What `selection` covers, when it lies inside one message of `root`; undefined for anything else. */
+const selected = (input: { readonly root: Element; readonly selection: Selection | null }): SelectedPassage | undefined => {
+  const selection = input.selection
+  if (selection === null || selection.isCollapsed || selection.rangeCount !== 1) return undefined
+  const range = selection.getRangeAt(0)
+  const message = messageOf(range.startContainer)
+  if (message === null || message !== messageOf(range.endContainer) || !input.root.contains(message)) return undefined
+  const text = selection.toString().trim()
+  if (text === '') return undefined
+  const rect = range.getBoundingClientRect()
+  const last = [...range.getClientRects()].at(-1) ?? rect
+  return { text, messageId: message.getAttribute('data-message-id') ?? '', rect: boxOf(rect), end: boxOf(last) }
+}
+
+const textNodes = (block: Element): ReadonlyArray<{ readonly node: Text; readonly start: number }> => {
+  const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+  const nodes: Array<{ node: Text; start: number }> = []
+  let start = 0
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    if (!(node instanceof Text)) continue
+    nodes.push({ node, start })
+    start += node.data.length
+  }
+  return nodes
+}
+
+/** The range `text` covers inside `block`, ignoring whitespace; undefined when the block does not hold it. */
+const rangeOf = (input: { readonly block: Element; readonly text: string }): Range | undefined => {
+  const needle = squash(input.text)
+  if (needle === '') return undefined
+  const nodes = textNodes(input.block)
+  let flat = ''
+  const offsets: Array<number> = []
+  for (const { node, start } of nodes) {
+    for (let index = 0; index < node.data.length; index += 1) {
+      const character = node.data[index] ?? ''
+      if (/\s/u.test(character)) continue
+      offsets.push(start + index)
+      flat += character
+    }
+  }
+  const at = flat.indexOf(needle)
+  if (at < 0) return undefined
+  const locate = (offset: number) => {
+    const found = nodes.findLast(entry => entry.start <= offset)
+    return found === undefined ? undefined : { node: found.node, offset: offset - found.start }
+  }
+  const start = offsets[at]
+  const end = offsets[at + needle.length - 1]
+  if (start === undefined || end === undefined) return undefined
+  const from = locate(start)
+  const to = locate(end + 1)
+  if (from === undefined || to === undefined) return undefined
+  const range = input.block.ownerDocument.createRange()
+  range.setStart(from.node, from.offset)
+  range.setEnd(to.node, to.offset)
+  return range
+}
+
+/**
+ * The element a quote points at: the smallest block of its message that holds the text, or the message itself when the
+ * text crosses blocks. The message is the one `messageId` names while it is drawn, else the first that holds the text.
+ */
+const targetOf = (input: { readonly root: Element; readonly text: string; readonly messageId: string }): Element | undefined => {
+  const needle = squash(input.text)
+  if (needle === '') return undefined
+  const holders = [...input.root.querySelectorAll(messageSelector)].filter(candidate => squash(candidate.textContent).includes(needle))
+  const message = holders.find(candidate => input.messageId !== '' && candidate.getAttribute('data-message-id') === input.messageId) ?? holders[0]
+  if (message === undefined) return undefined
+  return [...message.querySelectorAll(blockSelector)]
+    .filter(block => squash(block.textContent).includes(needle))
+    .reduce<Element>((best, block) => (squash(block.textContent).length < squash(best.textContent).length ? block : best), message)
+}
+
+/** The range a quote covers in `root`: its own text when the target holds it, else the whole target. */
+const locate = (input: { readonly root: Element; readonly text: string; readonly messageId: string }): Range | undefined => {
+  const target = targetOf(input)
+  if (target === undefined) return undefined
+  const found = rangeOf({ block: target, text: input.text })
+  if (found !== undefined) return found
+  const range = target.ownerDocument.createRange()
+  range.selectNodeContents(target)
+  return range
+}
+
+/** The page's highlight registry; absent where the browser has no CSS Custom Highlights (the marks are then skipped). */
+const registry = (): HighlightRegistry | undefined => ('CSS' in globalThis && 'highlights' in globalThis.CSS ? globalThis.CSS.highlights : undefined)
+
+/**
+ * Sets `owner`'s ranges of one highlight name: each view that paints keeps its own set, and the name's ranges are the
+ * union, so two thread tabs painting their drafts never clear each other's.
+ */
+const owned = new Map<string, Map<object, ReadonlyArray<Range>>>()
+const paint = (input: { readonly name: string; readonly owner: object; readonly ranges: ReadonlyArray<Range> }) => {
+  const highlights = registry()
+  if (highlights === undefined) return
+  const byOwner = owned.get(input.name) ?? new Map<object, ReadonlyArray<Range>>()
+  owned.set(input.name, byOwner)
+  if (input.ranges.length === 0) byOwner.delete(input.owner)
+  else byOwner.set(input.owner, input.ranges)
+  const all = [...byOwner.values()].flat()
+  if (all.length === 0) highlights.delete(input.name)
+  else highlights.set(input.name, new Highlight(...all))
+}
+
+/** How long a revealed passage keeps its wash. */
+const flashMillis = 1_600
+
+/**
+ * Scrolls `root`'s nearest scroller to the passage a quote names, centred, and washes it for a moment. Answers whether
+ * the passage is drawn: a quote of a message the timeline no longer holds shows nothing, and the caller says so.
+ */
+const reveal = (input: { readonly root: Element; readonly text: string; readonly messageId: string }): boolean => {
+  const range = locate(input)
+  if (range === undefined) return false
+  const anchor = elementOf(range.startContainer)
+  anchor?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  const owner = {}
+  paint({ name: quoteHighlights.flash, owner, ranges: [range] })
+  setTimeout(() => paint({ name: quoteHighlights.flash, owner, ranges: [] }), flashMillis)
+  return true
+}
+
+/** Viewport rectangles of a range's lines: where a pointer on a marked passage lands. */
+const lines = (range: Range): ReadonlyArray<QuoteBox> => [...range.getClientRects()].map(boxOf)
+
+/** Whether a point lies on one of a range's lines. */
+const hits = (range: Range, x: number, y: number): boolean => lines(range).some(box => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom)
+
+/** Reading, finding and marking quoted passages of a thread's timeline. */
+export class QuoteMarks {
+  static readonly names = quoteHighlights
+  static readonly selected = selected
+  static readonly locate = locate
+  static readonly paint = paint
+  static readonly reveal = reveal
+  static readonly lines = lines
+  static readonly hits = hits
+}
