@@ -1,4 +1,5 @@
 {
+  "threads": ["exposure-classified"],
   "runs": ["exposure-classified"],
   "tracing": ["exposure-classified"],
   "best-of": ["exposure-classified", "isolated-setup", "hot-reload"],
