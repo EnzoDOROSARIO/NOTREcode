@@ -5,12 +5,13 @@ import { runsWatch } from '@maocode/runs'
 import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Deferred, Effect, Fiber, type Scope, Stream } from 'effect'
 import { agentRun } from '../src/index.ts'
-import { agentQueueAdd, agentQueueList, agentQueueRemove, agentQueueSend } from '../src/queue-contracts.ts'
+import { agentQueueAdd, agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend } from '../src/queue-contracts.ts'
 import { fixtureTools, scratch, session } from './harness.ts'
 
 /**
  * The thread message queue: a message queued while a turn runs waits unposted and becomes the next turn once that one
- * completes; Remove takes one out, Send now steers with it, and a thread with no turn running sends at once.
+ * completes; Remove takes one out, Move reorders what runs first, Send now steers with it, and a thread with no turn
+ * running sends at once.
  */
 
 const model = 'scripted/default'
@@ -57,16 +58,20 @@ describe('the message queue', () => {
           const run = yield* kernel.invoke(agentRun, { threadId: thread.id })
           yield* Deferred.await(gates.reached)
 
-          const second = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })
           const third = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'third' })
+          const second = yield* kernel.invoke(agentQueueAdd, { threadId: thread.id, text: 'second' })
           assert.isNull(second.sent, 'a running turn queues the message')
-          assert.deepStrictEqual(
-            (yield* kernel.invoke(agentQueueList, { threadId: thread.id })).messages.map(message => message.text),
-            ['second', 'third'],
-          )
+          const listed = () => Effect.map(kernel.invoke(agentQueueList, { threadId: thread.id }), found => found.messages.map(message => message.text))
+          assert.deepStrictEqual(yield* listed(), ['third', 'second'])
+          // Move puts `second` first; an index past the end means last; a message that is gone moves nothing.
+          const moved = yield* kernel.invoke(agentQueueMove, { threadId: thread.id, id: second.queued?.id ?? '', index: 0 })
+          assert.deepStrictEqual([moved.moved, moved.messages.map(message => message.text)], [true, ['second', 'third']])
+          assert.deepStrictEqual(yield* listed(), ['second', 'third'], 'the order is stored, not only answered')
+          assert.isFalse((yield* kernel.invoke(agentQueueMove, { threadId: thread.id, id: 'gone', index: 0 })).moved)
           assert.notInclude(yield* messagesOf(thread.id), 'human:second', 'a queued message is not posted: the running turn never reads it')
-          assert.deepStrictEqual(yield* kernel.invoke(agentQueueRemove, { threadId: thread.id, id: third.queued?.id ?? '' }), { removed: true })
-          assert.deepStrictEqual(yield* kernel.invoke(agentQueueRemove, { threadId: thread.id, id: third.queued?.id ?? '' }), { removed: false })
+          // Remove answers the message it took out (an edit puts its text back in the composer), then nothing.
+          assert.strictEqual((yield* kernel.invoke(agentQueueRemove, { threadId: thread.id, id: third.queued?.id ?? '' })).removed?.text, 'third')
+          assert.deepStrictEqual(yield* kernel.invoke(agentQueueRemove, { threadId: thread.id, id: third.queued?.id ?? '' }), { removed: null })
 
           const next = yield* nextCompleted(run.runId)
           yield* Deferred.succeed(gates.release, undefined)

@@ -44,9 +44,20 @@ export const agentQueueAdd = defineOperation({
 export const agentQueueRemove = defineOperation({
   id: 'agent.queue.remove',
   kind: 'mutation',
-  description: 'Removes one queued message before it is sent; `removed: false` when it was already sent or removed. Runs only when the user asked.',
+  description:
+    'Removes one queued message before it is sent and answers it (`removed`), so an edit can put its text back in the composer; `removed: null` when it was already sent or removed. Runs only when the user asked.',
   input: Schema.Struct({ threadId: Schema.String, id: Schema.String }),
-  output: Schema.Struct({ removed: Schema.Boolean }),
+  output: Schema.Struct({ removed: Schema.NullOr(QueuedMessage) }),
+  error: QueueFailure,
+})
+
+export const agentQueueMove = defineOperation({
+  id: 'agent.queue.move',
+  kind: 'mutation',
+  description:
+    "Moves one queued message to `index` in its thread's queue (0 runs first; past the end means last) and answers the new order. `moved: false` when it was already sent or removed. Nothing is sent. Runs only when the user asked.",
+  input: Schema.Struct({ threadId: Schema.String, id: Schema.String, index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+  output: Schema.Struct({ moved: Schema.Boolean, messages: Schema.Array(QueuedMessage) }),
   error: QueueFailure,
 })
 
@@ -60,4 +71,4 @@ export const agentQueueSend = defineOperation({
   error: QueueFailure,
 })
 
-export const queueOperations = [agentQueueList, agentQueueAdd, agentQueueRemove, agentQueueSend] as const
+export const queueOperations = [agentQueueList, agentQueueAdd, agentQueueRemove, agentQueueMove, agentQueueSend] as const

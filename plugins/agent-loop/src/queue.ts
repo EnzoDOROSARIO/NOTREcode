@@ -2,10 +2,10 @@ import { contribute, Kernel, KernelHandle } from '@maocode/kernel'
 import { runsGet, runsList, runsWatch } from '@maocode/runs/contracts'
 import { type Migration, migrate } from '@maocode/storage'
 import { messagesSend } from '@maocode/threads/contracts'
-import { Cause, Clock, Effect, Option, Stream } from 'effect'
+import { Array as Arr, Cause, Clock, Effect, Option, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { agentRun, agentSteer, turnRunKind } from './contracts.ts'
-import { agentQueueAdd, agentQueueList, agentQueueRemove, agentQueueSend, type QueuedMessage, QueueFailure } from './queue-contracts.ts'
+import { agentQueueAdd, agentQueueList, agentQueueMove, agentQueueRemove, agentQueueSend, type QueuedMessage, QueueFailure } from './queue-contracts.ts'
 
 /**
  * The thread message queue (`queue-contracts.ts`): rows in this plugin's table until they are sent. Every send claims
@@ -55,6 +55,25 @@ export const queueContributions = Effect.gen(function* () {
       ? sql<Row>`DELETE FROM message_queue WHERE id = (SELECT id FROM message_queue WHERE thread_id = ${threadId} ORDER BY seq LIMIT 1) RETURNING id, thread_id, text, created_at`
       : sql<Row>`DELETE FROM message_queue WHERE thread_id = ${threadId} AND id = ${id} RETURNING id, thread_id, text, created_at`
     ).pipe(Effect.map(rows => Option.fromUndefinedOr(rows[0])))
+
+  /**
+   * Moves one row to `index` of its thread's order by handing the thread's own seqs out again in the new order: the
+   * other threads' rows keep theirs, and one transaction means a concurrent send claims either order, never a mix.
+   */
+  const move = (threadId: string, id: string, index: number) =>
+    sql.withTransaction(
+      Effect.gen(function* () {
+        const rows = yield* sql<
+          Row & { readonly seq: number }
+        >`SELECT id, thread_id, text, created_at, seq FROM message_queue WHERE thread_id = ${threadId} ORDER BY seq`
+        const moving = rows.find(row => row.id === id)
+        if (moving === undefined) return { moved: false, messages: rows.map(toMessage) }
+        const order = rows.filter(row => row.id !== id)
+        order.splice(Math.min(index, order.length), 0, moving)
+        yield* Effect.forEach(Arr.zip(order, rows), ([row, slot]) => sql`UPDATE message_queue SET seq = ${slot.seq} WHERE id = ${row.id}`, { discard: true })
+        return { moved: true, messages: order.map(toMessage) }
+      }),
+    )
 
   const lastTurn = (threadId: string) =>
     Effect.gen(function* () {
@@ -139,10 +158,14 @@ export const queueContributions = Effect.gen(function* () {
         strength: 'default',
         run: input =>
           claim(input.threadId, input.id).pipe(
-            Effect.map(Option.isSome),
-            Effect.map(removed => ({ removed })),
+            Effect.map(claimed => ({ removed: Option.getOrNull(Option.map(claimed, toMessage)) })),
             Effect.mapError(failure('removing the message')),
           ),
+      }),
+      contribute(agentQueueMove).impl({
+        name: 'native',
+        strength: 'default',
+        run: input => move(input.threadId, input.id, input.index).pipe(Effect.mapError(failure('moving the message'))),
       }),
       contribute(agentQueueSend).impl({
         name: 'native',
