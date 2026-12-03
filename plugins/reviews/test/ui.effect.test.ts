@@ -84,8 +84,10 @@ describe('Pending reviews on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PendingReviewsNoDeps, {})
       s.resolve(LoadPendingReviews, PendingReviewsMessage.Loaded({ rows: [...pending], now }))
-        .expect(Locator.attr('data-review-title'))
-        .toHaveText('Pending reviews (2)')
+        .expect(Locator.attr('data-panel-title'))
+        .toHaveText('Pending reviews')
+        .expect(Locator.attr('data-panel-count', '2'))
+        .toExist()
         .expect(Locator.text('thread-rv-1'))
         .toExist()
         .expect(Locator.text('coder · human · 3 files · waiting 2 h'))
@@ -104,7 +106,7 @@ describe('Pending reviews on Effect UI', () => {
       const answered = connection([...pending, decided])
       const component = PendingReviewsNoDeps.pipe(Component.provide(LoadPendingReviews.layer))
       const play = yield* HtmlPlay.make(component, {}).pipe(Effect.provide(TestHost.layer()), Effect.provideService(KernelClient, answered.client))
-      yield* play.expect(Locator.attr('data-review-title')).toHaveText('Pending reviews (2)')
+      yield* play.expect(Locator.attr('data-panel-count', '2')).toExist()
       yield* play.expect(row('rv-1')).toExist()
       yield* play.expect(row('rv-2')).toExist()
       yield* play.expect(row('rv-3')).toBeAbsent()
@@ -123,9 +125,11 @@ describe('Pending reviews on Effect UI', () => {
       const play = yield* HtmlPlay.make(component, {}).pipe(Effect.provide(TestHost.layer()), Effect.provideService(KernelClient, answered.client))
       yield* play
         .expect(Locator.attr('data-review-empty'))
-        .toHaveText('No review is waiting for a decision. A run held for review lands here (`reviews.mode`); `mao review list --all` shows the decided ones.')
+        .toHaveText(
+          /No review is waiting for a decision\..*A run held for review lands here \(`reviews\.mode`\); `mao review list --all` shows the decided ones\./,
+        )
       yield* play.expect(row('rv-3')).toBeAbsent()
-      yield* play.expect(Locator.attr('data-review-title')).toHaveText('Pending reviews')
+      yield* play.expect(Locator.attr('data-panel-count')).toBeAbsent()
     }),
   )
 
@@ -137,8 +141,8 @@ describe('Pending reviews on Effect UI', () => {
         .toHaveText('ReviewsFailure: reading the reviews failed — check `mao doctor`.')
         .expect(Locator.attr('data-review-empty'))
         .toBeAbsent()
-        .expect(Locator.attr('data-review-title'))
-        .toHaveText('Pending reviews')
+        .expect(Locator.attr('data-panel-count'))
+        .toBeAbsent()
     }),
   )
 })

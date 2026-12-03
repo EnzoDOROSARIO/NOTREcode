@@ -5,7 +5,8 @@ import { Revision, Workspace, workspacesDiff, workspacesIntegrate, workspacesLis
 import { Effect, Layer, Schema } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
-import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
+import { settingsNote } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
 import { describeError } from '../../errors.ts'
@@ -192,13 +193,12 @@ export class Remove extends Command.Service<Remove>()('workspaces-island/Remove'
 }
 
 const styles = {
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
     flexDirection: 'column',
     gap: 1,
-    paddingBlock: 1.25,
-    paddingInline: 1.75,
+    paddingBlock: 1.5,
+    paddingInline: 2,
     minWidth: 0,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
@@ -404,12 +404,15 @@ const rowMenu = WorkspacesDef.fragment((h, row: WorkspaceRow) =>
  * claims there is none), and only an answered read with no workspace is the empty state.
  */
 const emptyView = WorkspacesDef.fragment((h, model: WorkspacesModel) => {
-  if (model.busy) return h.p.attr('id', 'workspaces-reading').class(settingsNote).children('Reading the workspaces…')
+  if (model.busy) return h.p.attr('id', 'workspaces-reading').class(panelClasses.note).children('Reading the workspaces…')
   if (model.error !== '') return []
-  return h.p
-    .attr('id', 'workspaces-empty')
-    .class(settingsNote)
-    .children('No thread workspace yet. The command palette’s “Workspaces: Create” makes one for a thread; from the CLI, `mao workspaces create <thread>`.')
+  return h.div.attr('id', 'workspaces-empty').children(
+    PanelParts.empty(h, {
+      icon: panelIcons.branch,
+      title: 'No thread workspace yet',
+      text: 'The command palette’s “Workspaces: Create” makes one for a thread; from the CLI, `mao workspaces create <thread>`.',
+    }),
+  )
 })
 
 /**
@@ -505,18 +508,22 @@ export const WorkspacesNoDeps = WorkspacesDef.make({
   view: (h, model) =>
     h.section
       .attr('id', 'workspaces-panel')
+      .attr('data-panel-page', '')
       .attr('aria-busy', String(model.busy))
-      .class(settingsPanel)
+      .class(panelClasses.page)
       .children(
-        model.error === ''
-          ? h.p.attr('id', 'workspaces-error')
-          : h.p.attr('id', 'workspaces-error').attr('role', 'alert').class(inlineError).children(model.error),
-        model.notice === '' ? [] : h.p.attr('id', 'workspaces-notice').attr('role', 'status').class(settingsNote).children(model.notice),
+        PanelParts.header(h, {
+          title: 'Workspaces',
+          count: model.error === '' ? model.rows.length : undefined,
+          subtitle: 'Every thread workspace, its revision and what it changed against the base.',
+        }),
+        model.error === '' ? h.p.attr('id', 'workspaces-error') : PanelParts.error(h, { message: model.error, id: 'workspaces-error' }),
+        model.notice === '' ? [] : h.p.attr('id', 'workspaces-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         model.rows.length === 0
           ? emptyView(h, model)
           : h.ul
               .attr('id', 'workspaces-list')
-              .class(styles.list)
+              .class(panelClasses.list)
               .children(...model.rows.map(row => rowView(h, model, row))),
       ),
 })

@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { ActivityEntry, activityList, KindReport } from '@maocode/activity/contracts'
 import { Effect, Schema, Stream } from 'effect'
-import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
 import { describeError } from '../../errors.ts'
@@ -87,19 +87,15 @@ export class LoadActivity extends Command.Service<LoadActivity>()('activity-isla
 }
 
 const styles = {
-  filters: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
-  group: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
-  groupLabel: css.class({ color: 'fg-muted', fontSize: 'xs', textTransform: 'uppercase', letterSpacing: 'open' }),
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
-  row: css.class({ '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
   /** The whole row is the tap target: 44 px on a phone, and the keyboard reaches it as one button. */
   rowButton: css.class({
     display: 'flex',
-    alignItems: 'baseline',
+    alignItems: 'center',
     gap: 1.5,
     width: '100%',
-    paddingBlock: 1.25,
-    paddingInline: 1.75,
+    minHeight: '44px',
+    paddingBlock: 1,
+    paddingInline: 2,
     borderWidth: 0,
     borderStyle: 'none',
     backgroundColor: 'transparent',
@@ -109,16 +105,18 @@ const styles = {
     cursor: 'pointer',
     overflowWrap: 'anywhere',
     _hover: { backgroundColor: 'bg-hover' },
-    phone: { minHeight: '44px' },
+    _focusVisible: { outlineOffset: '-2px' },
+    phone: { flexWrap: 'wrap', paddingInline: 1.5, rowGap: 0.5 },
   }),
-  at: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', flexShrink: 0 }),
-  kind: css.class({ color: 'fg-muted', fontSize: 'xs', textTransform: 'uppercase', letterSpacing: 'open', whiteSpace: 'nowrap', flexShrink: 0 }),
+  item: css.class({ '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
+  at: css.class({ color: 'fg-subtle', fontFamily: 'mono', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', flexShrink: 0 }),
   // A phone puts the title on its own line under the moment and the kind: three nowrap facts do not share 390 px.
-  title: css.class({ flex: '1 1 auto', minWidth: '0px', fontSize: 'md', phone: { flexBasis: '100%' } }),
-  detail: css.class({ margin: 0, paddingInline: 1.75, paddingBottom: 1.25, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  title: css.class({ flex: '1 1 auto', minWidth: '0px', fontSize: 'md', phone: { flexBasis: '100%', order: 1 } }),
+  detail: css.class({ margin: 0, paddingInline: 2, paddingBottom: 1.25, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   inspect: css.class({
+    display: 'block',
     margin: 0,
-    marginInline: 1.75,
+    marginInline: 2,
     marginBottom: 1.25,
     paddingBlock: 0.75,
     paddingInline: 1,
@@ -129,7 +127,6 @@ const styles = {
     overflowWrap: 'anywhere',
   }),
   reports: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 0.5 }),
-  report: css.class({ color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
 }
 
 const ActivityModel = Schema.Struct({
@@ -176,17 +173,35 @@ const Chip = ActivityDef.fragment(
     Button(h, { props: { type: 'button' }, onPress: options.onPress })
       .attr(options.attribute, options.value)
       .attr('aria-pressed', String(options.selected))
-      .class(buttonClasses.ghostXs)
+      .class(panelClasses.segment)
       .children(options.label),
 )
 
-/** One row: the moment, the kind and the title; tapping it opens the detail and the command that digs in. */
-const entryRow = ActivityDef.fragment((h, model: ActivityModel, row: ActivityRow) =>
-  h.li
+/** Consecutive entries that say the same thing (one kind, one level, one title): one row with their count. */
+interface ActivityRun {
+  readonly row: ActivityRow
+  readonly count: number
+}
+
+const runs = (entries: ReadonlyArray<ActivityRow>): ReadonlyArray<ActivityRun> =>
+  entries.reduce<Array<ActivityRun>>((grouped, row) => {
+    const last = grouped.at(-1)
+    if (last !== undefined && last.row.kind === row.kind && last.row.level === row.level && last.row.title === row.title) {
+      grouped[grouped.length - 1] = { row: last.row, count: last.count + 1 }
+      return grouped
+    }
+    grouped.push({ row, count: 1 })
+    return grouped
+  }, [])
+
+/** One row: the moment, the kind and the title, and how many times in a row it happened; a tap opens the newest one's detail. */
+const entryRow = ActivityDef.fragment((h, model: ActivityModel, run: ActivityRun) => {
+  const row = run.row
+  return h.li
     .key(row.id)
     .attr('data-activity', row.id)
     .attr('data-activity-level', row.level)
-    .class(styles.row)
+    .class(styles.item)
     .children(
       Button(h, { props: { type: 'button' }, onPress: ActivityMessage.ClickedEntry({ id: model.expanded === row.id ? '' : row.id }) })
         .attr('data-activity-toggle', row.id)
@@ -194,8 +209,12 @@ const entryRow = ActivityDef.fragment((h, model: ActivityModel, row: ActivityRow
         .class(styles.rowButton)
         .children(
           h.span.class(styles.at).children(moment(row.at)),
-          h.span.attr('data-activity-kind', row.kind).class(styles.kind).children(row.kind),
+          h.span
+            .attr('data-activity-kind', row.kind)
+            .class(row.level === 'error' ? panelClasses.chipDanger : row.level === 'warn' ? panelClasses.chipWarning : panelClasses.chip)
+            .children(row.kind),
           h.span.attr('data-activity-title', '').class(styles.title).children(row.title),
+          run.count === 1 ? null : h.span.attr('data-activity-repeat', String(run.count)).class(panelClasses.chip).children(`×${run.count}`),
         ),
       ...(model.expanded !== row.id
         ? []
@@ -203,8 +222,8 @@ const entryRow = ActivityDef.fragment((h, model: ActivityModel, row: ActivityRow
             ...(row.detail === null ? [] : [h.p.attr('data-activity-detail', '').class(styles.detail).children(row.detail)]),
             ...(row.inspect === null ? [] : [h.code.attr('data-activity-inspect', '').class(styles.inspect).children(row.inspect)]),
           ]),
-    ),
-)
+    )
+})
 
 /** A kind that could not be read, or that the caller may not read: one line with its message, always drawn. */
 const kindReport = ActivityDef.fragment((h, report: KindRow) =>
@@ -212,7 +231,7 @@ const kindReport = ActivityDef.fragment((h, report: KindRow) =>
     .key(report.kind)
     .attr('data-kind-report', report.kind)
     .attr('data-kind-state', report.state)
-    .class(styles.report)
+    .class(panelClasses.note)
     .children(`${report.kind}: ${report.state}${report.message === null ? '' : ` — ${report.message}`}`),
 )
 
@@ -220,51 +239,57 @@ const kindReport = ActivityDef.fragment((h, report: KindRow) =>
 const filterBar = ActivityDef.fragment((h, model: ActivityModel) =>
   h.div
     .attr('data-activity-filters', '')
-    .class(styles.filters)
+    .class(panelClasses.toolbar)
     .children(
       h.div
         .attr('data-filter-group', 'since')
-        .class(styles.group)
+        .class(panelClasses.filter)
         .children(
-          h.span.class(styles.groupLabel).children('Since'),
-          ...sinceWindows.map(window =>
-            Chip(h, {
-              label: window.label,
-              attribute: 'data-filter-since',
-              value: window.value,
-              selected: model.since === window.value,
-              onPress: ActivityMessage.ClickedSince({ since: window.value }),
-            }),
+          h.span.class(panelClasses.filterLabel).children('Since'),
+          h.div.class(panelClasses.segmented).children(
+            ...sinceWindows.map(window =>
+              Chip(h, {
+                label: window.label,
+                attribute: 'data-filter-since',
+                value: window.value,
+                selected: model.since === window.value,
+                onPress: ActivityMessage.ClickedSince({ since: window.value }),
+              }),
+            ),
           ),
         ),
       h.div
         .attr('data-filter-group', 'level')
-        .class(styles.group)
+        .class(panelClasses.filter)
         .children(
-          h.span.class(styles.groupLabel).children('Level'),
-          ...levels.map(level =>
-            Chip(h, {
-              label: level.label,
-              attribute: 'data-filter-level',
-              value: level.value,
-              selected: model.level === level.value,
-              onPress: ActivityMessage.ClickedLevel({ level: level.value }),
-            }),
+          h.span.class(panelClasses.filterLabel).children('Level'),
+          h.div.class(panelClasses.segmented).children(
+            ...levels.map(level =>
+              Chip(h, {
+                label: level.label,
+                attribute: 'data-filter-level',
+                value: level.value,
+                selected: model.level === level.value,
+                onPress: ActivityMessage.ClickedLevel({ level: level.value }),
+              }),
+            ),
           ),
         ),
       h.div
         .attr('data-filter-group', 'kinds')
-        .class(styles.group)
+        .class(panelClasses.filter)
         .children(
-          h.span.class(styles.groupLabel).children('Kinds'),
-          ...model.catalog.map(kind =>
-            Chip(h, {
-              label: kind,
-              attribute: 'data-filter-kind',
-              value: kind,
-              selected: model.kindsFilter.includes(kind),
-              onPress: ActivityMessage.ToggledKind({ kind }),
-            }),
+          h.span.class(panelClasses.filterLabel).children('Kinds'),
+          h.div.class(panelClasses.segmented).children(
+            ...model.catalog.map(kind =>
+              Chip(h, {
+                label: kind,
+                attribute: 'data-filter-kind',
+                value: kind,
+                selected: model.kindsFilter.includes(kind),
+                onPress: ActivityMessage.ToggledKind({ kind }),
+              }),
+            ),
           ),
         ),
     ),
@@ -335,9 +360,11 @@ export const ActivityNoDeps = ActivityDef.make({
   view: (h, model) =>
     h.section
       .attr('id', 'activity-panel')
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.page)
       .children(
-        model.error === '' ? h.p.attr('id', 'activity-error') : h.p.attr('id', 'activity-error').attr('role', 'alert').class(inlineError).children(model.error),
+        PanelParts.header(h, { title: 'Activity', subtitle: 'Runs, decisions, traces and failures across this installation, newest first.' }),
+        model.error === '' ? h.p.attr('id', 'activity-error') : PanelParts.error(h, { message: model.error, id: 'activity-error' }),
         model.error !== '' || model.kinds.some(kind => kind.state === 'failed')
           ? Button(h, { props: { type: 'button' }, onPress: ActivityMessage.ClickedRetry() })
               .attr('id', 'activity-retry')
@@ -357,14 +384,17 @@ export const ActivityNoDeps = ActivityDef.make({
             // why, and no empty state claims there is none.
             model.error !== '' || model.kinds.some(kind => kind.state !== 'ok')
             ? []
-            : h.p
-                .attr('id', 'activity-empty')
-                .class(settingsNote)
-                .children('No activity in this window: widen the window, lower the level, or clear the kind filter.')
+            : h.div.attr('id', 'activity-empty').children(
+                PanelParts.empty(h, {
+                  icon: panelIcons.clock,
+                  title: 'No activity in this window',
+                  text: 'Widen the window, lower the level, or clear the kind filter.',
+                }),
+              )
           : h.ul
               .attr('id', 'activity-list')
-              .class(styles.list)
-              .children(...model.entries.map(row => entryRow(h, model, row))),
+              .class(panelClasses.list)
+              .children(...runs(model.entries).map(run => entryRow(h, model, run))),
       ),
 })
 

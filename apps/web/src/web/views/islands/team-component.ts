@@ -20,7 +20,8 @@ import {
 } from '@maocode/team/contracts'
 import { PluginUrl } from '@maocode/web-plugin/url'
 import { Effect, Layer, Schema, Stream } from 'effect'
-import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
+import { classes, phoneTargets, settingsNote } from '../../design/common.ts'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
 import { describeError } from '../../errors.ts'
@@ -353,8 +354,22 @@ const styles = {
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
   title: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
   complete: css.class({ color: 'accent', fontSize: 'sm', fontWeight: 'medium' }),
-  filters: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }),
-  code: css.class({ fontFamily: 'mono', fontSize: 'sm', width: '100%', paddingInline: 1, paddingBlock: 0.5, borderColor: 'border', borderRadius: 'sm' }),
+  code: css.class({
+    boxSizing: 'border-box',
+    width: '100%',
+    minHeight: '32px',
+    paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    fontFamily: 'mono',
+    fontSize: 'sm',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '0', borderColor: 'accent' },
+    phone: { minHeight: '44px', fontSize: 'base' },
+  }),
   comments: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   comment: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, fontSize: 'sm' }),
   author: css.class({ color: 'fg-muted', fontSize: 'xs' }),
@@ -376,12 +391,13 @@ const styles = {
     display: 'flex',
     flexDirection: 'column',
     gap: 1,
-    paddingBlock: 1.25,
-    paddingInline: 1.75,
+    padding: 2,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
     borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    phone: { padding: 1.5 },
   }),
 }
 
@@ -619,7 +635,7 @@ const joinView = (h: H, model: TeamModel) =>
     .class(styles.paste)
     .children(
       h.label.class(styles.comment).children(
-        'Join with a link',
+        h.span.class(panelClasses.sectionTitle).children('Join with a link'),
         h.input
           .attr('aria-label', 'Join with a link')
           .attr('placeholder', 'mao://…/team/…?at=https://…#code=…')
@@ -739,21 +755,24 @@ export const TeamNoDeps = TeamDef.make({
     const rows = model.filter === '' ? shared : shared.filter(row => row.owner === model.filter)
     return h.section
       .attr('id', 'team-panel')
+      .attr('data-panel-page', '')
       .attr('aria-busy', String(model.busy))
-      .class(classes(settingsPanel, phoneTargets))
+      .class(classes(panelClasses.page, phoneTargets))
       .children(
-        model.error === '' ? h.p.attr('id', 'team-error') : h.p.attr('id', 'team-error').attr('role', 'alert').class(inlineError).children(model.error),
-        model.notice === '' ? null : h.p.attr('id', 'team-notice').attr('role', 'status').class(settingsNote).children(model.notice),
+        PanelParts.header(h, { title: 'Team', subtitle: 'Who works in this installation and what they share.' }),
+        model.error === '' ? h.p.attr('id', 'team-error') : PanelParts.error(h, { message: model.error, id: 'team-error' }),
+        model.notice === '' ? null : h.p.attr('id', 'team-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         teams.length === 0
           ? [
               // A joiner has no team yet: the link a teammate sent is the other way in.
               model.error === ''
-                ? h.p
-                    .attr('id', 'team-empty')
-                    .class(settingsNote)
-                    .children(
-                      'No team yet. `mao team create <project>` makes one for a repository with a remote, then its invite code adds your teammates — or join one with the link a teammate sent.',
-                    )
+                ? h.div.attr('id', 'team-empty').children(
+                    PanelParts.empty(h, {
+                      icon: panelIcons.users,
+                      title: 'No team yet',
+                      text: '`mao team create <project>` makes one for a repository with a remote, then its invite code adds your teammates — or join one with the link a teammate sent.',
+                    }),
+                  )
                 : null,
               joinView(h, model),
             ]
@@ -765,7 +784,7 @@ export const TeamNoDeps = TeamDef.make({
                     .attr('data-team-picker', '')
                     .attr('role', 'group')
                     .attr('aria-label', 'Teams')
-                    .class(styles.filters)
+                    .class(panelClasses.segmented)
                     .children(
                       ...teams.map(candidate => {
                         const id = candidate.signed.roster.team
@@ -773,29 +792,35 @@ export const TeamNoDeps = TeamDef.make({
                         return Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedTeam({ team: id }) })
                           .attr('data-team-choice', id)
                           .attr('aria-pressed', String(open))
-                          .class(open ? buttonClasses.primarySm : buttonClasses.secondarySm)
+                          .class(panelClasses.segment)
                           .children(candidate.signed.roster.name)
                       }),
                     ),
               shown === undefined ? null : teamView(h, model, shown),
-              h.h2.class(styles.name).children('Teammates’ threads'),
+              h.h2.class(panelClasses.sectionTitle).children('Teammates’ threads'),
               shared.length === 0
                 ? h.p
                     .attr('data-feed-empty', '')
-                    .class(settingsNote)
+                    .class(panelClasses.note)
                     .children('No thread shared with the team yet: set one to Team or Steerable below, or in a teammate’s panel.')
-                : h.div.class(styles.filters).children(
-                    Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedFilter({ owner: '' }) })
-                      .attr('data-filter', 'everyone')
-                      .class(model.filter === '' ? buttonClasses.primarySm : buttonClasses.secondarySm)
-                      .children('Everyone'),
-                    ...ownersOf(shared).map(owner =>
-                      Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedFilter({ owner }) })
-                        .attr('data-filter', owner)
-                        .class(model.filter === owner ? buttonClasses.primarySm : buttonClasses.secondarySm)
-                        .children(owner),
+                : h.div
+                    .attr('role', 'group')
+                    .attr('aria-label', 'Owner')
+                    .class(panelClasses.segmented)
+                    .children(
+                      Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedFilter({ owner: '' }) })
+                        .attr('data-filter', 'everyone')
+                        .attr('aria-pressed', String(model.filter === ''))
+                        .class(panelClasses.segment)
+                        .children('Everyone'),
+                      ...ownersOf(shared).map(owner =>
+                        Button(h, { props: { type: 'button' }, onPress: TeamMessage.ClickedFilter({ owner }) })
+                          .attr('data-filter', owner)
+                          .attr('aria-pressed', String(model.filter === owner))
+                          .class(panelClasses.segment)
+                          .children(owner),
+                      ),
                     ),
-                  ),
               model.problems.length === 0
                 ? null
                 : h.ul
@@ -820,7 +845,7 @@ export const TeamNoDeps = TeamDef.make({
                     .class(styles.list)
                     .children(...rows.map(row => feedRowView(h, model, row))),
               shared.length > 0 && rows.length === 0
-                ? h.p.attr('data-feed-filtered-empty', '').class(settingsNote).children(`Nothing from ${model.filter} right now.`)
+                ? h.p.attr('data-feed-filtered-empty', '').class(panelClasses.note).children(`Nothing from ${model.filter} right now.`)
                 : null,
               joinView(h, model),
             ],

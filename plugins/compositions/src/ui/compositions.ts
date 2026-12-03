@@ -5,7 +5,7 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import {
@@ -183,14 +183,12 @@ export class Rollback extends Command.Service<Rollback>()('compositions-island/R
 
 const styles = {
   block: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
-  heading: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium', color: 'fg-muted' }),
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
     flexDirection: 'column',
     gap: 1,
-    paddingBlock: 1.25,
-    paddingInline: 1.75,
+    paddingBlock: 1.5,
+    paddingInline: 2,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
   head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
@@ -436,47 +434,55 @@ export const CompositionsNoDeps = CompositionsDef.make({
   view: (h, model) =>
     h.section
       .attr('id', 'compositions-panel')
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.pageLane)
       .children(
-        model.error === ''
-          ? h.p.attr('id', 'compositions-error')
-          : h.p.attr('id', 'compositions-error').attr('role', 'alert').class(inlineError).children(model.error),
-        model.notice === '' ? [] : h.p.attr('id', 'compositions-notice').attr('role', 'status').class(settingsNote).children(model.notice),
+        PanelParts.header(h, { title: 'Compositions', subtitle: 'Changes an agent proposes to how operations are composed, and every saved version.' }),
+        model.error === '' ? h.p.attr('id', 'compositions-error') : PanelParts.error(h, { message: model.error, id: 'compositions-error' }),
+        model.notice === '' ? [] : h.p.attr('id', 'compositions-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         h.div
           .attr('data-compositions-proposals', '')
-          .class(styles.block)
+          .class(panelClasses.section)
           .children(
-            h.h3.class(styles.heading).children('Proposals'),
-            h.p.class(styles.note).children('An agent proposes a composition change; a person decides it. `mao compositions proposals` lists the same ones.'),
+            h.h2.class(panelClasses.sectionTitle).children('Proposals'),
+            h.p
+              .class(panelClasses.sectionNote)
+              .children('An agent proposes a composition change; a person decides it. `mao compositions proposals` lists the same ones.'),
             model.proposals.length === 0
               ? // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
                 model.error === ''
-                ? h.p
-                    .attr('id', 'compositions-proposals-empty')
-                    .class(styles.note)
-                    .children('No proposal yet: `mao compositions propose --reason "…" --change …` writes one, or ask the agent for a change.')
+                ? h.div.attr('id', 'compositions-proposals-empty').children(
+                    PanelParts.empty(h, {
+                      icon: panelIcons.list,
+                      title: 'No proposal yet',
+                      text: '`mao compositions propose --reason "…" --change …` writes one, or ask the agent for a change.',
+                    }),
+                  )
                 : []
               : h.ul
                   .attr('id', 'compositions-proposals')
-                  .class(styles.list)
+                  .class(panelClasses.list)
                   .children(...model.proposals.map(proposal => proposalView(h, model, proposal))),
           ),
         h.div
           .attr('data-compositions-history', '')
-          .class(styles.block)
+          .class(panelClasses.section)
           .children(
-            h.h3.class(styles.heading).children('History'),
-            h.p.class(styles.note).children('Every saved version; restoring one appends a version, so nothing is lost.'),
+            h.h2.class(panelClasses.sectionTitle).children('History'),
+            h.p.class(panelClasses.sectionNote).children('Every saved version; restoring one appends a version, so nothing is lost.'),
             model.history.versions.length === 0
               ? model.error === ''
-                ? h.p
-                    .attr('id', 'compositions-history-empty')
-                    .class(styles.note)
-                    .children('No stored composition yet: `mao operations configure` saves the first version.')
+                ? h.div.attr('id', 'compositions-history-empty').children(
+                    PanelParts.empty(h, {
+                      icon: panelIcons.clock,
+                      title: 'No stored composition yet',
+                      text: '`mao operations configure` saves the first version.',
+                    }),
+                  )
                 : []
               : h.ul
                   .attr('id', 'compositions-history')
-                  .class(styles.list)
+                  .class(panelClasses.list)
                   .children(...model.history.versions.map(row => versionView(h, model, row))),
           ),
       ),

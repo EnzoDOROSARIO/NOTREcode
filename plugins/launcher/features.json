@@ -12,7 +12,7 @@
         {
           "kind": "unit",
           "file": "plugins/launcher/test/launcher.effect.test.ts",
-          "test": "lists the views with their line, filters them by the search, and a pick opens the view in its place"
+          "test": "lists the views with their line in two sections, filters them by the search, and a pick opens the view in its place"
         },
         {
           "kind": "unit",

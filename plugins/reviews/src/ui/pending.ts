@@ -3,7 +3,8 @@ import { Html } from '@effect/ui/html'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { classes, phoneTargets } from '@maocode/web-plugin/design'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { type ReviewSummary, reviewsList } from '../contracts.ts'
@@ -60,22 +61,17 @@ export class LoadPendingReviews extends Command.Service<LoadPendingReviews>()('r
 }
 
 const styles = {
-  title: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'medium' }),
-  list: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, margin: 0, padding: 0, listStyle: 'none' }),
-  row: css.class({ margin: 0 }),
+  row: css.class({ margin: 0, '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
   open: css.class({
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'flex-start',
     gap: 0.5,
     width: '100%',
-    paddingBlock: 1.25,
-    paddingInline: 1.75,
+    paddingBlock: 1.5,
+    paddingInline: 2,
     textAlign: 'left',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
+    border: 0,
     backgroundColor: 'transparent',
     color: 'fg',
     fontFamily: 'sans',
@@ -145,32 +141,31 @@ export const PendingReviewsNoDeps = PendingReviewsDef.make({
   view: (h, model) =>
     h.section
       .attr('id', 'pending-reviews-panel')
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.pageLane)
       .children(
         // The count is the badge: it says how much waits, and stays off while nothing does or before a read answers.
-        h.h2
-          .attr('id', 'pending-reviews-title')
-          .attr('data-review-title', '')
-          .class(styles.title)
-          .children(model.loaded && model.error === '' && model.rows.length > 0 ? `Pending reviews (${model.rows.length})` : 'Pending reviews'),
-        model.error === ''
-          ? h.p.attr('id', 'pending-reviews-error')
-          : h.p.attr('id', 'pending-reviews-error').attr('role', 'alert').class(inlineError).children(model.error),
+        PanelParts.header(h, {
+          title: 'Pending reviews',
+          count: model.loaded && model.error === '' && model.rows.length > 0 ? model.rows.length : undefined,
+          subtitle: 'Accept, request changes and reject stay in the thread’s Review panel, where a person decides.',
+        }),
+        model.error === '' ? h.p.attr('id', 'pending-reviews-error') : PanelParts.error(h, { message: model.error, id: 'pending-reviews-error' }),
         model.rows.length === 0
           ? // A failed read knows nothing about the list: the alert says why, and no empty state claims nothing waits.
             model.loaded && model.error === ''
-            ? h.p
-                .attr('data-review-empty', '')
-                .class(settingsNote)
-                .children(
-                  'No review is waiting for a decision. A run held for review lands here (`reviews.mode`); `mao review list --all` shows the decided ones.',
-                )
+            ? h.div.attr('data-review-empty', '').children(
+                PanelParts.empty(h, {
+                  icon: panelIcons.check,
+                  title: 'No review is waiting for a decision.',
+                  text: 'A run held for review lands here (`reviews.mode`); `mao review list --all` shows the decided ones.',
+                }),
+              )
             : []
           : h.ul
               .attr('id', 'pending-reviews-list')
-              .class(styles.list)
+              .class(panelClasses.list)
               .children(...model.rows.map(row => rowView(h, model, row))),
-        h.p.class(settingsNote).children('Accept, request changes and reject stay in the thread’s Review panel, where a person decides.'),
       ),
 })
 

@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { inboxAct, InboxActions, InboxItem, inboxList, inboxWatch } from '@maocode/inbox/contracts'
 import { Effect, Schema, Stream } from 'effect'
-import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
 import { describeError } from '../../errors.ts'
@@ -54,15 +54,13 @@ export class Decide extends Command.Service<Decide>()('notification-inbox/Decide
 }
 
 const styles = {
-  list: css.class({ margin: 0, padding: 0, listStyle: 'none' }),
   row: css.class({
     display: 'grid',
     gap: 1,
-    paddingBlock: 1.25,
-    borderTopWidth: '1px',
-    borderTopStyle: 'solid',
-    borderTopColor: 'border',
+    paddingBlock: 1.5,
+    paddingInline: 2,
     overflowWrap: 'anywhere',
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
   /** Two lines: the mark and the title, then what the row asks of a person and how old it is. */
   head: css.class({ display: 'grid', gap: 0.25 }),
@@ -201,7 +199,7 @@ export const NotificationInboxNoDeps = Definition.make({
       model.error === ''
         ? undefined
         : [
-            h.p.attr('role', 'alert').class(inlineError).children(model.error),
+            PanelParts.error(h, { message: model.error }),
             h.div.class(styles.actions).children(
               Button(h, { props: { type: 'button' }, onPress: InboxMessage.Changed() })
                 .attr('data-part', 'retry')
@@ -212,83 +210,97 @@ export const NotificationInboxNoDeps = Definition.make({
           ]
 
     /** The read still in flight: what the panel has to show is that it is waiting. */
-    const waitingForRows = () => (model.error !== '' || model.loaded ? undefined : h.p.attr('data-part', 'loading').class(settingsNote).children('Loading…'))
+    const waitingForRows = () =>
+      model.error !== '' || model.loaded ? undefined : h.div.attr('data-part', 'loading').children(PanelParts.loading(h, { label: 'Loading…', rows: 3 }))
 
     /** Every row read, and nothing in it. Loading, a failed read and an empty inbox are exclusive. */
     const noRows = () =>
       model.error !== '' || !model.loaded || model.items.length > 0
         ? undefined
-        : h.p.attr('id', 'inbox-empty').class(settingsNote).children('No unread notifications.')
+        : h.div.attr('id', 'inbox-empty').children(
+            PanelParts.empty(h, {
+              icon: panelIcons.inbox,
+              title: 'No unread notifications.',
+              text: 'Approvals, failures and mentions that wait for you land here.',
+            }),
+          )
 
     /** One row: what it asks of a person, the evidence it carries, and the decisions its producer declared. */
     const rows = () =>
-      model.items.map(item => {
-        const actions = InboxActions.oneClick(item, now)
-        return h.li
-          .key(item.id)
-          .attr('data-inbox-item', item.id)
-          .attr('data-inbox-state', item.kind)
-          .class(styles.row)
-          .children(
-            h.div
-              .attr('data-part', 'head')
-              .class(styles.head)
-              .children(
-                h.div
-                  .class(styles.headLine)
-                  .children(
-                    h.span.attr('data-part', 'mark').attr('aria-hidden', 'true').class(styles.mark).class(marks[item.kind]),
-                    h.span.attr('id', partId(item, 'title')).attr('data-part', 'title').class(styles.title).children(item.title),
-                  ),
-                h.div
-                  .attr('data-part', 'meta')
-                  .class(styles.meta)
-                  .children(
-                    h.span.attr('data-part', 'state').class(stateTones[item.kind]).children(stateLabels[item.kind]),
-                    h.span
-                      .attr('data-part', 'age')
-                      .class(styles.age)
-                      .children(Format.relativeTime({ now, at: item.createdAt })),
-                  ),
-              ),
-            // The evidence is a scroll well of its own, named by the row it belongs to: a reader tabbing through a phone's
-            // inbox hears which notification they are reading before they scroll it.
-            h.p
-              .attr('data-part', 'evidence')
-              .attr('role', 'group')
-              .attr('aria-labelledby', partId(item, 'title'))
-              .class(styles.evidence)
-              .children(bodyFor(item, actions)),
-            // Only the decisions the row carries as data: a surface never invents an answer for it.
-            actions.length === 0
-              ? []
-              : h.div
-                  .attr('data-part', 'actions')
-                  .class(styles.actions)
-                  .children(
-                    actions.map(action =>
-                      Button(h, {
-                        props: { type: 'button', disabled: model.busy },
-                        onPress: InboxMessage.Chose({ item: item.id, action: action.id }),
-                      })
-                        .key(action.id)
-                        .attr('data-decision', action.id)
-                        .attr('data-decision-style', action.style)
-                        .class(decisionButtons[action.style])
-                        .class(styles.touch)
-                        .children(action.label),
+      h.ul.class(panelClasses.list).children(
+        model.items.map(item => {
+          const actions = InboxActions.oneClick(item, now)
+          return h.li
+            .key(item.id)
+            .attr('data-inbox-item', item.id)
+            .attr('data-inbox-state', item.kind)
+            .class(styles.row)
+            .children(
+              h.div
+                .attr('data-part', 'head')
+                .class(styles.head)
+                .children(
+                  h.div
+                    .class(styles.headLine)
+                    .children(
+                      h.span.attr('data-part', 'mark').attr('aria-hidden', 'true').class(styles.mark).class(marks[item.kind]),
+                      h.span.attr('id', partId(item, 'title')).attr('data-part', 'title').class(styles.title).children(item.title),
                     ),
-                  ),
-          )
-      })
+                  h.div
+                    .attr('data-part', 'meta')
+                    .class(styles.meta)
+                    .children(
+                      h.span.attr('data-part', 'state').class(stateTones[item.kind]).children(stateLabels[item.kind]),
+                      h.span
+                        .attr('data-part', 'age')
+                        .class(styles.age)
+                        .children(Format.relativeTime({ now, at: item.createdAt })),
+                    ),
+                ),
+              // The evidence is a scroll well of its own, named by the row it belongs to: a reader tabbing through a phone's
+              // inbox hears which notification they are reading before they scroll it.
+              h.p
+                .attr('data-part', 'evidence')
+                .attr('role', 'group')
+                .attr('aria-labelledby', partId(item, 'title'))
+                .class(styles.evidence)
+                .children(bodyFor(item, actions)),
+              // Only the decisions the row carries as data: a surface never invents an answer for it.
+              actions.length === 0
+                ? []
+                : h.div
+                    .attr('data-part', 'actions')
+                    .class(styles.actions)
+                    .children(
+                      actions.map(action =>
+                        Button(h, {
+                          props: { type: 'button', disabled: model.busy },
+                          onPress: InboxMessage.Chose({ item: item.id, action: action.id }),
+                        })
+                          .key(action.id)
+                          .attr('data-decision', action.id)
+                          .attr('data-decision-style', action.style)
+                          .class(decisionButtons[action.style])
+                          .class(styles.touch)
+                          .children(action.label),
+                      ),
+                    ),
+            )
+        }),
+      )
     return h.section
       .attr('id', 'notification-inbox')
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.pageLane)
       .children(
-        h.h2.class(settingsNote).children('Notifications'),
-        model.notice === '' ? [] : h.p.attr('role', 'status').class(settingsNote).children(model.notice),
+        PanelParts.header(h, {
+          title: 'Notifications',
+          count: model.loaded && model.error === '' ? model.items.length : undefined,
+          subtitle: 'Notices and questions that wait for you.',
+        }),
+        model.notice === '' ? [] : h.p.attr('role', 'status').class(panelClasses.notice).children(model.notice),
         // A decision the kernel refused leaves the rows in place: it is not a read that failed.
-        model.refusal === '' ? [] : h.p.attr('role', 'alert').class(inlineError).children(model.refusal),
+        model.refusal === '' ? [] : PanelParts.error(h, { message: model.refusal }),
         failedRead() ?? waitingForRows() ?? noRows() ?? rows(),
       )
   },

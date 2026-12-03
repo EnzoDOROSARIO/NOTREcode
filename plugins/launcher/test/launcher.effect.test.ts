@@ -7,18 +7,20 @@ import { Effect } from 'effect'
 import { LauncherMessage, LauncherNoDeps, LoadViews } from '../src/ui/launcher.ts'
 
 const views = [
-  { kind: 'thread', title: 'New thread', description: 'A conversation with an agent.', icon: null, count: 0, tone: 'accent' as const },
-  { kind: 'usage', title: 'Usage', description: 'Tokens and cost by model, account and thread.', icon: null, count: 0, tone: 'accent' as const },
-  { kind: 'vcs-history', title: 'Version control', description: null, icon: null, count: 0, tone: 'accent' as const },
+  { kind: 'thread', title: 'New thread', description: 'A conversation with an agent.', icon: null, plugin: null, count: 0, tone: 'accent' as const },
+  { kind: 'usage', title: 'Usage', description: 'Tokens and cost by model, account and thread.', icon: null, plugin: null, count: 0, tone: 'accent' as const },
+  { kind: 'vcs-history', title: 'Version control', description: null, icon: null, plugin: 'workspace-jj', count: 0, tone: 'accent' as const },
 ]
 
 /** The new tab's launcher (owner round 8, item 6). */
 describe('the launcher', () => {
-  it.effect('lists the views with their line, filters them by the search, and a pick opens the view in its place', () =>
+  it.effect('lists the views with their line in two sections, filters them by the search, and a pick opens the view in its place', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(LauncherNoDeps, {})
       s.resolve(LoadViews, LauncherMessage.Loaded({ views }))
       s.expect(Locator.attr('data-launcher-views', '3')).toExist()
+      s.expect(Locator.attr('aria-label', 'Views')).toHaveText(/New thread.*Usage/)
+      s.expect(Locator.attr('aria-label', 'From plugins')).toHaveText(/Version control/)
       s.expect(Locator.attr('data-launcher-view', 'usage')).toHaveText(/Tokens and cost/)
       s.type(Locator.attr('data-launcher-search'), 'version')
       s.expect(Locator.attr('data-launcher-views', '1')).toExist()
@@ -34,8 +36,8 @@ describe('the launcher', () => {
         LoadViews,
         LauncherMessage.Loaded({
           views: [
-            { kind: 'access-requests', title: 'Access requests', description: null, icon: null, count: 3, tone: 'accent' },
-            { kind: 'notification-inbox', title: 'Notifications', description: null, icon: null, count: 140, tone: 'accent' },
+            { kind: 'access-requests', title: 'Access requests', description: null, icon: null, plugin: null, count: 3, tone: 'accent' },
+            { kind: 'notification-inbox', title: 'Notifications', description: null, icon: null, plugin: null, count: 140, tone: 'accent' },
             ...views,
           ],
         }),

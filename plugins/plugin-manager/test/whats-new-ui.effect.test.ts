@@ -114,7 +114,7 @@ describe('What’s new panel', () => {
           WhatsNewMessage.Marked({ notes: [], read: read({ plugin: 'plugin-manager', through: '0.2.0' }, { plugin: 'watchtower', through: '0.2.0' }) }),
         )
         .expect(Locator.attr('id', 'whats-new-empty'))
-        .toHaveText('Nothing new: every change note of the plugins here is read.')
+        .toHaveText(/Nothing new.*Every change note of the plugins here is read\./)
         .expect(Locator.attr('data-note', 'watchtower@0.2.0'))
         .toBeAbsent()
     }),

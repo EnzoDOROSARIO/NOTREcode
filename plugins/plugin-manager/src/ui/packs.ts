@@ -5,7 +5,8 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { phoneTargets, settingsNote } from '@maocode/web-plugin/design'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { PackPlan, packsExport, packsInstall, packsList, packsPreview, PackSummary } from '../contracts.ts'
@@ -151,7 +152,6 @@ export class CopyDocument extends Command.Service<CopyDocument>()('packs-island/
 }
 
 const styles = {
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -404,22 +404,31 @@ export const PacksNoDeps = PacksDef.make({
   view: (h, model) =>
     h.section
       .attr('id', 'packs-panel')
+      .attr('data-panel-page', '')
       .attr('aria-busy', String(model.busy))
-      .class(settingsPanel)
+      .class(panelClasses.pageLane)
       .children(
-        model.error === '' ? h.p.attr('id', 'packs-error') : h.p.attr('id', 'packs-error').attr('role', 'alert').class(inlineError).children(model.error),
-        model.notice === '' ? [] : h.p.attr('id', 'packs-notice').attr('role', 'status').class(settingsNote).children(model.notice),
+        PanelParts.header(h, {
+          title: 'Packs',
+          count: model.error === '' && model.packs.length > 0 ? model.packs.length : undefined,
+          subtitle: 'Sets of plugins and their settings: preview what one would change, install it, or export this setup as one.',
+        }),
+        model.error === '' ? h.p.attr('id', 'packs-error') : PanelParts.error(h, { message: model.error, id: 'packs-error' }),
+        model.notice === '' ? [] : h.p.attr('id', 'packs-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         model.packs.length === 0
           ? // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
             model.error === ''
-            ? h.p
-                .attr('id', 'packs-empty')
-                .class(settingsNote)
-                .children('No pack here yet: save one under <home>/packs, or install one with `mao packs install <source>`.')
+            ? h.div.attr('id', 'packs-empty').children(
+                PanelParts.empty(h, {
+                  icon: panelIcons.box,
+                  title: 'No pack here yet',
+                  text: 'Save one under <home>/packs, or install one with `mao packs install <source>`.',
+                }),
+              )
             : []
           : h.ul
               .attr('id', 'packs-list')
-              .class(styles.list)
+              .class(panelClasses.list)
               .children(...model.packs.map(row => rowView(h, model, row))),
         exportView(h, model),
       ),

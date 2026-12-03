@@ -5,7 +5,7 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, IslandParams, type IslandModule, PluginUrl } from '@maocode/web-plugin'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 
@@ -86,9 +86,6 @@ export class LoadOthers extends Command.Service<LoadOthers>()('runs-island/LoadO
 }
 
 const styles = {
-  head: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
-  count: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   item: css.class({ '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
   // The row is the button: a thumb reaches the whole line, and a keyboard reaches it from the list's first stop.
   row: css.class({
@@ -195,48 +192,55 @@ export const OthersNoDeps = OthersDef.make({
       .attr('id', 'others-panel')
       .attr('data-others-panel', '')
       .attr('aria-busy', String(model.busy))
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.pageLane)
       .children(
-        model.error === ''
-          ? h.p.attr('id', 'others-error').attr('data-others-error', '')
-          : h.p.attr('id', 'others-error').attr('data-others-error', '').attr('role', 'alert').class(inlineError).children(model.error),
-        model.notice === ''
-          ? []
-          : h.p.attr('id', 'others-notice').attr('data-others-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
-        h.div.class(styles.head).children(
-          h.span
-            .attr('data-others-count', '')
-            .class(styles.count)
-            .children(model.busy ? 'Reading…' : `${runs.length} ${runs.length === 1 ? 'other agent' : 'other agents'}`),
-          h.div.class(styles.actions).children(
+        PanelParts.header(h, {
+          title: 'Other agents',
+          subtitle: 'Turns live in other threads: running, or waiting on you.',
+          actions: [
             Button(h, { props: { type: 'button' }, onPress: OthersMessage.ClickedCollapse() })
               .attr('data-others-collapse', '')
               .attr('aria-expanded', String(!model.collapsed))
               .class(buttonClasses.ghostSm)
               .children(model.collapsed ? 'Expand' : 'Collapse'),
-          ),
-        ),
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: OthersMessage.ClickedRefresh() })
+              .attr('data-others-refresh', '')
+              .class(buttonClasses.secondarySm)
+              .children('Refresh'),
+          ],
+        }),
+        model.error === ''
+          ? h.p.attr('id', 'others-error').attr('data-others-error', '')
+          : h.div
+              .attr('id', 'others-error')
+              .attr('data-others-error', '')
+              .children(PanelParts.error(h, { message: model.error })),
+        model.notice === ''
+          ? []
+          : h.p.attr('id', 'others-notice').attr('data-others-notice', '').attr('role', 'status').class(panelClasses.notice).children(model.notice),
+        h.span
+          .attr('data-others-count', '')
+          .class(panelClasses.note)
+          .children(model.busy ? 'Reading…' : `${runs.length} ${runs.length === 1 ? 'other agent' : 'other agents'}`),
         // Folded away is a folded list, not an empty one: the count above still says how many are working.
         model.collapsed
           ? []
           : runs.length === 0
             ? model.error === ''
-              ? h.p
-                  .attr('data-others-empty', '')
-                  .class(settingsNote)
-                  .children('No other agent is live: a turn in another thread shows up here while it runs or waits on you. Refresh reads again.')
+              ? h.div.attr('data-others-empty', '').children(
+                  PanelParts.empty(h, {
+                    icon: panelIcons.users,
+                    title: 'No other agent is live',
+                    text: 'A turn in another thread shows up here while it runs or waits on you. Refresh reads again.',
+                  }),
+                )
               : []
             : h.ul
                 .attr('id', 'others-list')
                 .attr('data-others-list', '')
-                .class(styles.list)
+                .class(panelClasses.list)
                 .children(...runs.map(run => rowView(h, model, run))),
-        h.div.class(styles.actions).children(
-          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: OthersMessage.ClickedRefresh() })
-            .attr('data-others-refresh', '')
-            .class(buttonClasses.ghostSm)
-            .children('Refresh'),
-        ),
       )
   },
 })

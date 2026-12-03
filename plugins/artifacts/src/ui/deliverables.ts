@@ -5,7 +5,8 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { settingsNote } from '@maocode/web-plugin/design'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Context, Effect, Option, Schema, Stream } from 'effect'
 import { type Artifact, Artifact as ArtifactSchema, artifactsGet, artifactsList } from '../contracts.ts'
@@ -188,7 +189,6 @@ export class LoadPreview extends Command.Service<LoadPreview>()('deliverables-is
 }
 
 const styles = {
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
     alignItems: 'stretch',
@@ -204,7 +204,7 @@ const styles = {
     minWidth: 0,
     minHeight: '44px',
     paddingBlock: 1.25,
-    paddingInline: 1.75,
+    paddingInline: 2,
     border: 'none',
     backgroundColor: 'transparent',
     color: 'fg',
@@ -420,39 +420,56 @@ const view = DeliverablesDef.fragment((h, model: DeliverablesModel) =>
     .attr('data-deliverables-panel', '')
     .attr('data-deliverables-thread', model.thread)
     .attr('aria-busy', String(model.busy))
-    .class(settingsPanel)
+    .attr('data-panel-page', '')
+    .class(panelClasses.pageLane)
     .children(
+      PanelParts.header(h, {
+        title: 'Deliverables',
+        count: model.error === '' ? model.rows.length : undefined,
+        subtitle: 'Files agents stored or a message attached: open one to preview it.',
+        actions: [
+          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DeliverablesMessage.Refreshed() })
+            .attr('data-deliverables-refresh', '')
+            .class(buttonClasses.secondarySm)
+            .children('Refresh'),
+        ],
+      }),
       model.error === ''
         ? h.p.attr('id', 'deliverables-error').attr('data-deliverables-error', '')
-        : h.p.attr('id', 'deliverables-error').attr('data-deliverables-error', '').attr('role', 'alert').class(inlineError).children(model.error),
+        : h.div
+            .attr('id', 'deliverables-error')
+            .attr('data-deliverables-error', '')
+            .children(PanelParts.error(h, { message: model.error })),
       model.thread === ''
         ? h.p
             .attr('data-deliverables-any-thread', '')
-            .class(settingsNote)
+            .class(panelClasses.note)
             .children(
               'Newest files of the whole installation: a view that opens this panel from a thread names it with its `threadId` parameter, and the list is that thread’s.',
             )
         : [],
       model.rows.length === 0
         ? model.error === ''
-          ? h.p
-              .attr('data-deliverables-empty', '')
-              .class(settingsNote)
-              .children(
-                model.thread === ''
-                  ? 'No file stored yet: an agent stores one with artifacts.put, and a file attached to a message lands here too.'
-                  : 'No file on this thread yet: ask the agent for a page or a diagram, or attach a file to a message.',
-              )
+          ? h.div.attr('data-deliverables-empty', '').children(
+              PanelParts.empty(h, {
+                icon: panelIcons.box,
+                title: model.thread === '' ? 'No file stored yet' : 'No file on this thread yet',
+                text:
+                  model.thread === ''
+                    ? 'An agent stores one with artifacts.put, and a file attached to a message lands here too.'
+                    : 'Ask the agent for a page or a diagram, or attach a file to a message.',
+              }),
+            )
           : []
         : h.ul
             .attr('id', 'deliverables-list')
             .attr('data-deliverables-list', '')
-            .class(styles.list)
+            .class(panelClasses.list)
             .children(...model.rows.map(row => rowView(h, model, row))),
       model.error === '' && model.rows.length > 0
         ? h.p
             .attr('data-deliverables-total', '')
-            .class(settingsNote)
+            .class(panelClasses.note)
             .children(`${model.rows.length} stored, ${size(model.totalBytes)}`)
         : [],
       model.next === null
@@ -464,12 +481,6 @@ const view = DeliverablesDef.fragment((h, model: DeliverablesModel) =>
               .children('More files'),
           ),
       model.preview === null ? [] : previewPane(h, model, model.preview),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DeliverablesMessage.Refreshed() })
-          .attr('data-deliverables-refresh', '')
-          .class(buttonClasses.secondarySm)
-          .children('Refresh'),
-      ),
     ),
 )
 

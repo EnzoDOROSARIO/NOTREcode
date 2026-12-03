@@ -35,6 +35,20 @@ const loaded = (entries: ReadonlyArray<ActivityEntry>, kinds: ReadonlyArray<Kind
 const chip = (attribute: string, value: string) => Locator.attr(attribute, value)
 
 describe('Activity on Effect UI', () => {
+  it.effect('scene: identical entries in a row fold into one row with their count; a different one between them breaks the run', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      const session = (at: number) => run(at, { id: `session:s${at}`, kind: 'session', title: 'local connected via websocket', inspect: null })
+      s.resolve(LoadActivity, loaded([session(5), session(4), session(3), run(2), session(1)], [runReport]))
+        .expect(Locator.attr('data-activity'))
+        .toHaveCount(3)
+        .expect(Locator.attr('data-activity-repeat', '3'))
+        .toHaveText('×3')
+        .expect(Locator.attr('data-activity-repeat'))
+        .toHaveCount(1)
+    }),
+  )
+
   it.effect('scene: a failed read offers one Retry that asks again with the same window, level and kinds', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ActivityNoDeps, {})

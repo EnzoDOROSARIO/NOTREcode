@@ -5,7 +5,8 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { phoneTargets, settingsNote } from '@maocode/web-plugin/design'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { ChangeNote, NoteCursor, pluginsWhatsNew, pluginsWhatsNewAck } from '../contracts.ts'
@@ -171,17 +172,19 @@ export const WhatsNewNoDeps = WhatsNewDef.make({
   view: (h, model) =>
     h.section
       .attr('id', 'whats-new-panel')
+      .attr('data-panel-page', '')
       .attr('aria-busy', String(model.busy))
-      .class(settingsPanel)
+      .class(panelClasses.pageLane)
       .children(
-        model.error === ''
-          ? h.p.attr('id', 'whats-new-error')
-          : h.p.attr('id', 'whats-new-error').attr('role', 'alert').class(inlineError).children(model.error),
-        model.notice === '' ? [] : h.p.attr('id', 'whats-new-notice').attr('role', 'status').class(settingsNote).children(model.notice),
+        PanelParts.header(h, { title: 'What’s new', subtitle: 'Change notes of the plugins here, until you mark them read.' }),
+        model.error === '' ? h.p.attr('id', 'whats-new-error') : PanelParts.error(h, { message: model.error, id: 'whats-new-error' }),
+        model.notice === '' ? [] : h.p.attr('id', 'whats-new-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         model.notes.length === 0
           ? // A failed read knows nothing: the alert says why, and no empty state claims the notes are read.
             model.error === ''
-            ? h.p.attr('id', 'whats-new-empty').class(settingsNote).children('Nothing new: every change note of the plugins here is read.')
+            ? h.div
+                .attr('id', 'whats-new-empty')
+                .children(PanelParts.empty(h, { icon: panelIcons.check, title: 'Nothing new', text: 'Every change note of the plugins here is read.' }))
             : []
           : notesView(h, model),
         model.read.length === 0

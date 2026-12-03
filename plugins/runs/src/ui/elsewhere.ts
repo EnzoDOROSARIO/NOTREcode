@@ -5,7 +5,8 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { srOnly } from '@maocode/web-plugin/design'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { type DescribedError, explainError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { type ElsewherePlace, ElsewhereReport, elsewherePlaces, elsewhereProbed } from '../contracts.ts'
@@ -135,8 +136,6 @@ export const unmet = (explained: DescribedError): string =>
       : explained.text
 
 const styles = {
-  filter: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'sm', color: 'fg-muted' }),
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -245,17 +244,33 @@ export const ElsewhereNoDeps = ElsewhereDef.make({
       .attr('id', 'elsewhere-panel')
       .attr('data-elsewhere-panel', '')
       .attr('aria-busy', String(model.busy))
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.pageLane)
       .children(
+        PanelParts.header(h, {
+          title: 'Running elsewhere',
+          count: model.answered && model.error === '' ? model.rows.length : undefined,
+          subtitle: 'Threads running on paired servers and peers.',
+          actions: [
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ElsewhereMessage.ClickedCheck() })
+              .attr('data-elsewhere-probe', '')
+              .class(buttonClasses.secondarySm)
+              .children('Check now'),
+          ],
+        }),
         model.error === ''
           ? h.p.attr('id', 'elsewhere-error').attr('data-elsewhere-error', '')
-          : h.p.attr('id', 'elsewhere-error').attr('data-elsewhere-error', '').attr('role', 'alert').class(inlineError).children(model.error),
+          : h.div
+              .attr('id', 'elsewhere-error')
+              .attr('data-elsewhere-error', '')
+              .children(PanelParts.error(h, { message: model.error })),
         noticeLine === ''
           ? []
-          : h.p.attr('id', 'elsewhere-notice').attr('data-elsewhere-notice', '').attr('role', 'status').class(settingsNote).children(noticeLine),
-        h.label.class(styles.filter).children(
-          'Filter places',
+          : h.p.attr('id', 'elsewhere-notice').attr('data-elsewhere-notice', '').attr('role', 'status').class(panelClasses.notice).children(noticeLine),
+        h.label.class(panelClasses.toolbar).children(
+          h.span.class(srOnly).children('Filter places'),
           h.input
+            .class(panelClasses.search)
             .attr('id', 'elsewhere-filter')
             .attr('data-elsewhere-filter', '')
             .attr('type', 'search')
@@ -264,26 +279,26 @@ export const ElsewhereNoDeps = ElsewhereDef.make({
             .value(model.query)
             .on('input', ({ value }) => ElsewhereMessage.TypedQuery({ value })),
         ),
-        filtered && model.answered ? h.p.class(settingsNote).children(`${rows.length} of ${model.rows.length} places match “${model.query.trim()}”.`) : [],
+        filtered && model.answered ? h.p.class(panelClasses.note).children(`${rows.length} of ${model.rows.length} places match “${model.query.trim()}”.`) : [],
         rows.length === 0
           ? model.error !== '' || !model.answered
             ? // A read that has not answered draws no claim at all: the panel is still asking, so nothing is known yet.
               []
             : filtered
               ? // An empty answer and an empty filter read differently: the recovery is clearing the filter.
-                h.p.attr('data-elsewhere-empty', '').class(settingsNote).children(`No place matches “${model.query.trim()}”: clear the filter to see them all.`)
-              : h.p.attr('data-elsewhere-empty', '').class(settingsNote).children(emptyLine(model))
+                h.div.attr('data-elsewhere-empty', '').children(
+                  PanelParts.empty(h, {
+                    icon: panelIcons.search,
+                    title: `No place matches “${model.query.trim()}”`,
+                    text: 'Clear the filter to see them all.',
+                  }),
+                )
+              : h.div.attr('data-elsewhere-empty', '').children(PanelParts.empty(h, { icon: panelIcons.box, title: emptyLine(model) }))
           : h.ul
               .attr('id', 'elsewhere-list')
               .attr('data-elsewhere-list', '')
-              .class(styles.list)
+              .class(panelClasses.list)
               .children(...rows.map(row => rowView(h, model, row))),
-        h.div.class(styles.actions).children(
-          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ElsewhereMessage.ClickedCheck() })
-            .attr('data-elsewhere-probe', '')
-            .class(buttonClasses.secondarySm)
-            .children('Check now'),
-        ),
       )
   },
 })

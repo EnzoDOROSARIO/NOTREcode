@@ -6,6 +6,7 @@ import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { CountBadge } from '@maocode/web-plugin/count-badge'
 import { type OpenableView, PagePanels } from '@maocode/web-plugin/page-panels'
+import { panelIcons } from '@maocode/web-plugin/panel'
 import { Effect, Layer, Option, Schema } from 'effect'
 
 /**
@@ -19,6 +20,8 @@ const View = Schema.Struct({
   title: Schema.String,
   description: Schema.NullOr(Schema.String),
   icon: Schema.NullOr(Schema.String),
+  /** The plugin whose view it is; `null` for the page's own. */
+  plugin: Schema.NullOr(Schema.String),
   /** How many things wait in it (its kind's badge); 0 draws no pill. */
   count: Schema.Int,
   tone: Schema.Literals(['accent', 'danger']),
@@ -71,6 +74,7 @@ export class LoadViews extends Command.Service<LoadViews>()('launcher/LoadViews'
                   title: view.title,
                   description: view.description ?? null,
                   icon: view.icon ?? null,
+                  plugin: view.plugin ?? null,
                   count,
                   tone: view.badge?.tone ?? 'accent',
                 })),
@@ -84,52 +88,68 @@ export class LoadViews extends Command.Service<LoadViews>()('launcher/LoadViews'
 }
 
 const styles = {
+  /** DSH's "Choose a view": one centred column, the search, then the views in two sections of comfortable rows. */
   page: css.class({
+    boxSizing: 'border-box',
     display: 'flex',
     flexDirection: 'column',
-    gap: 2,
+    gap: 3,
+    width: '100%',
+    maxWidth: '880px',
     height: '100%',
+    marginInline: 'auto',
     overflowY: 'auto',
-    paddingInline: 4,
-    paddingBlock: 3,
+    paddingInline: 3,
+    paddingTop: 5,
+    paddingBottom: 4,
     color: 'fg',
-    phone: { paddingInline: 2, paddingBlock: 2 },
+    phone: { paddingInline: 1.5, paddingTop: 2, gap: 2 },
   }),
-  title: css.class({ margin: 0, fontSize: 'xl', fontWeight: 'semibold' }),
+  head: css.class({ display: 'flex', flexDirection: 'column', gap: 2 }),
+  title: css.class({ margin: 0, fontSize: 'xl', fontWeight: 'semibold', lineHeight: 'snug', letterSpacing: 'display' }),
+  searchBox: css.class({ position: 'relative', display: 'flex', alignItems: 'center', color: 'fg-subtle' }),
+  searchGlyph: css.class({ position: 'absolute', left: '12px', pointerEvents: 'none' }),
   search: css.class({
     boxSizing: 'border-box',
     width: '100%',
-    maxWidth: '480px',
-    height: '36px',
-    paddingInline: 1.25,
+    height: '40px',
+    paddingLeft: 5,
+    paddingRight: 1.5,
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: 'border',
+    borderColor: 'border-strong',
     borderRadius: 'md',
-    backgroundColor: 'bg',
+    backgroundColor: 'bg-raised',
     color: 'fg',
-    fontSize: 'sm',
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
-    phone: { height: '44px', maxWidth: 'none', fontSize: 'base' },
+    font: 'inherit',
+    fontSize: 'md',
+    _placeholder: { color: 'fg-subtle' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '0', borderColor: 'accent' },
+    phone: { height: '44px', fontSize: 'base' },
   }),
+  sections: css.class({ display: 'flex', flexDirection: 'column', gap: 3 }),
+  section: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
+  sectionTitle: css.class({ margin: 0, paddingInline: 1, fontSize: 'sm', fontWeight: 'medium', color: 'fg-muted' }),
   grid: css.class({
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-    gap: 0.5,
+    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+    columnGap: 1,
+    rowGap: 0.25,
     margin: 0,
     padding: 0,
     listStyle: 'none',
     phone: { gridTemplateColumns: '1fr' },
   }),
   entry: css.class({
+    boxSizing: 'border-box',
     display: 'grid',
-    gridTemplateColumns: '20px 1fr',
-    columnGap: 1,
-    alignItems: 'start',
+    gridTemplateColumns: '32px minmax(0, 1fr)',
+    columnGap: 1.5,
+    alignItems: 'center',
     width: '100%',
-    minHeight: '52px',
+    minHeight: '56px',
     paddingInline: 1,
-    paddingBlock: 0.75,
+    paddingBlock: 1,
     border: 0,
     borderRadius: 'md',
     backgroundColor: 'transparent',
@@ -137,23 +157,31 @@ const styles = {
     font: 'inherit',
     textAlign: 'left',
     cursor: 'pointer',
+    transitionProperty: 'background-color',
+    transitionDuration: 'fast',
+    transitionTimingFunction: 'hover',
     _hover: { backgroundColor: 'bg-hover' },
+    _active: { backgroundColor: 'bg-active' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     phone: { minHeight: '56px' },
   }),
-  glyph: css.class({ display: 'inline-flex', width: '16px', height: '16px', marginTop: 0.25, color: 'fg-muted' }),
-  // The name and its count pill on one line, the pill right after the name.
-  head: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }),
-  name: css.class({ fontSize: 'sm', fontWeight: 'medium' }),
-  line: css.class({
-    gridColumn: '2',
+  glyph: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gridRow: 'span 2',
+    width: '32px',
+    height: '32px',
+    borderRadius: 'md',
+    backgroundColor: 'bg-muted',
     color: 'fg-muted',
-    fontSize: 'xs',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
   }),
-  empty: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  text: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
+  // The name and its count pill on one line, the pill right after the name.
+  nameRow: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }),
+  name: css.class({ fontSize: 'md', fontWeight: 'medium', lineHeight: 'snug' }),
+  line: css.class({ color: 'fg-muted', fontSize: 'sm', lineHeight: 'snug' }),
+  empty: css.class({ margin: 0, paddingInline: 1, color: 'fg-muted', fontSize: 'sm' }),
 }
 
 const Model = Schema.Struct({
@@ -180,6 +208,54 @@ const Def = Html.component({ name: 'Launcher', model: Model, message: LauncherMe
 /** A pick replaces this tab with the view: the launcher was only the way there. */
 const opened = (kind: string) => IslandEvents.OpenPanel({ kind, params: {}, replace: true })
 
+/** One section of views under its small title; a section the search empties is left out. */
+const section = Def.fragment((h, options: { readonly key: string; readonly title: string; readonly views: ReadonlyArray<View> }) =>
+  options.views.length === 0
+    ? null
+    : h.section
+        .key(options.key)
+        .attr('aria-label', options.title)
+        .class(styles.section)
+        .children(
+          h.h2.class(styles.sectionTitle).children(options.title),
+          h.ul.class(styles.grid).children(
+            ...options.views.map(view =>
+              h.li.key(view.kind).children(
+                h.button
+                  .attr('type', 'button')
+                  .attr('data-launcher-view', view.kind)
+                  .class(styles.entry)
+                  .on('click', () => LauncherMessage.Picked({ kind: view.kind }))
+                  .children(
+                    h.span
+                      .class(styles.glyph)
+                      .attr('aria-hidden', 'true')
+                      .children(h.span.class(view.icon ?? panelIcons.box)),
+                    h.span
+                      .class(styles.text)
+                      .children(
+                        h.span
+                          .class(styles.nameRow)
+                          .children(
+                            h.span.class(styles.name).children(view.title),
+                            view.count <= 0
+                              ? null
+                              : h.span
+                                  .class(CountBadge.pill)
+                                  .attr('data-launcher-count', view.kind)
+                                  .attr('data-tone', view.tone)
+                                  .attr('aria-label', `${view.count} waiting`)
+                                  .children(CountBadge.text(view.count)),
+                          ),
+                        view.description === null ? null : h.span.class(styles.line).children(view.description),
+                      ),
+                  ),
+              ),
+            ),
+          ),
+        ),
+)
+
 export const LauncherNoDeps = Def.make({
   init: $ => $.set({ views: [], query: '', loaded: false, pending: false }).run(LoadViews.make()),
   update: {
@@ -198,65 +274,39 @@ export const LauncherNoDeps = Def.make({
   },
   view: (h, model) => {
     const views = shown(model)
+    const own = views.filter(view => view.plugin === null)
+    const plugins = views.filter(view => view.plugin !== null)
     return h.section
       .attr('data-launcher', '')
       .attr('aria-busy', String(!model.loaded))
       .class(styles.page)
       .children(
-        h.h1.class(styles.title).children('Choose a view'),
-        h.div.children(
-          h.input
-            .attr('type', 'text')
-            .attr('role', 'searchbox')
-            .attr('data-launcher-search', '')
-            .attr('aria-label', 'Search views')
-            .attr('placeholder', 'Search views')
-            .attr('autofocus', '')
-            .class(styles.search)
-            .value(model.query)
-            .on('input', ({ value }) => LauncherMessage.Typed({ query: value }))
-            .on('keydown', ({ key }) => (key === 'Enter' ? LauncherMessage.Submitted() : undefined), { preventDefault: true }),
+        h.div.class(styles.head).children(
+          h.h1.class(styles.title).children('Choose a view'),
+          h.div.class(styles.searchBox).children(
+            h.span.attr('aria-hidden', 'true').class(`${styles.searchGlyph} ${panelIcons.search}`),
+            h.input
+              .attr('type', 'text')
+              .attr('role', 'searchbox')
+              .attr('data-launcher-search', '')
+              .attr('aria-label', 'Search views')
+              .attr('placeholder', 'Search views')
+              .attr('autofocus', '')
+              .class(styles.search)
+              .value(model.query)
+              .on('input', ({ value }) => LauncherMessage.Typed({ query: value }))
+              .on('keydown', ({ key }) => (key === 'Enter' ? LauncherMessage.Submitted() : undefined), { preventDefault: true }),
+          ),
         ),
         views.length === 0
           ? h.p
               .attr('data-launcher-empty', '')
               .class(styles.empty)
               .children(model.loaded ? 'No view matches the search' : 'Reading the views…')
-          : h.ul
-              .attr('aria-label', 'Views')
+          : h.div
               .attr('data-launcher-views', String(views.length))
-              .class(styles.grid)
-              .children(
-                ...views.map(view =>
-                  h.li.key(view.kind).children(
-                    h.button
-                      .attr('type', 'button')
-                      .attr('data-launcher-view', view.kind)
-                      .class(styles.entry)
-                      .on('click', () => LauncherMessage.Picked({ kind: view.kind }))
-                      .children(
-                        h.span
-                          .class(styles.glyph)
-                          .attr('aria-hidden', 'true')
-                          .children(view.icon === null ? null : h.span.class(view.icon)),
-                        h.span
-                          .class(styles.head)
-                          .children(
-                            h.span.class(styles.name).children(view.title),
-                            view.count <= 0
-                              ? null
-                              : h.span
-                                  .class(CountBadge.pill)
-                                  .attr('data-launcher-count', view.kind)
-                                  .attr('data-tone', view.tone)
-                                  .attr('aria-label', `${view.count} waiting`)
-                                  .children(CountBadge.text(view.count)),
-                          ),
-                        view.description === null ? null : h.span.class(styles.line).children(view.description),
-                      ),
-                  ),
-                ),
-              ),
+              .class(styles.sections)
+              .children(section(h, { key: 'own', title: 'Views', views: own }), section(h, { key: 'plugins', title: 'From plugins', views: plugins })),
       )
   },
 })

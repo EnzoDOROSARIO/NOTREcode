@@ -5,7 +5,8 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { classes, inlineError, phoneTargets, settingsNote } from '@maocode/web-plugin/design'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { threadsList } from '@maocode/threads/contracts'
@@ -132,7 +133,6 @@ export class CreateGoal extends Command.Service<CreateGoal>()('goals-island/Crea
 }
 
 const styles = {
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   /** The list item is a frame only: the button inside carries the row's padding, hover and separator. */
   item: css.class({ display: 'block' }),
   /** A row is the whole pressable line: a native button, so Enter and Space open the goal as they do anywhere. */
@@ -171,7 +171,6 @@ const styles = {
   evidence: css.class({ margin: 0, color: 'fg', fontSize: 'sm', overflowWrap: 'anywhere' }),
   history: css.class({ margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 0.5, listStyle: 'none' }),
   event: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
-  empty: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }),
   form: css.class({
     display: 'flex',
@@ -186,7 +185,6 @@ const styles = {
     borderRadius: 'lg',
   }),
   field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, fontSize: 'sm', color: 'fg-muted' }),
-  cli: css.class({ fontFamily: 'mono', fontSize: 'xs', overflowWrap: 'anywhere' }),
 }
 
 const GoalsModel = Schema.Struct({
@@ -340,9 +338,10 @@ const goalForm = GoalsDef.fragment((h, model: GoalsModel) =>
 const emptyView = GoalsDef.fragment((h, model: GoalsModel) =>
   h.div
     .attr('id', 'goals-empty')
-    .class(styles.empty)
+    .class(panelClasses.empty)
     .children(
-      h.p.class(settingsNote).children('No goal yet.'),
+      h.span.attr('aria-hidden', 'true').class(panelClasses.emptyIcon).children(h.span.class(panelIcons.check)),
+      h.p.class(panelClasses.emptyTitle).children('No goal yet.'),
       model.composing
         ? goalForm(h, model)
         : h.div.class(styles.actions).children(
@@ -353,7 +352,7 @@ const emptyView = GoalsDef.fragment((h, model: GoalsModel) =>
               .on('click', () => GoalsMessage.ClickedNew())
               .children('New goal'),
           ),
-      h.p.class(settingsNote).children(h.code.class(styles.cli).children('mao goals create <thread> --objective "…"')),
+      h.p.class(panelClasses.emptyText).children(h.code.class(panelClasses.code).children('mao goals create <thread> --objective "…"')),
     ),
 )
 
@@ -420,10 +419,27 @@ export const GoalsNoDeps = GoalsDef.make({
   view: (h, model) =>
     h.section
       .attr('id', 'goals-panel')
+      .attr('data-panel-page', '')
       .attr('aria-busy', String(model.busy))
-      .class(classes(settingsPanel, phoneTargets))
+      .class(classes(panelClasses.pageLane, phoneTargets))
       .children(
-        model.error === '' ? h.p.attr('id', 'goals-error') : h.p.attr('id', 'goals-error').attr('role', 'alert').class(inlineError).children(model.error),
+        PanelParts.header(h, {
+          title: 'Goals',
+          count: model.error === '' && model.rows.length > 0 ? model.rows.length : undefined,
+          subtitle: 'Long-running objectives a thread keeps working on until they are met.',
+          actions:
+            model.rows.length === 0 || model.composing
+              ? []
+              : [
+                  h.button
+                    .attr('type', 'button')
+                    .attr('data-action', 'new-goal')
+                    .class(buttonClasses.primarySm)
+                    .on('click', () => GoalsMessage.ClickedNew())
+                    .children('New goal'),
+                ],
+        }),
+        model.error === '' ? h.p.attr('id', 'goals-error') : PanelParts.error(h, { message: model.error, id: 'goals-error' }),
         model.rows.length === 0
           ? // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
             model.error === ''
@@ -431,7 +447,7 @@ export const GoalsNoDeps = GoalsDef.make({
             : []
           : h.ul
               .attr('id', 'goals-list')
-              .class(styles.list)
+              .class(panelClasses.list)
               .children(...model.rows.map(goal => rowView(h, model, goal))),
         model.detail === null ? [] : detailView(h, model.detail),
       ),

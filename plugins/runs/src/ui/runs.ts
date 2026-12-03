@@ -5,7 +5,8 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { classes, phoneTargets, srOnly } from '@maocode/web-plugin/design'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { explainError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { RunSummary, runsList } from '../contracts.ts'
@@ -112,8 +113,6 @@ export class LoadRunTrace extends Command.Service<LoadRunTrace>()('runs-island/L
 }
 
 const styles = {
-  filter: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'sm', color: 'fg-muted' }),
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -191,7 +190,7 @@ const rowView = RunsDef.fragment((h, model: RunsModel, row: RunRow) =>
     .children(
       h.div.class(styles.head).children(h.span.class(styles.title).children(row.runId), h.span.class(styles.facts).children(facts(row))),
       row.reason === null ? [] : h.p.class(styles.reason).children(row.reason),
-      waitingFor(row) === undefined ? [] : h.p.class(settingsNote).children(waitingFor(row) ?? ''),
+      waitingFor(row) === undefined ? [] : h.p.class(panelClasses.note).children(waitingFor(row) ?? ''),
       h.div.class(styles.actions).children(
         Button(h, { props: { type: 'button', disabled: model.busy }, onPress: RunsMessage.ClickedOpen({ runId: row.runId }) })
           .attr('data-run-open', row.runId)
@@ -236,24 +235,35 @@ export const RunsNoDeps = RunsDef.make({
     return (
       h.section
         .attr('id', 'runs-panel')
+        .attr('data-panel-page', '')
         .attr('aria-busy', String(model.busy))
         // The filter field is a bare `<input>` a browser draws 32 px tall: the phone rule lifts it to the 44 px target.
-        .class(classes(settingsPanel, phoneTargets))
+        .class(classes(panelClasses.page, phoneTargets))
         .children(
+          PanelParts.header(h, {
+            title: 'Runs',
+            count: model.error === '' ? model.rows.length : undefined,
+            subtitle: 'Every durable run of this installation: turns, jobs and workflows, with their state and trace.',
+            actions: [
+              Button(h, { props: { type: 'button', disabled: model.busy }, onPress: RunsMessage.Refreshed() })
+                .attr('data-runs-refresh', '')
+                .class(buttonClasses.secondarySm)
+                .children('Refresh'),
+            ],
+          }),
           model.error === ''
             ? h.p.attr('id', 'runs-error').attr('data-runs-error', '')
-            : h.p
+            : h.div
                 .attr('id', 'runs-error')
                 .attr('data-runs-error', '')
-                .attr('role', 'alert')
-                .class(inlineError)
-                .children(model.step === '' ? model.error : `${model.error} — ${model.step}`),
+                .children(PanelParts.error(h, { message: model.step === '' ? model.error : `${model.error} — ${model.step}` })),
           model.notice === ''
             ? []
-            : h.p.attr('id', 'runs-notice').attr('data-runs-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
-          h.label.class(styles.filter).children(
-            'Filter runs',
+            : h.p.attr('id', 'runs-notice').attr('data-runs-notice', '').attr('role', 'status').class(panelClasses.notice).children(model.notice),
+          h.label.class(panelClasses.toolbar).children(
+            h.span.class(srOnly).children('Filter runs'),
             h.input
+              .class(panelClasses.search)
               .attr('id', 'runs-filter')
               .attr('data-runs-filter', '')
               .attr('type', 'search')
@@ -262,28 +272,31 @@ export const RunsNoDeps = RunsDef.make({
               .value(model.query)
               .on('input', ({ value }) => RunsMessage.TypedQuery({ value })),
           ),
-          filtered ? h.p.class(settingsNote).children(`${rows.length} of ${model.rows.length} runs match “${model.query.trim()}”.`) : [],
+          filtered ? h.p.class(panelClasses.note).children(`${rows.length} of ${model.rows.length} runs match “${model.query.trim()}”.`) : [],
           rows.length === 0
             ? model.error === ''
               ? // An empty list and an empty filter read differently: the recovery is clearing it, not starting a run.
                 filtered
-                ? h.p.attr('data-runs-empty', '').class(settingsNote).children(`No run matches “${model.query.trim()}”: clear the filter to see them all.`)
-                : h.p
-                    .attr('data-runs-empty', '')
-                    .class(settingsNote)
-                    .children('No run recorded yet: a turn in a thread, `mao runs list`, or any durable kind starts one, and it appears here.')
+                ? h.div.attr('data-runs-empty', '').children(
+                    PanelParts.empty(h, {
+                      icon: panelIcons.search,
+                      title: `No run matches “${model.query.trim()}”`,
+                      text: 'Clear the filter to see them all.',
+                    }),
+                  )
+                : h.div.attr('data-runs-empty', '').children(
+                    PanelParts.empty(h, {
+                      icon: panelIcons.bolt,
+                      title: 'No run recorded yet',
+                      text: 'A turn in a thread, `mao runs list`, or any durable kind starts one, and it appears here.',
+                    }),
+                  )
               : []
             : h.ul
                 .attr('id', 'runs-list')
                 .attr('data-runs-list', '')
-                .class(styles.list)
+                .class(panelClasses.list)
                 .children(...rows.map(row => rowView(h, model, row))),
-          h.div.class(styles.actions).children(
-            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: RunsMessage.Refreshed() })
-              .attr('data-runs-refresh', '')
-              .class(buttonClasses.secondarySm)
-              .children('Refresh'),
-          ),
         )
     )
   },

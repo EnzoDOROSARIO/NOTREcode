@@ -15,7 +15,8 @@ import {
 import { Effect, Layer, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { catalogUrl, readCatalog } from '../catalog-read.ts'
-import { settingsNote, settingsPanel } from '../design/common.ts'
+import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
+import { settingsNote } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { IslandEvents } from '../effect-ui/island.ts'
 import { describeError } from '../errors.ts'
@@ -159,10 +160,25 @@ const wroteText = (result: Schema.Schema.Type<typeof ChangeResult>): string =>
 
 const styles = {
   list: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, padding: 0, listStyle: 'none' }),
-  row: css.class({ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', minWidth: 0 }),
   // A phone is 390 px wide: a long plugin name wraps inside the row instead of pushing the row past the panel.
-  rowButton: css.class({ maxWidth: '100%', minWidth: 0, height: 'auto', whiteSpace: 'normal', textAlign: 'start', overflowWrap: 'anywhere' }),
-  state: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  rowButton: css.class({
+    flex: '1 1 auto',
+    minWidth: 0,
+    minHeight: '28px',
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    fontWeight: 'medium',
+    textAlign: 'start',
+    overflowWrap: 'anywhere',
+    cursor: 'pointer',
+    _hover: { textDecoration: 'underline' },
+    '&[aria-current="true"]': { color: 'accent-ink' },
+    phone: { minHeight: '44px' },
+  }),
   detail: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
   actions: css.class({ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }),
 }
@@ -171,15 +187,18 @@ const styles = {
 const rowView = (h: Html.H<DiscoverMessage>, row: DiscoverRow, selected: boolean) =>
   h.li
     .key(row.id)
-    .class(styles.row)
+    .class(panelClasses.row)
     .attr('data-plugin', row.id)
     .children(
       Button(h, { props: { type: 'button' }, onPress: DiscoverMessage.Selected({ id: row.id }) })
         .attr('id', `discover-open-${row.id}`)
         .attr('aria-current', selected ? 'true' : 'false')
-        .class(buttonClasses.secondarySm, styles.rowButton)
+        .class(styles.rowButton)
         .children(row.title),
-      h.span.class(styles.state).attr('data-state', row.state).children(DiscoverRows.label(row)),
+      h.span
+        .class(row.state === 'enabled' ? panelClasses.chipSuccess : panelClasses.chip)
+        .attr('data-state', row.state)
+        .children(DiscoverRows.label(row)),
     )
 
 /** The catalog's sections for one plugin, as the shared detail tree draws them: prose, evidence, what it needs. */
@@ -293,9 +312,14 @@ export const DiscoverNoDeps = DiscoverDef.make({
     const selected = model.selected === null ? undefined : listed.find(row => row.id === model.selected)
     return h.section
       .attr('id', 'discover')
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.page)
       .children(
-        h.h2.children('Discover'),
+        PanelParts.header(h, {
+          title: 'Discover',
+          count: model.loaded ? listed.length : undefined,
+          subtitle: 'Every plugin this installation can run: its catalog page, its switch and its setup steps.',
+        }),
         model.catalogRead ? [] : h.p.attr('id', 'discover-catalog-loading').class(settingsNote).attr('role', 'status').children('Reading the catalog…'),
         model.catalogNote === null ? [] : render(h, CatalogView.notice({ tone: 'info', message: model.catalogNote.message, hint: model.catalogNote.hint })),
         model.loaded ? [] : h.p.attr('id', 'discover-loading').class(settingsNote).attr('role', 'status').children('Reading the plugins…'),
@@ -304,7 +328,7 @@ export const DiscoverNoDeps = DiscoverDef.make({
           : detailView(h, selected, DiscoverRows.stepsOf(model.steps, selected.id), { loaded: model.stepsLoaded, error: model.stepsError }),
         h.ul
           .attr('id', 'discover-plugins')
-          .class(styles.list)
+          .class(panelClasses.list)
           .children(...listed.map(row => rowView(h, row, row.id === model.selected))),
         model.notice === null
           ? []

@@ -3,7 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { AccessRequest, webAccessRequests, webApproveAccess, webDenyAccess } from '@maocode/web-app/contracts'
 import { Context, Effect, Schema, Stream } from 'effect'
-import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
 import { describeError } from '../../errors.ts'
@@ -88,21 +88,7 @@ class Deny extends Command.Service<Deny>()('access-island/Deny', { args: { id: S
 }
 
 const styles = {
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
-  row: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1,
-    paddingBlock: 1.25,
-    paddingInline: 1.75,
-    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
-  }),
-  head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
-  title: css.class({ fontWeight: 'medium', fontSize: 'md', overflowWrap: 'anywhere' }),
-  facts: css.class({ color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  match: css.class({ margin: 0, fontFamily: 'mono', fontSize: 'sm', letterSpacing: 'open' }),
-  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
-  empty: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  match: css.class({ margin: 0, fontFamily: 'mono', fontSize: 'sm', letterSpacing: 'open', color: 'fg' }),
 }
 
 const AccessDef = Html.component({ name: 'AccessRequests', model: Model, message: AccessMessage, events: IslandEvents })
@@ -114,17 +100,17 @@ const rowView = AccessDef.fragment((h, model: Model, request: typeof AccessReque
   h.li
     .key(request.id)
     .attr('data-access-request', request.id)
-    .class(styles.row)
+    .class(panelClasses.row)
     .children(
       h.div
-        .class(styles.head)
+        .class(panelClasses.rowMain)
         .children(
-          h.span.class(styles.title).children(request.name ?? 'Unnamed visitor'),
-          h.span.class(styles.facts).children(`${request.address ?? 'unknown address'} · expires ${expires(request.expiresAt)}`),
+          h.span.class(panelClasses.rowTitle).children(request.name ?? 'Unnamed visitor'),
+          h.span.class(panelClasses.rowMeta).children(`${request.address ?? 'unknown address'} · expires ${expires(request.expiresAt)}`),
+          request.userAgent === null ? [] : h.p.class(panelClasses.rowMeta).children(request.userAgent),
+          h.p.class(styles.match).attr('data-access-match', request.matchCode).children(request.matchCode),
         ),
-      request.userAgent === null ? [] : h.p.class(styles.facts).children(request.userAgent),
-      h.p.class(styles.match).attr('data-access-match', request.matchCode).children(request.matchCode),
-      h.div.class(styles.actions).children(
+      h.div.class(panelClasses.rowActions).children(
         Button(h, { props: { type: 'button', disabled: model.busy === request.id }, onPress: AccessMessage.ClickedApprove({ id: request.id }) })
           .attr('data-access-action', 'approve')
           .class(buttonClasses.primarySm)
@@ -139,12 +125,15 @@ const rowView = AccessDef.fragment((h, model: Model, request: typeof AccessReque
 
 /** The list it is on: reading, refused (the alert alone), the rows, or the only empty answer that claims nobody waits. */
 const listArea = AccessDef.fragment((h, model: Model) => {
-  if (model.read === 'reading') {
-    return h.p.attr('data-access-reading', '').attr('role', 'status').class(styles.empty).children('Reading sign-in requests…')
-  }
+  if (model.read === 'reading') return PanelParts.loading(h, { label: 'Reading sign-in requests…', marker: 'data-access-reading', rows: 2 })
   if (model.read === 'failed') return []
-  if (model.requests.length === 0) return h.p.class(styles.empty).children('Nobody is waiting to sign in.')
-  return h.ul.class(styles.list).children(model.requests.map(request => rowView(h, model, request)))
+  if (model.requests.length === 0)
+    return PanelParts.empty(h, {
+      icon: panelIcons.users,
+      title: 'Nobody is waiting to sign in.',
+      text: 'A browser that opens this server without a token asks here; compare its match code before approving.',
+    })
+  return h.ul.class(panelClasses.list).children(model.requests.map(request => rowView(h, model, request)))
 })
 
 /** The waiting sign-in requests, refreshed every two seconds while the panel is open. */
@@ -165,12 +154,16 @@ export const AccessRequestsNoDeps = AccessDef.make({
   view: (h, model) =>
     h.section
       .attr('id', 'access-panel')
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.pageLane)
       .children(
-        h.h2.class(settingsNote).children('Sign-in requests'),
-        h.p.class(settingsNote).children('Compare the match code with the browser before approving. A request waits five minutes.'),
-        model.notice === '' ? [] : h.p.attr('role', 'status').class(settingsNote).children(model.notice),
-        model.error === '' ? [] : h.p.attr('role', 'alert').class(inlineError).children(model.error),
+        PanelParts.header(h, {
+          title: 'Access requests',
+          count: model.read === 'read' ? model.requests.length : undefined,
+          subtitle: 'Compare the match code with the browser before approving. A request waits five minutes.',
+        }),
+        model.notice === '' ? [] : h.p.attr('role', 'status').class(panelClasses.notice).children(model.notice),
+        model.error === '' ? [] : PanelParts.error(h, { message: model.error }),
         listArea(h, model),
       ),
 })

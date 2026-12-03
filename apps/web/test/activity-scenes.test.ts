@@ -139,7 +139,7 @@ describe('the Activity panel from its scenes', () => {
       const s = yield* HtmlScene.make(activityOn(kernelFor('activity-empty')), {})
       s.resolve(LoadActivity, loaded('activity-empty'))
         .expect(Locator.attr('id', 'activity-empty'))
-        .toHaveText('No activity in this window: widen the window, lower the level, or clear the kind filter.')
+        .toHaveText(/No activity in this window.*Widen the window, lower the level, or clear the kind filter./)
         .expect(Locator.attr('data-activity'))
         .toHaveCount(0)
         .expect(Locator.attr('data-kind-report'))
