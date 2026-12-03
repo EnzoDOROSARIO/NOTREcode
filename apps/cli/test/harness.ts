@@ -108,6 +108,16 @@ export const scratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Pa
   yield* fs.makeDirectory(home, { recursive: true })
   yield* fs.makeDirectory(project, { recursive: true })
   yield* recordScratchHome({ fs, path, root, home })
+  // Registered after the temporary root, so it runs before the removal: a command that lists or starts a process spawns
+  // the home's detached supervisor, which outlives that command and keeps writing under `processes/` while the root is
+  // removed (ENOTEMPTY). The shutdown answers once that supervisor exited and released its registration and lock.
+  yield* Effect.addFinalizer(() =>
+    Effect.gen(function* () {
+      if (!(yield* fs.exists(path.join(home, 'processes', 'supervisor.json')).pipe(Effect.orElseSucceed(() => false)))) return
+      const stopped = yield* runCliIn({ home, project, args: ['processes', 'shutdown', '--yes'] })
+      if (!stopped.success) return yield* Effect.die(new Error(`the scratch supervisor did not stop: ${stopped.output}`))
+    }),
+  )
   return {
     root,
     home,
