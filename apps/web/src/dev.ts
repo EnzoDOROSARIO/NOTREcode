@@ -295,6 +295,9 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
           strictPort: options.port !== 0,
           open,
           warmup: { clientFiles: ['./src/web/entry.ts'] },
+          // A plugin frame's document is the server's (`/ui/frame/<plugin>/<file>`, web-app's route) at the page's own
+          // origin, as `mao serve` serves it: without this Vite answers the app's index and the frame draws nothing.
+          proxy: { '/ui/frame/': wsUrl.replace(/^ws/u, 'http') },
         },
       }).then(created => created.listen()),
     ),
