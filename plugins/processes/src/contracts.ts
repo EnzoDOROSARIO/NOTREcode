@@ -164,6 +164,9 @@ export const processesStart = defineOperation({
     ports: Schema.optionalKey(Ports).annotate({
       description: 'Named ports exported as `MAOCODE_PORT_<NAME>`; pass the `workspaces.recipe` ports of the workspace.',
     }),
+    thread: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))).annotate({
+      description: "The thread the process belongs to: it lists under that thread and its ports show in the thread's top bar. Defaults to the calling thread.",
+    }),
     restart: Schema.optionalKey(
       Schema.Struct({
         policy: Schema.optionalKey(Schema.Literals(restartPolicies)),

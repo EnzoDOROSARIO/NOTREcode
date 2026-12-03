@@ -87,6 +87,10 @@ export const AgentPlanOptions = Schema.Struct({
   pinnedStep: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'The pinned step in the thread header ("Step 2 of 3 · Fix the bug · 12s"), opening the whole plan. Default on.',
   }),
+  /** The plan's progress at the start of the thread's top bar ("3/7 done"), opening the steps. Default on. */
+  progressChip: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'The plan’s progress at the start of the thread’s top bar ("3/7 done"), opening the steps. Default on.',
+  }),
   /** Newest writes a plan's timing can reach back through. Default 200. */
   historyLimit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))).annotate({
     description: "Newest writes a plan's timing can reach back through. Default 200.",

@@ -12,6 +12,7 @@
     "./thread-diff": "./src/thread-diff.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/pending": "./src/ui/pending.ts",
+    "./ui/diff-stat": "./src/ui/diff-stat.ts",
     "./cli/review": "./src/cli/review.ts",
     "./tui/review": "./src/tui/review.ts"
   },

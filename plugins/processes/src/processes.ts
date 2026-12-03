@@ -194,13 +194,23 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
             const cwd = yield* resolveCwd(input)
             const ports = input.ports ?? {}
             const restart: RestartPolicy = { policy: input.restart?.policy ?? 'never', maxRestarts: input.restart?.maxRestarts ?? 3 }
-            // The supervisor records who started it, so a thread's processes list under that thread later.
+            // The supervisor records whose it is, so a thread's processes list under that thread later: the thread the caller
+            // names (a person starting a thread's dev server), else the calling thread. A call from one thread never names
+            // another: that would adopt the other thread's live process, which a name collision refuses on purpose.
             const invocation = yield* CurrentInvocation
+            const calling = invocation.scope.thread
+            if (input.thread !== undefined && calling !== undefined && input.thread !== calling)
+              return yield* new ProcessStartFailed({
+                name: input.name,
+                command: input.command,
+                message: 'a call made from a thread cannot start a process for another thread',
+                hint: 'Omit `thread`: a process started from a thread belongs to that thread.',
+              })
             return yield* startProcess({
               name: input.name,
               command: input.command,
               cwd,
-              thread: invocation.scope.thread ?? null,
+              thread: input.thread ?? invocation.scope.thread ?? null,
               env: input.env ?? {},
               ports,
               restart,

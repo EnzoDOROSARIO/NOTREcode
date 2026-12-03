@@ -14,3 +14,18 @@ export const planStepChip = {
   title: 'Plan',
   source: { _tag: 'Island', module: '@maocode/agent-plan/ui/plan' },
 } satisfies UiContribution
+
+/**
+ * DSH's plan progress at the start of the thread's top bar (owner round 5): "3/7 done ⌄", opening the steps. First in
+ * `thread.header.lead`, before the ports a thread's processes listen on.
+ */
+export const planProgressChip = {
+  _tag: 'SlotItem',
+  plugin: 'agent-plan',
+  slot: 'thread.header.lead',
+  id: 'agent-plan.progress',
+  // The bar's start group is ordered by rank, so neither plugin names the other: plan 100, ports 200.
+  rank: 100,
+  title: 'Plan progress',
+  source: { _tag: 'Island', module: '@maocode/agent-plan/ui/plan-progress' },
+} satisfies UiContribution

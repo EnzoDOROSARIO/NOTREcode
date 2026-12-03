@@ -9,7 +9,8 @@
     "./contracts": "./src/contracts.ts",
     "./tui/plan": "./src/tui/plan.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/plan": "./src/ui/plan.ts"
+    "./ui/plan": "./src/ui/plan.ts",
+    "./ui/plan-progress": "./src/ui/plan-progress.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

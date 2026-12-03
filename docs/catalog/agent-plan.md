@@ -15,4 +15,5 @@ An agent's step-by-step plan per thread, pinned in the thread header: "Step 2 of
 
 1. `agent-plan.stepTiming`: report how long each step took (default on); off keeps the plan but drops the times.
 2. `agent-plan.pinnedStep`: contribute the pinned step to the thread header (default on); the plan itself stays readable with `todos.get`.
-3. `agent-plan.historyLimit`: how many newest writes a plan's timing reads back through (default 200).
+3. `agent-plan.progressChip`: the plan's "3/7 done" at the start of the thread's top bar, opening the steps (default on).
+4. `agent-plan.historyLimit`: how many newest writes a plan's timing reads back through (default 200).

@@ -25,6 +25,7 @@ The DSH settings `dshfiles-agent-plan` that still have a target:
 | -------------- | ------- | ----------------------------------------------------- |
 | `stepTiming`   | `true`  | Report how long each step took.                       |
 | `pinnedStep`   | `true`  | Contribute the pinned step to the thread header.      |
+| `progressChip` | `true`  | The plan's "3/7 done" at the start of the top bar.    |
 | `historyLimit` | `200`   | Newest writes a plan's timing can reach back through. |
 
 On by default since 2026-11-25, like the todo tool of Claude Code and Codex (`mao plugins disable agent-plan` turns it off): it adds a tool every agent sees and a table. Boot cost with self-improve, both on against both off: +0.8 % instructions on a runtime boot, none on `mao --version` or `mao ops` ([self-improve README](../self-improve/README.md#built-in-on-by-default)).

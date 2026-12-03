@@ -56,6 +56,25 @@ describe('processes started from a thread', () => {
             yield* kernel.invoke(processesStop, { name: 'gamma' })
             const reused = yield* start('gamma').pipe(withInvocation(fromThread('t-2')))
             assert.strictEqual(reused.thread, 't-2')
+
+            // A person names the thread a dev server is for: it lists under that thread, as if the thread had started it.
+            const named = yield* kernel.invoke(processesStart, { name: 'delta', command: nodeCommand(file), cwd: directory, thread: 't-3' })
+            assert.strictEqual(named.thread, 't-3')
+            assert.deepStrictEqual(
+              (yield* kernel.invoke(processesList, { thread: 't-3' })).map(record => record.name),
+              ['delta'],
+            )
+            // A thread's own call never names another thread: it could adopt that thread's live process.
+            const crossed = yield* Effect.flip(
+              kernel
+                .invoke(processesStart, { name: 'epsilon', command: nodeCommand(file), cwd: directory, thread: 't-2' })
+                .pipe(withInvocation(fromThread('t-1'))),
+            )
+            assert.strictEqual(crossed._tag, 'ProcessStartFailed')
+            assert.notInclude(
+              (yield* kernel.invoke(processesList, {})).map(record => record.name),
+              'epsilon',
+            )
           }),
           shutdown(kernel),
         )

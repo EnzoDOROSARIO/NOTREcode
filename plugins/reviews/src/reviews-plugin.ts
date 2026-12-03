@@ -44,7 +44,7 @@ import { publishRequestedReview } from './notification.ts'
 import { anchorExists } from './diff.ts'
 import { resolveMode, type ReviewsSettings } from './settings.ts'
 import { makeReviewStore, type ReviewListFilter } from './store.ts'
-import { pendingReviewsPanel } from './ui-metadata.ts'
+import { diffStatChip, pendingReviewsPanel } from './ui-metadata.ts'
 
 /** `ReviewListFilter` with writable fields, so a narrowing is added only when the caller asked for it. */
 type ReviewFilterFields = { -readonly [Key in keyof ReviewListFilter]: ReviewListFilter[Key] }
@@ -759,6 +759,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           plugin: 'reviews',
           entries: [
             pendingReviewsPanel,
+            diffStatChip,
             // DSH's `/diffs`: this thread's changes, in the review panel.
             {
               _tag: 'ComposerCommand',

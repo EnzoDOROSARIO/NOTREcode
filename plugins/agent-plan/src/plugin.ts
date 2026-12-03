@@ -7,7 +7,7 @@ import { SqlClient } from 'effect/sql'
 import { AgentPlanOptions, NoThread, operations, type PlanView, todosGet, todosWrite } from './contracts.ts'
 import { PlanProgress, type PlanWrite } from './progress.ts'
 import { makePlanStore, migrations } from './store.ts'
-import { planStepChip } from './ui-metadata.ts'
+import { planProgressChip, planStepChip } from './ui-metadata.ts'
 
 const exposures = exposeTools({
   name: 'agent-plan',
@@ -94,7 +94,8 @@ export const agentPlanPlugin = (options: AgentPlanOptions = {}) =>
         summary: ['{input.todos.length} steps'],
         result: ['{output.label}'],
       } as const
-      const ui = [contributeUi({ plugin: 'agent-plan', entries: settings.pinnedStep === false ? [planView] : [planStepChip, planView] })]
+      const chips = [...(settings.pinnedStep === false ? [] : [planStepChip]), ...(settings.progressChip === false ? [] : [planProgressChip])]
+      const ui = [contributeUi({ plugin: 'agent-plan', entries: [...chips, planView] })]
 
       return [
         contribute(todosWrite).impl({

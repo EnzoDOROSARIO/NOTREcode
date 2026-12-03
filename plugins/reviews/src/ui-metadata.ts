@@ -14,3 +14,17 @@ export const pendingReviewsPanel = {
   multiple: false,
   source: { _tag: 'Island', module: '@maocode/reviews/ui/pending' },
 } satisfies UiContribution
+
+/**
+ * DSH's diff stat in the thread's top bar (owner round 5): "+386 −347", opening the Review panel on the thread's change
+ * set. In `thread.header.actions`, before the workspace chip it describes.
+ */
+export const diffStatChip = {
+  _tag: 'SlotItem',
+  plugin: 'reviews',
+  slot: 'thread.header.actions',
+  id: 'reviews.diff-stat',
+  before: ['workspace-jj.chip'],
+  title: 'Changes',
+  source: { _tag: 'Island', module: '@maocode/reviews/ui/diff-stat' },
+} satisfies UiContribution
