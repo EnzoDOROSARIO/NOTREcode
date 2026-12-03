@@ -97,7 +97,7 @@ const draft = (page: Page) => Effect.promise(() => page.locator('#message-draft'
 const seen = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).count())
 
 /**
- * The scrim the phone's drawer draws over the page (`main.ts`'s `styles.scrim`, `ClosedSidebar` on a click): found by what
+ * The scrim the phone's drawer draws over the page (`chrome.ts`'s scrim, `ClosedSidebar` on a click): found by what
  * it is, the one fixed overlay at the drawer's own z-index, so no rules-in-JS class name is guessed in a test.
  */
 const scrim = (page: Page) =>
@@ -105,7 +105,8 @@ const scrim = (page: Page) =>
     page.evaluate(() => {
       const root = document.querySelector('[data-sidebar="open"]')
       if (root === null) throw new Error('the drawer is not open')
-      const overlay = Array.from(root.children).find(child => {
+      // The scrim is a slot region's item (`shell.scrim`), drawn inside its region's box: any descendant, not a child.
+      const overlay = Array.from(root.querySelectorAll('*')).find(child => {
         const style = getComputedStyle(child)
         return style.position === 'fixed' && style.zIndex === '10'
       })
@@ -117,19 +118,25 @@ const scrim = (page: Page) =>
 
 /**
  * A host without Playwright's WebKit build cannot launch the engine at all: the suite skips there and its name says the
- * install step (`pnpm exec playwright install webkit`), rather than failing on a missing executable.
+ * install step (`pnpm exec playwright install --with-deps webkit`), rather than failing on a missing executable. A
+ * workstation with the build but not the system libraries it links (a Linux box that ran `install webkit` without
+ * `--with-deps`) cannot launch it either: off CI, one launch decides. CI installs both, so there a broken WebKit fails.
  */
 const webkitInstalled = await Effect.runPromise(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    return yield* fs.exists(webkit.executablePath())
+    if (!(yield* fs.exists(webkit.executablePath()))) return false
+    if (process.env['CI'] !== undefined) return true
+    const browser = yield* Effect.tryPromise(() => webkit.launch())
+    yield* Effect.promise(() => browser.close())
+    return true
   }).pipe(
     Effect.orElseSucceed(() => false),
     Effect.provide(platform),
   ),
 )
 
-describe.skipIf(!webkitInstalled)('WebKit (skipped when missing: pnpm exec playwright install webkit)', () => {
+describe.skipIf(!webkitInstalled)('WebKit (skipped when missing: pnpm exec playwright install --with-deps webkit)', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'sends on Enter, keeps Shift+Enter a newline, and opens and closes the phone drawer by touch',
