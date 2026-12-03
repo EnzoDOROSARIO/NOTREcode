@@ -12,13 +12,17 @@
     "./patch": "./src/patch.ts",
     "./sandbox-settings": "./src/sandbox-settings.ts",
     "./workspace": "./src/workspace.ts",
-    "./notification": "./src/notification.ts"
+    "./notification": "./src/notification.ts",
+    "./ui/tool-body": "./src/ui/tool-body.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@maocode/design": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   }
 }

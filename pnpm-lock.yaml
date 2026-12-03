@@ -6313,6 +6313,12 @@ importers:
 
   plugins/tools-core:
     dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@maocode/host':
         specifier: workspace:*
         version: link:../../packages/host
@@ -6325,6 +6331,9 @@ importers:
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.5

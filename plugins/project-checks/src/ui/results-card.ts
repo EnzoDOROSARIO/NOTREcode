@@ -452,6 +452,7 @@ export const ChecksCardNoDeps = ChecksCardDef.make({
 export const ChecksCardEvents = IslandEvents
 
 /** The card on Effect UI: its one read and its two writes run through the page's own connection. */
-export const ChecksCard = ChecksCardNoDeps.pipe(Component.provide([LoadCard.layer, RerunChecks.layer, AskToFix.layer]))
+// Per instance: each card reads its own tool call's params (a shared layer would read the first card's for all).
+export const ChecksCard = ChecksCardNoDeps.pipe(Component.provide([LoadCard.layer, RerunChecks.layer, AskToFix.layer], { local: true }))
 
 export default { component: ChecksCard, events: ChecksCardEvents } satisfies IslandModule

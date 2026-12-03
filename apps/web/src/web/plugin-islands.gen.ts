@@ -27,6 +27,7 @@ export const pluginIslands = {
   '@maocode/runs/ui/runs': () => import('@maocode/runs/ui/runs'),
   '@maocode/spaces/ui/spaces': () => import('@maocode/spaces/ui/spaces'),
   '@maocode/thread-notify/ui/subscriptions': () => import('@maocode/thread-notify/ui/subscriptions'),
+  '@maocode/tools-core/ui/tool-body': () => import('@maocode/tools-core/ui/tool-body'),
   '@maocode/watchtower/ui/chip': () => import('@maocode/watchtower/ui/chip'),
   '@maocode/watchtower/ui/watchtower': () => import('@maocode/watchtower/ui/watchtower'),
   '@maocode/webmcp/ui/settings': () => import('@maocode/webmcp/ui/settings'),

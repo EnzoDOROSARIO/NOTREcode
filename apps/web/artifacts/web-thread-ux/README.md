@@ -63,3 +63,11 @@ then the answer) on a dev server started with `--project`, the turn's fold opene
 | ------------------------ | -------- | -------------------------------------------------------------------------------- |
 | `tool-views-desktop.png` | 1280×800 | Run · echo 3 tests passed · exit 0; Read · README.md; Grep · scratch · 0 matches |
 | `tool-views-phone.png`   | 390×844  | the same rows                                                                    |
+
+Slice 13 (tool bodies): one scripted turn (`Fix the greeting`: `fs_read`, `fs_edit`, `shell_run` that writes to stderr
+and exits 2, `fs_grep`, then the answer) on a dev server started with `--project`, the fold and every row opened.
+
+| File                      | Viewport  | What each opened row shows                                                             |
+| ------------------------- | --------- | -------------------------------------------------------------------------------------- |
+| `tool-bodies-desktop.png` | 1280×1000 | numbered lines; a red/green diff; the command, stdout, stderr, exit 2; matches by file |
+| `tool-bodies-phone.png`   | 390×1400  | the same bodies                                                                        |

@@ -28,6 +28,6 @@ describe('tools-core tool views', () => {
     assert.strictEqual(ToolViews.result(run, { input: {}, output: { status: 'exited', exitCode: 1 } }), 'exit 1')
     assert.strictEqual(ToolViews.result(run, { input: {}, output: { status: 'running', exitCode: null } }), 'running', 'still running: its status')
     assert.strictEqual(ToolViews.summary(viewOf('fs.read'), { input: { path: 'src/a.ts' } }), 'src/a.ts')
-    assert.strictEqual(ToolViews.result(viewOf('fs.grep'), { input: {}, output: { matches: [], total: 12, truncated: false } }), '12 matches')
+    assert.strictEqual(ToolViews.result(viewOf('fs.grep'), { input: {}, output: { matches: [], total: 12, truncated: false } }), '12 found')
   })
 })

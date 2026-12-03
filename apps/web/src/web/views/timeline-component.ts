@@ -458,9 +458,21 @@ export const Timeline = TimelineDef.make({
       // Plugin details beside the row's head (`timeline.tool.meta`), outside its button.
       const meta = slotItems(h, { slot: 'timeline.tool.meta', params: { threadId: facts.threadId, callId: row.callId }, key: `meta:${row.callId}` })
       const card = slotItems(h, { slot: `timeline.card:${row.tool}`, params: { threadId: facts.threadId, callId: row.callId }, key: `card:${row.callId}` })
-      // The opened row: the tool's own body when its plugin draws one, the call's JSON otherwise.
+      // The opened row: the tool's own body when its plugin draws one, the call's JSON otherwise. The call travels with
+      // the slot: the page holds it already, and the body decodes it with the tool's own contract.
       const body = open
-        ? slotItems(h, { slot: `timeline.tool.body:${row.tool}`, params: { threadId: facts.threadId, callId: row.callId }, key: `body:${row.callId}` })
+        ? slotItems(h, {
+            slot: `timeline.tool.body:${row.tool}`,
+            params: {
+              threadId: facts.threadId,
+              callId: row.callId,
+              tool: row.tool,
+              input: JSON.stringify(row.input),
+              output: row.result === undefined ? '' : JSON.stringify(row.result.output),
+              isError: row.result?.isError === true ? 'true' : 'false',
+            },
+            key: `body:${row.callId}`,
+          })
         : []
       return [
         h.div
