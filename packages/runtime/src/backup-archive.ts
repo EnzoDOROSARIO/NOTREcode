@@ -44,6 +44,15 @@ interface OpenedArchive {
 }
 
 const block = 512
+
+/**
+ * Bytes per chunk on every stream that carries a file's body. A chunk costs heap objects (a Buffer, the stream's and
+ * fiber's bookkeeping) whatever its size, and a heap capped near what the kernel already holds pays a mark-compact every
+ * few chunks: under `--max-old-space-size=96`, 64 KB reads (the file system's default) and the 16 KB zlib output spent
+ * 80-90% of a 256 MB backup or preview in the collector — 48 s and 77 s on 2 cores (cachyos, 2026-12-03); 1 MB chunks
+ * take 13 s and 22 s.
+ */
+const chunkSize = 1024 * 1024
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
@@ -100,7 +109,7 @@ const segmentsOf = (options: { readonly entry: ArchiveEntry | ArchiveFile; reado
     let read = 0
     segments.push(
       Stream.make(header({ name: short, size: entry.size, type: '0', mtime: options.mtime })),
-      fs.stream(entry.file).pipe(
+      fs.stream(entry.file, { chunkSize }).pipe(
         Stream.map(chunk => {
           read += chunk.length
           return chunk
@@ -138,6 +147,30 @@ const invalid = (message: string) =>
 const pipeBytes = (source: ReadableStream<Uint8Array>, transform: CompressionStream | DecompressionStream): ReadableStream<Uint8Array> => {
   // SAFETY: both web transforms pass their input bytes through unchanged once compressed or decompressed; `pipeThrough` only asks for a narrower writable type than the DOM lib declares.
   return source.pipeThrough(transform as ReadableWritablePair<Uint8Array, Uint8Array>)
+}
+
+/** Joins the decompressor's small chunks into ones of `chunkSize` bytes before they reach the file system. */
+const coalesce = () => {
+  let held = new Uint8Array(chunkSize)
+  let filled = 0
+  return new TransformStream<Uint8Array, Uint8Array>({
+    transform: (chunk, controller) => {
+      let offset = 0
+      while (offset < chunk.length) {
+        const take = Math.min(chunkSize - filled, chunk.length - offset)
+        held.set(chunk.subarray(offset, offset + take), filled)
+        filled += take
+        offset += take
+        if (filled < chunkSize) continue
+        controller.enqueue(held)
+        held = new Uint8Array(chunkSize)
+        filled = 0
+      }
+    },
+    flush: controller => {
+      if (filled > 0) controller.enqueue(held.subarray(0, filled))
+    },
+  })
 }
 
 const gzipFailure = (cause: unknown) => invalid(`the archive is not gzip data (${cause instanceof Error ? cause.message : String(cause)})`)
@@ -201,7 +234,7 @@ const open = (archive: string) =>
     const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-restore-' })
     const tar = path.join(scratch, 'archive.tar')
     const gunzipped = pipeBytes(yield* Stream.toReadableStreamEffect(fs.stream(archive)), new DecompressionStream('gzip'))
-    yield* Stream.fromReadableStream({ evaluate: () => gunzipped, onError: gzipFailure }).pipe(Stream.run(fs.sink(tar)))
+    yield* Stream.fromReadableStream({ evaluate: () => gunzipped.pipeThrough(coalesce()), onError: gzipFailure }).pipe(Stream.run(fs.sink(tar)))
     const total = sizeOf(yield* fs.stat(tar))
     const ranges = new Map<string, ArchiveRange>()
     let longName: string | undefined
@@ -237,11 +270,12 @@ const open = (archive: string) =>
       tar,
       ranges,
       bytesOf: (entryPath: string) => Effect.flatMap(rangeOf(entryPath), range => readAt(tar, range.offset, range.size)),
-      streamOf: (entryPath: string) => Effect.map(rangeOf(entryPath), range => fs.stream(tar, { offset: range.offset, bytesToRead: range.size })),
+      streamOf: (entryPath: string) => Effect.map(rangeOf(entryPath), range => fs.stream(tar, { offset: range.offset, bytesToRead: range.size, chunkSize })),
     } satisfies OpenedArchive
   })
 
 export class BackupArchive {
+  static readonly chunkSize = chunkSize
   static readonly write = write
   static readonly hash = hash
   static readonly open = open

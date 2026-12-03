@@ -79,7 +79,7 @@ const backup = Effect.fn('installation backup')(function* (options: {
   const createdAt = yield* Clock.currentTimeMillis
   const io = (what: string) => (error: { readonly message: string }) =>
     failed(`${what}: ${error.message}`, 'Check the permissions and free space of the target directory, then retry.')
-  const hashOf = (file: string) => BackupArchive.hash(fs.stream(file))
+  const hashOf = (file: string) => BackupArchive.hash(fs.stream(file, { chunkSize: BackupArchive.chunkSize }))
   const archive = path.resolve(options.input.out ?? path.join(options.home, 'backups', `maocode-${timestamp(createdAt)}.tar.gz`))
   const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-backup-' }).pipe(Effect.mapError(io('could not create a scratch directory')))
   const snapshot = path.join(scratch, 'database.sqlite')
@@ -260,7 +260,7 @@ const plan = Effect.fn('installation restore plan')(function* (options: {
   const actionOf = (target: string, sha256: string) =>
     Effect.gen(function* () {
       if (!(yield* exists(target))) return 'add' as const
-      const current = yield* BackupArchive.hash(fs.stream(target)).pipe(Effect.option)
+      const current = yield* BackupArchive.hash(fs.stream(target, { chunkSize: BackupArchive.chunkSize })).pipe(Effect.option)
       return Option.isSome(current) && current.value === sha256 ? ('unchanged' as const) : ('change' as const)
     })
   const files = yield* Effect.forEach(manifest.files, file =>

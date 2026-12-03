@@ -103,8 +103,8 @@ describe('backing up a home larger than the heap', () => {
         assert.isDefined(huge, 'the dry run lists the 256 MB file')
         assert.strictEqual(huge?.action, 'add')
       }).pipe(Effect.scoped, Effect.provide(environment({}))),
-    // Two children, each moving 256 MB through gzip and SHA-256 (a hash of the file, then of the archive); the machine's
-    // disk and CPU set the pace, not the app.
+    // Two children, each booting the kernel and moving 256 MB through gzip and SHA-256 under the 96 MB cap: 34-42 s on 2
+    // pinned cores (cachyos, 2026-12-03), so a 2-core CI VM keeps about three times that as headroom.
     120_000,
   )
 })
