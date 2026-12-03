@@ -79,6 +79,21 @@ describe('macOS pressure fixtures', () => {
       { mount: '/Volumes/Scratch Disk', freeBytes: 600000 * 1024, freeInodes: 9000 },
     )
     assert.isUndefined(DarwinProbes.parse.volume('Filesystem   1024-blocks      Used Available Capacity  iused     ifree %iused  Mounted on\n'))
+    // macOS 27: `df -i` prints inodes alone, so the blocks come from `df -k -P` printed before it.
+    assert.deepStrictEqual(
+      DarwinProbes.parse.volume(`Filesystem     1024-blocks     Used Available Capacity Mounted on
+/dev/disk3s1s1   971350180 20189172 390511880     5% /
+Filesystem        Inodes    IUsed     IFree IUse% Mounted on
+/dev/disk3s1s1 410507593 20189153 390318440    5% /
+`),
+      { mount: '/', freeBytes: 390511880 * 1024, freeInodes: 390318440 },
+    )
+    // Inodes alone are no reading: the free space is what admission weighs first.
+    assert.isUndefined(
+      DarwinProbes.parse.volume(`Filesystem        Inodes    IUsed     IFree IUse% Mounted on
+/dev/disk3s1s1 410507593 20189153 390318440    5% /
+`),
+    )
   })
 })
 

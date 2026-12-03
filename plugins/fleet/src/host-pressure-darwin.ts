@@ -307,21 +307,35 @@ const availableBytesOf = (text: string): number | undefined => {
 }
 
 /**
- * The volume a path lives on, from `df -k -P -i`: 1024-byte blocks free and free inodes, and the mount point `df` named.
- * The mount point may hold spaces, so it is the rest of the line after the eight counted columns.
+ * The volume a path lives on, from `df -k -P <path>` then `df -i -P <path>`: 1024-byte blocks free (the first table with
+ * an `Available` column), free inodes (the first with an `ifree` column) and the mount point `df` named. Read by header,
+ * not by position: macOS 14 prints blocks and inodes in one table, macOS 27 prints `-i` as inodes alone. The mount point
+ * may hold spaces, so it is the rest of the line from the `Mounted` column.
  */
 const volumeOf = (text: string): DarwinVolumeReading | undefined => {
-  let reading: DarwinVolumeReading | undefined
+  let header: ReadonlyArray<string> = []
+  let freeBlocks: number | undefined
+  let freeInodes: number | undefined
+  let mount: string | undefined
   for (const line of text.split('\n')) {
-    const match = /^\S+\s+\d+\s+\d+\s+(\d+)\s+\d+%\s+\d+\s+(\d+)\s+\d+%\s+(.+)$/u.exec(line.trim())
-    const [, freeBlocks, freeInodes, mount] = match ?? []
-    if (freeBlocks === undefined || freeInodes === undefined || mount === undefined) continue
-    const bytes = Number(freeBlocks) * 1024
-    const inodes = Number(freeInodes)
-    if (!Number.isFinite(bytes) || !Number.isFinite(inodes)) continue
-    reading = { mount: mount.trim(), freeBytes: bytes, freeInodes: inodes }
+    const tokens = line.trim().split(/\s+/u)
+    if (tokens[0] === 'Filesystem') {
+      header = tokens.map(token => token.toLowerCase())
+      continue
+    }
+    const mountAt = header.indexOf('mounted')
+    if (header.length === 0 || mountAt === -1 || tokens.length <= mountAt) continue
+    const column = (name: string) => {
+      const at = header.indexOf(name)
+      const value = at === -1 ? Number.NaN : Number(tokens[at])
+      return Number.isFinite(value) ? value : undefined
+    }
+    freeBlocks ??= column('available')
+    freeInodes ??= column('ifree')
+    mount ??= tokens.slice(mountAt).join(' ')
   }
-  return reading
+  if (freeBlocks === undefined || freeInodes === undefined || mount === undefined || mount === '') return undefined
+  return { mount, freeBytes: freeBlocks * 1024, freeInodes }
 }
 
 /**
@@ -365,12 +379,15 @@ export class DarwinProbes {
           return { level, availableBytes, installedBytes }
         }).pipe(Effect.withSpan('fleet host-pressure darwin memory')),
       readVolume: (path: string) =>
-        Effect.flatMap(runProbe(spawner, 'df', ['-k', '-P', '-i', path], unmeasurableHint), text => {
-          const reading = volumeOf(text)
-          return reading === undefined
-            ? Effect.fail({ reason: `df did not report a volume for ${path}`, hint: unmeasurableHint } satisfies DarwinProbeFailure)
-            : Effect.succeed(reading)
-        }).pipe(Effect.withSpan('fleet host-pressure darwin volume')),
+        Effect.flatMap(
+          Effect.all([runProbe(spawner, 'df', ['-k', '-P', path], unmeasurableHint), runProbe(spawner, 'df', ['-i', '-P', path], unmeasurableHint)]),
+          ([blocks, inodes]) => {
+            const reading = volumeOf(`${blocks}\n${inodes}`)
+            return reading === undefined
+              ? Effect.fail({ reason: `df did not report a volume for ${path}`, hint: unmeasurableHint } satisfies DarwinProbeFailure)
+              : Effect.succeed(reading)
+          },
+        ).pipe(Effect.withSpan('fleet host-pressure darwin volume')),
     }),
   )
 }
