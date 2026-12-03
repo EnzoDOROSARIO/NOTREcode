@@ -240,20 +240,31 @@ Calls made (DSH's, the owner asleep):
 
 Parity review (2026-12-03, thread list and status bar): every row of the Thread list table above is landed (L1–L4, SB1–SB5) or deferred with its reason in plans/31. Left out on purpose: the filters popover's Board and Sidebar settings (the rail holds both), the row menu's Mute, Notify when finished, Mark done when idle, Move to group, Referenced by, @Mention and Export, the cards popover's provider tabs, usage history, refresh and add, the bar's total \"N threads working\", the project picker's server-side project list, and a row's workspace on its second line.
 
-## Owner round 3 (2026-12-03, screenshots r3-img1..15)
+## Owner round 3 (2026-12-03, screenshots r3-img1..20, the owner's full text)
 
-| DSH (screenshot) | maocode before | Plan |
-| ---------------- | -------------- | ---- |
-| `+` is a menu: attach, modes (r3-img8) | `+` opened the OS file picker | C1 |
-| "All tools" popover: switch to an agent's tool set, Reset, applies from the next request (r3-img7) | a native "Agent: default" select in the row | C1 |
-| Plan mode off the row until on (r3-img4..6) | a Plan toggle always, a black "Approve plan" button | C1 |
-| Placeholder "Ask anything  @ mention · / commands" (r3-img9) | "Ask anything" / "Reply" | C1 |
-| Model picker: search models or accounts, account badge and quota per row, right pane with reasoning effort and fallbacks (r3-img11) | a plain list, effort and agents (r3-img12) | C2 |
-| `/` menu in sections: This thread, Commands, MCP servers, Skills with descriptions (r3-img9/10) | skills only | C3 |
-| Project picker floats over the list (r3-img1) | drawn into the list, rows bleed through | C4 |
-| Vibe / Mistral cards with API credit and allowance (r3-img3) | "No quota reading yet" (r3-img2) | C5 |
-| Minimap hover card: kind, title, preview, filter, up/down (r3-img14) | a bare mark | C6 |
-| Readable text at normal zoom (r3-img15) | text tiny, layout dense | C7 |
+The owner's list, in his order ("the thread chat is quite nice!" leads it). Each row is one of his items, DSH's answer (screenshot), maocode's state and the slice that owns it.
+
+| #   | Owner's item | DSH (screenshot) | maocode | Slice |
+| --- | ------------ | ---------------- | ------- | ----- |
+| 1   | A popover's text bleeds through it | opaque popovers (r3-img1) | the project picker's list draws over the rows, transparent | C6 |
+| 2   | The account card popover is the wrong width; Vibe/Mistral quota missing | cards with API credit and "Vibe & Studio allowance 77%", resets (r3-img3) | narrow cards, "No quota reading yet" (r3-img2) | C5 |
+| 3   | Enable account looked like a button and removed the chip | a switch; the chip shows a provider icon, the remaining % of the most limiting window and its reset, a hover card, then the cards | a styled button; disabling drops the chip; a native `title` tooltip | C5 |
+| 4   | The Plan control's purpose is unclear | plan mode is a mode, out of the row until on (r3-img4/5) | a toggle and "Approve plan" | C1 ✓ |
+| 5   | Native select in the composer; ban native selects | the tools popover per agent profile (r3-img6/7) | "Agent: default" select | C1 ✓ (popover), C8 (ban) |
+| 6   | `+` opens the file input | a list of what plugins offer: commands, skills, attach… in sections (r3-img8..10) | C1 gave a two-entry menu | C2 |
+| 7   | Model picker | the chip: provider icon, model, effort; the popover: search models or accounts, Select several, rows with icon, account badge and quota, a right pane (model, account, in use, reasoning effort Auto…Max, fallbacks) (r3-img11) | a plain list (r3-img12) | C3 |
+| 8   | Queue vs steer configurable, queue by default, its send icon | the queue icon on Send while a turn runs (r3-img13) | Enter queues, Alt+Enter steers, not a setting | C4 |
+| 9   | Turn rail and column edge not found | the minimap with a hover card, filter and arrows (r3-img14); a column edge | a rail from two turns, the edge only on wide panes | C7 |
+| 10  | Skills are badly displayed | name and description rows (r3-img9/10) | r3-img15 | C2 |
+| 11  | `@` styles | sections (Skills, Threads and files with the narrow hint, Backlog), icons, muted path and age, folders with › (r3-img16/17) | mono text, captions on second lines (r3-img18) | C2 |
+| 12  | Image thumbnails | a scrolling strip of thumbnails, ‹ ›, click opens the gallery (r3-img19) | a file chip with a tiny preview (r3-img20) | C4 |
+| 13  | "All threads" popover | opens to the right, outside the sidebar | opens below, inside it | C6 |
+| 14  | A search popover (combobox) focuses its input | focus in the search on open | the project picker does not | C6 |
+| 15  | A draft and its attachments survive a thread switch and a reload | kept per thread | lost | C4 |
+| 16  | Done and More actions are coloured squares | icons | the icon masks do not paint on mao-live | C6 |
+| 17  | The bottom bar is too tall | a thin bar | taller | C5 |
+| 18  | "1 more · 0 running" in the bottom bar opens something invisible | — | the jobs item's popover | C5 |
+| 19  | The panel menu (Split right, Split down…) lacks icons | icons per entry | text only | C6 |
 
 Calls made (the owner asked for DSH's calls, no question form):
 
@@ -263,6 +274,13 @@ Calls made (the owner asked for DSH's calls, no question form):
 
 | Slice | State | Branch | Notes |
 | ----- | ----- | ------ | ----- |
-| C1    | ◐     | `r3-c1-composer-row` | `+` menu, tools popover, plan chip, placeholder. |
+| C1    | ✓     | `r3-c1-composer-row` (`3043c8cd9`) | `+` menu (attach, plan), tools popover, plan chip, placeholder. |
+| C2    | ○     | | Composer menus on DSH's sectioned list: `+` lists what plugins offer (commands, skills, attach, plan), `/` the same filtered, `@` with DSH's sections, icons and muted captions. |
+| C3    | ○     | | The model chip and picker as r3-img11. |
+| C4    | ○     | | Queue or steer as a setting (queue by default) with DSH's icon; drafts and attachments kept per thread across switches and reloads; the thumbnail strip. |
+| C5    | ○     | | Status bar: provider icons, the most limiting window's remaining % and reset as DSH computes it, a hover card, wider cards with a real switch, disabled accounts kept, Vibe/Mistral quota, a thinner bar, the jobs item. |
+| C6    | ○     | | Thread list and panels: opaque popovers, All threads to the right, combobox focus, the Done/More icons, the panel menu's icons. |
+| C7    | ○     | | Turn rail hover card, filter and arrows; a column edge that can be found. |
+| C8    | ○     | | A lint rule against native `select` in web views, with the remaining ones replaced. |
 
-Resume here: C2, the model picker.
+Resume here: C2 (lead), C5 and C6 delegated.
