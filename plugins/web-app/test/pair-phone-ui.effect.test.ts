@@ -2,7 +2,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { pairPhoneLauncher, pairPhonePanel } from '../src/ui-metadata.ts'
+import { copyUrlCommand, copyUrlLauncher, pairPhoneLauncher, pairPhonePanel } from '../src/ui-metadata.ts'
 import { MintPairing, PairPhoneMessage, PairPhoneNoDeps } from '../src/ui/pair-phone.ts'
 
 /**
@@ -25,6 +25,15 @@ describe('Pair a phone', () => {
     assert.strictEqual(pairPhoneLauncher.slot, 'shell.rail-foot')
     assert.isTrue(pairPhoneLauncher.rank > 500 && pairPhoneLauncher.rank < 600, 'after the theme switch (500), before Settings (600)')
     assert.strictEqual(pairPhonePanel.source.module, '@maocode/web-app/ui/pair-phone')
+  })
+
+  it('the rail foot link (DSH’s Copy URL for agents) runs a person’s copy of runtime.info’s server.url, right before the QR', () => {
+    assert.deepStrictEqual(copyUrlLauncher.source, { _tag: 'Command', command: copyUrlCommand.id, input: {} })
+    assert.strictEqual(copyUrlLauncher.slot, 'shell.rail-foot')
+    assert.strictEqual(copyUrlLauncher.icon, 'link')
+    assert.isTrue(copyUrlLauncher.rank < pairPhoneLauncher.rank, 'the link sits before the QR, as in DSH')
+    assert.deepStrictEqual(copyUrlCommand.run, { _tag: 'Copy', operation: 'runtime.info', input: {}, field: 'server.url' })
+    assert.strictEqual(copyUrlCommand.authority, 'human')
   })
 
   it.effect('scene: mints nothing until the press, then draws the QR code, the link and its expiry', () =>

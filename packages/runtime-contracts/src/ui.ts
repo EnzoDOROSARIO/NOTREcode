@@ -113,17 +113,34 @@ export class PanelBadges {
   static readonly countOf = countOf
 }
 
+/** The text a `Copy` page command's `field` names in its query's answer, or undefined when the answer has no text there. */
+const copiedTextOf = (answer: Schema.Json, field: string): string | undefined => {
+  const value = field.split('.').reduce<Schema.Json | undefined>(fieldOf, answer)
+  return typeof value === 'string' && value !== '' ? value : undefined
+}
+
+/** How the page reads what a `Copy` page command puts on the clipboard. */
+export class PageCommandRuns {
+  static readonly copiedTextOf = copiedTextOf
+}
+
 /** The command id segment a plugin owns: its id with the characters a command id cannot hold dropped (`side-chat` → `sidechat`). */
 const pageCommandSegment = (plugin: string) => plugin.toLowerCase().replace(/[^a-z0-9]/gu, '')
 
 /**
- * What a page command does: call an operation, or open a panel. A string value `{threadId}` in `input` or `params` is the
- * focused thread's id and `{input.<field>}` is that field of the command's own input (left out when the input has none),
- * as `ComposerCommand.run` substitutes `{threadId}`.
+ * What a page command does: call an operation, open a panel, or copy a text an operation answers (`Copy`: the query's
+ * `field`, a dotted path into its answer, goes onto the page's clipboard, as DSH's Copy URL does). A string value
+ * `{threadId}` in `input` or `params` is the focused thread's id and `{input.<field>}` is that field of the command's own
+ * input (left out when the input has none), as `ComposerCommand.run` substitutes `{threadId}`.
  */
 const PageCommandRun = Schema.Union([
   Schema.TaggedStruct('Operation', { operation: Schema.NonEmptyString, input: JsonObject }),
   Schema.TaggedStruct('OpenPanel', { kind: Schema.NonEmptyString, params: Schema.optionalKey(JsonObject) }),
+  Schema.TaggedStruct('Copy', {
+    operation: Schema.NonEmptyString,
+    input: JsonObject,
+    field: Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/)),
+  }),
 ])
 
 /** One palette row a page command offers: its words and the input it runs the command with. */

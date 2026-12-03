@@ -46,10 +46,14 @@ export const PaletteAction = Schema.Union([
   Schema.TaggedStruct('OpenTool', { operation: Schema.String }),
   /** Calls the exposed operation with the input its form stands for. */
   Schema.TaggedStruct('RunTool', { operation: Schema.String, input: Schema.Json }),
-  /** Calls the operation a plugin's page command runs (`PageCommand.run`), with its placeholders filled. */
+  /**
+   * Calls the operation a plugin's page command runs (`PageCommand.run`), with its placeholders filled; `copy` (a `Copy`
+   * run) is the dotted path of the answer's text that goes onto the clipboard.
+   */
   Schema.TaggedStruct('Operation', {
     operation: Schema.String,
     input: Schema.Record(Schema.String, Schema.Json),
+    copy: Schema.optionalKey(Schema.String),
     correlationId: Schema.optionalKey(Schema.String),
   }),
   /** A shell action (`shell-actions.ts`, the same declaration WebMCP registers as `page.<name>`) with its input. */

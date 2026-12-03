@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { maoCli, openMenu, openSession, platform, seeAttached, seeGone, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
@@ -143,6 +143,36 @@ describe('web: the rail foot tips', () => {
         }).pipe(Effect.scoped),
       // Justified: one dev process, three CLI calls and three Chromium pages.
       120_000,
+    )
+
+    it.effect(
+      'the link before the QR copies this server’s URL for agents, a tip on a wide screen and a row in the phone’s menu',
+      () =>
+        Effect.gen(function* () {
+          const { open, paths, pageErrors } = yield* openSession('[]')
+          const page = yield* open(desktop)
+          yield* Effect.promise(() => page.context().grantPermissions(['clipboard-read', 'clipboard-write']))
+          yield* seeAttached(page, '[data-plugins="loaded"] [data-rail-foot] #copy-url')
+          const order = (yield* footItems(page)).filter(id => id === 'copy-url' || id === 'pair-phone' || id === 'core:settings')
+          assert.deepStrictEqual(order, ['copy-url', 'pair-phone', 'core:settings'], 'DSH’s order: link, QR, settings')
+          assert.strictEqual(yield* tipOf(page, '#copy-url'), 'Copy the maocode URL')
+          yield* paths.shoot(page, 'rail-foot/rail-foot-link-desktop.png')
+          yield* Effect.promise(() => page.locator('#copy-url').click())
+          // runtime.info's server.url: the kernel server's address, which an agent on this machine reaches.
+          yield* Effect.promise(() =>
+            expect.poll(() => page.evaluate(() => navigator.clipboard.readText()), { timeout: 10_000 }).toMatch(/^https?:\/\/[^/\s]+$/u),
+          )
+          yield* Effect.promise(() => page.close())
+
+          const small = yield* open(phone)
+          yield* openMenu(small, phone)
+          yield* seeVisible(small, '#sidebar #copy-url')
+          assert.strictEqual(yield* Effect.promise(() => small.locator('#sidebar #copy-url').textContent()), 'Copy the maocode URL')
+          yield* paths.shoot(small, 'rail-foot/rail-foot-link-phone.png')
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: one dev process and two Chromium pages.
+      90_000,
     )
   })
 })

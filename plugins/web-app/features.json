@@ -319,6 +319,35 @@
           "phone": "apps/web/artifacts/statusbar/phone-05-pair-phone.png"
         }
       ]
+    },
+    {
+      "id": "copy-url",
+      "title": "Copy this server's URL from the rail",
+      "summary": "The rail foot's link, right before the QR (DSH's Copy URL for agents), runs the page command page.webapp.copyurl: a Copy run that reads runtime.info and puts its server.url on the page's clipboard, to paste into an agent or another machine. On a phone it is a row of the menu.",
+      "surfaces": ["web"],
+      "operations": ["runtime.info"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/pair-phone-ui.effect.test.ts",
+          "test": "the rail foot link (DSH’s Copy URL for agents) runs a person’s copy of runtime.info’s server.url, right before the QR"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/page-command-copy.test.ts",
+          "test": "puts the field the answer names on the clipboard"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/rail-tips.system.test.ts",
+          "test": "the link before the QR copies this server’s URL for agents, a tip on a wide screen and a row in the phone’s menu"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/rail-foot/rail-foot-link-desktop.png",
+          "phone": "apps/web/artifacts/rail-foot/rail-foot-link-phone.png"
+        }
+      ]
     }
   ]
 }

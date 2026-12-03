@@ -3,6 +3,8 @@ import { budgetsResume } from '@maocode/budgets/contracts'
 import { toolsList } from '@maocode/mcp/contracts'
 import { RenderFormatterOutput, renderedFromFormatter, renderOutput } from '@maocode/runtime-contracts/render'
 import { type FieldSpec, fieldsOf } from '@maocode/runtime-contracts/schema-fields'
+import { PageCommandRuns } from '@maocode/runtime-contracts/ui'
+import { copyText } from '@maocode/web-plugin/clipboard'
 import type { TransportClient } from '@maocode/transport/client'
 import { Effect, Option, Schema } from 'effect'
 import { runsApprove, runsReject, runsResume, runsRetry } from '@maocode/runs/contracts'
@@ -179,6 +181,14 @@ type PaletteAnswer =
 const answered = (state: string): PaletteAnswer => ({ _tag: 'State', state })
 const failed = (message: string): PaletteAnswer => ({ _tag: 'Failed', message })
 
+/** A `Copy` page command's answer: its text onto the clipboard, or why nothing was copied. */
+const copied = (options: { readonly answer: Schema.Json; readonly field: string; readonly operation: string }) => {
+  const text = PageCommandRuns.copiedTextOf(options.answer, options.field)
+  if (text === undefined)
+    return Effect.succeed(failed(`${options.operation} answered no ${options.field} to copy: run \`mao ${options.operation.replace('.', ' ')}\` to see why.`))
+  return Effect.map(copyText(text), done => (done ? answered('') : failed(`The browser refused the clipboard: copy it by hand: ${text}`)))
+}
+
 /**
  * A palette approval, rejection, interrupt, budget resume or generated tool call, made once from the Model. It lives
  * with the palette's other calls, so the first load carries none of them; the shell turns the answer into its Messages.
@@ -216,8 +226,9 @@ const answer = (client: TransportClient, request: PaletteAction) =>
       }
       // A plugin's page command (`PageCommand.run`): the operation by id, decoded and checked on the server as any call.
       case 'Operation': {
+        const copy = request.copy
         const result: PaletteAnswer = yield* client.invokeById(request.operation, request.input, correlated(request)).pipe(
-          Effect.as(answered('')),
+          Effect.flatMap(answer => (copy === undefined ? Effect.succeed(answered('')) : copied({ answer, field: copy, operation: request.operation }))),
           Effect.catch(error => Effect.succeed(failed(failureOf(error)))),
         )
         return result

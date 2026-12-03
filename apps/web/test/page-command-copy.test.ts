@@ -1,0 +1,60 @@
+// @vitest-environment happy-dom
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
+import type { TransportClient } from '@maocode/transport/client'
+import { Effect, Schema, Stream } from 'effect'
+import { PaletteTools } from '../src/web/views/palette-tools-body.ts'
+
+/**
+ * A `Copy` page command (owner round 10, DSH's rail-foot link "Copy URL for agents"): the page calls the query and puts
+ * the text its `field` names on the clipboard; an answer without that text copies nothing and says what to run.
+ */
+
+const where = defineOperation({
+  id: 'fixture.where',
+  kind: 'query',
+  description: 'Where this server listens.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ server: Schema.NullOr(Schema.Struct({ url: Schema.String })) }),
+})
+
+const serving = (server: { readonly url: string } | null) =>
+  definePlugin({
+    id: 'fixture-where',
+    version: '1.0.0',
+    operations: [where],
+    setup: Effect.succeed([contribute(where).impl({ name: 'fixture', strength: 'default', run: () => Effect.succeed({ server }) })]),
+  })
+
+/** The page's `KernelClient`, over a real kernel instead of a socket: the answer calls operations by id. */
+const client = (kernel: KernelShape): TransportClient => ({
+  participant: { id: 'local', kind: 'human' },
+  invoke: (operation, input) => kernel.invoke(operation, input),
+  invokeById: (operation, input) => kernel.invokeEncoded(operation, input),
+  stream: (operation, input) => kernel.stream(operation, input),
+  generations: Stream.empty,
+  status: Stream.empty,
+  protocol: Effect.succeed(2),
+  backlog: Effect.succeed({ streams: 0, queued: 0 }),
+})
+
+describe('a Copy page command', () => {
+  it.effect('puts the field the answer names on the clipboard', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([serving({ url: 'http://192.168.1.44:7340' })])
+      const answer = yield* PaletteTools.answer(client(kernel), { _tag: 'Operation', operation: where.id, input: {}, copy: 'server.url' })
+      assert.deepStrictEqual(answer, { _tag: 'State', state: '' })
+      assert.strictEqual(yield* Effect.promise(() => navigator.clipboard.readText()), 'http://192.168.1.44:7340')
+    }),
+  )
+
+  it.effect('an answer without that text copies nothing and names the command that shows why', () =>
+    Effect.gen(function* () {
+      yield* Effect.promise(() => navigator.clipboard.writeText('kept'))
+      const kernel = yield* makeKernel([serving(null)])
+      const answer = yield* PaletteTools.answer(client(kernel), { _tag: 'Operation', operation: where.id, input: {}, copy: 'server.url' })
+      assert.deepStrictEqual(answer, { _tag: 'Failed', message: 'fixture.where answered no server.url to copy: run `mao fixture where` to see why.' })
+      assert.strictEqual(yield* Effect.promise(() => navigator.clipboard.readText()), 'kept')
+    }),
+  )
+})

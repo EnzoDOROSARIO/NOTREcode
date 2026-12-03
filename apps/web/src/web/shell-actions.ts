@@ -365,7 +365,7 @@ const filled = (template: JsonObject, values: { readonly threadId: string; reado
 
 /** Whether a command acts on the focused thread: it says so, or its run names `{threadId}`. */
 const actsOnThread = (command: PageCommand): boolean =>
-  command.needsThread === true || Object.values(command.run._tag === 'Operation' ? command.run.input : (command.run.params ?? {})).includes('{threadId}')
+  command.needsThread === true || Object.values(command.run._tag === 'OpenPanel' ? (command.run.params ?? {}) : command.run.input).includes('{threadId}')
 
 const runContributed = (call: ActionCall, command: PageCommand, input: JsonObject): ReadonlyArray<ShellMessage> | string => {
   const threadId = focusedThreadId(call.model)
@@ -374,10 +374,17 @@ const runContributed = (call: ActionCall, command: PageCommand, input: JsonObjec
   const run = command.run
   if (run._tag === 'Operation')
     return [call.m.PaletteRan({ action: { _tag: 'Operation', operation: run.operation, input: filled(run.input, values), ...correlation(call) } })]
+  if (run._tag === 'Copy')
+    return [
+      call.m.PaletteRan({ action: { _tag: 'Operation', operation: run.operation, input: filled(run.input, values), copy: run.field, ...correlation(call) } }),
+    ]
   const kind = registry.kind(run.kind)
   if (kind === undefined) return `${command.title} opens the ${run.kind} panel, which no plugin registers now: turn its plugin on in Settings › Plugins.`
   return openPanel(call, kind, filled(run.params ?? {}, values))
 }
+
+/** The state a contributed command's run moves: the layout, the kernel, or the clipboard. */
+const affectedBy = { OpenPanel: 'layout.panels', Operation: 'kernel', Copy: 'clipboard' } satisfies Record<PageCommand['run']['_tag'], string>
 
 /**
  * A plugin's `PageCommand` as a shell action: `page.<plugin>.<name>` with its own input Schema, authority, palette rows
@@ -410,7 +417,7 @@ const contributedAction = (command: PageCommand): ShellAction | undefined =>
                   onQuery: row.onQuery ?? false,
                 })),
         }),
-        contributed: { affects: command.run._tag === 'OpenPanel' ? ['layout.panels'] : ['kernel'], needsThread: actsOnThread(command) },
+        contributed: { affects: [affectedBy[command.run._tag]], needsThread: actsOnThread(command) },
       }),
     },
   )
