@@ -41,8 +41,9 @@ type PickerModel = typeof PickerModel.Type
 const labelBase = { fontFamily: 'mono', fontSize: 'sm' } as const
 
 const styles = {
-  // The layer is the page; the panel sits on the composer card (its positioned ancestor), right-aligned above it.
-  layer: css.class({ position: 'fixed', inset: 0, zIndex: 40 }),
+  // The layer is the page; the panel sits on the composer card (its positioned ancestor), right-aligned above it. A phone
+  // dims the page behind it: there the panel is a sheet, and a tap on the dimmed page closes it.
+  layer: css.class({ position: 'fixed', inset: 0, zIndex: 40, phone: { backgroundColor: 'scrim' } }),
   panel: css.class({
     position: 'absolute',
     right: '8px',
@@ -60,7 +61,36 @@ const styles = {
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
-    phone: { right: 0, left: 0, width: 'auto', maxHeight: '60dvh' },
+    // A phone's picker is a bottom sheet (DSH): the whole width, on the bottom edge where the thumb is, over the home bar.
+    phone: {
+      position: 'fixed',
+      right: 0,
+      left: 0,
+      bottom: 0,
+      width: 'auto',
+      maxHeight: '85dvh',
+      paddingInline: 1.5,
+      borderBottomWidth: 0,
+      borderBottomLeftRadius: 0,
+      borderBottomRightRadius: 0,
+      borderTopLeftRadius: 'xl',
+      borderTopRightRadius: 'xl',
+      $raw: { paddingBottom: 'max(12px, env(safe-area-inset-bottom))' },
+    },
+  }),
+  // The sheet's head: its name and a Close a thumb reaches, since a phone has no Escape key. A desktop popover has neither.
+  head: css.class({ display: 'none', phone: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, paddingBottom: 0.5 } }),
+  title: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold', color: 'fg' }),
+  close: css.class({
+    minWidth: '44px',
+    minHeight: '44px',
+    border: 0,
+    borderRadius: 'full',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
   }),
   efforts: css.class({ display: 'flex', gap: 0.5, paddingTop: 0.5, paddingInline: 0.5 }),
   effort: css.class({
@@ -133,8 +163,13 @@ const efforts = [
   { value: 'high', label: 'High', title: 'Spends the most output tokens and time on reasoning' },
 ] as const
 
-/** The search field: it takes the focus as the panel appears, from whichever control opened it. */
+/**
+ * The search field: it takes the focus as the panel appears, from whichever control opened it. A touch screen leaves it
+ * alone: its keyboard would rise over the sheet's rows before the person chose to search them.
+ */
 const PickerSearch = Html.ref('PickerSearch', 'input')
+
+const touchScreen = (): boolean => globalThis.matchMedia?.('(hover: none)').matches ?? false
 
 /** The rows on screen and the one the keys stand on: the highlighted row if it is still available, else the first. */
 const listed = (model: PickerModel) => {
@@ -149,7 +184,8 @@ const PickerDef = Html.component({ name: 'Picker', model: PickerModel, message: 
 export const PickerPanel = PickerDef.make({
   init: $ => {
     const facts = pickerChannel.current()
-    return $.set({ facts, query: facts.picker.query, queryEchoes: [] }).run(HtmlCommand.focus(PickerSearch, () => PickerMessage.Focused()))
+    const opened = $.set({ facts, query: facts.picker.query, queryEchoes: [] })
+    return touchScreen() ? opened : opened.run(HtmlCommand.focus(PickerSearch, () => PickerMessage.Focused()))
   },
   subscriptions: () => [Subscription.make('facts', pickerChannel.changes.pipe(Stream.map(facts => PickerMessage.Received({ facts }))))],
   update: {
@@ -234,6 +270,18 @@ export const PickerPanel = PickerDef.make({
         .attr('aria-label', 'Agent and model')
         .on('keydown', ({ key }) => (key === 'Escape' ? PickerMessage.PressedKey({ key }) : undefined), { preventDefault: true })
         .children(
+          h.div
+            .class(styles.head)
+            .children(
+              h.h2.class(styles.title).children('Agent and model'),
+              h.button
+                .attr('type', 'button')
+                .attr('id', 'picker-close')
+                .class(styles.close)
+                .attr('aria-label', 'Close')
+                .on('click', PickerMessage.Dismissed())
+                .children('×'),
+            ),
           h.input
             .attr('id', 'picker-search')
             .class(styles.search)
