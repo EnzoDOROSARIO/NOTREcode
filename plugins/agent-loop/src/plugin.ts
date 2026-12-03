@@ -14,7 +14,7 @@ import { runKind } from '@maocode/runs/authoring'
 import { runsApprove, runsCancel, runsGet, runsList, runsStart, type RunSummary } from '@maocode/runs/contracts'
 import { messagesSend, type ThreadArchived, threadsArchiveHolds, type ThreadNotFound, type ThreadsStorageFailure, threadsGet } from '@maocode/threads/contracts'
 import { EventBuses, EventTopic } from '@maocode/events-bus'
-import { Deferred, Effect, Option, Schema, Semaphore, Stream } from 'effect'
+import { Cause, Deferred, Effect, Option, Schema, Semaphore, Stream } from 'effect'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsRecommend } from '@maocode/models/contracts'
 import { compactThread } from './compaction.ts'
@@ -57,6 +57,8 @@ import { AgentPresets } from './presets.ts'
 import { hasPending, turnBody, TurnInput, TurnOutput } from './turn.ts'
 import { forkTurn } from './turn-fork.ts'
 import { questionOperations } from './question-contracts.ts'
+import { queueOperations } from './queue-contracts.ts'
+import { queueContributions } from './queue.ts'
 import { questionContributions } from './questions.ts'
 import { turnOperations } from './turn-summary-contracts.ts'
 import { turnSummaryContributions } from './turn-summary.ts'
@@ -99,6 +101,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
       agentStopCheck,
       ...turnOperations,
       ...(options.questions?.enabled === false ? [] : questionOperations),
+      ...(options.queue?.enabled === false ? [] : queueOperations),
     ],
     setup: Effect.gen(function* () {
       const decoded = yield* Schema.decodeUnknownEffect(AgentLoopSettings)(options)
@@ -371,6 +374,10 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
 
       const turnSummary = yield* turnSummaryContributions(decoded.turnSummary ?? {})
       const questions = decoded.questions?.enabled === false ? [] : yield* questionContributions(decoded.questions ?? {})
+      const queue = decoded.queue?.enabled === false ? undefined : yield* queueContributions
+      // The queue's follower sends a thread's next queued message when its turn completes; it lives as long as the plugin.
+      if (queue !== undefined)
+        yield* Effect.forkScoped(queue.follow.pipe(Effect.catchCause(cause => Effect.logWarning(`the message queue stopped: ${Cause.pretty(cause)}`))))
 
       /** A thread whose last turn failed has work nobody finished: auto-archive would hide the failure. */
       const failedTurnHold = whenLoaded(
@@ -407,6 +414,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
       const contributions = [
         ...turnSummary,
         ...questions,
+        ...(queue?.contributions ?? []),
         failedTurnHold,
         ...runKind({
           kind: turnRunKind,

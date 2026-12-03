@@ -68,6 +68,8 @@ const specs = {
     affects: [Composer, Attachments, `items.${WebItems.runs}`],
     when: snapshot => listed(WebItems.runs)(snapshot) && snapshot.composerLength > 0,
   },
+  // Queueing waits for the running turn to complete: it needs a run and text to queue.
+  'composer.queue': { affects: [Composer], when: snapshot => listed(WebItems.runs)(snapshot) && snapshot.composerLength > 0 },
   'composer.pickfiles': { affects: [Attachments], when: focused },
   'composer.attach': { affects: [Attachments], when: focused },
   'composer.removeattachment': { affects: [Attachments], when: listed(WebItems.attachments) },

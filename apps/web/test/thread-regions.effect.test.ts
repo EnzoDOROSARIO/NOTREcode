@@ -28,7 +28,7 @@ const regions = {
   'thread.composer': ['core:notices', 'core:composer'],
   'thread.composer.start': ['core:attach', 'core:plan'],
   'thread.composer.end': ['core:model', 'core:context', 'core:send'],
-  'thread.composer.dock': ['core:goal', 'core:live', 'core:reminders'],
+  'thread.composer.dock': ['core:goal', 'core:queue', 'core:live', 'core:reminders'],
   'thread.composer.meter': ['core:meter'],
   'thread.rail': ['core:rail'],
 } as const

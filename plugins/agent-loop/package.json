@@ -14,7 +14,8 @@
     "./seams": "./src/seams.ts",
     "./settings": "./src/settings-contracts.ts",
     "./thread-settings": "./src/thread-settings.ts",
-    "./cli/threads": "./src/cli/threads.ts"
+    "./cli/threads": "./src/cli/threads.ts",
+    "./queue": "./src/queue-contracts.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

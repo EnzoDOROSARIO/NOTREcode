@@ -30,6 +30,7 @@ export const ComposerMessage = UiSchema.TaggedEnum({
   SlashAsked: {},
   Submitted: {},
   SubmittedNow: {},
+  SubmittedQueue: {},
   RemovedFile: { index: Schema.Number },
 })
 export type ComposerMessage = typeof ComposerMessage.Type
@@ -40,6 +41,7 @@ export const ComposerEvents = UiSchema.TaggedEnum({
   SlashAsked: {},
   Submitted: {},
   SubmittedNow: {},
+  SubmittedQueue: {},
   RemovedFile: { index: Schema.Number },
 })
 
@@ -151,6 +153,7 @@ export const Composer = ComposerDef.make({
     SlashAsked: $ => $.emit(ComposerEvents.SlashAsked()),
     Submitted: $ => $.emit(ComposerEvents.Submitted()),
     SubmittedNow: $ => $.emit(ComposerEvents.SubmittedNow()),
+    SubmittedQueue: $ => $.emit(ComposerEvents.SubmittedQueue()),
     RemovedFile: ($, { index }) => $.emit(ComposerEvents.RemovedFile({ index })),
   },
   view: (h, model) => {
@@ -211,6 +214,8 @@ export const Composer = ComposerDef.make({
                 const plain = !shift && !alt && !meta && !ctrl
                 // `/` on an empty composer opens the command list (a command typed mid-sentence keeps typing).
                 if (key === '/' && model.draft === '' && plain) return ComposerMessage.SlashAsked()
+                // Alt+Enter while a turn runs queues the draft for after it (DSH's queue), instead of steering it.
+                if (key === 'Enter' && alt && !shift && facts.busy) return ComposerMessage.SubmittedQueue()
                 if (key !== 'Enter' || shift || alt) return undefined
                 return facts.busy && (meta || ctrl) ? ComposerMessage.SubmittedNow() : ComposerMessage.Submitted()
               },

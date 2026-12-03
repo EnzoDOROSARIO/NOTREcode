@@ -104,6 +104,8 @@ export const ThreadViewModel = Schema.Struct({
   defaultAgent: Schema.Struct({ id: Schema.String, model: Schema.String }),
   /** Delivery of the steering messages sent from this page, by message id. */
   steers: Schema.Record(Schema.String, SteerEntry),
+  /** Messages this page queued for after the running turn: each one reads the dock's queue part again. */
+  queued: Schema.Number,
   /** Who wrote what the timeline draws, by participant id: the label a message carries instead of a transport id. */
   names: Names,
   /** Authors whose name was asked for: a snapshot repeats the same ids, and one ask per author is enough. */
@@ -155,6 +157,10 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   Submitted: { correlationId: Schema.optionalKey(Schema.String) },
   /** ⌘/Ctrl+Enter or the lightning button while a turn runs: interrupt it and send at once. */
   SubmittedNow: {},
+  /** Alt+Enter or the queue button while a turn runs: send the draft as the next turn once this one completes. */
+  SubmittedQueue: {},
+  /** `agent.queue.add` answered: the draft waits in the dock's queue (or went at once when the turn had ended). */
+  QueuedMessage: {},
   CreatedThread: { threadId: Schema.String, title: Schema.String, text: Schema.String, correlationId: Schema.String },
   StartedRun: { runId: Schema.String },
   Steered: { runId: Schema.String, delivered: Schema.String, messageId: Schema.String, mode: SteerMode },
@@ -346,6 +352,25 @@ class SteerTurn extends Command.Service<SteerTurn>()('SteerTurn', {
   )
 }
 
+/** A message for after the running turn (`agent.queue.add`): it waits in the dock's queue part, unposted. */
+class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
+  args: { threadId: Schema.String, text: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId, text }) =>
+        // The queue's contract loads with the first queued message, not with the page.
+        Effect.promise(() => import('@maocode/agent-loop/queue')).pipe(
+          Effect.flatMap(({ agentQueueAdd }) => client.invoke(agentQueueAdd, { threadId, text })),
+          Effect.map(() => ThreadViewMessage.QueuedMessage()),
+          Effect.catch(error => Effect.succeed(ThreadViewMessage.SteerFailed({ message: `Could not queue it: ${describeError(error)}` }))),
+        )
+    }),
+  )
+}
+
 class InterruptTurn extends Command.Service<InterruptTurn>()('InterruptTurn', { args: { runId: Schema.String }, success: ThreadViewMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -368,10 +393,11 @@ const layer = Layer.mergeAll(
   CreateThread.layer,
   SendMessage.layer,
   SteerTurn.layer,
+  QueueTurn.layer,
   InterruptTurn.layer,
 )
 
-type ThreadViewServices = LoadContext | ResolveNames | LoadEarlier | LoadThumb | CreateThread | SendMessage | SteerTurn | InterruptTurn
+type ThreadViewServices = LoadContext | ResolveNames | LoadEarlier | LoadThumb | CreateThread | SendMessage | SteerTurn | QueueTurn | InterruptTurn
 
 export interface ThreadViewStep {
   readonly model: ThreadViewModel
@@ -593,6 +619,13 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     }
     case 'SteerFailed':
       return only({ ...model, error: message.message })
+    case 'SubmittedQueue': {
+      const text = model.draft.trim()
+      if (text === '' || model.threadId === '') return only(model)
+      return { model: { ...model, draft: '', error: '' }, commands: [QueueTurn.make({ threadId: model.threadId, text })] }
+    }
+    case 'QueuedMessage':
+      return only({ ...model, queued: model.queued + 1 })
     case 'ReceivedMessages':
       return receivedMessages(model, message.event)
     case 'ReceivedNames':
@@ -764,6 +797,7 @@ const emptyModel: ThreadViewModel = {
   effort: '',
   defaultAgent: { id: '', model: '' },
   steers: {},
+  queued: 0,
   names: {},
   askedNames: [],
   pending: [],
@@ -894,6 +928,8 @@ const fromComposer = (event: typeof ComposerEvents.Type): ThreadViewMessage => {
       return ThreadViewMessage.Submitted({})
     case 'SubmittedNow':
       return ThreadViewMessage.SubmittedNow()
+    case 'SubmittedQueue':
+      return ThreadViewMessage.SubmittedQueue()
     case 'RemovedFile':
       return ThreadViewMessage.RemovedFile({ index: event.index })
   }

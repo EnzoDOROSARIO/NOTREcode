@@ -582,6 +582,11 @@ export const uiOperations: ReadonlyArray<string> = [
   'agent.plan.approve',
   // The composer dock's live-work line names the thread's running subagents (a read).
   'agent.children',
+  // The thread's message queue: the dock lists it, the composer queues, a row sends now or is removed.
+  'agent.queue.list',
+  'agent.queue.add',
+  'agent.queue.remove',
+  'agent.queue.send',
   // Settings › Accounts reads the stored accounts and asks a CLI for its sign-in state. Adding one, signing one in and
   // adopting a detected login touch the user's subscriptions and profile directories: those stay with `@admin`.
   'accounts.list',

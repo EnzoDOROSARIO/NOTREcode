@@ -30,6 +30,7 @@ const lazyComponents = [
   'setup-notice-component',
   'page-dialog-view',
   'column-handle-component',
+  'queue-component',
 ]
 
 describe('web bundle budget', () => {

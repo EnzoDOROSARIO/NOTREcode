@@ -165,5 +165,10 @@ export const AgentLoopSettings = Schema.Struct({
   questions: Schema.optionalKey(QuestionsOptions).annotate({
     description: 'Questions agents ask the user and wait for (`questions.ask`). On by default; `{ enabled: false }` removes them.',
   }),
+  /** The thread message queue (`agent.queue.*`): sent one per turn after the running turn completes. On by default. */
+  queue: Schema.optionalKey(Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean) })).annotate({
+    description:
+      'The thread message queue (`agent.queue.*`): messages sent one per turn after the running turn completes. On by default; `{ enabled: false }` removes it.',
+  }),
 })
 export type AgentLoopSettings = typeof AgentLoopSettings.Type

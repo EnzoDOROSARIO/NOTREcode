@@ -417,6 +417,25 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
+    name: 'composer.queue',
+    title: 'Queue the message for after this turn',
+    description:
+      "Queues the focused thread's message box to be sent as the next turn once the running turn completes (Alt+Enter, the clock button beside the seat); it waits unposted in the dock's queue. Run only when the user asked.",
+    input: Schema.Struct({ text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100_000))) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (!thread.threadView.busy) return 'The focused thread runs no turn: page.composer.send posts the draft now.'
+      const draft = call.input.text ?? thread.threadView.draft
+      if (draft.trim() === '') return 'The message box is empty: pass `text`, or run page.composer.type first.'
+      return toThreadView(call, [
+        ...(call.input.text === undefined ? [] : [ThreadViewMessage.UpdatedDraft({ value: call.input.text })]),
+        ThreadViewMessage.SubmittedQueue(),
+      ])
+    },
+    palette: query => (query.canSend && query.busy ? [{ label: 'Queue the message for after this turn', keywords: 'queue later next turn', input: {} }] : []),
+  }),
+  action({
     name: 'composer.pickfiles',
     title: 'Attach files',
     description: "Opens the browser's file chooser for the focused thread's message box, as Attach files does; the files are the user's choice.",

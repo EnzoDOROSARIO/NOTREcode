@@ -16,6 +16,7 @@ import { ThreadRegions, type ThreadRegionName } from './thread-regions.ts'
 import { openThread, pendingCall, type ThreadViewOut, ThreadViewMessage, ThreadViewModel, ThreadViewPart, type ThreadViewStep } from './thread-view-part.ts'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
+const Queue = Component.lazy('Queue', () => import('../../views/queue-component.ts').then(module => module.Queue))
 const Reminders = Component.lazy('Reminders', () => import('../../views/reminders-component.ts').then(module => module.Reminders))
 const LiveWork = Component.lazy('LiveWork', () => import('../../views/live-work-component.ts').then(module => module.LiveWork))
 const ColumnHandle = Component.lazy('ColumnHandle', () => import('../../views/column-handle-component.ts').then(module => module.ColumnHandle))
@@ -600,6 +601,16 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         .key(`goal-chip:${inputs.panel}`)
                         .attr('data-goal-chip-island', '')
                         .children(GoalChip(h, { key: `goal-chip:${inputs.panel}`, props: { panel: inputs.panel } })),
+                // Queued messages: read again when this page queued one, and when the turn starts or ends (the turn's end
+                // sends the first one).
+                'core:queue': () => {
+                  const view = model.threadView
+                  if (view.threadId === '') return null
+                  const version = `${view.queued}:${view.busy ? view.runId : 'idle'}`
+                  return h.div
+                    .key(`queue:${inputs.panel}:${view.threadId}:${version}`)
+                    .children(Queue(h, { key: `queue:${inputs.panel}:${view.threadId}:${version}`, props: { threadId: view.threadId, version } }))
+                },
                 'core:reminders': () =>
                   model.threadView.threadId === ''
                     ? null

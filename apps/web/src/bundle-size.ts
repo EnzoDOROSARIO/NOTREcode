@@ -174,8 +174,13 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Initial 335 800 → 335 900 for tool rows drawn by their plugin (slice 12): 335 736 → 335 810 B gz, the timeline
  * chunk's `ToolView` reader (the row's label, summary and result templates) and its registry listener, so rows redraw
  * when plugin UI registers after the first frame. The opened row's body is a slot item, loaded only when drawn.
+ *
+ * Initial 335 900 → 336 300 for the thread message queue (slice 14): 335 860 → 336 205 B gz: the thread view's queue
+ * command and messages, the composer's queue button and Alt+Enter, the dock's lazy queue host and `page.composer.queue`.
+ * Tried first: the queue's contract loads with the first queued message (−621 B gz), and the dock part is a lazy
+ * component (`views/queue-component.ts`).
  */
-export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 335_900 } as const
+export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 336_300 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

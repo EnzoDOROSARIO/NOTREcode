@@ -127,6 +127,18 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
       },
       wrap,
     ),
+    iconButton(
+      h,
+      {
+        id: 'queue',
+        label: 'Queue for after this turn (Alt+Enter)',
+        icon: iconMasks.clock,
+        tone: styles.ghost,
+        disabled: model.threadId === '',
+        message: ThreadViewMessage.SubmittedQueue(),
+      },
+      wrap,
+    ),
     seat({
       id: 'send',
       label: 'Steer at the next step (Enter)',
