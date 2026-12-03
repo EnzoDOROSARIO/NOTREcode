@@ -1,5 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
-import { usageRecord, usageReport } from '@maocode/runtime-contracts/usage'
+import { usageRecord, usageReport, UsageStoreError } from '@maocode/runtime-contracts/usage'
 import { Schema } from 'effect'
 
 /**
@@ -51,5 +51,29 @@ export const decisionsRecent = defineOperation({
   output: Schema.Struct({ entries: Schema.Array(DecisionEntry) }),
 })
 
+/** What one thread cost so far: the figures a thread's meter line, `mao usage thread` and an agent read alike. */
+export const ThreadUsage = Schema.Struct({
+  /** Agent turns run in the thread (`runs.list`); `null` when no runs plugin answered. */
+  turns: Schema.NullOr(Count),
+  /** Model calls recorded for the thread. */
+  steps: Count,
+  /** Input and output tokens together. */
+  tokens: Count,
+  /** The share of input tokens read from the provider's cache, in whole percent; `null` before any input token. */
+  cacheHit: Schema.NullOr(Count),
+  costMicros: Count,
+})
+export type ThreadUsage = typeof ThreadUsage.Type
+
+export const usageThread = defineOperation({
+  id: 'usage.thread',
+  kind: 'query',
+  description:
+    'What one thread consumed so far: agent turns, model calls (steps), tokens, the cache hit rate and the cost. The figures the thread meter line shows. Read-only.',
+  input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'Thread id, as `mao threads list` prints it.' }) }),
+  output: ThreadUsage,
+  error: UsageStoreError,
+})
+
 /** The observability operations a CLI may call, in one list: what `mao ops list` shows for this plugin. */
-export const operations = [usageRecord, usageReport, decisionsRecent] as const
+export const operations = [usageRecord, usageReport, usageThread, decisionsRecent] as const

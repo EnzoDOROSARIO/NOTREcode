@@ -1,8 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
-import { usageReport } from '@maocode/observability/contracts'
-import { runsList } from '@maocode/runs/contracts'
+import { ThreadUsage, usageThread } from '@maocode/observability/contracts'
 import { threadsGet } from '@maocode/threads/contracts'
 import { workspacesStatus } from '@maocode/workspace-jj/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
@@ -13,8 +12,8 @@ import { KernelClient } from '../kernel-client.ts'
 /**
  * DSH's meter line under the composer card: where the thread runs (in the project, or its own workspace and how far
  * it is ahead of its base) and what it cost so far (turns, steps, tokens, cache hit, cost). Each figure is an
- * operation's answer: `threads.get`, `workspaces.status`, `runs.list` and `usage.report`, read when the thread opens and
- * after each finished turn. A figure no operation could read is left out, never drawn as a zero.
+ * operation's answer: `threads.get`, `workspaces.status` and `usage.thread`, read when the thread opens and after each
+ * finished turn. A figure no operation could read is left out, never drawn as a zero.
  */
 
 const Location = Schema.Union([
@@ -23,15 +22,7 @@ const Location = Schema.Union([
   Schema.TaggedStruct('Unknown', {}),
 ])
 
-const Stats = Schema.Struct({
-  turns: Schema.Number,
-  steps: Schema.Number,
-  tokens: Schema.Number,
-  cacheHit: Schema.NullOr(Schema.Number),
-  costMicros: Schema.Number,
-})
-
-const Meter = Schema.Struct({ location: Location, stats: Schema.NullOr(Stats) })
+const Meter = Schema.Struct({ location: Location, stats: Schema.NullOr(ThreadUsage) })
 type Meter = typeof Meter.Type
 
 const MeterLineProps = Schema.Struct({ threadId: Schema.String })
@@ -65,19 +56,8 @@ const location = (client: KernelClient['Service'], threadId: string) =>
   )
 
 const stats = (client: KernelClient['Service'], threadId: string) =>
-  Effect.all([client.invoke(runsList, { threadId, limit: 1000 }), client.invoke(usageReport, { groupBy: 'thread', thread: threadId })]).pipe(
-    Effect.map(([runs, report]) => {
-      const usage = report.groups[0]
-      const turns = runs.filter(run => run.kind === 'agent.turn').length
-      if (usage === undefined) return Option.some({ turns, steps: 0, tokens: 0, cacheHit: null, costMicros: 0 })
-      return Option.some({
-        turns,
-        steps: usage.calls,
-        tokens: usage.inputTokens + usage.outputTokens,
-        cacheHit: usage.inputTokens === 0 ? null : Math.round((usage.cachedTokens / usage.inputTokens) * 100),
-        costMicros: usage.costMicros,
-      })
-    }),
+  client.invoke(usageThread, { threadId }).pipe(
+    Effect.map(Option.some),
     Effect.orElseSucceed(() => Option.none()),
   )
 
@@ -163,7 +143,8 @@ export const MeterLineNoDeps = MeterLineDef.make({
       figures === null
         ? ''
         : [
-            `${plural(figures.turns, 'turn')} · ${plural(figures.steps, 'step')}`,
+            ...(figures.turns === null ? [] : [plural(figures.turns, 'turn')]),
+            plural(figures.steps, 'step'),
             ...(figures.tokens === 0 ? [] : [`${compact(figures.tokens)} tok`]),
             ...(figures.cacheHit === null ? [] : [`Cache hit ${figures.cacheHit}%`]),
             ...(figures.costMicros === 0 ? [] : [dollars(figures.costMicros)]),

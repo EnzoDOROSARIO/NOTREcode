@@ -619,6 +619,16 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       after: [{ status: '[[{@count|unless:0} group(s)]]' }],
     },
   },
+  // The thread meter line's figures (`mao usage thread <id>`): the same read the web draws under the composer.
+  {
+    _tag: 'Tool',
+    operation: 'usage.thread',
+    cli: { capabilities: [], positional: [threadArgument('threadId')] },
+    render: {
+      _tag: 'Text',
+      lines: ['[[{turns} turn(s) · ]]{steps} step(s) · {tokens} tok[[ · cache hit {cacheHit}%]] · {costMicros|dollars}'],
+    },
+  },
   {
     _tag: 'Tool',
     operation: 'decisions.recent',

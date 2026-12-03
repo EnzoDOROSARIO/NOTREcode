@@ -723,6 +723,8 @@ export const uiOperations: ReadonlyArray<string> = [
   'improve.proposals',
   // The thread header's Holds part: why a thread is kept out of auto-archive, with the way to release each hold.
   'threads.archiveHolds',
+  // The thread's meter line: turns, steps, tokens, cache hit and cost in one read.
+  'usage.thread',
 ]
 
 export const uiExposure = '@ui'

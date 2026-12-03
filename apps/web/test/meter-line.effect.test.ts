@@ -29,6 +29,20 @@ describe('the meter line under the composer', () => {
     }),
   )
 
+  it.effect('draws what `usage.thread` answers: turns it could not count are left out, the rest stay', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(MeterLineNoDeps, { threadId: 't3' })
+      s.expectHas(LoadMeter.make({ threadId: 't3' })).resolve(
+        LoadMeter,
+        MeterLineMessage.Loaded({
+          meter: { location: { _tag: 'Unknown' }, stats: { turns: null, steps: 1, tokens: 120, cacheHit: null, costMicros: 0 } },
+        }),
+      )
+      s.expect(Locator.attr('data-part', 'meter-location')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'meter-stats')).toHaveText('1 step · 120 tok')
+    }),
+  )
+
   it.effect('in the project folder, with no usage read: the place alone, never a row of zeros', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(MeterLineNoDeps, { threadId: 't2' })
