@@ -4,7 +4,15 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Proposal } from '@maocode/self-improve/contracts'
 import { Effect } from 'effect'
-import { ApplyProposal, DismissProposal, ImproveMessage, ImproveNoDeps, LoadProposals, RunReview } from '../src/web/views/islands/improve-component.ts'
+import {
+  ApplyProposal,
+  AskConfirm,
+  DismissProposal,
+  ImproveMessage,
+  ImproveNoDeps,
+  LoadProposals,
+  RunReview,
+} from '../src/web/views/islands/improve-component.ts'
 
 /**
  * Settings › Improve (`plans/ui-parity.md` §4.15): the open proposals with the evidence behind them and the proof that
@@ -78,17 +86,17 @@ describe('Settings › Improve on Effect UI', () => {
         .toHaveText('vitest run plugins/tools-core → 1 failed')
         .expect(Locator.attr('data-proposal-proof-after', 'p1'))
         .toHaveText('vitest run plugins/tools-core → green')
-        // The confirmation names what applying it touches, and it is the only thing that runs the write.
-        .expect(Locator.attr('data-confirm', 'p1'))
-        .toBeAbsent()
+        // The page dialog names what applying it touches, and a person's yes is the only thing that runs the write.
         .click(inRow('p1', 'apply'))
-        .expect(Locator.attr('data-confirm', 'p1'))
-        .toExist()
-        .expect(Locator.attr('data-confirm-note', 'p1'))
-        .toHaveText(
-          'Apply “Cover the retry path in fs.edit”? The patch is written into this working copy through fs.applyPatch: `jj diff` shows it and `jj restore <paths>` reverses it.',
+        .expectExact(
+          AskConfirm.make({
+            title: 'Apply “Cover the retry path in fs.edit”?',
+            body: 'The patch is written into this working copy through fs.applyPatch: `jj diff` shows it and `jj restore <paths>` reverses it.',
+            confirmLabel: 'Apply the patch',
+            danger: true,
+          }),
         )
-        .click(Locator.attr('data-action', 'confirm'))
+        .resolve(AskConfirm, ImproveMessage.Confirmed())
         .expectExact(ApplyProposal.make({ id: 'p1' }))
         .resolve(ApplyProposal, ImproveMessage.Applied({ proposal: proposal({ status: 'applied', resolution: 'wrote two files' }) }))
         .expect(row('p1'))
@@ -119,7 +127,7 @@ describe('Settings › Improve on Effect UI', () => {
       const s = yield* HtmlScene.make(ImproveNoDeps, {})
       s.resolve(LoadProposals, twoProposals)
         .click(inRow('p1', 'apply'))
-        .click(Locator.attr('data-action', 'confirm'))
+        .resolve(AskConfirm, ImproveMessage.Confirmed())
         .resolve(
           ApplyProposal,
           ImproveMessage.Applied({

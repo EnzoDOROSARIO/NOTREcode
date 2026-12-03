@@ -4,7 +4,14 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { SearchHit, SessionMessage, SessionSummary } from '@maocode/sessions/contracts'
 import { Effect } from 'effect'
-import { ImportSession, PastSessionsMessage, PastSessionsNoDeps, SearchSessions, ShowSession } from '../src/web/views/islands/past-sessions-component.ts'
+import {
+  AskConfirm,
+  ImportSession,
+  PastSessionsMessage,
+  PastSessionsNoDeps,
+  SearchSessions,
+  ShowSession,
+} from '../src/web/views/islands/past-sessions-component.ts'
 
 /**
  * Settings › Past sessions (channel parity rank 7): the sessions of Claude Code, Codex, opencode and pi that
@@ -124,17 +131,19 @@ describe('Settings › Past sessions on Effect UI', () => {
         .click(Locator.attr('data-session-open', 'claude:abc'))
         .expectExact(ShowSession.make({ id: 'claude:abc', offset: 0 }))
         .resolve(ShowSession, PastSessionsMessage.Loaded({ session: session(), messages: [message()], next: null, append: false }))
-        // Import is the one write this section has, and it asks first.
-        .expect(Locator.attr('data-confirm-import', 'claude:abc'))
-        .toBeAbsent()
+        // Import is the one write this section has, and it asks a person first, in the page dialog.
         .click(Locator.attr('data-session-action', 'import'))
-        .expect(Locator.attr('data-confirm-import', 'claude:abc'))
-        .toExist()
-        .click(Locator.attr('data-action', 'confirm'))
+        .expectHas(
+          AskConfirm.make({
+            title: 'Import “Fix the flaky checkout test” as a thread?',
+            body: 'Its messages become a maocode thread, its tool calls and results as typed parts, redacted; its raw file stays as it is.',
+            confirmLabel: 'Import',
+            danger: false,
+          }),
+        )
+        .resolve(AskConfirm, PastSessionsMessage.Confirmed())
         .expectExact(ImportSession.make({ id: 'claude:abc' }))
         .resolve(ImportSession, PastSessionsMessage.Imported({ threadId: 'imported:abc', title: 'Fix the flaky checkout test' }))
-        .expect(Locator.attr('data-confirm-import', 'claude:abc'))
-        .toBeAbsent()
         .expect(Locator.attr('id', 'past-sessions-notice'))
         .toHaveText('Imported “Fix the flaky checkout test” as a thread. It is in the thread list.')
     }),

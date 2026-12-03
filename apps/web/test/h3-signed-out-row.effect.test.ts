@@ -4,7 +4,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { WebSession } from '@maocode/web-app/contracts'
 import { Effect } from 'effect'
-import { LoadSessions, SessionsMessage, SessionsNoDeps, SignOutThisDevice } from '../src/web/views/islands/sessions-component.ts'
+import { AskSignOut, LoadSessions, SessionsMessage, SessionsNoDeps, SignOutThisDevice } from '../src/web/views/islands/sessions-component.ts'
 
 /**
  * Settings › Signed-in browsers (work order H4): the row this page signed in with leaves the visible list the moment
@@ -44,8 +44,7 @@ describe('Settings › Signed-in browsers: the ended device leaves the list at o
       s.expect(Locator.attr('data-session-self', 'true')).toExist()
 
       s.click(action('sign-out'))
-      s.expect(Locator.text('Sign out this device? Its next call is refused, and only a fresh `mao web login` link signs it back in.')).toExist()
-      s.click(action('sign-out-confirm'))
+      s.resolve(AskSignOut, SessionsMessage.SignOut({ id: current }))
       s.expectHas(SignOutThisDevice.make({ id: current }))
       s.resolve(SignOutThisDevice, SessionsMessage.SignedOut({ id: current }))
 

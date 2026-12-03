@@ -2,7 +2,9 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { ApprovalMode as ModeSchema, approvalsGetMode, approvalsSetMode } from '@maocode/tools-core/contracts'
-import { Effect, Schema } from 'effect'
+import { Effect, Layer, Schema } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents, IslandParams } from '@maocode/web-plugin'
@@ -80,6 +82,39 @@ export class LoadMode extends Command.Service<LoadMode>()('approval-mode-island/
 }
 
 /** `approvals.setMode` on one thread; `mode: null` clears this thread's own setting and inherits again. */
+/** Full access asks first: a person answers it in the page dialog, and their answer is `Confirmed` or `Cancelled`. */
+export class AskConfirm extends Command.Service<AskConfirm>()('approval-mode-island/AskConfirm', {
+  args: { title: Schema.String, body: Schema.String, confirmLabel: Schema.String, danger: Schema.Boolean },
+  success: ApprovalModeMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({
+        title,
+        body,
+        confirmLabel,
+        danger,
+      }: {
+        readonly title: string
+        readonly body: string
+        readonly confirmLabel: string
+        readonly danger: boolean
+      }) =>
+        askPerson<typeof ApprovalModeMessage.Type>(dialogs, {
+          plugin: 'approvals',
+          title,
+          body,
+          confirmLabel,
+          tone: danger ? 'danger' : 'primary',
+          yes: ApprovalModeMessage.Confirmed(),
+          no: ApprovalModeMessage.Cancelled(),
+          busy: message => ApprovalModeMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
 export class SetMode extends Command.Service<SetMode>()('approval-mode-island/SetMode', {
   args: { level: Schema.Literals(['thread', 'project']), id: Schema.String, mode: Schema.NullOr(ModeSchema) },
   success: ApprovalModeMessage,
@@ -119,17 +154,6 @@ const styles = {
   choiceLabel: css.class({ fontWeight: 'medium', fontSize: 'sm' }),
   choiceHint: css.class({ color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
-  confirm: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1.5,
-    paddingBlock: 1.25,
-    paddingInline: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'danger',
-    borderRadius: 'md',
-  }),
 }
 
 const ApprovalModeModel = Schema.Struct({
@@ -174,32 +198,6 @@ const choiceFor = (mode: Mode) => choices.find(choice => choice.mode === mode)
 const scopeNote =
   'This mode governs the native agent’s guarded tools. A subscription CLI runtime (Codex, Claude Code, Vibe…) does not park an action for approval: it runs read-only and refuses the write, so ask the native agent to run it instead.'
 
-/** The full-access step: it is the only mode that removes every question, so it is confirmed, not applied. */
-const confirmView = ApprovalModeDef.fragment(h =>
-  h.div
-    .attr('data-confirm-full-access', '')
-    .attr('role', 'alertdialog')
-    .attr('aria-label', 'Turn on full access')
-    .class(styles.confirm)
-    .children(
-      h.p
-        .class(settingsNote)
-        .children(
-          'Full access asks nothing: file changes, commands, processes, code mode and MCP callers’ writes run without a question. Turn it on for this thread?',
-        ),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button' }, onPress: ApprovalModeMessage.Confirmed() })
-          .attr('data-action', 'confirm-full-access')
-          .class(buttonClasses.danger)
-          .children('Turn on full access'),
-        Button(h, { props: { type: 'button' }, onPress: ApprovalModeMessage.Cancelled() })
-          .attr('data-action', 'cancel-full-access')
-          .class(buttonClasses.secondarySm)
-          .children('Cancel'),
-      ),
-    ),
-)
-
 export const ApprovalModeNoDeps = ApprovalModeDef.make({
   init: $ =>
     $.set({ threadId: '', mode: null, source: null, choice: null, loaded: false, confirming: false, notice: '', refusal: '', error: '', busy: false }).run(
@@ -222,7 +220,15 @@ export const ApprovalModeNoDeps = ApprovalModeDef.make({
     ClickedApply: $ => {
       const { choice, loaded, busy, confirming } = $.model
       if (!loaded || busy || choice === null) return $.evolve({})
-      if (choice === 'full-access' && !confirming) return $.evolve({ confirming: true, error: '' })
+      if (choice === 'full-access' && !confirming)
+        return $.evolve({ confirming: true, error: '' }).run(
+          AskConfirm.make({
+            title: 'Turn on full access for this thread?',
+            body: 'Full access asks nothing: file changes, commands, processes, code mode and MCP callers’ writes run without a question.',
+            confirmLabel: 'Turn on full access',
+            danger: true,
+          }),
+        )
       return $.evolve({ confirming: false, busy: true, notice: '', error: '' }).run(SetMode.make({ level: 'thread', id: $.model.threadId, mode: choice }))
     },
     // Clearing this thread's own setting: the project's setting, then the default, applies again.
@@ -304,7 +310,6 @@ export const ApprovalModeNoDeps = ApprovalModeDef.make({
                 .children('Reset to the inherited mode'),
             )
           : [],
-        model.confirming ? confirmView(h) : [],
       )
   },
 })
@@ -313,6 +318,8 @@ export const ApprovalModeNoDeps = ApprovalModeDef.make({
  * The island module (`effect-ui/islands.ts` `load`): the component with its Commands, and the one upward event every
  * island has — nothing to report yet, since the mode is the panel's own data and no write navigates.
  */
-export const component = ApprovalModeNoDeps.pipe(Component.provide([LoadMode.layer, SetMode.layer], { local: true }))
+export const component = ApprovalModeNoDeps.pipe(
+  Component.provide([LoadMode.layer, SetMode.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))], { local: true }),
+)
 
 export const events = IslandEvents

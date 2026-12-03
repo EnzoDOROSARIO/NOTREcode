@@ -3,6 +3,8 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { webRevoke, webSessions, WebSession } from '@maocode/web-app/contracts'
 import { Context, Effect, Layer, Option, Schema } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
@@ -64,6 +66,29 @@ export class LoadSessions extends Command.Service<LoadSessions>()('sessions-isla
 }
 
 /** `web.revoke`: ends the session whose id the page kept, and nothing else. */
+/** Signing out is a person's decision, asked in the page dialog: a yes is `SignOut`, anything else keeps the session. */
+export class AskSignOut extends Command.Service<AskSignOut>()('sessions-island/AskSignOut', {
+  args: { id: Schema.String },
+  success: SessionsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({ id }: { readonly id: string }) =>
+        askPerson<typeof SessionsMessage.Type>(dialogs, {
+          plugin: 'web-app',
+          title: 'Sign out this device?',
+          body: 'Its next call is refused, and only a fresh `mao web login` link signs it back in.',
+          confirmLabel: 'Sign out',
+          tone: 'danger',
+          yes: SessionsMessage.SignOut({ id }),
+          no: SessionsMessage.Cancelled(),
+          busy: message => SessionsMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
 export class SignOutThisDevice extends Command.Service<SignOutThisDevice>()('sessions-island/SignOutThisDevice', {
   args: { id: Schema.String },
   success: SessionsMessage,
@@ -169,7 +194,7 @@ export const SessionsNoDeps = SessionsDef.make({
         error: '',
         busy: false,
       }),
-    ClickedSignOut: $ => $.evolve({ confirming: true, error: '' }),
+    ClickedSignOut: $ => ($.model.current === null ? $ : $.evolve({ confirming: true, error: '' }).run(AskSignOut.make({ id: $.model.current }))),
     Cancelled: $ => $.evolve({ confirming: false }),
     SignOut: ($, { id }) => $.evolve({ confirming: false, busy: true, error: '' }).run(SignOutThisDevice.make({ id })),
     SignedOut: ($, { id }) =>
@@ -214,25 +239,10 @@ export const SessionsNoDeps = SessionsDef.make({
         model.current === null || model.signedOutId !== null
           ? []
           : h.div.class(styles.actions).children(
-              model.confirming
-                ? [
-                    h.p
-                      .attr('id', 'sessions-confirm')
-                      .class(settingsNote)
-                      .children('Sign out this device? Its next call is refused, and only a fresh `mao web login` link signs it back in.'),
-                    Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SessionsMessage.SignOut({ id: model.current }) })
-                      .attr('data-sessions-action', 'sign-out-confirm')
-                      .class(buttonClasses.primarySm)
-                      .children('Sign out'),
-                    Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SessionsMessage.Cancelled() })
-                      .attr('data-sessions-action', 'cancel')
-                      .class(buttonClasses.secondarySm)
-                      .children('Cancel'),
-                  ]
-                : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SessionsMessage.ClickedSignOut() })
-                    .attr('data-sessions-action', 'sign-out')
-                    .class(buttonClasses.secondarySm)
-                    .children('Sign out this device'),
+              Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SessionsMessage.ClickedSignOut() })
+                .attr('data-sessions-action', 'sign-out')
+                .class(buttonClasses.secondarySm)
+                .children('Sign out this device'),
             ),
       ),
 })
@@ -245,4 +255,7 @@ export const SessionsEvents = IslandEvents
  * from the page's stored session. Nested provides, because an array is merged flat and its elements never see each
  * other: the outer `CurrentSession` is what the two command layers read.
  */
-export const Sessions = SessionsNoDeps.pipe(Component.provide([LoadSessions.layer, SignOutThisDevice.layer]), Component.provide(CurrentSession.layer))
+export const Sessions = SessionsNoDeps.pipe(
+  Component.provide([LoadSessions.layer, SignOutThisDevice.layer, AskSignOut.layer.pipe(Layer.provide(PageDialog.layer))]),
+  Component.provide(CurrentSession.layer),
+)

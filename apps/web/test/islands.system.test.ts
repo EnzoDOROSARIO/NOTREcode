@@ -655,9 +655,9 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
             if (phone(viewport)) yield* Effect.forEach(pastSessionsActions, selector => seeTouchTarget(page, selector), { discard: true })
             // Import is the one write the section has, and it asks first: the thread is made only once confirmed.
             yield* clickSelector(page, '[data-session-action="import"]')
-            yield* attach(page, '[data-confirm-import="claude:fixture-1"]')
+            yield* attach(page, '#page-dialog')
             yield* shoot('past-sessions-04-confirm')
-            yield* clickSelector(page, '[data-confirm-import="claude:fixture-1"] [data-action="confirm"]')
+            yield* clickSelector(page, '#page-dialog-confirm')
             yield* read(page, '#past-sessions-notice', 'as a thread. It is in the thread list.')
             yield* shoot('past-sessions-05-imported')
             yield* Effect.promise(() => page.close())

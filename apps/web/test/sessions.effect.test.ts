@@ -8,7 +8,7 @@ import type { TransportClient } from '@maocode/transport/client'
 import { webRevoke, webSessions, WebSession } from '@maocode/web-app/contracts'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import { CurrentSession, LoadSessions, SessionsMessage, SessionsNoDeps, SignOutThisDevice } from '../src/web/views/islands/sessions-component.ts'
+import { AskSignOut, CurrentSession, LoadSessions, SessionsMessage, SessionsNoDeps, SignOutThisDevice } from '../src/web/views/islands/sessions-component.ts'
 
 /**
  * Settings › Signed-in browsers (plans/17-verification-debt.md RL4): the page shows the browser session it signed in with and
@@ -82,13 +82,17 @@ describe('Settings › Signed-in browsers', () => {
     Effect.gen(function* () {
       const answered = connection({ sessions: { sessions: [session(), other] }, revoked: session({ revokedAt: start }) })
       const component = SessionsNoDeps.pipe(
-        Component.provide([LoadSessions.layer, SignOutThisDevice.layer]),
+        // The page dialog's yes, answered at once: this case is about the id the revoke carries.
+        Component.provide([
+          LoadSessions.layer,
+          SignOutThisDevice.layer,
+          AskSignOut.toLayer(Effect.succeed(({ id }) => Effect.succeed(SessionsMessage.SignOut({ id })))),
+        ]),
         Component.provide(Layer.succeed(CurrentSession, { id: Option.some(current) })),
       )
       const play = yield* HtmlPlay.make(component, {}).pipe(Effect.provide(TestHost.layer()), Effect.provideService(KernelClient, answered.client))
       yield* play.expect(Locator.attr('data-session', current)).toExist()
       yield* play.click(action('sign-out'))
-      yield* play.click(action('sign-out-confirm'))
       yield* play.expect(Locator.text('This device is signed out')).toExist()
       assert.deepStrictEqual(
         answered.calls.filter(call => call.operation === webRevoke.id),
@@ -109,9 +113,9 @@ describe('Settings › Signed-in browsers', () => {
 
       // The confirmation is the human step: one click on the panel never ends a signed-in session.
       s.click(action('sign-out'))
-      s.expect(Locator.text('Sign out this device? Its next call is refused, and only a fresh `mao web login` link signs it back in.')).toExist()
-      s.expectNone()
-      s.click(action('sign-out-confirm'))
+      // Asked in the page dialog: nothing runs before the person's yes.
+      s.expectExact(AskSignOut.make({ id: current }))
+      s.resolve(AskSignOut, SessionsMessage.SignOut({ id: current }))
       s.expectHas(SignOutThisDevice.make({ id: current }))
       s.resolve(SignOutThisDevice, SessionsMessage.SignedOut({ id: current }))
       s.expect(Locator.text('This device is signed out')).toExist()
@@ -133,7 +137,7 @@ describe('Settings › Signed-in browsers', () => {
       const s = yield* HtmlScene.make(SessionsNoDeps, {})
       s.resolve(LoadSessions, SessionsMessage.Loaded({ sessions: [session()], current }))
       s.click(action('sign-out'))
-      s.click(action('sign-out-confirm'))
+      s.resolve(AskSignOut, SessionsMessage.SignOut({ id: current }))
       s.expectHas(SignOutThisDevice.make({ id: current }))
       s.resolve(
         SignOutThisDevice,

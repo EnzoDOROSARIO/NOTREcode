@@ -2,7 +2,9 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { SearchHit, SessionMessage, SessionSummary, sessionsImport, sessionsSearch, sessionsShow } from '@maocode/sessions/contracts'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Layer, Schema, Stream } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
@@ -91,6 +93,39 @@ export class ShowSession extends Command.Service<ShowSession>()('past-sessions-i
 }
 
 /** `sessions.import`: this session as a thread, through `threads.import`; the raw file stays as it is. */
+/** Import asks first: a person answers it in the page dialog, and their answer is `Confirmed` or `Cancelled`. */
+export class AskConfirm extends Command.Service<AskConfirm>()('past-sessions-island/AskConfirm', {
+  args: { title: Schema.String, body: Schema.String, confirmLabel: Schema.String, danger: Schema.Boolean },
+  success: PastSessionsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({
+        title,
+        body,
+        confirmLabel,
+        danger,
+      }: {
+        readonly title: string
+        readonly body: string
+        readonly confirmLabel: string
+        readonly danger: boolean
+      }) =>
+        askPerson<typeof PastSessionsMessage.Type>(dialogs, {
+          plugin: 'sessions',
+          title,
+          body,
+          confirmLabel,
+          tone: danger ? 'danger' : 'primary',
+          yes: PastSessionsMessage.Confirmed(),
+          no: PastSessionsMessage.Cancelled(),
+          busy: message => PastSessionsMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
 export class ImportSession extends Command.Service<ImportSession>()('past-sessions-island/ImportSession', {
   args: { id: Schema.String },
   success: PastSessionsMessage,
@@ -165,19 +200,6 @@ const styles = {
   message: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, fontSize: 'sm', overflowWrap: 'anywhere' }),
   role: css.class({ color: 'fg-muted', fontSize: 'xs', textTransform: 'uppercase', letterSpacing: 'open' }),
   text: css.class({ margin: 0, whiteSpace: 'pre-wrap' }),
-  confirm: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1.5,
-    marginBottom: 1.25,
-    marginInline: 1.75,
-    paddingBlock: 1.25,
-    paddingInline: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'danger',
-    borderRadius: 'md',
-  }),
 }
 
 const PastSessionsModel = Schema.Struct({
@@ -274,33 +296,6 @@ const detailView = PastSessionsDef.fragment((h, model: PastSessionsModel, row: S
           .class(buttonClasses.secondarySm)
           .children('Import as a thread'),
       ),
-      model.pending === row.id ? confirmView(h, row) : [],
-    ),
-)
-
-/** The confirmation: one session, named, and nothing is written until the user answers it. */
-const confirmView = PastSessionsDef.fragment((h, row: SessionSummary) =>
-  h.div
-    .attr('data-confirm-import', row.id)
-    .attr('role', 'alertdialog')
-    .attr('aria-label', `Import ${row.title === '' ? row.id : row.title} as a thread`)
-    .class(styles.confirm)
-    .children(
-      h.p
-        .class(settingsNote)
-        .children(
-          `Import “${row.title === '' ? row.id : row.title}” as a thread? Its messages become a maocode thread, its tool calls and results as typed parts, redacted; ${row.path === null ? 'the source' : 'its raw file'} stays as it is.`,
-        ),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button' }, onPress: PastSessionsMessage.Confirmed() })
-          .attr('data-action', 'confirm')
-          .class(buttonClasses.secondarySm)
-          .children('Import'),
-        Button(h, { props: { type: 'button' }, onPress: PastSessionsMessage.Cancelled() })
-          .attr('data-action', 'cancel')
-          .class(buttonClasses.ghostXs)
-          .children('Cancel'),
-      ),
     ),
 )
 
@@ -376,7 +371,18 @@ export const PastSessionsNoDeps = PastSessionsDef.make({
       if (next === null || $.model.open === '' || $.model.more !== null) return $.evolve({})
       return $.evolve({ busy: true, error: '', more: next }).run(ShowSession.make({ id: $.model.open, offset: next }))
     },
-    ClickedImport: ($, { id }) => $.evolve({ pending: id, notice: '' }),
+    ClickedImport: ($, { id }) => {
+      const row = $.model.session?.id === id ? $.model.session : $.model.hits?.find(hit => hit.session.id === id)?.session
+      const name = row === undefined || row.title === '' ? id : row.title
+      return $.evolve({ pending: id, notice: '' }).run(
+        AskConfirm.make({
+          title: `Import “${name}” as a thread?`,
+          body: `Its messages become a maocode thread, its tool calls and results as typed parts, redacted; ${row?.path === null ? 'the source' : 'its raw file'} stays as it is.`,
+          confirmLabel: 'Import',
+          danger: false,
+        }),
+      )
+    },
     Cancelled: $ => $.evolve({ pending: '' }),
     Confirmed: $ => {
       const pending = $.model.pending
@@ -451,4 +457,6 @@ export const PastSessionsNoDeps = PastSessionsDef.make({
 export const PastSessionsEvents = IslandEvents
 
 /** Past sessions on Effect UI: its Commands read the archive and import through the page's connection. */
-export const PastSessions = PastSessionsNoDeps.pipe(Component.provide([SearchSessions.layer, ShowSession.layer, ImportSession.layer]))
+export const PastSessions = PastSessionsNoDeps.pipe(
+  Component.provide([SearchSessions.layer, ShowSession.layer, ImportSession.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))]),
+)

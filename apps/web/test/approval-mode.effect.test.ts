@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { ApprovalModeMessage, ApprovalModeNoDeps, LoadMode, SetMode } from '../src/web/views/islands/approval-mode-component.ts'
+import { ApprovalModeMessage, ApprovalModeNoDeps, AskConfirm, LoadMode, SetMode } from '../src/web/views/islands/approval-mode-component.ts'
 
 /**
  * The Approval mode panel (`plans/channel-parity.md`, rank 2): one thread's tool policy from `approvals.getMode`, and
@@ -91,15 +91,18 @@ describe('Approval mode on Effect UI', () => {
         .click(choice('full-access'))
         .click(apply())
         // The first click only asks: the confirmation is the second human step, and no write left the panel yet.
-        .expect(Locator.attr('data-confirm-full-access', ''))
-        .toExist()
-        .expect(Locator.text('Turn on full access'))
-        .toExist()
-        .click(button('Cancel'))
-        .expect(Locator.attr('data-confirm-full-access', ''))
-        .toBeAbsent()
+        .expectExact(
+          AskConfirm.make({
+            title: 'Turn on full access for this thread?',
+            body: 'Full access asks nothing: file changes, commands, processes, code mode and MCP callers’ writes run without a question.',
+            confirmLabel: 'Turn on full access',
+            danger: true,
+          }),
+        )
+        .resolve(AskConfirm, ApprovalModeMessage.Cancelled())
+        .expectNone()
         .click(apply())
-        .click(button('Turn on full access'))
+        .resolve(AskConfirm, ApprovalModeMessage.Confirmed())
         .expectExact(SetMode.make({ level: 'thread', id: thread, mode: 'full-access' }))
         .resolve(SetMode, ApprovalModeMessage.Applied({ level: 'thread', id: thread, mode: 'full-access' }))
         .expectExact(LoadMode)

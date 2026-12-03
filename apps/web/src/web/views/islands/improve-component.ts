@@ -2,7 +2,9 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { improveApply, improveDismiss, improveProposals, improveReview, Proposal } from '@maocode/self-improve/contracts'
-import { Effect, Schema } from 'effect'
+import { Effect, Layer, Schema } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
@@ -78,6 +80,39 @@ export class RunReview extends Command.Service<RunReview>()('improve-island/RunR
 }
 
 /** `improve.apply`: the one write. `confirm: true` is not a default anywhere: the section only sends it after its question. */
+/** Apply asks first: a person answers it in the page dialog, and their answer is `Confirmed` or `Cancelled`. */
+export class AskConfirm extends Command.Service<AskConfirm>()('improve-island/AskConfirm', {
+  args: { title: Schema.String, body: Schema.String, confirmLabel: Schema.String, danger: Schema.Boolean },
+  success: ImproveMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({
+        title,
+        body,
+        confirmLabel,
+        danger,
+      }: {
+        readonly title: string
+        readonly body: string
+        readonly confirmLabel: string
+        readonly danger: boolean
+      }) =>
+        askPerson<typeof ImproveMessage.Type>(dialogs, {
+          plugin: 'self-improve',
+          title,
+          body,
+          confirmLabel,
+          tone: danger ? 'danger' : 'primary',
+          yes: ImproveMessage.Confirmed(),
+          no: ImproveMessage.Cancelled(),
+          busy: message => ImproveMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
 export class ApplyProposal extends Command.Service<ApplyProposal>()('improve-island/ApplyProposal', {
   args: { id: Schema.String },
   success: ImproveMessage,
@@ -215,7 +250,6 @@ const applyNote = (proposal: ProposalRow, patch: boolean): string =>
 
 /** One row: what the proposal says, the evidence behind it, its proof, and the two questions it can ask. */
 const proposalRow = ImproveDef.fragment((h, model: ImproveModel, proposal: ProposalRow) => {
-  const patch = proposal.patch !== null
   return h.li
     .key(proposal.id)
     .attr('data-proposal', proposal.id)
@@ -261,60 +295,51 @@ const proposalRow = ImproveDef.fragment((h, model: ImproveModel, proposal: Propo
           .class(buttonClasses.secondarySm)
           .children('Dismiss'),
       ),
-      model.pending !== null && model.pending.id === proposal.id ? confirmView(h, model, proposal, patch) : [],
+      model.pending !== null && model.pending.id === proposal.id && model.pending.kind === 'dismiss' ? dismissView(h, model, proposal) : [],
     )
 })
 
-/** The one question a row can ask: Apply names the write and the way back, Dismiss asks for the reason it stores. */
-const confirmView = ImproveDef.fragment((h, model: ImproveModel, proposal: ProposalRow, patch: boolean) => {
-  const applying = model.pending !== null && model.pending.kind === 'apply'
-  return h.div
+/**
+ * Dismiss asks for the reason it stores, so it is a form in the row; Apply is a yes or no, asked in the page dialog
+ * (`AskConfirm`) with the write it makes and the way back.
+ */
+const dismissView = ImproveDef.fragment((h, model: ImproveModel, proposal: ProposalRow) =>
+  h.div
     .attr('data-confirm', proposal.id)
-    .attr('role', 'alertdialog')
-    .attr('aria-label', `${applying ? 'Apply' : 'Dismiss'} ${proposal.title}`)
+    .attr('role', 'group')
+    .attr('aria-label', `Dismiss ${proposal.title}`)
     .class(styles.confirm)
     .children(
       h.p
         .attr('data-confirm-note', proposal.id)
         .class(settingsNote)
+        .children(`Dismiss “${proposal.title}”? Its key is proposed again only after new evidence arrives, and the reason is kept beside it.`),
+      h.label
+        .class(styles.field)
+        .attr('for', 'improve-reason')
         .children(
-          applying
-            ? applyNote(proposal, patch)
-            : `Dismiss “${proposal.title}”? Its key is proposed again only after new evidence arrives, and the reason is kept beside it.`,
+          'Reason',
+          h.input
+            .attr('id', 'improve-reason')
+            .attr('type', 'text')
+            .attr('aria-label', 'Why this proposal is dismissed')
+            .attr('placeholder', 'one provider outage, already fixed by hand…')
+            .class(styles.reasonField)
+            .value(model.reason)
+            .on('input', ({ value }) => ImproveMessage.TypedReason({ value })),
         ),
-      applying
-        ? []
-        : h.label
-            .class(styles.field)
-            .attr('for', 'improve-reason')
-            .children(
-              'Reason',
-              h.input
-                .attr('id', 'improve-reason')
-                .attr('type', 'text')
-                .attr('aria-label', 'Why this proposal is dismissed')
-                .attr('placeholder', 'one provider outage, already fixed by hand…')
-                .class(styles.reasonField)
-                .value(model.reason)
-                .on('input', ({ value }) => ImproveMessage.TypedReason({ value })),
-            ),
       h.div.class(styles.actions).children(
-        applying
-          ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ImproveMessage.Confirmed() })
-              .attr('data-action', 'confirm')
-              .class(buttonClasses.danger)
-              .children('Apply the patch')
-          : Button(h, { props: { type: 'button', disabled: model.busy || model.reason.trim() === '' }, onPress: ImproveMessage.Confirmed() })
-              .attr('data-reason-confirm', proposal.id)
-              .class(buttonClasses.danger)
-              .children('Dismiss'),
+        Button(h, { props: { type: 'button', disabled: model.busy || model.reason.trim() === '' }, onPress: ImproveMessage.Confirmed() })
+          .attr('data-reason-confirm', proposal.id)
+          .class(buttonClasses.danger)
+          .children('Dismiss'),
         Button(h, { props: { type: 'button' }, onPress: ImproveMessage.Cancelled() })
           .attr('data-action', 'cancel')
           .class(buttonClasses.ghostXs)
           .children('Cancel'),
       ),
-    )
-})
+    ),
+)
 
 /** The review's answer: how many proposals it raised, and what it could not do in this pass. */
 const reviewedNotice = (created: number, warnings: ReadonlyArray<string>): string =>
@@ -352,7 +377,19 @@ export const ImproveNoDeps = ImproveDef.make({
     TypedReason: ($, { value }) => $.evolve({ reason: value }),
     ClickedReview: $ => $.evolve({ busy: true, notice: '', error: '' }).run(RunReview.make({})),
     // One question at a time: choosing the other question on the same row asks that one instead, and the reason starts empty.
-    ClickedApply: ($, { id }) => $.evolve({ pending: { id, kind: 'apply' }, reason: '', notice: '', error: '' }),
+    ClickedApply: ($, { id }) => {
+      const proposal = $.model.proposals.find(row => row.id === id)
+      if (proposal === undefined) return $.evolve({})
+      const [title = '', ...rest] = applyNote(proposal, proposal.patch !== null).split('? ')
+      return $.evolve({ pending: { id, kind: 'apply' }, reason: '', notice: '', error: '' }).run(
+        AskConfirm.make({
+          title: `${title}?`,
+          body: rest.join('? '),
+          confirmLabel: proposal.patch === null ? 'Accept' : 'Apply the patch',
+          danger: proposal.patch !== null,
+        }),
+      )
+    },
     ClickedDismiss: ($, { id }) => $.evolve({ pending: { id, kind: 'dismiss' }, reason: '', notice: '', error: '' }),
     Cancelled: $ => $.evolve({ pending: null, reason: '' }),
     Confirmed: $ => {
@@ -398,4 +435,6 @@ export const ImproveNoDeps = ImproveDef.make({
 export const ImproveEvents = IslandEvents
 
 /** Improve on Effect UI: its Commands read, review and settle through the page's connection. */
-export const Improve = ImproveNoDeps.pipe(Component.provide([LoadProposals.layer, RunReview.layer, ApplyProposal.layer, DismissProposal.layer]))
+export const Improve = ImproveNoDeps.pipe(
+  Component.provide([LoadProposals.layer, RunReview.layer, ApplyProposal.layer, DismissProposal.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))]),
+)
