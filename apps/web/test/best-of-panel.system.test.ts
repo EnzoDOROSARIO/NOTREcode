@@ -192,19 +192,19 @@ describe('Best-of panel', () => {
               yield* seeTouchTarget(page, '[data-best-of-keep-one="0"]')
             }
 
-            // Keep asks first: the confirm names the two workspaces that would go, by path, and nothing is removed yet.
+            // Keep asks first, in the page dialog: it names the two workspaces that would go, by path, and nothing is removed yet.
             yield* clickOn(page, '[data-best-of-keep-one="0"]')
-            yield* seeVisible(page, '[data-best-of-confirm]', 30_000)
-            const confirm = yield* textOf(page, '[data-best-of-confirm]')
-            assert.include(confirm, 'Keeping candidate 1', 'the confirm names the attempt it keeps')
-            const loses = yield* Effect.promise(() => page.locator('[data-best-of-loses]').allTextContents())
-            assert.strictEqual(loses.length, 2, 'the confirm lists the two attempts whose workspaces go')
-            // A thread workspace is a directory of its own (`<project>-threads/thread-<id>`): the confirm names it, not "a workspace".
-            for (const loser of loses) assert.include(loser, 'thread-', `the confirm names the workspace path that goes (${loser})`)
+            yield* seeVisible(page, '#page-dialog', 30_000)
+            const confirm = yield* textOf(page, '#page-dialog')
+            assert.include(confirm, 'Keep candidate 1', 'the question names the attempt it keeps')
+            const loses = confirm.split('\n').filter(line => /^\d+\. /u.test(line.trim()))
+            assert.strictEqual(loses.length, 2, `the question lists the two attempts whose workspaces go (${confirm})`)
+            // A thread workspace is a directory of its own (`<project>-threads/thread-<id>`): the question names it, not "a workspace".
+            for (const loser of loses) assert.include(loser, 'thread-', `the question names the workspace path that goes (${loser})`)
             yield* paths.shoot(page, `${viewport.name}-best-of-03-confirm.png`)
 
-            // Pressing Discard the others is what removes them, and each outcome is drawn.
-            yield* clickOn(page, '[data-best-of-action="discard"]')
+            // Answering Discard the others is what removes them, and each outcome is drawn.
+            yield* clickOn(page, '#page-dialog-confirm')
             yield* seeVisible(page, '#best-of-notice', 60_000)
             const notice = yield* textOf(page, '#best-of-notice')
             assert.include(notice, 'Kept candidate 1', `the notice names what was kept (${notice})`)
