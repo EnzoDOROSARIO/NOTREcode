@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { Composer, ComposerEvents, ComposerMessage, Mentions, receive, SharedDraft } from '../src/web/views/composer-component.ts'
+import { Composer, ComposerEvents, ComposerMessage, Mentions, SharedDraft, TrayScroll, receive } from '../src/web/views/composer-component.ts'
 import { type ComposerFacts, composerChannels } from '../src/web/views/composer-facts.ts'
 
 /**
@@ -13,6 +13,7 @@ import { type ComposerFacts, composerChannels } from '../src/web/views/composer-
  */
 
 const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
+  busyEnter: 'queue',
   scope: '',
   threadId: 't1',
   draft: '',
@@ -69,9 +70,21 @@ describe('the composer reports what the person does', () => {
       const s = yield* opened('p-files')
       s.subscription(
         'facts',
-        ComposerMessage.Received({ facts: facts({ pending: [{ name: 'notes.txt', mediaType: 'text/plain', size: 2048, dataUrl: 'data:,' }] }) }),
+        ComposerMessage.Received({
+          facts: facts({
+            pending: [
+              { name: 'notes.txt', mediaType: 'text/plain', size: 2048, dataUrl: 'data:,' },
+              { name: 'chart.png', mediaType: 'image/png', size: 4096, dataUrl: 'data:image/png;base64,AA==' },
+            ],
+          }),
+        }),
       )
-      s.expect(Locator.attr('data-part', 'pending-file')).toHaveText(/notes\.txt.*2 KB/u)
+      // DSH's strip: a tile per file, scrolled by its own ‹ ›.
+      s.expectMount(TrayScroll({}))
+      s.expect(Locator.attr('data-part', 'pending-file')).toHaveCount(2)
+      s.expect(Locator.attr('data-part', 'file-name')).toHaveText('notes.txt')
+      // An image's tile opens the gallery on it; a file's has none to open.
+      s.click(HtmlLocator.role('button', { name: 'Open chart.png' })).emitted(ComposerEvents.OpenedPending({ index: 1 }))
       s.click(HtmlLocator.role('button', { name: 'Remove notes.txt' })).emitted(ComposerEvents.RemovedFile({ index: 0 }))
     }),
   )

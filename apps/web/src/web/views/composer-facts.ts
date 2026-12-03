@@ -15,10 +15,12 @@ export const ComposerFacts = Schema.Struct({
   busy: Schema.Boolean,
   runId: Schema.String,
   pending: Schema.Array(Pending),
+  /** What Enter does while a turn runs (`web.busyEnter`): queue the draft, or steer the turn. */
+  busyEnter: Schema.Literals(['queue', 'steer']),
 })
 export type ComposerFacts = typeof ComposerFacts.Type
 
-const emptyFacts: ComposerFacts = { scope: '', threadId: '', draft: '', busy: false, runId: '', pending: [] }
+const emptyFacts: ComposerFacts = { scope: '', threadId: '', draft: '', busy: false, runId: '', pending: [], busyEnter: 'queue' }
 
 const sameFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
   left.scope === right.scope &&
@@ -26,7 +28,8 @@ const sameFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
   left.draft === right.draft &&
   left.busy === right.busy &&
   left.runId === right.runId &&
-  left.pending === right.pending
+  left.pending === right.pending &&
+  left.busyEnter === right.busyEnter
 
 /** One channel per thread tab, by the layout's panel id. */
 export const composerChannels = makePanelChannels({ empty: emptyFacts, same: sameFacts })

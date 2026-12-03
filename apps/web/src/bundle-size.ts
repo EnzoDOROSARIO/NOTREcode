@@ -216,8 +216,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  *
  * Both together (the model chip's marks and the pane menu's icons share the entry chunk): entry 49 100 → 49 300 for
  * 49 295 B gz, initial 338 600 for 338 586 B gz, measured after the two landed on one line.
+ *
+ * Initial 338 600 → 339 200 for round 3's C4: 338 586 → 339 135 B gz. The seat's queue icon and its touch-only
+ * alternatives, `web.busyEnter`, and a thread's kept draft read as the thread opens (`draft-store.ts`), all on the first
+ * frame of a thread.
  */
-export const webBudgets = { entryGzipBytes: 49_300, initialGzipBytes: 338_600 } as const
+export const webBudgets = { entryGzipBytes: 49_300, initialGzipBytes: 339_200 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

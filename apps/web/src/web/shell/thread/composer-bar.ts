@@ -41,6 +41,17 @@ const roundBase = {
 const styles = {
   seat: css.class({ display: 'inline-flex', flex: 'none' }),
   ghost: css.class(roundBase, { borderColor: 'border-strong', color: 'fg', _hover: { backgroundColor: 'bg-hover' }, '&:disabled': { opacity: 0.5 } }),
+  // The other ways to send while a turn runs: a keyboard has Alt+Enter and Mod+Enter, so only a touch screen (or a
+  // phone) draws them beside the seat, as DSH's seat stands alone on a desktop.
+  alternative: css.class(roundBase, {
+    display: 'none',
+    borderColor: 'border-strong',
+    color: 'fg',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&:disabled': { opacity: 0.5 },
+    touch: { display: 'inline-flex' },
+    phone: { display: 'inline-flex' },
+  }),
   send: css.class(roundBase, {
     backgroundColor: 'fg',
     color: 'bg',
@@ -96,40 +107,40 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
       }),
     ]
   if (empty) return [seat(stop)]
+  // The seat does what Enter does (`web.busyEnter`): DSH's queue icon by default, the steer arrow when Enter steers.
+  const queues = model.busyEnter === 'queue'
+  const queue: ButtonSpec = {
+    id: queues ? 'send' : 'queue',
+    label: `Queue for after this turn (${queues ? 'Enter' : 'Alt+Enter'})`,
+    icon: iconMasks.queue,
+    tone: queues ? styles.send : styles.alternative,
+    disabled: model.threadId === '',
+    message: ThreadViewMessage.SubmittedQueue(),
+  }
+  const steer: ButtonSpec = {
+    id: queues ? 'steer' : 'send',
+    label: `Steer at the next step (${queues ? 'Alt+Enter' : 'Enter'})`,
+    icon: iconMasks.steer,
+    tone: queues ? styles.alternative : styles.send,
+    disabled: noRun,
+    message: ThreadViewMessage.Submitted({}),
+  }
   return [
-    iconButton(h, stop, wrap),
+    iconButton(h, { ...stop, tone: styles.alternative }, wrap),
     iconButton(
       h,
       {
         id: 'steer-now',
         label: 'Interrupt and send now (⌘/Ctrl+Enter)',
         icon: iconMasks.now,
-        tone: styles.ghost,
+        tone: styles.alternative,
         disabled: noRun,
         message: ThreadViewMessage.SubmittedNow(),
       },
       wrap,
     ),
-    iconButton(
-      h,
-      {
-        id: 'steer',
-        label: 'Steer at the next step (Alt+Enter)',
-        icon: iconMasks.steer,
-        tone: styles.ghost,
-        disabled: noRun,
-        message: ThreadViewMessage.Submitted({}),
-      },
-      wrap,
-    ),
-    seat({
-      id: 'send',
-      label: 'Queue for after this turn (Enter)',
-      icon: iconMasks.clock,
-      tone: styles.send,
-      disabled: model.threadId === '',
-      message: ThreadViewMessage.SubmittedQueue(),
-    }),
+    iconButton(h, queues ? steer : queue, wrap),
+    seat(queues ? queue : steer),
   ]
 }
 

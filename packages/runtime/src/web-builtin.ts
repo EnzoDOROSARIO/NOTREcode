@@ -24,6 +24,13 @@ const WebConfig = Schema.Struct({
       default: 'folded',
     }),
   ),
+  busyEnter: Schema.optionalKey(
+    Schema.Literals(['queue', 'steer']).annotate({
+      description:
+        'What Enter does in a thread while a turn runs: queue the message for after the turn, or steer the turn at its next step. Alt+Enter does the other; Mod+Enter interrupts and sends now. Every open page follows a change.',
+      default: 'queue',
+    }),
+  ),
   statusChips: Schema.optionalKey(
     Schema.Struct({
       order: Schema.Array(Schema.String),

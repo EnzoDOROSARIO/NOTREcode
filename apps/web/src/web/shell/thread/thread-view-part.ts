@@ -25,6 +25,7 @@ import { type Item, type SteerStatus, timelineItems, timelinePage, windowItems, 
 import { Attachments, maxPending, Pending, PickedFile } from '../../views/attachments.ts'
 import type { ComposerEvents } from '../../views/composer-component.ts'
 import { composerChannels } from '../../views/composer-facts.ts'
+import { keepDraft, readDraft } from '../../views/draft-store.ts'
 import { Starters } from '../../views/starters-mount.ts'
 import { RecentThread, remember } from '../../views/recent-threads.ts'
 import type { TimelineEvents } from '../../views/timeline-component.ts'
@@ -109,6 +110,8 @@ export const ThreadViewModel = Schema.Struct({
   queued: Schema.Number,
   /** `web.toolCalls: open`: a finished turn's work starts open instead of folded (Settings, `mao config set`). */
   foldsOpen: Schema.Boolean,
+  /** What Enter does while a turn runs (`web.busyEnter`). */
+  busyEnter: Schema.Literals(['queue', 'steer']),
   /** The image the gallery shows (its attachment uri); `''` while it is closed. */
   gallery: Schema.String,
   /** Where the reader had read this thread when it opened (`threads.seen`): the "Since you left" line stays there. */
@@ -171,7 +174,7 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** `agent.queue.add` answered: the draft waits in the dock's queue (or went at once when the turn had ended). */
   QueuedMessage: {},
   /** `web.toolCalls` now, and after every settings change from any client. */
-  ReceivedFoldPreference: { open: Schema.Boolean },
+  ReceivedPreferences: { foldsOpen: Schema.Boolean, busyEnter: Schema.Literals(['queue', 'steer']) },
   ReceivedSeen: { thread: Schema.String, seq: Schema.Number },
   /** The gallery: an image opened (a thumbnail, `page.thread.image.open`), the next or previous one, or closed. */
   OpenedImage: { uri: Schema.String },
@@ -673,8 +676,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     }
     case 'QueuedMessage':
       return only({ ...model, queued: model.queued + 1 })
-    case 'ReceivedFoldPreference':
-      return only({ ...model, foldsOpen: message.open })
+    case 'ReceivedPreferences':
+      return only({ ...model, foldsOpen: message.foldsOpen, busyEnter: message.busyEnter })
     case 'OpenedImage':
       return only({ ...model, gallery: imagesOf(model).some(image => image.uri === message.uri) ? message.uri : model.gallery })
     case 'SteppedImage': {
@@ -838,14 +841,20 @@ const returns: Stream.Stream<ThreadViewMessage> = Stream.callback<ThreadViewMess
   ).pipe(Effect.andThen(Effect.never)),
 )
 
-/** `web.toolCalls` now and after every settings change; a page without the config plugin keeps folds folded. */
-const foldPreference: Stream.Stream<ThreadViewMessage, never, KernelClient> = Stream.unwrap(
+/**
+ * The web settings the view follows, now and after every settings change: `web.toolCalls` (folded or open) and
+ * `web.busyEnter` (what Enter does while a turn runs). A page without the config plugin keeps the defaults.
+ */
+const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = Stream.unwrap(
   loadChunk(() => import('@maocode/config/contracts')).pipe(
     Effect.flatMap(contracts =>
       KernelClient.use(client => {
-        const read = client.invoke(contracts.configGet, { key: 'web.toolCalls' }).pipe(
-          Effect.map(result => ThreadViewMessage.ReceivedFoldPreference({ open: result.settings[0]?.value === 'open' })),
-          Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedFoldPreference({ open: false }))),
+        const valueOf = (key: string) => client.invoke(contracts.configGet, { key }).pipe(Effect.map(result => result.settings[0]?.value))
+        const read = Effect.all([valueOf('web.toolCalls'), valueOf('web.busyEnter')], { concurrency: 2 }).pipe(
+          Effect.map(([folds, enter]) =>
+            ThreadViewMessage.ReceivedPreferences({ foldsOpen: folds === 'open', busyEnter: enter === 'steer' ? 'steer' : 'queue' }),
+          ),
+          Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedPreferences({ foldsOpen: false, busyEnter: 'queue' }))),
         )
         return Effect.succeed(Stream.concat(Stream.make(undefined), client.stream(contracts.configChanges, {})).pipe(Stream.mapEffect(() => read)))
       }),
@@ -858,7 +867,7 @@ const subscriptions = <M>(
   wrap: (message: ThreadViewMessage) => M,
   prefix = '',
 ): ReadonlyArray<Subscription.Subscription<M, KernelClient>> => [
-  Subscription.make(`${prefix}toolCalls`, foldPreference.pipe(Stream.map(wrap))),
+  Subscription.make(`${prefix}preferences`, preferences.pipe(Stream.map(wrap))),
   ...(model.threadId === ''
     ? []
     : [
@@ -912,6 +921,7 @@ const emptyModel: ThreadViewModel = {
   steers: {},
   queued: 0,
   foldsOpen: false,
+  busyEnter: 'queue',
   seen: { thread: '', seq: 0 },
   reported: 0,
   gallery: '',
@@ -926,8 +936,11 @@ const emptyModel: ThreadViewModel = {
   replay: false,
 }
 
-/** A fresh view, and its open-time read of who this page is and the default agent. */
-const init = (): ThreadViewStep => ({ model: emptyModel, commands: [LoadContext.make()] })
+/** A fresh view with the New thread page's kept draft, and its open-time read of who this page is and the default agent. */
+const init = (): ThreadViewStep => {
+  const kept = readDraft('')
+  return { model: kept === null ? emptyModel : { ...emptyModel, draft: kept.draft, pending: kept.pending }, commands: [LoadContext.make()] }
+}
 
 /** The slice the shell writes when the user picks a thread (or starts one: an empty id): a fresh view, same identity. */
 export const openThread = (
@@ -938,8 +951,11 @@ export const openThread = (
 ): ThreadViewModel => {
   const recent = remember({ recent: current.recent, left: { threadId: current.threadId, messages: current.messages, thumbs: current.thumbs } })
   const shown = recent.find(entry => entry.threadId === threadId)
+  const kept = readDraft(threadId)
   return {
     ...emptyModel,
+    draft: kept?.draft ?? '',
+    pending: kept?.pending ?? [],
     messages: shown?.messages ?? [],
     thumbs: shown?.thumbs ?? {},
     recent,
@@ -1038,13 +1054,19 @@ const fromTimeline = (event: typeof TimelineEvents.Type): ThreadViewMessage => {
 }
 
 /** The thread's images the page has loaded, in the order they were sent: what the gallery walks. */
-const imagesOf = (model: ThreadViewModel) =>
-  model.messages.flatMap(message =>
+/** A file still in the composer, as the gallery names it: it has no artifact uri until it is sent. */
+const pendingUri = (index: number) => `pending:${index}`
+
+/** Every image the gallery steps through: the thread's, then the ones attached to the draft (DSH's strip opens it too). */
+const imagesOf = (model: ThreadViewModel) => [
+  ...model.messages.flatMap(message =>
     message.parts.flatMap(part => {
       const src = part._tag === 'AttachmentRef' && Attachments.isImage(part.mediaType) ? model.thumbs[part.uri] : undefined
       return part._tag !== 'AttachmentRef' || src === undefined || src === '' ? [] : [{ uri: part.uri, name: part.name ?? part.uri, src }]
     }),
-  )
+  ),
+  ...model.pending.flatMap((file, index) => (Attachments.isImage(file.mediaType) ? [{ uri: pendingUri(index), name: file.name, src: file.dataUrl }] : [])),
+]
 
 /** The gallery over the timeline, drawn only while an image is open: its chunk loads with the first one. */
 const galleryView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {
@@ -1079,6 +1101,8 @@ const fromComposer = (event: typeof ComposerEvents.Type): ThreadViewMessage => {
       return ThreadViewMessage.SubmittedQueue()
     case 'RemovedFile':
       return ThreadViewMessage.RemovedFile({ index: event.index })
+    case 'OpenedPending':
+      return ThreadViewMessage.OpenedImage({ uri: pendingUri(event.index) })
   }
 }
 
@@ -1143,7 +1167,10 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     busy: model.busy,
     runId: model.runId,
     pending: model.pending,
+    busyEnter: model.busyEnter,
   })
+  // DSH keeps a thread's unsent draft and files across a switch and a reload: this browser holds them (`draft-store.ts`).
+  keepDraft(model.threadId, model.draft, model.pending)
   return h.div
     .key(`composer:${inputs.panel}`)
     .attr('data-composer-island', '')

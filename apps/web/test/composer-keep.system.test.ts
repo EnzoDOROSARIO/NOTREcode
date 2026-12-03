@@ -1,0 +1,105 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Page } from '@playwright/test'
+import { Effect } from 'effect'
+import { invokeOperation } from '@maocode/kernel-test/child'
+import { fill, openSession, platform, press, seeText, type Viewport } from './dev-session.ts'
+
+/**
+ * Owner round 3, slice C4 (DSH's composer): a thread's unsent draft and its files survive a switch to another thread
+ * and a reload; the files sit in a strip of tiles that scrolls with its ‹ › and opens the gallery on an image; and while a
+ * turn runs, Enter (and the seat) do what `web.busyEnter` says, queue by default, steer when set.
+ */
+
+const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
+
+/** A 1×1 PNG: twelve of them overflow the strip on a desktop card. */
+const picture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+
+const tiles = (page: Page) => Effect.promise(() => page.locator('#attachment-tray [data-part="pending-file"]').count())
+const draftOf = (page: Page) => Effect.promise(() => page.locator('#message-draft').inputValue())
+const seatLabel = (page: Page) => Effect.promise(() => page.locator('[data-part="composer-seat"] button').getAttribute('aria-label'))
+
+describe('web: the composer keeps its draft, strips its files and follows web.busyEnter', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'keeps a draft and its files across a thread switch and a reload, scrolls and opens them, and seats Queue or Steer',
+      () =>
+        Effect.gen(function* () {
+          const { open, paths, pageErrors } = yield* openSession(
+            JSON.stringify([{ text: ['Hi.'] }, { text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'note' } }] }]),
+          )
+          const page = yield* open(desktop)
+          yield* fill(page, '#message-draft', 'First')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* seeText(page, '#messages', 'Hi.')
+
+          // A draft and twelve pictures, through the `+` menu's File.
+          yield* fill(page, '#message-draft', 'kept words')
+          const chooser = page.waitForEvent('filechooser')
+          yield* Effect.promise(() => page.locator('#attach').click())
+          yield* Effect.promise(() => page.locator('[data-mention="command"]', { hasText: '/file' }).click())
+          yield* Effect.promise(async () =>
+            (await chooser).setFiles(Array.from({ length: 12 }, (_, index) => ({ name: `shot-${index + 1}.png`, mimeType: 'image/png', buffer: picture }))),
+          )
+          yield* Effect.promise(() => page.locator('#attachment-tray [data-part="pending-file"]').nth(11).waitFor())
+
+          // The strip scrolls: › shows while there is more to the right, and ‹ once it moved.
+          yield* Effect.promise(() => page.locator('[data-part="tray-next"]').waitFor({ state: 'visible', timeout: 5_000 }))
+          assert.isFalse(yield* Effect.promise(() => page.locator('[data-part="tray-back"]').isVisible()), 'nothing to go back to yet')
+          yield* paths.shoot(page, 'web-thread-ux/composer-strip-desktop.png')
+          yield* Effect.promise(() => page.locator('[data-part="tray-next"]').click())
+          yield* Effect.promise(() => page.locator('[data-part="tray-back"]').waitFor({ state: 'visible', timeout: 5_000 }))
+
+          // A tile opens the gallery on its picture.
+          yield* Effect.promise(() => page.getByRole('button', { name: 'Open shot-12.png' }).click())
+          yield* seeText(page, '[data-part="gallery-count"]', '12 of 12 · shot-12.png')
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
+
+          // Another thread and back: the draft and the files are still there.
+          const thread = new URL(page.url()).searchParams.get('thread') ?? ''
+          yield* Effect.promise(() => page.locator('#new-thread').click())
+          yield* Effect.promise(() => page.waitForFunction(() => new URL(location.href).searchParams.get('thread') === null, null, { timeout: 10_000 }))
+          assert.strictEqual(yield* draftOf(page), '', 'the New thread page has its own (empty) draft')
+          yield* Effect.promise(() => page.locator(`#threads [data-thread="${thread}"]`).click())
+          yield* Effect.promise(() =>
+            page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('#message-draft')?.value === 'kept words', null, { timeout: 10_000 }),
+          )
+          assert.strictEqual(yield* tiles(page), 12, 'the files came back with the draft')
+
+          // A reload: the same.
+          yield* Effect.promise(() => page.reload())
+          yield* Effect.promise(() =>
+            page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('#message-draft')?.value === 'kept words', null, { timeout: 15_000 }),
+          )
+          assert.strictEqual(yield* tiles(page), 12, 'the files survive a reload')
+
+          // Sent with its files: the kept draft empties with the field.
+          yield* fill(page, '#message-draft', 'Write a note')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* seeText(page, '#approval', 'Demo write')
+
+          // A turn is running: Enter queues by default, and the seat says so with DSH's queue icon.
+          yield* fill(page, '#message-draft', 'after that')
+          assert.strictEqual(yield* seatLabel(page), 'Queue for after this turn (Enter)')
+          yield* paths.shoot(page, 'web-thread-ux/composer-queue-seat-desktop.png')
+          // `web.busyEnter: steer`, written as Settings writes it: the open page follows the setting, and the seat steers.
+          const server = (yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))) ?? ''
+          const token = (yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))) ?? ''
+          yield* invokeOperation({ server, token, operation: 'config.set', input: { key: 'web.busyEnter', value: 'steer' } })
+          yield* Effect.promise(() =>
+            page.waitForFunction(
+              () => document.querySelector('[data-part="composer-seat"] button')?.getAttribute('aria-label') === 'Steer at the next step (Enter)',
+              null,
+              {
+                timeout: 15_000,
+              },
+            ),
+          )
+          assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').getAttribute('placeholder')), 'Steer the turn at its next step')
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: one dev process, Chromium, two scripted turns, a reload and a config write.
+      120_000,
+    )
+  })
+})

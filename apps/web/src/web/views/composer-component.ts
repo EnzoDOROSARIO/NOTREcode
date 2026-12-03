@@ -1,8 +1,9 @@
 import { Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Effect, Schema, Stream } from 'effect'
-import { classes, phoneTargets } from '../design/common.ts'
+import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
+import { iconMasks } from '../icons.ts'
 import { Attachments, type Pending } from './attachments.ts'
 import { ComposerFacts, composerChannels } from './composer-facts.ts'
 import { adoptDrawn } from './echoes.ts'
@@ -31,6 +32,7 @@ export const ComposerMessage = UiSchema.TaggedEnum({
   SubmittedNow: {},
   SubmittedQueue: {},
   RemovedFile: { index: Schema.Number },
+  OpenedPending: { index: Schema.Number },
 })
 export type ComposerMessage = typeof ComposerMessage.Type
 
@@ -41,7 +43,46 @@ export const ComposerEvents = UiSchema.TaggedEnum({
   SubmittedNow: {},
   SubmittedQueue: {},
   RemovedFile: { index: Schema.Number },
+  /** A pending image's tile: the gallery opens on it (`pending:<index>`). */
+  OpenedPending: { index: Schema.Number },
 })
+
+/**
+ * DSH's strip of attachments scrolls sideways: its ‹ and › move it by most of its width, and each shows only while
+ * there is more that way. The strip's own scroll state, so the Model never holds a pixel offset.
+ */
+export const TrayScroll = Mount.makeStream('ComposerTrayScroll', { args: {} }, (element: Element) =>
+  Stream.callback<never>(() =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const strip = element.querySelector('[data-part="tray-strip"]')
+        const back = element.querySelector('[data-part="tray-back"]')
+        const next = element.querySelector('[data-part="tray-next"]')
+        if (!(strip instanceof HTMLElement) || !(back instanceof HTMLElement) || !(next instanceof HTMLElement)) return () => undefined
+        const mark = () => {
+          back.hidden = strip.scrollLeft <= 1
+          next.hidden = strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 1
+        }
+        const step = (direction: number) => () => strip.scrollBy({ left: direction * strip.clientWidth * 0.8, behavior: 'smooth' })
+        const toBack = step(-1)
+        const toNext = step(1)
+        const observer = new ResizeObserver(mark)
+        observer.observe(strip)
+        strip.addEventListener('scroll', mark, { passive: true })
+        back.addEventListener('click', toBack)
+        next.addEventListener('click', toNext)
+        mark()
+        return () => {
+          observer.disconnect()
+          strip.removeEventListener('scroll', mark)
+          back.removeEventListener('click', toBack)
+          next.removeEventListener('click', toNext)
+        }
+      }),
+      remove => Effect.sync(remove),
+    ).pipe(Effect.andThen(Effect.never)),
+  ),
+)
 
 /**
  * The `@` completion binds the field, its list and its keys (`mention-composer.ts`, loaded with this mount). It reports
@@ -80,40 +121,94 @@ const styles = {
     _placeholder: { color: 'fg-subtle' },
     phone: { paddingInline: 1.5 },
   }),
-  tray: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, paddingInline: 1.5, paddingTop: 1.5 }),
-  chip: css.class({
-    position: 'relative',
+  // DSH's strip: square tiles in one row that scrolls sideways, with ‹ › over its edges.
+  tray: css.class({ position: 'relative', paddingInline: 1.5, paddingTop: 1.5 }),
+  strip: css.class({
     display: 'flex',
-    alignItems: 'center',
     gap: 1,
-    maxWidth: '220px',
-    minHeight: '44px',
-    paddingBlock: 0.5,
-    paddingInline: 1,
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+    overflowX: 'auto',
+    scrollSnapType: 'x proximity',
+    scrollbarWidth: 'none',
+    '&::-webkit-scrollbar': { display: 'none' },
+  }),
+  tile: css.class({
+    position: 'relative',
+    flex: 'none',
+    width: '64px',
+    height: '64px',
+    scrollSnapAlign: 'start',
+    overflow: 'hidden',
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
     borderRadius: 'lg',
     backgroundColor: 'bg-muted',
-    fontSize: 'xs',
-    color: 'fg-muted',
+    _hover: { '& > [data-part="tray-remove"]': { opacity: 1 } },
+    phone: { width: '72px', height: '72px' },
   }),
-  chipName: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
-  chipMeta: css.class({ flex: 'none', whiteSpace: 'nowrap' }),
-  thumb: css.class({ flex: 'none', width: '36px', height: '36px', borderRadius: 'md', objectFit: 'cover', backgroundColor: 'bg' }),
+  open: css.class({ display: 'block', width: '100%', height: '100%', padding: 0, border: 0, backgroundColor: 'transparent', cursor: 'zoom-in' }),
+  image: css.class({ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }),
+  fileTile: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 0.25,
+    width: '100%',
+    height: '100%',
+    paddingInline: 0.5,
+    color: 'fg-muted',
+    fontSize: '2xs',
+  }),
+  fileName: css.class({ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
   remove: css.class({
-    flex: 'none',
-    minWidth: '28px',
-    minHeight: '28px',
+    position: 'absolute',
+    top: '3px',
+    right: '3px',
+    display: 'grid',
+    placeItems: 'center',
+    width: '20px',
+    height: '20px',
+    padding: 0,
     border: 0,
     borderRadius: 'full',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
+    backgroundColor: 'bg-inverse',
+    color: 'fg-inverse',
     font: 'inherit',
+    fontSize: 'xs',
     cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    phone: { minWidth: '44px', minHeight: '44px' },
+    opacity: 0,
+    transitionProperty: 'opacity',
+    transitionDuration: 'fast',
+    '&:focus-visible': { opacity: 1 },
+    touch: { opacity: 1, width: '28px', height: '28px' },
+    phone: { opacity: 1 },
   }),
+  arrow: css.class({
+    position: 'absolute',
+    top: 'calc(50% + 6px)',
+    transform: 'translateY(-50%)',
+    display: 'grid',
+    placeItems: 'center',
+    width: '32px',
+    height: '32px',
+    padding: 0,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'full',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'control',
+    cursor: 'pointer',
+    '&[hidden]': { display: 'none' },
+  }),
+  arrowBack: css.class({ left: '4px' }),
+  arrowNext: css.class({ right: '4px' }),
+  flip: css.class({ transform: 'rotate(180deg)' }),
 }
 
 const ComposerModel = Schema.Struct({
@@ -152,35 +247,67 @@ export const Composer = ComposerDef.make({
     SubmittedNow: $ => $.emit(ComposerEvents.SubmittedNow()),
     SubmittedQueue: $ => $.emit(ComposerEvents.SubmittedQueue()),
     RemovedFile: ($, { index }) => $.emit(ComposerEvents.RemovedFile({ index })),
+    OpenedPending: ($, { index }) => $.emit(ComposerEvents.OpenedPending({ index })),
   },
   view: (h, model) => {
     const facts = model.facts
     const id = (base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
+    const tile = (file: Pending, index: number) =>
+      h.li
+        .key(`${index}:${file.name}`)
+        .class(styles.tile)
+        .attr('data-part', 'pending-file')
+        .attr('title', `${file.name} · ${Attachments.sizeLabel(file.size)}`)
+        .children(
+          Attachments.isImage(file.mediaType)
+            ? h.button
+                .attr('type', 'button')
+                .class(styles.open)
+                .attr('aria-label', `Open ${file.name}`)
+                .on('click', ComposerMessage.OpenedPending({ index }))
+                .children(h.img.class(styles.image).attr('src', file.dataUrl).attr('alt', ''))
+            : h.span
+                .class(styles.fileTile)
+                .children(
+                  h.span.class(iconMasks.attach).attr('aria-hidden', 'true'),
+                  h.span.class(styles.fileName).attr('data-part', 'file-name').children(file.name),
+                  h.span.children(Attachments.sizeLabel(file.size)),
+                ),
+          h.button
+            .attr('type', 'button')
+            .class(styles.remove)
+            .attr('data-part', 'tray-remove')
+            .attr('aria-label', `Remove ${file.name}`)
+            .on('click', ComposerMessage.RemovedFile({ index }))
+            .children('×'),
+        )
     const tray = (pending: ReadonlyArray<Pending>) =>
       pending.length === 0
         ? h.div.attr('id', id('attachment-tray')).attr('hidden', '')
-        : h.ul
+        : h.div
             .attr('id', id('attachment-tray'))
             .class(styles.tray)
-            .attr('aria-label', 'Attachments')
+            .onMount(TrayScroll({}).pipe(Mount.map(() => Component.noop)))
             .children(
-              ...pending.map((file, index) =>
-                h.li
-                  .key(`${index}:${file.name}`)
-                  .class(styles.chip)
-                  .attr('data-part', 'pending-file')
-                  .children(
-                    ...(Attachments.isImage(file.mediaType) ? [h.img.class(styles.thumb).attr('src', file.dataUrl).attr('alt', '')] : []),
-                    h.span.class(styles.chipName).attr('title', file.name).children(file.name),
-                    h.span.class(styles.chipMeta).children(Attachments.sizeLabel(file.size)),
-                    h.button
-                      .attr('type', 'button')
-                      .class(classes(styles.remove, phoneTargets))
-                      .attr('aria-label', `Remove ${file.name}`)
-                      .on('click', ComposerMessage.RemovedFile({ index }))
-                      .children('×'),
-                  ),
-              ),
+              h.ul
+                .class(styles.strip)
+                .attr('data-part', 'tray-strip')
+                .attr('aria-label', 'Attachments')
+                .children(...pending.map(tile)),
+              h.button
+                .attr('type', 'button')
+                .class(classes(styles.arrow, styles.arrowBack))
+                .attr('data-part', 'tray-back')
+                .attr('aria-label', 'Earlier attachments')
+                .attr('hidden', '')
+                .children(h.span.class(classes(iconMasks.chevron, styles.flip)).attr('aria-hidden', 'true')),
+              h.button
+                .attr('type', 'button')
+                .class(classes(styles.arrow, styles.arrowNext))
+                .attr('data-part', 'tray-next')
+                .attr('aria-label', 'Later attachments')
+                .attr('hidden', '')
+                .children(h.span.class(iconMasks.chevron).attr('aria-hidden', 'true')),
             )
 
     return h.div.children(
@@ -203,7 +330,11 @@ export const Composer = ComposerDef.make({
             // DSH's field says what it takes: the two keys that open its menus ride along after the words.
             .attr(
               'placeholder',
-              facts.busy ? 'Queue a message for after this turn' : `${facts.threadId === '' ? 'Ask anything' : 'Reply'}   @ mention · / commands`,
+              facts.busy
+                ? facts.busyEnter === 'queue'
+                  ? 'Queue a message for after this turn'
+                  : 'Steer the turn at its next step'
+                : `${facts.threadId === '' ? 'Ask anything' : 'Reply'}   @ mention · / commands`,
             )
             .attr('rows', '1')
             .value(model.draft)
@@ -212,12 +343,15 @@ export const Composer = ComposerDef.make({
               'keydown',
               ({ key, shift, alt, meta, ctrl, composing }) => {
                 if (composing) return undefined
-                // While a turn runs (DSH): Enter queues the draft for after it, Alt+Enter steers the turn at its next
-                // step, Mod+Enter interrupts it and sends now.
-                if (key === 'Enter' && alt && !shift && facts.busy) return ComposerMessage.Submitted()
+                // While a turn runs (DSH): Enter does what `web.busyEnter` says (queue by default, or steer at the next
+                // step), Alt+Enter the other, Mod+Enter interrupts the turn and sends now.
+                const queue = ComposerMessage.SubmittedQueue()
+                const steer = ComposerMessage.Submitted()
+                if (key === 'Enter' && alt && !shift && facts.busy) return facts.busyEnter === 'queue' ? steer : queue
                 if (key !== 'Enter' || shift || alt) return undefined
                 if (facts.busy && (meta || ctrl)) return ComposerMessage.SubmittedNow()
-                return facts.busy ? ComposerMessage.SubmittedQueue() : ComposerMessage.Submitted()
+                if (!facts.busy) return ComposerMessage.Submitted()
+                return facts.busyEnter === 'queue' ? queue : steer
               },
               { preventDefault: true },
             ),

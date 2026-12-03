@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { Page } from '@playwright/test'
-import { count, engine, fill, openSession, platform, press, seeText, seeVisible, text, type Viewport } from './dev-session.ts'
+import { count, engine, fill, openSession, platform, press, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * AT4 (plans/17): the clipboard tests above paste a synthetic `ClipboardEvent`, so they prove the handler and not the
@@ -98,7 +98,7 @@ describe('web: an image pasted from the real clipboard', () => {
             yield* seeVisible(page, '#attachment-tray [data-part="pending-file"] img')
             assert.strictEqual(yield* count(page, '#attachment-tray [data-part="pending-file"]', ''), 1, 'one pasted image')
             const pasted = yield* srcOf(page, '#attachment-tray [data-part="pending-file"] img')
-            const name = yield* text(page, '#attachment-tray [data-part="pending-file"] span[title]')
+            const name = (yield* Effect.promise(() => page.locator('#attachment-tray [data-part="pending-file"]').getAttribute('title'))) ?? ''
             assert.isTrue((pasted ?? '').startsWith('data:image/png;base64,'), `the chip previews the pasted PNG, not text (${String(pasted?.slice(0, 40))})`)
             assert.match(name, /\.png/u, 'the chip names the pasted file')
             yield* shoot('01-composer')
