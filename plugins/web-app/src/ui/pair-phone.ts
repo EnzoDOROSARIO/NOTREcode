@@ -146,7 +146,7 @@ export const PairPhoneNoDeps = PairPhoneDef.make({
         .attr('data-panel-page', '')
         .class(panelClasses.pageLane)
         .children(
-          PanelParts.header(h, { title: "Pair a phone", subtitle: "Open this installation on a phone with a one-time code." }),
+          PanelParts.header(h, { title: 'Pair a phone', subtitle: 'Open this installation on a phone with a one-time code.' }),
           model.error === '' ? [] : PanelParts.error(h, { message: model.error, id: 'pair-phone-error' }),
           model.pairing === null
             ? h.div.children(
@@ -156,7 +156,9 @@ export const PairPhoneNoDeps = PairPhoneDef.make({
                   .children(model.busy ? 'Making a code…' : 'Show a pairing code'),
               )
             : pairingView(h, model, model.pairing),
-          model.pairing === null ? h.p.class(panelClasses.note).children('The phone must reach this server: on the same network, or through its public URL.') : [],
+          model.pairing === null
+            ? h.p.class(panelClasses.note).children('The phone must reach this server: on the same network, or through its public URL.')
+            : [],
         ),
     ),
 })

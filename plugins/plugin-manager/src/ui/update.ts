@@ -341,7 +341,7 @@ export const UpdateMaocodeNoDeps = UpdateDef.make({
         .attr('data-panel-page', '')
         .class(panelClasses.pageLane)
         .children(
-          PanelParts.header(h, { title: "Update maocode", subtitle: "This checkout against its upstream: check, then update in one step." }),
+          PanelParts.header(h, { title: 'Update maocode', subtitle: 'This checkout against its upstream: check, then update in one step.' }),
           model.error === '' ? [] : PanelParts.error(h, { message: model.error, id: 'update-error' }),
           model.status === null ? h.p.class(panelClasses.note).children(headlineOf(null)) : checkView(h, model, model.status),
           model.applied === null ? [] : appliedView(h, model, model.applied),
