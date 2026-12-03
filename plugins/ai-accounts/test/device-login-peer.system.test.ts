@@ -43,14 +43,32 @@ const noClis: NonNullable<AiAccountsOptions['cli']> = {
 
 const as = (id: string, kind: 'human' | 'agent' = 'human'): Invocation => ({ participant: { id, kind }, scope: {}, correlationId: `corr-${id}` })
 
-const onNode = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provide(effect, NodeServices.layer)
+/**
+ * A case on Node, with Copilot's credentials unset: the Codex login scrubs only Codex's own, the fixture refuses every one,
+ * and a CI runner exports `GITHUB_TOKEN`, which would reach the start and the status check alike.
+ */
+const onNode = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.provide(
+    withEnvironment(
+      [
+        ['COPILOT_GITHUB_TOKEN', undefined],
+        ['GH_TOKEN', undefined],
+        ['GITHUB_TOKEN', undefined],
+      ],
+      effect,
+    ),
+    NodeServices.layer,
+  )
 
-/** The fixture reads its behaviour from its environment; the child inherits it, and no later test sees it. */
-const withEnvironment = <A, E, R>(entries: ReadonlyArray<readonly [string, string]>, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+/** The fixture reads its behaviour from its environment (`undefined` unsets a name); the child inherits it, and no later test sees it. */
+const withEnvironment = <A, E, R>(entries: ReadonlyArray<readonly [string, string | undefined]>, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
   Effect.acquireUseRelease(
     Effect.sync(() => {
       const saved = entries.map(([name]) => [name, globalThis.process.env[name]] as const)
-      for (const [name, value] of entries) globalThis.process.env[name] = value
+      for (const [name, value] of entries) {
+        if (value === undefined) delete globalThis.process.env[name]
+        else globalThis.process.env[name] = value
+      }
       return saved
     }),
     () => effect,
