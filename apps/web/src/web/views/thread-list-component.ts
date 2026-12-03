@@ -115,6 +115,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** The shell's facts, from its channel: which row is current, which threads another panel already shows. */
   ReceivedShell: { snapshot: ShellSnapshot },
   Selected: { threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean },
+  /** A row pressed with a mouse or pen: the layout drags it once it moves past the tab threshold, a click stays a click. */
+  PressedRow: { threadId: Schema.String, title: Schema.String, x: Schema.Number, y: Schema.Number },
   StartedNew: {},
   ReceivedPage: { threads: Schema.Array(Thread), next: Schema.NullOr(Schema.String), append: Schema.Boolean },
   TypedQuery: { value: Schema.String },
@@ -194,6 +196,8 @@ export type ThreadListMessage = typeof ThreadListMessage.Type
 /** What the list tells the shell: the thread the user picked, or that they want a new one (the same three outcomes). */
 export const ThreadListEvents = UiSchema.TaggedEnum({
   Selected: { threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean },
+  /** A row pressed where it may be dragged into the layout (`page.thread.open` with `to` is the drop). */
+  Pressed: { threadId: Schema.String, title: Schema.String, x: Schema.Number, y: Schema.Number },
   StartedNew: {},
   Archived: { threadId: Schema.String },
 })
@@ -1429,6 +1433,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
       )
       return ids.length === 0 ? next : next.run(MarkRead.make({ ids }))
     },
+    PressedRow: ($, { threadId, title, x, y }) => $.emit(ThreadListEvents.Pressed({ threadId, title, x, y })),
     StartedNew: $ => {
       searchWriter.cancel()
       PageUrl.write({ q: null })
@@ -2088,6 +2093,15 @@ export const ThreadListNoDeps = ThreadListDef.make({
       })
     }
 
+    /**
+     * A row pressed with a mouse's or pen's primary button may become a drag into the layout. A finger keeps the list's
+     * scroll and its long-press menu; the phone landing and selection mode keep the press to themselves.
+     */
+    const pressedRow = (thread: Thread, pointer: { readonly button: number; readonly x: number; readonly y: number; readonly pointerType: string }) =>
+      pointer.button === 0 && (pointer.pointerType === 'mouse' || pointer.pointerType === 'pen') && !model.compact && !model.selecting
+        ? ThreadListMessage.PressedRow({ threadId: thread.id, title: thread.title, x: pointer.x, y: pointer.y })
+        : undefined
+
     const rowBody = (thread: Thread) => {
       if (model.renaming?.threadId === thread.id)
         return [
@@ -2124,8 +2138,8 @@ export const ThreadListNoDeps = ThreadListDef.make({
           .attr('aria-current', thread.id === model.activeThreadId ? 'page' : undefined)
           .on('click', ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false }))
           .on('dblclick', ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title }))
-          .on('pointerdown', ({ button }) =>
-            button === 1 ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true }) : undefined,
+          .on('pointerdown', pointer =>
+            pointer.button === 1 ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true }) : pressedRow(thread, pointer),
           )
           .on(
             'keydown',

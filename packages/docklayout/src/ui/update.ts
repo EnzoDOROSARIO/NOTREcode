@@ -1,7 +1,7 @@
 import { Command, Subscription } from '@effect/ui'
 import { Duration, Effect, Layer, Queue, Schema, Stream } from 'effect'
 import { stepGesture } from '../gesture.ts'
-import { type GestureState, idleGesture } from '../gesture-schema.ts'
+import { type GestureState, idleGesture, type PanelSource } from '../gesture-schema.ts'
 import { documentVersion, LayoutDocument } from '../layout/document.ts'
 import { Layouts } from '../layout/ops.ts'
 import { type DockSide, type DropTarget, emptyLayout, type Layout, minimumFraction, type Panel, type SplitNode } from '../layout/schema.ts'
@@ -313,6 +313,28 @@ const branchAt = (root: SplitNode | null, path: ReadonlyArray<number>) => {
 
 const branchSizes = (layout: Layout, path: ReadonlyArray<number>): ReadonlyArray<number> => branchAt(layout.root, path)?.children.map(child => child.size) ?? []
 
+/** A panel dragged in from outside and where it would land. */
+export interface SourceDrop {
+  readonly source: PanelSource
+  readonly to: DropTarget
+}
+
+/**
+ * The outside panel `message` drops, and where: a release while one is dragged over a target. A host reads it before
+ * handing the message on, to open the panel through its own command; the layout alone opens it the same way.
+ */
+const droppedSource = (model: LayoutModel, message: LayoutMessage): SourceDrop | undefined => {
+  const context = model.gesture.context
+  if (message._tag !== 'PointerReleased' || model.gesture.value !== 'dragging' || context.source === null || context.target === null) return undefined
+  return { source: context.source, to: context.target }
+}
+
+/** The `OpenedPanel` a drop is: a new tab at the target, or the open instance moved there. */
+const openingAt = (drop: SourceDrop): Opened => {
+  const fields = { kind: drop.source.kind, params: drop.source.params, to: drop.to, move: true }
+  return LayoutMessage.OpenedPanel(drop.source.title === undefined ? fields : { ...fields, title: drop.source.title })
+}
+
 export interface LayoutPartOptions<R> {
   readonly registry: Registry<R>
   /** What a device with no saved layout (and Reset) shows. Default: nothing open. */
@@ -495,10 +517,12 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     const model = opened.menu === null ? opened : { ...opened, menu: null }
     const key = identity(message)
     const existing = key === undefined ? undefined : Object.values(model.layout.panels).find(panel => identity(panel) === key)
+    const moved =
+      existing === undefined || message.to === undefined || message.move !== true
+        ? model.layout
+        : Layouts.movePanel(model.layout, { panel: existing.id, to: message.to })
     if (existing !== undefined)
-      return commit(model, Layouts.activatePanel(model.layout, { panel: existing.id }), [
-        FocusSelector.make({ selector: tabSelector(existing.id, model.phone) }),
-      ])
+      return commit(model, Layouts.activatePanel(moved, { panel: existing.id }), [FocusSelector.make({ selector: tabSelector(existing.id, model.phone) })])
     const into = openTarget(model)
     const group = into === undefined ? undefined : model.layout.groups[into]
     const focused = group === undefined ? undefined : model.layout.panels[group.active]
@@ -552,6 +576,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
   const released = (model: LayoutModel): LayoutStep => {
     const gesture = model.gesture
     const next = { ...model, gesture: stepGesture(gesture, { type: 'release' }) }
+    const drop = droppedSource(model, LayoutMessage.PointerReleased())
+    if (drop !== undefined) return open(next, openingAt(drop))
     if (gesture.value === 'dragging' && gesture.context.panel !== null && gesture.context.target !== null)
       return commit(next, Layouts.movePanel(model.layout, { panel: gesture.context.panel, to: gesture.context.target }))
     if (gesture.value === 'resizing' || gesture.value === 'movingFloat') return step({ ...next, revision: model.revision + 1 })
@@ -603,6 +629,11 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         return step({ ...model, notice: message.message })
       case 'OpenedPanel':
         return open(model, message)
+      // A phone draws no drop targets, and zen hides every other place a drop could go.
+      case 'PressedSource':
+        return model.phone || model.zen !== null
+          ? step(model)
+          : step({ ...model, gesture: stepGesture(model.gesture, { type: 'pressSource', source: message.source, x: message.x, y: message.y }), menu: null })
       case 'PressedTab': {
         if (message.button !== 0) return step(model)
         // A rail item is shown by its click (`ClickedRail`), which also collapses the dock it already shows.
@@ -758,6 +789,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
 
   /** What the shell asks of the layout from its own update: each helper is the layout's own Message, applied. */
   const helpers = {
+    droppedSource,
     open: (model: LayoutModel, input: Omit<Opened, '_tag'>) => layoutUpdate(model, LayoutMessage.OpenedPanel(input)),
     reset: (model: LayoutModel) => layoutUpdate(model, LayoutMessage.ResetLayout()),
     apply: (model: LayoutModel, document: LayoutDocument) => layoutUpdate(model, LayoutMessage.AppliedDocument({ document })),

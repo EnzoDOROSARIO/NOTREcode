@@ -146,6 +146,63 @@ describe('layout update', () => {
     expect(current().layout.groups.g3?.panels).toEqual(['p0'])
   })
 
+  it('drags a panel in from outside onto a group edge: a split opens it there, and a press without a drag opens nothing', async () => {
+    const { part, send, current } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    const source = { kind: 'thread', params: { threadId: 't7' }, title: 'Seven' }
+    const target = { _tag: 'Edge', group: 'g1', edge: 'right' } as const
+    send(LayoutMessage.PressedSource({ source, x: 10, y: 10 }))
+    send(LayoutMessage.PointerMoved({ x: 12, y: 11, target, extent: 0, width: 800, height: 600 }))
+    send(LayoutMessage.PointerReleased())
+    expect(Object.keys(current().layout.panels), 'a click is not a drop').toEqual(['p0'])
+    send(LayoutMessage.PressedSource({ source, x: 10, y: 10 }))
+    send(LayoutMessage.PointerMoved({ x: 400, y: 300, target, extent: 0, width: 800, height: 600 }))
+    expect(current().gesture).toMatchObject({ value: 'dragging', context: { panel: null, source, target } })
+    expect(part.helpers.droppedSource(current(), LayoutMessage.PointerReleased())).toEqual({ source, to: target })
+    expect(part.helpers.droppedSource(current(), LayoutMessage.GestureCancelled())).toBeUndefined()
+    send(LayoutMessage.PointerReleased())
+    expect(current().gesture.value).toBe('idle')
+    expect(current().layout.root).toEqual({
+      _tag: 'Branch',
+      orientation: 'row',
+      children: [
+        { size: 0.5, node: { _tag: 'Leaf', group: 'g1' } },
+        { size: 0.5, node: { _tag: 'Leaf', group: 'g3' } },
+      ],
+    })
+    expect(current().layout.groups.g3).toEqual({ id: 'g3', panels: ['p2'], active: 'p2' })
+    expect(current().layout.panels.p2).toEqual({ id: 'p2', kind: 'thread', params: { threadId: 't7' }, title: 'Seven' })
+    expect(current().layout.active).toBe('g3')
+  })
+
+  it('moves the open instance of a dragged-in panel to the drop instead of opening a second one', async () => {
+    const { send, current } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: 't1' } }))
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    send(LayoutMessage.PressedSource({ source: { kind: 'thread', params: { threadId: 't1' } }, x: 0, y: 0 }))
+    send(LayoutMessage.PointerMoved({ x: 0, y: 300, target: { _tag: 'Edge', group: 'g1', edge: 'bottom' }, extent: 0, width: 800, height: 600 }))
+    send(LayoutMessage.PointerReleased())
+    expect(Object.keys(current().layout.panels)).toEqual(['p0', 'p2'])
+    expect(current().layout.root).toMatchObject({ _tag: 'Branch', orientation: 'column' })
+    expect(current().layout.groups.g1?.panels).toEqual(['p2'])
+    expect(Layouts.activePanel(current().layout)?.id).toBe('p0')
+  })
+
+  it('offers no drag from outside on a phone, and Escape cancels one', async () => {
+    const { send, current } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    const source = { kind: 'thread', params: { threadId: 't1' } }
+    send(LayoutMessage.PressedSource({ source, x: 0, y: 0 }))
+    send(LayoutMessage.PointerMoved({ x: 100, y: 0, target: { _tag: 'Root', edge: 'left' }, extent: 0, width: 800, height: 600 }))
+    const layout = current().layout
+    send(LayoutMessage.GestureCancelled())
+    send(LayoutMessage.PointerReleased())
+    expect(current().layout).toBe(layout)
+    send(LayoutMessage.ChangedViewport({ phone: true }))
+    send(LayoutMessage.PressedSource({ source, x: 0, y: 0 }))
+    expect(current().gesture.value).toBe('idle')
+  })
+
   it('cancels a drag with Escape and ignores a secondary button', async () => {
     const { send, current } = await setup()
     send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))

@@ -1,3 +1,4 @@
+import { DropTarget } from '@maocode/docklayout/tree'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { processesPanel } from '@maocode/processes/ui-metadata'
 import { Result, Schema } from 'effect'
@@ -150,6 +151,25 @@ const themeRows: ReadonlyArray<PaletteEntry<{ readonly mode?: (typeof themeModes
   { key: 'warm', label: 'Theme: warm', keywords: 'appearance palette stone', input: { name: 'warm' }, onQuery: true },
   { key: 'contrast', label: 'Theme: high contrast', keywords: 'appearance accessibility palette', input: { name: 'contrast' }, onQuery: true },
 ]
+
+interface ThreadTab {
+  kind: string
+  params: { threadId: string }
+  title?: string
+  to?: DropTarget
+  move?: boolean
+}
+
+/** The tab `page.thread.open` opens beside the focused one, or at `to` (a drop), where an open tab of the thread moves. */
+const threadTab = (input: { readonly threadId: string; readonly title?: string | undefined; readonly to?: DropTarget | undefined }) => {
+  const opened: ThreadTab = { kind: shellKinds.thread, params: { threadId: input.threadId } }
+  if (input.title !== undefined) opened.title = input.title
+  if (input.to !== undefined) {
+    opened.to = input.to
+    opened.move = true
+  }
+  return LayoutMessage.OpenedPanel(opened)
+}
 
 /** The thread the chrome acts on, as an island's `threadId` param: `''` when no thread tab is open. */
 const focusedThreadId = (model: ShellModel): string => model.threads[model.currentPanel]?.threadView.threadId ?? ''
@@ -712,19 +732,16 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Open a thread',
     description:
-      'Shows a thread (`threads.list` / `threads.search` give ids) in the focused thread tab, or in a new tab beside it with `newTab: true`. The thread is not changed.',
-    input: Schema.Struct({ threadId: Schema.String, title: Schema.optionalKey(Schema.String), newTab: Schema.optionalKey(Schema.Boolean) }),
+      'Shows a thread (`threads.list` / `threads.search` give ids) in the focused thread tab, in a new tab beside it with `newTab: true`, or at a place in the layout with `to`, as dropping its thread list row there does: `{ _tag: "Edge", group, edge: "right" }` splits that group, `{ _tag: "Center", group }` adds a tab to it, `{ _tag: "Root", edge }` docks at the layout edge (group ids are in page.state). A thread already open in a tab moves there. The thread is not changed.',
+    input: Schema.Struct({
+      threadId: Schema.String,
+      title: Schema.optionalKey(Schema.String),
+      newTab: Schema.optionalKey(Schema.Boolean),
+      to: Schema.optionalKey(DropTarget),
+    }),
     run: call =>
-      call.input.newTab === true
-        ? [
-            call.m.GotPanelsMessage({
-              message: LayoutMessage.OpenedPanel({
-                kind: shellKinds.thread,
-                params: { threadId: call.input.threadId },
-                ...(call.input.title === undefined ? {} : { title: call.input.title }),
-              }),
-            }),
-          ]
+      call.input.newTab === true || call.input.to !== undefined
+        ? [call.m.GotPanelsMessage({ message: threadTab(call.input) })]
         : [call.m.PaletteRan({ action: { _tag: 'SwitchThread', threadId: call.input.threadId, title: call.input.title ?? '' } })],
     // The palette's thread rows are `threads.search` hits (views/palette.ts): each runs this action.
   }),

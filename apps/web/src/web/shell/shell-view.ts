@@ -139,6 +139,15 @@ export const makeShellView = (options: ShellViewOptions) => {
                 return ShellMessage.GotThreadListMessage({
                   message: ThreadListMessage.Selected({ threadId: event.threadId, title: event.title, newTab: event.newTab }),
                 })
+              // The layout takes the press: past the drag threshold the row is dragged over its drop targets.
+              case 'Pressed':
+                return toPanels(
+                  LayoutMessage.PressedSource({
+                    source: { kind: shellKinds.thread, params: { threadId: event.threadId }, title: event.title },
+                    x: event.x,
+                    y: event.y,
+                  }),
+                )
               case 'Archived':
                 return ShellMessage.GotThreadListMessage({ message: ThreadListMessage.Archived({ threadId: event.threadId }) })
               case 'StartedNew':

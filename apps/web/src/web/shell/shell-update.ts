@@ -2,7 +2,7 @@ import { Command, Component } from '@effect/ui'
 import type { DialogHost } from '@maocode/ui-control/dialog'
 import type { Registry } from '@maocode/docklayout/ui/body'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
-import { layoutCommands, makeLayoutPart } from '@maocode/docklayout/ui/update'
+import { layoutCommands, makeLayoutPart, type SourceDrop } from '@maocode/docklayout/ui/update'
 import { Effect, Layer, Schema } from 'effect'
 import { EmptyActions } from '../empty-actions.ts'
 import { promptInstall } from '../install.ts'
@@ -612,6 +612,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'GotProfilesMessage':
         return step({ ...model, profiles: ChromeParts.profilesUpdate(model.profiles, message.message) })
       case 'GotPanelsMessage': {
+        const drop = layout.helpers.droppedSource(model.panels, message.message)
+        if (drop !== undefined && drop.source.kind === shellKinds.thread) return droppedThread(model, drop)
         const next = layout.layoutUpdate(model.panels, message.message)
         return step({ ...model, panels: next.model }, lifted(next.commands, toPanels))
       }
@@ -625,6 +627,18 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         )
       }
     }
+  }
+
+  /**
+   * A thread list row dropped on the layout runs `page.thread.open` with the drop target, the command an agent or a test
+   * runs for the same result (golden rule 12); the layout only ends its gesture.
+   */
+  const droppedThread = (model: ShellModel, drop: SourceDrop): ShellStep => {
+    const settled = layout.layoutUpdate(model.panels, LayoutMessage.GestureCancelled())
+    const threadId = drop.source.params['threadId']
+    if (typeof threadId !== 'string' || threadId === '') return step({ ...model, panels: settled.model })
+    const input = drop.source.title === undefined ? { threadId, to: drop.to } : { threadId, title: drop.source.title, to: drop.to }
+    return runCommand({ ...model, panels: settled.model }, { id: pageCommandId('thread.open'), input })
   }
 
   const islandAsked = (model: ShellModel, message: IslandHostMessage): ShellStep =>

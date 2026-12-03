@@ -759,10 +759,14 @@ const readStream = (
   source: Stream.Stream<ThreadViewMessage, never, KernelClient>,
 ): Stream.Stream<ThreadViewMessage, never, KernelClient> => (replay ? directStreams.stream(key, source) : liveStreams.stream(key, source))
 
-const watchMessages = (threadId: string, opened: number, replay: boolean) =>
+/**
+ * `prefix` is the panel's (`subscriptions`): each panel counts its own opens, so a thread another panel showed a moment
+ * ago under the same count must not hand this panel that panel's queue, whose snapshot was already read there.
+ */
+const watchMessages = (threadId: string, opened: number, replay: boolean, prefix = '') =>
   readStream(
     replay,
-    `messages:${threadId}:${opened}`,
+    `${prefix}messages:${threadId}:${opened}`,
     Stream.unwrap(
       KernelClient.use(client =>
         // A live open reads the newest page; a replay asks for exactly what its recording asked for, so an archive
@@ -872,7 +876,7 @@ const subscriptions = <M>(
     ? []
     : [
         Subscription.make(`${prefix}messages`, [model.threadId, model.opened, model.replay], ([threadId, opened, replay]) =>
-          watchMessages(threadId, opened, replay).pipe(Stream.map(wrap)),
+          watchMessages(threadId, opened, replay, prefix).pipe(Stream.map(wrap)),
         ),
         Subscription.make(`${prefix}agent`, [model.threadId, model.replay], ([threadId, replay]) => watchAgent(threadId, replay).pipe(Stream.map(wrap))),
         Subscription.make(`${prefix}lastRun`, model.threadId, threadId => readLastRun(threadId).pipe(Stream.map(wrap))),

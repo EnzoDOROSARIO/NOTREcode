@@ -991,15 +991,25 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
     }
 
+    /** What is dragged: a tab, or a panel dragged in from outside the layout (`source`, which has no id yet). */
+    const draggedTitle = (): string | undefined => {
+      const context = model.gesture.context
+      if (model.gesture.value !== 'dragging') return undefined
+      const panel = context.panel === null ? undefined : model.layout.panels[context.panel]
+      if (panel !== undefined) return titleOf(panel)
+      const source = context.source
+      return source === null ? undefined : (source.title ?? registry.kind(source.kind)?.title ?? source.kind)
+    }
+
     const ghost = (): Out => {
       const context = model.gesture.context
-      const panel = context.panel === null ? undefined : model.layout.panels[context.panel]
-      if (model.gesture.value !== 'dragging' || panel === undefined) return null
+      const title = draggedTitle()
+      if (title === undefined) return null
       return h.div
         .class(styles.ghost)
-        .attr('data-wb-ghost', panel.id)
+        .attr('data-wb-ghost', context.panel ?? 'source')
         .style({ left: `${context.x}px`, top: `${context.y}px` })
-        .children(titleOf(panel))
+        .children(title)
     }
 
     const dragTarget = () => (model.gesture.value === 'dragging' ? model.gesture.context.target : null)

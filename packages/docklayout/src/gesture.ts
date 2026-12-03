@@ -1,11 +1,11 @@
 import { Schema } from 'effect'
 import { setup } from 'xstate/fsm'
-import { dragThreshold, type Gesture, GestureContext, idleContext } from './gesture-schema.ts'
+import { dragThreshold, type Gesture, GestureContext, idleContext, PanelSource } from './gesture-schema.ts'
 import { DropTarget, GroupId, PanelId, Rect } from './layout/schema.ts'
 
 /**
  * The pointer gesture lifecycle as an XState v6 FSM (`xstate/fsm`, 1.3 kB): a pressed tab becomes a drag only past
- * a threshold, a splitter press is a resize, a floating group's header press is a move. The machine owns which
+ * a threshold (so does a panel pressed outside the layout, `pressSource`), a splitter press is a resize, a floating group's header press is a move. The machine owns which
  * transitions are legal (a release while idle does nothing, a second press while dragging is ignored); the
  * layout's `update` commits the layout change when a gesture ends in `release`. Its snapshot lives in the Model.
  */
@@ -17,6 +17,7 @@ const gestureMachine = setup({
     context: Schema.toStandardSchemaV1(GestureContext),
     events: {
       pressTab: Schema.toStandardSchemaV1(Schema.Struct({ panel: PanelId, ...point })),
+      pressSource: Schema.toStandardSchemaV1(Schema.Struct({ source: PanelSource, ...point })),
       pressSplitter: Schema.toStandardSchemaV1(
         Schema.Struct({ path: Schema.Array(Schema.Int), index: Schema.Int, sizes: Schema.Array(Schema.Number), ...point }),
       ),
@@ -37,6 +38,10 @@ const gestureMachine = setup({
           target: 'pressed',
           context: { ...idleContext, panel: event.panel, startX: event.x, startY: event.y, x: event.x, y: event.y },
         }),
+        pressSource: ({ event }) => ({
+          target: 'pressed',
+          context: { ...idleContext, source: event.source, startX: event.x, startY: event.y, x: event.x, y: event.y },
+        }),
         pressSplitter: ({ event }) => ({
           target: 'resizing',
           context: { ...idleContext, path: event.path, index: event.index, startSizes: event.sizes, startX: event.x, startY: event.y, x: event.x, y: event.y },
@@ -51,6 +56,7 @@ const gestureMachine = setup({
       on: {
         // A press whose release was never seen (the pointer left the window) is replaced by the new one.
         pressTab: ({ event }) => ({ context: { ...idleContext, panel: event.panel, startX: event.x, startY: event.y, x: event.x, y: event.y } }),
+        pressSource: ({ event }) => ({ context: { ...idleContext, source: event.source, startX: event.x, startY: event.y, x: event.x, y: event.y } }),
         move: ({ context, event }) =>
           Math.hypot(event.x - context.startX, event.y - context.startY) > dragThreshold
             ? { target: 'dragging', context: { x: event.x, y: event.y, target: event.target } }

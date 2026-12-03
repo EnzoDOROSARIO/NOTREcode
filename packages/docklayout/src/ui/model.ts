@@ -1,6 +1,6 @@
 import { UiSchema } from '@effect/ui'
 import { Schema } from 'effect'
-import { Gesture } from '../gesture-schema.ts'
+import { Gesture, PanelSource } from '../gesture-schema.ts'
 import { DockSide, DropTarget, LayoutDocumentShape, LayoutShape, Rect } from '../layout/schema.ts'
 
 /** The keyboard commands (`keys.ts` reads the same literals); defined here so the part pulls no Foldkit module in. */
@@ -77,7 +77,14 @@ export const LayoutMessage = UiSchema.TaggedEnum({
     replace: Schema.optionalKey(Schema.Boolean),
     /** Show the instance in this panel when it is of the same kind (a panel retargeting itself), instead of the focused one. */
     panel: Schema.optionalKey(Schema.String),
+    /** An instance already open moves to `to` instead of only being shown where it is (a drop says where it goes). */
+    move: Schema.optionalKey(Schema.Boolean),
   },
+  /**
+   * A panel pressed outside the layout (a thread list row): past the drag threshold it is dragged over the same drop
+   * targets as a tab, and a release on one opens it there (`droppedSource` lets a host turn that into its own command).
+   */
+  PressedSource: { source: PanelSource, ...point },
   PressedTab: { panel: Schema.String, ...point, button: Schema.Number },
   ClosedTab: { panel: Schema.String },
   /** Showing a tab focuses it: the click, the keyboard and the palette all land the caret on the tab. */
