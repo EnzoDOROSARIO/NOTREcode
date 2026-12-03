@@ -9,18 +9,8 @@ import { Layer } from 'effect'
 import type { AccountKind, AccountModelSettingsChange, AccountView } from '../contracts.ts'
 import { accountHeader, providerHeader, settingsTab, tabStrip, usageTab } from './panel-detail.ts'
 import { modelsTab } from './panel-models.ts'
-import {
-  ChangeSettings,
-  LoadAccounts,
-  LoadSettings,
-  PanelDef,
-  PanelMessage,
-  type PanelModel,
-  panelLayers,
-  RemoveAccount,
-  WriteAccount,
-} from './panel-state.ts'
-import { panelStyles as styles } from './panel-styles.ts'
+import { ChangeSettings, LoadAccounts, LoadSettings, PanelDef, PanelMessage, type PanelModel, panelLayers, RemoveAccount, WriteAccount } from './panel-state.ts'
+import { panelGlyphs, panelStyles as styles } from './panel-styles.ts'
 import { accountCard, kindLabels, providerCard } from './parts.ts'
 
 /**
@@ -123,8 +113,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
       const next = $.evolve({ accounts, providers, recovery, loaded: true, busy: false })
       const current = $.model.selected
       const stillThere =
-        current !== '' &&
-        (accounts.some(view => `account:${view.account.id}` === current) || providers.some(provider => `provider:${provider.id}` === current))
+        current !== '' && (accounts.some(view => `account:${view.account.id}` === current) || providers.some(provider => `provider:${provider.id}` === current))
       if (stillThere) return accountOf(current) === '' ? next : next.run(LoadSettings.make({ account: accountOf(current) }))
       const focused = current === '' ? accounts.find(view => view.account.id === focus) : undefined
       const first = focused ?? accounts[0]
@@ -221,63 +210,60 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
         .attr('data-account-menu', id)
         .class(buttonClasses.iconSm)
         .on('click', ({ x, y }) => PanelMessage.OpenedMenu({ target: `account:${id}`, x, y }))
-        .children('⋯')
-    const rail = h.nav.class(styles.rail).attr('aria-label', 'Provider accounts').children(
-      h.div.class(styles.railTools).children(
-        h.input
-          .attr('type', 'search')
-          .attr('aria-label', 'Search accounts')
-          .attr('placeholder', 'Search accounts…')
-          .attr('data-account-search', '')
-          .class(styles.search)
-          .value(model.query)
-          .on('input', ({ value }) => PanelMessage.TypedQuery({ value })),
-        h.button
-          .attr('type', 'button')
-          .attr('aria-label', 'Accounts list actions')
-          .attr('aria-haspopup', 'menu')
-          .attr('data-list-menu', '')
-          .class(buttonClasses.iconSm)
-          .on('click', ({ x, y }) => PanelMessage.OpenedMenu({ target: 'list', x, y }))
-          .children('⋯'),
-      ),
-      h.h3.class(styles.group).children('Your accounts'),
-      shownAccounts.length === 0
-        ? h.p
-            .class(styles.note)
-            .attr('data-accounts-empty', '')
-            .children(
-              model.accounts.length === 0
-                ? model.loaded
-                  ? 'No accounts yet. Add an account to get started.'
-                  : 'Loading accounts…'
-                : 'No accounts match.',
-            )
-        : h.ul.class(styles.cards).children(
-            ...shownAccounts.map(view =>
-              accountCard(h, {
-                view,
-                selected: model.selected === `account:${view.account.id}`,
-                onSelect: PanelMessage.Selected({ target: `account:${view.account.id}` }),
-                actions: [cardMenu(view.account.id)],
-                detail: 'plan',
-              }),
+        .children(h.span.class(panelGlyphs.more).attr('aria-hidden', 'true'))
+    const rail = h.nav
+      .class(styles.rail)
+      .attr('aria-label', 'Provider accounts')
+      .children(
+        h.div.class(styles.railTools).children(
+          h.input
+            .attr('type', 'search')
+            .attr('aria-label', 'Search accounts')
+            .attr('placeholder', 'Search accounts…')
+            .attr('data-account-search', '')
+            .class(styles.search)
+            .value(model.query)
+            .on('input', ({ value }) => PanelMessage.TypedQuery({ value })),
+          h.button
+            .attr('type', 'button')
+            .attr('aria-label', 'Accounts list actions')
+            .attr('aria-haspopup', 'menu')
+            .attr('data-list-menu', '')
+            .class(buttonClasses.iconSm)
+            .on('click', ({ x, y }) => PanelMessage.OpenedMenu({ target: 'list', x, y }))
+            .children(h.span.class(panelGlyphs.more).attr('aria-hidden', 'true')),
+        ),
+        shownAccounts.length === 0
+          ? h.p
+              .class(styles.note)
+              .attr('data-accounts-empty', '')
+              .children(
+                model.accounts.length === 0 ? (model.loaded ? 'No accounts yet. Add an account to get started.' : 'Loading accounts…') : 'No accounts match.',
+              )
+          : h.ul.class(styles.cards).children(
+              ...shownAccounts.map(view =>
+                accountCard(h, {
+                  view,
+                  selected: model.selected === `account:${view.account.id}`,
+                  onSelect: PanelMessage.Selected({ target: `account:${view.account.id}` }),
+                  actions: [cardMenu(view.account.id)],
+                  detail: 'plan',
+                }),
+              ),
             ),
-          ),
-      shownProviders.length === 0 ? null : h.h3.class(styles.group).children('Built-in providers'),
-      shownProviders.length === 0
-        ? null
-        : h.ul.class(styles.cards).children(
-            ...shownProviders.map(provider =>
-              providerCard(h, {
-                id: provider.id,
-                label: provider.label,
-                selected: model.selected === `provider:${provider.id}`,
-                onSelect: PanelMessage.Selected({ target: `provider:${provider.id}` }),
-              }),
+        shownProviders.length === 0
+          ? null
+          : h.ul.class(styles.cards).children(
+              ...shownProviders.map(provider =>
+                providerCard(h, {
+                  id: provider.id,
+                  label: provider.label,
+                  selected: model.selected === `provider:${provider.id}`,
+                  onSelect: PanelMessage.Selected({ target: `provider:${provider.id}` }),
+                }),
+              ),
             ),
-          ),
-    )
+      )
     const detailBody = () => {
       if (selectedAccount !== undefined) {
         const account = selectedAccount.account.id
@@ -336,48 +322,69 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
             ),
         ),
     })
-    return h.div.class(styles.root).attr('data-ai-accounts-panel', '').attr('data-view', model.showDetail ? 'detail' : 'list').children(
-      h.header.class(styles.head).children(
-        h.div.class(styles.headText).children(
-          h.h2.class(styles.title).children('AI accounts', h.span.class(styles.count).attr('data-accounts-count', '').children(String(model.accounts.length))),
-          h.p.class(styles.subtitle).children('Manage your accounts and model settings.'),
-        ),
-        h.button
-          .attr('type', 'button')
-          .attr('data-add-account', '')
-          .attr('aria-expanded', String(model.addingAccount))
-          .class(buttonClasses.primarySm)
-          .on('click', PanelMessage.ToggledAddingAccount())
-          .children('Add account'),
-      ),
-      model.addingAccount
-        ? h.div.class(styles.section).attr('data-add-kinds', '').children(
-            h.p.class(styles.note).children('Connect a provider to choose your models and track usage.'),
-            h.div.class(styles.kinds).children(
-              ...addableKinds.map(kind =>
-                h.button
-                  .key(kind)
-                  .attr('type', 'button')
-                  .attr('data-add-kind', kind)
-                  .attr('disabled', model.busy ? '' : undefined)
-                  .class(buttonClasses.secondarySm)
-                  .on('click', PanelMessage.PressedAddKind({ kind }))
-                  .children(kindLabels[kind]),
+    return h.div
+      .class(styles.root)
+      .attr('data-ai-accounts-panel', '')
+      .attr('data-view', model.showDetail ? 'detail' : 'list')
+      .children(
+        h.header
+          .class(styles.head)
+          .children(
+            h.div
+              .class(styles.headText)
+              .children(
+                h.h2
+                  .class(styles.title)
+                  .children('AI accounts', h.span.class(styles.count).attr('data-accounts-count', '').children(String(model.accounts.length))),
+                h.p.class(styles.subtitle).children('Manage your accounts and model settings.'),
               ),
+            h.button
+              .attr('type', 'button')
+              .attr('data-add-account', '')
+              .attr('aria-expanded', String(model.addingAccount))
+              .class(buttonClasses.primarySm)
+              .on('click', PanelMessage.ToggledAddingAccount())
+              .children('Add account'),
+          ),
+        model.addingAccount
+          ? h.div
+              .class(styles.section)
+              .attr('data-add-kinds', '')
+              .children(
+                h.p.class(styles.note).children('Connect a provider to choose your models and track usage.'),
+                h.div.class(styles.kinds).children(
+                  ...addableKinds.map(kind =>
+                    h.button
+                      .key(kind)
+                      .attr('type', 'button')
+                      .attr('data-add-kind', kind)
+                      .attr('disabled', model.busy ? '' : undefined)
+                      .class(buttonClasses.secondarySm)
+                      .on('click', PanelMessage.PressedAddKind({ kind }))
+                      .children(kindLabels[kind]),
+                  ),
+                ),
+              )
+          : null,
+        model.error === '' ? null : h.p.attr('role', 'alert').attr('data-panel-error', '').class(styles.notice, inlineError).children(model.error),
+        model.notice === '' ? null : h.p.attr('role', 'status').attr('data-panel-notice', '').class(styles.notice).children(model.notice),
+        h.div.class(styles.body).children(
+          h.div
+            .class(model.showDetail ? styles.narrowHidden : '')
+            .attr('data-column', 'list')
+            .children(rail),
+          h.div
+            .class(model.showDetail ? '' : styles.narrowHidden)
+            .attr('data-column', 'detail')
+            .children(
+              h.section
+                .class(styles.detail)
+                .attr('aria-label', 'Selected account')
+                .children(...detailBody()),
             ),
-          )
-        : null,
-      model.error === '' ? null : h.p.attr('role', 'alert').attr('data-panel-error', '').class(styles.notice, inlineError).children(model.error),
-      model.notice === '' ? null : h.p.attr('role', 'status').attr('data-panel-notice', '').class(styles.notice).children(model.notice),
-      h.div.class(styles.body).children(
-        h.div.class(model.showDetail ? styles.narrowHidden : '').attr('data-column', 'list').children(rail),
-        h.div
-          .class(model.showDetail ? '' : styles.narrowHidden)
-          .attr('data-column', 'detail')
-          .children(h.section.class(styles.detail).attr('aria-label', 'Selected account').children(...detailBody())),
-      ),
-      menu,
-    )
+        ),
+        menu,
+      )
   },
 })
 

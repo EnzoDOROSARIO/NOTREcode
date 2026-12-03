@@ -30,7 +30,13 @@ export const panelStyles = {
     fontVariantNumeric: 'tabular-nums',
   }),
   subtitle: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
-  body: css.class({ display: 'grid', gridTemplateColumns: '300px minmax(0, 1fr)', flex: '1 1 auto', minHeight: 0, paneCompact: { gridTemplateColumns: 'minmax(0, 1fr)' } }),
+  body: css.class({
+    display: 'grid',
+    gridTemplateColumns: '300px minmax(0, 1fr)',
+    flex: '1 1 auto',
+    minHeight: 0,
+    paneCompact: { gridTemplateColumns: 'minmax(0, 1fr)' },
+  }),
   /** On a narrow pane only one column draws: the list, or the detail of the account picked from it. */
   narrowHidden: css.class({ paneCompact: { display: 'none' } }),
   rail: css.class({
@@ -61,11 +67,18 @@ export const panelStyles = {
     fontSize: 'sm',
     phone: { height: '44px', fontSize: 'md' },
   }),
-  group: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium', paddingTop: 1 }),
   cards: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
   kinds: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
   detail: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, height: '100%', overflowY: 'auto' }),
-  detailHead: css.class({ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', paddingBlock: 2, paddingInline: 3, paneCompact: { paddingInline: 2 } }),
+  detailHead: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.5,
+    flexWrap: 'wrap',
+    paddingBlock: 2,
+    paddingInline: 3,
+    paneCompact: { paddingInline: 2 },
+  }),
   detailText: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, flex: '1 1 12rem', minWidth: 0 }),
   detailName: css.class({ margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'md', fontWeight: 'semibold' }),
   detailMeta: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg-muted', fontSize: 'xs' }),
@@ -131,7 +144,38 @@ export const panelStyles = {
     '&[data-state="alert"]': { backgroundColor: 'warning' },
     '&[data-state="exhausted"]': { backgroundColor: 'danger' },
   }),
-  empty: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1, padding: 4, color: 'fg-muted', fontSize: 'sm', textAlign: 'center' }),
+  empty: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 1,
+    padding: 4,
+    color: 'fg-muted',
+    fontSize: 'sm',
+    textAlign: 'center',
+  }),
   notice: css.class({ margin: 0, paddingInline: 3, paddingTop: 1, color: 'fg-muted', fontSize: 'xs' }),
   back: css.class({ display: 'none', paneCompact: { display: 'inline-flex' } }),
+}
+
+const mask = {
+  display: 'inline-block',
+  flex: 'none',
+  width: '16px',
+  height: '16px',
+  backgroundColor: 'currentColor',
+  maskRepeat: 'no-repeat',
+  maskSize: 'contain',
+  maskPosition: 'center',
+} as const
+
+/** The icon buttons' glyphs (Lucide shapes, as DSH draws them): an icon button hides text, so it draws a mask. */
+export const panelGlyphs = {
+  more: css.class(mask, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='1'/%3E%3Ccircle cx='19' cy='12' r='1'/%3E%3Ccircle cx='5' cy='12' r='1'/%3E%3C/svg%3E")`,
+  }),
+  back: css.class(mask, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m15 18-6-6 6-6'/%3E%3C/svg%3E")`,
+  }),
 }

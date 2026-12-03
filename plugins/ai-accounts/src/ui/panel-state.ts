@@ -249,10 +249,9 @@ export class RemoveAccount extends Command.Service<RemoveAccount>()('ai-accounts
         }).pipe(
           Effect.flatMap(answer =>
             answer === 'yes'
-              ? client.invoke(accountsRemove, { account, confirm: true }).pipe(
-                  Effect.as(PanelMessage.Changed({ notice: `${name} removed.` })),
-                  Effect.catch(failed),
-                )
+              ? client
+                  .invoke(accountsRemove, { account, confirm: true })
+                  .pipe(Effect.as(PanelMessage.Changed({ notice: `${name} removed.` })), Effect.catch(failed))
               : Effect.succeed(answer),
           ),
         )

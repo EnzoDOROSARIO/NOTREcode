@@ -26,11 +26,11 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/accounts.effect.test.ts",
+          "file": "plugins/ai-accounts/test/settings-accounts.effect.test.ts",
           "test": "scene: a detected login offers Use this login, and an account shows its chip, quota and exact command"
         },
         {
-          "kind": "unit",
+          "kind": "system",
           "file": "apps/web/test/first-view.system.test.ts",
           "test": "adopts the login found on this machine from inside the first-run card, at 1280 and 390 px"
         },
@@ -121,7 +121,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/accounts.effect.test.ts",
+          "file": "plugins/ai-accounts/test/settings-accounts.effect.test.ts",
           "test": "scene: reads both Mistral billing buckets and names any missing allowance"
         },
         {
@@ -428,6 +428,62 @@
           "kind": "unit",
           "file": "plugins/ai-accounts/test/provision-delivery.test.ts",
           "test": "refuses an agent the send, whatever the transport"
+        }
+      ]
+    },
+    {
+      "id": "accounts-panel",
+      "title": "DSH's AI accounts panel",
+      "summary": "One panel lists every account and built-in provider with search and a ⋯ menu; the selected account shows its header (status, Show this account, ⋯) and its Models, Settings and Usage tabs: which models it offers with their effort, context window and visibility, its name, routing order and extra usage, and its quota windows. Every change is an accounts.* operation. The thread header's route chip opens the panel on the account the thread runs on; on a phone it shows the list, then the detail; two panels keep their own selection.",
+      "surfaces": ["web", "agent", "mcp"],
+      "operations": [
+        "accounts.update",
+        "accounts.move",
+        "accounts.modelSettings",
+        "accounts.modelSettings.update",
+        "accounts.recovery",
+        "accounts.clearRefusal"
+      ],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/account-panel-ops.test.ts",
+          "test": "accounts.update renames and accounts.move reorders within the kind, which routing follows"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/account-panel-ops.test.ts",
+          "test": "accounts.modelSettings starts inheriting the catalog, and a row edit switches to the account’s own settings"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/account-panel-ops.test.ts",
+          "test": "accounts.recovery names spent and signed-out accounts with their way out, and clearRefusal lifts a hold"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/panel.effect.test.ts",
+          "test": "scene: two panels keep their own selection, tab and search (writing plugins, rule 7)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/route-chip.effect.test.ts",
+          "test": "a press opens the AI accounts panel on the routed account (owner round 9)"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/ai-accounts-panel.system.test.ts",
+          "test": "the thread header's route chip opens the panel on the thread's account, with its Models, Settings and Usage tabs"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/ai-accounts-panel.system.test.ts",
+          "test": "on a phone the panel lists the accounts, a press shows that account, Back returns to the list"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/ai-accounts/ai-accounts-desktop-01-models.png",
+          "phone": "apps/web/artifacts/ai-accounts/ai-accounts-phone-02-detail.png"
         }
       ]
     }

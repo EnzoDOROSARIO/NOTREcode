@@ -3,7 +3,7 @@ import type { Html } from '@effect/ui/html'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import type { AccountView, QuotaWindow } from '../contracts.ts'
-import { panelStyles as styles } from './panel-styles.ts'
+import { panelGlyphs, panelStyles as styles } from './panel-styles.ts'
 import { PanelDef, PanelMessage, type PanelModel } from './panel-state.ts'
 import { accountStatus, effortLabel, kindLabels, providerMark, statusDot, switchControl } from './parts.ts'
 
@@ -19,74 +19,84 @@ export const momentText = (millis: number): string =>
   new Date(millis).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 const backButton = (h: H) =>
-  h.button
-    .attr('type', 'button')
-    .attr('data-panel-back', '')
-    .attr('aria-label', 'Back to accounts')
-    .class(styles.back, buttonClasses.iconSm)
-    .on('click', PanelMessage.PressedBack())
-    .children('‹')
+  h.span
+    .class(styles.back)
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr('data-panel-back', '')
+        .attr('aria-label', 'Back to accounts')
+        .class(buttonClasses.iconSm)
+        .on('click', PanelMessage.PressedBack())
+        .children(h.span.class(panelGlyphs.back).attr('aria-hidden', 'true')),
+    )
 
 export const accountHeader = (h: H, model: PanelModel, view: AccountView) => {
   const account = view.account
   const status = accountStatus(view)
   const checked = view.auth === null ? null : `Checked ${momentText(view.auth.checkedAt)}`
   const meta = [kindLabels[account.kind], status.identity, checked].filter(part => part !== null).join(' · ')
-  return h.header.class(styles.detailHead).attr('data-detail-head', account.id).children(
-    backButton(h),
-    providerMark(h, { kind: account.kind, provider: account.provider, size: 'tile', label: kindLabels[account.kind] }),
-    h.div.class(styles.detailText).children(
-      model.renaming
-        ? h.input
-            .attr('type', 'text')
-            .attr('aria-label', 'Display name')
-            .attr('data-rename', account.id)
-            .attr('maxlength', '120')
-            .attr('autofocus', '')
-            .class(styles.nameInput)
-            .value(model.nameDraft)
-            .on('input', ({ value }) => PanelMessage.TypedName({ value }))
-            .on('keydown', ({ key }) => {
-              if (key === 'Enter') return PanelMessage.SubmittedName()
-              return key === 'Escape' ? PanelMessage.CancelledName() : undefined
-            })
-        : h.h3.class(styles.detailName).attr('data-detail-name', '').children(account.displayName),
-      h.span.class(styles.detailMeta).children(meta),
-    ),
-    h.div.class(styles.headTools).children(
-      statusDot(h, status, { words: 'always' }),
-      h.span.class(styles.divider).attr('aria-hidden', 'true'),
-      switchControl(h, {
-        id: `show-${account.id}`,
-        label: 'Show this account',
-        checked: account.enabled,
-        showLabel: true,
-        disabled: model.busy,
-        onToggle: PanelMessage.ToggledShown({ account: account.id, enabled: !account.enabled }),
-      }),
-      h.button
-        .attr('type', 'button')
-        .attr('aria-label', 'Account actions')
-        .attr('aria-haspopup', 'menu')
-        .attr('data-header-menu', '')
-        .class(buttonClasses.iconSm)
-        .on('click', ({ x, y }) => PanelMessage.OpenedMenu({ target: 'header', x, y }))
-        .children('⋯'),
-    ),
-  )
+  return h.header
+    .class(styles.detailHead)
+    .attr('data-detail-head', account.id)
+    .children(
+      backButton(h),
+      providerMark(h, { kind: account.kind, provider: account.provider, size: 'tile', label: kindLabels[account.kind] }),
+      h.div.class(styles.detailText).children(
+        model.renaming
+          ? h.input
+              .attr('type', 'text')
+              .attr('aria-label', 'Display name')
+              .attr('data-rename', account.id)
+              .attr('maxlength', '120')
+              .attr('autofocus', '')
+              .class(styles.nameInput)
+              .value(model.nameDraft)
+              .on('input', ({ value }) => PanelMessage.TypedName({ value }))
+              .on('keydown', ({ key }) => {
+                if (key === 'Enter') return PanelMessage.SubmittedName()
+                return key === 'Escape' ? PanelMessage.CancelledName() : undefined
+              })
+          : h.h3.class(styles.detailName).attr('data-detail-name', '').children(account.displayName),
+        h.span.class(styles.detailMeta).children(meta),
+      ),
+      h.div.class(styles.headTools).children(
+        statusDot(h, status, { words: 'always' }),
+        h.span.class(styles.divider).attr('aria-hidden', 'true'),
+        switchControl(h, {
+          id: `show-${account.id}`,
+          label: 'Show this account',
+          checked: account.enabled,
+          showLabel: true,
+          disabled: model.busy,
+          onToggle: PanelMessage.ToggledShown({ account: account.id, enabled: !account.enabled }),
+        }),
+        h.button
+          .attr('type', 'button')
+          .attr('aria-label', 'Account actions')
+          .attr('aria-haspopup', 'menu')
+          .attr('data-header-menu', '')
+          .class(buttonClasses.iconSm)
+          .on('click', ({ x, y }) => PanelMessage.OpenedMenu({ target: 'header', x, y }))
+          .children(h.span.class(panelGlyphs.more).attr('aria-hidden', 'true')),
+      ),
+    )
 }
 
 export const providerHeader = (h: H, provider: { readonly id: string; readonly label: string; readonly models: number; readonly available: boolean }) =>
-  h.header.class(styles.detailHead).attr('data-detail-head', `provider:${provider.id}`).children(
-    backButton(h),
-    providerMark(h, { provider: provider.id, size: 'tile', label: provider.label }),
-    h.div
-      .class(styles.detailText)
-      .children(
-        h.h3.class(styles.detailName).children(provider.label),
-        h.span.class(styles.detailMeta).children(`Built-in provider · ${provider.models} models · ${provider.available ? 'Available' : 'Needs a key'}`),
-      ),
-  )
+  h.header
+    .class(styles.detailHead)
+    .attr('data-detail-head', `provider:${provider.id}`)
+    .children(
+      backButton(h),
+      providerMark(h, { provider: provider.id, size: 'tile', label: provider.label }),
+      h.div
+        .class(styles.detailText)
+        .children(
+          h.h3.class(styles.detailName).children(provider.label),
+          h.span.class(styles.detailMeta).children(`Built-in provider · ${provider.models} models · ${provider.available ? 'Available' : 'Needs a key'}`),
+        ),
+    )
 
 const tabLabels = { models: 'Models', settings: 'Settings', usage: 'Usage' } as const
 
@@ -115,7 +125,10 @@ const section = (h: H, title: string, description: string, ...body: View.Childre
     .attr('data-settings-section', title)
     .children(h.div.class(styles.sectionHead).children(h.h4.class(styles.sectionTitle).children(title), h.p.class(styles.note).children(description)), ...body)
 
-const fact = (h: H, name: string, value: View.Children<PanelMessage>[number]) => [h.dt.class(styles.factName).children(name), h.dd.class(styles.factValue).children(value)]
+const fact = (h: H, name: string, value: View.Children<PanelMessage>[number]) => [
+  h.dt.class(styles.factName).children(name),
+  h.dd.class(styles.factValue).children(value),
+]
 
 export const settingsTab = PanelDef.fragment((h, model: PanelModel, view: AccountView) => {
   const account = view.account
@@ -145,7 +158,11 @@ export const settingsTab = PanelDef.fragment((h, model: PanelModel, view: Accoun
         ...fact(h, 'Account ID', h.code.class(styles.mono).children(account.id)),
         ...fact(h, 'Account type', kindLabels[account.kind]),
         ...(account.provider === null ? [] : fact(h, 'Provider', account.provider)),
-        ...fact(h, 'Authentication', view.auth === null ? 'Not verified' : `${accountStatus(view).label}${view.auth.method === null ? '' : ` · ${view.auth.method}`}`),
+        ...fact(
+          h,
+          'Authentication',
+          view.auth === null ? 'Not verified' : `${accountStatus(view).label}${view.auth.method === null ? '' : ` · ${view.auth.method}`}`,
+        ),
         ...fact(h, 'Last checked', view.auth === null ? 'Never' : momentText(view.auth.checkedAt)),
       ),
       h.div.children(
@@ -236,14 +253,12 @@ const windowBar = (h: H, window: QuotaWindow) =>
     .attr('data-quota-window', window.id)
     .children(
       h.span.children(`${window.label} · ${Math.round(window.usedPercent)}% used${window.resetsAt === null ? '' : ` · resets ${momentText(window.resetsAt)}`}`),
-      h.div
-        .class(styles.meter)
-        .children(
-          h.div
-            .class(styles.fill)
-            .attr('data-state', window.usedPercent >= 100 ? 'exhausted' : window.usedPercent >= 80 ? 'alert' : 'ok')
-            .style({ width: `${Math.min(100, Math.max(0, window.usedPercent))}%` }),
-        ),
+      h.div.class(styles.meter).children(
+        h.div
+          .class(styles.fill)
+          .attr('data-state', window.usedPercent >= 100 ? 'exhausted' : window.usedPercent >= 80 ? 'alert' : 'ok')
+          .style({ width: `${Math.min(100, Math.max(0, window.usedPercent))}%` }),
+      ),
     )
 
 export const usageTab = (h: H, model: PanelModel, view: AccountView) => {

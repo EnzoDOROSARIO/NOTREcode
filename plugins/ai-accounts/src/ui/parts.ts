@@ -85,13 +85,18 @@ const tiles = {
   cube: css.class(tileBase, { backgroundColor: 'bg-muted', '& > [data-mark]': { width: '18px', height: '18px', backgroundColor: 'fg-muted' } }),
 }
 
-
 type Brand = keyof typeof marks
 
 /** The mark an account or a provider shows: its CLI's, an API key's provider's, else a key (a provider with none: a cube). */
 const brandOf = (input: { readonly kind?: AccountKind; readonly provider?: string | null }): Brand => {
   const provider = input.provider ?? ''
-  const byProvider: Readonly<Record<string, Brand>> = { anthropic: 'claude', openai: 'codex', mistral: 'mistral', deepseek: 'deepseek', 'opencode-go': 'opencode' }
+  const byProvider: Readonly<Record<string, Brand>> = {
+    anthropic: 'claude',
+    openai: 'codex',
+    mistral: 'mistral',
+    deepseek: 'deepseek',
+    'opencode-go': 'opencode',
+  }
   if (input.kind === undefined) return byProvider[provider] ?? 'cube'
   if (input.kind === 'api') return byProvider[provider] ?? 'key'
   return input.kind
@@ -333,7 +338,14 @@ const switchStyles = {
 /** The settings switch (a 32 × 18 track) with its words before it, as DSH's "Show this account" reads. */
 export const switchControl = <M>(
   h: Html.Tags<M>,
-  input: { readonly id: string; readonly label: string; readonly checked: boolean; readonly onToggle: M; readonly disabled?: boolean; readonly showLabel: boolean },
+  input: {
+    readonly id: string
+    readonly label: string
+    readonly checked: boolean
+    readonly onToggle: M
+    readonly disabled?: boolean
+    readonly showLabel: boolean
+  },
 ) =>
   h.button
     .attr('type', 'button')
@@ -347,8 +359,7 @@ export const switchControl = <M>(
     .children(...(input.showLabel ? [input.label] : []), h.span.class(switchStyles.track).attr('aria-hidden', 'true'))
 
 /** `272k`, `1M`: a token count the way DSH's context column writes it. */
-export const formatTokens = (tokens: number): string =>
-  tokens >= 1_000_000 ? `${Number((tokens / 1_000_000).toFixed(1))}M` : `${Math.round(tokens / 1000)}k`
+export const formatTokens = (tokens: number): string => (tokens >= 1_000_000 ? `${Number((tokens / 1_000_000).toFixed(1))}M` : `${Math.round(tokens / 1000)}k`)
 
 /** `High`, `Medium`: an effort id with its capital, as DSH's selects list them. */
 export const effortLabel = (effort: string): string => `${effort.slice(0, 1).toUpperCase()}${effort.slice(1)}`
@@ -398,7 +409,11 @@ export const modelRow = <M>(
     .class(rowStyles.row)
     .on('click', input.onPick)
     .children(
-      h.span.class(rowStyles.star).attr('data-favorite', String(row.favorite)).attr('aria-hidden', 'true').children(row.favorite ? '★' : ''),
+      h.span
+        .class(rowStyles.star)
+        .attr('data-favorite', String(row.favorite))
+        .attr('aria-hidden', 'true')
+        .children(row.favorite ? '★' : ''),
       providerMark(h, { kind: input.kind, size: 'glyph', label: kindLabels[input.kind] }),
       h.span.class(rowStyles.name).children(row.id),
       h.span.class(rowStyles.facts).children(facts),

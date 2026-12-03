@@ -3,7 +3,7 @@ import { css } from '@maocode/design/css'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import type { AccountModelRow, AccountModelSettings, RecoveryEntry } from '../contracts.ts'
-import { panelStyles } from './panel-styles.ts'
+import { panelGlyphs, panelStyles } from './panel-styles.ts'
 import { PanelDef, PanelMessage, type PanelModel } from './panel-state.ts'
 import { effortLabel, formatTokens } from './parts.ts'
 
@@ -74,7 +74,11 @@ const styles = {
     '&[aria-checked="true"]': { backgroundColor: 'fg', borderColor: 'fg' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
   }),
-  pill: css.class({ fontSize: 'xs', color: 'fg-muted', '&[data-source="overridden"]': { paddingBlock: 0.25, paddingInline: 1, borderRadius: 'full', backgroundColor: 'accent-subtle', color: 'accent-ink' } }),
+  pill: css.class({
+    fontSize: 'xs',
+    color: 'fg-muted',
+    '&[data-source="overridden"]': { paddingBlock: 0.25, paddingInline: 1, borderRadius: 'full', backgroundColor: 'accent-subtle', color: 'accent-ink' },
+  }),
   muted: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   fold: css.class({
     display: 'flex',
@@ -176,14 +180,12 @@ const modelLine = PanelDef.fragment((h, model: PanelModel, settings: AccountMode
       ),
       settings.inherit
         ? null
-        : h.td
-            .class(styles.td)
-            .children(
-              h.span
-                .class(styles.pill)
-                .attr('data-source', row.overridden ? 'overridden' : 'inherited')
-                .children(row.overridden ? 'Overridden' : 'Inherited'),
-            ),
+        : h.td.class(styles.td).children(
+            h.span
+              .class(styles.pill)
+              .attr('data-source', row.overridden ? 'overridden' : 'inherited')
+              .children(row.overridden ? 'Overridden' : 'Inherited'),
+          ),
       h.td.class(styles.td).children(
         h.button
           .attr('type', 'button')
@@ -192,7 +194,7 @@ const modelLine = PanelDef.fragment((h, model: PanelModel, settings: AccountMode
           .attr('aria-haspopup', 'menu')
           .class(buttonClasses.iconSm)
           .on('click', ({ x, y }) => PanelMessage.OpenedMenu({ target: `model:${row.id}`, x, y }))
-          .children('⋯'),
+          .children(h.span.class(panelGlyphs.more).attr('aria-hidden', 'true')),
       ),
     ),
 )
@@ -208,9 +210,7 @@ const recoveryView = (h: H, model: PanelModel, entries: ReadonlyArray<RecoveryEn
       .children(`${model.recoveryOpen ? '▾' : '▸'} Quota recovery`),
     model.recoveryOpen
       ? h.div.class(styles.recovery).children(
-          entries.length === 0
-            ? h.p.class(panelStyles.note).children('Routing uses this account now: nothing to recover.')
-            : null,
+          entries.length === 0 ? h.p.class(panelStyles.note).children('Routing uses this account now: nothing to recover.') : null,
           ...entries.map(entry =>
             h.div
               .key(entry.account)
@@ -234,122 +234,130 @@ const recoveryView = (h: H, model: PanelModel, entries: ReadonlyArray<RecoveryEn
 
 export const modelsTab = PanelDef.fragment((h, model: PanelModel, account: string) => {
   const settings = model.settings
-  if (settings === null || settings.account !== account) return h.div.class(panelStyles.section).children(h.p.class(panelStyles.note).children('Loading models…'))
+  if (settings === null || settings.account !== account)
+    return h.div.class(panelStyles.section).children(h.p.class(panelStyles.note).children('Loading models…'))
   const matching = searchOf(settings.models, model.modelQuery)
   const visible = model.expanded ? matching : matching.slice(0, foldAfter)
   const allHidden = settings.models.length > 0 && settings.models.every(row => !row.shown)
-  return h.div.class(panelStyles.section).attr('data-tab-panel', 'models').children(
-    h.div.class(styles.tools).children(
-      SelectField(h, {
-        key: 'mode',
-        props: {
-          id: 'model-mode',
-          label: 'Model settings mode',
-          value: settings.inherit ? 'inherit' : 'custom',
-          options: [
-            { value: 'custom', label: 'Customize for this account' },
-            { value: 'inherit', label: 'Inherit from provider defaults' },
-          ],
-        },
-        onEmit: ({ value }) => PanelMessage.PickedMode({ value }),
-      }),
-      h.input
-        .attr('type', 'search')
-        .attr('aria-label', 'Search models')
-        .attr('placeholder', 'Search models…')
-        .attr('data-model-search', '')
-        .class(panelStyles.search)
-        .value(model.modelQuery)
-        .on('input', ({ value }) => PanelMessage.TypedModelQuery({ value })),
-    ),
-    h.div.class(styles.frame).children(
-      h.div.class(styles.scroll).children(
-        h.table.class(styles.table).children(
-          h.thead.children(
-            h.tr.children(
-              h.th.class(styles.th).attr('aria-label', 'Favourite').children('★'),
-              h.th.class(styles.th).children('Model'),
-              h.th.class(styles.th).children('Reasoning effort'),
-              h.th.class(styles.th).children('Context window'),
-              h.th.class(styles.th).children('Show'),
-              settings.inherit ? null : h.th.class(styles.th).children('Source'),
-              h.th.class(styles.th).attr('aria-label', 'Actions'),
-            ),
-          ),
-          h.tbody.children(...visible.map(row => modelLine(h, model, settings, row))),
-        ),
+  return h.div
+    .class(panelStyles.section)
+    .attr('data-tab-panel', 'models')
+    .children(
+      h.div.class(styles.tools).children(
+        SelectField(h, {
+          key: 'mode',
+          props: {
+            id: 'model-mode',
+            label: 'Model settings mode',
+            value: settings.inherit ? 'inherit' : 'custom',
+            options: [
+              { value: 'custom', label: 'Customize for this account' },
+              { value: 'inherit', label: 'Inherit from provider defaults' },
+            ],
+          },
+          onEmit: ({ value }) => PanelMessage.PickedMode({ value }),
+        }),
+        h.input
+          .attr('type', 'search')
+          .attr('aria-label', 'Search models')
+          .attr('placeholder', 'Search models…')
+          .attr('data-model-search', '')
+          .class(panelStyles.search)
+          .value(model.modelQuery)
+          .on('input', ({ value }) => PanelMessage.TypedModelQuery({ value })),
       ),
-      matching.length > foldAfter
-        ? h.button
-            .attr('type', 'button')
-            .attr('data-model-fold', '')
-            .attr('aria-expanded', String(model.expanded))
-            .class(styles.fold)
-            .on('click', PanelMessage.ToggledFold())
-            .children(model.expanded ? '▾ Show fewer models' : `▸ Show ${matching.length - foldAfter} more models`)
-        : null,
-      matching.length === 0
-        ? h.p
-            .class(panelStyles.empty)
-            .attr('data-models-empty', '')
-            .children(settings.models.length === 0 ? 'No models returned yet. Sign in, then refresh the provider catalog.' : 'No models match this search.')
-        : null,
-    ),
-    h.div.class(styles.foot).children(
-      h.button
-        .attr('type', 'button')
-        .attr('aria-expanded', String(model.addingModel))
-        .attr('data-add-model', '')
-        .class(buttonClasses.ghostSm)
-        .on('click', PanelMessage.ToggledAddingModel())
-        .children('+ Add custom model'),
-      h.div.class(styles.footEnd).children(
-        h.span.class(styles.muted).attr('data-model-counts', '').children(`${settings.shown} shown · ${settings.available} available`),
+      h.div.class(styles.frame).children(
+        h.div
+          .class(styles.scroll)
+          .children(
+            h.table
+              .class(styles.table)
+              .children(
+                h.thead.children(
+                  h.tr.children(
+                    h.th.class(styles.th).attr('aria-label', 'Favourite').children('★'),
+                    h.th.class(styles.th).children('Model'),
+                    h.th.class(styles.th).children('Reasoning effort'),
+                    h.th.class(styles.th).children('Context window'),
+                    h.th.class(styles.th).children('Show'),
+                    settings.inherit ? null : h.th.class(styles.th).children('Source'),
+                    h.th.class(styles.th).attr('aria-label', 'Actions'),
+                  ),
+                ),
+                h.tbody.children(...visible.map(row => modelLine(h, model, settings, row))),
+              ),
+          ),
+        matching.length > foldAfter
+          ? h.button
+              .attr('type', 'button')
+              .attr('data-model-fold', '')
+              .attr('aria-expanded', String(model.expanded))
+              .class(styles.fold)
+              .on('click', PanelMessage.ToggledFold())
+              .children(model.expanded ? '▾ Show fewer models' : `▸ Show ${matching.length - foldAfter} more models`)
+          : null,
+        matching.length === 0
+          ? h.p
+              .class(panelStyles.empty)
+              .attr('data-models-empty', '')
+              .children(settings.models.length === 0 ? 'No models returned yet. Sign in, then refresh the provider catalog.' : 'No models match this search.')
+          : null,
+      ),
+      h.div.class(styles.foot).children(
         h.button
           .attr('type', 'button')
-          .attr('aria-haspopup', 'menu')
-          .attr('data-model-actions', allHidden ? 'enable' : 'disable')
-          .attr('disabled', settings.models.length === 0 ? '' : undefined)
-          .class(buttonClasses.ghostXs)
-          .on('click', ({ x, y }) => PanelMessage.OpenedMenu({ target: 'bulk', x, y }))
-          .children('Model actions ⌄'),
-      ),
-    ),
-    model.addingModel
-      ? h.div.class(styles.add).children(
-          h.input
-            .attr('type', 'text')
-            .attr('aria-label', 'Additional model ID')
-            .attr('placeholder', 'provider/model-id')
-            .attr('maxlength', '120')
-            .attr('data-custom-model', '')
-            .class(panelStyles.search)
-            .value(model.customModel)
-            .on('input', ({ value }) => PanelMessage.TypedCustomModel({ value }))
-            .on('keydown', ({ key }) => (key === 'Enter' ? PanelMessage.SubmittedCustomModel() : undefined)),
+          .attr('aria-expanded', String(model.addingModel))
+          .attr('data-add-model', '')
+          .class(buttonClasses.ghostSm)
+          .on('click', PanelMessage.ToggledAddingModel())
+          .children('+ Add custom model'),
+        h.div.class(styles.footEnd).children(
+          h.span.class(styles.muted).attr('data-model-counts', '').children(`${settings.shown} shown · ${settings.available} available`),
           h.button
             .attr('type', 'button')
-            .attr('data-custom-model-add', '')
-            .attr('disabled', model.customModel.trim() === '' ? '' : undefined)
-            .class(buttonClasses.secondarySm)
-            .on('click', PanelMessage.SubmittedCustomModel())
-            .children('Add model'),
-        )
-      : null,
-    h.p.class(panelStyles.note).attr('data-models-catalog', settings.catalog.state).children(settings.catalog.detail),
-    h.div.class(panelStyles.row).children(
-      h.button
-        .attr('type', 'button')
-        .attr('data-model-defaults', '')
-        .class(buttonClasses.ghostSm)
-        .on('click', PanelMessage.PickedTab({ tab: 'settings' }))
-        .children('Model defaults ›'),
-      h.span.class(panelStyles.note).children('Changes save automatically'),
-    ),
-    recoveryView(
-      h,
-      model,
-      model.recovery.filter(entry => entry.account === account),
-    ),
-  )
+            .attr('aria-haspopup', 'menu')
+            .attr('data-model-actions', allHidden ? 'enable' : 'disable')
+            .attr('disabled', settings.models.length === 0 ? '' : undefined)
+            .class(buttonClasses.ghostXs)
+            .on('click', ({ x, y }) => PanelMessage.OpenedMenu({ target: 'bulk', x, y }))
+            .children('Model actions ⌄'),
+        ),
+      ),
+      model.addingModel
+        ? h.div.class(styles.add).children(
+            h.input
+              .attr('type', 'text')
+              .attr('aria-label', 'Additional model ID')
+              .attr('placeholder', 'provider/model-id')
+              .attr('maxlength', '120')
+              .attr('data-custom-model', '')
+              .class(panelStyles.search)
+              .value(model.customModel)
+              .on('input', ({ value }) => PanelMessage.TypedCustomModel({ value }))
+              .on('keydown', ({ key }) => (key === 'Enter' ? PanelMessage.SubmittedCustomModel() : undefined)),
+            h.button
+              .attr('type', 'button')
+              .attr('data-custom-model-add', '')
+              .attr('disabled', model.customModel.trim() === '' ? '' : undefined)
+              .class(buttonClasses.secondarySm)
+              .on('click', PanelMessage.SubmittedCustomModel())
+              .children('Add model'),
+          )
+        : null,
+      h.p.class(panelStyles.note).attr('data-models-catalog', settings.catalog.state).children(settings.catalog.detail),
+      h.div.class(panelStyles.row).children(
+        h.button
+          .attr('type', 'button')
+          .attr('data-model-defaults', '')
+          .class(buttonClasses.ghostSm)
+          .on('click', PanelMessage.PickedTab({ tab: 'settings' }))
+          .children('Model defaults ›'),
+        h.span.class(panelStyles.note).children('Changes save automatically'),
+      ),
+      recoveryView(
+        h,
+        model,
+        model.recovery.filter(entry => entry.account === account),
+      ),
+    )
 })

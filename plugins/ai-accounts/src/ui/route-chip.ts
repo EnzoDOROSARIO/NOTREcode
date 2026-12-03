@@ -48,7 +48,13 @@ export class Load extends Command.Service<Load>()('ai-accounts-route/Load', { ar
                 const chosen = (views.find(view => view.account.provider === current.provider) ?? views[0])?.account ?? null
                 return Message.Loaded({
                   thread,
-                  route: { model: current.model, provider: current.provider, effort: current.effort, account: chosen?.displayName ?? null, accountId: chosen?.id ?? null },
+                  route: {
+                    model: current.model,
+                    provider: current.provider,
+                    effort: current.effort,
+                    account: chosen?.displayName ?? null,
+                    accountId: chosen?.id ?? null,
+                  },
                 })
               }),
               Effect.orElseSucceed(() => Message.Loaded({ thread, route: null })),
