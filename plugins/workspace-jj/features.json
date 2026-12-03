@@ -256,6 +256,71 @@
           "test": "takes a conflicting entry out of the batch and lands it alone afterwards"
         }
       ]
+    },
+    {
+      "id": "history",
+      "title": "A repository's revision graph, jj or git, with Fetch, Push and Undo",
+      "summary": "The Version control panel draws DSH's Jujutsu history for any jj or git repository: one row per revision with its lane graph, workspace and bookmark badges (remote ones dashed), its description or a muted \"No changes\", and its age; the Current, main@origin, main and Default chips select their revision, a selected row reads its whole description and files, and Fetch, Push (after a confirmation) and Undo (jj only) run from its toolbar. The graph is laid out on the server (`vcs.log`), so every client draws the same lanes. Try `mao vcs log`, the rail's Version control tab, or the palette's Open Version control.",
+      "surfaces": ["web", "cli", "agent"],
+      "evidence": {
+        "web": {
+          "scenes": [],
+          "screenshots": [
+            "apps/web/artifacts/vcs-history/desktop-01-rows.png",
+            "apps/web/artifacts/vcs-history/phone-01-rows.png",
+            "apps/web/artifacts/vcs-history/desktop-02-details.png",
+            "apps/web/artifacts/vcs-history/phone-02-details.png"
+          ],
+          "recordings": []
+        },
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/vcs-history.txt"]
+        }
+      },
+      "operations": ["vcs.log", "vcs.show", "vcs.fetch", "vcs.push", "vcs.undo"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/workspace-jj/test/vcs-history.system.test.ts",
+          "test": "jj: revisions, bookmarks, workspace @, empty flags and the lanes of a fork and its merge"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace-jj/test/vcs-history.system.test.ts",
+          "test": "jj: push and fetch against a remote, then undo the last operation"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace-jj/test/vcs-history.system.test.ts",
+          "test": "git: branches, remote branches, tags, worktrees, empty commits and the lanes of a merge; undo refuses"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/vcs-history.effect.test.ts",
+          "test": "scene: every revision is a row with its lanes, badges, a muted empty description and its age"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/vcs-history.effect.test.ts",
+          "test": "scene: two panels keep their own search and selection (writing plugins, rule 7)"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/vcs-history.system.test.ts",
+          "test": "the rail offers it, the palette opens it, and its rows, landmarks and details come from the repository"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/vcs-history.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/vcs-history/desktop-01-rows.png",
+          "phone": "apps/web/artifacts/vcs-history/phone-01-rows.png"
+        }
+      ]
     }
   ]
 }

@@ -1,0 +1,294 @@
+import { HtmlCommand } from '@effect/ui/html'
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import { vcsHistoryPanel } from '../src/ui-metadata.ts'
+import VcsHistoryIsland, {
+  LoadLog,
+  LoadRoots,
+  RunWrite,
+  ShowRevision,
+  VcsHistoryEvents,
+  VcsHistoryMessage,
+  VcsHistoryNoDeps,
+  relativeAge,
+} from '../src/ui/vcs-history.ts'
+import type { VcsKind, VcsLandmark, VcsRevision } from '../src/vcs-contracts.ts'
+import { layoutGraph } from '../src/vcs-graph.ts'
+
+/**
+ * The History panel on Effect UI, against a log laid out by the plugin's own graph layout: the rows draw what `vcs.log`
+ * returns (lanes, workspace and bookmark badges, muted empty revisions, ages), the landmark chips select and scroll to
+ * their revision and read it with `vcs.show`, every toolbar button is an operation (Push only after a confirmation), a
+ * git repository disables Undo with its reason, a failed read names its next step, and two panels keep their own state.
+ */
+
+const root = '/work/app'
+/** The moment the log was read: ages are measured from it, so they never depend on the clock running the test. */
+const now = 1_800_000_000_000
+const minute = 60_000
+
+type Unplaced = Omit<VcsRevision, 'graph'>
+
+const revision = (fields: Partial<Unplaced> & Pick<Unplaced, 'changeId' | 'commitId' | 'parents'>): Unplaced => ({
+  shortId: fields.changeId.slice(0, 4),
+  description: '',
+  empty: false,
+  author: 'Ada',
+  timestamp: now - minute,
+  bookmarks: [],
+  tags: [],
+  workspaces: [],
+  workingCopy: false,
+  conflict: false,
+  immutable: false,
+  ...fields,
+})
+
+/** main ← a and main ← b, merged; this checkout's working copy on the merge; another workspace's on main. */
+const unplaced: ReadonlyArray<Unplaced> = [
+  revision({ changeId: 'wwwwwwww', commitId: 'c-wc', parents: ['c-merge'], workspaces: ['default'], workingCopy: true, empty: true, timestamp: now - minute }),
+  revision({
+    changeId: 'oooooooo',
+    commitId: 'c-other',
+    parents: ['c-main'],
+    workspaces: ['web-ux'],
+    empty: true,
+    description: 'wip',
+    timestamp: now - 5 * minute,
+  }),
+  revision({ changeId: 'mmmmmmmm', commitId: 'c-merge', parents: ['c-a', 'c-b'], description: 'merge a and b', timestamp: now - 120 * minute }),
+  revision({
+    changeId: 'aaaaaaaa',
+    commitId: 'c-a',
+    parents: ['c-main'],
+    description: 'feat: a',
+    bookmarks: [
+      { name: 'feat-a', remote: null },
+      { name: 'feat-a', remote: 'origin' },
+    ],
+    timestamp: now - 24 * 60 * minute,
+  }),
+  revision({ changeId: 'bbbbbbbb', commitId: 'c-b', parents: ['c-main'], description: 'fix: b', conflict: true, timestamp: now - 3 * 24 * 60 * minute }),
+  revision({
+    changeId: 'kkkkkkkk',
+    commitId: 'c-main',
+    parents: ['c-root'],
+    description: 'base',
+    bookmarks: [
+      { name: 'main', remote: null },
+      { name: 'main', remote: 'origin' },
+    ],
+    immutable: true,
+    timestamp: now - 40 * 24 * 60 * minute,
+  }),
+]
+
+/** The log as `vcs.log` answers it: the same layout the operation runs, so the rows carry real lanes. */
+const logOf = (vcs: VcsKind, landmarks: ReadonlyArray<VcsLandmark> = defaultLandmarks) => {
+  const byCommit = new Map(unplaced.map(entry => [entry.commitId, entry]))
+  const rows = layoutGraph(
+    unplaced.map(entry => ({
+      commitId: entry.commitId,
+      parents: entry.parents,
+      bookmarks: entry.bookmarks.flatMap(ref => (ref.remote === null ? [ref.name] : [])),
+    })),
+  )
+  return {
+    root,
+    vcs,
+    revset: 'trunk()..(@ | working_copies())',
+    truncated: false,
+    landmarks: [...landmarks],
+    revisions: rows.flatMap(row => {
+      const entry = byCommit.get(row.commitId)
+      return entry === undefined ? [] : [{ ...entry, graph: row.graph }]
+    }),
+  }
+}
+
+const defaultLandmarks: ReadonlyArray<VcsLandmark> = [
+  { id: 'current', label: 'Current', changeId: 'wwwwwwww' },
+  { id: 'trunk-remote', label: 'main@origin', changeId: null },
+  { id: 'trunk', label: 'main', changeId: 'kkkkkkkk' },
+  { id: 'default', label: 'Default', changeId: 'wwwwwwww' },
+]
+
+/** The panel as it opens: its two reads resolved, so each scene drives only the interaction it is about. */
+const opened = (vcs: VcsKind = 'jj') =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(VcsHistoryNoDeps, {})
+    s.expectExact(LoadLog.make({ root: null, revset: '' }), LoadRoots.make())
+    return s
+      .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf(vcs), now }))
+      .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [{ root: '/work/app-threads/thread-1', label: 'thread-1' }] }))
+  })
+
+const row = (changeId: string) => Locator.attr('data-vcs-revision', changeId)
+
+describe('History panel', () => {
+  it('the workspace plugin contributes the panel kind, drawn by its own island, with a rail tab', () => {
+    assert.deepStrictEqual(
+      [vcsHistoryPanel.id, vcsHistoryPanel.title, vcsHistoryPanel.multiple, vcsHistoryPanel.rail, vcsHistoryPanel.source.module],
+      ['vcs-history', 'Version control', true, true, '@maocode/workspace-jj/ui/vcs-history'],
+    )
+    assert.isDefined(VcsHistoryIsland.component)
+    assert.strictEqual(VcsHistoryIsland.events, VcsHistoryEvents)
+    assert.deepStrictEqual(Object.keys(VcsHistoryIsland.urlParams?.fields ?? {}), ['threadId'])
+  })
+
+  it('ages read as DSH writes them', () => {
+    assert.deepStrictEqual(
+      [0, 59, 60, 59 * 60, 60 * 60, 23 * 3600, 24 * 3600, 29 * 86_400, 40 * 86_400, 400 * 86_400].map(seconds => relativeAge(now, now - seconds * 1000)),
+      ['now', 'now', '1m', '59m', '1h', '23h', '1d', '29d', '1mo', '1y'],
+    )
+  })
+})
+
+describe('History panel on Effect UI', () => {
+  it.effect('scene: every revision is a row with its lanes, badges, a muted empty description and its age', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.expect(Locator.attr('data-vcs-title')).toHaveText('Jujutsu')
+      s.expect(Locator.attr('data-vcs-rows', '6')).toExist()
+      s.expect(Locator.attr('data-vcs-revision')).toHaveCount(6)
+      // The working copy: its workspace pill, a muted "wip · No changes", the age from when the log was read.
+      s.expect(Locator.attr('data-working-copy', 'true')).toHaveAttribute('data-empty', 'true')
+      s.expect(Locator.attr('data-workspace', 'default')).toHaveText('default')
+      s.expect(Locator.attr('data-workspace', 'web-ux')).toHaveText('web-ux')
+      s.expect(Locator.inside(row('wwwwwwww'), Locator.attr('data-description'))).toHaveText('wip · No changes')
+      s.expect(Locator.inside(row('wwwwwwww'), Locator.attr('data-age'))).toHaveText('1m')
+      // Bookmarks: the local one boxed, the remote one dashed with its remote.
+      s.expect(Locator.attr('data-bookmark', 'main')).toHaveText('main')
+      s.expect(Locator.attr('data-bookmark', 'main@origin')).toHaveAttribute('data-remote', 'origin')
+      s.expect(Locator.attr('data-bookmark', 'feat-a@origin')).toExist()
+      // The lanes: the trunk in lane 0, the merge's two sides in two lanes.
+      s.expect(Locator.attr('data-graph-lane')).toHaveCount(6)
+      s.check(() => {
+        const merge = logOf('jj').revisions.find(entry => entry.changeId === 'mmmmmmmm')
+        assert.strictEqual(merge?.graph.outgoing.length, 2)
+      })
+      s.expect(Locator.inside(row('kkkkkkkk'), Locator.attr('data-age'))).toHaveText('1mo')
+      // A landmark the log does not hold is a disabled chip, never a guess.
+      s.expect(Locator.attr('data-vcs-landmark', 'trunk-remote')).toBeDisabled()
+      s.expect(Locator.attr('data-vcs-landmark', 'compare')).toBeDisabled()
+    }),
+  )
+
+  it.effect('scene: a landmark selects its revision, scrolls to it and reads its description and files', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-vcs-landmark', 'trunk'))
+      s.expectHas(ShowRevision.make({ root, changeId: 'kkkkkkkk' }))
+      s.resolve(HtmlCommand.ScrollIntoView, { found: true })
+      s.expect(Locator.attr('aria-selected', 'true')).toHaveCount(1)
+      s.resolve(
+        ShowRevision,
+        VcsHistoryMessage.Shown({
+          detail: {
+            changeId: 'kkkkkkkk',
+            description: 'base\n\nThe first revision.',
+            files: [
+              { path: 'src/a.ts', status: 'added' },
+              { path: 'README.md', status: 'modified' },
+            ],
+          },
+        }),
+      )
+      s.expect(Locator.attr('data-vcs-detail', 'kkkkkkkk')).toExist()
+      s.expect(Locator.attr('data-vcs-description')).toHaveText(/The first revision/)
+      s.expect(Locator.attr('data-vcs-files', '2')).toExist()
+      s.expect(Locator.attr('data-vcs-file', 'src/a.ts')).toHaveText('Asrc/a.ts')
+      // A second click on the selected row closes its details.
+      s.click(Locator.inside(row('kkkkkkkk'), Locator.attr('role', 'option')))
+      s.expect(Locator.attr('data-vcs-detail')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: Push asks before anything leaves the machine; Fetch runs at once; both read the log again', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-vcs-action', 'push'))
+      s.expect(Locator.attr('data-vcs-confirm', 'push')).toHaveText(/Everyone with access to the remote/)
+      s.expectNone()
+      s.click(Locator.attr('data-vcs-action', 'confirm-push'))
+      s.expectExact(RunWrite.make({ write: 'push', root }))
+      s.expect(Locator.attr('data-vcs-confirm')).toBeAbsent()
+      s.resolve(RunWrite, VcsHistoryMessage.Wrote({ write: 'push', output: 'Changes to push to origin:\n  bookmark: main' }))
+      s.expect(Locator.attr('data-vcs-notice')).toHaveText(/bookmark: main/)
+      s.expectExact(LoadLog.make({ root: null, revset: '' }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      // Cancel leaves the confirmation without sending anything.
+      s.click(Locator.attr('data-vcs-action', 'push'))
+      s.click(Locator.attr('data-vcs-action', 'cancel-push'))
+      s.expectNone()
+      s.click(Locator.attr('data-vcs-action', 'fetch'))
+      s.expectExact(RunWrite.make({ write: 'fetch', root }))
+      s.resolve(RunWrite, VcsHistoryMessage.Wrote({ write: 'fetch', output: '' }))
+      s.expect(Locator.attr('data-vcs-notice')).toHaveText('Fetch done')
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+    }),
+  )
+
+  it.effect('scene: a git repository draws Git, and Undo is disabled with the reason', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('git')
+      s.expect(Locator.attr('data-vcs-title')).toHaveText('Git')
+      s.expect(Locator.attr('data-vcs-action', 'undo')).toBeDisabled()
+      s.expect(Locator.attr('data-vcs-action', 'undo')).toHaveAttribute('title', /git reflog/)
+      s.expect(Locator.attr('data-vcs-action', 'fetch')).toBeDisabled(false)
+    }),
+  )
+
+  it.effect('scene: a failed read shows its message and the one next step, and Refresh reads again', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(VcsHistoryNoDeps, {})
+      s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+      s.resolve(
+        LoadLog,
+        VcsHistoryMessage.LoadFailed({
+          problem: { message: '/tmp/x is not inside a jj or git repository.', hint: 'Pass `--root <path>` naming a jj or git repository on this machine.' },
+        }),
+      )
+      s.expect(Locator.attr('data-vcs-problem')).toHaveText(/not inside a jj or git repository/)
+      s.expect(Locator.attr('data-vcs-hint')).toHaveText(/--root <path>/)
+      s.click(Locator.attr('data-vcs-action', 'refresh'))
+      s.expectHas(LoadLog.make({ root: null, revset: '' }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.expect(Locator.attr('data-vcs-problem')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: a typed revset is what Filter reads, and the search narrows the rows on the page', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.click(Locator.attr('data-vcs-action', 'filter'))
+      s.type(Locator.attr('id', 'vcs-history-revset'), 'mine()')
+      s.submit(Locator.attr('id', 'vcs-history-revset'))
+      s.expectExact(LoadLog.make({ root: null, revset: 'mine()' }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.click(Locator.attr('data-vcs-action', 'search'))
+      s.type(Locator.attr('id', 'vcs-history-search'), 'feat-a')
+      s.expect(Locator.attr('data-vcs-revision')).toHaveCount(1)
+      s.expect(row('aaaaaaaa')).toExist()
+    }),
+  )
+
+  it.effect('scene: two panels keep their own search and selection (writing plugins, rule 7)', () =>
+    Effect.gen(function* () {
+      const one = yield* opened()
+      const two = yield* opened()
+      one.click(Locator.attr('data-vcs-landmark', 'current'))
+      one.resolve(HtmlCommand.ScrollIntoView, { found: true })
+      one.resolve(ShowRevision, VcsHistoryMessage.ShowFailed({ changeId: 'wwwwwwww', problem: { message: 'gone', hint: '' } }))
+      one.click(Locator.attr('data-vcs-action', 'search'))
+      one.type(Locator.attr('id', 'vcs-history-search'), 'fix')
+      one.expect(Locator.attr('data-vcs-revision')).toHaveCount(1)
+      two.expect(Locator.attr('data-vcs-revision')).toHaveCount(6)
+      two.expect(Locator.attr('id', 'vcs-history-search')).toBeAbsent()
+      two.expect(Locator.attr('aria-selected', 'true')).toHaveCount(0)
+      two.expectNone()
+    }),
+  )
+})

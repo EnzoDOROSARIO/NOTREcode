@@ -79,6 +79,13 @@ export const colorTokens = {
   '$brand-mistral': '#fa520f',
   '$brand-google': '#4285f4',
   '$brand-deepseek': '#4d6bfe',
+  // Revision graph lanes: one hue per side branch (the trunk is the accent), mid-tone so a 2 px lane reads on light and dark.
+  '$graph-teal': '#0e9f8e',
+  '$graph-violet': '#8b5cf6',
+  '$graph-orange': '#e8710a',
+  '$graph-pink': '#d6407e',
+  '$graph-olive': '#b8960c',
+  '$graph-green': '#2f9e44',
   '$red-800': '#a11d1d',
   '$red-300': '#ff9b9b',
   '$green-800': '#14532d',
@@ -200,6 +207,13 @@ const defaultColors = {
   'maker-mistral': ['colors.$brand-mistral', 'colors.$brand-mistral'],
   'maker-google': ['colors.$brand-google', 'colors.$brand-google'],
   'maker-deepseek': ['colors.$brand-deepseek', 'colors.$brand-deepseek'],
+  // A side branch's lane in the revision graph (History panel); the same in every theme, like a maker's mark.
+  'graph-1': ['colors.$graph-teal', 'colors.$graph-teal'],
+  'graph-2': ['colors.$graph-violet', 'colors.$graph-violet'],
+  'graph-3': ['colors.$graph-orange', 'colors.$graph-orange'],
+  'graph-4': ['colors.$graph-pink', 'colors.$graph-pink'],
+  'graph-5': ['colors.$graph-olive', 'colors.$graph-olive'],
+  'graph-6': ['colors.$graph-green', 'colors.$graph-green'],
 } as const
 
 type SemanticColorName = keyof typeof defaultColors
@@ -234,6 +248,12 @@ const warmColors = {
   'maker-mistral': ['colors.$brand-mistral', 'colors.$brand-mistral'],
   'maker-google': ['colors.$brand-google', 'colors.$brand-google'],
   'maker-deepseek': ['colors.$brand-deepseek', 'colors.$brand-deepseek'],
+  'graph-1': ['colors.$graph-teal', 'colors.$graph-teal'],
+  'graph-2': ['colors.$graph-violet', 'colors.$graph-violet'],
+  'graph-3': ['colors.$graph-orange', 'colors.$graph-orange'],
+  'graph-4': ['colors.$graph-pink', 'colors.$graph-pink'],
+  'graph-5': ['colors.$graph-olive', 'colors.$graph-olive'],
+  'graph-6': ['colors.$graph-green', 'colors.$graph-green'],
 } satisfies Readonly<Record<SemanticColorName, SchemePair>>
 
 /** High contrast: pure black and white surfaces, solid borders, 7:1 text and a deeper accent. */
@@ -268,6 +288,12 @@ const contrastColors = {
   'maker-mistral': ['colors.$brand-mistral', 'colors.$brand-mistral'],
   'maker-google': ['colors.$brand-google', 'colors.$brand-google'],
   'maker-deepseek': ['colors.$brand-deepseek', 'colors.$brand-deepseek'],
+  'graph-1': ['colors.$graph-teal', 'colors.$graph-teal'],
+  'graph-2': ['colors.$graph-violet', 'colors.$graph-violet'],
+  'graph-3': ['colors.$graph-orange', 'colors.$graph-orange'],
+  'graph-4': ['colors.$graph-pink', 'colors.$graph-pink'],
+  'graph-5': ['colors.$graph-olive', 'colors.$graph-olive'],
+  'graph-6': ['colors.$graph-green', 'colors.$graph-green'],
 } satisfies Readonly<Record<SemanticColorName, SchemePair>>
 
 /** Each semantic color as `[light, dark]` token references, for every built-in theme. */
@@ -317,6 +343,12 @@ export const opaqueSemanticColorNames = [
   'maker-mistral',
   'maker-google',
   'maker-deepseek',
+  'graph-1',
+  'graph-2',
+  'graph-3',
+  'graph-4',
+  'graph-5',
+  'graph-6',
 ] as const
 export type OpaqueSemanticColor = (typeof opaqueSemanticColorNames)[number]
 

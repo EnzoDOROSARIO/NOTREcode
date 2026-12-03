@@ -9,6 +9,7 @@
     "./contracts": "./src/contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/pull-request": "./src/ui/pull-request.ts",
+    "./ui/vcs-history": "./src/ui/vcs-history.ts",
     "./cli/workspaces": "./src/cli/workspaces.ts",
     "./tui/pull-requests": "./src/tui/pull-requests.ts",
     "./tui/workspaces": "./src/tui/workspaces.ts"

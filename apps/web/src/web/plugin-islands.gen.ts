@@ -34,4 +34,5 @@ export const pluginIslands = {
   '@maocode/watchtower/ui/watchtower': () => import('@maocode/watchtower/ui/watchtower'),
   '@maocode/webmcp/ui/settings': () => import('@maocode/webmcp/ui/settings'),
   '@maocode/workspace-jj/ui/pull-request': () => import('@maocode/workspace-jj/ui/pull-request'),
+  '@maocode/workspace-jj/ui/vcs-history': () => import('@maocode/workspace-jj/ui/vcs-history'),
 }

@@ -23,3 +23,20 @@ export const pullRequestPanel = {
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/pull-request' },
 } satisfies UiContribution
+
+/**
+ * The History panel: a jj or git repository's revision graph, its landmarks and the Fetch, Push and Undo writes. Its
+ * repository is the thread workspace when the shell opens it from a thread (`threadId`), else the installation's
+ * workspace root. `rail: true` gives it a tab in the left rail once per device, like DSH's Jujutsu page; two panels keep
+ * their own selection and filter.
+ */
+export const vcsHistoryPanel = {
+  _tag: 'PanelKind',
+  plugin: 'workspace-jj',
+  id: 'vcs-history',
+  title: 'Version control',
+  icon: 'branch',
+  multiple: true,
+  rail: true,
+  source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/vcs-history' },
+} satisfies UiContribution

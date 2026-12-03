@@ -12,7 +12,7 @@ import { jjWorkspaceLeftovers } from './jj-leftovers.ts'
 import { workspaceLeftovers } from './leftovers.ts'
 import { shellTrailerContributions } from './shell-trailers.ts'
 import { makeRecipeStore, makeStore, migrations } from './store.ts'
-import { pullRequestPanel } from './ui-metadata.ts'
+import { pullRequestPanel, vcsHistoryPanel } from './ui-metadata.ts'
 import { vcsHistoryContributions } from './vcs-history.ts'
 import { type AutoWorkspace, workspaceContributions } from './workspaces.ts'
 
@@ -152,7 +152,7 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
             phase: 'finalize',
             name: 'ui-pull-request',
             map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
-              Effect.succeed(input.slot === undefined ? [...entries, pullRequestPanel] : entries),
+              Effect.succeed(input.slot === undefined ? [...entries, pullRequestPanel, vcsHistoryPanel] : entries),
           }),
         }),
       ]

@@ -1,0 +1,169 @@
+import { assert, describe, it } from '@effect/vitest'
+import { jj, runChild } from '@maocode/kernel-test/child'
+import type { Page } from '@playwright/test'
+import { Effect, FileSystem, Path } from 'effect'
+import { centerGroup, fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
+
+/**
+ * The Version control panel on the real dev app, at 1280 and 390 px, over a scratch jj repository shaped like a working
+ * project: a trunk with a pushed `main` (so `main@origin` is a dashed remote bookmark), a merged side branch, a bookmark
+ * on an open branch, two more workspaces whose working copies sit on the trunk, and this checkout's empty working copy.
+ *
+ * The panel kind asks for a rail tab (`rail: true`), so the left rail offers it on first load; the palette opens a
+ * second one in the main area through the generic panel opener, whose island chunk the page fetches only then. Every row
+ * comes from `vcs.log` and every detail from `vcs.show`; the test reads only the DOM.
+ *
+ * Screenshots under `apps/web/artifacts/vcs-history/` (desktop and phone) with `MAOCODE_SCREENSHOTS=1`.
+ */
+
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 900 },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
+
+const commit = (project: string, path: Path.Path, fs: FileSystem.FileSystem, file: string, message: string) =>
+  Effect.gen(function* () {
+    yield* fs.writeFileString(path.join(project, file), `${message}\n`)
+    yield* jj({ args: ['describe', '-m', message], cwd: project })
+    yield* jj({ args: ['new'], cwd: project })
+  })
+
+/** The scratch project: its revisions are the ones the panel must draw. */
+const makeProject = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vcs-history-' })
+  const project = path.join(parent, 'app')
+  const remote = path.join(parent, 'remote.git')
+  yield* fs.makeDirectory(path.join(project, 'src'), { recursive: true })
+  yield* runChild({ command: 'git', args: ['init', '--bare', '-b', 'main', remote], cwd: parent })
+  yield* jj({ args: ['git', 'init'], cwd: project })
+  yield* commit(project, path, fs, 'README.md', 'docs: the project readme')
+  yield* commit(project, path, fs, 'src/app.ts', 'feat(app): the first screen')
+  yield* commit(project, path, fs, 'src/list.ts', 'feat(list): rows with lanes and badges')
+  // A side branch off `feat(app)`, merged back into the trunk.
+  yield* jj({ args: ['new', 'description(substring:"feat(app)")', '-m', 'fix(list): keep rows one line'], cwd: project })
+  yield* fs.writeFileString(path.join(project, 'src/row.ts'), 'row\n')
+  yield* jj({ args: ['bookmark', 'create', 'r3-c7-rail', '-r', '@'], cwd: project })
+  yield* jj({ args: ['new', 'r3-c7-rail', 'description(substring:"feat(list)")', '-m', 'merge: the rail fix'], cwd: project })
+  yield* jj({ args: ['new'], cwd: project })
+  yield* commit(project, path, fs, 'src/graph.ts', 'feat(graph): lanes that turn once')
+  yield* jj({ args: ['bookmark', 'create', 'main', '-r', '@-'], cwd: project })
+  yield* jj({ args: ['git', 'remote', 'add', 'origin', remote], cwd: project })
+  yield* jj({ args: ['git', 'push', '--bookmark', 'main'], cwd: project })
+  // An open branch on top of the trunk, not merged yet.
+  yield* jj({ args: ['new', 'main', '-m', 'docs(plans): the history panel'], cwd: project })
+  yield* fs.writeFileString(path.join(project, 'PLAN.md'), 'plan\n')
+  yield* jj({ args: ['bookmark', 'create', 'sb-5-chip-menu', '-r', '@'], cwd: project })
+  yield* jj({ args: ['new', 'main'], cwd: project })
+  // Two more workspaces, each with an empty working copy on the trunk.
+  for (const name of ['web-ux', 'agent-web-ux-c8-views']) {
+    yield* jj({ args: ['workspace', 'add', '--name', name, '-r', 'main', path.join(parent, name)], cwd: project })
+  }
+  return project
+})
+
+/** Waits for an element to be drawn, bounded: a step that never arrives names its selector. */
+const attachedWithin = (page: Page, selector: string, timeout: number) =>
+  Effect.promise(() =>
+    page
+      .locator(selector)
+      .first()
+      .waitFor({ state: 'attached', timeout })
+      .then(
+        () => true,
+        () => false,
+      ),
+  )
+
+/** The palette, open and holding one row: a cold dev server answers the shortcut only once its shell is up. */
+const paletteWith = (page: Page, row: { readonly query: string; readonly value: string }) =>
+  Effect.gen(function* () {
+    const selector = `#palette-list [data-value="${row.value}"]`
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (!(yield* attachedWithin(page, '#palette-input', 20_000))) {
+        yield* pressKey(page, `${modKey}+k`)
+        continue
+      }
+      yield* fill(page, '#palette-input', row.query)
+      if (yield* attachedWithin(page, selector, 20_000)) return selector
+    }
+    yield* seeVisible(page, selector, 60_000)
+    return selector
+  })
+
+const panelIn = (scope: string) => `${scope} #vcs-history-panel[data-vcs="jj"]`
+
+describe('Version control panel', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'the rail offers it, the palette opens it, and its rows, landmarks and details come from the repository',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const project = yield* makeProject
+          const { paths, openAt, pageErrors } = yield* openSession('[]', { devArgs: ['--project', project] })
+          if (globalThis.process?.env.MAOCODE_SCREENSHOTS === '1') yield* fs.makeDirectory(path.join(paths.artifacts, 'vcs-history'), { recursive: true })
+
+          for (const viewport of viewports) {
+            const page = yield* openAt(viewport, '/')
+            yield* seeAttached(page, '#connection[data-status="connected"]')
+            const phone = viewport.width < 768
+            if (!phone) {
+              // The kind asked for a place in the left rail: the first load offers it a tab there.
+              yield* seeVisible(page, '[data-wb-rail="left"] [data-wb-rail-item]:has-text("Version control")', 60_000)
+            }
+
+            const selector = yield* paletteWith(page, { query: 'Open Version control', value: 'action:panel.open:vcs-history' })
+            yield* Effect.promise(() => page.locator(selector).first().click())
+            const scope = phone ? 'body' : centerGroup
+            yield* seeVisible(page, `${panelIn(scope)} [data-vcs-rows]`, 60_000)
+            const panel = page.locator(panelIn(scope)).first()
+
+            assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-vcs-title]').innerText()), 'Jujutsu')
+            // Every revision of the view is a row: the trunk, the merge and its side, the open branch, three working copies.
+            const rows = yield* Effect.promise(() => panel.locator('[data-vcs-revision]').count())
+            assert.isAtLeast(rows, 9)
+            for (const workspace of ['default', 'web-ux', 'agent-web-ux-c8-views'])
+              assert.strictEqual(yield* Effect.promise(() => panel.locator(`[data-workspace="${workspace}"]`).count()), 1, workspace)
+            assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-bookmark="main@origin"][data-remote="origin"]').count()), 1)
+            assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-bookmark="r3-c7-rail"]').count()), 1)
+            assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-bookmark="sb-5-chip-menu"]').count()), 1)
+            // An empty working copy reads as DSH's muted "· No changes", and every row has its age.
+            assert.include(yield* Effect.promise(() => panel.locator('[data-working-copy="true"] [data-description]').innerText()), 'No changes')
+            assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-age]').count()), rows)
+            // A merge draws lanes: some row needs more than one.
+            const widest = yield* Effect.promise(() =>
+              panel.locator('[data-graph-lanes]').evaluateAll(cells => Math.max(...cells.map(cell => Number(cell.getAttribute('data-graph-lanes'))))),
+            )
+            assert.isAtLeast(widest, 2)
+            yield* paths.shoot(page, `vcs-history/${viewport.name}-01-rows.png`)
+
+            // The trunk landmark selects `main` and reads its files with `vcs.show`.
+            yield* Effect.promise(() => panel.locator('[data-vcs-landmark="trunk"]').click())
+            yield* seeVisible(page, `${panelIn(scope)} [data-vcs-file="src/graph.ts"]`, 30_000)
+            assert.include(yield* Effect.promise(() => panel.locator('[data-vcs-description]').innerText()), 'feat(graph): lanes that turn once')
+            yield* paths.shoot(page, `vcs-history/${viewport.name}-02-details.png`)
+
+            if (phone) {
+              // A phone keeps every row a 44 px target and never pans sideways.
+              const heights = yield* Effect.promise(() =>
+                panel.locator('[data-vcs-revision] > button').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().height)),
+              )
+              assert.isAtLeast(Math.min(...heights), 44)
+              const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+              assert.isAtMost(overflow, 0)
+            }
+            yield* Effect.promise(() => page.close())
+          }
+
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Boots the dev server (Vite + runtime) and Chromium, then two viewports' palette open of a lazy island chunk.
+      240_000,
+    )
+  })
+})
