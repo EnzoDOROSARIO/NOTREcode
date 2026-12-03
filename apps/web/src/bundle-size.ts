@@ -257,8 +257,11 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * 345 461 B gz. E1 (revision chips, image previews, the gallery's strip): the thread view keeps the images a message
  * names for the gallery to walk (+52 / +725 alone; their parsing, the preview and the chip are lazy, which cut it from
  * +1 477). E3 (the top bar's start group): the header's lead slot and its auto margin; each chip is a lazy island.
+ *
+ * Entry 53 300 → 53 500 and initial 345 500 → 345 750 for round 6's F1 (DSH's folded sidebar head): 53 236 → 53 458 and
+ * 345 461 → 345 678 B gz, docklayout's folded top bar (its eager budget names the same growth).
  */
-export const webBudgets = { entryGzipBytes: 53_300, initialGzipBytes: 345_500 } as const
+export const webBudgets = { entryGzipBytes: 53_500, initialGzipBytes: 345_750 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

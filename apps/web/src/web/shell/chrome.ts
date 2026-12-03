@@ -394,35 +394,32 @@ const sidebarTop = <M>(h: Html.H<M>, options: { readonly collapsed: boolean; rea
         'aria-expanded',
         String(!options.collapsed),
       ),
-      ...(options.collapsed
-        ? []
-        : [
-            h.span.class(topStyles.spacer),
-            topButton(h, {
-              id: 'history-back',
-              label: 'Back',
-              icon: 'arrowLeft',
-              onClick: options.wrap(ShellMessage.PaletteCommandRan({ command: { id: 'page.history.back', input: {} } })),
-            }),
-            topButton(h, {
-              id: 'history-forward',
-              label: 'Forward',
-              icon: 'arrowRight',
-              onClick: options.wrap(ShellMessage.PaletteCommandRan({ command: { id: 'page.history.forward', input: {} } })),
-            }),
-            topButton(h, {
-              id: 'sidebar-new-thread',
-              label: 'New thread',
-              icon: 'compose',
-              onClick: options.wrap(ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } })),
-            }),
-            topButton(h, {
-              id: 'sidebar-palette',
-              label: 'Command palette (⌘K)',
-              icon: 'command',
-              onClick: options.wrap(ShellMessage.OpenedPalette({ from: '' })),
-            }),
-          ]),
+      // Folded too, the whole row stays (DSH, owner round 6): it keeps its open width over the stage's corner.
+      h.span.class(topStyles.spacer),
+      topButton(h, {
+        id: 'history-back',
+        label: 'Back',
+        icon: 'arrowLeft',
+        onClick: options.wrap(ShellMessage.PaletteCommandRan({ command: { id: 'page.history.back', input: {} } })),
+      }),
+      topButton(h, {
+        id: 'history-forward',
+        label: 'Forward',
+        icon: 'arrowRight',
+        onClick: options.wrap(ShellMessage.PaletteCommandRan({ command: { id: 'page.history.forward', input: {} } })),
+      }),
+      topButton(h, {
+        id: 'sidebar-new-thread',
+        label: 'New thread',
+        icon: 'compose',
+        onClick: options.wrap(ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } })),
+      }),
+      topButton(h, {
+        id: 'sidebar-palette',
+        label: 'Command palette (⌘K)',
+        icon: 'command',
+        onClick: options.wrap(ShellMessage.OpenedPalette({ from: '' })),
+      }),
     )
 
 const panelToggleStyles = { wide: css.class({ phone: { display: 'none' } }), mirrored: css.class({ transform: 'scaleX(-1)' }) }

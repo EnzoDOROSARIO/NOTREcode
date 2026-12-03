@@ -62,8 +62,11 @@ const pureCalls = [
  * others / to the right, the tab menu's keys (right click, Shift+F10, the Menu key) and the host's title field: 21 797 →
  * 22 567 B. Trimmed first (one + style, close others and right as one message, a shorter pin glyph: +1 193 → +770). All
  * of it draws or answers on the first frame.
+ *
+ * 2026-12-03: the folded left area keeps its top bar at its open width over the stage, and the top-left group's strip
+ * starts after it (owner round 6, DSH's folded head): about 22 600 → 22 844 B. Drawn with the dock on the first frame.
  */
-export const layoutBudgets = { eagerGzipBytes: 22_620 } as const
+export const layoutBudgets = { eagerGzipBytes: 22_900 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

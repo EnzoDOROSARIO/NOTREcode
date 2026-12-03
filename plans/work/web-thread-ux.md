@@ -347,7 +347,7 @@ Resume here: round 5 built and queued for landing (`r5-e123`, the lander host m1
 
 | Slice | State | Branch | Notes |
 | ----- | ----- | ------ | ----- |
-| F1    | ○     | | The folded sidebar head over the stage (lead). |
+| F1    | ◐     | `r6-f1-folded-head` | Folded, docklayout draws the left area's top bar at its open width (rail + dock) over the stage's top-left corner, above the groups, and pads the top-left group's tab strip by the overhang (DSH's `--dshfiles-sidebar-overhang`); the shell's head keeps every button (Show, Back, Forward, New thread, palette). Not done: DSH's ⌄ recent-history list beside Forward. |
 | F2    | ○     | | The rail foot as a slot, each control contributed by its owner (helper). |
 | F3    | ○     | | Process and subagent rows in the composer stack, contributed by processes and delegation (helper). |
 | F4    | ○     | | A read-only audit of the web UI's ownership, then fixes (helper audit, then executors). |

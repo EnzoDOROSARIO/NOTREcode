@@ -391,8 +391,13 @@ const styles = {
     borderRightWidth: '1px',
     borderRightStyle: 'solid',
     borderRightColor: 'border',
+    '&[data-folded]': { position: 'relative' },
   }),
   dockRow: css.class({ display: 'flex', flex: '1 1 auto', minHeight: 0 }),
+  // Folded, the bar keeps its open width over the stage's top-left corner (DSH's sidebar head): above the groups.
+  dockColumnFolded: css.class({ position: 'relative', zIndex: 4 }),
+  // With `dockTop`'s own look: only its place and fill are its own.
+  dockTopFolded: css.class({ position: 'absolute', top: 0, left: 0, height: '100%', backgroundColor: 'bg-sidebar' }),
   dockList: css.class({
     position: 'relative',
     display: 'flex',
@@ -957,6 +962,26 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       ]
     }
 
+    /** The rail's width: the folded left area's track. */
+    const railWidth = 60
+    /**
+     * How far the folded left area's top bar reaches past its rail, over the stage (DSH's sidebar head keeps its open
+     * width folded): the top-left group's tab strip starts after it. `0` while the area is open or has no top bar.
+     */
+    const leftOverhang = (() => {
+      const dock = Layouts.docksOf(model.layout).left
+      const group = dock.group === null ? undefined : model.layout.groups[dock.group]
+      const collapsed = group === undefined || model.layout.panels[group.active] === undefined || dock.collapsed
+      return collapsed && inputs.dockTop?.('left', { collapsed: true }) != null ? dock.width : 0
+    })()
+    /** The group whose strip sits in the stage's top-left corner: the first leaf, or the maximized group. */
+    const firstLeaf = (node: SplitNode): string => {
+      if (node._tag === 'Leaf') return node.group
+      const first = node.children[0]
+      return first === undefined ? '' : firstLeaf(first.node)
+    }
+    const topLeftGroup = model.layout.maximized ?? (model.layout.root === null ? null : firstLeaf(model.layout.root))
+
     const groupView = (
       group: Group,
       placement: {
@@ -966,7 +991,9 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     ): Out => {
       const panel = model.layout.panels[group.active]
       const floating = placement.floating
-      const header = h.div.class(styles.header)
+      const header = h.div
+        .class(styles.header)
+        .style(leftOverhang > 0 && floating === undefined && group.id === topLeftGroup ? { paddingLeft: `${leftOverhang}px` } : {})
       return h.section
         .key(group.id)
         .class(styles.group)
@@ -1196,14 +1223,29 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const shown = group === undefined ? undefined : model.layout.panels[group.active]
       const top = inputs.dockTop?.(side, { collapsed: group === undefined || shown === undefined || dock.collapsed }) ?? null
       /** The rail and the list under the area's top bar, when the shell gives one. */
+      const folded = side === 'left' && top !== null && (group === undefined || dock.collapsed || model.layout.panels[group.active] === undefined)
       const topped = (row: ReadonlyArray<Out>) =>
         top === null
           ? row
           : [
               h.div
-                .class(styles.dockColumn)
+                .class(folded ? `${styles.dockColumn} ${styles.dockColumnFolded}` : styles.dockColumn)
                 .attr('data-wb-dock-column', side)
-                .children(h.div.class(styles.dockTop).attr('data-wb-dock-top', side).children(top), h.div.class(styles.dockRow).children(...row)),
+                .children(
+                  h.div
+                    .class(styles.dockTop)
+                    .attr('data-wb-dock-top', side)
+                    .attr('data-folded', folded ? '' : undefined)
+                    .children(
+                      folded
+                        ? h.div
+                            .class(`${styles.dockTop} ${styles.dockTopFolded}`)
+                            .style({ width: `${railWidth + dock.width}px` })
+                            .children(top)
+                        : top,
+                    ),
+                  h.div.class(styles.dockRow).children(...row),
+                ),
             ]
       if (group === undefined || shown === undefined || dock.collapsed)
         return h.div

@@ -48,6 +48,16 @@ describe("web: DSH's sidebar head", () => {
           yield* Effect.promise(() => page.locator('[data-wb-dock="left"]').waitFor({ state: 'detached', timeout: 5_000 }))
           yield* seeAttached(page, '[data-wb-rail="left"]')
           assert.strictEqual(yield* Effect.promise(() => page.locator('#sidebar-toggle').getAttribute('aria-label')), 'Show the sidebar')
+          // Folded, the head keeps its open width and every button over the stage's corner (owner round 6), and the
+          // top-left group's tabs start after it.
+          for (const id of ['history-back', 'history-forward', 'sidebar-new-thread', 'sidebar-palette'])
+            assert.isTrue(yield* Effect.promise(() => page.locator(`#${id}`).isVisible()), `#${id} stays while folded`)
+          const head = yield* Effect.promise(() => page.locator('[data-wb-dock-top="left"] > *').first().boundingBox())
+          assert.strictEqual(Math.round(head?.width ?? 0), 316, "the head keeps DSH's open width")
+          const firstTab = yield* Effect.promise(() => page.locator('[data-wb-center] [data-wb-tab]').first().boundingBox())
+          assert.isAtLeast(firstTab?.x ?? 0, (head?.x ?? 0) + (head?.width ?? 0) - 1, 'the first tab starts after the head')
+          const palette = yield* Effect.promise(() => page.locator('#sidebar-palette').boundingBox())
+          assert.isAtMost((palette?.x ?? 0) + (palette?.width ?? 0), 316, 'the palette button sits inside the head')
           yield* paths.shoot(page, 'web-thread-ux/sidebar-top-folded-desktop.png')
           yield* Effect.promise(() => page.locator('#sidebar-toggle').click())
           yield* seeAttached(page, '[data-wb-dock="left"]')
