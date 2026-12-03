@@ -48,6 +48,8 @@ export const styles = {
   }),
   secretInput: css.class(fieldBase, { borderTopLeftRadius: 0, borderBottomLeftRadius: 0, fontFamily: 'mono', fontSize: 'sm' }),
   numberRow: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
+  // A select's host: the field's width, the SelectField inside it as wide.
+  select: css.class({ display: 'flex', minWidth: 0 }),
   hint: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
   // The label row is the 32 px (44 on a phone) target; the track is 32 × 18.
   switchTarget: css.class({

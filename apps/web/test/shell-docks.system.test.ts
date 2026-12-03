@@ -163,11 +163,15 @@ describe('the shell as docklayout areas', () => {
           yield* wait(page.locator('[data-settings-expanded="true"]'))
           const dialogWidth = yield* Effect.promise(async () => (await page.getByRole('dialog').boundingBox())?.width ?? 0)
           assert.isAbove(dialogWidth, 1200, 'the expanded dialog fills the window')
-          // The theme as a setting: a group of two selects, not JSON.
+          // The theme as a setting: a group of two selects (the page's, never native), not JSON.
           yield* Effect.promise(() => page.fill('#config-search', 'web.theme'))
-          yield* wait(page.locator('[data-key="web.theme"][data-shape="object"] select#setting-web-theme--mode'))
+          yield* wait(page.locator('[data-key="web.theme"][data-shape="object"] button#setting-web-theme--mode[role="combobox"]'))
           yield* shoot('08-settings-expanded')
-          yield* Effect.promise(() => page.selectOption('#setting-web-theme--name', 'default'))
+          // The page's select (no native one): its trigger, then the option.
+          yield* Effect.promise(async () => {
+            await page.locator('#setting-web-theme--name').click()
+            await page.locator('[data-select-option="setting-web-theme--name"][data-value="default"]').click()
+          })
           yield* Effect.promise(() => page.waitForFunction(() => document.documentElement.dataset['theme'] === undefined))
           yield* Effect.promise(() => page.locator('#settings-as-tab').click())
           yield* wait(page.locator('[data-wb-center] [data-settings-panel]'))
@@ -175,7 +179,8 @@ describe('the shell as docklayout areas', () => {
           // Settings is now a tab: the Settings button focuses it instead of opening the dialog.
           yield* Effect.promise(() => page.locator('#open-settings').click())
           yield* wait(page.locator('[data-wb-tab][aria-selected="true"]', { hasText: 'Settings' }))
-          assert.strictEqual(yield* count(page, '[role="dialog"]'), 0)
+          // A closed popup (the project picker's) stays attached and hidden: no dialog is on screen.
+          assert.strictEqual(yield* count(page, '[role="dialog"]:visible'), 0)
 
           // Per-type controls: a value that may be off is a switch over its fields, bounds are checked before sending.
           yield* Effect.promise(() => page.fill('[data-settings-panel] #config-search', 'plugins.probation'))

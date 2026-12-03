@@ -1,5 +1,6 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
+import { SelectField } from '@maocode/web-plugin/select-field'
 import type { Schema } from 'effect'
 import { fieldId, styles } from './setting-styles.ts'
 import { type Shape, SettingShape } from './setting-shape.ts'
@@ -27,7 +28,7 @@ interface FieldContext<Msg> {
   /** The whole value the form shows: the last edit until it is read back, else the effective value. */
   readonly root: Schema.Json
   readonly invalid: boolean
-  readonly h: Html.Tags<Msg>
+  readonly h: Html.H<Msg>
   readonly idOf: (path: ReadonlyArray<string>) => string
   readonly draftOf: (path: ReadonlyArray<string>) => string | undefined
   readonly events: FieldEvents<Msg>
@@ -58,7 +59,8 @@ const boundsText = (shape: Extract<Shape, { readonly kind: 'number' }>) => {
 }
 
 /** An optional field's `(default)` row: picking it takes the value back out, so the plugin or the Schema decides again. */
-const unsetOption = <Msg>(h: Html.Tags<Msg>, selected: boolean) => h.option.attr('value', '').selected(selected).children('(default)')
+/** An optional setting's way back to its default: the option a select offers last. */
+const unsetOption = { value: '', label: '(default)' }
 
 /** The attributes every text-like field carries: its id, its label, its refusal, its text, and the two events of an edit. */
 const textField = <Msg>(context: FieldContext<Msg>, path: ReadonlyArray<string>, value: string, label: string) => {
@@ -81,21 +83,19 @@ const control = <Msg>(context: FieldContext<Msg>, shape: Shape, path: ReadonlyAr
     case 'enum': {
       const shown = display(value)
       const chosen = shape.options.some(option => display(option) === shown) ? shown : ''
-      return h.select
-        .attr('id', context.idOf(path))
-        .attr('aria-label', label)
-        .class(styles.field)
-        .value(chosen)
-        .on('change', ({ value: text }) => (text === '' ? context.events.unset(path) : context.events.committed(path, text)))
-        .children(
-          shape.options.map(option =>
-            h.option
-              .attr('value', display(option))
-              .selected(display(option) === chosen)
-              .children(display(option)),
-          ),
-          ...(optional ? [unsetOption(h, chosen === '')] : []),
-        )
+      return h.div.class(styles.select).children(
+        SelectField(h, {
+          key: context.idOf(path),
+          props: {
+            id: context.idOf(path),
+            label,
+            value: chosen,
+            wide: true,
+            options: [...shape.options.map(option => ({ value: display(option), label: display(option) })), ...(optional ? [unsetOption] : [])],
+          },
+          onEmit: event => (event.value === '' ? context.events.unset(path) : context.events.committed(path, event.value)),
+        }),
+      )
     }
     case 'number': {
       const range = boundsText(shape)
@@ -147,26 +147,22 @@ const control = <Msg>(context: FieldContext<Msg>, shape: Shape, path: ReadonlyAr
         .class(styles.nullable)
         .attr('data-setting-union', context.key)
         .children(
-          h.select
-            .attr('id', context.idOf([...path, '$kind']))
-            .attr('aria-label', `${label} kind`)
-            .class(styles.field)
-            .value(chosen?.label ?? '')
-            .on('change', ({ value: text }) => {
-              if (text === '') return context.events.unset(path)
-              const variant = shape.variants.find(entry => entry.label === text) ?? shape.variants[0]
+          SelectField(h, {
+            key: context.idOf([...path, '$kind']),
+            props: {
+              id: context.idOf([...path, '$kind']),
+              label: `${label} kind`,
+              value: chosen?.label ?? '',
+              placeholder: 'Pick one',
+              wide: true,
+              options: [...shape.variants.map(variant => ({ value: variant.label, label: variant.label })), ...(optional && index !== -1 ? [unsetOption] : [])],
+            },
+            onEmit: event => {
+              if (event.value === '') return context.events.unset(path)
+              const variant = shape.variants.find(entry => entry.label === event.value) ?? shape.variants[0]
               return context.events.set(path, variant === undefined ? null : defaultFor(variant.shape))
-            })
-            .children(
-              ...(index === -1 ? [h.option.attr('value', '').selected(true).attr('disabled', '').children('Pick one')] : []),
-              shape.variants.map(variant =>
-                h.option
-                  .attr('value', variant.label)
-                  .selected(variant.label === chosen?.label)
-                  .children(variant.label),
-              ),
-              ...(optional && index !== -1 ? [unsetOption(h, false)] : []),
-            ),
+            },
+          }),
           chosen === undefined
             ? []
             : chosen.shape.kind === 'object'
@@ -291,7 +287,7 @@ const objectView = <Msg>(
 
 /** The control for one value, from its shape; `root` is the whole value the form shows and `path` where that value sits in it. */
 export const shapeControl = <Msg>(options: {
-  readonly h: Html.Tags<Msg>
+  readonly h: Html.H<Msg>
   readonly shape: Shape
   readonly root: Schema.Json
   readonly path?: ReadonlyArray<string>

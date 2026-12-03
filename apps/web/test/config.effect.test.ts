@@ -1,3 +1,5 @@
+import { fieldId } from '../src/web/views/setting-controls.ts'
+import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 // @vitest-environment happy-dom
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
@@ -198,11 +200,10 @@ describe('Settings › Config on Effect UI', () => {
       const s = yield* HtmlScene.make(ConfigNoDeps, {})
       s.resolve(LoadConfig, loaded({ infos: [provider], values: [setting({ key: 'x.provider', value: { id: 'brave', key: 'secret:BRAVE' } })] }))
         .click(Locator.attr('id', 'config-group-x'))
-        .expect(HtmlLocator.label('x.provider kind'))
-        .toHaveValue('brave')
         .expect(HtmlLocator.label('x.provider id'))
         .toBeAbsent()
-        .change(HtmlLocator.label('x.provider kind'), 'searxng')
+        // The page's select (no native one): a pick reaches the form as the SelectField's Changed.
+        .childEmit(SelectField, fieldId('x.provider', ['$kind']), SelectFieldEvents.Changed({ value: 'searxng' }))
         .expectExact(SetConfigValue.make({ key: 'x.provider', value: { id: 'searxng', url: '' } }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.provider', message: 'scene' }))
     }),
@@ -214,9 +215,7 @@ describe('Settings › Config on Effect UI', () => {
       const s = yield* HtmlScene.make(ConfigNoDeps, {})
       s.resolve(LoadConfig, loaded({ infos: [prefs], values: [setting({ key: 'x.prefs', value: { mode: 'long' } })] }))
         .click(Locator.attr('id', 'config-group-x'))
-        .expect(HtmlLocator.label('x.prefs mode'))
-        .toHaveValue('long')
-        .change(HtmlLocator.label('x.prefs mode'), '')
+        .childEmit(SelectField, fieldId('x.prefs', ['mode']), SelectFieldEvents.Changed({ value: '' }))
         // An emptied optional field is a value taken out of the setting, so the save carries the whole value.
         .expectExact(SetConfigValue.make({ key: 'x.prefs', value: {} }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.prefs', message: 'scene' }))

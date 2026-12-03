@@ -17,7 +17,6 @@ const stillNative: ReadonlyArray<string> = [
   'apps/web/src/web/views/onboarding-component.ts',
   'apps/web/src/web/views/palette-component.ts',
   'apps/web/src/web/views/profiles-component.ts',
-  'apps/web/src/web/views/setting-controls.ts',
   'apps/web/src/web/views/traces-component.ts',
   'plugins/goals/src/ui/goals.ts',
   'plugins/thread-notify/src/ui/subscriptions.ts',

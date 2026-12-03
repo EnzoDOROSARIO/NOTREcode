@@ -19,6 +19,8 @@ const SelectFieldProps = Schema.Struct({
   value: Schema.String,
   options: Schema.Array(Option),
   disabled: Schema.optionalKey(Schema.Boolean),
+  /** What the trigger says while the value names no option (\"Pick one\"). */
+  placeholder: Schema.optionalKey(Schema.String),
   /** `true`: as wide as its container, like a form field; else as wide as its label. */
   wide: Schema.optionalKey(Schema.Boolean),
 })
@@ -117,7 +119,15 @@ export const SelectField = SelectFieldDef.make({
     const items = props.options.map(option => ({ value: option.value, label: option.label, disabled: option.disabled === true }))
     return Select(h, {
       key: 'select',
-      props: { open: model.open, items, value: props.value, disabled: props.disabled === true, alignItemWithTrigger: false },
+      props: {
+        open: model.open,
+        id: props.id,
+        items,
+        value: props.value,
+        disabled: props.disabled === true,
+        alignItemWithTrigger: false,
+        placeholder: props.placeholder ?? '',
+      },
       onEmit: {
         RequestedOpen: () => SelectFieldMessage.Opened(),
         RequestedClose: () => SelectFieldMessage.Closed(),
@@ -128,7 +138,6 @@ export const SelectField = SelectFieldDef.make({
         h.span.children(
           select
             .trigger(h.button)
-            .attr('id', props.id)
             .attr('aria-label', props.label)
             .attr('data-select-field', props.id)
             .class(props.wide === true ? `${styles.trigger} ${styles.wide}` : styles.trigger)
