@@ -265,6 +265,17 @@ const styles = {
     fontVariantNumeric: 'tabular-nums',
     '&::before, &::after': { content: '""', flex: 1, height: '1px', backgroundColor: 'border' },
   }),
+  // The divider in the accent: where the reader stopped reading, not a time.
+  since: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.5,
+    margin: 0,
+    color: 'accent',
+    fontSize: 'xs',
+    fontWeight: 'medium',
+    '&::before, &::after': { content: '""', flex: 1, height: '1px', backgroundColor: 'accent' },
+  }),
   // DSH's working line: a label that pulses while the turn runs (static under reduced motion).
   working: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, margin: 0, color: 'fg-muted', fontSize: 'sm' }),
   // Live state pulses its opacity, the one loop DESIGN.md allows; the text keeps its contrast at every frame's peak.
@@ -574,6 +585,8 @@ export const Timeline = TimelineDef.make({
           return [h.p.key(item.key).class(styles.notice).children(item.text)]
         case 'Divider':
           return [h.p.key(item.key).class(styles.divider).attr('data-part', 'divider').children(dividerOf(item.at, model.now))]
+        case 'Since':
+          return [h.p.key(item.key).class(styles.since).attr('data-part', 'since').attr('role', 'separator').children('Since you left')]
         case 'Working':
           return [
             h.p

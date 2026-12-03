@@ -297,6 +297,21 @@ describe('timeline model changes', () => {
     ])
   })
 
+  it('draws "Since you left" above the first message someone else posted after the reader last read, once', () => {
+    const messages = [
+      message(1_000, me, [{ _tag: 'Text', text: 'Do it' }]),
+      stamped(2_000, 'r1', 1, 'First answer.'),
+      message(3_000, me, [{ _tag: 'Text', text: 'And then?' }]),
+      stamped(4_000, 'r2', 1, 'Second answer.'),
+      stamped(5_000, 'r2', 2, 'Still going.'),
+    ]
+    const seq = (index: number) => messages[index]?.seq ?? -1
+    const tags = (seenThrough: number) => rows(input({ messages, seenThrough })).map(item => item._tag)
+    assert.deepStrictEqual(tags(seq(2)), ['User', 'Prose', 'TurnEnd', 'User', 'Since', 'Fold', 'Prose', 'TurnEnd'])
+    assert.notInclude(tags(0), 'Since', 'a thread never read draws none')
+    assert.notInclude(tags(seq(4)), 'Since', 'read to the end, nothing is new')
+  })
+
   it('folds everything a finished turn did before its answer under one "Worked for" row, failed calls counted, and opens on request', () => {
     // A step's call and its result carry the same step stamp: that pair is one row.
     const call = (seq: number, callId: string, step: number) =>

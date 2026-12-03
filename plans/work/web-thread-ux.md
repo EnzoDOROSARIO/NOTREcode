@@ -141,7 +141,7 @@ Every row of the feature map, after slices 1–19. `✓` at DSH parity; `DEFERRE
 | Thinking row | ✓ | slices 2 and 10 |
 | Finished turn folds | ✓ | slice 10, and slice 21: `web.toolCalls` (`folded` by default, or `open`) in the web built-in's settings; every open page follows a change made through the server (Settings, an agent). |
 | Message actions | ✓ copy, time; `DEFERRED` Fork | slice 3; Fork per message is in plans/31. |
-| Time dividers, since you left | ✓ dividers; `DEFERRED` since you left | slice 3. It needs a per-person read cursor kept by the server (a browser-only cursor disagrees across devices), and its recap spends tokens. |
+| Time dividers, since you left | ✓ dividers and the line; `DEFERRED` the recap | slices 3 and 22. The recap spends a model call per return. |
 | Turn rail / minimap, back to bottom | ✓ | slices 3 and 17 |
 | Meter line | ✓ | slice 4 |
 | Dock: todos, goal, queue, jobs, subagents | ✓ | slices 5, 14, 15, 16 |
@@ -160,4 +160,6 @@ Owner question kept open: Enter queues while a turn runs (DSH's default, steer o
 
 Lead's order (2026-12-03): thread items first (since you left, @ and / menus in the card, an image gallery for attachments, a phone sheet for the composer pickers), then the remaining in-row confirms (backlog, budgets, checkpoints, triggers, workspaces, portals); then the owner's DSH thread list and the status bar (brief.md, "Owner, 2026-12-03 00:30").
 
-Resume here: since you left.
+| 22    | ◐     | `web-ux-27-since` | "Since you left": the threads plugin keeps each reader's place (`threads.seen`, `threads.see`, forward only, the caller's own; table `thread_seen`); the thread view reads it once per opened thread and draws an accent line above the first message someone else posted after it, and reports the newest message it shows while the page is in view (a hidden tab reads nothing; coming back reports). |
+
+Resume here: @ and / menus inside the composer card.

@@ -39,6 +39,7 @@ import {
   threadsWatch,
   ThreadsStorageFailure,
 } from './contracts.ts'
+import { seenOperations, threadsSee, threadsSeen } from './seen-contracts.ts'
 import { ThreadLineage } from './lineage.ts'
 import { ThreadModels } from './thread-model.ts'
 import { Housekeeping, type ThreadsHousekeepingOptions } from './housekeeping.ts'
@@ -128,7 +129,7 @@ export const makePortableThreadsPlugin = (
   definePlugin({
     id: 'threads',
     version: '0.3.0',
-    operations,
+    operations: [...operations, ...seenOperations],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'threads', migrations })
@@ -174,6 +175,30 @@ export const makePortableThreadsPlugin = (
             }),
         }),
         contribute(threadsGet).impl({ name: 'sqlite', strength: 'default', run: input => store.resolveThread(input.thread) }),
+        // A reader's place in a thread: the participant is the caller, never an input, so no one moves another's place.
+        contribute(threadsSeen).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const thread = yield* store.resolveThread(input.thread)
+              const invocation = yield* CurrentInvocation
+              const seen = yield* store.seenOf({ thread: thread.id, participant: invocation.participant.id })
+              return { thread: thread.id, ...seen }
+            }),
+        }),
+        contribute(threadsSee).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const thread = yield* store.resolveThread(input.thread)
+              const invocation = yield* CurrentInvocation
+              const at = yield* Clock.currentTimeMillis
+              yield* store.see({ thread: thread.id, participant: invocation.participant.id, seq: input.seq, at })
+              return { thread: thread.id, ...(yield* store.seenOf({ thread: thread.id, participant: invocation.participant.id })) }
+            }),
+        }),
         /**
          * Whether the thread that owns a leftover still exists: `leftovers.list` asks this once per item, so a process or
          * workspace whose thread was archived or purged reads as an orphan instead of a record nobody explains.

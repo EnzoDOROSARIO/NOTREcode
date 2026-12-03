@@ -120,6 +120,15 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`CREATE INDEX messages_by_correlation ON messages (thread_id, correlation_id)`),
     ),
   },
+  {
+    // One reader's place in one thread (`threads.seen`, `threads.see`): the newest seq they saw.
+    id: '007-thread-seen',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE thread_seen (thread_id TEXT NOT NULL, participant TEXT NOT NULL, seq INTEGER NOT NULL, seen_at INTEGER NOT NULL, PRIMARY KEY (thread_id, participant))`,
+      ),
+    ),
+  },
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRefSchema)
@@ -389,6 +398,24 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
     getThread,
 
     resolveThread,
+
+    /** Where `participant` last read `thread`; nothing when never. */
+    seenOf: (input: { readonly thread: string; readonly participant: string }) =>
+      sql<{
+        readonly seq: number
+        readonly seen_at: number
+      }>`SELECT seq, seen_at FROM thread_seen WHERE thread_id = ${input.thread} AND participant = ${input.participant}`.pipe(
+        Effect.map(rows => (rows[0] === undefined ? { seq: 0, at: null } : { seq: rows[0].seq, at: rows[0].seen_at })),
+        Effect.mapError(storageFailure),
+      ),
+
+    /** Moves `participant`'s place in `thread` forward to `seq`; an older seq leaves it where it is. */
+    see: (input: { readonly thread: string; readonly participant: string; readonly seq: number; readonly at: number }) =>
+      sql`INSERT INTO thread_seen (thread_id, participant, seq, seen_at) VALUES (${input.thread}, ${input.participant}, ${input.seq}, ${input.at})
+        ON CONFLICT (thread_id, participant) DO UPDATE SET seq = MAX(seq, excluded.seq), seen_at = CASE WHEN excluded.seq > seq THEN excluded.seen_at ELSE seen_at END`.pipe(
+        Effect.asVoid,
+        Effect.mapError(storageFailure),
+      ),
 
     createThread: (thread: Thread) =>
       Effect.gen(function* () {

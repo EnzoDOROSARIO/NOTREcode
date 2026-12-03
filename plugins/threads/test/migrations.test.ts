@@ -57,7 +57,15 @@ describe('threads migrations', () => {
       const applied = yield* sql<{ readonly id: string }>`SELECT id FROM _migrations WHERE plugin = 'threads' ORDER BY id`
       assert.deepStrictEqual(
         applied.map(row => row.id),
-        ['001-threads-messages', '002-threads-fork-import', '003-threads-search', '004-threads-links', '005-messages-chain', '006-messages-by-correlation'],
+        [
+          '001-threads-messages',
+          '002-threads-fork-import',
+          '003-threads-search',
+          '004-threads-links',
+          '005-messages-chain',
+          '006-messages-by-correlation',
+          '007-thread-seen',
+        ],
       )
     }).pipe(Effect.provide(database)),
   )

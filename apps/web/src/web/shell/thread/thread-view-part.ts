@@ -12,7 +12,7 @@ import {
   threadsCreate,
 } from '@maocode/threads/contracts'
 import { loadChunk } from '@maocode/web-plugin/chunk-load'
-import { Effect, Layer, Option, Schema, Stream, type Types } from 'effect'
+import { Effect, Layer, Option, Queue, Schema, Stream, type Types } from 'effect'
 import { classes, inlineError } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { describeError } from '../../errors.ts'
@@ -108,6 +108,10 @@ export const ThreadViewModel = Schema.Struct({
   queued: Schema.Number,
   /** `web.toolCalls: open`: a finished turn's work starts open instead of folded (Settings, `mao config set`). */
   foldsOpen: Schema.Boolean,
+  /** Where the reader had read this thread when it opened (`threads.seen`): the "Since you left" line stays there. */
+  seen: Schema.Struct({ thread: Schema.String, seq: Schema.Number }),
+  /** The newest seq this page told the server it showed (`threads.see`). */
+  reported: Schema.Number,
   /** Who wrote what the timeline draws, by participant id: the label a message carries instead of a transport id. */
   names: Names,
   /** Authors whose name was asked for: a snapshot repeats the same ids, and one ask per author is enough. */
@@ -165,6 +169,10 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   QueuedMessage: {},
   /** `web.toolCalls` now, and after every settings change from any client. */
   ReceivedFoldPreference: { open: Schema.Boolean },
+  ReceivedSeen: { thread: Schema.String, seq: Schema.Number },
+  /** The page came back into view: what arrived while it was hidden is read now. */
+  Returned: {},
+  Saw: { seq: Schema.Number },
   CreatedThread: { threadId: Schema.String, title: Schema.String, text: Schema.String, correlationId: Schema.String },
   StartedRun: { runId: Schema.String },
   Steered: { runId: Schema.String, delivered: Schema.String, messageId: Schema.String, mode: SteerMode },
@@ -375,6 +383,26 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
   )
 }
 
+/** Tells the server the reader saw the thread up to `seq`, only while the page is in view: a hidden tab reads nothing. */
+class SeeThread extends Command.Service<SeeThread>()('SeeThread', {
+  args: { threadId: Schema.String, seq: Schema.Number },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId, seq }) =>
+        document.visibilityState !== 'visible'
+          ? Effect.succeed(ThreadViewMessage.Saw({ seq: 0 }))
+          : seenContracts.pipe(
+              Effect.flatMap(contracts => client.invoke(contracts.threadsSee, { thread: threadId, seq })),
+              Effect.map(seen => ThreadViewMessage.Saw({ seq: seen.seq })),
+              Effect.catch(() => Effect.succeed(ThreadViewMessage.Saw({ seq: 0 }))),
+            )
+    }),
+  )
+}
+
 class InterruptTurn extends Command.Service<InterruptTurn>()('InterruptTurn', { args: { runId: Schema.String }, success: ThreadViewMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -398,10 +426,11 @@ const layer = Layer.mergeAll(
   SendMessage.layer,
   SteerTurn.layer,
   QueueTurn.layer,
+  SeeThread.layer,
   InterruptTurn.layer,
 )
 
-type ThreadViewServices = LoadContext | ResolveNames | LoadEarlier | LoadThumb | CreateThread | SendMessage | SteerTurn | QueueTurn | InterruptTurn
+type ThreadViewServices = LoadContext | ResolveNames | LoadEarlier | LoadThumb | CreateThread | SendMessage | SteerTurn | QueueTurn | SeeThread | InterruptTurn
 
 export interface ThreadViewStep {
   readonly model: ThreadViewModel
@@ -505,6 +534,7 @@ const itemsOf = (model: ThreadViewModel) =>
     expanded: model.expanded,
     pinned: tool => pageRegistry.slotItems(`timeline.card:${tool}`).length > 0,
     foldsOpen: model.foldsOpen,
+    seenThrough: model.seen.thread === model.threadId ? model.seen.seq : 0,
   })
 
 const only = (model: ThreadViewModel): ThreadViewStep => ({ model, commands: [] })
@@ -551,10 +581,21 @@ const receivedMessages = (model: ThreadViewModel, event: MessagesEvent): ThreadV
   // the recording named. Asking would generate a message the recording never witnessed, so the run would stop as a
   // divergence (`replay/player.ts`) over a label that is only decorative.
   const nameless = loaded.model.replay ? [] : missingNames(loaded.model, arrived)
+  const seen = reportSeen({ ...loaded.model, askedNames: [...loaded.model.askedNames, ...nameless] })
   return {
-    model: { ...loaded.model, askedNames: [...loaded.model.askedNames, ...nameless] },
-    commands: [...loaded.commands, ...(nameless.length === 0 ? [] : [ResolveNames.make({ ids: nameless })])],
+    model: seen.model,
+    commands: [...loaded.commands, ...(nameless.length === 0 ? [] : [ResolveNames.make({ ids: nameless })]), ...seen.commands],
   }
+}
+
+/**
+ * Reports the newest message shown once this thread's place was read (reporting before would erase the "Since you left"
+ * line the open is about to draw). A replay reads a recording, not the thread: it reports nothing.
+ */
+const reportSeen = (model: ThreadViewModel): ThreadViewStep => {
+  const newest = model.messages.reduce((top, item) => Math.max(top, item.seq), 0)
+  if (model.replay || model.threadId === '' || model.seen.thread !== model.threadId || newest <= model.reported) return only(model)
+  return { model, commands: [SeeThread.make({ threadId: model.threadId, seq: newest })] }
 }
 
 const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
@@ -633,6 +674,12 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return only({ ...model, queued: model.queued + 1 })
     case 'ReceivedFoldPreference':
       return only({ ...model, foldsOpen: message.open })
+    case 'ReceivedSeen':
+      return reportSeen({ ...model, seen: { thread: message.thread, seq: message.seq }, reported: message.seq })
+    case 'Returned':
+      return reportSeen(model)
+    case 'Saw':
+      return only({ ...model, reported: Math.max(model.reported, message.seq) })
     case 'ReceivedMessages':
       return receivedMessages(model, message.event)
     case 'ReceivedNames':
@@ -754,6 +801,32 @@ const watchRun = (runId: string, replay: boolean) =>
   )
 
 /** `prefix` keeps two panels' keys apart in one shell instance (a key may appear once per instance). */
+/** The reader's-place operations load with the first opened thread, not with the page. */
+const seenContracts = loadChunk(() => import('@maocode/threads/seen'))
+
+/** Where the reader had read the thread; a server without the operation draws no "Since you left". */
+const readSeen = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
+  Stream.fromEffect(
+    seenContracts.pipe(
+      Effect.flatMap(contracts => KernelClient.use(client => client.invoke(contracts.threadsSeen, { thread: threadId }))),
+      Effect.map(seen => ThreadViewMessage.ReceivedSeen({ thread: threadId, seq: seen.seq })),
+      Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedSeen({ thread: threadId, seq: 0 }))),
+    ),
+  )
+
+const returns: Stream.Stream<ThreadViewMessage> = Stream.callback<ThreadViewMessage>(queue =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      const onChange = () => {
+        if (document.visibilityState === 'visible') Queue.offerUnsafe(queue, ThreadViewMessage.Returned())
+      }
+      document.addEventListener('visibilitychange', onChange)
+      return onChange
+    }),
+    onChange => Effect.sync(() => document.removeEventListener('visibilitychange', onChange)),
+  ).pipe(Effect.andThen(Effect.never)),
+)
+
 /** `web.toolCalls` now and after every settings change; a page without the config plugin keeps folds folded. */
 const foldPreference: Stream.Stream<ThreadViewMessage, never, KernelClient> = Stream.unwrap(
   loadChunk(() => import('@maocode/config/contracts')).pipe(
@@ -783,6 +856,12 @@ const subscriptions = <M>(
         ),
         Subscription.make(`${prefix}agent`, [model.threadId, model.replay], ([threadId, replay]) => watchAgent(threadId, replay).pipe(Stream.map(wrap))),
         Subscription.make(`${prefix}lastRun`, model.threadId, threadId => readLastRun(threadId).pipe(Stream.map(wrap))),
+        ...(model.replay
+          ? []
+          : [
+              Subscription.make(`${prefix}seen`, model.threadId, threadId => readSeen(threadId).pipe(Stream.map(wrap))),
+              Subscription.make(`${prefix}visible`, model.threadId, () => returns.pipe(Stream.map(wrap))),
+            ]),
       ]),
   ...(model.busy && model.runId !== ''
     ? [Subscription.make(`${prefix}run`, [model.runId, model.replay], ([runId, replay]) => watchRun(runId, replay).pipe(Stream.map(wrap)))]
@@ -822,6 +901,8 @@ const emptyModel: ThreadViewModel = {
   steers: {},
   queued: 0,
   foldsOpen: false,
+  seen: { thread: '', seq: 0 },
+  reported: 0,
   names: {},
   askedNames: [],
   pending: [],

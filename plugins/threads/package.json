@@ -12,7 +12,8 @@
     "./cli/messages": "./src/cli/messages.ts",
     "./cli/threads": "./src/cli/threads.ts",
     "./tui/holds": "./src/tui/holds.ts",
-    "./tui/purge": "./src/tui/purge.ts"
+    "./tui/purge": "./src/tui/purge.ts",
+    "./seen": "./src/seen-contracts.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

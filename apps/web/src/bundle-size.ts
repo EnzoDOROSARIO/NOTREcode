@@ -183,8 +183,13 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Initial 336 300 → 336 500 for `web.toolCalls` (slice 21): 336 211 → 336 473 B gz, the thread view's follower of the
  * setting (its read, its config.changes stream, the message) and the timeline's `foldsOpen`; the config contract it
  * reads loads lazily, as the theme's does.
+ *
+ * Initial 336 500 → 337 100 for "Since you left" (slice 22): 336 473 → 337 032 B gz, the thread view's reader place
+ * (its three messages, `SeeThread`, the page-visibility follower), the timeline's `Since` row and its accent style.
+ * Tried first: `threads.seen` and `threads.see` live in their own contract module (`@maocode/threads/seen`), loaded
+ * with the first opened thread (−134 B gz).
  */
-export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 336_500 } as const
+export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 337_100 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

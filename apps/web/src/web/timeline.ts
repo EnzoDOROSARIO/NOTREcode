@@ -88,6 +88,8 @@ export const TimelineItem = Schema.Union([
    * above the thread's first message: `at` is that message's time, the view words it ("Today 21:40", "Dec 1, 09:12").
    */
   Schema.TaggedStruct('Divider', { key: Schema.String, at: Schema.Number }),
+  /** "Since you left": above the first message someone else posted after the reader last read the thread. */
+  Schema.TaggedStruct('Since', { key: Schema.String, at: Schema.Number }),
   /** The turn is running: "Working for 12s", from `since` (the message that started it), with the newest thinking line. */
   Schema.TaggedStruct('Working', { key: Schema.String, since: Schema.Number, thought: Schema.String }),
 ])
@@ -128,6 +130,8 @@ export interface TimelineInput {
   readonly pinned?: (tool: string) => boolean
   /** `web.toolCalls: open`: a finished turn's fold starts open, and its key in `expanded` closes it instead. */
   readonly foldsOpen?: boolean
+  /** The newest seq the reader had read when the thread opened (`threads.seen`); 0 or absent draws no "Since you left". */
+  readonly seenThrough?: number
 }
 
 /** The loop stamps each step's message with `{ runId, step }` under this extension kind. */
@@ -197,6 +201,8 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   let lastHumanAt = 0
   // The time of the message before the current one: a long gap or a new day earns a divider.
   let previousAt = 0
+  const seenThrough = input.seenThrough ?? 0
+  let since = false
   // The turn the agent rows so far belong to: a human message or another run's step ends it.
   let turn = ''
   // The call ids that turn already drew, so the live preview never draws one twice.
@@ -218,6 +224,10 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     let authorName: AuthorName | undefined = named ? input.names?.get(message.author.id) : undefined
     if (author !== undefined && principal !== undefined) author = `${author} for ${principal}`
     if (isHuman) lastHumanAt = message.at
+    if (!since && seenThrough > 0 && message.seq > seenThrough && message.author.id !== input.me) {
+      since = true
+      items.push({ _tag: 'Since', key: 'since', at: message.at })
+    }
     // Decided before this message becomes the one the next is measured against.
     const divided = needsDivider(previousAt, message.at)
     previousAt = message.at
@@ -383,12 +393,12 @@ export const timelinePage = 80
  * row of its own: it rides with the message after it, so a page of 80 messages stays 80 rows.
  */
 export const windowItems = (options: { readonly items: ReadonlyArray<Item>; readonly shown: number }) => {
-  const rows = options.items.filter(item => item._tag !== 'Divider').length
+  const rows = options.items.filter(item => item._tag !== 'Divider' && item._tag !== 'Since').length
   const hidden = Math.max(0, rows - options.shown)
   let skipped = 0
   let start = 0
   while (start < options.items.length && skipped < hidden) {
-    if (options.items[start]?._tag !== 'Divider') skipped += 1
+    if (options.items[start]?._tag !== 'Divider' && options.items[start]?._tag !== 'Since') skipped += 1
     start += 1
   }
   return { items: options.items.slice(start), earlier: hidden }

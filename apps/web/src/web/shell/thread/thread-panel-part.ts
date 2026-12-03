@@ -559,6 +559,8 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
       columnHandle(h, model, inputs),
       h.div
         .attr('id', scopedId('thread-scroll'))
+        // Whether the reader's place was read yet (`threads.seen`): a "Since you left" line can only follow it.
+        .attr('data-seen', model.threadView.seen.thread === model.threadView.threadId ? 'read' : 'reading')
         .class(styles.scroll)
         .onMount(FollowTail({}).pipe(Mount.map(following => inputs.wrap(ThreadPanelMessage.Followed({ following })))))
         .children(

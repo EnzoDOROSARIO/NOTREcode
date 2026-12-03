@@ -1,0 +1,29 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+import { ReadError } from './contracts.ts'
+
+/** Where one reader last read a thread: the newest message seq they saw, and when; seq 0 when never. */
+export const ThreadSeen = Schema.Struct({ thread: Schema.String, seq: Schema.Number, at: Schema.NullOr(Schema.Number) })
+export type ThreadSeen = typeof ThreadSeen.Type
+
+export const threadsSeen = defineOperation({
+  id: 'threads.seen',
+  kind: 'query',
+  description:
+    'Where the caller last read a thread: the newest message seq they saw and when (seq 0 when never). What a client\'s "since you left" divider reads. Read-only.',
+  input: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id, as `mao threads list` prints it.' }) }),
+  output: ThreadSeen,
+  error: ReadError,
+})
+
+export const threadsSee = defineOperation({
+  id: 'threads.see',
+  kind: 'mutation',
+  description:
+    "Records that the caller read a thread up to message `seq`; it only moves forward. A client runs it as it shows the thread's newest messages; it changes nothing another reader sees.",
+  input: Schema.Struct({ thread: Schema.String, seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+  output: ThreadSeen,
+  error: ReadError,
+})
+
+export const seenOperations = [threadsSeen, threadsSee] as const
