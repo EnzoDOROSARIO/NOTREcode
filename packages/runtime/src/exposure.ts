@@ -367,6 +367,12 @@ export const adminOperations: ReadonlyArray<string> = [
   'accounts.disable',
   // A chip's "Use this account for this thread": which subscription a thread spends is the owner's choice too.
   'accounts.useForThread',
+  // The AI accounts panel's writes: renaming, ordering, an account's model curation and lifting a quota hold decide what
+  // this installation's subscriptions offer and spend, so they stay with the owner like enable and disable.
+  'accounts.update',
+  'accounts.move',
+  'accounts.modelSettings.update',
+  'accounts.clearRefusal',
   // Reconciling the accounts an active profile declares creates or adopts accounts: an owner write like add.
   'accounts.declare',
   'plugins.allowNetwork',
@@ -637,6 +643,11 @@ export const uiOperations: ReadonlyArray<string> = [
   'accounts.quota',
   // One enabled account's own model catalogue, read by that account's CLI in its profile: a Settings › Accounts read.
   'accounts.models',
+  // The AI accounts panel's reads: one account's models with its own settings, the accounts routing skips and how they
+  // recover, and the built-in providers listed under the accounts.
+  'accounts.modelSettings',
+  'accounts.recovery',
+  'models.providers',
   // Settings › Profile: the profiles in effect here and one profile's detail (the theme and layout the page applies).
   // Switching is `profiles.use`, an installation write that stays @admin.
   'profiles.list',

@@ -1,0 +1,205 @@
+import { assert, describe, it } from '@effect/vitest'
+import { deepseekProvider, modelsPlugin } from '@maocode/models'
+import { modelsProviders } from '@maocode/models/contracts'
+import { Effect } from 'effect'
+import {
+  accountsAdd,
+  accountsClearRefusal,
+  accountsList,
+  accountsMarkRefused,
+  accountsModelSettings,
+  accountsModelSettingsUpdate,
+  accountsMove,
+  accountsRecovery,
+  accountsSelect,
+  accountsUpdate,
+} from '../src/contracts.ts'
+import { accountsKernel } from './harness.ts'
+
+/**
+ * The operations behind DSH's AI accounts panel, against the real store: renaming and ordering accounts, one account's
+ * model curation (shown, favourite, order, effort, window, custom models, inherit), and quota recovery. The panel calls
+ * exactly these, so the CLI and an agent get the same behaviour.
+ */
+
+/** A Codex account whose CLI catalog is the configured ids (the binary does not exist, so nothing is spawned). */
+const codexModels = ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-5.5']
+const curated = () =>
+  accountsKernel({
+    accounts: { cli: { codex: { binary: '/nonexistent/codex', models: codexModels } } },
+  })
+
+describe('AI accounts panel operations', () => {
+  it.effect('accounts.update renames and accounts.move reorders within the kind, which routing follows', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'claude-a', kind: 'claude', displayName: 'Claude A' })
+      yield* kernel.invoke(accountsAdd, { id: 'claude-b', kind: 'claude', displayName: 'Claude B', priority: 5 })
+      const renamed = yield* kernel.invoke(accountsUpdate, { account: 'claude-b', displayName: 'Claude R' })
+      assert.strictEqual(renamed.displayName, 'Claude R')
+      const order = yield* kernel.invoke(accountsMove, { account: 'claude-b', direction: 'earlier' })
+      assert.deepStrictEqual(
+        order.map(account => [account.id, account.priority]),
+        [
+          ['claude-b', 0],
+          ['claude-a', 1],
+        ],
+      )
+      assert.strictEqual((yield* kernel.invoke(accountsSelect, { kind: 'claude' })).account.id, 'claude-b', 'priority routing follows the new order')
+      const listed = yield* kernel.invoke(accountsList, { kind: 'claude' })
+      assert.deepStrictEqual(
+        listed.map(view => view.account.displayName),
+        ['Claude R', 'Claude A'],
+      )
+      // At the edge nothing moves.
+      const same = yield* kernel.invoke(accountsMove, { account: 'claude-b', direction: 'earlier' })
+      assert.deepStrictEqual(
+        same.map(account => account.id),
+        ['claude-b', 'claude-a'],
+      )
+      const missing = yield* Effect.flip(kernel.invoke(accountsUpdate, { account: 'nobody', displayName: 'x' }))
+      assert.strictEqual(missing._tag, 'AccountNotFound')
+    }),
+  )
+
+  it.effect('accounts.modelSettings starts inheriting the catalog, and a row edit switches to the account’s own settings', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* curated()
+      yield* kernel.invoke(accountsAdd, { id: 'codex-alex', kind: 'codex', displayName: 'Codex Alex2' })
+      const first = yield* kernel.invoke(accountsModelSettings, { account: 'codex-alex' })
+      assert.isTrue(first.inherit)
+      assert.deepStrictEqual(
+        first.models.map(model => model.id),
+        codexModels,
+      )
+      assert.strictEqual(first.catalog.state, 'configured')
+      assert.deepStrictEqual([first.shown, first.available], [3, 3])
+      assert.isTrue(first.models.every(model => !model.overridden && model.shown && model.effort === null))
+      assert.deepStrictEqual(first.models[0]?.efforts, ['low', 'medium', 'high'])
+
+      const starred = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-5.5', favorite: true })
+      assert.isFalse(starred.inherit, 'a row edit customizes the account')
+      assert.strictEqual(starred.models[0]?.id, 'gpt-5.5', 'a favourite leads')
+      assert.isTrue(starred.models[0]?.overridden)
+
+      const effort = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-6-luna', effort: 'high' })
+      assert.strictEqual(effort.models.find(model => model.id === 'gpt-6-luna')?.effort, 'high')
+      const hidden = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-6.1-terra', shown: false })
+      assert.deepStrictEqual([hidden.shown, hidden.available], [2, 3])
+
+      const moved = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-6.1-terra', move: 'up' })
+      assert.deepStrictEqual(
+        moved.models.map(model => model.id),
+        ['gpt-5.5', 'gpt-6.1-terra', 'gpt-6-luna'],
+      )
+
+      const custom = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', addModel: 'gpt-5.3-codex-spark' })
+      assert.isTrue(custom.models.find(model => model.id === 'gpt-5.3-codex-spark')?.custom)
+      const duplicate = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', addModel: 'gpt-5.5' }))
+      assert.strictEqual(duplicate._tag, 'InvalidAccount')
+
+      // Inheriting pauses every choice but keeps it: back on, they are all there again.
+      const paused = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', inherit: true })
+      assert.isTrue(paused.models.every(model => model.shown && !model.favorite && model.effort === null))
+      assert.isUndefined(paused.models.find(model => model.id === 'gpt-5.3-codex-spark'), 'a custom model is paused too')
+      const resumed = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', inherit: false })
+      assert.strictEqual(resumed.models.find(model => model.id === 'gpt-6-luna')?.effort, 'high')
+      assert.isFalse(resumed.models.find(model => model.id === 'gpt-6.1-terra')?.shown)
+
+      // Read back from the store: the same answer after the writes.
+      const again = yield* kernel.invoke(accountsModelSettings, { account: 'codex-alex' })
+      assert.deepStrictEqual(again, resumed)
+    }),
+  )
+
+  it.effect('accounts.modelSettings.update refuses what the account cannot take, with the next step', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* curated()
+      yield* kernel.invoke(accountsAdd, { id: 'codex-alex', kind: 'codex' })
+      yield* kernel.invoke(accountsAdd, { id: 'opencode-go', kind: 'opencode' })
+      const badEffort = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-6-luna', effort: 'max' }))
+      assert.strictEqual(badEffort._tag, 'InvalidAccount')
+      assert.include(badEffort._tag === 'InvalidAccount' ? badEffort.hint : '', 'low, medium, high')
+      const noModel = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', shown: false }))
+      assert.include(noModel._tag === 'InvalidAccount' ? noModel.message : '', 'needs `model`')
+      const unknown = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-0', shown: false }))
+      assert.include(unknown._tag === 'InvalidAccount' ? unknown.hint : '', 'accounts.modelSettings')
+      const noWindow = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-6-luna', contextWindow: 64_000 }))
+      assert.include(noWindow._tag === 'InvalidAccount' ? noWindow.hint : '', 'lists no window')
+      const opencode = yield* kernel.invoke(accountsModelSettings, { account: 'opencode-go' })
+      assert.deepStrictEqual(opencode.effortChoices, [], 'OpenCode takes no reasoning effort')
+    }),
+  )
+
+  it.effect('show all and hide all, and removing a custom model drops its other choices', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* curated()
+      yield* kernel.invoke(accountsAdd, { id: 'codex-alex', kind: 'codex' })
+      const none = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', showAll: false })
+      assert.strictEqual(none.shown, 0)
+      const all = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', showAll: true })
+      assert.strictEqual(all.shown, 3)
+      yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', addModel: 'my-model' })
+      yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'my-model', favorite: true })
+      const removed = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', removeModel: 'my-model' })
+      assert.deepStrictEqual(
+        removed.models.map(model => model.id),
+        codexModels,
+      )
+      const notCustom = yield* Effect.flip(kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', removeModel: 'gpt-5.5' }))
+      assert.strictEqual(notCustom._tag, 'InvalidAccount')
+    }),
+  )
+
+  it.effect('an API key account lists its provider’s models with their windows, and a window cap needs no customizing', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({ plugins: [modelsPlugin({ usage: false }), deepseekProvider()] })
+      yield* kernel.invoke(accountsAdd, { id: 'deepseek-key', kind: 'api', provider: 'deepseek', secret: 'secret:DEEPSEEK_API_KEY' })
+      const settings = yield* kernel.invoke(accountsModelSettings, { account: 'deepseek-key' })
+      assert.isAbove(settings.available, 0)
+      assert.isTrue(settings.models.every(model => model.id.startsWith('deepseek/')))
+      const windowed = settings.models.find(model => model.contextWindowChoices.length > 0)
+      assert.isDefined(windowed, 'the catalog knows a deepseek window')
+      const choice = windowed?.contextWindowChoices[0] ?? 0
+      const capped = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'deepseek-key', model: windowed?.id ?? '', contextWindow: choice })
+      assert.isTrue(capped.inherit, 'a window is not curation')
+      assert.strictEqual(capped.models.find(model => model.id === windowed?.id)?.contextWindowOverride, choice)
+      const providers = yield* kernel.invoke(modelsProviders, {})
+      assert.deepInclude(
+        providers.map(provider => ({ id: provider.id, label: provider.label })),
+        { id: 'deepseek', label: 'DeepSeek' },
+      )
+    }),
+  )
+
+  it.effect('accounts.recovery names spent and signed-out accounts with their way out, and clearRefusal lifts a hold', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'claude-a', kind: 'claude' })
+      yield* kernel.invoke(accountsAdd, { id: 'claude-b', kind: 'claude' })
+      assert.deepStrictEqual(yield* kernel.invoke(accountsRecovery, {}), [])
+      yield* kernel.invoke(accountsMarkRefused, { account: 'claude-a', refusal: 'quota', message: 'usage limit reached' })
+      yield* kernel.invoke(accountsMarkRefused, { account: 'claude-b', refusal: 'auth', message: 'token expired' })
+      const entries = yield* kernel.invoke(accountsRecovery, {})
+      assert.deepStrictEqual(
+        entries.map(entry => [entry.account, entry.state]),
+        [
+          ['claude-a', 'exhausted'],
+          ['claude-b', 'signed-out'],
+        ],
+      )
+      assert.isNotNull(entries[0]?.until)
+      assert.include(entries[1]?.hint ?? '', 'mao accounts login --account claude-b')
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(accountsRecovery, { account: 'claude-b' })).map(entry => entry.account),
+        ['claude-b'],
+      )
+      const lifted = yield* kernel.invoke(accountsClearRefusal, { account: 'claude-a' })
+      assert.isFalse(lifted.quota?.exhausted ?? false)
+      assert.deepStrictEqual(
+        (yield* kernel.invoke(accountsRecovery, {})).map(entry => entry.account),
+        ['claude-b'],
+      )
+    }),
+  )
+})

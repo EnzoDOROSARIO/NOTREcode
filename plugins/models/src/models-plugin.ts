@@ -19,6 +19,8 @@ import {
   modelsInvoke,
   modelsLimits,
   modelsList,
+  type ModelProvider,
+  modelsProviders,
   modelsRecommend,
   providerOf,
   type RouteAttempt,
@@ -69,6 +71,33 @@ const record = (part: ModelPart) =>
 const isFallback = (model: ModelInfo) => fallbackProviders.some(provider => provider === model.provider)
 const priceOf = (model: ModelInfo) => (model.price === null ? Number.POSITIVE_INFINITY : model.price.inputPerMillion + model.price.outputPerMillion)
 
+/** Names people know the bundled providers by; another provider shows its id with a capital. */
+const providerLabels: Readonly<Record<string, string>> = {
+  anthropic: 'Anthropic',
+  deepseek: 'DeepSeek',
+  mistral: 'Mistral',
+  offline: 'Offline demo',
+  openai: 'OpenAI',
+  'opencode-go': 'OpenCode Go',
+  openrouter: 'OpenRouter',
+  scripted: 'Scripted',
+}
+
+/** One row per provider `models.list` names, in the order it first appears. */
+const providersOf = (models: ReadonlyArray<ModelInfo>): ReadonlyArray<ModelProvider> => {
+  const byId = new Map<string, ModelProvider>()
+  for (const model of models) {
+    const known = byId.get(model.provider)
+    byId.set(model.provider, {
+      id: model.provider,
+      label: providerLabels[model.provider] ?? `${model.provider.slice(0, 1).toUpperCase()}${model.provider.slice(1)}`,
+      models: (known?.models ?? 0) + 1,
+      available: (known?.available ?? false) || model.available,
+    })
+  }
+  return [...byId.values()]
+}
+
 /** The cheapest available real model (priced ones first, then by id), else scripted, else offline. */
 const recommend = (models: ReadonlyArray<ModelInfo>): ModelRecommendation => {
   const real = models
@@ -111,7 +140,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
   definePlugin({
     id: 'models',
     version: '1.0.0',
-    operations: [modelsList, modelsInvoke, modelsAccount, modelsRecommend, modelsLimits, modelsCatalogRefresh],
+    operations: [modelsList, modelsInvoke, modelsAccount, modelsRecommend, modelsLimits, modelsCatalogRefresh, modelsProviders],
     setup: Effect.gen(function* () {
       const settings = yield* currentSettings
       const chains = new Map((settings.fallbacks ?? []).map(chain => [chain[0], chain]))
@@ -306,6 +335,22 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                   ),
                 )
               return recommend(models)
+            }),
+        }),
+        contribute(modelsProviders).impl({
+          name: 'catalog',
+          strength: 'default',
+          run: () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              const models = yield* kernel
+                .invoke(modelsList, {})
+                .pipe(
+                  Effect.catch((error): Effect.Effect<ReadonlyArray<ModelInfo>> =>
+                    Effect.as(Effect.logWarning(`models.providers could not read the catalog (${error._tag}); listing no provider`), []),
+                  ),
+                )
+              return providersOf(models)
             }),
         }),
         contribute(modelsAccount).impl({

@@ -48,7 +48,47 @@ export const migrations: ReadonlyArray<Migration> = [
     id: '008-ai-accounts-thread-pin',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE ai_accounts_sticky ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`),
   },
+  {
+    // The AI accounts panel's per-account model settings (shown, favourites, order, efforts, windows, custom models):
+    // one JSON document per account, decoded through `StoredModelSettings` on every read.
+    id: '009-ai-accounts-model-settings',
+    run: Effect.flatMap(
+      Effect.service(SqlClient.SqlClient),
+      sql => sql`CREATE TABLE ai_accounts_model_settings (
+        account_id TEXT PRIMARY KEY REFERENCES ai_accounts (id) ON DELETE CASCADE,
+        settings TEXT NOT NULL
+      )`,
+    ),
+  },
 ]
+
+/** One account's own model settings as stored; `inherit` pauses the rest without dropping it. */
+export const StoredModelSettings = Schema.Struct({
+  inherit: Schema.Boolean,
+  defaultEffort: Schema.NullOr(Schema.String),
+  hidden: Schema.Array(Schema.String),
+  favorites: Schema.Array(Schema.String),
+  order: Schema.Array(Schema.String),
+  efforts: Schema.Record(Schema.String, Schema.String),
+  contextWindows: Schema.Record(Schema.String, Schema.Int),
+  custom: Schema.Array(Schema.String),
+})
+export type StoredModelSettings = typeof StoredModelSettings.Type
+
+/** A new account inherits the provider defaults, as DSH's do, with nothing of its own yet. */
+export const defaultModelSettings: StoredModelSettings = {
+  inherit: true,
+  defaultEffort: null,
+  hidden: [],
+  favorites: [],
+  order: [],
+  efforts: {},
+  contextWindows: {},
+  custom: [],
+}
+
+const decodeModelSettings = Schema.decodeUnknownEffect(Schema.fromJsonString(StoredModelSettings))
+const encodeModelSettings = Schema.encodeEffect(Schema.fromJsonString(StoredModelSettings))
 
 const AccountRow = Schema.Struct({
   id: Schema.String,
@@ -164,8 +204,39 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
   const setEnabled = (id: string, enabled: boolean) =>
     sql`UPDATE ai_accounts SET enabled = ${enabled ? 1 : 0} WHERE id = ${id}`.pipe(Effect.asVoid, Effect.mapError(storeFailure('update the account')))
 
+  const update = (id: string, change: { readonly displayName: string; readonly allowExtraUsage: boolean }) =>
+    sql`UPDATE ai_accounts SET display_name = ${change.displayName}, allow_extra_usage = ${change.allowExtraUsage ? 1 : 0} WHERE id = ${id}`.pipe(
+      Effect.asVoid,
+      Effect.mapError(storeFailure('update the account')),
+    )
+
+  /** Rewrites the priorities of `ids` to 0, 1, 2… in that order, in one transaction. */
+  const reorder = (ids: ReadonlyArray<string>) =>
+    Effect.forEach(ids, (id, index) => sql`UPDATE ai_accounts SET priority = ${index} WHERE id = ${id}`, { discard: true }).pipe(
+      sql.withTransaction,
+      Effect.mapError(storeFailure('reorder the accounts')),
+    )
+
+  /** The account's own model settings, or the defaults before it has any (a row that no longer decodes reads as defaults). */
+  const modelSettings = (id: string) =>
+    sql<{ readonly settings: string }>`SELECT settings FROM ai_accounts_model_settings WHERE account_id = ${id}`.pipe(
+      Effect.mapError(storeFailure('read the model settings')),
+      Effect.flatMap(found => {
+        const row = found[0]
+        return row === undefined ? Effect.succeed(defaultModelSettings) : Effect.orElseSucceed(decodeModelSettings(row.settings), () => defaultModelSettings)
+      }),
+    )
+
+  const saveModelSettings = (id: string, settings: StoredModelSettings) =>
+    Effect.flatMap(
+      encodeModelSettings(settings),
+      json => sql`INSERT INTO ai_accounts_model_settings (account_id, settings) VALUES (${id}, ${json})
+        ON CONFLICT (account_id) DO UPDATE SET settings = excluded.settings`,
+    ).pipe(Effect.asVoid, Effect.mapError(storeFailure('record the model settings')))
+
   const remove = (id: string) =>
     Effect.all([
+      sql`DELETE FROM ai_accounts_model_settings WHERE account_id = ${id}`,
       sql`DELETE FROM ai_accounts_sticky WHERE account_id = ${id}`,
       sql`DELETE FROM ai_accounts_state WHERE account_id = ${id}`,
       sql`DELETE FROM ai_accounts WHERE id = ${id}`,
@@ -263,7 +334,17 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
           ON CONFLICT (thread_id, kind) DO UPDATE SET account_id = excluded.account_id, pinned = 1`
     ).pipe(Effect.asVoid, Effect.mapError(storeFailure('record the thread account')))
 
-  return { list, get, insert, setEnabled, remove, states, state, saveAuth, saveQuota, markExhausted, touch, sticky, stick, routed, routedFor, pinnedFor, pin }
+  return {
+    list,
+    get,
+    insert,
+    setEnabled,
+    update,
+    reorder,
+    modelSettings,
+    saveModelSettings,
+    remove,
+    states, state, saveAuth, saveQuota, markExhausted, touch, sticky, stick, routed, routedFor, pinnedFor, pin }
 }
 
 export type Store = ReturnType<typeof makeStore>

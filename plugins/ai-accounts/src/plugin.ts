@@ -14,6 +14,7 @@ import {
 import { contribute, definePlugin, Kernel, KernelHandle, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Secrets } from '@maocode/models'
+import { modelsLimits, modelsList } from '@maocode/models/contracts'
 import { RuntimeProfile } from '@maocode/runtime-contracts/profile'
 import { migrate } from '@maocode/storage'
 import { Clock, Config, Context, Effect, FileSystem, Layer, Option, Path, Ref, Schema, Scope } from 'effect'
@@ -53,7 +54,14 @@ import {
   AccountKind,
   accountsUseForThread,
   AccountNotFound,
+  accountsUpdate,
+  accountsMove,
+  accountsModelSettings,
+  accountsModelSettingsUpdate,
+  accountsRecovery,
+  accountsClearRefusal,
 } from './contracts.ts'
+import { type AccountCatalog, makeModelCuration } from './model-curation.ts'
 import { type CatalogReading, type CliKind, readCatalog } from './cli-catalog.ts'
 import { CliRunners } from './cli-runner.ts'
 import { Logins } from './detect.ts'
@@ -596,6 +604,59 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           yield* Ref.update(catalogs, current => ({ ...current, [key]: { reading, at: now } }))
           return reading
         })
+      /**
+       * The prefix the model catalog files a CLI's models under, so `models.limits` can name their windows (`gpt-6-luna`
+       * → `openai/gpt-6-luna`); OpenCode's ids carry their own provider, Copilot's catalog names no single one.
+       */
+      const catalogPrefix: Readonly<Record<AccountKind, string | null>> = {
+        codex: 'openai',
+        claude: 'anthropic',
+        vibe: 'mistral',
+        opencode: '',
+        copilot: null,
+        api: '',
+      }
+      /** Whether `id` is an operation of this kernel: the models plugin is optional next to ai-accounts. */
+      const hasOperation = (id: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          return Option.isSome(yield* Effect.option(kernel.operation(id)))
+        })
+      const windowOf = (account: Account, id: string): Effect.Effect<number | null, never, Kernel> => {
+        const prefix = catalogPrefix[account.kind]
+        if (prefix === null) return Effect.succeed(null)
+        return Effect.gen(function* () {
+          const kernel = yield* Kernel
+          return yield* kernel.invoke(modelsLimits, { model: prefix === '' ? id : `${prefix}/${id}` }).pipe(
+            Effect.map(limits => limits?.contextWindow ?? null),
+            Effect.orElseSucceed(() => null),
+          )
+        })
+      }
+      /** One account's model list for the AI accounts panel: its CLI's catalog, or models.list for an API key's provider. */
+      const curationCatalog = (account: Account): Effect.Effect<AccountCatalog, never, Kernel> =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const limitsKnown = yield* hasOperation(modelsLimits.id)
+          if (account.kind === 'api') {
+            if (!(yield* hasOperation(modelsList.id)) || account.provider === null)
+              return { models: [], state: 'unavailable', detail: 'No models plugin lists this provider.' }
+            const listed = yield* kernel.invoke(modelsList, { provider: account.provider }).pipe(Effect.orElseSucceed(() => []))
+            return {
+              models: listed.map(model => ({ id: model.id, contextWindow: model.contextWindow ?? null })),
+              state: 'discovered',
+              detail: `${listed.length} models from ${account.provider}.`,
+            }
+          }
+          const reading = yield* catalogOf(account)
+          const models = yield* Effect.forEach(
+            reading.ids,
+            id => Effect.map(limitsKnown ? windowOf(account, id) : Effect.succeed(null), contextWindow => ({ id, contextWindow })),
+            { concurrency: 8 },
+          )
+          return { models, state: reading.state, detail: reading.detail }
+        })
+      const curation = makeModelCuration({ store, catalogOf: curationCatalog })
       /** A catalog nobody could read: the agent's row stays, with the reason and no invented ids. */
       const noCatalog = (detail: string): ExternalModelCatalog => ({ choices: [], state: 'unavailable', detail })
       /** Whether a recorded reading says who can run a model: a read that listed nothing is not evidence either way. */
@@ -612,10 +673,18 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           const views = (yield* accounts.list({ kind, host: localHost })).filter(view => view.account.enabled)
           if (views.length === 0)
             return noCatalog(`No enabled ${kind} account: add one (accounts.add), sign it in (accounts.login), then enable it (accounts.enable).`)
-          const read = yield* Effect.forEach(views, view => Effect.map(catalogOf(view.account), reading => ({ view, reading })), { concurrency: 'unbounded' })
+          const read = yield* Effect.forEach(
+            views,
+            view =>
+              Effect.all({ reading: catalogOf(view.account), hidden: curation.hiddenOf(view.account.id) }).pipe(
+                Effect.map(found => ({ view, reading: found.reading, hidden: new Set(found.hidden) })),
+              ),
+            { concurrency: 'unbounded' },
+          )
           const merged = new Map<string, { source: 'discovered' | 'configured'; accounts: Array<string>; available: boolean }>()
-          for (const { view, reading } of read)
-            for (const id of reading.ids) {
+          // A model the account's own settings hide (the AI accounts panel's Show model) is not offered through it.
+          for (const { view, reading, hidden } of read)
+            for (const id of reading.ids.filter(candidate => !hidden.has(candidate))) {
               const known = merged.get(id) ?? {
                 source: reading.state === 'discovered' ? ('discovered' as const) : ('configured' as const),
                 accounts: [],
@@ -840,6 +909,12 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsQuota).impl({ name: 'cli', run: input => accounts.quota(input.account) }),
         contribute(accountsEnable).impl({ name: 'sqlite', run: input => accounts.setEnabled(true)(input.account) }),
         contribute(accountsDisable).impl({ name: 'sqlite', run: input => accounts.setEnabled(false)(input.account) }),
+        contribute(accountsUpdate).impl({ name: 'sqlite', run: input => accounts.update(input) }),
+        contribute(accountsMove).impl({ name: 'sqlite', run: input => accounts.move(input) }),
+        contribute(accountsRecovery).impl({ name: 'sqlite', run: input => accounts.recovery(input) }),
+        contribute(accountsClearRefusal).impl({ name: 'sqlite', run: input => accounts.clearRefusal(input) }),
+        contribute(accountsModelSettings).impl({ name: 'catalog', run: input => curation.read(input) }),
+        contribute(accountsModelSettingsUpdate).impl({ name: 'catalog', run: input => curation.update(input) }),
         contribute(accountsRemove).impl({ name: 'sqlite', run: input => accounts.remove(input) }),
         contribute(accountsMarkRefused).impl({ name: 'sqlite', run: input => accounts.markRefused(input) }),
         contribute(accountsObserveRateLimits).impl({ name: 'sqlite', run: input => accounts.observeRateLimits(input) }),

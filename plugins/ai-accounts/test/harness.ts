@@ -95,10 +95,13 @@ export const withEnv =
 export interface KernelOptions {
   readonly accounts?: AiAccountsOptions
   readonly httpClient?: HttpClient.HttpClient
-  readonly plugins?: ReadonlyArray<Plugin<NodeServices.NodeServices | SqlClient.SqlClient | Secrets>>
+  readonly plugins?: ReadonlyArray<Plugin<NodeServices.NodeServices | SqlClient.SqlClient | Secrets | HttpClient.HttpClient>>
   /** The active user profile's declared accounts: what the runtime hands ai-accounts through `RuntimeProfile`. */
   readonly profile?: ReadonlyArray<DeclaredAccount>
 }
+
+/** A test that hands no client must not dial out: any request is a defect naming the URL. */
+const offlineClient = HttpClient.make(request => Effect.die(new Error(`an accounts test dialed ${request.url}`)))
 
 /** A kernel with ai-accounts over a fresh SQLite file, real platform services and `envSecrets` reading `env`. */
 export const accountsKernel = (options: KernelOptions = {}) =>
@@ -111,7 +114,7 @@ export const accountsKernel = (options: KernelOptions = {}) =>
       ...(options.plugins ?? []),
     ])
     const resolved = options.profile === undefined ? build : build.pipe(Effect.provideService(RuntimeProfile, { accounts: options.profile }))
-    const setup = options.httpClient === undefined ? resolved : resolved.pipe(Effect.provideService(HttpClient.HttpClient, options.httpClient))
+    const setup = resolved.pipe(Effect.provideService(HttpClient.HttpClient, options.httpClient ?? offlineClient))
     const kernel = yield* setup.pipe(Effect.provideContext(services))
     return { kernel, ...where }
   })

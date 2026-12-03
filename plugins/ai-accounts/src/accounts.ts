@@ -30,6 +30,7 @@ import {
   type SelectInput,
   type Selection,
   type Skipped,
+  type RecoveryEntry,
 } from './contracts.ts'
 import { type CliKind, type DefaultProfiles, Logins } from './detect.ts'
 import { type Driver, drivers, type ProfileEnvironment, quotaProbeFailure, ShellCommands, TurnWindows } from './drivers.ts'
@@ -570,6 +571,75 @@ export const makeAccounts = (deps: AccountsDeps) => {
       return { ...stored.account, enabled }
     })
 
+  const update = Effect.fn('accounts update')(function* (input: {
+    readonly account: string
+    readonly displayName?: string
+    readonly allowExtraUsage?: boolean
+  }) {
+    const stored = yield* require(input.account)
+    const next = {
+      ...stored.account,
+      displayName: input.displayName?.trim() || stored.account.displayName,
+      allowExtraUsage: input.allowExtraUsage ?? stored.account.allowExtraUsage,
+    }
+    yield* deps.store.update(next.id, { displayName: next.displayName, allowExtraUsage: next.allowExtraUsage })
+    return next
+  })
+
+  /** One place earlier or later among the accounts of its kind; the kind's priorities are rewritten 0, 1, 2… */
+  const move = Effect.fn('accounts move')(function* (input: { readonly account: string; readonly direction: 'earlier' | 'later' }) {
+    const stored = yield* require(input.account)
+    const peers = (yield* deps.store.list({ kind: stored.account.kind })).map(entry => entry.account)
+    const index = peers.findIndex(peer => peer.id === stored.account.id)
+    const target = input.direction === 'earlier' ? index - 1 : index + 1
+    const ordered = [...peers]
+    if (target >= 0 && target < peers.length) {
+      ordered.splice(index, 1)
+      ordered.splice(target, 0, stored.account)
+    }
+    yield* deps.store.reorder(ordered.map(account => account.id))
+    return ordered.map((account, priority) => ({ ...account, priority }))
+  })
+
+  /** The enabled accounts routing skips now, each with what frees it. */
+  const recovery = Effect.fn('accounts recovery')(function* (input: { readonly account?: string }) {
+    const views = (yield* list({ enabled: true })).filter(view => input.account === undefined || view.account.id === input.account)
+    return views.flatMap((view): ReadonlyArray<RecoveryEntry> => {
+      const account = view.account
+      if (view.auth?.state === 'unauthenticated')
+        return [
+          {
+            account: account.id,
+            displayName: account.displayName,
+            kind: account.kind,
+            state: 'signed-out',
+            until: null,
+            reason: view.auth.detail,
+            hint: `Sign it in with \`mao accounts login --account ${account.id}\`, then check it with accounts.status.`,
+          },
+        ]
+      if (view.quota?.exhausted === true)
+        return [
+          {
+            account: account.id,
+            displayName: account.displayName,
+            kind: account.kind,
+            state: 'exhausted',
+            until: view.quota.exhaustedUntil,
+            reason: view.quota.reason ?? 'quota spent',
+            hint: 'It recovers at the reset. Topped up already? Lift the hold with accounts.clearRefusal, or add another account.',
+          },
+        ]
+      return []
+    })
+  })
+
+  const clearRefusal = Effect.fn('accounts clear refusal')(function* (input: { readonly account: string }) {
+    const stored = yield* require(input.account)
+    yield* deps.store.markExhausted(stored.account.id, null, null)
+    return view(stored, yield* deps.store.state(stored.account.id), yield* Clock.currentTimeMillis)
+  })
+
   const remove = Effect.fn('accounts remove')(function* (input: { readonly account: string; readonly deleteProfile?: boolean }) {
     const stored = yield* require(input.account)
     yield* deps.store.remove(stored.account.id)
@@ -936,5 +1006,18 @@ export const makeAccounts = (deps: AccountsDeps) => {
     return selection
   })
 
-  return { list, detect, adopt, add, declare, status, quota, setEnabled, remove, markRefused, observeRateLimits, refresh, login, select, environmentOf }
+  return {
+    list,
+    detect,
+    adopt,
+    add,
+    declare,
+    status,
+    quota,
+    setEnabled,
+    update,
+    move,
+    recovery,
+    clearRefusal,
+    remove, markRefused, observeRateLimits, refresh, login, select, environmentOf }
 }
