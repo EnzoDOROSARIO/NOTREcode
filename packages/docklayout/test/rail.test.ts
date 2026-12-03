@@ -25,9 +25,7 @@ const railed = (): Layout =>
     ...emptyLayout,
     root: { _tag: 'Leaf', group: 'g1' },
     groups: { g1: { id: 'g1', panels: ['p0'], active: 'p0' }, g2: { id: 'g2', panels: ['p1', 'p2', 'p3', 'p4'], active: 'p1' } },
-    panels: Object.fromEntries(
-      ['thread', 'threads', 'usage', 'traces', 'notes'].map((kind, index) => [`p${index}`, { id: `p${index}`, kind, params: {} }]),
-    ),
+    panels: Object.fromEntries(['thread', 'threads', 'usage', 'traces', 'notes'].map((kind, index) => [`p${index}`, { id: `p${index}`, kind, params: {} }])),
     active: 'g1',
     docks: { left: { group: 'g2', collapsed: false, width: 264 }, right: { group: null, collapsed: false, width: 320 } },
     seq: 5,

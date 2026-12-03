@@ -121,11 +121,13 @@ describe('strip controls', () => {
       s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout, states: {} }, notice: '' }))
         .expect(tabsIn('g3'))
         .toHaveCount(1)
-        // Every strip and the sidebar's rail end with one, named for a tooltip.
+        // Every strip ends with one, named for a tooltip; the sidebar's rail ends with its own list of views instead.
         .expect(Locator.attr('data-wb-new-tab', 'g1'))
         .toHaveAttribute('data-tip', 'New tab')
         .expect(Locator.attr('data-wb-new-tab', 'g5'))
-        .toExist()
+        .toBeAbsent()
+        .expect(Locator.attr('data-wb-rail-add', 'left'))
+        .toHaveAttribute('data-tip', 'Add to the sidebar')
         .click(Locator.attr('data-wb-new-tab', 'g3'))
         .resolve(FocusSelector, LayoutMessage.FocusedElement())
         .expect(tabsIn('g3'))

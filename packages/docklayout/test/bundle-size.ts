@@ -78,8 +78,15 @@ const pureCalls = [
  * prebuilt class from `@maocode/web-plugin/count-badge`: joining an imported style object inside `css.class` defeats the
  * extractor and ships the whole preset (28 475 B). Rail items draw on the first frame, so it cannot load lazily; the
  * budget is the measurement plus ~0.2 %.
+ *
+ * 2026-12-04: rail folders (owner round 11, K5): 23 551 → 27 449 B (+3 898 B), measured with the script above on this
+ * Mac (Node 24.11). A folder tile draws with the rail (its stacked icons, its summed count), a drop on an item's centre
+ * folds on release (`placeInFolder`, the dock's folders kept tidy as tabs leave), the rail's edits apply in the update
+ * (`rail-ops.ts`) and the document's folders and hidden views decode and validate with it. The folder and `+` popovers'
+ * contents are a lazy chunk (`src/ui/rail-popovers.ts`, 1 832 B gz) that takes the Message constructors from the view;
+ * the budget is the measurement plus ~0.2 %.
  */
-export const layoutBudgets = { eagerGzipBytes: 23_570 } as const
+export const layoutBudgets = { eagerGzipBytes: 27_510 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

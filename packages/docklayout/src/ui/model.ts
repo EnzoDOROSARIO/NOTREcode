@@ -1,6 +1,7 @@
 import { UiSchema } from '@effect/ui'
 import { Schema } from 'effect'
 import { Gesture, PanelSource } from '../gesture-schema.ts'
+import { RailEdit } from '../layout/rail-edit.ts'
 import { DockSide, DropTarget, LayoutDocumentShape, LayoutShape, Rect } from '../layout/schema.ts'
 
 /** The keyboard commands (`keys.ts` reads the same literals); defined here so the part pulls no Foldkit module in. */
@@ -40,7 +41,10 @@ export const LayoutModel = Schema.Struct({
   failed: Schema.Record(Schema.String, Schema.String),
   gesture: Gesture,
   phone: Schema.Boolean,
-  /** `menu:<group>` (group actions), `tabs:<group>` (every tab of a crowded strip) or `tab:<panel>` (a tab's own menu). */
+  /**
+   * `menu:<group>` (group actions), `tabs:<group>` (every tab of a crowded strip), `tab:<panel>` (a tab's own menu),
+   * `folder:<folder>` (a rail folder's popover) or `add:<side>` (the rail `+`'s list of views).
+   */
   menu: Schema.NullOr(Schema.String),
   /** `false` until the saved layout was read (or there was none): nothing is saved before that. */
   restored: Schema.Boolean,
@@ -56,6 +60,8 @@ export const LayoutModel = Schema.Struct({
   mainGroup: Schema.NullOr(Schema.String),
   /** Panels shown most recently first (not saved): on a phone, closing the shown panel goes back to the one before it. */
   recent: Schema.Array(Schema.String),
+  /** What is typed in the open popover's field: a rail folder's name, or the rail `+`'s search. */
+  menuText: Schema.String,
   /** The panel zen mode shows alone (not saved: the layout is untouched while it shows, so leaving restores it). */
   zen: Schema.NullOr(Schema.String),
 })
@@ -100,6 +106,13 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   FocusedGroup: { group: Schema.String },
   /** A rail item clicked: shows its panel, or collapses the dock when it is the one already shown. */
   ClickedRail: { panel: Schema.String },
+  /** One rail edit (`RailEdit`): a drop, Organize rail, a folder's popover or an agent's `page.rail.*`. */
+  EditedRail: { edit: RailEdit },
+  /** Opens a folder's popover with its name field focused (double click, F2, Rename). */
+  RenamingFolder: { folder: Schema.String },
+  TypedMenuText: { value: Schema.String },
+  /** Organize rail…: the host opens its organizer (the layout itself has none). */
+  RequestedRailOrganize: { side: DockSide },
   ToggledDock: { side: DockSide },
   PressedDockSplitter: { side: DockSide, ...point },
   NudgedDock: { side: DockSide, delta: Schema.Number },

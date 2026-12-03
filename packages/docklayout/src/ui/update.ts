@@ -4,6 +4,8 @@ import { stepGesture } from '../gesture.ts'
 import { type GestureState, idleGesture, type PanelSource } from '../gesture-schema.ts'
 import { documentVersion, LayoutDocument } from '../layout/document.ts'
 import { Layouts } from '../layout/ops.ts'
+import { Rail } from '../layout/rail.ts'
+import { Rails } from '../layout/rail-ops.ts'
 import { type DockSide, type DropTarget, emptyLayout, type Layout, minimumFraction, type Panel, type SplitNode } from '../layout/schema.ts'
 import { describe, LayoutStore, type LayoutStoreFailure } from '../store.ts'
 import { Bodies, type Registry } from './body.ts'
@@ -313,6 +315,15 @@ const branchAt = (root: SplitNode | null, path: ReadonlyArray<number>) => {
 
 const branchSizes = (layout: Layout, path: ReadonlyArray<number>): ReadonlyArray<number> => branchAt(layout.root, path)?.children.map(child => child.size) ?? []
 
+/** The menu key of a rail folder's popover: `folder:<folder id>`. */
+const folderMenu = 'folder:'
+
+/** A rail folder's stored name (`''` until renamed), or `undefined` when no dock holds the folder. */
+const folderName = (layout: Layout, folder: string): string | undefined => {
+  const docks = Layouts.docksOf(layout)
+  return [...Rail.foldersOf(docks.left), ...Rail.foldersOf(docks.right)].find(each => each.id === folder)?.name
+}
+
 /** A panel dragged in from outside and where it would land. */
 export interface SourceDrop {
   readonly source: PanelSource
@@ -389,6 +400,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       mainGroup: null,
       recent: [],
       zen: null,
+      menuText: '',
     },
     commands: [LoadLayout.make()],
   })
@@ -572,7 +584,9 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       })
       return step({ ...model, gesture, layout: Layouts.moveFloating(model.layout, { group: context.group, rect }) })
     }
-    return step(gesture === model.gesture ? model : { ...model, gesture })
+    // A folder's popover stays open while one of its views is pressed (a click shows it) and closes once it is dragged.
+    const menu = gesture.value === 'dragging' && model.menu?.startsWith(folderMenu) === true ? null : model.menu
+    return step(gesture === model.gesture && menu === model.menu ? model : { ...model, gesture, menu })
   }
 
   const released = (model: LayoutModel): LayoutStep => {
@@ -642,7 +656,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         const group = Layouts.groupOf(model.layout, message.panel)
         const inDock = group !== undefined && Layouts.dockOf(model.layout, group.id) !== undefined
         const activated = inDock ? model : commit(model, Layouts.activatePanel(model.layout, { panel: message.panel })).model
-        return step({ ...activated, gesture: stepGesture(model.gesture, { type: 'pressTab', panel: message.panel, x: message.x, y: message.y }), menu: null })
+        const menu = model.menu?.startsWith(folderMenu) === true ? model.menu : null
+        return step({ ...activated, gesture: stepGesture(model.gesture, { type: 'pressTab', panel: message.panel, x: message.x, y: message.y }), menu })
       }
       case 'ActivatedTab':
         return commit({ ...model, menu: null }, Layouts.activatePanel(model.layout, { panel: message.panel }), [
@@ -679,6 +694,24 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
           shown ? Layouts.toggleDock(model.layout, { side, collapsed: true }) : Layouts.activatePanel(model.layout, { panel: message.panel }),
         )
       }
+      case 'EditedRail': {
+        const layout = Rails.apply(model.layout, message.edit)
+        // A folder's popover closes with its folder (deleted, or dissolved by the edit).
+        const folder = model.menu?.startsWith(folderMenu) === true ? model.menu.slice(folderMenu.length) : undefined
+        const gone = folder !== undefined && folderName(layout, folder) === undefined
+        return commit(gone ? { ...model, menu: null } : model, layout)
+      }
+      case 'RenamingFolder': {
+        const name = folderName(model.layout, message.folder)
+        if (name === undefined) return step(model)
+        return step({ ...model, menu: `${folderMenu}${message.folder}`, menuText: name }, [
+          FocusSelector.make({ selector: `#wb-folder-name-${message.folder}` }),
+        ])
+      }
+      case 'TypedMenuText':
+        return step({ ...model, menuText: message.value })
+      case 'RequestedRailOrganize':
+        return step({ ...model, menu: null })
       case 'ToggledDock':
         return commit({ ...model, menu: null }, Layouts.toggleDock(model.layout, { side: message.side }))
       case 'PressedDockSplitter':
@@ -740,6 +773,11 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       case 'ToggledMenu': {
         const next = model.menu === message.menu ? null : message.menu
         if (next?.startsWith('menu:') === true) return step({ ...model, menu: next, presetName: '' }, [LoadPresets.make()])
+        // A folder's popover opens with its name in its field; the rail `+` with an empty search.
+        if (next?.startsWith(folderMenu) === true || next?.startsWith('add:') === true) {
+          const menuText = next.startsWith(folderMenu) ? (folderName(model.layout, next.slice(folderMenu.length)) ?? '') : ''
+          return step({ ...model, menu: next, presetName: '', menuText })
+        }
         // A slot's `⋯` menu closing (Escape) gives the focus back to its button.
         const closedSlot = next === null && model.menu?.startsWith('slot:') === true ? model.menu : undefined
         return step({ ...model, menu: next, presetName: '' }, closedSlot === undefined ? [] : [FocusSelector.make({ selector: `[id="${closedSlot}"]` })])

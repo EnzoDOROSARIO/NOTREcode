@@ -1,31 +1,7 @@
-import { Schema } from 'effect'
 import { Layouts } from './ops.ts'
+import type { RailEdit } from './rail-edit.ts'
 import { Rail, type RailEntry } from './rail.ts'
-import { type DockSide, DockSide as DockSideSchema, type Layout, PanelId, type RailFolder } from './schema.ts'
-
-/**
- * The rail's own edits, as data: what Organize rail, a folder's menu, a drop and an agent ask of a dock's rail. Each is
- * one page command (`rail.*`), so a click, a key and a tool call run the same edit. A folder is named by its id
- * (`f<n>`, `layout.docks.<side>.folders`); a view by its panel id.
- */
-const FolderId = Schema.NonEmptyString
-
-export const RailEdit = Schema.Union([
-  /** `panel` joins `onto` (a view or a folder) in a folder, as a drop on a rail item's centre does. */
-  Schema.TaggedStruct('Fold', { panel: PanelId, onto: Schema.NonEmptyString }),
-  /** A new folder, empty until views are dropped in (DSH's New sidebar folder), or holding `panels`. */
-  Schema.TaggedStruct('CreateFolder', { side: DockSideSchema, name: Schema.String, panels: Schema.optionalKey(Schema.Array(PanelId)) }),
-  Schema.TaggedStruct('RenameFolder', { folder: FolderId, name: Schema.String }),
-  /** The folder goes; its views stay on the rail where it was. */
-  Schema.TaggedStruct('DeleteFolder', { folder: FolderId }),
-  Schema.TaggedStruct('RemoveFromFolder', { panel: PanelId }),
-  /** A view or a folder (`item`) moves to `index` among the rail's items, hidden ones counted. */
-  Schema.TaggedStruct('Reorder', { item: Schema.NonEmptyString, index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
-  Schema.TaggedStruct('SetHidden', { panel: PanelId, hidden: Schema.Boolean }),
-  /** No folders, nothing hidden: the rail is the dock's tabs again. */
-  Schema.TaggedStruct('Reset', { side: DockSideSchema }),
-])
-export type RailEdit = typeof RailEdit.Type
+import type { DockSide, Layout, RailFolder } from './schema.ts'
 
 const sides: ReadonlyArray<DockSide> = ['left', 'right']
 
@@ -56,18 +32,6 @@ const withOrder = (layout: Layout, side: DockSide, order: ReadonlyArray<string>)
   return { ...layout, groups: { ...layout.groups, [group.id]: { ...group, panels: [first, ...rest] } } }
 }
 
-const reorder = (layout: Layout, edit: Extract<RailEdit, { _tag: 'Reorder' }>): Layout => {
-  const side = sideOf(layout, edit.item)
-  if (side === undefined) return layout
-  const listed = entries(layout, { side, hidden: 'keep' })
-  const from = listed.findIndex(entry => (entry._tag === 'Panel' ? entry.panel : entry.folder.id) === edit.item)
-  const moved = listed[from]
-  if (moved === undefined) return layout
-  const others = listed.filter((_, index) => index !== from)
-  const at = Math.min(edit.index, others.length)
-  return withOrder(layout, side, Rail.orderOf([...others.slice(0, at), moved, ...others.slice(at)], groupPanels(layout, side)))
-}
-
 const removeFromFolder = (layout: Layout, panel: string): Layout => {
   const side = sideOf(layout, panel)
   const dock = side === undefined ? undefined : Layouts.docksOf(layout)[side]
@@ -78,6 +42,20 @@ const removeFromFolder = (layout: Layout, panel: string): Layout => {
   const last = order.findLastIndex(id => folder.panels.includes(id))
   const placed = withOrder(layout, side, [...order.slice(0, last + 1), panel, ...order.slice(last + 1)])
   return { ...placed, docks: { ...Layouts.docksOf(placed), [side]: Rail.withoutPanel(dock, panel) } }
+}
+
+/** A view in a folder leaves it first, so the move places it on the rail itself (Organize rail's drag out of a folder). */
+const reorder = (before: Layout, edit: Extract<RailEdit, { _tag: 'Reorder' }>): Layout => {
+  const side = sideOf(before, edit.item)
+  if (side === undefined) return before
+  const layout = removeFromFolder(before, edit.item)
+  const listed = entries(layout, { side, hidden: 'keep' })
+  const from = listed.findIndex(entry => (entry._tag === 'Panel' ? entry.panel : entry.folder.id) === edit.item)
+  const moved = listed[from]
+  if (moved === undefined) return layout
+  const others = listed.filter((_, index) => index !== from)
+  const at = Math.min(edit.index, others.length)
+  return withOrder(layout, side, Rail.orderOf([...others.slice(0, at), moved, ...others.slice(at)], groupPanels(layout, side)))
 }
 
 /** Applies one rail edit; an edit naming nothing the layout holds, or changing nothing, returns the same layout. */
@@ -109,12 +87,20 @@ const apply = (layout: Layout, edit: RailEdit): Layout => {
       const folders = Rail.foldersOf(Layouts.docksOf(layout)[side])
       const name = edit.name.trim()
       if (folders.find(folder => folder.id === edit.folder)?.name === name) return layout
-      return withFolders(layout, side, folders.map(folder => (folder.id === edit.folder ? { ...folder, name } : folder)))
+      return withFolders(
+        layout,
+        side,
+        folders.map(folder => (folder.id === edit.folder ? { ...folder, name } : folder)),
+      )
     }
     case 'DeleteFolder': {
       const side = sideOf(layout, edit.folder)
       if (side === undefined) return layout
-      return withFolders(layout, side, Rail.foldersOf(Layouts.docksOf(layout)[side]).filter(folder => folder.id !== edit.folder))
+      return withFolders(
+        layout,
+        side,
+        Rail.foldersOf(Layouts.docksOf(layout)[side]).filter(folder => folder.id !== edit.folder),
+      )
     }
     case 'RemoveFromFolder':
       return removeFromFolder(layout, edit.panel)

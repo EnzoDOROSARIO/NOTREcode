@@ -7,6 +7,8 @@ import type { DropTarget, Edge } from './layout/schema.ts'
 
 /** A group's edge band where a drop splits instead of merging, as a share of its size. */
 const edgeZone = 0.25
+/** A rail item's middle band, as a share of its height either side of its centre, where a drop folds into it. */
+const foldZone = 0.25
 /** Pixels from the layout border where a drop docks at the layout edge. */
 const rootZone = 24
 
@@ -28,15 +30,25 @@ const dropTargetAt = (x: number, y: number): DropTarget | null => {
   const root = document.querySelector('[data-wb-root]')
   const hit = document.elementFromPoint(x, y)
   if (root === null || hit === null || !root.contains(hit)) return null
-  // A dock's rail (or the drop strip of an empty dock): the index among its items, top to bottom.
+  // A dock's rail (or the drop strip of an empty dock): an item's centre folds into it (iOS), its edges insert at its
+  // place in the dock's tab order (`data-wb-rail-at`: folders and hidden tabs make it differ from the drawn position).
   const rail = hit.closest('[data-wb-dock-side]')
   const side = rail?.getAttribute('data-wb-dock-side')
   if (rail !== null && (side === 'left' || side === 'right')) {
-    const index = [...rail.querySelectorAll('[data-wb-rail-item]')].filter(item => {
+    const items = [...rail.querySelectorAll('[data-wb-rail-item]')]
+    const over = hit.closest('[data-wb-rail-item]')
+    const onto = over?.getAttribute('data-wb-rail-item')
+    if (over !== null && onto !== null && onto !== undefined) {
+      const rect = over.getBoundingClientRect()
+      if (Math.abs(y - (rect.top + rect.height / 2)) < rect.height * foldZone) return { _tag: 'Folder', side, onto }
+    }
+    const next = items.find(item => {
       const rect = item.getBoundingClientRect()
-      return rect.top + rect.height / 2 < y
-    }).length
-    return { _tag: 'Dock', side, index }
+      return rect.top + rect.height / 2 >= y
+    })
+    const end = Number(rail.querySelector('[data-wb-rail-end]')?.getAttribute('data-wb-rail-end') ?? items.length)
+    const index = Number(next?.getAttribute('data-wb-rail-at') ?? end)
+    return { _tag: 'Dock', side, index: Number.isInteger(index) && index >= 0 ? index : 0 }
   }
   // A strip's whole area, its `+` and the room after it included: past the last tab is the end of the strip.
   const strip = hit.closest('[data-wb-strip]')

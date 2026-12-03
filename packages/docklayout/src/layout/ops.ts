@@ -187,7 +187,9 @@ const placeInFolder = (layout: Layout, panel: PanelId, to: Extract<DropTarget, {
     if (!group.panels.includes(to.onto)) return insertTab(layout, { group: group.id, panel, index: group.panels.length })
     const placed = insertTab(layout, { group: group.id, panel, index: group.panels.indexOf(to.onto) + 1 })
     const created = { id: `f${placed.seq}`, name: '', panels: [to.onto, panel] }
-    return editRail({ ...placed, seq: placed.seq + 1 }, to.side, current => Rail.withRail(current, { folders: [...folders, created], hidden: Rail.hiddenOf(current) }))
+    return editRail({ ...placed, seq: placed.seq + 1 }, to.side, current =>
+      Rail.withRail(current, { folders: [...folders, created], hidden: Rail.hiddenOf(current) }),
+    )
   }
   const last = group.panels.findLastIndex(id => folder.panels.includes(id))
   const placed = insertTab(layout, { group: group.id, panel, index: last === -1 ? group.panels.length : last + 1 })

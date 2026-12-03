@@ -1,0 +1,26 @@
+import { Schema } from 'effect'
+import { DockSide, PanelId } from './schema.ts'
+
+/**
+ * The rail's own edits, as data: what Organize rail, a folder's menu, a drop and an agent ask of a dock's rail. Each is
+ * one page command (`rail.*`), so a click, a key and a tool call run the same edit. A folder is named by its id
+ * (`f<n>`, `layout.docks.<side>.folders`); a view by its panel id.
+ */
+const FolderId = Schema.NonEmptyString
+
+export const RailEdit = Schema.Union([
+  /** `panel` joins `onto` (a view or a folder) in a folder, as a drop on a rail item's centre does. */
+  Schema.TaggedStruct('Fold', { panel: PanelId, onto: Schema.NonEmptyString }),
+  /** A new folder, empty until views are dropped in (DSH's New sidebar folder), or holding `panels`. */
+  Schema.TaggedStruct('CreateFolder', { side: DockSide, name: Schema.String, panels: Schema.optionalKey(Schema.Array(PanelId)) }),
+  Schema.TaggedStruct('RenameFolder', { folder: FolderId, name: Schema.String }),
+  /** The folder goes; its views stay on the rail where it was. */
+  Schema.TaggedStruct('DeleteFolder', { folder: FolderId }),
+  Schema.TaggedStruct('RemoveFromFolder', { panel: PanelId }),
+  /** A view or a folder (`item`) moves to `index` among the rail's items, hidden ones counted. */
+  Schema.TaggedStruct('Reorder', { item: Schema.NonEmptyString, index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+  Schema.TaggedStruct('SetHidden', { panel: PanelId, hidden: Schema.Boolean }),
+  /** No folders, nothing hidden: the rail is the dock's tabs again. */
+  Schema.TaggedStruct('Reset', { side: DockSide }),
+])
+export type RailEdit = typeof RailEdit.Type

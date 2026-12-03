@@ -5,10 +5,12 @@ import { IslandParams } from '@maocode/web-plugin'
 import { CountBadge } from '@maocode/web-plugin/count-badge'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { Layouts } from '../layout/ops.ts'
-import { type Branch, dockWidthBounds, type DropTarget, type Group, type Panel, type SplitNode } from '../layout/schema.ts'
+import { Rail } from '../layout/rail.ts'
+import { type Branch, dockWidthBounds, type DropTarget, type Group, type Panel, type RailFolder, type SplitNode } from '../layout/schema.ts'
 import { orderSlot } from '../order.ts'
 import { type Body, type Params, type Registry, slotItemKey } from './body.ts'
 import { type GroupAction, LayoutMessage, type LayoutModel } from './model.ts'
+import type { RailPopoverInputs } from './rail-popovers.ts'
 
 /** A strip control's look: each button class adds its own size, since joined atomic classes must not set one property twice. */
 const iconButtonBase = {
@@ -384,6 +386,61 @@ const styles = {
     '&[aria-selected="true"]': { backgroundColor: 'bg-active', color: 'fg' },
     '&[data-insert="before"]::after': { content: '""', position: 'absolute', insetInline: '4px', top: '-2px', height: '2px', backgroundColor: 'accent' },
     '&[data-insert="after"]::after': { content: '""', position: 'absolute', insetInline: '4px', bottom: '-2px', height: '2px', backgroundColor: 'accent' },
+    // A drag held over an item's centre folds into it (iOS): the item lights up instead of showing an insertion line.
+    '&[data-fold-target="true"]': { backgroundColor: 'accent-subtle', color: 'fg', outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+    '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+  }),
+  // A folder's tile: its first four views' icons at half size in a small square (an iOS folder on the rail).
+  folderStack: css.class({
+    display: 'grid',
+    gridTemplateColumns: '8px 8px',
+    gridAutoRows: '8px',
+    gap: 0.25,
+    boxSizing: 'border-box',
+    width: '22px',
+    height: '22px',
+    padding: 0.25,
+    borderRadius: 'xs',
+    backgroundColor: 'bg-muted',
+    color: 'inherit',
+  }),
+  folderMini: css.class({ width: '8px', height: '8px', overflow: 'visible', '& > span': { transform: 'scale(0.5)', transformOrigin: '0 0' } }),
+  // A rail popover (a folder's views, the `+`'s list) lives in the top layer beside what opened it; a phone's is a sheet.
+  railPopover: css.class({
+    position: 'fixed',
+    inset: 'auto',
+    margin: 0,
+    positionArea: 'right span-bottom',
+    positionTryFallbacks: 'flip-block',
+    marginLeft: 1,
+    boxSizing: 'border-box',
+    width: '272px',
+    maxHeight: '440px',
+    overflowY: 'auto',
+    padding: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+    color: 'fg',
+    '&:popover-open': { display: 'flex', flexDirection: 'column', gap: 1 },
+    phone: {
+      '&::backdrop': { backgroundColor: 'scrim' },
+      positionArea: 'none',
+      insetInline: 0,
+      bottom: 0,
+      top: 'auto',
+      marginLeft: 0,
+      width: '100%',
+      maxWidth: '100%',
+      maxHeight: '75vh',
+      $raw: { paddingBottom: 'max(8px, env(safe-area-inset-bottom))' },
+      borderBottomWidth: 0,
+      borderBottomLeftRadius: 0,
+      borderBottomRightRadius: 0,
+    },
   }),
   railIcon: css.class({ display: 'inline-flex', color: 'inherit', '& svg': { width: '18px', height: '18px' } }),
   // DSH's Inbox pill: over the icon's top right corner, so the label below keeps its width.
@@ -603,7 +660,11 @@ const menuGlyphs = {
   reset: css.class({
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'/%3E%3Cpath d='M3 3v5h5'/%3E%3C/svg%3E")`,
   }),
-} satisfies Record<GroupAction | 'restore' | 'layout' | 'reset', string>
+  // Lucide's `folder-plus` (ISC): New folder.
+  folder: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 10v6'/%3E%3Cpath d='M9 13h6'/%3E%3Cpath d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/%3E%3C/svg%3E")`,
+  }),
+} satisfies Record<GroupAction | 'restore' | 'layout' | 'reset' | 'folder', string>
 
 /** The shape every menu icon shares; each entry of `menuGlyphs` adds only its outline, so the page ships one copy. */
 const menuGlyph = css.class(maskBase)
@@ -616,6 +677,30 @@ const paramsText = (params: Params): Readonly<Record<string, string>> =>
 
 /** Asks for a body's code once its placeholder is on the page. */
 const ShowBody = Mount.make('LayoutShowBody', { args: { key: Schema.String } }, (_node, { key }) => Effect.succeed(LayoutMessage.ShownBody({ key })))
+
+type RailPopoversModule = typeof import('./rail-popovers.ts').RailPopovers
+
+/** The rail popovers' chunk, once fetched; `model.loaded` names it so the open popover draws again when it arrives. */
+const railPopoversKey = 'docklayout:rail-popovers'
+let railPopovers: RailPopoversModule | undefined
+
+const loadedPopovers = (model: LayoutModel) => (model.loaded.includes(railPopoversKey) ? railPopovers : undefined)
+
+const fetchRailPopovers = () =>
+  import('./rail-popovers.ts').then(module => {
+    railPopovers = module.RailPopovers
+  })
+
+const ShowRailPopovers = Mount.make('LayoutShowRailPopovers', { args: {} }, () =>
+  Effect.promise(fetchRailPopovers).pipe(Effect.as(LayoutMessage.LoadedBody({ key: railPopoversKey }))),
+)
+
+/** The rail popovers' chunk as a scene test drives it: fetch it, then answer the mount that asks for it. */
+export class RailPopoversChunk {
+  static readonly key = railPopoversKey
+  static readonly mount = ShowRailPopovers
+  static readonly fetch = fetchRailPopovers
+}
 
 const isJson = Schema.is(Schema.Json)
 
@@ -1170,6 +1255,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const selected = group.active === panel.id && !collapsed
       const position = group.panels.indexOf(panel.id)
       const target = dragTarget()
+      const foldTarget = target?._tag === 'Folder' && target.side === side && target.onto === panel.id
       const insert =
         target?._tag === 'Dock' && target.side === side
           ? target.index === position
@@ -1184,10 +1270,12 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('id', `wb-tab-${panel.id}`)
         .attr('data-wb-tab', panel.id)
         .attr('data-wb-rail-item', panel.id)
+        .attr('data-wb-rail-at', String(position))
         .class(styles.railItem)
         .attr('aria-selected', String(selected))
         .attr('aria-controls', `wb-panel-${group.id}`)
-        .attr('data-insert', insert)
+        .attr('data-insert', foldTarget ? undefined : insert)
+        .attr('data-fold-target', String(foldTarget))
         .attr('tabindex', group.active === panel.id ? '0' : '-1')
         .attr('title', title)
         .on('pointerdown', pointer =>
@@ -1225,6 +1313,160 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
     }
 
+    const membersOf = (side: 'left' | 'right', folder: RailFolder): ReadonlyArray<Panel> => {
+      const hidden = Layouts.docksOf(model.layout)[side].hidden ?? []
+      return folder.panels.flatMap(id => (hidden.includes(id) ? [] : (model.layout.panels[id] ?? [])))
+    }
+
+    /** A folder's name: its own once renamed, else its first view's (iOS names a new folder after what it holds). */
+    const fallbackTitle = (members: ReadonlyArray<Panel>) => {
+      const first = members[0]
+      return first === undefined ? 'Folder' : titleOf(first)
+    }
+
+    /** The folder's views' counts summed onto its tile, in the most urgent tone among them. */
+    const folderBadge = (folder: RailFolder, members: ReadonlyArray<Panel>): Out => {
+      const counts = members.flatMap(panel => {
+        const badge = inputs.badge?.(panel)
+        return badge === undefined || badge.count <= 0 ? [] : [badge]
+      })
+      const count = counts.reduce((sum, badge) => sum + badge.count, 0)
+      if (count === 0) return null
+      return h.span
+        .class(CountBadge.pill, styles.railBadge)
+        .attr('data-wb-badge', folder.id)
+        .attr('data-tone', counts.some(badge => badge.tone === 'danger') ? 'danger' : 'accent')
+        .children(CountBadge.text(count))
+    }
+
+    /** A rail popover: drawn in the top layer beside its anchor, its contents from the lazy chunk once loaded. */
+    const railPopover = (options: {
+      readonly id: string
+      readonly label: string
+      readonly data: readonly [string, string]
+      readonly anchor: string
+      readonly open: boolean
+      readonly contents: (inputs: RailPopoverInputs<M, Exclude<R, IslandParams> | RV>, popovers: RailPopoversModule) => ReadonlyArray<Out>
+    }): Out => {
+      const popovers = loadedPopovers(model)
+      const contents: ReadonlyArray<Out> = !options.open
+        ? []
+        : popovers === undefined
+          ? [h.span.attr('aria-busy', 'true').onMount(ShowRailPopovers().pipe(Mount.map(wrap)))]
+          : options.contents(popoverInputs, popovers)
+      return h.div
+        .attr('id', options.id)
+        .attr('role', 'dialog')
+        .attr('aria-label', options.label)
+        .attr(options.data[0], options.data[1])
+        .class(styles.railPopover)
+        .style({ positionAnchor: options.anchor })
+        .popover('manual', options.open)
+        .children(contents)
+    }
+
+    const popoverInputs: RailPopoverInputs<M, Exclude<R, IslandParams> | RV> = {
+      h,
+      model,
+      wrap,
+      messages: LayoutMessage,
+      kinds: registry.kinds(),
+      iconOf: kind => (kind === undefined ? undefined : registry.kind(kind)?.icon) ?? glyphs.sidebar,
+      titleOf,
+      badgeOf: panel => badgeOf(panel, 'rail'),
+      menuItem,
+      classes: { menuItem: styles.menuItem, icon: styles.icon, grow: styles.grow, railIcon: styles.railIcon, railLabel: styles.railLabel },
+    }
+
+    /** A folder on the rail: a small stack of its views' icons over its name; a click opens it, a drop adds to it. */
+    const folderTile = (side: 'left' | 'right', group: Group, folder: RailFolder): Out => {
+      const members = membersOf(side, folder)
+      const fallback = fallbackTitle(members)
+      const title = folder.name === '' ? fallback : folder.name
+      const menuKey = `folder:${folder.id}`
+      const open = model.menu === menuKey
+      const target = dragTarget()
+      const foldTarget = target?._tag === 'Folder' && target.side === side && (target.onto === folder.id || folder.panels.includes(target.onto))
+      const first = group.panels.findIndex(id => folder.panels.includes(id))
+      const toggle = wrap(LayoutMessage.ToggledMenu({ menu: menuKey }))
+      const collapsed = Layouts.docksOf(model.layout)[side].collapsed
+      return h.div
+        .key(folder.id)
+        .attr('role', 'tab')
+        .attr('id', `wb-folder-${folder.id}`)
+        .attr('data-wb-rail-item', folder.id)
+        .attr('data-wb-rail-folder', folder.id)
+        .attr('data-wb-rail-at', String(first === -1 ? group.panels.length : first))
+        .class(styles.railItem)
+        .style({ anchorName: `--wb-folder-${folder.id}` })
+        .attr('aria-selected', String(members.some(panel => panel.id === group.active) && !collapsed))
+        .attr('aria-haspopup', 'dialog')
+        .attr('aria-expanded', String(open))
+        .attr('aria-controls', `wb-folder-popover-${folder.id}`)
+        .attr('data-fold-target', String(foldTarget))
+        .attr('tabindex', '0')
+        .attr('title', `${title} (${members.length})`)
+        .on('click', toggle)
+        .on('dblclick', wrap(LayoutMessage.RenamingFolder({ folder: folder.id })))
+        .on('contextmenu', () => toggle, { preventDefault: true })
+        .on(
+          'keydown',
+          key => {
+            if (key.key === 'F2') return wrap(LayoutMessage.RenamingFolder({ folder: folder.id }))
+            if (key.key === 'Enter' || key.key === ' ') return toggle
+            return undefined
+          },
+          { preventDefault: true },
+        )
+        .children(
+          h.span
+            .class(styles.folderStack)
+            .attr('aria-hidden', 'true')
+            .children(members.slice(0, 4).map(panel => h.span.class(styles.folderMini).children(h.span.class(popoverInputs.iconOf(panel.kind))))),
+          h.span.class(styles.railLabel).attr('data-wb-folder-label', folder.id).children(title),
+          folderBadge(folder, members),
+          railPopover({
+            id: `wb-folder-popover-${folder.id}`,
+            label: title,
+            data: ['data-wb-folder-popover', folder.id],
+            anchor: `--wb-folder-${folder.id}`,
+            open,
+            contents: (lent, popovers) => popovers.folderContents(lent, { side, group, folder, members, fallback, collapsed }),
+          }),
+        )
+    }
+
+    /** The rail's `+`: its compact list of views (Raycast's, Arc's); a phone's switcher has the same button, as a sheet. */
+    const railAddButton = (side: 'left' | 'right'): Out => {
+      const menuKey = `add:${side}`
+      const open = model.menu === menuKey
+      const dock = Layouts.docksOf(model.layout)[side]
+      const tabs = dock.group === null ? [] : (model.layout.groups[dock.group]?.panels ?? [])
+      const onRail = tabs.flatMap(id => model.layout.panels[id]?.kind ?? [])
+      return h.div.class(styles.contents).children(
+        h.button
+          .attr('type', 'button')
+          .class(styles.newTab)
+          .style({ anchorName: `--wb-rail-add-${side}` })
+          .attr('data-wb-rail-add', side)
+          .attr('aria-label', 'Add to the sidebar')
+          .attr('data-tip', model.phone ? undefined : 'Add to the sidebar')
+          .attr('data-tip-side', 'right')
+          .attr('aria-haspopup', 'dialog')
+          .attr('aria-expanded', String(open))
+          .on('click', wrap(LayoutMessage.ToggledMenu({ menu: menuKey })))
+          .children(glyph('plus')),
+        railPopover({
+          id: `wb-rail-add-${side}`,
+          label: 'Add to the sidebar',
+          data: ['data-wb-rail-add-popover', side],
+          anchor: `--wb-rail-add-${side}`,
+          open,
+          contents: (lent, popovers) => popovers.addContents(lent, { side, end: tabs.length, onRail }),
+        }),
+      )
+    }
+
     /** A side area: the rail (its group's tabs, vertical) and, unless collapsed, the shown panel with a resize handle. */
     const dockView = (side: 'left' | 'right'): Out => {
       const dock = Layouts.docksOf(model.layout)[side]
@@ -1253,15 +1495,17 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             .attr('aria-orientation', 'vertical')
             .attr('aria-label', side === 'left' ? 'Left sidebar' : 'Right sidebar')
             .attr('data-wb-rail-group', group?.id)
+            .attr('data-wb-rail-end', group === undefined ? undefined : String(group.panels.length))
             .children(
               group === undefined
                 ? []
-                : group.panels.flatMap(id => {
-                    const panel = model.layout.panels[id]
+                : Rail.entries(Layouts.docksOf(model.layout)[side], group.panels, { hidden: 'skip' }).flatMap(entry => {
+                    if (entry._tag === 'Folder') return [folderTile(side, group, entry.folder)]
+                    const panel = model.layout.panels[entry.panel]
                     return panel === undefined ? [] : [railItem(side, group, panel)]
                   }),
             ),
-          group === undefined ? null : newTabButton(group, true),
+          group === undefined ? null : railAddButton(side),
           foot === null ? null : h.div.class(styles.railFoot).children(foot),
         )
       const shown = group === undefined ? undefined : model.layout.panels[group.active]
@@ -1459,6 +1703,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                             )
                         }),
                       ),
+                    Layouts.docksOf(model.layout).left.group === null ? null : h.div.class(styles.switchMore).children(railAddButton('left')),
                     panels.length < 2
                       ? null
                       : h.div
