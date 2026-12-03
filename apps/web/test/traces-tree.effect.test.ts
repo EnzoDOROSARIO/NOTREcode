@@ -3,6 +3,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, afterEach, describe, it } from '@effect/vitest'
 import type { TraceDetail, TraceSpan, TraceSummary } from '@maocode/observability/traces-schemas'
+import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/web/views/traces-component.ts'
 
@@ -140,12 +141,12 @@ describe('the traces span tree', () => {
       openList(s)
       s.expect(Locator.attr('data-trace', 'tr-b')).toExist()
 
-      s.change(Locator.attr('id', 'traces-status'), 'error')
+      s.childEmit(SelectField, 'traces-status', SelectFieldEvents.Changed({ value: 'error' }))
       s.expect(Locator.attr('data-trace', 'tr-b')).toBeAbsent()
       s.expect(Locator.attr('data-trace', 'tr-a')).toExist()
       s.expect(Locator.attr('data-trace', 'tr-c')).toExist()
 
-      s.change(Locator.attr('id', 'traces-operation'), 'thread.send')
+      s.childEmit(SelectField, 'traces-operation', SelectFieldEvents.Changed({ value: 'thread.send' }))
       s.expect(Locator.attr('data-trace', 'tr-c')).toBeAbsent()
 
       // A reload: a fresh panel on that search draws the same filtered list, not every trace.
@@ -182,7 +183,7 @@ describe('the traces span tree', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(TracesNoDeps, {})
       s.resolve(LoadTraces, TracesMessage.Loaded({ traces: [summary('tr-a', 'thread.send', 0)] }))
-      s.change(Locator.attr('id', 'traces-status'), 'error')
+      s.childEmit(SelectField, 'traces-status', SelectFieldEvents.Changed({ value: 'error' }))
       s.expect(Locator.attr('id', 'traces-list')).toBeAbsent()
       s.expect(Locator.attr('id', 'traces-no-match')).toHaveText('No stored trace matches these filters.')
       s.click(HtmlLocator.role('button', { name: 'Clear filters' }))

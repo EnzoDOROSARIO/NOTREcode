@@ -2,6 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { DiscoverEntry } from '@maocode/discover-ui/catalog'
+import { SelectField } from '@maocode/web-plugin/select-field'
 import { OnboardingReport, type OnboardingStepStatus, onboardingSkip, onboardingStatus } from '@maocode/plugin-manager/contracts'
 import { Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
@@ -277,6 +278,7 @@ const styles = {
     maxWidth: '100%',
   }),
   prompts: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', phone: { '& button': { minHeight: '44px' } } }),
+  choice: css.class({ flex: 1, minWidth: '140px', phone: { flexBasis: '100%' } }),
   field: css.class({
     boxSizing: 'border-box',
     flex: 1,
@@ -344,13 +346,13 @@ const promptsView = (model: Model, step: Step, h: H) =>
     const value = model.answers[key] ?? prompt.default ?? ''
     const id = `onboarding-${step.plugin}-${step.id}-${prompt.key}`
     return prompt.choices.length > 0
-      ? h.select
-          .attr('id', id)
-          .attr('aria-label', prompt.label)
-          .class(styles.field)
-          .on('change', ({ value: next }) => OnboardingMessage.Answered({ key, value: next }))
-          .value(value)
-          .children(...prompt.choices.map(choice => h.option.attr('value', choice).children(choice)))
+      ? h.div.class(styles.choice).children(
+          SelectField(h, {
+            key: id,
+            props: { id, label: prompt.label, value, options: prompt.choices.map(choice => ({ value: choice, label: choice })), wide: true },
+            onEmit: { Changed: ({ value: next }) => OnboardingMessage.Answered({ key, value: next }) },
+          }),
+        )
       : h.input
           .attr('id', id)
           .attr('type', 'text')

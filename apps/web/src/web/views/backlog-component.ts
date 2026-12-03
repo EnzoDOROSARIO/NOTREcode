@@ -18,6 +18,7 @@ import { configSet } from '@maocode/config/contracts'
 import { Context, Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
+import { SelectField } from '@maocode/web-plugin/select-field'
 import { classes, inlineError, phoneTargets, settingsNote, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError, explainError } from '../errors.ts'
@@ -533,19 +534,17 @@ const sheet = ({ h, model }: Board) => {
         .attr('for', 'backlog-status')
         .children(
           'Status',
-          h.select
-            .attr('id', 'backlog-status')
-            .class(styles.input)
-            .value(item.status)
-            .on('change', ({ value }) => BacklogMessage.Moved({ id: item.id, status: value }))
-            .children(
-              ...model.columns.map(shown =>
-                h.option
-                  .attr('value', shown.id)
-                  .selected(shown.id === item.status)
-                  .children(shown.name),
-              ),
-            ),
+          SelectField(h, {
+            key: 'backlog-status',
+            props: {
+              id: 'backlog-status',
+              label: 'Status',
+              value: item.status,
+              options: model.columns.map(shown => ({ value: shown.id, label: shown.name })),
+              wide: true,
+            },
+            onEmit: { Changed: ({ value }) => BacklogMessage.Moved({ id: item.id, status: value }) },
+          }),
         ),
       h.div.class(styles.actions).children(
         ...(startable
@@ -659,22 +658,19 @@ const board = (context: Board) =>
                     .children('Reconcile'),
                   // What the board draws: every card, or the ones a person has to answer. Its value is the URL's
                   // `boardFilter`, so a shared link opens the same view of the board.
-                  context.h.select
-                    .attr('id', 'backlog-filter')
-                    .class(styles.input)
-                    .attr('aria-label', 'Show cards')
-                    .value(context.model.filter)
-                    .on('change', ({ value }) => BacklogMessage.Filtered({ filter: value === 'attention' ? 'attention' : 'all' }))
-                    .children(
-                      context.h.option
-                        .attr('value', 'all')
-                        .selected(context.model.filter === 'all')
-                        .children('All cards'),
-                      context.h.option
-                        .attr('value', 'attention')
-                        .selected(context.model.filter === 'attention')
-                        .children('Needs attention'),
-                    ),
+                  SelectField(context.h, {
+                    key: 'backlog-filter',
+                    props: {
+                      id: 'backlog-filter',
+                      label: 'Show cards',
+                      value: context.model.filter,
+                      options: [
+                        { value: 'all', label: 'All cards' },
+                        { value: 'attention', label: 'Needs attention' },
+                      ],
+                    },
+                    onEmit: { Changed: ({ value }) => BacklogMessage.Filtered({ filter: value === 'attention' ? 'attention' : 'all' }) },
+                  }),
                 ),
               ]
             : []),

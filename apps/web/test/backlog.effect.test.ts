@@ -4,6 +4,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Column, Item, type ItemDetail } from '@maocode/backlog/contracts'
+import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
 import scenes from '../../../plugins/backlog/ui/scenes.ts'
 import {
@@ -231,7 +232,7 @@ describe('the backlog board on Effect UI', () => {
       s.keydown(cardAt('a1'), 'ArrowUp').expectNone()
       s.keydown(cardAt('c3'), 'ArrowDown').expectNone()
       // A filtered-out card is skipped: with only the cards a person has to answer shown, c3 follows a1.
-      s.change(Locator.attr('id', 'backlog-filter'), 'attention')
+      s.childEmit(SelectField, 'backlog-filter', SelectFieldEvents.Changed({ value: 'attention' }))
         .keydown(cardAt('a1'), 'ArrowDown')
         .check(scene => assert.deepStrictEqual(refsAsked(scene), ['BacklogCard-c3']))
         .resolve(HtmlCommand.Focus, { found: true })

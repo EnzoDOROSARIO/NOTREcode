@@ -1,6 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
+import { SelectField } from '@maocode/web-plugin/select-field'
 import { configSet } from '@maocode/config/contracts'
 import { runsInspect, tracesGet, tracesList } from '@maocode/observability/traces'
 import { type InspectorEvent, RunInspection, TraceDetail, type TraceSpan, TraceSummary } from '@maocode/observability/traces-schemas'
@@ -465,44 +466,40 @@ const filterBar = TracesDef.fragment(
           .attr('for', 'traces-status')
           .children(
             'Show',
-            h.select
-              .attr('id', 'traces-status')
-              .class(styles.input)
-              .value(options.status)
-              .on('change', ({ value }) => TracesMessage.ChoseStatus({ status: value === 'error' ? 'error' : 'all' }))
-              .children(
-                h.option
-                  .attr('value', 'all')
-                  .selected(options.status === 'all')
-                  .children('All traces'),
-                h.option
-                  .attr('value', 'error')
-                  .selected(options.status === 'error')
-                  .children('Failed only'),
-              ),
+            SelectField(h, {
+              key: 'traces-status',
+              props: {
+                id: 'traces-status',
+                label: 'Show',
+                value: options.status,
+                options: [
+                  { value: 'all', label: 'All traces' },
+                  { value: 'error', label: 'Failed only' },
+                ],
+                wide: true,
+              },
+              onEmit: { Changed: ({ value }) => TracesMessage.ChoseStatus({ status: value === 'error' ? 'error' : 'all' }) },
+            }),
           ),
         h.label
           .class(styles.field)
           .attr('for', 'traces-operation')
           .children(
             'Operation',
-            h.select
-              .attr('id', 'traces-operation')
-              .class(styles.input)
-              .value(options.operation)
-              .on('change', ({ value }) => TracesMessage.ChoseOperation({ operation: value }))
-              .children(
-                h.option
-                  .attr('value', '')
-                  .selected(options.operation === '')
-                  .children('All operations'),
-                ...operationChoices(options.traces, options.operation).map(operation =>
-                  h.option
-                    .attr('value', operation)
-                    .selected(operation === options.operation)
-                    .children(operation),
-                ),
-              ),
+            SelectField(h, {
+              key: 'traces-operation',
+              props: {
+                id: 'traces-operation',
+                label: 'Operation',
+                value: options.operation,
+                options: [
+                  { value: '', label: 'All operations' },
+                  ...operationChoices(options.traces, options.operation).map(operation => ({ value: operation, label: operation })),
+                ],
+                wide: true,
+              },
+              onEmit: { Changed: ({ value }) => TracesMessage.ChoseOperation({ operation: value }) },
+            }),
           ),
       ),
 )

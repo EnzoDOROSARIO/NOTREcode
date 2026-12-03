@@ -7,6 +7,7 @@ import {
   openSession,
   openSettings,
   openThreads,
+  pickOption,
   platform,
   press,
   pressKey,
@@ -253,7 +254,7 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
             yield* pressKey(page, 'Enter')
             yield* seeVisible(page, '#backlog')
             // The board's default view is the URL's filter: this walk wants every card, including the one it adds.
-            yield* Effect.promise(() => page.selectOption('#backlog-filter', 'all'))
+            yield* pickOption(page, 'backlog-filter', 'all')
             yield* fill(page, '#backlog-new', `Keyboard item (${viewport.name})`)
             yield* press(page, '#backlog-new', 'Enter')
             yield* seeAttached(page, `#backlog button:has-text("Keyboard item (${viewport.name})")`)

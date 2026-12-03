@@ -1,6 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
+import { SelectField } from '@maocode/web-plugin/select-field'
 import { Context, Effect, Schema, Stream } from 'effect'
 import { inlineError, settingsNote, settingsPanel } from '../design/common.ts'
 import { css } from '../design/css.ts'
@@ -307,7 +308,7 @@ const fromText = {
 const fromValues: ReadonlyArray<CreateFrom> = ['defaults', 'current']
 
 /** The Create form: a name, a description, what it starts from, and the one button that saves it. */
-const createView = (h: H, model: ProfilesModel) => {
+const createView = ProfilesDef.fragment((h, model: ProfilesModel) => {
   const name = model.draft.name.trim()
   return h.div.children(
     h.h3.class(styles.heading).children('Create a profile'),
@@ -346,19 +347,17 @@ const createView = (h: H, model: ProfilesModel) => {
           .attr('for', 'profile-create-from')
           .children(
             'Start from',
-            h.select
-              .attr('id', 'profile-create-from')
-              .class(styles.input)
-              .attr('value', model.draft.from)
-              .on('change', ({ value }) => ProfilesMessage.FromChosen({ value: value === 'current' ? 'current' : 'defaults' }))
-              .children(
-                fromValues.map(from =>
-                  h.option
-                    .attr('value', from)
-                    .selected(from === model.draft.from)
-                    .children(fromText[from]),
-                ),
-              ),
+            SelectField(h, {
+              key: 'profile-create-from',
+              props: {
+                id: 'profile-create-from',
+                label: 'Start from',
+                value: model.draft.from,
+                options: fromValues.map(from => ({ value: from, label: fromText[from] })),
+                wide: true,
+              },
+              onEmit: { Changed: ({ value }) => ProfilesMessage.FromChosen({ value: value === 'current' ? 'current' : 'defaults' }) },
+            }),
           ),
         Button(h, { props: { type: 'button', disabled: model.creating || name === '' }, onPress: ProfilesMessage.CreateAsked() })
           .attr('id', 'profile-create')
@@ -367,7 +366,7 @@ const createView = (h: H, model: ProfilesModel) => {
       ),
     model.notice === '' ? null : h.p.attr('id', 'profile-create-notice').attr('role', 'status').class(settingsNote).children(model.notice),
   )
-}
+})
 
 export const ProfilesNoDeps = ProfilesDef.make({
   init: $ =>

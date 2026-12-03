@@ -10,14 +10,8 @@ import { Effect, FileSystem, Path } from 'effect'
 const stillNative: ReadonlyArray<string> = [
   'apps/web/src/web/gallery-page.ts',
   'apps/web/src/web/replay/replay-page.ts',
-  'apps/web/src/web/views/backlog-component.ts',
-  'apps/web/src/web/views/budgets-component.ts',
   'apps/web/src/web/views/islands/members-component.ts',
   'apps/web/src/web/views/islands/portals-component.ts',
-  'apps/web/src/web/views/onboarding-component.ts',
-  'apps/web/src/web/views/palette-component.ts',
-  'apps/web/src/web/views/profiles-component.ts',
-  'apps/web/src/web/views/traces-component.ts',
   'plugins/goals/src/ui/goals.ts',
   'plugins/thread-notify/src/ui/subscriptions.ts',
 ]

@@ -19,6 +19,7 @@ import { runsResume, runsRetry, runsWatch } from '@maocode/runs/contracts'
 import { Context, Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
+import { SelectField } from '@maocode/web-plugin/select-field'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
@@ -327,19 +328,17 @@ const selectField = BudgetsDef.fragment(
       .attr('for', options.id)
       .children(
         options.label,
-        h.select
-          .attr('id', options.id)
-          .class(styles.input)
-          .attr('value', options.value)
-          .on('change', ({ value }) => BudgetsMessage.Drafted({ field: options.field, value }))
-          .children(
-            options.values.map(value =>
-              h.option
-                .attr('value', value)
-                .selected(value === options.value)
-                .children(value),
-            ),
-          ),
+        SelectField(h, {
+          key: options.id,
+          props: {
+            id: options.id,
+            label: options.label,
+            value: options.value,
+            options: options.values.map(value => ({ value, label: value })),
+            wide: true,
+          },
+          onEmit: { Changed: ({ value }) => BudgetsMessage.Drafted({ field: options.field, value }) },
+        }),
       ),
 )
 

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { fill, openSession, openSettings, platform, press, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import { fill, openSession, openSettings, pickOption, platform, press, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -37,8 +37,8 @@ describe('web: budgets', () => {
               yield* seeText(page, '#budgets', 'No budgets yet.')
               yield* seeAttached(page, '#budget-form')
               yield* fill(page, '#budget-id', 'web-tokens')
-              yield* Effect.promise(() => page.selectOption('#budget-scope', 'installation'))
-              yield* Effect.promise(() => page.selectOption('#budget-metric', 'tokens'))
+              yield* pickOption(page, 'budget-scope', 'installation')
+              yield* pickOption(page, 'budget-metric', 'tokens')
               yield* fill(page, '#budget-limit', '100000')
               yield* Effect.promise(() => page.locator('#budget-save').click())
               yield* seeText(page, '#budgets-list', '0 tokens of 100000 tokens · 0% · day')

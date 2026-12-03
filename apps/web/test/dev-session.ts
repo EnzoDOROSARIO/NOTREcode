@@ -325,6 +325,15 @@ export const listOption = (page: Page, value: string) =>
     await page.locator('#thread-filters-menu').waitFor({ state: 'hidden', timeout: 5_000 })
   })
 
+/** Picks `value` in the SelectField whose trigger is `#id`, as a person does: open it, click the option, see it close. */
+export const pickOption = (page: Page, id: string, value: string): Effect.Effect<void> =>
+  Effect.promise(async () => {
+    await page.locator(`#${id}`).click()
+    const option = page.locator(`[data-select-option="${id}"][data-value="${value}"]`)
+    await option.click()
+    await option.waitFor({ state: 'hidden', timeout: 5_000 })
+  })
+
 /** The thread list: a phone shows it from the switcher's Threads tab; a wide screen docks it on the left already. */
 export const openThreads = (page: Page, viewport: Viewport) =>
   isPhone(viewport) ? Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click()) : Effect.void

@@ -7,6 +7,7 @@ import {
   openMenu,
   openSession,
   openSettings,
+  pickOption,
   platform,
   press,
   pressKey,
@@ -137,9 +138,11 @@ describe('web: backlog board', () => {
               })
               await page.goBack()
               await page.goForward()
-              await page.waitForFunction(() => document.querySelector<HTMLSelectElement>('#backlog-filter')?.value === 'attention', { timeout: 5000 })
+              await page.waitForFunction(() => document.querySelector('#backlog-filter')?.textContent?.startsWith('Needs attention') === true, {
+                timeout: 5000,
+              })
             })
-            yield* Effect.promise(() => page.selectOption('#backlog-filter', 'all'))
+            yield* pickOption(page, 'backlog-filter', 'all')
             // The board is one page: one heading, and the item capture is its one primary action. An empty column still
             // draws, and says its name rather than counting nothing: a zero badge is noise on a board a person reads
             // at a glance, and the column keeps its place as a drop destination.
@@ -208,7 +211,7 @@ describe('web: backlog board', () => {
             yield* shoot('02-item')
 
             // Back to todo through the sheet's status select, then start an agent: the run ends in a review gate.
-            yield* Effect.promise(() => page.selectOption('#backlog-status', 'todo'))
+            yield* pickOption(page, 'backlog-status', 'todo')
             yield* seeAttached(page, cardIn('todo', title))
             yield* seeAttached(page, '#backlog-start')
             yield* Effect.promise(() => page.locator('#backlog-start').click())
@@ -236,7 +239,7 @@ describe('web: backlog board', () => {
               yield* Effect.promise(() => page.locator(cardIn('review', title)).dragTo(page.locator('#backlog-column-done')))
             }
             // Phone: the sheet's status select asks the same question.
-            if (phone(viewport)) yield* Effect.promise(() => page.selectOption('#backlog-status', 'done'))
+            if (phone(viewport)) yield* pickOption(page, 'backlog-status', 'done')
             yield* seeText(page, '#page-dialog', 'Accept the review and move to done?')
             yield* shoot('04-confirm')
             yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())

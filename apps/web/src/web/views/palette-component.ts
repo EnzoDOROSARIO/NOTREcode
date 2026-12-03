@@ -2,6 +2,7 @@ import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import type { FieldSpec } from '@maocode/runtime-contracts/schema-fields'
 import { ThreadSearchHit, threadsSearch } from '@maocode/threads/contracts'
+import { SelectField } from '@maocode/web-plugin/select-field'
 import { Duration, Effect, Schema } from 'effect'
 import { classes, inlineError, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
@@ -386,23 +387,17 @@ export const PaletteNoDeps = PaletteDef.make({
           .checked(value === 'true')
           .on('click', PaletteMessage.ToolEdited({ key: field.flag, value: value === 'true' ? '' : 'true' }))
       if (field.type === 'choice')
-        return h.select
-          .attr('id', id)
-          .attr('aria-label', field.flag)
-          .class(styles.control)
-          .on('change', ({ value: next }) => PaletteMessage.ToolEdited({ key: field.flag, value: next }))
-          .children(
-            h.option
-              .attr('value', '')
-              .selected(value === '')
-              .children(''),
-            ...field.choices.map(choice =>
-              h.option
-                .attr('value', choice)
-                .selected(choice === value)
-                .children(choice),
-            ),
-          )
+        return SelectField(h, {
+          key: id,
+          props: {
+            id,
+            label: field.flag,
+            value,
+            options: [{ value: '', label: '(default)' }, ...field.choices.map(choice => ({ value: choice, label: choice }))],
+            wide: true,
+          },
+          onEmit: { Changed: ({ value: next }) => PaletteMessage.ToolEdited({ key: field.flag, value: next }) },
+        })
       if (field.type === 'json' || field.repeated)
         return h.textarea
           .attr('id', id)

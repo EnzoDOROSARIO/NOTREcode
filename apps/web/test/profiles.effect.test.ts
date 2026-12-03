@@ -2,6 +2,7 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
 import {
   CreateProfile,
@@ -165,7 +166,7 @@ describe('Profiles on Effect UI', () => {
         .type(byId('profile-create-name'), 'newcomer')
         .type(byId('profile-create-description'), 'My work account')
         // Starting from the settings this page is looking at: the install's own plugin switches and approval mode.
-        .change(byId('profile-create-from'), 'current')
+        .childEmit(SelectField, 'profile-create-from', SelectFieldEvents.Changed({ value: 'current' }))
         .click(byId('profile-create'))
         .expectExact(CreateProfile.make({ name: 'newcomer', description: 'My work account', fromCurrent: true }))
         .resolve(CreateProfile, ProfilesMessage.Created({ notice, list: after, look: testersLook }))
@@ -178,8 +179,10 @@ describe('Profiles on Effect UI', () => {
         .toHaveValue('')
         .expect(byId('profile-create-description'))
         .toHaveValue('')
-        .expect(byId('profile-create-from'))
-        .toHaveValue('current')
+        .type(byId('profile-create-name'), 'second')
+        .click(byId('profile-create'))
+        .expectExact(CreateProfile.make({ name: 'second', description: '', fromCurrent: true }))
+        .resolve(CreateProfile, ProfilesMessage.Created({ notice, list: after, look: testersLook }))
     }),
   )
 

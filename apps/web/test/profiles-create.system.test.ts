@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { centerGroup, fill, openSession, openSettings, platform, pressKey, seeVisible, settingsTab, type Viewport } from './dev-session.ts'
+import { centerGroup, fill, openSession, openSettings, pickOption, platform, pressKey, seeVisible, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
  * Settings › Profile's Create form, in the browser (plans/17 UP1, UP2): a person names a profile, says what it starts
@@ -60,8 +60,24 @@ describe('creating a profile from Settings', () => {
           yield* seeVisible(page, '#profile-create-name')
           yield* fill(page, '#profile-create-name', 'tester')
           yield* fill(page, '#profile-create-description', 'A test person')
-          // Starting from what this installation has now, not from an empty profile.
-          yield* Effect.promise(() => page.locator('#profile-create-from').selectOption('current'))
+          // Starting from what this installation has now, not from an empty profile: the page's own select, opened.
+          yield* tap(page, '#profile-create-from')
+          yield* seeVisible(page, '[data-select-option="profile-create-from"][data-value="current"]')
+          // Its list opens under its trigger, not at the page's corner: the popup is anchored to the field it belongs to.
+          yield* Effect.promise(() =>
+            page.waitForFunction(
+              () => {
+                const trigger = document.querySelector('#profile-create-from')?.getBoundingClientRect()
+                const option = document.querySelector('[data-select-option="profile-create-from"]')?.getBoundingClientRect()
+                return trigger !== undefined && option !== undefined && option.top >= trigger.bottom && Math.abs(option.left - trigger.left) < 24
+              },
+              undefined,
+              { timeout: 5_000 },
+            ),
+          )
+          yield* paths.shoot(page, 'profiles-desktop-01-from-open.png')
+          yield* pressKey(page, 'Escape')
+          yield* pickOption(page, 'profile-create-from', 'current')
           yield* paths.shoot(page, 'profiles-desktop-01-form.png')
           yield* tap(page, '#profile-create')
           // The new row arrives where the switch rows are: creating and switching are two decisions.
