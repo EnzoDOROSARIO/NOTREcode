@@ -5,7 +5,13 @@ export default api => effectUi(api)
 
 const shapes = api => {
   const { Schema } = api
-  const Counts = Schema.Struct({ edited: Schema.Array(Schema.String), read: Schema.Array(Schema.String) })
+  const Counts = Schema.Struct({
+    commands: Schema.Number,
+    searches: Schema.Number,
+    otherCalls: Schema.Number,
+    edited: Schema.Array(Schema.String),
+    read: Schema.Array(Schema.String),
+  })
   const Turn = Schema.Struct({ runId: Schema.String, line: Schema.String, source: Schema.String, counts: Counts })
   return { Turn, decodeOutput: Schema.decodeUnknownOption(Schema.Struct({ turns: Schema.Array(Turn) })) }
 }
@@ -44,6 +50,9 @@ const effectUi = api => {
     view: (h, state) => {
       const turn = state.turn
       if (turn === null) return h.span.attr('data-turn-summary', state.error === null ? 'empty' : 'failed')
+      // A turn that called no tool has nothing to sum up: its answer is the whole turn, and a bare "4s" is noise.
+      const c = turn.counts
+      if (c.commands + c.edited.length + c.read.length + c.searches + c.otherCalls === 0) return h.span.attr('data-turn-summary', 'quiet')
       const files = filesOf(turn)
       return h.span
         .attr('data-turn-summary', turn.source)

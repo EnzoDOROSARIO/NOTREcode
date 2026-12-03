@@ -22,7 +22,12 @@ const question = (status: 'pending' | 'answered') => ({
   answer: status === 'answered' ? { selected: ['Yes'], custom: null } : null,
 })
 
-const turn = { runId: 'r-1', line: 'ran 1 command · edited 1 file · 4s', source: 'fold', counts: { edited: ['src/a.ts'], read: [] } }
+const turn = {
+  runId: 'r-1',
+  line: 'ran 1 command · edited 1 file · 4s',
+  source: 'fold',
+  counts: { commands: 1, searches: 0, otherCalls: 0, edited: ['src/a.ts'], read: [] },
+}
 const timing = { callId: 'c-1', startedAt: Date.UTC(2026, 10, 29, 13, 2, 11), endedAt: Date.UTC(2026, 10, 29, 13, 2, 12, 200), durationMs: 1200 }
 
 /** The layout plugin keeps its layouts in SQLite: a fresh file per test. */

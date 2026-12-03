@@ -163,7 +163,7 @@ const FollowTail = Mount.makeStream('FollowTail', { args: {} }, (element: Elemen
 
 const ScrollToTurn = Command.make('ScrollToTurn', { args: { elementId: Schema.String } }, ({ elementId }) =>
   Effect.sync(() => {
-    document.getElementById(elementId)?.scrollIntoView({ block: 'center' })
+    document.getElementById(elementId)?.scrollIntoView({ block: 'start' })
     return ThreadPanelMessage.ScrolledToTurn()
   }),
 )

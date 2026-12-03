@@ -115,4 +115,6 @@ Owner review 2026-12-03 (DSH screenshots): three more slices.
 
 | 16    | ◐     | `web-ux-19-live-work` | Background jobs and subagents at DSH parity: the dock's live line is one row per kind that opens in place, each job with its command, how long it has run and Stop (`processes.stop`), each subagent with its state, Open (its own thread in a tab) and Stop (`agent.interrupt`); Stop asks the page dialog. Missing: a browser shot of a real job (no CLI path sets a job's thread; the scene test covers the rows). |
 
-Resume here: the rail/minimap, the thread automations part; owner answer on Enter = queue or steer; the other plugins' tool views (goals, skills, delegation, questions, memory, artifacts); then queued messages, the `web.thread.toolCalls` setting, "since you left".
+| 17    | ◐     | `web-ux-20-minimap` | Rail/minimap at DSH parity: the turn in view is marked while the transcript scrolls (read per frame from the scroll box, column-reverse aware), hovering or focusing the rail opens the list of the person's messages with the one in view highlighted, and a press scrolls that message to the top, where it becomes the turn in view. A turn that called no tool draws no footer (no lone "4s"). |
+
+Resume here: the thread automations part; owner answer on Enter = queue or steer; the other plugins' tool views (goals, skills, delegation, questions, memory, artifacts); then queued messages, the `web.thread.toolCalls` setting, "since you left".
