@@ -372,7 +372,7 @@ describe('History panel on Effect UI', () => {
       s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).expectHas(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }))
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
       s.send(VcsHistoryMessage.Dropped({ changeId: 'bbbbbbbb', data: { [dragTypes.revision]: 'aaaaaaaa' } })).expectExact(
-        RunRewrite.make({ root, rewrite: { _tag: 'Rebase', revision: 'aaaaaaaa', onto: 'bbbbbbbb', what: 'source' } }),
+        RunRewrite.make({ root, rewrite: { _tag: 'Rebase', revision: 'aaaaaaaa', onto: 'bbbbbbbb', what: 'branch' } }),
       )
       s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).expectHas(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }))
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))

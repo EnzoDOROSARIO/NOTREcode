@@ -815,7 +815,7 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
         .on('click', () => VcsHistoryMessage.ClickedRow({ changeId: revision.changeId }))
         // DSH's right-click menu, opened at the pointer.
         .on('contextmenu', ({ x, y }) => VcsHistoryMessage.OpenedRowMenu({ changeId: revision.changeId, x, y }), { preventDefault: true })
-        // A mutable revision drags onto another row: it moves there with its descendants (`vcs.rebase` source).
+        // A mutable revision drags onto another row: its whole branch moves there (`vcs.rebase` branch).
         .draggable({ [dragTypes.revision]: revision.changeId }, { effectAllowed: movable ? 'move' : 'none' })
         .attr('draggable', movable ? 'true' : 'false')
         .children(
@@ -1091,7 +1091,7 @@ type Step = Component.Step<VcsHistoryModel, typeof VcsHistoryMessage.Type, Islan
 
 /**
  * What a drop on a row means (DSH's drag and drop): a local bookmark or a tag moves there, a revision moves there with
- * its descendants. A drop that changes nothing (onto itself, a bookmark already there) does nothing.
+ * its whole branch (`jj rebase -b`, as Rebase branch onto… does). A drop that changes nothing (onto itself, a bookmark already there) does nothing.
  */
 const droppedChange = (log: Log, onto: string, data: Readonly<Record<string, string>>): Rewrite | null => {
   const target = log.revisions.find(revision => revision.changeId === onto)
@@ -1102,7 +1102,7 @@ const droppedChange = (log: Log, onto: string, data: Readonly<Record<string, str
   const tag = data[dragTypes.tag] ?? ''
   if (tag !== '') return target.tags.includes(tag) ? null : { _tag: 'Tag', name: tag, revision: onto }
   const moved = data[dragTypes.revision] ?? ''
-  return moved === '' || moved === onto ? null : { _tag: 'Rebase', revision: moved, onto, what: 'source' }
+  return moved === '' || moved === onto ? null : { _tag: 'Rebase', revision: moved, onto, what: 'branch' }
 }
 
 /** Runs one rewrite, once at a time: a second pick while jj works waits for its answer. */
