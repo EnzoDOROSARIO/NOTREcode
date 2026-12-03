@@ -40,6 +40,7 @@ export const pluginIslands = {
   '@maocode/tools-core/ui/tool-body': () => import('@maocode/tools-core/ui/tool-body'),
   '@maocode/watchtower/ui/chip': () => import('@maocode/watchtower/ui/chip'),
   '@maocode/watchtower/ui/watchtower': () => import('@maocode/watchtower/ui/watchtower'),
+  '@maocode/web-app/ui/pair-phone': () => import('@maocode/web-app/ui/pair-phone'),
   '@maocode/webmcp/ui/settings': () => import('@maocode/webmcp/ui/settings'),
   '@maocode/workspace-jj/ui/pull-request': () => import('@maocode/workspace-jj/ui/pull-request'),
   '@maocode/workspace-jj/ui/revision-chip': () => import('@maocode/workspace-jj/ui/revision-chip'),

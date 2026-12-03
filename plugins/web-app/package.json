@@ -13,15 +13,20 @@
     "./assets-source": "./src/assets-source.ts",
     "./embedded-assets": "./src/embedded-assets.ts",
     "./tui/browsers": "./src/tui/browsers.ts",
+    "./ui/pair-phone": "./src/ui/pair-phone.ts",
     "./cli/servers": "./src/cli/servers.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage": "workspace:*",
     "@maocode/transport": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "uqr": "0.1.3"
   },
