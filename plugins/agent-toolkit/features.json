@@ -1,0 +1,68 @@
+{
+  "plugin": "agent-toolkit",
+  "features": [
+    {
+      "id": "describe",
+      "title": "What a thread's agent can use, in one read",
+      "summary": "toolkit.describe answers the tools a thread's agent is offered as the model sees them, with their source (native, plugin, MCP, memory), owner plugin, read-only or may write and how they are offered, plus the plugins, skills, MCP servers, memory and the next turn's instruction files. Each part is read through its owner's operation; a part whose plugin is off is unknown with the command that turns it on.",
+      "surfaces": ["agent", "mcp", "cli"],
+      "operations": ["toolkit.describe"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-toolkit/test/toolkit.test.ts",
+          "test": "lists the tools a thread’s agent is offered, with their source, owner and whether they may write"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-toolkit/test/toolkit.test.ts",
+          "test": "without a thread it answers the agent’s tools outside any thread, and no next turn"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-toolkit/test/toolkit.test.ts",
+          "test": "a part whose plugin is off is unknown with the way to turn it on, and the tools still answer"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-toolkit/test/toolkit.test.ts",
+          "test": "an unknown thread fails with a next step instead of an empty toolkit"
+        }
+      ]
+    },
+    {
+      "id": "panel",
+      "title": "Agent toolkit panel",
+      "summary": "DSH's Agent toolkit page: a thread picker, a filter by name, owner or description, the tabs All, Native, Plugins, MCP, Memory and Skills, then the Tools table (mono name, a source pill and a read-only or may-write pill with the owner under them, two lines of description), plugins, MCP servers, skills, memory and the next turn's instruction files. Rows stack on a phone; two panels keep their own tab and filter.",
+      "surfaces": ["web"],
+      "operations": ["toolkit.describe", "threads.list"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-toolkit/test/ui.effect.test.ts",
+          "test": "scene: the tools are listed with their source, owner and a read-only or may-write pill"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-toolkit/test/ui.effect.test.ts",
+          "test": "scene: a tab keeps its source and its sections, and the filter matches a name, an owner or a description"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agent-toolkit/test/ui.effect.test.ts",
+          "test": "scene: two panels keep their own tab and filter"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/agent-toolkit.system.test.ts",
+          "test": "opens on a thread, lists its tools by source, filters them and switches tab, on desktop and phone"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/agent-toolkit/panel-desktop.png",
+          "phone": "apps/web/artifacts/agent-toolkit/panel-phone.png"
+        }
+      ]
+    }
+  ]
+}
