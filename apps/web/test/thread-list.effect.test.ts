@@ -12,7 +12,9 @@ import {
   ArchiveSelected,
   ExpireToast,
   LoadThreadsPage,
+  CopyLink,
   MarkRead,
+  MarkThread,
   ReadClock,
   SearchThreads,
   ThreadListEvents,
@@ -223,6 +225,30 @@ describe('the thread list rows', () => {
       s.expect(Locator.attr('id', 'rename-a')).toExist()
       s.expect(Locator.attr('id', 'rename-empty-a')).toExist()
       s.expect(HtmlLocator.role('alert')).toHaveText('A thread needs a title.')
+    }),
+  )
+
+  it.effect('scene: the row menu pins, marks done, snoozes and marks unread through threads.mark; hover Done is one press', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('a', 2)])
+      for (const [label, mark] of [
+        ['Pin', 'pin'],
+        ['Mark done', 'done'],
+        ['Snooze an hour', 'snooze-hour'],
+        ['Snooze until tomorrow', 'snooze-tomorrow'],
+        ['Mark unread', 'unread'],
+      ] as const) {
+        s.click(Locator.attr('data-row-actions', 'a'))
+        s.click(HtmlLocator.role('menuitem', { name: label }))
+        s.expectExact(MarkThread.make({ threadId: 'a', mark })).resolve(MarkThread, ThreadListMessage.Marked({ threadId: 'a' }))
+      }
+      // Hover Done is the same mark in one press.
+      s.click(Locator.attr('data-row-done', 'a'))
+      s.expectExact(MarkThread.make({ threadId: 'a', mark: 'done' })).resolve(MarkThread, ThreadListMessage.Marked({ threadId: 'a' }))
+      s.click(Locator.attr('data-row-actions', 'a'))
+      s.click(HtmlLocator.role('menuitem', { name: 'Copy link' }))
+      s.expectExact(CopyLink.make({ threadId: 'a' })).resolve(CopyLink, ThreadListMessage.CopiedLink({ copied: true }))
+      s.resolve(ExpireToast, ThreadListMessage.ToastExpired({ id: 1 }))
     }),
   )
 

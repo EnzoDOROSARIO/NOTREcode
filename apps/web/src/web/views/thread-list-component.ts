@@ -27,6 +27,7 @@ import { iconMasks } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { toasts } from '../ui/toast.ts'
+import { copyText } from '../clipboard.ts'
 import { PageUrl, ThreadSort, ThreadFilter, ThreadGroup } from '../url-state.ts'
 import { UrlSearch } from '../url-search.ts'
 import { viewer } from '../viewer.ts'
@@ -95,6 +96,11 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ClearedQuery: {},
   UrlState: { q: Schema.String, sort: ThreadSort, filter: ThreadFilter, group: ThreadGroup },
   ChoseGroup: { group: ThreadGroup },
+  /** The row menu's marks (DSH's Pin, Done, Snooze, Mark unread): the reader's own, through `threads.mark`. */
+  MarkThread: { threadId: Schema.String, mark: Schema.Literals(['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread']) },
+  Marked: { threadId: Schema.String },
+  CopyLink: { threadId: Schema.String },
+  CopiedLink: { copied: Schema.Boolean },
   /** `threads.facts` answered for the rows on the page: their state, activity, notices, jobs, subagents and marks. */
   LoadedFacts: { facts: Schema.Array(Facts) },
   ChoseSort: { sort: ThreadSort },
@@ -280,6 +286,51 @@ export class MarkRead extends Command.Service<MarkRead>()('thread-list-island/Ma
         )
       }
     }),
+  )
+}
+
+const RowMark = Schema.Literals(['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread'])
+type RowMark = typeof RowMark.Type
+
+/** What a row-menu mark sends to `threads.mark`; a snooze's time is read here, so the view stays pure. */
+const markInput = (mark: string, now: number) => {
+  if (mark === 'pin' || mark === 'unpin') return { pinned: mark === 'pin' }
+  if (mark === 'done' || mark === 'undone') return { done: mark === 'done' }
+  if (mark === 'snooze-hour') return { snoozedUntil: now + 3_600_000 }
+  if (mark === 'snooze-tomorrow') {
+    const tomorrow = new Date(now)
+    tomorrow.setDate(tomorrow.getDate() + 1)
+    tomorrow.setHours(9, 0, 0, 0)
+    return { snoozedUntil: tomorrow.getTime() }
+  }
+  if (mark === 'wake') return { snoozedUntil: null }
+  return { unread: true as const }
+}
+
+export class MarkThread extends Command.Service<MarkThread>()('thread-list-island/MarkThread', {
+  args: { threadId: Schema.String, mark: Schema.String },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId, mark }) =>
+        Effect.gen(function* () {
+          const contracts = yield* Effect.promise(() => import('@maocode/threads/facts'))
+          const now = yield* Clock.currentTimeMillis
+          yield* client.invoke(contracts.threadsMark, { thread: threadId, ...markInput(mark, now) })
+          return ThreadListMessage.Marked({ threadId })
+        }).pipe(Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: `Could not mark the thread: ${describeError(error)}` }))))
+    }),
+  )
+}
+
+/** Copy link: the thread's address on this page, onto the clipboard (DSH's Copy thread link). */
+export class CopyLink extends Command.Service<CopyLink>()('thread-list-island/CopyLink', { args: { threadId: Schema.String }, success: ThreadListMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ threadId }) =>
+      Effect.map(copyText(new URL(`/?view=thread&thread=${threadId}`, location.origin).toString()), copied => ThreadListMessage.CopiedLink({ copied })),
+    ),
   )
 }
 
@@ -736,6 +787,16 @@ const styles = {
   avatarWarning: css.class({ backgroundColor: 'warning-subtle', color: 'warning-ink' }),
   /** A thread whose last turn failed: tinted, with Review where its project was. */
   rowFailed: css.class({ backgroundColor: 'danger-subtle' }),
+  quickDone: css.class({
+    minWidth: '28px',
+    minHeight: '28px',
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+  }),
   review: css.class({ flex: 'none', color: 'danger-ink', fontWeight: 'medium' }),
   sectionHeader: css.class({ marginTop: 1 }),
   hitTitleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, width: '100%', minWidth: 0 }),
@@ -1237,6 +1298,14 @@ export const ThreadListNoDeps = ThreadListDef.make({
       PageUrl.write({ group: group === 'state' ? null : group }, 'push')
       return $.evolve({ group })
     },
+    MarkThread: ($, { threadId, mark }) => $.evolve({ menu: '' }).run(MarkThread.make({ threadId, mark })),
+    // The marks moved a row between sections: read the facts again rather than guess what the server decided.
+    Marked: $ => $.evolve({ factsVersion: $.model.factsVersion + 1 }),
+    CopyLink: ($, { threadId }) => $.evolve({ menu: '' }).run(CopyLink.make({ threadId })),
+    CopiedLink: ($, { copied }) => {
+      const toasted = startToast($.model.toastSeq, { message: copied ? 'Link copied' : 'Could not copy the link: the browser refused the clipboard.' })
+      return $.evolve(toasted).run(ExpireToast.make({ id: toasted.toast.id }))
+    },
     LoadedFacts: ($, { facts }) => $.evolve({ facts: { ...$.model.facts, ...Object.fromEntries(facts.map(fact => [fact.thread, fact])) } }),
     ChoseSort: ($, { sort }) => {
       PageUrl.write({ sort: sort === 'recent' ? null : sort }, 'push')
@@ -1409,13 +1478,30 @@ export const ThreadListNoDeps = ThreadListDef.make({
         .on('keydown', ({ key }) => closesOnEscape(thread.id, key) ?? (key === 'Enter' || key === ' ' ? message : undefined), { preventDefault: true })
         .children(label)
 
-    /** The row's `⋯` menu: Rename (inline), Fork, Archive (Restore on an archived row), Open to the side. */
+    /** DSH's marks, each the reader's own: Pin, Mark done, Snooze (an hour, until tomorrow, or Wake), Mark unread. */
+    const markItems = (thread: Thread) => {
+      if (thread.archivedAt !== null) return []
+      const facts = model.facts[thread.id]
+      const mark = (label: string, value: RowMark) => menuItem(thread, label, ThreadListMessage.MarkThread({ threadId: thread.id, mark: value }))
+      return [
+        facts?.pinned === true ? mark('Unpin', 'unpin') : mark('Pin', 'pin'),
+        facts?.done === true ? mark('Not done', 'undone') : mark('Mark done', 'done'),
+        ...((facts?.snoozedUntil ?? null) === null
+          ? [mark('Snooze an hour', 'snooze-hour'), mark('Snooze until tomorrow', 'snooze-tomorrow')]
+          : [mark('Wake', 'wake')]),
+        mark('Mark unread', 'unread'),
+      ]
+    }
+
+    /** The row's `⋯` menu: the marks, Copy link, Rename (inline), Fork, Archive (Restore on an archived row), Open to the side. */
     const rowMenu = (thread: Thread) =>
       h.div
         .attr('role', 'menu')
         .attr('aria-label', `Actions for ${thread.title}`)
         .class(styles.menu)
         .children(
+          ...markItems(thread),
+          menuItem(thread, 'Copy link', ThreadListMessage.CopyLink({ threadId: thread.id })),
           menuItem(thread, 'Rename', ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title })),
           menuItem(thread, 'Fork', ThreadListMessage.ForkThread({ threadId: thread.id })),
           // An archived thread cannot be archived again: in the Archived view its own way back is Restore.
@@ -1536,6 +1622,18 @@ export const ThreadListNoDeps = ThreadListDef.make({
             ...(model.renaming?.threadId === thread.id
               ? []
               : [
+                  // DSH's quick action on hover: Done in one press (Not done on a done row); the menu holds the rest.
+                  ...(thread.archivedAt !== null
+                    ? []
+                    : [
+                        h.button
+                          .attr('type', 'button')
+                          .class(classes(styles.rowActions, styles.quickDone))
+                          .attr('data-row-done', thread.id)
+                          .attr('aria-label', model.facts[thread.id]?.done === true ? `Not done: ${thread.title}` : `Done: ${thread.title}`)
+                          .on('click', ThreadListMessage.MarkThread({ threadId: thread.id, mark: model.facts[thread.id]?.done === true ? 'undone' : 'done' }))
+                          .children(model.facts[thread.id]?.done === true ? '↺' : '✓'),
+                      ]),
                   h.button
                     .attr('type', 'button')
                     .class(styles.rowActions)
@@ -1870,6 +1968,8 @@ export const ThreadListNoDeps = ThreadListDef.make({
 export const ThreadList = ThreadListNoDeps.pipe(
   Component.provide([
     LoadThreadsPage.layer,
+    MarkThread.layer,
+    CopyLink.layer,
     SearchThreads.layer,
     MarkRead.layer,
     ArchiveThread.layer,

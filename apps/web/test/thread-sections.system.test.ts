@@ -72,6 +72,24 @@ describe('web: the thread list sections', () => {
             assert.include(['running', 'waiting', 'working'], state)
             yield* paths.shoot(page, `thread-list/sections-${viewport.name}.png`)
           }
+          // The row menu pins the idle thread; hover Done marks a pinned one done.
+          yield* Effect.promise(() => page.setViewportSize({ width: 1280, height: 800 }))
+          const idle = page.locator('[data-section="idle"] [data-thread]', { hasText: 'Idle idea' })
+          yield* Effect.promise(() => idle.hover())
+          yield* Effect.promise(() => idle.locator('[data-row-actions]').click())
+          yield* Effect.promise(() => page.getByRole('menuitem', { name: 'Pin', exact: true }).click())
+          yield* Effect.promise(() =>
+            page.waitForFunction(() => document.querySelector('[data-section="pinned"] > button')?.textContent?.includes('2') === true, null, {
+              timeout: 10_000,
+            }),
+          )
+          const pinnedRow = page.locator('[data-section="pinned"] [data-thread]', { hasText: 'Pinned plan' })
+          yield* Effect.promise(() => pinnedRow.hover())
+          yield* Effect.promise(() => pinnedRow.locator('[data-row-done]').click())
+          // Pinned wins over done (DSH): the row stays in Pinned, its glyph a check.
+          yield* Effect.promise(() => pinnedRow.locator('[data-part="row-glyph"][data-state="done"]').waitFor({ state: 'attached', timeout: 10_000 }))
+          assert.strictEqual(yield* section(page, 'pinned'), 'Pinned 2')
+          yield* paths.shoot(page, 'thread-list/marks-desktop.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium, a parked turn, two viewports.

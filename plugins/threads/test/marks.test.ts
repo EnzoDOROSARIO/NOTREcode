@@ -3,6 +3,7 @@ import { makeKernel, withInvocation } from '@maocode/kernel'
 import { Effect } from 'effect'
 import { threadsFacts, threadsMark } from '../src/facts-contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
+import { threadsSee } from '../src/seen-contracts.ts'
 import { agent, alice, bob, createThread, database, send } from './harness.ts'
 
 /** A reader's own marks on a thread (`threads.mark`), read back with the row's facts. */
@@ -39,6 +40,11 @@ describe("a reader's marks on a thread", () => {
       assert.isTrue((yield* factsOf(alice))?.done)
       yield* send(kernel, thread.id, 'an answer', agent)
       assert.isFalse((yield* factsOf(alice))?.done)
+      // Mark unread: alice reads to the end, then asks for the thread unread again.
+      yield* kernel.invoke(threadsSee, { thread: thread.id, seq: 99 }).pipe(asAlice)
+      assert.isFalse((yield* factsOf(alice))?.unread)
+      yield* kernel.invoke(threadsMark, { thread: thread.id, unread: true }).pipe(asAlice)
+      assert.isTrue((yield* factsOf(alice))?.unread, 'the newest message from someone else is unread again')
     }).pipe(Effect.provide(database)),
   )
 })

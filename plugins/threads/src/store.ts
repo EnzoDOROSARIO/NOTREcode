@@ -443,6 +443,11 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         Effect.mapError(storageFailure),
       ),
 
+    /** Puts `participant`'s place in `thread` at `seq`, back or forward: Mark unread is the one caller. */
+    placeAt: (input: { readonly thread: string; readonly participant: string; readonly seq: number; readonly at: number }) =>
+      sql`INSERT INTO thread_seen (thread_id, participant, seq, seen_at) VALUES (${input.thread}, ${input.participant}, ${input.seq}, ${input.at})
+        ON CONFLICT (thread_id, participant) DO UPDATE SET seq = excluded.seq, seen_at = excluded.seen_at`.pipe(Effect.asVoid, Effect.mapError(storageFailure)),
+
     /** Moves `participant`'s place in `thread` forward to `seq`; an older seq leaves it where it is. */
     see: (input: { readonly thread: string; readonly participant: string; readonly seq: number; readonly at: number }) =>
       sql`INSERT INTO thread_seen (thread_id, participant, seq, seen_at) VALUES (${input.thread}, ${input.participant}, ${input.seq}, ${input.at})

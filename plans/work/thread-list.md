@@ -12,6 +12,7 @@ result that the owning plugin contributes, every action is a page command, every
 | 1   | A row's facts come from one batched read, `threads.facts { threads }`: the threads plugin answers unread (the reader's place, `threads.seen`) and each plugin fills its own part in a `finalize` selected by id (agent-loop: state and activity line; inbox: notified; processes: jobs; delegation: subagents), so the list costs one call per page, not one per row and plugin. | `DECIDED` |
 | 2   | Pin, done and snooze are a reader's own marks (`threads.mark`), like the reader's place: per participant, never another's. Done is a mark, not an archive; a new message from someone else clears it. | `DECIDED` |
 | 3   | Sections: Pinned (marked), Active (a turn runs or waits), Idle, Done (marked), Archived; each collapsible with its count, the open state in the URL like the list's other filters. | `DECIDED` |
+| 4   | Pinned beats done: a pinned thread marked done stays in Pinned with a check (as DSH's screenshot shows), so a pin is never lost to a fold. Snooze offers an hour and until tomorrow 09:00 (DSH's H key); Mark unread moves the reader's place back before the newest message someone else posted. | `DECIDED` |
 
 ## Slices
 
@@ -19,9 +20,9 @@ result that the owning plugin contributes, every action is a page command, every
 | ----- | ----- | ------ | ----- |
 | TL1   | ✓     | `tl-1-facts` (`b7dc7b91c`) | `threads.facts` and the four plugins' finalizers; tests per plugin. |
 | TL2   | ✓     | `tl-2-marks` (`e02d04870`) | `threads.mark` / `threads.marks` (pin, done, snooze until). |
-| TL3   | ◐     | `tl-3-sections` | Sections (Pinned, Active, Idle, Done, Archived; Done and Archived folded; `?group=project` keeps the project groups, chosen in a "By state / By project" select), the two-line row (state glyph, title, "N notified", age; project avatar, activity or project, jobs, subagents), failed rows tinted with Review; facts read per page in a subscription. Missing: the workspace and host on line two (no fact carries them yet); counts are of the loaded page. |
-| TL4   | ○     | `tl-4-row-menu` | Hover Done and `…`; the context menu (Pin, Done, Snooze, Rename, Copy link, Mark unread, Archive); page commands for each. |
+| TL3   | ✓     | `tl-3-sections` (`db2224cf9`) | Sections (Pinned, Active, Idle, Done, Archived; Done and Archived folded; `?group=project` keeps the project groups, chosen in a "By state / By project" select), the two-line row (state glyph, title, "N notified", age; project avatar, activity or project, jobs, subagents), failed rows tinted with Review; facts read per page in a subscription. Missing: the workspace and host on line two (no fact carries them yet); counts are of the loaded page. |
+| TL4   | ◐     | `tl-4-row-menu` | Hover Done (↺ on a done row) and the `⋯` menu: Pin/Unpin, Mark done/Not done, Snooze an hour / until tomorrow / Wake, Mark unread, Copy link, then Rename, Fork, Archive, Open to the side. Missing: a right-click context menu and DSH's long tail (Open in, Mute, Notify when finished, Move to group, Export). |
 | TL5   | ○     | `tl-5-pickers` | The project picker with search; the filters popover (presets with counts). |
 | SB1…  | ○     | `sb-*` | The status bar (brief item 2), planned once TL5 lands. |
 
-Resume here: TL4 (hover Done and the row menu).
+Resume here: TL5 (project picker with search, filters popover).

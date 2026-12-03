@@ -234,6 +234,13 @@ export const makePortableThreadsPlugin = (
                 snoozedUntil: input.snoozedUntil === undefined ? marks.snoozedUntil : input.snoozedUntil,
               }
               yield* store.mark({ thread: thread.id, participant, ...next })
+              if (input.unread === true) {
+                // Back to just before the newest message someone else posted, so the facts read it unread again.
+                const recent = yield* store.latestMessages({ thread: thread.id, after: 0, limit: 50 })
+                const theirs = recent.find(message => message.author.id !== participant)
+                if (theirs !== undefined)
+                  yield* store.placeAt({ thread: thread.id, participant, seq: Math.max(1, theirs.seq - 1), at: yield* Clock.currentTimeMillis })
+              }
               return { thread: thread.id, pinned: next.pinned, done: next.doneSeq !== null, snoozedUntil: next.snoozedUntil }
             }),
         }),

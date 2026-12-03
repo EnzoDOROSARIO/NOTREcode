@@ -67,12 +67,14 @@ export const threadsMark = defineOperation({
   id: 'threads.mark',
   kind: 'mutation',
   description:
-    "Pins or unpins a thread, marks it done or not, or snoozes it until a time (`snoozedUntil`, epoch ms; `null` wakes it) — the caller's own marks, as the thread list's row menu does. Runs only when the user asked.",
+    "Pins or unpins a thread, marks it done or not, snoozes it until a time (`snoozedUntil`, epoch ms; `null` wakes it) or marks it unread (`unread: true`) — the caller's own marks, as the thread list's row menu does. Runs only when the user asked.",
   input: Schema.Struct({
     thread: Schema.String,
     pinned: Schema.optionalKey(Schema.Boolean),
     done: Schema.optionalKey(Schema.Boolean),
     snoozedUntil: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+    /** `true` moves the caller's place back before the newest message someone else posted (DSH's Mark unread). */
+    unread: Schema.optionalKey(Schema.Literal(true)),
   }),
   output: Schema.Struct({ thread: Schema.String, pinned: Schema.Boolean, done: Schema.Boolean, snoozedUntil: Schema.NullOr(Schema.Number) }),
   error: ReadError,
