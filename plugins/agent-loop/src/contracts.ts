@@ -342,7 +342,7 @@ export const agentTools = defineOperation({
   id: 'agent.tools',
   kind: 'query',
   description:
-    "An agent's resolved tool set: the always-loaded tools, the deferred catalog's size and token cost, and with `threadId` the catalog tools a search in that thread loaded.",
+    "An agent's resolved tool set: the always-loaded tools, the deferred catalog's size and token cost, and with `threadId` the catalog tools a search in that thread loaded. With `threadId`, the agent of that thread's next turn (its own unless `agent` names another) under the thread's preset: what that turn is offered.",
   input: Schema.Struct({
     agent: Schema.optionalKey(Schema.String),
     threadId: Schema.optionalKey(Schema.String),

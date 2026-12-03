@@ -1,0 +1,122 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Kernel } from '@maocode/kernel'
+import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { Effect, Exit, type Scope } from 'effect'
+import { scratch, session, type SessionOptions } from '../../agent-loop/test/harness.ts'
+import { toolkitDescribe } from '../src/index.ts'
+
+/**
+ * `toolkit.describe` on a real kernel: the local runtime profile with the agent loop, the file tools, memory and this
+ * plugin, so every row is what `agent.tools`, `plugins.list`, `skills.list`, `mcp.servers.list`, `memory.list` and
+ * `agent.context` answered, not a fixture of them. The plugin is a built-in on by default, so the profile loads it.
+ */
+
+const model = 'scripted/default'
+
+const live = <A, E>(name: string, test: () => Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
+  it.live(name, () => Effect.scoped(Effect.provide(test(), NodeServices.layer)))
+
+const options = (dirs: { readonly home: string; readonly workspace: string }, extra: Partial<SessionOptions> = {}): SessionOptions => ({
+  home: dirs.home,
+  workspace: dirs.workspace,
+  turns: [],
+  agentLoop: { defaultModel: model },
+  memory: {},
+  ...extra,
+})
+
+const startThread = Effect.gen(function* () {
+  const kernel = yield* Kernel
+  const thread = yield* kernel.invoke(threadsCreate, { title: 'Toolkit' })
+  yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'What can you use?' }] })
+  return thread.id
+})
+
+describe('toolkit.describe', () => {
+  live('lists the tools a thread’s agent is offered, with their source, owner and whether they may write', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        options(dirs),
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread
+          const report = yield* kernel.invoke(toolkitDescribe, { threadId })
+          assert.strictEqual(report.threadId, threadId)
+          const read = report.tools.find(tool => tool.name === 'fs_read')
+          const write = report.tools.find(tool => tool.name === 'fs_write')
+          assert.deepInclude(read, { operation: 'fs.read', source: 'native', owner: 'tools-core', kind: 'query', readOnly: true })
+          assert.deepInclude(write, { operation: 'fs.write', source: 'native', kind: 'mutation', readOnly: false })
+          assert.isAbove(read?.description.length ?? 0, 0, 'the description is the operation’s own')
+          const names = report.tools.map(tool => tool.name)
+          assert.deepStrictEqual(
+            names,
+            [...names].sort((left, right) => left.localeCompare(right)),
+            'sorted by name',
+          )
+          // The rest of what the agent can use: skills, MCP servers, memory and the next turn's prompt. This profile
+          // carries no plugin manager, so the plugins part is unknown with the way to turn it on, not an empty list.
+          assert.deepStrictEqual(report.skills, [])
+          assert.deepStrictEqual(report.mcp, [])
+          assert.isNull(report.plugins)
+          assert.include(report.gaps.find(gap => gap.part === 'plugins')?.hint, 'mao plugins enable plugin-manager')
+          assert.isNotNull(report.memory)
+          assert.deepInclude(report.context, { agent: 'default', model })
+          assert.isAbove(report.context?.sections.find(section => section.section === 'tools')?.tokens ?? 0, 0)
+        }),
+      )
+    }),
+  )
+
+  live('without a thread it answers the agent’s tools outside any thread, and no next turn', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        options(dirs),
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const report = yield* kernel.invoke(toolkitDescribe, {})
+          assert.isNull(report.threadId)
+          assert.isNull(report.context)
+          assert.isTrue(report.tools.some(tool => tool.name === 'fs_read'))
+        }),
+      )
+    }),
+  )
+
+  live('a part whose plugin is off is unknown with the way to turn it on, and the tools still answer', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        options(dirs, { memory: false, without: ['mcp'] }),
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* startThread
+          const report = yield* kernel.invoke(toolkitDescribe, { threadId })
+          assert.isNull(report.mcp)
+          assert.isNull(report.memory)
+          const mcp = report.gaps.find(gap => gap.part === 'mcp')
+          assert.include(mcp?.hint, 'mao plugins enable mcp')
+          assert.include(report.gaps.find(gap => gap.part === 'memory')?.hint, 'mao plugins enable memory')
+          assert.isTrue(report.tools.some(tool => tool.name === 'fs_read'))
+        }),
+      )
+    }),
+  )
+
+  live('an unknown thread fails with a next step instead of an empty toolkit', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        options(dirs),
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const exit = yield* Effect.exit(kernel.invoke(toolkitDescribe, { threadId: 'no-such-thread' }))
+          assert.isTrue(Exit.isFailure(exit))
+          assert.include(JSON.stringify(exit), 'ToolkitUnavailable')
+        }),
+      )
+    }),
+  )
+})

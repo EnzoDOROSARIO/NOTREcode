@@ -1,0 +1,644 @@
+import { Command, Component, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Button } from '@effect/ui-kit'
+import { css } from '@maocode/design/css'
+import { threadsGet, threadsList } from '@maocode/threads/contracts'
+import { IslandEvents, type IslandModule, IslandParams, PluginUrl } from '@maocode/web-plugin'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { srOnly } from '@maocode/web-plugin/design'
+import { describeError } from '@maocode/web-plugin/errors'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
+import { SelectField } from '@maocode/web-plugin/select-field'
+import { Effect, Schema } from 'effect'
+import { toolkitDescribe, ToolkitReport, type ToolkitTool, type ToolSource } from '../contracts.ts'
+import { ToolkitFilter, type ToolkitTab } from '../filter.ts'
+
+/**
+ * The Agent toolkit panel, ported from `@dshfiles/agent-toolkit` 0.1.0 (MIT, `src/toolkit-panel.tsx`): a thread picker
+ * and a filter, the tabs All / Native / Plugins / MCP / Memory / Skills, then the tools the thread's agent is offered
+ * (name, source and owner, description), the plugins behind them, the MCP servers, the skills, the memory and the
+ * instruction files the next turn loads. Everything drawn is one `toolkit.describe` answer; the tab and the text narrow
+ * it here (`filter.ts`) without a second read, so a keystroke never re-reads the registry.
+ *
+ * The thread is the panel's own: the one it was opened on (`IslandParams.threadId`, also `p.agent-toolkit.threadId` in
+ * a link), else the most recently updated thread, as DSH did. Two panels keep their own thread, tab and text.
+ */
+
+const Thread = Schema.Struct({ id: Schema.String, title: Schema.String })
+
+const Tab = Schema.Literals(ToolkitFilter.tabs)
+
+export const ToolkitMessage = UiSchema.TaggedEnum({
+  LoadedThreads: { threads: Schema.Array(Thread), pick: Schema.String },
+  Loaded: { threadId: Schema.String, report: ToolkitReport },
+  Failed: { message: Schema.String },
+  PickedThread: { threadId: Schema.String },
+  PickedTab: { tab: Tab },
+  TypedQuery: { value: Schema.String },
+  ClickedRefresh: {},
+})
+
+const threadLimit = 50
+
+/** The threads the picker offers, newest first, and the one to open on: the panel's own, else the newest. */
+export class LoadThreads extends Command.Service<LoadThreads>()('agent-toolkit/LoadThreads', { args: {}, success: ToolkitMessage, mode: 'switch' }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const asked = (yield* IslandParams).threadId ?? ''
+      return () =>
+        Effect.gen(function* () {
+          const page = yield* client.invoke(threadsList, { limit: threadLimit })
+          const listed = page.threads.map(thread => ({ id: thread.id, title: thread.title }))
+          // A thread older than the first page is still the one the panel was opened on: read it and offer it first.
+          const extra =
+            asked === '' || listed.some(thread => thread.id === asked)
+              ? []
+              : yield* client.invoke(threadsGet, { thread: asked }).pipe(
+                  Effect.map(thread => [{ id: thread.id, title: thread.title }]),
+                  Effect.orElseSucceed(() => []),
+                )
+          const threads = [...extra, ...listed]
+          const pick = threads.some(thread => thread.id === asked) ? asked : (threads[0]?.id ?? '')
+          return ToolkitMessage.LoadedThreads({ threads, pick })
+        }).pipe(Effect.catch(error => Effect.succeed(ToolkitMessage.Failed({ message: describeError(error) }))))
+    }),
+  )
+}
+
+/** What the thread's agent can use (`toolkit.describe`); no thread reads the agent's tools outside any thread. */
+export class Describe extends Command.Service<Describe>()('agent-toolkit/Describe', {
+  args: { threadId: Schema.String },
+  success: ToolkitMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId }: { readonly threadId: string }) =>
+        client.invoke(toolkitDescribe, threadId === '' ? {} : { threadId }).pipe(
+          Effect.match({
+            onSuccess: report => ToolkitMessage.Loaded({ threadId, report }),
+            onFailure: error => ToolkitMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+const ToolkitModel = Schema.Struct({
+  threads: Schema.Array(Thread),
+  threadsLoaded: Schema.Boolean,
+  threadId: Schema.String,
+  /** The last answer, kept while a refresh runs so the rows do not blink; `null` before the first one. */
+  report: Schema.NullOr(ToolkitReport),
+  tab: Tab,
+  query: Schema.String,
+  busy: Schema.Boolean,
+  error: Schema.String,
+})
+type ToolkitModel = typeof ToolkitModel.Type
+
+const tabLabel = { all: 'All', native: 'Native', plugin: 'Plugins', mcp: 'MCP', memory: 'Memory', skills: 'Skills' } satisfies Record<ToolkitTab, string>
+const sourceTip = {
+  native: 'The harness’s own tools: files, shell, the agent loop and the runtime',
+  plugin: 'A plugin’s operation, offered as a tool',
+  mcp: 'A tool of a connected MCP server',
+  memory: 'The memory plugin’s notes',
+} satisfies Record<ToolSource, string>
+const readOnlyTip = 'Changes nothing: a query, or a mutation its plugin declares read-only'
+const writesTip = 'May change something: it runs only when the user asked, behind the thread’s approvals'
+
+const outlineChip = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  boxSizing: 'border-box',
+  height: '20px',
+  paddingInline: 0.75,
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderRadius: 'sm',
+  fontSize: 'xs',
+  fontWeight: 'medium',
+  lineHeight: 'none',
+  whiteSpace: 'nowrap',
+} as const
+
+/** Two lines of a description, the rest behind its tooltip (DSH `line-clamp-2`). */
+const clampTwo = {
+  display: '-webkit-box',
+  WebkitBoxOrient: 'vertical',
+  WebkitLineClamp: '2',
+  overflow: 'hidden',
+  color: 'fg-muted',
+  fontSize: 'sm',
+  lineHeight: 'snug',
+  overflowWrap: 'anywhere',
+} as const
+
+const styles = {
+  /** The thread picker's lane: DSH's 288 px, the whole row on a phone. */
+  threadPick: css.class({ flex: '0 1 288px', minWidth: 0, phone: { flexBasis: '100%' } }),
+  /** The filter fills what the picker leaves, as DSH's does. */
+  searchBox: css.class({ flex: '1 1 240px', display: 'flex', minWidth: 0 }),
+  search: css.class({ maxWidth: 'none', width: '100%' }),
+  /** The table's box: a hairline frame around its header row and its rows. */
+  table: css.class({
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    overflow: 'hidden',
+    fontSize: 'sm',
+  }),
+  /** Name 2/5, Source 1/4, Description the rest; a phone stacks the three and drops the header row. */
+  toolRow: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 8fr) minmax(0, 5fr) minmax(0, 7fr)',
+    columnGap: 2,
+    rowGap: 0.75,
+    alignItems: 'start',
+    paddingBlock: 1.25,
+    paddingInline: 2,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)', paddingInline: 1.5 },
+  }),
+  headRow: css.class({ phone: { display: 'none' } }),
+  headCell: css.class({ fontWeight: 'medium', color: 'fg' }),
+  pluginRow: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 10fr) minmax(0, 3fr) minmax(0, 3fr) minmax(0, 3fr)',
+    columnGap: 2,
+    rowGap: 0.5,
+    alignItems: 'center',
+    paddingBlock: 1.25,
+    paddingInline: 2,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    '&[data-off="true"]': { opacity: 0.6 },
+    phone: { gridTemplateColumns: 'minmax(0, 1fr) auto', paddingInline: 1.5 },
+  }),
+  skillRow: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 8fr) minmax(0, 12fr)',
+    columnGap: 2,
+    rowGap: 0.5,
+    alignItems: 'start',
+    paddingBlock: 1.25,
+    paddingInline: 2,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)', paddingInline: 1.5 },
+  }),
+  name: css.class({ fontFamily: 'mono', fontSize: 'sm', color: 'fg', overflowWrap: 'anywhere' }),
+  stack: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
+  owner: css.class({ color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  description: css.class(clampTwo),
+  chipOutline: css.class(outlineChip, { borderColor: 'border-strong', color: 'fg' }),
+  chipDangerOutline: css.class(outlineChip, { borderColor: 'danger', color: 'danger-ink' }),
+  files: css.class({ margin: 0, paddingLeft: 2.5, display: 'flex', flexDirection: 'column', gap: 0.5 }),
+  file: css.class({ fontFamily: 'mono', fontSize: 'xs', color: 'fg-muted', overflowWrap: 'anywhere' }),
+}
+
+const ToolkitDef = Html.component({ name: 'AgentToolkit', model: ToolkitModel, message: ToolkitMessage, events: IslandEvents })
+
+const sectionHead = ToolkitDef.fragment((h, _model: ToolkitModel, options: { readonly id: string; readonly title: string; readonly note?: string }) =>
+  h.div
+    .class(styles.stack)
+    .children(
+      h.h2.attr('data-toolkit-heading', options.id).class(panelClasses.sectionTitle).children(options.title),
+      options.note === undefined ? [] : h.p.attr('data-toolkit-note', options.id).class(panelClasses.sectionNote).children(options.note),
+    ),
+)
+
+const gapNote = ToolkitDef.fragment((h, model: ToolkitModel, part: string) => {
+  const gap = model.report?.gaps.find(candidate => candidate.part === part)
+  return gap === undefined ? [] : h.p.attr('data-toolkit-gap', part).class(panelClasses.note).children(`${gap.message} ${gap.hint}`)
+})
+
+const nothing = ToolkitDef.fragment(h =>
+  h.div
+    .attr('data-toolkit-empty', '')
+    .children(PanelParts.empty(h, { icon: panelIcons.search, title: 'Nothing matches', text: 'Clear the filter or pick another tab.' })),
+)
+
+const countLabel = (count: number, one: string, many: string): string => (count === 1 ? `1 ${one}` : `${count} ${many}`)
+
+const toolRow = ToolkitDef.fragment((h, _model: ToolkitModel, tool: ToolkitTool) =>
+  h.div
+    .key(tool.operation)
+    .attr('role', 'row')
+    .attr('data-toolkit-tool', tool.name)
+    .attr('data-source', tool.source)
+    .class(styles.toolRow)
+    .children(
+      h.div.attr('role', 'cell').children(h.span.class(styles.name).attr('data-tip', tool.operation).children(tool.name)),
+      h.div
+        .attr('role', 'cell')
+        .class(styles.stack)
+        .children(
+          h.div.class(panelClasses.chips).children(
+            h.span.attr('data-toolkit-source', tool.source).attr('data-tip', sourceTip[tool.source]).class(panelClasses.chip).children(tool.source),
+            h.span
+              .attr('data-toolkit-access', tool.readOnly ? 'read-only' : 'may-write')
+              .attr('data-tip', tool.readOnly ? readOnlyTip : writesTip)
+              .class(styles.chipOutline)
+              .children(tool.readOnly ? 'read-only' : 'may write'),
+            tool.destructive
+              ? h.span
+                  .attr('data-toolkit-destructive', '')
+                  .attr('data-tip', 'Destroys or overwrites state')
+                  .class(styles.chipDangerOutline)
+                  .children('destructive')
+              : [],
+            tool.offer === 'deferred'
+              ? h.span
+                  .attr('data-toolkit-offer', 'deferred')
+                  .attr('data-tip', 'Not in every call: the agent finds it with tools_search first')
+                  .class(styles.chipOutline)
+                  .children('on search')
+              : [],
+          ),
+          tool.ownerName === null
+            ? []
+            : h.span
+                .attr('data-toolkit-owner', tool.owner ?? '')
+                .class(styles.owner)
+                .children(tool.ownerName),
+        ),
+      h.div.attr('role', 'cell').children(
+        h.span
+          .class(styles.description)
+          .attr('data-tip', tool.description === '' ? undefined : tool.description)
+          .children(tool.description),
+      ),
+    ),
+)
+
+const toolsSection = ToolkitDef.fragment((h, model: ToolkitModel, report: ToolkitReport) => {
+  const tools = ToolkitFilter.narrow({ report, tab: model.tab, query: model.query }).tools
+  return h.section
+    .attr('data-toolkit-section', 'tools')
+    .class(panelClasses.section)
+    .children(
+      sectionHead(h, model, {
+        id: 'tools',
+        title: `Tools (${tools.length})`,
+        note: report.threadId === null ? 'No thread yet: the agent’s tools outside any thread.' : 'As the agent of this thread sees them.',
+      }),
+      tools.length === 0
+        ? nothing(h)
+        : h.div
+            .attr('role', 'table')
+            .attr('aria-label', 'Tools')
+            .attr('data-toolkit-tools', '')
+            .class(styles.table)
+            .children(
+              h.div
+                .attr('role', 'row')
+                .class(`${styles.toolRow} ${styles.headRow}`)
+                .children(
+                  h.span.attr('role', 'columnheader').class(styles.headCell).children('Name'),
+                  h.span.attr('role', 'columnheader').class(styles.headCell).children('Source'),
+                  h.span.attr('role', 'columnheader').class(styles.headCell).children('Description'),
+                ),
+              ...tools.map(tool => toolRow(h, model, tool)),
+            ),
+    )
+})
+
+const pluginsSection = ToolkitDef.fragment((h, model: ToolkitModel, report: ToolkitReport) => {
+  const plugins = ToolkitFilter.narrow({ report, tab: model.tab, query: model.query }).plugins
+  const rows =
+    plugins === null || plugins.length === 0
+      ? []
+      : h.div
+          .attr('role', 'table')
+          .attr('aria-label', 'Plugins')
+          .class(styles.table)
+          .children(
+            h.div
+              .attr('role', 'row')
+              .class(`${styles.pluginRow} ${styles.headRow}`)
+              .children(
+                h.span.attr('role', 'columnheader').class(styles.headCell).children('Name'),
+                h.span.attr('role', 'columnheader').class(styles.headCell).children('Version'),
+                h.span.attr('role', 'columnheader').class(styles.headCell).children('State'),
+                h.span.attr('role', 'columnheader').class(styles.headCell).children('Tools'),
+              ),
+            ...plugins.map(plugin =>
+              h.div
+                .key(plugin.id)
+                .attr('role', 'row')
+                .attr('data-toolkit-plugin', plugin.id)
+                .attr('data-off', String(plugin.status !== 'enabled'))
+                .class(styles.pluginRow)
+                .children(
+                  h.div
+                    .attr('role', 'cell')
+                    .class(styles.stack)
+                    .children(h.span.class(styles.name).children(plugin.id), h.span.class(styles.owner).children(plugin.name)),
+                  h.span
+                    .attr('role', 'cell')
+                    .class(panelClasses.mono)
+                    .children(plugin.version ?? '—'),
+                  h.span
+                    .attr('role', 'cell')
+                    .children(h.span.class(plugin.status === 'failed' ? panelClasses.chipDanger : panelClasses.chip).children(plugin.status)),
+                  h.span
+                    .attr('role', 'cell')
+                    .class(panelClasses.mono)
+                    .children(countLabel(plugin.tools, 'tool', 'tools')),
+                ),
+            ),
+          )
+  return h.section
+    .attr('data-toolkit-section', 'plugins')
+    .class(panelClasses.section)
+    .children(
+      sectionHead(h, model, { id: 'plugins', title: plugins === null ? 'Plugins' : `Plugins (${plugins.length})` }),
+      gapNote(h, model, 'plugins'),
+      plugins !== null && plugins.length === 0 ? nothing(h) : rows,
+    )
+})
+
+const mcpCards = ToolkitDef.fragment((h, model: ToolkitModel, servers: NonNullable<ToolkitReport['mcp']>) => {
+  if (model.report?.mcp?.length === 0)
+    return h.div.attr('data-toolkit-empty', '').children(
+      PanelParts.empty(h, {
+        icon: panelIcons.box,
+        title: 'No MCP server is configured',
+        text: 'Connect one with `mao mcp add <name> -- <command>` or in Settings › MCP servers.',
+      }),
+    )
+  if (servers.length === 0) return nothing(h)
+  return h.ul.class(panelClasses.cards).children(
+    ...servers.map(server =>
+      h.li
+        .key(server.name)
+        .attr('data-toolkit-mcp', server.name)
+        .class(panelClasses.card)
+        .children(
+          h.div
+            .class(panelClasses.rowHead)
+            .children(
+              h.span.class(panelClasses.rowTitle).children(server.name),
+              h.span.class(server.state === 'failed' ? panelClasses.chipDanger : panelClasses.chip).children(server.state),
+            ),
+          h.p.class(panelClasses.rowMeta).children(`${server.transport} · ${countLabel(server.tools.length, 'tool', 'tools')}`),
+          server.error === null ? [] : PanelParts.error(h, { message: server.error }),
+          server.tools.length === 0 ? [] : h.p.class(styles.file).children(server.tools.join(', ')),
+        ),
+    ),
+  )
+})
+
+const mcpSection = ToolkitDef.fragment((h, model: ToolkitModel, report: ToolkitReport) => {
+  const servers = ToolkitFilter.narrow({ report, tab: model.tab, query: model.query }).mcp
+  return h.section
+    .attr('data-toolkit-section', 'mcp')
+    .class(panelClasses.section)
+    .children(
+      sectionHead(h, model, { id: 'mcp', title: servers === null ? 'MCP servers' : `MCP servers (${servers.length})` }),
+      gapNote(h, model, 'mcp'),
+      servers === null ? [] : mcpCards(h, model, servers),
+    )
+})
+
+const skillRows = ToolkitDef.fragment((h, _model: ToolkitModel, skills: NonNullable<ToolkitReport['skills']>) =>
+  skills.length === 0
+    ? nothing(h)
+    : h.div
+        .attr('role', 'table')
+        .attr('aria-label', 'Skills')
+        .class(styles.table)
+        .children(
+          ...skills.map(skill =>
+            h.div
+              .key(skill.name)
+              .attr('role', 'row')
+              .attr('data-toolkit-skill', skill.name)
+              .class(styles.skillRow)
+              .children(
+                h.div
+                  .attr('role', 'cell')
+                  .class(styles.stack)
+                  .children(
+                    h.span.class(styles.name).children(`/${skill.name}`),
+                    h.div
+                      .class(panelClasses.chips)
+                      .children(
+                        h.span.class(panelClasses.chip).children(skill.origin),
+                        skill.pack === null ? [] : h.span.class(styles.chipOutline).children(skill.pack),
+                      ),
+                  ),
+                h.div.attr('role', 'cell').children(
+                  h.span
+                    .class(styles.description)
+                    .attr('data-tip', skill.description === '' ? undefined : skill.description)
+                    .children(skill.description),
+                ),
+              ),
+          ),
+        ),
+)
+
+const skillsSection = ToolkitDef.fragment((h, model: ToolkitModel, report: ToolkitReport) => {
+  const skills = ToolkitFilter.narrow({ report, tab: model.tab, query: model.query }).skills
+  return h.section
+    .attr('data-toolkit-section', 'skills')
+    .class(panelClasses.section)
+    .children(
+      sectionHead(h, model, { id: 'skills', title: skills === null ? 'Skills' : `Skills (${skills.length})` }),
+      gapNote(h, model, 'skills'),
+      skills === null ? [] : skillRows(h, model, skills),
+    )
+})
+
+/** What the next turn's memory digest adds, in the panel's words (tokens at four bytes each). */
+const digestLine = (report: ToolkitReport): string => {
+  const digest = report.memory?.digest ?? null
+  if (digest !== null)
+    return `The next turn loads ${countLabel(digest.notes, 'note', 'notes')} (${ToolkitFilter.formatTokens(Math.ceil(digest.bytes / 4))} tokens)${digest.truncated ? ', cut to the memory bound' : ''}.`
+  return report.threadId === null
+    ? 'Memory is filed by thread and project: pick a thread to see what its next turn loads.'
+    : 'Memory adds nothing to this thread’s next turn yet.'
+}
+
+const memorySection = ToolkitDef.fragment((h, model: ToolkitModel, report: ToolkitReport) => {
+  const memory = report.memory
+  return h.section
+    .attr('data-toolkit-section', 'memory')
+    .class(panelClasses.section)
+    .children(
+      sectionHead(h, model, { id: 'memory', title: 'Memory' }),
+      gapNote(h, model, 'memory'),
+      memory === null
+        ? []
+        : h.div
+            .class(panelClasses.card)
+            .children(
+              h.div
+                .class(panelClasses.chips)
+                .children(
+                  h.span.class(panelClasses.note).children('Notes by kind'),
+                  ...memory.byKind.map(entry =>
+                    h.span.attr('data-toolkit-note-kind', entry.kind).class(panelClasses.chip).children(`${entry.kind} · ${entry.count}`),
+                  ),
+                  memory.byKind.length === 0 ? h.span.class(panelClasses.note).children('none this thread can see yet') : [],
+                ),
+              h.p.attr('data-toolkit-digest', '').class(panelClasses.note).children(digestLine(report)),
+            ),
+    )
+})
+
+const contextSection = ToolkitDef.fragment((h, model: ToolkitModel, report: ToolkitReport) => {
+  const context = report.context
+  const body =
+    context === null
+      ? report.threadId === null
+        ? h.p.class(panelClasses.note).children('Pick a thread to see the instruction files and prompt its next turn loads.')
+        : []
+      : h.div.class(panelClasses.card).children(
+          h.p
+            .attr('data-toolkit-context', '')
+            .class(panelClasses.note)
+            .children(
+              `${context.agent} on ${context.model}: about ${ToolkitFilter.formatTokens(context.estimatedTokens)} of ${ToolkitFilter.formatTokens(context.window)} tokens. ` +
+                context.sections.map(entry => `${entry.section} ${ToolkitFilter.formatTokens(entry.tokens)}`).join(' · '),
+            ),
+          context.instructions.length === 0
+            ? h.p.class(panelClasses.note).children('No instruction file applies to this thread.')
+            : h.ol
+                .attr('data-toolkit-instructions', '')
+                .attr('aria-label', 'Instruction files')
+                .class(styles.files)
+                .children(...context.instructions.map(file => h.li.key(file).class(styles.file).children(file))),
+        )
+  return h.section
+    .attr('data-toolkit-section', 'context')
+    .class(panelClasses.section)
+    .children(
+      sectionHead(h, model, { id: 'context', title: 'Next turn', note: 'The instruction files and prompt its next turn loads.' }),
+      gapNote(h, model, 'context'),
+      body,
+    )
+})
+
+const threadPicker = ToolkitDef.fragment((h, model: ToolkitModel) =>
+  model.threadsLoaded && model.threads.length === 0
+    ? h.p.attr('data-toolkit-no-thread', '').class(panelClasses.note).children('No thread yet: showing the agent’s tools outside any thread.')
+    : h.div.class(styles.threadPick).children(
+        SelectField(h, {
+          key: 'thread',
+          props: {
+            id: 'agent-toolkit-thread',
+            label: 'Thread',
+            value: model.threadId,
+            disabled: !model.threadsLoaded,
+            wide: true,
+            options: model.threadsLoaded
+              ? model.threads.map(thread => ({ value: thread.id, label: thread.title === '' ? thread.id : thread.title }))
+              : [{ value: '', label: 'Loading threads…' }],
+          },
+          onEmit: ({ value }) => ToolkitMessage.PickedThread({ threadId: value }),
+        }),
+      ),
+)
+
+const body = ToolkitDef.fragment((h, model: ToolkitModel) => {
+  const report = model.report
+  if (report === null)
+    return model.error === '' ? PanelParts.loading(h, { label: 'Reading what the agent can use…', rows: 6, marker: 'data-toolkit-loading' }) : null
+  return [
+    ToolkitFilter.shows(model.tab, 'tools') ? toolsSection(h, model, report) : null,
+    ToolkitFilter.shows(model.tab, 'plugins') ? pluginsSection(h, model, report) : null,
+    ToolkitFilter.shows(model.tab, 'mcp') ? mcpSection(h, model, report) : null,
+    ToolkitFilter.shows(model.tab, 'skills') ? skillsSection(h, model, report) : null,
+    ToolkitFilter.shows(model.tab, 'memory') ? memorySection(h, model, report) : null,
+    ToolkitFilter.shows(model.tab, 'context') ? contextSection(h, model, report) : null,
+  ]
+})
+
+export const ToolkitNoDeps = ToolkitDef.make({
+  init: $ => $.set({ threads: [], threadsLoaded: false, threadId: '', report: null, tab: 'all', query: '', busy: true, error: '' }).run(LoadThreads.make({})),
+  update: {
+    LoadedThreads: ($, { threads, pick }) =>
+      $.evolve({ threads: [...threads], threadsLoaded: true, threadId: pick, busy: true }).run(Describe.make({ threadId: pick })),
+    // An answer for a thread the picker has left is dropped: the newer pick's read is on its way.
+    Loaded: ($, { threadId, report }) => (threadId === $.model.threadId ? $.evolve({ report, busy: false, error: '' }) : $),
+    Failed: ($, { message }) => $.evolve({ busy: false, error: message, threadsLoaded: true }),
+    PickedThread: ($, { threadId }) =>
+      threadId === $.model.threadId ? $ : $.evolve({ threadId, report: null, busy: true, error: '' }).run(Describe.make({ threadId })),
+    PickedTab: ($, { tab }) => $.evolve({ tab }),
+    TypedQuery: ($, { value }) => $.evolve({ query: value }),
+    ClickedRefresh: $ => $.evolve({ busy: true, error: '' }).run(Describe.make({ threadId: $.model.threadId })),
+  },
+  view: (h, model) =>
+    h.section
+      .attr('id', 'agent-toolkit')
+      .attr('data-agent-toolkit', '')
+      .attr('data-panel-page', '')
+      .attr('aria-busy', String(model.busy))
+      .class(panelClasses.page)
+      .children(
+        PanelParts.header(h, {
+          title: 'Agent toolkit',
+          subtitle: 'Everything the agent can use in this thread: tools, plugins, MCP servers, skills and memory.',
+          actions: [
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ToolkitMessage.ClickedRefresh() })
+              .attr('data-toolkit-refresh', '')
+              .class(buttonClasses.secondarySm)
+              .children('Refresh'),
+          ],
+        }),
+        h.div.class(panelClasses.toolbar).children(
+          threadPicker(h, model),
+          h.label.class(styles.searchBox).children(
+            h.span.class(srOnly).children('Filter the agent toolkit'),
+            h.input
+              .attr('data-toolkit-search', '')
+              .attr('type', 'search')
+              .attr('autocomplete', 'off')
+              .attr('placeholder', 'Filter by name, owner or description')
+              .class(`${panelClasses.search} ${styles.search}`)
+              .value(model.query)
+              .on('input', ({ value }) => ToolkitMessage.TypedQuery({ value })),
+          ),
+        ),
+        h.div.class(panelClasses.toolbar).children(
+          PanelParts.segmented(h, {
+            label: 'Source',
+            value: model.tab,
+            options: ToolkitFilter.tabs.map(tab => ({ value: tab, label: tabLabel[tab] })),
+            onPick: value => ToolkitMessage.PickedTab({ tab: ToolkitFilter.tabs.find(tab => tab === value) ?? 'all' }),
+            marker: 'data-toolkit-tab',
+          }),
+        ),
+        model.error === ''
+          ? null
+          : h.div
+              .attr('data-toolkit-error', '')
+              .class(panelClasses.section)
+              .children(
+                PanelParts.error(h, { message: model.error }),
+                h.div.children(
+                  Button(h, { props: { type: 'button' }, onPress: ToolkitMessage.ClickedRefresh() })
+                    .attr('data-toolkit-retry', '')
+                    .class(buttonClasses.secondarySm)
+                    .children('Retry'),
+                ),
+              ),
+        body(h, model),
+      ),
+})
+
+/** The Agent toolkit on Effect UI: its two reads go through the page's own connection. */
+export const Toolkit = ToolkitNoDeps.pipe(Component.provide([LoadThreads.layer, Describe.layer], { local: true }))
+
+export default {
+  component: Toolkit,
+  events: IslandEvents,
+  // The thread as this plugin's URL parameter (`p.agent-toolkit.threadId`): a link opens on that thread's toolkit.
+  urlParams: PluginUrl.declare({ threadId: Schema.String }),
+} satisfies IslandModule

@@ -1,0 +1,214 @@
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator, Story } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import type { ToolkitReport, ToolkitTool } from '../src/contracts.ts'
+import { ToolkitFilter } from '../src/filter.ts'
+import ToolkitIsland, { Describe, LoadThreads, Toolkit, ToolkitMessage, ToolkitNoDeps } from '../src/ui/toolkit.ts'
+import { toolkitPanel } from '../src/ui-metadata.ts'
+
+/**
+ * The Agent toolkit panel: a thread picker, a filter, the source tabs, then the tools as the thread's agent sees them.
+ * The scenes drive the component one press at a time over a `toolkit.describe` answer; the read itself is
+ * `toolkit.test.ts` on a real kernel.
+ */
+
+const tool = (over: Partial<ToolkitTool> & Pick<ToolkitTool, 'name' | 'operation'>): ToolkitTool => ({
+  source: 'plugin',
+  owner: 'agents',
+  ownerName: 'Agents',
+  kind: 'query',
+  readOnly: true,
+  destructive: false,
+  offer: 'always',
+  description: '',
+  ...over,
+})
+
+const fsRead = tool({ name: 'fs_read', operation: 'fs.read', source: 'native', owner: 'tools-core', ownerName: 'Tools core', description: 'Read a file.' })
+const fsWrite = tool({
+  name: 'fs_write',
+  operation: 'fs.write',
+  source: 'native',
+  owner: 'tools-core',
+  ownerName: 'Tools core',
+  kind: 'mutation',
+  readOnly: false,
+  description: 'Write a file.',
+})
+const agentsList = tool({ name: 'agents_list', operation: 'agents.list', description: 'Every configured agent.' })
+const memorySearch = tool({
+  name: 'memory_search',
+  operation: 'memory.search',
+  source: 'memory',
+  owner: 'memory',
+  ownerName: 'Memory',
+  description: 'Search notes.',
+})
+
+const report: ToolkitReport = {
+  threadId: 't1',
+  agent: 'default',
+  mode: 'deferred',
+  tools: [agentsList, fsRead, fsWrite, memorySearch],
+  plugins: [],
+  skills: [{ name: 'review', description: 'Review a diff.', origin: 'project', pack: null }],
+  mcp: [],
+  memory: { digest: null, byKind: [{ kind: 'feedback', count: 2 }] },
+  context: {
+    agent: 'default',
+    model: 'scripted/default',
+    instructions: ['AGENTS.md'],
+    sections: [{ section: 'tools', tokens: 3_600 }],
+    estimatedTokens: 3_700,
+    window: 200_000,
+  },
+  gaps: [],
+}
+
+const threads = [
+  { id: 't1', title: 'Lead roadmap' },
+  { id: 't2', title: 'Web UX' },
+]
+
+type ToolkitScene = Effect.Success<ReturnType<typeof HtmlScene.make<typeof ToolkitNoDeps>>>
+
+/** The panel past its two reads: the threads (the first is picked), then that thread's toolkit. */
+const opened = (s: ToolkitScene) =>
+  s
+    .resolve(LoadThreads, ToolkitMessage.LoadedThreads({ threads, pick: 't1' }))
+    .expectExact(Describe.make({ threadId: 't1' }))
+    .resolve(Describe, ToolkitMessage.Loaded({ threadId: 't1', report }))
+
+describe('Agent toolkit panel', () => {
+  it.effect('the module the layout loads is the component, and the panel kind names it', () =>
+    Effect.sync(() => {
+      assert.strictEqual(ToolkitIsland.component, Toolkit)
+      assert.deepStrictEqual(toolkitPanel.source, { _tag: 'Island', module: '@maocode/agent-toolkit/ui/toolkit' })
+      assert.strictEqual(toolkitPanel.multiple, true)
+    }),
+  )
+
+  it.effect('scene: the tools are listed with their source, owner and a read-only or may-write pill', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ToolkitNoDeps, {})
+      opened(s)
+        .expect(Locator.attr('data-panel-header'))
+        .toHaveText(/Agent toolkit[\s\S]*Everything the agent can use in this thread/u)
+        .expect(Locator.attr('data-toolkit-heading', 'tools'))
+        .toHaveText('Tools (4)')
+        .expect(Locator.attr('data-toolkit-note', 'tools'))
+        .toHaveText('As the agent of this thread sees them.')
+        .expect(Locator.attr('data-toolkit-tool'))
+        .toHaveCount(4)
+        .expect(Locator.inside(Locator.attr('data-toolkit-tool', 'fs_read'), Locator.attr('data-toolkit-access')))
+        .toHaveText('read-only')
+        .expect(Locator.inside(Locator.attr('data-toolkit-tool', 'fs_write'), Locator.attr('data-toolkit-access')))
+        .toHaveText('may write')
+        .expect(Locator.inside(Locator.attr('data-toolkit-tool', 'fs_write'), Locator.attr('data-toolkit-source')))
+        .toHaveText('native')
+        .expect(Locator.inside(Locator.attr('data-toolkit-tool', 'fs_write'), Locator.attr('data-toolkit-owner')))
+        .toHaveText('Tools core')
+    }),
+  )
+
+  it.effect('scene: a tab keeps its source and its sections, and the filter matches a name, an owner or a description', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ToolkitNoDeps, {})
+      opened(s)
+        .click(Locator.attr('data-toolkit-tab', 'native'))
+        .expect(Locator.attr('data-toolkit-tab', 'native'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-toolkit-tool'))
+        .toHaveCount(2)
+        .expect(Locator.attr('data-toolkit-section', 'skills'))
+        .toBeAbsent()
+        .click(Locator.attr('data-toolkit-tab', 'skills'))
+        .expect(Locator.attr('data-toolkit-section', 'tools'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-toolkit-skill', 'review'))
+        .toExist()
+        .click(Locator.attr('data-toolkit-tab', 'all'))
+        // By owner: the two Tools core rows.
+        .type(Locator.attr('data-toolkit-search'), 'tools core')
+        .expect(Locator.attr('data-toolkit-tool'))
+        .toHaveCount(2)
+        // By description: one row.
+        .type(Locator.attr('data-toolkit-search'), 'configured agent')
+        .expect(Locator.attr('data-toolkit-tool'))
+        .toHaveCount(1)
+        .expect(Locator.attr('data-toolkit-tool', 'agents_list'))
+        .toExist()
+        .type(Locator.attr('data-toolkit-search'), 'nothing like this')
+        .expect(Locator.attr('data-toolkit-heading', 'tools'))
+        .toHaveText('Tools (0)')
+        // Narrowing is the panel's own: no keystroke or tab asked for a second read.
+        .expectNone()
+    }),
+  )
+
+  it.effect('story: picking another thread reads its toolkit and drops a late answer for the thread it left', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ToolkitNoDeps, {})
+      s.resolve(LoadThreads, ToolkitMessage.LoadedThreads({ threads, pick: 't1' })).resolve(Describe, ToolkitMessage.Loaded({ threadId: 't1', report }))
+      s.send(ToolkitMessage.PickedThread({ threadId: 't2' })).expectExact(Describe.make({ threadId: 't2' }))
+      assert.isNull(s.model.report, 'the rows of the thread it left are gone')
+      s.send(ToolkitMessage.Loaded({ threadId: 't1', report }))
+      assert.isNull(s.model.report, 'a late answer for t1 is dropped')
+      s.resolve(Describe, ToolkitMessage.Loaded({ threadId: 't2', report: { ...report, threadId: 't2', tools: [fsRead] } }))
+      const settled: { readonly report: ToolkitReport | null } = s.model
+      assert.deepStrictEqual(
+        settled.report?.tools.map(row => row.name),
+        ['fs_read'],
+      )
+    }),
+  )
+
+  it.effect('scene: a failed read says what failed and Retry reads again', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ToolkitNoDeps, {})
+      s.resolve(LoadThreads, ToolkitMessage.LoadedThreads({ threads, pick: 't1' }))
+        .resolve(Describe, ToolkitMessage.Failed({ message: 'The agent-loop plugin is off. Turn it on with `mao plugins enable agent-loop`.' }))
+        .expect(Locator.attr('data-toolkit-error'))
+        .toHaveText(/mao plugins enable agent-loop/u)
+        .click(Locator.attr('data-toolkit-retry'))
+        .expectExact(Describe.make({ threadId: 't1' }))
+        .resolve(Describe, ToolkitMessage.Loaded({ threadId: 't1', report }))
+        .expect(Locator.attr('data-toolkit-error'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-toolkit-tool'))
+        .toHaveCount(4)
+    }),
+  )
+
+  it.effect('scene: two panels keep their own tab and filter', () =>
+    Effect.gen(function* () {
+      const first = yield* HtmlScene.make(ToolkitNoDeps, {})
+      const second = yield* HtmlScene.make(ToolkitNoDeps, {})
+      opened(first).click(Locator.attr('data-toolkit-tab', 'native')).type(Locator.attr('data-toolkit-search'), 'write')
+      opened(second)
+        .expect(Locator.attr('data-toolkit-tab', 'all'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-toolkit-search'))
+        .toHaveValue('')
+        .expect(Locator.attr('data-toolkit-tool'))
+        .toHaveCount(4)
+      first
+        .expect(Locator.attr('data-toolkit-tab', 'native'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-toolkit-search'))
+        .toHaveValue('write')
+        .expect(Locator.attr('data-toolkit-tool'))
+        .toHaveCount(1)
+    }),
+  )
+
+  it('narrows by tab and text without dropping an unknown part', () => {
+    const unknown: ToolkitReport = { ...report, skills: null }
+    assert.deepStrictEqual(
+      ToolkitFilter.narrow({ report: unknown, tab: 'memory', query: '' }).tools.map(row => row.name),
+      ['memory_search'],
+    )
+    assert.isNull(ToolkitFilter.narrow({ report: unknown, tab: 'all', query: 'x' }).skills)
+  })
+})

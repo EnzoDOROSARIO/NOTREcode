@@ -4,6 +4,7 @@ export const pluginIslands = {
   '@maocode/agent-plan/ui/plan': () => import('@maocode/agent-plan/ui/plan'),
   '@maocode/agent-plan/ui/plan-progress': () => import('@maocode/agent-plan/ui/plan-progress'),
   '@maocode/agent-presets/ui/tools': () => import('@maocode/agent-presets/ui/tools'),
+  '@maocode/agent-toolkit/ui/toolkit': () => import('@maocode/agent-toolkit/ui/toolkit'),
   '@maocode/agents/ui/agents': () => import('@maocode/agents/ui/agents'),
   '@maocode/ai-accounts/ui/panel': () => import('@maocode/ai-accounts/ui/panel'),
   '@maocode/ai-accounts/ui/route-chip': () => import('@maocode/ai-accounts/ui/route-chip'),

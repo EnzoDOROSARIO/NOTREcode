@@ -21,6 +21,7 @@
     "@maocode/agent-loop": "workspace:*",
     "@maocode/agent-plan": "workspace:*",
     "@maocode/agent-presets": "workspace:*",
+    "@maocode/agent-toolkit": "workspace:*",
     "@maocode/agents": "workspace:*",
     "@maocode/ai-accounts": "workspace:*",
     "@maocode/artifacts": "workspace:*",

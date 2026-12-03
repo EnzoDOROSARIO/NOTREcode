@@ -66,6 +66,7 @@ describe.concurrent('W1 wiring', () => {
           'self-improve',
           'agent-presets',
           'agents',
+          'agent-toolkit',
           'keep-awake',
           'starters',
           'side-chat',
