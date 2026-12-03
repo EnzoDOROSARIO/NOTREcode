@@ -43,12 +43,24 @@ const ambientCredentials = {
   ],
 } as const
 
-/** Sets variables for one scope and puts them back: the child inherits them, and no later test sees them. */
-const withEnvironment = <A, E, R>(entries: ReadonlyArray<readonly [string, string]>, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+/**
+ * The credentials another provider's CLI reads, unset for one login: the adapter scrubs only its own provider's, and the
+ * fixture refuses every one, so a host that exports one (a CI runner's `GITHUB_TOKEN`) must not decide the outcome.
+ */
+const foreignCredentials = (provider: keyof typeof ambientCredentials): ReadonlyArray<readonly [string, undefined]> =>
+  Object.entries(ambientCredentials)
+    .filter(([owner]) => owner !== provider)
+    .flatMap(([, entries]) => entries.map(([name]) => [name, undefined] as const))
+
+/** Sets (or, for `undefined`, unsets) variables for one scope and puts them back: the child inherits them, and no later test sees them. */
+const withEnvironment = <A, E, R>(entries: ReadonlyArray<readonly [string, string | undefined]>, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
   Effect.acquireUseRelease(
     Effect.sync(() => {
       const saved = entries.map(([name]) => [name, globalThis.process.env[name]] as const)
-      for (const [name, value] of entries) globalThis.process.env[name] = value
+      for (const [name, value] of entries) {
+        if (value === undefined) delete globalThis.process.env[name]
+        else globalThis.process.env[name] = value
+      }
       return saved
     }),
     () => effect,
@@ -88,6 +100,7 @@ const login = (options: LoginOptions) =>
         ['FAKE_DEVICE_LOGIN_EXPECT_HOME', options.expectHome ?? profileDir],
         ['FAKE_DEVICE_LOGIN_CODE', fixtureCode],
         ['FAKE_DEVICE_LOGIN_SENTINEL', tokenSentinel],
+        ...foreignCredentials(options.provider),
         ...ambientCredentials[options.provider],
       ],
       deviceLogin({
