@@ -130,6 +130,46 @@
           "test": "on a phone the + is a bottom sheet of 44 px rows, and Organize rail keeps 44 px rows"
         }
       ]
+    },
+    {
+      "id": "sidebar-stack",
+      "title": "A sidebar holds two groups stacked, each with its tabs, a handle between them",
+      "summary": "A tab or a thread row dragged over a sidebar's panel shows three zones: its top or bottom band stacks the dragged view there as a second group taking half the height (frame-layout's split sidebar), its middle adds it as a rail tab as before. Once two are stacked each half takes the drop into its group. The rail lists both groups' tabs apart with a hairline; the handle between the panes drags, nudges with the arrows and evens with Enter; the share is saved with the layout. Closing the last tab of either group makes the sidebar whole again. Every move is typed: page.layout.move and layout.open take a DockEdge target, page.layout.dock.split sets the share. A phone keeps its one-panel switcher.",
+      "surfaces": ["web"],
+      "operations": [],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "packages/docklayout/test/layout.test.ts",
+          "test": "splits a dock into two groups sharing its height, on the half the drop names"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/docklayout/test/layout.test.ts",
+          "test": "collapses back to one group when a stacked group's last tab closes or leaves"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/docklayout/test/layout.test.ts",
+          "test": "keeps a stacked dock's group, half and split through the stored document, and reads a dock saved without one"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/docklayout/test/ui-panels.test.ts",
+          "test": "moves a tab onto a sidebar's top half without a pointer, as page.layout.move does"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/dock-stack/desktop-light-02-dropped-bottom-half.png",
+          "phone": "apps/web/artifacts/dock-stack/phone-01-unchanged.png"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/dock-stack.system.test.ts",
+          "test": "a main tab dropped on the sidebar's lower half takes it, the splitter moves and is saved, and closing it restores the list"
+        }
+      ]
     }
   ]
 }
