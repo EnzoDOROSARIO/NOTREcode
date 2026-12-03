@@ -683,6 +683,9 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .class(styles.placeholder)
           .attr('role', 'alert')
           .children(`This view could not load (${failure}). Reload the page; if it keeps failing, disable the plugin that provides it.`)
+      // A slot item (a chip in a bar) draws nothing while its code loads: a "Loading…" line would stretch its one-line bar.
+      if (body === undefined && options.key.startsWith('slot:'))
+        return h.span.attr('data-wb-body-loading', options.key).onMount(ShowBody({ key: options.key }).pipe(Mount.map(wrap)))
       if (body === undefined)
         return h.p
           .class(styles.placeholder)
