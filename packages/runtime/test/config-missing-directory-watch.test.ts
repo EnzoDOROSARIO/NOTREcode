@@ -114,6 +114,9 @@ describe('a config store whose watched directory is not there yet', () => {
           const events = yield* Queue.unbounded<ConfigTarget>()
           yield* Effect.forkScoped(store.changes.pipe(Stream.runForEach(target => Queue.offer(events, target))))
           yield* store.armed
+          // macOS's FSEvents delivers the config.json write made just before the watcher armed after it armed (macOS 27
+          // every time): drain it, so the README write below is the only thing that can publish.
+          yield* settle(events)
 
           yield* fs.writeFileString(path.join(maocode, 'README.md'), 'not a configuration\n')
           assert.isTrue(yield* nothingArrived(events), 'a file next to config.json published no config change')
