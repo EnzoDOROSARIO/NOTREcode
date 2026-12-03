@@ -13,6 +13,7 @@ import { workspaceLeftovers } from './leftovers.ts'
 import { shellTrailerContributions } from './shell-trailers.ts'
 import { makeRecipeStore, makeStore, migrations } from './store.ts'
 import { pullRequestPanel } from './ui-metadata.ts'
+import { vcsHistoryContributions } from './vcs-history.ts'
 import { type AutoWorkspace, workspaceContributions } from './workspaces.ts'
 
 export interface WorkspaceJjOptions {
@@ -141,6 +142,8 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
         ...workspaceLeftovers,
         ...jjWorkspaceLeftovers({ jj, fs, path }),
+        // One repository's history and the History panel's toolbar writes, for jj and git alike.
+        ...vcsHistoryContributions({ jj, git, path }),
         // Its panel: selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout plugin
         // keeps this entry and workspace never depends on the layout package.
         contributeEach({

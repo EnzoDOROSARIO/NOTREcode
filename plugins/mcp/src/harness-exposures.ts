@@ -1288,6 +1288,48 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     },
   },
   { _tag: 'Tool', operation: 'workspaces.recipe' },
+  // A repository's history (workspace-jj, the Version control panel): the revision graph and one revision are reads;
+  // fetching and undoing write the repository, and pushing publishes to the remote, so it is destructive and takes the
+  // input's own `confirm: true`.
+  {
+    _tag: 'Tool',
+    operation: 'vcs.log',
+    cli: { capabilities: ['tools', 'workspace'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{vcs}  {root}  ({revset})',
+        {
+          each: 'revisions',
+          lines: ['{shortId}\t{timestamp|time}\t{description|default:(no description)}{empty|yes:\t(empty)}{workingCopy|yes:\t@}{conflict|yes:\tconflicted}'],
+          empty: 'no revision in this view; `mao vcs log --revset <revset>` reads another.',
+        },
+        { when: '{truncated|yes:1}', lines: [{ status: 'more revisions match; raise --limit or narrow --revset.' }] },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'vcs.show',
+    cli: { capabilities: ['tools', 'workspace'], positional: ['revision'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{changeId}  {commitId}',
+        '{description|chomp|default:(no description)}',
+        { each: 'files', lines: ['{status|map:added=A,modified=M,deleted=D,renamed=R,copied=C}  {path}'], empty: 'no file changed.' },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'vcs.fetch', cli: { capabilities: ['tools', 'workspace'] }, render: { _tag: 'Text', lines: ['{output|chomp|default:fetched.}'] } },
+  {
+    _tag: 'Tool',
+    operation: 'vcs.push',
+    destructive: true,
+    cli: { capabilities: ['tools', 'workspace'] },
+    render: { _tag: 'Text', lines: ['{output|chomp|default:pushed.}'] },
+  },
+  { _tag: 'Tool', operation: 'vcs.undo', cli: { capabilities: ['tools', 'workspace'] }, render: { _tag: 'Text', lines: ['{output|chomp|default:undone.}'] } },
   { _tag: 'Tool', operation: 'checkpoints.create' },
   {
     _tag: 'Tool',

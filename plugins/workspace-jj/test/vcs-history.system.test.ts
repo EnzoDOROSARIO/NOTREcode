@@ -1,0 +1,273 @@
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, Exit, FileSystem, Path } from 'effect'
+import { vcsFetch, vcsLog, vcsPush, vcsShow, vcsUndo, type VcsRevision } from '../src/vcs-contracts.ts'
+import { initGitRepo, initRepo, services, testGit, workspaceKernel } from './harness.ts'
+
+/**
+ * `vcs.log`, `vcs.show` and the History panel's writes against real repositories: a jj repository with a fork, a merge
+ * and a second workspace, and a git repository with a branch, a merge, a tag, a remote branch and a second worktree.
+ * Every repository is made in a temporary folder by the installed `jj` and `git`, so the parsing is checked against what
+ * the CLIs print today, not against a recorded string.
+ */
+
+const byDescription = (revisions: ReadonlyArray<VcsRevision>, description: string): VcsRevision => {
+  const found = revisions.find(revision => revision.description === description)
+  assert.isDefined(found, `a revision described ${description}`)
+  // SAFETY: the assertion above fails the test when it is undefined.
+  return found as VcsRevision
+}
+
+/** Every revision is listed above its listed parents: the order a graph draws top to bottom. */
+const assertTopological = (revisions: ReadonlyArray<VcsRevision>) => {
+  const row = new Map(revisions.map((revision, index) => [revision.commitId, index]))
+  for (const [index, revision] of revisions.entries()) {
+    for (const parent of revision.parents) {
+      const parentRow = row.get(parent)
+      if (parentRow !== undefined) assert.isAbove(parentRow, index, `${revision.description} is above its parent`)
+    }
+  }
+}
+
+describe('vcs history', () => {
+  it.live(
+    'jj: revisions, bookmarks, workspace @, empty flags and the lanes of a fork and its merge',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        // main ← a (feat-a) and main ← b, merged; a fresh working copy on the merge; a second workspace on main.
+        yield* fs.writeFileString(path.join(root, 'a.txt'), 'a\n')
+        yield* jj.text(['describe', '-m', 'a'], { cwd: root })
+        yield* jj.text(['bookmark', 'create', 'feat-a', '-r', '@'], { cwd: root })
+        yield* jj.text(['new', 'main', '-m', 'b'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'b.txt'), 'b\n')
+        yield* jj.text(['new', 'feat-a', '@', '-m', 'merge'], { cwd: root })
+        yield* jj.text(['new'], { cwd: root })
+        const second = `${root}-second`
+        yield* Effect.addFinalizer(() => fs.remove(second, { recursive: true, force: true }).pipe(Effect.ignore))
+        yield* jj.text(['workspace', 'add', '--name', 'second', '-r', 'main', second], { cwd: root })
+
+        const log = yield* kernel.invoke(vcsLog, { root })
+        // The root is the one jj names: the canonical path (macOS's temporary folders sit behind /private).
+        const canonical = yield* fs.realPath(root)
+        assert.strictEqual(log.vcs, 'jj')
+        assert.strictEqual(log.root, canonical)
+        assert.isFalse(log.truncated)
+        assertTopological(log.revisions)
+
+        const main = byDescription(log.revisions, 'base')
+        const a = byDescription(log.revisions, 'a')
+        const b = byDescription(log.revisions, 'b')
+        const merge = byDescription(log.revisions, 'merge')
+        const workingCopy = log.revisions.find(revision => revision.workingCopy)
+        const secondHead = log.revisions.find(revision => revision.workspaces.includes('second'))
+        assert.isDefined(workingCopy)
+        assert.isDefined(secondHead)
+
+        // `jj git init` colocates the repository, so every bookmark also has its git ref as a `@git` remote, as DSH shows.
+        assert.deepStrictEqual(main.bookmarks, [
+          { name: 'main', remote: null },
+          { name: 'main', remote: 'git' },
+        ])
+        assert.deepStrictEqual(a.bookmarks, [
+          { name: 'feat-a', remote: null },
+          { name: 'feat-a', remote: 'git' },
+        ])
+        assert.deepStrictEqual(workingCopy?.workspaces, ['default'])
+        assert.deepStrictEqual(workingCopy?.parents, [merge.commitId])
+        assert.deepStrictEqual(secondHead?.parents, [main.commitId])
+        assert.isFalse(secondHead?.workingCopy)
+        // A fresh working copy and a merge with no change of its own are empty; a revision that added a file is not.
+        assert.isTrue(workingCopy?.empty)
+        assert.isTrue(merge.empty)
+        assert.isFalse(a.empty)
+        assert.isFalse(b.empty)
+        assert.strictEqual(a.author, 'Maocode Test')
+        assert.isAbove(a.timestamp, 0)
+        assert.notStrictEqual(a.changeId, a.commitId)
+        assert.isTrue(a.changeId.startsWith(a.shortId))
+
+        // The trunk stays straight in lane 0; the fork's two sides take two lanes, and the merge leaves towards both.
+        assert.strictEqual(main.graph.lane, 0)
+        assert.strictEqual(main.graph.color, 0)
+        assert.notStrictEqual(a.graph.lane, b.graph.lane)
+        assert.strictEqual(merge.parents.length, 2)
+        assert.sameMembers(
+          merge.graph.outgoing.map(link => link.to),
+          [a.graph.lane, b.graph.lane],
+        )
+        assert.isTrue(log.revisions.every(revision => revision.graph.laneCount > revision.graph.lane))
+        // jj's virtual root commit is left out of the view, so the oldest revision's parent is outside the log: a stub,
+        // never a lane into nothing.
+        assert.strictEqual(log.revisions.at(-1)?.commitId, main.commitId)
+        assert.isTrue(main.graph.outgoing[0]?.terminal)
+        assert.isFalse(log.revisions.some(revision => /^0+$/.test(revision.commitId)))
+
+        assert.deepStrictEqual(
+          log.landmarks.map(landmark => [landmark.id, landmark.label, landmark.changeId]),
+          [
+            ['current', 'Current', workingCopy?.changeId ?? null],
+            ['trunk-remote', 'main@origin', null],
+            ['trunk', 'main', main.changeId],
+            ['default', 'Default', workingCopy?.changeId ?? null],
+          ],
+        )
+
+        const limited = yield* kernel.invoke(vcsLog, { root, limit: 2 })
+        assert.strictEqual(limited.revisions.length, 2)
+        assert.isTrue(limited.truncated)
+
+        const onlyA = yield* kernel.invoke(vcsLog, { root, revset: 'feat-a' })
+        assert.deepStrictEqual(
+          onlyA.revisions.map(revision => revision.description),
+          ['a'],
+        )
+        assert.isTrue(onlyA.revisions[0]?.graph.outgoing[0]?.terminal)
+
+        const shown = yield* kernel.invoke(vcsShow, { root, revision: a.changeId })
+        assert.strictEqual(shown.commitId, a.commitId)
+        assert.strictEqual(shown.description.trim(), 'a')
+        assert.deepStrictEqual(shown.files, [{ path: 'a.txt', status: 'added' }])
+
+        // A folder inside the repository finds it too.
+        yield* fs.makeDirectory(path.join(root, 'nested', 'deeper'), { recursive: true })
+        const nested = yield* kernel.invoke(vcsLog, { root: path.join(root, 'nested', 'deeper'), limit: 1 })
+        assert.strictEqual(nested.root, canonical)
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
+    'jj: push and fetch against a remote, then undo the last operation',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const git = yield* testGit
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        const remote = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-remote-' })
+        yield* git.text(['init', '--bare', '-b', 'main', remote], { cwd: remote })
+        yield* jj.text(['git', 'remote', 'add', 'origin', remote], { cwd: root })
+
+        const pushed = yield* kernel.invoke(vcsPush, { root, bookmark: 'main', confirm: true })
+        assert.include(pushed.output, 'main')
+        assert.strictEqual(yield* git.text(['log', '-1', '--format=%s', 'main'], { cwd: remote }), 'base')
+
+        const fetched = yield* kernel.invoke(vcsFetch, { root })
+        assert.strictEqual(fetched.vcs, 'jj')
+        const log = yield* kernel.invoke(vcsLog, { root })
+        const main = byDescription(log.revisions, 'base')
+        assert.sameDeepMembers(
+          [...main.bookmarks],
+          [
+            { name: 'main', remote: null },
+            { name: 'main', remote: 'git' },
+            { name: 'main', remote: 'origin' },
+          ],
+        )
+        assert.strictEqual(log.landmarks.find(landmark => landmark.id === 'trunk-remote')?.changeId, main.changeId)
+
+        // Undo the description below: the log reads it back as it was.
+        yield* jj.text(['describe', '-m', 'described'], { cwd: root })
+        assert.isDefined((yield* kernel.invoke(vcsLog, { root })).revisions.find(revision => revision.description === 'described'))
+        const undone = yield* kernel.invoke(vcsUndo, { root })
+        assert.include(undone.output, 'Undid operation')
+        assert.isUndefined((yield* kernel.invoke(vcsLog, { root })).revisions.find(revision => revision.description === 'described'))
+
+        // A repository that is not one: the one next step names the root to pass.
+        const outside = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-not-a-repo-' })
+        const refused = yield* kernel.invoke(vcsLog, { root: path.join(outside) }).pipe(Effect.exit)
+        assert.isTrue(Exit.isFailure(refused))
+        assert.include(JSON.stringify(refused), 'VcsRepositoryNotFound')
+        assert.include(JSON.stringify(refused), '--root <path>')
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
+    'git: branches, remote branches, tags, worktrees, empty commits and the lanes of a merge; undo refuses',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-git-history-' })
+        const { root, git } = yield* initGitRepo(path.join(parent, 'app'))
+        const kernel = yield* workspaceKernel()
+        const commit = (message: string) => git.text(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '--allow-empty', '-m', message], { cwd: root })
+        yield* git.text(['tag', 'v1'], { cwd: root })
+        yield* git.text(['update-ref', 'refs/remotes/origin/main', 'HEAD'], { cwd: root })
+        yield* git.text(['checkout', '-b', 'feature'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'feature.txt'), 'feature\n')
+        yield* git.text(['add', '-A'], { cwd: root })
+        yield* commit('feature work')
+        yield* git.text(['checkout', 'main'], { cwd: root })
+        yield* commit('main empty')
+        yield* git.text(['-c', 'commit.gpgsign=false', 'merge', '--no-ff', '--no-edit', '-m', 'merge feature', 'feature'], { cwd: root })
+        yield* git.text(['worktree', 'add', '-b', 'side', path.join(parent, 'side-tree'), 'v1'], { cwd: root })
+
+        const log = yield* kernel.invoke(vcsLog, { root })
+        assert.strictEqual(log.vcs, 'git')
+        assertTopological(log.revisions)
+        const base = byDescription(log.revisions, 'base')
+        const feature = byDescription(log.revisions, 'feature work')
+        const empty = byDescription(log.revisions, 'main empty')
+        const merge = byDescription(log.revisions, 'merge feature')
+
+        assert.sameDeepMembers(
+          [...base.bookmarks],
+          [
+            { name: 'side', remote: null },
+            { name: 'main', remote: 'origin' },
+          ],
+        )
+        assert.deepStrictEqual(base.tags, ['v1'])
+        assert.deepStrictEqual(base.workspaces, ['side-tree'])
+        assert.deepStrictEqual(merge.bookmarks, [{ name: 'main', remote: null }])
+        assert.deepStrictEqual(merge.workspaces, ['app'])
+        assert.isTrue(merge.workingCopy)
+        assert.isFalse(base.workingCopy)
+        assert.deepStrictEqual(feature.bookmarks, [{ name: 'feature', remote: null }])
+        assert.isTrue(empty.empty)
+        assert.isFalse(feature.empty)
+        assert.strictEqual(merge.changeId, merge.commitId)
+
+        assert.strictEqual(merge.graph.lane, 0)
+        assert.strictEqual(merge.graph.outgoing.length, 2)
+        assert.notStrictEqual(feature.graph.lane, empty.graph.lane)
+
+        assert.deepStrictEqual(
+          log.landmarks.map(landmark => [landmark.id, landmark.label, landmark.changeId]),
+          [
+            ['current', 'Current', merge.changeId],
+            ['trunk-remote', 'main@origin', base.changeId],
+            ['trunk', 'main', merge.changeId],
+            ['default', 'Default', merge.changeId],
+          ],
+        )
+
+        const range = yield* kernel.invoke(vcsLog, { root, revset: 'main..feature' })
+        assert.deepStrictEqual(
+          range.revisions.map(revision => revision.description),
+          [],
+        )
+        const featureOnly = yield* kernel.invoke(vcsLog, { root, revset: 'v1..feature' })
+        assert.deepStrictEqual(
+          featureOnly.revisions.map(revision => revision.description),
+          ['feature work'],
+        )
+
+        const shown = yield* kernel.invoke(vcsShow, { root, revision: feature.commitId })
+        assert.strictEqual(shown.description, 'feature work')
+        assert.deepStrictEqual(shown.files, [{ path: 'feature.txt', status: 'added' }])
+
+        const refused = yield* kernel.invoke(vcsUndo, { root }).pipe(Effect.exit)
+        assert.isTrue(Exit.isFailure(refused))
+        assert.include(JSON.stringify(refused), 'VcsUnsupported')
+        assert.include(JSON.stringify(refused), 'git reflog')
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+})

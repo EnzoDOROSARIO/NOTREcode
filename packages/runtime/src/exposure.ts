@@ -386,6 +386,11 @@ export const adminOperations: ReadonlyArray<string> = [
   // project: reading it hands a credential the project's own variables, so it is an owner read like the create it
   // describes, never a @default or @ui one. `workspaces.list` and `workspaces.status` stay @default rows.
   'workspaces.recipe',
+  // The Version control panel's toolbar: a fetch moves remote bookmarks, a push publishes to everyone with access to the
+  // remote, an undo rewinds the repository's last operation. Repository writes like integrating, so owner only.
+  'vcs.fetch',
+  'vcs.push',
+  'vcs.undo',
   // Opening a pull request publishes the workspace branch on the forge: a write on a remote repository, and one
   // everyone with repository access sees, so it stays with the owner like integrating.
   'thread.pullRequest.open',
@@ -637,6 +642,10 @@ export const uiOperations: ReadonlyArray<string> = [
   // not. Creating, integrating or removing a workspace and rewinding stay @admin (they write a repository).
   'workspaces.get',
   'workspaces.diff',
+  // The Version control panel: a repository's revision graph and one revision's description and files, the same tree
+  // `workspaces.diff` reads. Fetching, pushing and undoing write the repository (or its remote), so they are @admin.
+  'vcs.log',
+  'vcs.show',
   'checkpoints.list',
   'checkpoints.diff',
   // The Review panel: a thread's whole change set against its base, with the line comments on it (a read of the same

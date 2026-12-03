@@ -386,6 +386,11 @@ trust.revoke
 trust.status
 usage.record
 usage.report
+vcs.fetch
+vcs.log
+vcs.push
+vcs.show
+vcs.undo
 wake.me
 watchtower.diff
 watchtower.featuremap

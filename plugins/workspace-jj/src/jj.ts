@@ -53,6 +53,8 @@ export interface Jj {
    * hands back a file's bytes — must not be trimmed: a trailing newline is part of the file.
    */
   readonly raw: (args: ReadonlyArray<string>, options: JjRunOptions) => Effect.Effect<string, JjCommandFailed>
+  /** Runs JJ and returns both streams, trimmed and joined: a write (`jj git fetch`, `jj undo`) reports on stderr. */
+  readonly report: (args: ReadonlyArray<string>, options: JjRunOptions) => Effect.Effect<string, JjCommandFailed>
   /** `jj log` of a revset in JJ's order (newest first). */
   readonly log: (revset: string, options: JjRunOptions) => Effect.Effect<ReadonlyArray<Revision>, JjCommandFailed>
   /** The full change id of one revision. */
@@ -127,6 +129,20 @@ export const makeJj = (options: JjOptions = {}) =>
             ),
       )
 
+    const report = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
+      Effect.flatMap(run(args, runOptions), result =>
+        result.exitCode === 0
+          ? Effect.succeed(
+              [result.stdout, result.stderr]
+                .map(stream => stream.trim())
+                .filter(stream => stream.length > 0)
+                .join('\n'),
+            )
+          : Effect.fail(
+              failure(args, result.exitCode, result.stderr, 'Read the stderr message; the remote may need credentials, or the operation a fetch first.'),
+            ),
+      )
+
     const raw = (args: ReadonlyArray<string>, runOptions: JjRunOptions) =>
       Effect.flatMap(run(args, runOptions), result =>
         result.exitCode === 0
@@ -165,5 +181,5 @@ export const makeJj = (options: JjOptions = {}) =>
 
     const root = (runOptions: JjRunOptions) => text(['root'], runOptions)
 
-    return { text, raw, log, changeId, files, root } satisfies Jj
+    return { text, raw, report, log, changeId, files, root } satisfies Jj
   })

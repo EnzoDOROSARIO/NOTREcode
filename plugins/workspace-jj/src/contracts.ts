@@ -1,7 +1,11 @@
 import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
+import { GitCommandFailed, JjCommandFailed } from './command-errors.ts'
 import { threadPullRequestList, threadPullRequestOpen } from './pull-request-contracts.ts'
 import { Trailer } from './trailers.ts'
+import { vcsOperations } from './vcs-contracts.ts'
+
+export { GitCommandFailed, JjCommandFailed } from './command-errors.ts'
 
 const mutates = 'Mutates the project repository: runs only when the user asked for this change.'
 
@@ -133,23 +137,6 @@ export const Revision = Schema.Struct({
   empty: Schema.Boolean,
 })
 export type Revision = typeof Revision.Type
-
-export class JjCommandFailed extends Schema.TaggedError<JjCommandFailed>()('JjCommandFailed', {
-  command: Schema.String,
-  /** `-1` when JJ never ran (spawn failure or timeout); otherwise its exit code. */
-  exitCode: Schema.Int,
-  stderr: Schema.String,
-  hint: Schema.String,
-}) {}
-
-/** A git command failed; `stderr` is git's message and `hint` says what to check. */
-export class GitCommandFailed extends Schema.TaggedError<GitCommandFailed>()('GitCommandFailed', {
-  command: Schema.String,
-  /** `-1` when git never ran (spawn failure or timeout); otherwise its exit code. */
-  exitCode: Schema.Int,
-  stderr: Schema.String,
-  hint: Schema.String,
-}) {}
 
 export class WorkspaceNotFound extends Schema.TaggedError<WorkspaceNotFound>()('WorkspaceNotFound', {
   thread: Schema.String,
@@ -695,4 +682,5 @@ export const workspaceOperations = [
   workspacesStackDrop,
   workspacesRemove,
   workspacesRecipe,
+  ...vcsOperations,
 ] as const

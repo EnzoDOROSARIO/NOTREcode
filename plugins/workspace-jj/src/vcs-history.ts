@@ -1,0 +1,419 @@
+import { contribute, type Contribution, CurrentInvocation, Kernel, withInvocation } from '@maocode/kernel'
+import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { Effect, Exit, Option, type Path, Schema } from 'effect'
+import { GitCommandFailed } from './command-errors.ts'
+import type { Git } from './git.ts'
+import type { Jj } from './jj.ts'
+import { layoutGraph } from './vcs-graph.ts'
+import {
+  type VcsFileChange,
+  type VcsKind,
+  type VcsLandmark,
+  type VcsRef,
+  VcsRepositoryNotFound,
+  type VcsRevision,
+  VcsUnsupported,
+  vcsFetch,
+  vcsLog,
+  vcsPush,
+  vcsShow,
+  vcsUndo,
+} from './vcs-contracts.ts'
+
+/** A log of up to 1000 revisions with their bookmarks is far above the runners' 64 KiB default. */
+const logOutputBytes = 4 * 1024 * 1024
+
+const defaultLimit = 200
+
+/** Names a repository calls its trunk: the panel's main landmarks and the graph's straight lane. */
+const trunkNames = new Set(['main', 'master', 'trunk'])
+
+/**
+ * The current view: what is not on the trunk yet, up to every workspace's working copy and every local bookmark, plus
+ * the trunk's last revisions so the side branches have a line to join. jj's virtual root commit is not a revision
+ * anyone made, so it is left out.
+ */
+const jjDefaultRevset = '(trunk()..(@ | working_copies() | bookmarks()) | ancestors(trunk(), 10)) ~ root()'
+
+/** One revision per line as JSON, every string escaped by jj itself (`json(…)`), so no description can break a field. */
+const jjRevisionTemplate = [
+  '"{\\"changeId\\":" ++ json(change_id)',
+  '",\\"shortId\\":" ++ json(stringify(change_id.shortest(4)))',
+  '",\\"commitId\\":" ++ json(commit_id)',
+  '",\\"description\\":" ++ json(description.first_line())',
+  '",\\"author\\":" ++ json(author.name())',
+  '",\\"timestamp\\":" ++ json(author.timestamp().utc().format("%s"))',
+  '",\\"parents\\":" ++ json(parents.map(|c| c.commit_id()))',
+  '",\\"localBookmarks\\":" ++ json(local_bookmarks.map(|b| b.name()))',
+  '",\\"remoteBookmarks\\":" ++ json(remote_bookmarks.map(|b| stringify(b.name() ++ "@" ++ b.remote())))',
+  '",\\"tags\\":" ++ json(tags.map(|t| t.name()))',
+  '",\\"workspaces\\":" ++ json(working_copies.map(|w| w.name()))',
+  '",\\"workingCopy\\":" ++ json(current_working_copy)',
+  '",\\"empty\\":" ++ json(empty)',
+  '",\\"conflict\\":" ++ json(conflict)',
+  '",\\"immutable\\":" ++ json(immutable)',
+  '"}\\n"',
+].join(' ++ ')
+
+const JjRevisionLine = Schema.fromJsonString(
+  Schema.Struct({
+    changeId: Schema.String,
+    shortId: Schema.String,
+    commitId: Schema.String,
+    description: Schema.String,
+    author: Schema.String,
+    timestamp: Schema.NumberFromString,
+    parents: Schema.Array(Schema.String),
+    localBookmarks: Schema.Array(Schema.String),
+    remoteBookmarks: Schema.Array(Schema.String),
+    tags: Schema.Array(Schema.String),
+    workspaces: Schema.Array(Schema.String),
+    workingCopy: Schema.Boolean,
+    empty: Schema.Boolean,
+    conflict: Schema.Boolean,
+    immutable: Schema.Boolean,
+  }),
+)
+const decodeJjRevision = Schema.decodeUnknownOption(JjRevisionLine)
+
+const JjShowLine = Schema.fromJsonString(Schema.Struct({ changeId: Schema.String, commitId: Schema.String, description: Schema.String }))
+const decodeJjShow = Schema.decodeUnknownOption(JjShowLine)
+const jjShowTemplate = '"{\\"changeId\\":" ++ json(change_id) ++ ",\\"commitId\\":" ++ json(commit_id) ++ ",\\"description\\":" ++ json(description) ++ "}\\n"'
+
+/** `name@remote`, split at the last `@` (a bookmark name may hold one, a remote name does not). */
+const remoteRef = (text: string): VcsRef => {
+  const at = text.lastIndexOf('@')
+  return at <= 0 ? { name: text, remote: null } : { name: text.slice(0, at), remote: text.slice(at + 1) }
+}
+
+/** A revision before the layout gives it its lane. */
+type Unplaced = Omit<VcsRevision, 'graph'>
+
+const lines = (output: string) => output.split('\n').filter(line => line.trim().length > 0)
+
+/** Lays the revisions out and attaches each one's row; the layout's order is the display order. */
+const placed = (revisions: ReadonlyArray<Unplaced>): Array<VcsRevision> => {
+  const byCommit = new Map(revisions.map(revision => [revision.commitId, revision]))
+  const rows = layoutGraph(
+    revisions.map(revision => ({
+      commitId: revision.commitId,
+      parents: revision.parents,
+      bookmarks: revision.bookmarks.flatMap(ref => (ref.remote === null ? [ref.name] : [])),
+    })),
+  )
+  return rows.flatMap(row => {
+    const revision = byCommit.get(row.commitId)
+    return revision === undefined ? [] : [{ ...revision, graph: row.graph }]
+  })
+}
+
+/** The four revisions the chips jump to; one not in the list keeps its label with no change id. */
+const landmarksOf = (revisions: ReadonlyArray<Unplaced>, defaultWorkspace: string): Array<VcsLandmark> => {
+  const remoteTrunk = revisions.flatMap(revision =>
+    revision.bookmarks.flatMap(ref => (ref.remote !== null && ref.remote !== 'git' && trunkNames.has(ref.name) ? [{ revision, ref }] : [])),
+  )[0]
+  const localTrunk = revisions.flatMap(revision =>
+    revision.bookmarks.flatMap(ref => (ref.remote === null && trunkNames.has(ref.name) ? [{ revision, ref }] : [])),
+  )[0]
+  const changeOf = (revision: Unplaced | undefined) => revision?.changeId ?? null
+  return [
+    { id: 'current', label: 'Current', changeId: changeOf(revisions.find(revision => revision.workingCopy)) },
+    {
+      id: 'trunk-remote',
+      label: remoteTrunk === undefined ? `${localTrunk?.ref.name ?? 'main'}@origin` : `${remoteTrunk.ref.name}@${remoteTrunk.ref.remote}`,
+      changeId: changeOf(remoteTrunk?.revision),
+    },
+    { id: 'trunk', label: localTrunk?.ref.name ?? 'main', changeId: changeOf(localTrunk?.revision) },
+    { id: 'default', label: 'Default', changeId: changeOf(revisions.find(revision => revision.workspaces.includes(defaultWorkspace))) },
+  ]
+}
+
+/** git's `%D` with `--decorate=full`: `HEAD -> refs/heads/main, tag: refs/tags/v1, refs/remotes/origin/main`. */
+const decorations = (text: string) => {
+  const bookmarks: Array<VcsRef> = []
+  const tags: Array<string> = []
+  let head = false
+  for (const item of text.split(', ').map(part => part.trim())) {
+    if (item === '') continue
+    const ref = item.startsWith('HEAD -> ') ? item.slice('HEAD -> '.length) : item
+    if (ref !== item || item === 'HEAD') head = true
+    if (ref.startsWith('tag: refs/tags/')) tags.push(ref.slice('tag: refs/tags/'.length))
+    if (ref.startsWith('refs/heads/')) bookmarks.push({ name: ref.slice('refs/heads/'.length), remote: null })
+    if (ref.startsWith('refs/remotes/')) {
+      const [remote = '', ...name] = ref.slice('refs/remotes/'.length).split('/')
+      if (name.join('/') !== 'HEAD') bookmarks.push({ name: name.join('/'), remote })
+    }
+  }
+  return { bookmarks, tags, head }
+}
+
+/** Git's status letters (`git diff-tree --name-status`) and jj's (`jj diff --summary`) share their first letter. */
+const statusOf = (letter: string): VcsFileChange['status'] => {
+  if (letter === 'A') return 'added'
+  if (letter === 'D') return 'deleted'
+  if (letter === 'R') return 'renamed'
+  if (letter === 'C') return 'copied'
+  return 'modified'
+}
+
+/** The empty tree's id: a git root commit with this tree changed nothing. */
+const emptyTree = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+
+export interface VcsHistoryDependencies {
+  readonly jj: Jj
+  readonly git: Git
+  readonly path: Path.Path
+}
+
+/**
+ * `vcs.log`, `vcs.show`, `vcs.fetch`, `vcs.push` and `vcs.undo`: one repository's history and the writes the History
+ * panel's toolbar offers, for jj and git alike. Each call finds its repository from the root it names, else the thread
+ * workspace, else this installation's workspace root (`workspace.root`), and runs the system's CLI there through the
+ * plugin's own runners (bounded output, a timeout, one span per command).
+ */
+export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencies): ReadonlyArray<Contribution> => {
+  const notFound = (target: string, message: string) =>
+    new VcsRepositoryNotFound({
+      path: target,
+      message,
+      hint: 'Pass `--root <path>` naming a jj or git repository on this machine, or open the panel from a thread that has a workspace.',
+    })
+
+  /** The directory a call names: its root, else the thread's workspace, else the installation's workspace root. */
+  const startOf = Effect.fn('vcs start resolve')(function* (input: { readonly root?: string | undefined; readonly thread?: string | undefined }) {
+    if (input.root !== undefined) return path.resolve(input.root)
+    const kernel = yield* Kernel
+    const invocation = yield* CurrentInvocation
+    const scope = input.thread === undefined ? invocation.scope : { ...invocation.scope, thread: input.thread }
+    const answer = yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation({ ...invocation, scope }), Effect.exit)
+    if (Exit.isSuccess(answer)) return answer.value.root
+    return yield* notFound('(none)', 'No repository was named, and this installation has no workspace root to read.')
+  })
+
+  /**
+   * The repository the directory is in, asked of the CLIs themselves so a workspace's subfolder finds its root: jj first,
+   * because a colocated checkout is Jujutsu's, then git.
+   */
+  const locate = Effect.fn('vcs locate')(function* (input: { readonly root?: string | undefined; readonly thread?: string | undefined }) {
+    const located = (root: string, vcs: VcsKind) => ({ root, vcs })
+    const start = yield* startOf(input)
+    const jjRoot = yield* jj.root({ cwd: start }).pipe(Effect.option)
+    if (Option.isSome(jjRoot)) return located(jjRoot.value, 'jj')
+    const gitRoot = yield* git.text(['rev-parse', '--show-toplevel'], { cwd: start }).pipe(Effect.option)
+    if (Option.isSome(gitRoot)) return located(gitRoot.value, 'git')
+    return yield* notFound(start, `${start} is not inside a jj or git repository.`)
+  })
+
+  const jjLog = Effect.fn('vcs log jj')(function* (root: string, revset: string, limit: number) {
+    const output = yield* jj.text(['log', '--no-graph', '--color=never', '-r', revset, '--limit', String(limit + 1), '-T', jjRevisionTemplate], {
+      cwd: root,
+      maxOutputBytes: logOutputBytes,
+    })
+    const revisions = lines(output).flatMap((line): Array<Unplaced> => {
+      const decoded = decodeJjRevision(line)
+      if (Option.isNone(decoded)) return []
+      const raw = decoded.value
+      return [
+        {
+          changeId: raw.changeId,
+          shortId: raw.shortId,
+          commitId: raw.commitId,
+          description: raw.description,
+          empty: raw.empty,
+          author: raw.author,
+          timestamp: raw.timestamp * 1000,
+          parents: raw.parents,
+          bookmarks: [...raw.localBookmarks.map((name): VcsRef => ({ name, remote: null })), ...raw.remoteBookmarks.map(remoteRef)],
+          tags: raw.tags,
+          workspaces: raw.workspaces,
+          workingCopy: raw.workingCopy,
+          conflict: raw.conflict,
+          immutable: raw.immutable,
+        },
+      ]
+    })
+    return { revisions, defaultWorkspace: 'default' }
+  })
+
+  /** Every worktree of a git repository: its folder name and the commit its HEAD is at. */
+  const gitWorktrees = (root: string) =>
+    Effect.map(git.text(['worktree', 'list', '--porcelain'], { cwd: root }), output =>
+      output.split('\n\n').flatMap(block => {
+        const folder = block.split('\n').find(line => line.startsWith('worktree '))
+        const head = block.split('\n').find(line => line.startsWith('HEAD '))
+        return folder === undefined || head === undefined ? [] : [{ name: path.basename(folder.slice('worktree '.length)), head: head.slice('HEAD '.length) }]
+      }),
+    )
+
+  const gitLog = Effect.fn('vcs log git')(function* (root: string, revset: string | undefined, limit: number) {
+    const worktrees = yield* gitWorktrees(root)
+    const format = ['%H', '%h', '%P', '%T', '%an', '%at', '%D', '%s'].join('%x1f')
+    // Revisions a caller names come after `--end-of-options`, so none of them can be read as a flag.
+    const revisions = revset === undefined ? ['HEAD', '--branches', ...worktrees.map(worktree => worktree.head)] : ['--end-of-options', ...revset.split(/\s+/)]
+    const output = yield* git.text(['log', '--no-color', '--topo-order', '--decorate=full', `--format=%x1e${format}`, '-n', String(limit + 1), ...revisions], {
+      cwd: root,
+      maxOutputBytes: logOutputBytes,
+    })
+    const records = output
+      .split('\u001e')
+      .map(record => record.trim())
+      .filter(record => record.length > 0)
+      .map(record => {
+        const [commitId = '', shortId = '', parents = '', tree = '', author = '', time = '0', decorated = '', ...subject] = record.split('\u001f')
+        return {
+          commitId,
+          shortId,
+          parents: parents.split(' ').filter(parent => parent.length > 0),
+          tree,
+          author,
+          time,
+          decorated,
+          subject: subject.join('\u001f'),
+        }
+      })
+    const trees = new Map(records.map(record => [record.commitId, record.tree]))
+    const current = path.basename(root)
+    const unplaced = records.map((record): Unplaced => {
+      const decoration = decorations(record.decorated)
+      const firstParent = record.parents[0]
+      const parentTree = firstParent === undefined ? emptyTree : trees.get(firstParent)
+      return {
+        changeId: record.commitId,
+        shortId: record.shortId,
+        commitId: record.commitId,
+        description: record.subject,
+        empty: parentTree === record.tree,
+        author: record.author,
+        timestamp: Number(record.time) * 1000,
+        parents: record.parents,
+        bookmarks: decoration.bookmarks,
+        tags: decoration.tags,
+        workspaces: worktrees.filter(worktree => worktree.head === record.commitId).map(worktree => worktree.name),
+        workingCopy: decoration.head && worktrees.some(worktree => worktree.name === current && worktree.head === record.commitId),
+        conflict: false,
+        immutable: false,
+      }
+    })
+    return { revisions: unplaced, defaultWorkspace: worktrees[0]?.name ?? current }
+  })
+
+  const jjShow = Effect.fn('vcs show jj')(function* (root: string, revision: string) {
+    const head = yield* jj.text(['log', '--no-graph', '--color=never', '-r', revision, '--limit', '1', '-T', jjShowTemplate], { cwd: root })
+    const decoded = decodeJjShow(head)
+    if (Option.isNone(decoded)) return yield* notFound(root, `jj printed no revision for ${revision}.`)
+    const summary = yield* jj.text(['diff', '--summary', '--color=never', '-r', decoded.value.commitId], { cwd: root, maxOutputBytes: logOutputBytes })
+    const files = lines(summary).map((line): VcsFileChange => ({ path: line.slice(2), status: statusOf(line.slice(0, 1)) }))
+    return { ...decoded.value, files }
+  })
+
+  const gitShow = Effect.fn('vcs show git')(function* (root: string, revision: string) {
+    const head = yield* git.text(['show', '--no-patch', '--no-color', '--format=%H%x1f%B', '--end-of-options', revision], { cwd: root })
+    const [commitId = '', ...body] = head.split('\u001f')
+    const changes = yield* git.text(['diff-tree', '--no-commit-id', '--name-status', '-r', '-M', '--root', '--end-of-options', commitId], {
+      cwd: root,
+      maxOutputBytes: logOutputBytes,
+    })
+    const files = lines(changes).map((line): VcsFileChange => {
+      const [status = 'M', ...paths] = line.split('\t')
+      return { path: paths.join(' => '), status: statusOf(status.slice(0, 1)) }
+    })
+    return { changeId: commitId, commitId, description: body.join('\u001f').trim(), files }
+  })
+
+  /** Runs one git write and keeps both streams: git reports fetches and pushes on stderr. */
+  const gitReport = (args: ReadonlyArray<string>, cwd: string) =>
+    Effect.flatMap(git.raw(args, { cwd }), result =>
+      result.exitCode === 0
+        ? Effect.succeed(
+            [result.stdout, result.stderr]
+              .map(stream => stream.trim())
+              .filter(stream => stream.length > 0)
+              .join('\n'),
+          )
+        : Effect.fail(
+            new GitCommandFailed({
+              command: ['git', ...args].join(' '),
+              exitCode: result.exitCode,
+              stderr: result.stderr,
+              hint: 'Read the stderr message: the remote may need credentials, an upstream branch (`git push -u origin <branch>`) or a fetch first.',
+            }),
+          ),
+    )
+
+  const written = (located: { readonly root: string; readonly vcs: VcsKind }, output: string) => ({ root: located.root, vcs: located.vcs, output })
+
+  return [
+    contribute(vcsLog).impl({
+      name: 'vcs-log',
+      run: input =>
+        Effect.gen(function* () {
+          const located = yield* locate(input)
+          const limit = input.limit ?? defaultLimit
+          const read =
+            located.vcs === 'jj' ? yield* jjLog(located.root, input.revset ?? jjDefaultRevset, limit) : yield* gitLog(located.root, input.revset, limit)
+          const listed = read.revisions.slice(0, limit)
+          return {
+            root: located.root,
+            vcs: located.vcs,
+            revset: input.revset ?? (located.vcs === 'jj' ? jjDefaultRevset : 'HEAD --branches'),
+            revisions: placed(listed),
+            truncated: read.revisions.length > limit,
+            landmarks: landmarksOf(listed, read.defaultWorkspace),
+          }
+        }),
+    }),
+    contribute(vcsShow).impl({
+      name: 'vcs-show',
+      run: input =>
+        Effect.gen(function* () {
+          const located = yield* locate(input)
+          const shown = located.vcs === 'jj' ? yield* jjShow(located.root, input.revision) : yield* gitShow(located.root, input.revision)
+          return { root: located.root, vcs: located.vcs, ...shown }
+        }),
+    }),
+    contribute(vcsFetch).impl({
+      name: 'vcs-fetch',
+      run: input =>
+        Effect.gen(function* () {
+          const located = yield* locate(input)
+          const remote = input.remote === undefined ? [] : [input.remote]
+          if (located.vcs === 'jj') {
+            const output = yield* jj.report(['git', 'fetch', '--color=never', ...(input.remote === undefined ? [] : ['--remote', input.remote])], {
+              cwd: located.root,
+            })
+            return written(located, output)
+          }
+          return written(located, yield* gitReport(['fetch', '--no-color', ...remote], located.root))
+        }),
+    }),
+    contribute(vcsPush).impl({
+      name: 'vcs-push',
+      run: input =>
+        Effect.gen(function* () {
+          const located = yield* locate(input)
+          if (located.vcs === 'jj') {
+            const output = yield* jj.report(['git', 'push', '--color=never', ...(input.bookmark === undefined ? [] : ['--bookmark', input.bookmark])], {
+              cwd: located.root,
+            })
+            return written(located, output)
+          }
+          const branch = input.bookmark === undefined ? [] : ['origin', input.bookmark]
+          return written(located, yield* gitReport(['push', '--no-color', ...branch], located.root))
+        }),
+    }),
+    contribute(vcsUndo).impl({
+      name: 'vcs-undo',
+      run: input =>
+        Effect.gen(function* () {
+          const located = yield* locate(input)
+          if (located.vcs === 'git')
+            return yield* new VcsUnsupported({
+              vcs: 'git',
+              message: 'Git keeps no operation log, so there is no last operation to undo.',
+              hint: 'Find the previous state with `git reflog`, then move back to it with `git reset` in a terminal.',
+            })
+          return written(located, yield* jj.report(['undo', '--color=never'], { cwd: located.root }))
+        }),
+    }),
+  ]
+}
