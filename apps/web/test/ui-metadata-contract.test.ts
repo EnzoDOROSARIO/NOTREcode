@@ -41,12 +41,13 @@ const entries = [
   ['pools', poolsPanel],
   ['prompt-stash', promptsPanel],
   ['workspace-jj', pullRequestPanel],
+  // The bell draws its own pill and opens the inbox as a popover (owner round 11): an island, no longer a command item.
+  ['inbox', notificationsLauncher],
 ] as const
 
 /** The left rail foot's plugin launchers (owner round 6, item 2): command items the page draws, with no view to load. */
 const launchers = [
   ['backlog', boardLauncher],
-  ['inbox', notificationsLauncher],
   ['webmcp', pairLauncher],
 ] as const
 

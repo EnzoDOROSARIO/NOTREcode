@@ -326,8 +326,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * item-event hook and the thread view's per-thread count. Tried first, measured: moving the event's decode from the
  * shell view (entry) into the thread panel took entry from 54 808 to 54 696.
  * With K6 below it, the two together: entry 54 671 and initial 349 539 B gz measured (budget 349 600).
+ *
+ * Entry 54 700 → 54 800 and initial 349 600 → 349 700 for round 11's chrome (C1): the WebMCP bar's countdown and
+ * copy, the rail-foot bell as the inbox plugin's island with its rail / menu placement, the narrower sidebar's splitter
+ * class: 54 767 and 349 636 B gz measured (the bar's icon and the popovers load lazily).
  */
-export const webBudgets = { entryGzipBytes: 54_700, initialGzipBytes: 349_600 } as const
+export const webBudgets = { entryGzipBytes: 54_800, initialGzipBytes: 349_700 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

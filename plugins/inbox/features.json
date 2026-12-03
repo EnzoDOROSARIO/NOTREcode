@@ -254,6 +254,35 @@
           "phone": "apps/web/artifacts/notifications-phone-03-push.png"
         }
       ]
+    },
+    {
+      "id": "inbox-popover",
+      "title": "The notification center from the rail's bell",
+      "summary": "The rail foot's bell keeps its unread pill and opens the inbox in place, like Linear's and Notion's: All or Needs you, rows grouped by day with their kind, title, thread, time and an unread dot; a row opens its thread and reads it, hover actions mark it read or archive it, Mark all read heads the list and Open in a tab opens the Notifications panel. A keyboard menu on a wide screen, a bottom sheet from the phone's menu.",
+      "surfaces": ["web"],
+      "operations": ["inbox.list", "inbox.watch", "inbox.counts", "inbox.markRead", "inbox.markAllRead", "inbox.archive"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/bell.effect.test.ts",
+          "test": "lists the inbox by day with an unread dot, reads or archives a row, and filters to what needs you"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/inbox/test/bell.effect.test.ts",
+          "test": "a row opens its thread and reads it; Open in a tab opens the Notifications panel"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/inbox-popover.system.test.ts",
+          "test": "the bell opens the inbox as a popover grouped by day, Escape closes it, Open in a tab opens the panel; a phone gets a sheet"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/chrome/inbox-01-popover-desktop.png",
+          "phone": "apps/web/artifacts/chrome/inbox-01-popover-phone.png"
+        }
+      ]
     }
   ]
 }

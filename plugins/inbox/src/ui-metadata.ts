@@ -34,9 +34,10 @@ export const pushSettingsSection = {
 } satisfies PushSettingsSectionKind
 
 /**
- * The left rail foot's Notifications (owner round 6, item 2): a command item the page draws as one of its own rail buttons
- * (a row of the phone's menu); a press opens the Notifications panel (`page.panel.open`). Only an enabled inbox
- * contributes it. Rank 300: after the page's Install (200), before WebMCP's Pair (400) and the theme switch (500).
+ * The left rail foot's Notifications (owner rounds 6 and 11): the bell with its unread pill, an island (`./ui/bell.ts`)
+ * that opens the inbox as a popover (a sheet from the phone's menu) with a way to the full Notifications panel. Only an
+ * enabled inbox contributes it. Rank 300: after the page's Install (200), before WebMCP's Pair (400) and the theme
+ * switch (500).
  */
 export const notificationsLauncher = {
   _tag: 'SlotItem',
@@ -46,7 +47,7 @@ export const notificationsLauncher = {
   title: 'Notifications',
   icon: 'bell',
   rank: 300,
-  source: { _tag: 'Command', command: 'page.panel.open', input: { kind: 'notification-inbox' } },
+  source: { _tag: 'Island', module: '@maocode/inbox/ui/bell' },
 } satisfies UiContribution
 
 /**

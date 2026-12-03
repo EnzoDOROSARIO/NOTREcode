@@ -5,7 +5,6 @@ import { assert, describe, it } from '@effect/vitest'
 import { boardLauncher } from '@maocode/backlog/ui-metadata'
 import { LayoutMessage } from '@maocode/docklayout'
 import { PluginUi } from '@maocode/docklayout/sources'
-import { notificationsLauncher } from '@maocode/inbox/ui-metadata'
 import { UiContribution } from '@maocode/runtime-contracts/ui'
 import { pairLauncher } from '@maocode/webmcp/ui-metadata'
 import type { Body } from '@maocode/docklayout/ui/body'
@@ -177,20 +176,21 @@ describe('the shell’s regions as slots', () => {
   it.effect('draws the plugins’ rail foot launchers between the shell’s own items, by rank, on the rail and in the phone’s menu', () =>
     Effect.gen(function* () {
       const registry = shellRegistry()
-      // The three plugins' own entries, registered the way the page registers what `ui.contributions` lists.
+      // The plugins' own command entries, registered the way the page registers what `ui.contributions` lists. The
+      // inbox's bell is an island with a popover of its own (`apps/web/test/inbox-popover.system.test.ts`).
       const scene = yield* SceneKernel.make({ scene: 'rail-foot', fixtures: [] })
       PluginUi.registerContributions({
         registry,
-        entries: [pairLauncher, notificationsLauncher, boardLauncher],
+        entries: [pairLauncher, boardLauncher],
         builtins: {},
         invoke: scene.client.invoke,
         icons: name => (isMask(name) ? iconMasks[name] : undefined),
       })
       const page = yield* bootShell({ registry })
       yield* appeared(page.element, '#thread-title')
-      const foot = ['open-board', 'core:install', 'open-notifications', 'pair-webmcp', 'core:theme', 'core:settings', 'core:connection']
+      const foot = ['open-board', 'core:install', 'pair-webmcp', 'core:theme', 'core:settings', 'core:connection']
       yield* appeared(page.element, '[data-rail-foot] #open-board')
-      assert.deepStrictEqual(items(page.element, 'shell.rail-foot'), foot, 'Board, Install, Notifications, Pair WebMCP, theme, Settings, connection')
+      assert.deepStrictEqual(items(page.element, 'shell.rail-foot'), foot, 'Board, Install, Pair WebMCP, theme, Settings, connection')
       conform(page.element)
       const board = page.element.querySelector('[data-rail-foot] #open-board')
       assert.strictEqual(board?.getAttribute('data-tip'), 'Board', 'its title is its tip')
@@ -204,17 +204,17 @@ describe('the shell’s regions as slots', () => {
       // A phone draws no rail: the same items are its menu's rows, in the same order.
       page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))
       page.root.send(ShellMessage.ToggledSidebar())
-      yield* appeared(page.element, '#sidebar #open-notifications')
+      yield* appeared(page.element, '#sidebar #pair-webmcp')
       const menu = [...page.element.querySelectorAll('#sidebar [data-ui-region="shell.rail-foot"] > [data-ui-item]')].map(item =>
         item.getAttribute('data-ui-item'),
       )
       assert.deepStrictEqual(menu, foot)
-      const row = page.element.querySelector('#sidebar #open-notifications')
+      const row = page.element.querySelector('#sidebar #pair-webmcp')
       assert.isNull(row?.getAttribute('data-tip'), 'a menu row says its words instead of a tip')
-      assert.strictEqual(row?.getAttribute('title'), 'Notifications')
-      assert.include(row?.textContent ?? '', 'Notifications', 'a row says its words')
+      assert.strictEqual(row?.getAttribute('title'), 'Pair WebMCP')
+      assert.include(row?.textContent ?? '', 'Pair WebMCP', 'a row says its words')
       if (row instanceof HTMLElement) row.click()
-      yield* until(page.element, () => Object.values(page.model().panels.layout.panels).some(panel => panel.kind === 'notification-inbox'))
+      yield* until(page.element, () => page.model().webmcpRequested)
       assert.isFalse(page.model().sidebarOpen, 'the menu makes way for what its row opened')
     }).pipe(Effect.scoped),
   )

@@ -12,12 +12,14 @@
     "./lines": "./src/lines.ts",
     "./cli/inbox": "./src/cli/inbox.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/bell": "./src/ui/bell.ts",
     "./ui/push": "./src/ui/push.ts",
     "./ui/row-badge": "./src/ui/row-badge.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/events-bus": "workspace:*",

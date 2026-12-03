@@ -7,7 +7,7 @@ import { maoCli, openMenu, openSession, platform, seeAttached, seeGone, seeVisib
  * DSH's rail foot (owner round 4, r4-img3/4): 30 px icon controls, each named by a dark tip beside the rail on hover and
  * on keyboard focus, drawn in the top layer (`shell/tips.ts`). Since owner round 6 (item 2, r6-img3) the foot is the
  * `shell.rail-foot` slot under a hairline: the shell's own items (Install, theme, Settings, connection) and the plugins'
- * command items between them by rank (the backlog's Board, the inbox's Notifications), each gone with its plugin.
+ * items between them by rank (the backlog's Board command, the inbox's Notifications bell island), each gone with its plugin.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -22,13 +22,21 @@ const footItems = (page: Page) =>
       .evaluateAll(nodes => nodes.map(node => node.getAttribute('data-ui-item'))),
   )
 
-/** Hovers a foot control and reads the tip it shows. */
+/**
+ * Hovers a foot control and reads the tip it shows. The foot sits at the rail's bottom, so the status bar arriving under
+ * the page lifts it by a row, and a resting pointer then rests on the control below: the hover is taken again, as a
+ * person's would, until the tip names a control the pointer still sits on.
+ */
 const tipOf = (page: Page, selector: string) =>
   Effect.promise(async () => {
-    await page.mouse.move(640, 400)
-    await page.locator(tip).waitFor({ state: 'hidden', timeout: 5_000 })
-    await page.locator(selector).hover()
-    await page.locator(tip).waitFor({ state: 'visible', timeout: 5_000 })
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await page.mouse.move(640, 400)
+      await page.locator(tip).waitFor({ state: 'hidden', timeout: 5_000 })
+      await page.locator(selector).hover()
+      await page.locator(tip).waitFor({ state: 'visible', timeout: 5_000 })
+      const named = await page.locator(selector).evaluate(element => element.matches(':hover'))
+      if (named) return page.locator(tip).textContent()
+    }
     return page.locator(tip).textContent()
   })
 
@@ -135,8 +143,12 @@ describe('web: the rail foot tips', () => {
           )
           for (const row of rows) assert.isAtLeast(row.height, 44, `${row.id} is a 44 px row under a finger`)
           yield* paths.shoot(small, 'rail-foot/rail-foot-phone.png')
-          // The row puts the menu away for what it opened.
+          // Notifications opens the inbox as a sheet over the menu (owner round 11, `inbox-popover.system.test.ts`); what
+          // the sheet opens puts the menu away.
           yield* Effect.promise(() => small.locator('#sidebar #open-notifications').click())
+          yield* seeVisible(small, '[data-inbox-popover][role="dialog"]')
+          yield* Effect.promise(() => small.locator('[data-inbox-popover] [data-inbox-open-tab]').click())
+          yield* seeAttached(small, '#notification-inbox')
           yield* seeAttached(small, '[data-sidebar="closed"]')
           yield* seeGone(small, '[data-sidebar="open"]')
           assert.deepStrictEqual(pageErrors, [])

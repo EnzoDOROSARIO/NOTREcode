@@ -646,7 +646,13 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const next = layout.layoutUpdate(model.panels, message.message)
         // The tab menu's submenu goes with the menu it was open in.
         const submenu = TabMenu.openFor(next.model.menu) === TabMenu.openFor(model.panels.menu) ? model.tabSubmenu : ''
-        return step({ ...model, panels: next.model, tabSubmenu: submenu }, lifted(next.commands, toPanels))
+        // The phone's menu makes way for a panel an island in it opened (the inbox bell's rows), as a row's command does.
+        const shown = (panels: typeof model.panels) =>
+          Object.values(panels.layout.groups)
+            .map(group => group.active)
+            .join(' ')
+        const opened = message.message._tag === 'BodyEmitted' && shown(next.model) !== shown(model.panels)
+        return step({ ...model, panels: next.model, tabSubmenu: submenu, sidebarOpen: opened ? false : model.sidebarOpen }, lifted(next.commands, toPanels))
       }
       case 'RanTabMenu': {
         // The caret goes back to the tab first; a command that moves it (a closed tab, an edited title) runs after.

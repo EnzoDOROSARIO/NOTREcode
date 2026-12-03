@@ -141,7 +141,8 @@ export const makeShellView = (options: ShellViewOptions) => {
   const railFoot = (h: H, model: ShellModel, options: { readonly compact: boolean }) =>
     region(h, model, {
       name: ShellRegions.railFoot,
-      input: {},
+      // A plugin's island here draws the rail's square or the menu's row by this (the inbox's bell).
+      input: { compact: String(options.compact) },
       key: options.compact ? 'rail-foot' : 'menu-foot',
       core: ShellChrome.footControls(h, model, options),
       // A launcher that opens a panel wears that panel's pill (Notifications' unread count).
