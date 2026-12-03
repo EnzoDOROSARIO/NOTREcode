@@ -59,7 +59,7 @@ import { forkTurn } from './turn-fork.ts'
 import { questionOperations } from './question-contracts.ts'
 import { queueOperations } from './queue-contracts.ts'
 import { queueContributions } from './queue.ts'
-import { threadFactsContribution } from './thread-facts.ts'
+import { threadListContributions } from './thread-facts.ts'
 import { questionContributions } from './questions.ts'
 import { turnOperations } from './turn-summary-contracts.ts'
 import { turnSummaryContributions } from './turn-summary.ts'
@@ -417,7 +417,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         ...questions,
         ...(queue?.contributions ?? []),
         failedTurnHold,
-        threadFactsContribution,
+        ...threadListContributions,
         ...runKind({
           kind: turnRunKind,
           description: 'One native agent turn: model calls and tool calls on a thread until the model stops.',

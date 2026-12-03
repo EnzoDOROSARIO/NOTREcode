@@ -44,6 +44,30 @@ export const threadsFacts = defineOperation({
   error: ReadError,
 })
 
+/**
+ * How many threads each of the thread list's presets and sections holds for the caller, over every thread (not one
+ * page): the threads plugin counts all, archived, pinned, done and unread; the agent loop fills `working` in a finalize.
+ * Pinned wins over done, so a thread is counted in one of them.
+ */
+export const ThreadCounts = Schema.Struct({
+  all: Schema.Number,
+  archived: Schema.Number,
+  pinned: Schema.Number,
+  done: Schema.Number,
+  unread: Schema.Number,
+  working: Schema.Number,
+})
+
+export const threadsCounts = defineOperation({
+  id: 'threads.counts',
+  kind: 'query',
+  description:
+    "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (and not pinned), unread and working (a turn queued, running, waiting or parked). `project` counts that project's threads only. Read-only.",
+  input: Schema.Struct({ project: Schema.optionalKey(Schema.String) }),
+  output: ThreadCounts,
+  error: ReadError,
+})
+
 /** A fact with nothing known yet: what each contributing plugin starts from. */
 export const emptyFacts = (thread: string): ThreadFacts => ({
   thread,

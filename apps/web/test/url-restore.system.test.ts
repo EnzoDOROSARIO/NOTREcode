@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, openSettings, platform, settingsTab, type Viewport } from './dev-session.ts'
+import { listOption, openSession, openSettings, platform, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
  * The address bar is the view: a reload restores the open thread, its panel and the Settings section, and Back/Forward
@@ -67,19 +67,23 @@ describe('the URL restores what it names', () => {
             const page = yield* open(viewport)
             yield* threadReady(page)
             if (viewport.name === 'desktop') {
-              yield* Effect.promise(async () => {
-                await page.selectOption('#thread-sort', 'title')
-                await page.selectOption('#thread-filter', 'unread')
-                await page.goBack()
-                await page.waitForFunction(() => document.querySelector<HTMLSelectElement>('#thread-filter')?.value === 'all')
-                await page.goForward()
-                await page.waitForFunction(() => document.querySelector<HTMLSelectElement>('#thread-filter')?.value === 'unread')
-                await page.reload()
-                await page.waitForFunction(
-                  () =>
-                    document.querySelector<HTMLSelectElement>('#thread-sort')?.value === 'title' &&
-                    document.querySelector<HTMLSelectElement>('#thread-filter')?.value === 'unread',
+              yield* listOption(page, 'sort:title')
+              yield* listOption(page, 'filter:unread')
+              const filters = (filter: string, sort?: string) =>
+                page.waitForFunction(
+                  ([filter, sort]) => {
+                    const control = document.querySelector<HTMLElement>('#thread-filters')
+                    return control?.dataset.filter === filter && (sort === undefined || control.dataset.sort === sort)
+                  },
+                  [filter, sort] as const,
                 )
+              yield* Effect.promise(async () => {
+                await page.goBack()
+                await filters('all')
+                await page.goForward()
+                await filters('unread')
+                await page.reload()
+                await filters('unread', 'title')
               })
             }
 

@@ -418,6 +418,36 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         Effect.mapError(storageFailure),
       ),
 
+    /** The thread list's counts for `participant`, over every thread (or `project`'s): `working` is the agent loop's. */
+    counts: (input: { readonly participant: string; readonly project: string | null }) =>
+      sql<{
+        readonly all: number
+        readonly archived: number
+        readonly pinned: number
+        readonly done: number
+        readonly unread: number
+      }>`SELECT
+          (SELECT count(*) FROM threads t WHERE t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project})) AS "all",
+          (SELECT count(*) FROM threads t WHERE t.archived_at IS NOT NULL AND (${input.project} IS NULL OR t.project = ${input.project})) AS archived,
+          (SELECT count(*) FROM thread_marks k JOIN threads t ON t.id = k.thread_id
+            WHERE k.participant = ${input.participant} AND k.pinned = 1 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project})) AS pinned,
+          (SELECT count(*) FROM thread_marks k JOIN threads t ON t.id = k.thread_id
+            WHERE k.participant = ${input.participant} AND k.pinned = 0 AND k.done_seq IS NOT NULL AND t.archived_at IS NULL
+              AND (${input.project} IS NULL OR t.project = ${input.project})
+              AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = k.thread_id AND m.seq > k.done_seq AND json_extract(m.author, '$.id') != ${input.participant})) AS done,
+          (SELECT count(*) FROM thread_seen s JOIN threads t ON t.id = s.thread_id
+            WHERE s.participant = ${input.participant} AND s.seq > 0 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project})
+              AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = s.thread_id AND m.seq > s.seq AND json_extract(m.author, '$.id') != ${input.participant})) AS unread`.pipe(
+        Effect.map(rows => ({
+          all: rows[0]?.all ?? 0,
+          archived: rows[0]?.archived ?? 0,
+          pinned: rows[0]?.pinned ?? 0,
+          done: rows[0]?.done ?? 0,
+          unread: rows[0]?.unread ?? 0,
+        })),
+        Effect.mapError(storageFailure),
+      ),
+
     /** `participant`'s marks on `thread`: unpinned, not done and not snoozed when never marked. */
     marksOf: (input: { readonly thread: string; readonly participant: string }) =>
       sql<{

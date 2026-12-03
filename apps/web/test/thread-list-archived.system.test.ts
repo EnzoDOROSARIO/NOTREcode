@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, openThreads, platform, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { listOption, openSession, openThreads, platform, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * The thread list's Archived view on the real app: the filter the sidebar has always offered used to draw nothing,
@@ -31,7 +31,7 @@ const thread = (page: Page, title: string, answer: string) =>
   })
 
 /** The list's own filter control, the one a person uses: a `change` on the select. */
-const filterTo = (page: Page, value: 'all' | 'unread' | 'archived') => Effect.promise(() => page.selectOption('#thread-filter', value))
+const filterTo = (page: Page, value: 'all' | 'unread' | 'archived') => listOption(page, `filter:${value}`)
 
 const menuItem = (page: Page, name: string) => page.getByRole('menuitem', { name, exact: true })
 
@@ -94,7 +94,7 @@ describe('the thread list archived view', () => {
           yield* Effect.promise(() => page.reload())
           yield* ready(page)
           assert.strictEqual(
-            yield* Effect.promise(() => page.locator('#thread-filter').inputValue()),
+            yield* Effect.promise(() => page.locator('#thread-filters').getAttribute('data-filter')),
             'archived',
             'the reloaded page keeps the filter the URL names',
           )
@@ -139,7 +139,7 @@ describe('the thread list archived view', () => {
           // The same view at 390 px: the filter is the way in, and Restore is on the row's own menu.
           const mobile = yield* open(phone)
           yield* openThreads(mobile, phone)
-          yield* seeVisible(mobile, '#thread-filter')
+          yield* seeVisible(mobile, '#thread-filters')
           yield* filterTo(mobile, 'archived')
           yield* seeText(mobile, '#threads [data-thread]', 'Kept thread')
           yield* Effect.promise(() => rowOf(mobile, 'Kept thread').locator('[data-row-actions]').click())

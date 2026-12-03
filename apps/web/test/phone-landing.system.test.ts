@@ -39,8 +39,7 @@ describe('the phone landing', () => {
           const wideLanding = yield* Effect.promise(() => wide.locator('[data-landing-threads]').count())
           assert.strictEqual(wideLanding, 0, 'a wide new-thread page draws no list of its own: the dock holds it')
           // The dock's own list keeps both controls: the compact landing is the only list without them.
-          assert.strictEqual(yield* Effect.promise(() => wide.locator('#thread-sort').count()), 1, 'the wide sidebar keeps its sort')
-          assert.strictEqual(yield* Effect.promise(() => wide.locator('#thread-filter').count()), 1, 'the wide sidebar keeps its filter')
+          assert.strictEqual(yield* Effect.promise(() => wide.locator('#thread-filters').count()), 1, 'the wide sidebar keeps its filters')
           yield* paths.shoot(wide, 'phone-landing-00-desktop.png')
           yield* Effect.promise(() => wide.close())
 
@@ -54,8 +53,7 @@ describe('the phone landing', () => {
           yield* Effect.promise(() => page.locator('#message-draft').waitFor({ state: 'visible' }))
           // The compact list keeps the search and the rows, and leaves the sidebar's sort and filter to the sidebar.
           assert.strictEqual(yield* Effect.promise(() => landing.locator('#thread-search').count()), 1, 'the landing keeps its search')
-          assert.strictEqual(yield* Effect.promise(() => landing.locator('#thread-sort').count()), 0, 'the landing draws no sort control')
-          assert.strictEqual(yield* Effect.promise(() => landing.locator('#thread-filter').count()), 0, 'the landing draws no filter control')
+          assert.strictEqual(yield* Effect.promise(() => landing.locator('#thread-filters').count()), 0, 'the landing draws no filters control')
           const target = yield* Effect.promise(() => row.boundingBox())
           assert.isAtLeast(Math.round(target?.height ?? 0), 44, 'a thread row is a 44 px target')
           const sideways = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))

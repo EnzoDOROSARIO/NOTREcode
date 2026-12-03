@@ -7,7 +7,6 @@ import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
 import { shellChannel } from '../src/web/effect-ui/shell-channel.ts'
-import { iconMasks } from '../src/web/icons.ts'
 import {
   ArchiveSelected,
   ExpireToast,
@@ -87,6 +86,11 @@ type LoadedScene = Effect.Success<ReturnType<typeof loadedScene>>
 const pick = (s: LoadedScene, threadId: string, value: string) => {
   s.click(Locator.attr('data-row-actions', threadId))
   s.childEmit(Menu, 'row-menu', MenuEvents.Picked({ value }))
+}
+
+/** Picks an entry of the filters popover (a preset, an order, a grouping, Select threads) as the menu reports it. */
+const listOption = (s: LoadedScene, value: string) => {
+  s.childEmit(Menu, 'list-filters', MenuEvents.Picked({ value }))
 }
 
 describe('the thread list pages and searches', () => {
@@ -325,38 +329,24 @@ describe('the thread list archives a selection', () => {
   it.effect('scene: offers a selection mode with one accessible checkbox per drawn row, and only the rows agree', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 3), thread('b', 2), thread('c', 1)])
-      s.expect(HtmlLocator.role('button', { name: 'Select threads' })).toExist()
-      s.click(Locator.attr('id', 'thread-select')).expect(Locator.attr('id', 'thread-select')).toHaveAttribute('aria-pressed', 'true')
+      listOption(s, 'select')
+      s.expect(Locator.attr('id', 'thread-select')).toHaveAttribute('aria-pressed', 'true')
       for (const title of ['a', 'b', 'c']) s.expect(pick(title)).toExist()
       s.click(pick('a')).expect(pick('a')).toBeChecked().expect(pick('b')).toBeChecked(false).expect(count).toHaveText('1 selected')
       // Picking the same row again drops it: the checkbox is the whole state, not a one-way switch.
       s.click(pick('a')).expect(count).toHaveText('Select threads to archive')
       // Leaving the mode forgets the picks and the checkboxes.
       s.click(pick('b')).click(Locator.attr('id', 'thread-select'))
-      s.expect(Locator.attr('id', 'thread-select')).toHaveAttribute('aria-pressed', 'false')
+      s.expect(Locator.attr('id', 'thread-select')).toBeAbsent()
       s.expect(count).toBeAbsent()
-    }),
-  )
-
-  it.effect('scene: the Select threads toggle draws its icon like New thread, and keeps its label', () =>
-    Effect.gen(function* () {
-      const s = yield* loadedScene([thread('a', 2), thread('b', 1)])
-      const toggle = Locator.attr('id', 'thread-select')
-      const icon = Locator.inside(toggle, Locator.tag('span'))
-      // The icon is decoration beside the label, so the button keeps its name and the mask carries no text.
-      s.expect(icon).toHaveCount(1)
-      s.expect(icon).toHaveAttribute('aria-hidden', 'true')
-      s.expect(icon).toHaveAttribute('class', iconMasks.check)
-      s.expect(toggle).toHaveText('Select threads')
-      s.click(toggle).expect(toggle).toHaveText('Done selecting')
     }),
   )
 
   it.effect('scene: archives selected threads, keeps the refused row and undoes only the one that succeeded', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 3), thread('b', 2), thread('c', 1)])
-      s.click(Locator.attr('id', 'thread-select'))
-        .click(pick('a'))
+      listOption(s, 'select')
+      s.click(pick('a'))
         .click(pick('c'))
         .expect(count)
         .toHaveText('2 selected')
@@ -398,8 +388,8 @@ describe('the thread list archives a selection', () => {
   it.effect('scene: a failed undo keeps the ids it could not restore, and Dismiss closes the notice', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 3), thread('b', 2), thread('c', 1)])
-      s.click(Locator.attr('id', 'thread-select'))
-        .click(pick('a'))
+      listOption(s, 'select')
+      s.click(pick('a'))
         .click(Locator.attr('id', 'archive-selected'))
         .expectExact(ArchiveSelected.make({ threadIds: ['a'] }))
         .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: ['a'], refusedThreadId: null, refusedReason: '' }))
@@ -432,8 +422,8 @@ describe('the thread list archives a selection', () => {
         .expect(Locator.attr('id', 'batch-notice'))
         .toBeAbsent()
       // Dismissing a notice leaves the rows alone.
-      s.click(Locator.attr('id', 'thread-select'))
-        .click(pick('b'))
+      listOption(s, 'select')
+      s.click(pick('b'))
         .click(Locator.attr('id', 'archive-selected'))
         .expectExact(ArchiveSelected.make({ threadIds: ['b'] }))
         .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: ['b'], refusedThreadId: null, refusedReason: '' }))
@@ -505,8 +495,8 @@ describe('the thread list archived view', () => {
   it.effect('scene: the Archived filter reads the archived page and a row there offers Restore, which restores it once', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('open', 2)])
-      s.change(Locator.attr('id', 'thread-filter'), 'archived')
-        .expectExact(LoadThreadsPage.make({ append: false, includeArchived: true }))
+      listOption(s, 'filter:archived')
+      s.expectExact(LoadThreadsPage.make({ append: false, includeArchived: true }))
         .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('gone', 1, 900), thread('open', 2)], next: null, append: false }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -525,8 +515,8 @@ describe('the thread list archived view', () => {
       // Restored, the row leaves the Archived view: the page it comes back on no longer holds it.
       s.expect(Locator.attr('data-thread', 'gone')).toBeAbsent()
       // Leaving the view asks for the plain page again, so an unarchived thread is not drawn from a stale archive.
-      s.change(Locator.attr('id', 'thread-filter'), 'all')
-        .expectExact(LoadThreadsPage.make({ append: false }))
+      listOption(s, 'filter:all')
+      s.expectExact(LoadThreadsPage.make({ append: false }))
         .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('open', 2), thread('gone', 1)], next: null, append: false }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))

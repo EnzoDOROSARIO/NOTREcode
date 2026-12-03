@@ -1,7 +1,7 @@
 import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
 import { runsList } from '@maocode/runs/contracts'
-import { messagesList } from '@maocode/threads/contracts'
-import { type ThreadFacts, threadsFacts } from '@maocode/threads/facts'
+import { messagesList, threadsGet } from '@maocode/threads/contracts'
+import { type ThreadFacts, threadsCounts, threadsFacts } from '@maocode/threads/facts'
 import { Effect } from 'effect'
 import { turnRunKind } from './contracts.ts'
 
@@ -33,9 +33,37 @@ const factsOf = (facts: ThreadFacts) =>
     return facts
   }).pipe(Effect.orElseSucceed(() => facts))
 
-export const threadFactsContribution = whenLoaded(
+const threadFactsContribution = whenLoaded(
   contribute(threadsFacts).finalize({
     name: 'agent-loop-state',
     map: output => Effect.map(Effect.forEach(output.facts, factsOf, { concurrency: 8 }), facts => ({ facts })),
   }),
 )
+
+/** The thread list's Working count (`threads.counts`): threads with a turn queued, running, waiting or parked. */
+const workingCount = (project: string | undefined) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const active = yield* kernel.invoke(runsList, { kind: turnRunKind, states: ['queued', 'running', 'waiting', 'parked'], limit: 500 })
+    const threads = [...new Set(active.flatMap(run => (run.threadId === null ? [] : [run.threadId])))]
+    if (project === undefined) return threads.length
+    const inProject = yield* Effect.forEach(
+      threads,
+      thread =>
+        kernel.invoke(threadsGet, { thread }).pipe(
+          Effect.map(found => found.project === project),
+          Effect.orElseSucceed(() => false),
+        ),
+      { concurrency: 8 },
+    )
+    return inProject.filter(Boolean).length
+  }).pipe(Effect.orElseSucceed(() => 0))
+
+const threadCountsContribution = whenLoaded(
+  contribute(threadsCounts).finalize({
+    name: 'agent-loop-working',
+    map: (output, input) => Effect.map(workingCount(input.project), working => ({ ...output, working })),
+  }),
+)
+
+export const threadListContributions = [threadFactsContribution, threadCountsContribution]

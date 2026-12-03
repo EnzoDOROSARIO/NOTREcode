@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, openThreads, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { listOption, openSession, openThreads, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
  * The thread list's row actions (plans/plugin-ui.md K, QA #6, #13, #14, #25): rename from the row (double-click or
@@ -169,7 +169,7 @@ describe('thread list project groups and search', () => {
           if (desktop === undefined) return
           const page = yield* open(desktop)
           // The project headers are the list's other grouping (DSH's state sections are the default).
-          yield* Effect.promise(() => page.selectOption('#thread-group', 'project'))
+          yield* listOption(page, 'group:project')
           yield* Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
           yield* send(page, 'Grouped alpha')
           yield* seeText(page, '#messages', 'First answer.')

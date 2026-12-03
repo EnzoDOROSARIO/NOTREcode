@@ -287,6 +287,18 @@ export const centerGroup = '[data-wb-center] [data-wb-group]'
 /** The layout's phone breakpoint (`phoneQuery` in packages/docklayout): one panel at a time behind the switcher. */
 const isPhone = (viewport: Viewport) => viewport.width < 768
 
+/**
+ * Picks an entry of the thread list's filters popover (DSH's "All threads ▾"), as a person does: `filter:archived`,
+ * `sort:title`, `group:project` or `select`. An order or a grouping keeps the popover open, so it is closed after.
+ */
+export const listOption = (page: Page, value: string) =>
+  Effect.promise(async () => {
+    await page.locator('#thread-filters').click()
+    await page.locator(`[data-list-option="${value}"]`).click()
+    if (await page.locator('#thread-filters-menu').isVisible()) await page.keyboard.press('Escape')
+    await page.locator('#thread-filters-menu').waitFor({ state: 'hidden', timeout: 5_000 })
+  })
+
 /** The thread list: a phone shows it from the switcher's Threads tab; a wide screen docks it on the left already. */
 export const openThreads = (page: Page, viewport: Viewport) =>
   isPhone(viewport) ? Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click()) : Effect.void

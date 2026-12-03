@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { invokeOperation } from '@maocode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
-import { fill, openSession, openThreads, platform, press, seeText, type Viewport } from './dev-session.ts'
+import { fill, listOption, openSession, openThreads, platform, press, seeText, type Viewport } from './dev-session.ts'
 
 /**
  * DSH's thread list: Pinned, Active, Idle and Done sections with their counts (the reader's own marks and the run's
@@ -17,6 +17,16 @@ const viewports: ReadonlyArray<Viewport> = [
 const script = JSON.stringify([{ text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'note' } }] }])
 
 const Created = Schema.Struct({ id: Schema.String })
+
+/** Waits for a section header to read `text`: the rows settle once the page's facts arrive after a remount. */
+const sectionIs = (page: Page, name: string, text: string) =>
+  Effect.promise(() =>
+    page.waitForFunction(
+      ([name, text]) => document.querySelector(`[data-section="${name}"] > button`)?.textContent?.replace(/\s+/gu, ' ').trim() === text.replace(/\s+/gu, ''),
+      [name, text] as const,
+      { timeout: 10_000 },
+    ),
+  )
 
 const section = (page: Page, name: string) =>
   Effect.promise(() =>
@@ -53,10 +63,10 @@ describe('web: the thread list sections', () => {
             yield* Effect.promise(() => page.setViewportSize({ width: viewport.width, height: viewport.height }))
             yield* openThreads(page, viewport)
             yield* seeText(page, '[data-section="active"]', 'Write a note')
-            assert.strictEqual(yield* section(page, 'pinned'), 'Pinned 1')
-            assert.strictEqual(yield* section(page, 'active'), 'Active 1')
-            assert.strictEqual(yield* section(page, 'idle'), 'Idle 1')
-            assert.strictEqual(yield* section(page, 'done'), 'Done 1')
+            yield* sectionIs(page, 'pinned', 'Pinned 1')
+            yield* sectionIs(page, 'active', 'Active 1')
+            yield* sectionIs(page, 'idle', 'Idle 1')
+            yield* sectionIs(page, 'done', 'Done 1')
             assert.strictEqual(
               yield* Effect.promise(() => page.locator('[data-section="done"] > button').getAttribute('aria-expanded')),
               'false',
@@ -90,6 +100,26 @@ describe('web: the thread list sections', () => {
           yield* Effect.promise(() => pinnedRow.locator('[data-part="row-glyph"][data-state="done"]').waitFor({ state: 'attached', timeout: 10_000 }))
           assert.strictEqual(yield* section(page, 'pinned'), 'Pinned 2')
           yield* paths.shoot(page, 'thread-list/marks-desktop.png')
+
+          // DSH's filters popover: every preset with every thread's count, and Working narrows to the turn under way.
+          yield* Effect.promise(() => page.locator('#thread-filters').click())
+          yield* seeText(page, '[data-list-option="filter:working"]', 'Working1')
+          yield* seeText(page, '[data-list-option="filter:all"]', 'All threads4')
+          yield* Effect.promise(() =>
+            page.waitForFunction(
+              () => (document.getElementById('thread-filters-menu')?.parentElement?.style.getPropertyValue('--anchor-width') ?? '0px') !== '0px',
+              null,
+              {
+                timeout: 5_000,
+              },
+            ),
+          )
+          yield* paths.shoot(page, 'thread-list/filters-desktop.png')
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
+          yield* listOption(page, 'filter:working')
+          yield* Effect.promise(() => page.locator('#threads [data-thread]', { hasText: 'Idle idea' }).waitFor({ state: 'detached', timeout: 10_000 }))
+          assert.strictEqual(yield* Effect.promise(() => page.locator('#threads [data-thread]').count()), 1, 'only the working thread')
+          assert.include(decodeURIComponent(page.url()), 'filter=working')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium, a parked turn, two viewports.

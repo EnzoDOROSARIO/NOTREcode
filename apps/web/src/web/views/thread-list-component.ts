@@ -62,6 +62,28 @@ const Facts = Schema.Struct({
 })
 type Facts = typeof Facts.Type
 
+/** The list's counts (`@maocode/threads/facts`, `threads.counts`), mirrored like the facts. */
+const Counts = Schema.Struct({
+  all: Schema.Number,
+  archived: Schema.Number,
+  pinned: Schema.Number,
+  done: Schema.Number,
+  unread: Schema.Number,
+  working: Schema.Number,
+})
+type Counts = typeof Counts.Type
+
+/** Every thread's counts, read again when the project, the page or a turn changes (`[project, version]`). */
+const readCounts = (input: readonly [string, string]) =>
+  Stream.fromEffect(
+    Effect.gen(function* () {
+      const contracts = yield* Effect.promise(() => import('@maocode/threads/facts'))
+      const counts = yield* KernelClient.use(client => client.invoke(contracts.threadsCounts, input[0] === '' ? {} : { project: input[0] }))
+      return ThreadListMessage.LoadedCounts({ counts })
+      // A server that cannot count draws the presets without counts, never a count of zero it did not read.
+    }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedCounts({ counts: null })))),
+  )
+
 /**
  * The facts of the rows on the page, read again when the page or a turn changes (`version`). A subscription rather than
  * a Command: a read the page did not ask a person for, so a scene that resolves pages never has to answer it.
@@ -96,6 +118,11 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ClearedQuery: {},
   UrlState: { q: Schema.String, sort: ThreadSort, filter: ThreadFilter, group: ThreadGroup, project: Schema.String },
   ChoseGroup: { group: ThreadGroup },
+  /** The filters popover opened or closed; Reset puts the presets, the order and the grouping back to the defaults. */
+  ToggledFilters: { open: Schema.Boolean },
+  ResetList: {},
+  /** `threads.counts` answered: every thread's count per preset and section, not only the loaded page's. */
+  LoadedCounts: { counts: Schema.NullOr(Counts) },
   /** DSH's project picker: open or close it, type in its search, pick a project (`''` for every project). */
   ToggledProjectMenu: {},
   TypedProjectQuery: { value: Schema.String },
@@ -833,7 +860,7 @@ const styles = {
   rowFailed: css.class({ backgroundColor: 'danger-subtle' }),
   // The picker's search has no icon beside it: its text starts where the rows' do.
   pickerSearch: css.class({ paddingLeft: 1.25 }),
-  pickerBox: css.class({ position: 'relative', flex: 'none', marginBottom: 1 }),
+  pickerBox: css.class({ position: 'relative', flex: 1 }),
   picker: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -870,6 +897,21 @@ const styles = {
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
   }),
+  toolbar: css.class({ display: 'flex', gap: 1, marginBottom: 1, '& > *': { minWidth: 0 } }),
+  filtersBox: css.class({ flex: 'none', maxWidth: '50%' }),
+  filtersPopup: css.class({ minWidth: '260px' }),
+  menuHead: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingInline: 1.25,
+    paddingBlock: 0.5,
+    fontWeight: 'semibold',
+    fontSize: 'sm',
+  }),
+  menuHeading: css.class({ paddingInline: 1.25, paddingTop: 0.75, paddingBottom: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
+  menuCount: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  menuCheck: css.class({ display: 'grid', placeItems: 'center', flex: 'none', width: '16px' }),
   // The row menu floats in the top layer: the positioner is a bare popover, the popup is the card.
   menuPositioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', zIndex: 20 }),
   menuPopup: css.class({
@@ -1229,6 +1271,9 @@ const ThreadListDef = Html.component({
     projectQuery: Schema.String,
     /** Every project a page of every project showed: what the picker offers once one project narrows the list. */
     projects: Schema.Array(Schema.String),
+    /** Every thread's counts per preset and section; `null` until `threads.counts` answered. */
+    counts: Schema.NullOr(Counts),
+    filtersOpen: Schema.Boolean,
     /** The rows' facts by thread id; a row without any is drawn from its thread alone. */
     facts: Schema.Record(Schema.String, Facts),
     /** Bumped when a turn moves: the facts are read again. */
@@ -1292,6 +1337,8 @@ export const ThreadListNoDeps = ThreadListDef.make({
       projectMenu: false,
       projectQuery: '',
       projects: PageUrl.read().project === '' ? [] : [PageUrl.read().project],
+      counts: null,
+      filtersOpen: false,
       facts: {},
       factsVersion: 0,
       hits: [],
@@ -1320,6 +1367,11 @@ export const ThreadListNoDeps = ThreadListDef.make({
     ),
   subscriptions: $ => [
     Subscription.make('url', PageUrl.changes.pipe(Stream.map(() => ThreadListMessage.UrlState(PageUrl.read())))),
+    Subscription.make(
+      'counts',
+      [$.model.project, `${$.model.factsVersion}:${$.model.threads.length}:${$.model.threads[0]?.updatedAt ?? 0}`] as const,
+      readCounts,
+    ),
     Subscription.make(
       'facts',
       [
@@ -1550,6 +1602,13 @@ export const ThreadListNoDeps = ThreadListDef.make({
         crossesArchive($.model.filter, filter) || project !== $.model.project ? next.run(LoadThreadsPage.make(pageRequest(filter, project))) : next
       return q.trim() === '' ? reloaded : reloaded.run(SearchThreads.make({ query: q }))
     },
+    ToggledFilters: ($, { open }) => $.evolve({ filtersOpen: open }),
+    LoadedCounts: ($, { counts }) => $.evolve({ counts }),
+    ResetList: $ => {
+      PageUrl.write({ filter: null, sort: null, group: null }, 'push')
+      const next = $.evolve({ filter: 'all', sort: 'recent', group: 'state', filtersOpen: false, selected: [] })
+      return crossesArchive($.model.filter, 'all') ? next.run(LoadThreadsPage.make(pageRequest('all', $.model.project))) : next
+    },
     ChoseGroup: ($, { group }) => {
       PageUrl.write({ group: group === 'state' ? null : group }, 'push')
       return $.evolve({ group })
@@ -1722,6 +1781,118 @@ export const ThreadListNoDeps = ThreadListDef.make({
               .class(styles.unread)
               .children(`${count > 99 ? '99+' : count} notified`),
           ]
+    }
+
+    /**
+     * DSH's filters popover (\"All threads ▾\"): the presets with every thread's count, the list's order and grouping,
+     * and Select threads. A radio item keeps the popover open, as DSH's does; a preset closes it.
+     */
+    const filtersMenu = () => {
+      const counts = model.counts
+      const presets: ReadonlyArray<{ readonly value: ThreadFilter; readonly label: string; readonly count: number | null }> = [
+        { value: 'all', label: 'All threads', count: counts?.all ?? null },
+        { value: 'working', label: 'Working', count: counts?.working ?? null },
+        { value: 'unread', label: 'Unread', count: counts?.unread ?? null },
+        { value: 'done', label: 'Done', count: counts?.done ?? null },
+        { value: 'archived', label: 'Archived', count: counts?.archived ?? null },
+      ]
+      const sorts = [
+        { value: 'recent', label: 'Newest first' },
+        { value: 'oldest', label: 'Oldest first' },
+        { value: 'title', label: 'By title' },
+      ] as const
+      const groups = [
+        { value: 'state', label: 'Group by state' },
+        { value: 'project', label: 'Group by project' },
+      ] as const
+      const selectable = model.filter !== 'archived' && model.threads.length > 0
+      const items = [
+        ...presets.map(preset => ({ value: `filter:${preset.value}`, label: preset.label })),
+        ...sorts.map(sort => ({ value: `sort:${sort.value}`, label: sort.label })),
+        ...groups.map(group => ({ value: `group:${group.value}`, label: group.label })),
+        ...(selectable ? [{ value: 'select', label: model.selecting ? 'Done selecting' : 'Select threads' }] : []),
+      ]
+      const picked = (value: string): ThreadListMessage | undefined => {
+        const [kind, option] = value.split(':')
+        if (kind === 'filter' && Schema.is(ThreadFilter)(option)) return ThreadListMessage.ChoseFilter({ filter: option })
+        if (kind === 'sort' && Schema.is(ThreadSort)(option)) return ThreadListMessage.ChoseSort({ sort: option })
+        if (kind === 'group' && Schema.is(ThreadGroup)(option)) return ThreadListMessage.ChoseGroup({ group: option })
+        return value === 'select' ? ThreadListMessage.ToggledSelecting() : undefined
+      }
+      const current = presets.find(preset => preset.value === model.filter)?.label ?? 'All threads'
+      const radio = (menu: RowMenuParts, value: string, label: string, count: number | null, closeOnClick: boolean) =>
+        menu
+          .radioItem({ element: h.div, value, closeOnClick })
+          .class(styles.menuEntry)
+          .attr('data-list-option', value)
+          .children(
+            h.span.class(classes(styles.menuLabel, truncate)).children(label),
+            ...(count === null ? [] : [h.span.class(styles.menuCount).children(String(count))]),
+            h.span.class(styles.menuCheck).children(menu.radioItemIndicator({ element: h.span.class(iconMasks.check), value }) ?? []),
+          )
+      return Menu(h, {
+        key: 'list-filters',
+        props: { open: model.filtersOpen, id: 'thread-filters-menu', items, side: 'bottom', align: 'end' },
+        onEmit: {
+          Picked: ({ value }) => picked(value),
+          Highlighted: () => undefined,
+          RequestedQuery: () => undefined,
+          Settled: () => undefined,
+          RequestedOpen: () => ThreadListMessage.ToggledFilters({ open: true }),
+          RequestedClose: () => ThreadListMessage.ToggledFilters({ open: false }),
+        },
+        view: (menu: RowMenuParts) =>
+          h.div.class(styles.filtersBox).children(
+            menu
+              .trigger({ element: h.button })
+              .attr('type', 'button')
+              .attr('id', 'thread-filters')
+              .attr('data-filter', model.filter)
+              .attr('data-sort', model.sort)
+              .attr('data-group', model.group)
+              .class(styles.picker)
+              .children(h.span.class(iconMasks.filter).attr('aria-hidden', 'true'), h.span.class(truncate).children(current)),
+            menu.positioner(h.div.class(styles.menuPositioner)).children(
+              menu
+                .popup(h.div.class(classes(styles.menuPopup, styles.filtersPopup)))
+                .attr('aria-label', 'Filters')
+                .children(
+                  h.div.class(styles.menuHead).children(
+                    h.span.children('Filters'),
+                    Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ResetList() })
+                      .attr('id', 'thread-filters-reset')
+                      .class(buttonClasses.ghostSm)
+                      .children('Reset'),
+                  ),
+                  h.div.class(styles.menuHeading).children('Presets'),
+                  menu
+                    .radioGroup({ element: h.div, value: `filter:${model.filter}` })
+                    .children(...presets.map(preset => radio(menu, `filter:${preset.value}`, preset.label, preset.count, true))),
+                  menu.separator(h.div.class(styles.menuSeparator)),
+                  h.div.class(styles.menuHeading).children('Thread list'),
+                  menu
+                    .radioGroup({ element: h.div, value: `sort:${model.sort}` })
+                    .children(...sorts.map(sort => radio(menu, `sort:${sort.value}`, sort.label, null, false))),
+                  menu
+                    .radioGroup({ element: h.div, value: `group:${model.group}` })
+                    .children(...groups.map(group => radio(menu, `group:${group.value}`, group.label, null, false))),
+                  ...(selectable
+                    ? [
+                        menu.separator(h.div.class(styles.menuSeparator)),
+                        menu
+                          .item({ element: h.div, value: 'select' })
+                          .class(styles.menuEntry)
+                          .attr('data-list-option', 'select')
+                          .children(
+                            h.span.class(iconMasks.check).attr('aria-hidden', 'true'),
+                            h.span.class(styles.menuLabel).children(model.selecting ? 'Done selecting' : 'Select threads'),
+                          ),
+                      ]
+                    : []),
+                ),
+            ),
+          ),
+      })
     }
 
     const projectPicker = () => {
@@ -2044,7 +2215,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
       return 'idle'
     }
 
-    const stateSection = (section: Section, threads: ReadonlyArray<Thread>) => {
+    const stateSection = (section: Section, threads: ReadonlyArray<Thread>, count: number) => {
       const key = `section:${section}`
       // The Archived view holds archived rows only: its section starts open there.
       const folded = foldedSections.includes(section) && !(section === 'archived' && model.filter === 'archived')
@@ -2063,7 +2234,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
             .on('click', ThreadListMessage.ToggledProject({ project: key }))
             .children(
               h.span.class(classes(styles.groupLabel, truncate)).children(sectionTitles[section]),
-              h.span.class(styles.groupCount).children(String(threads.length)),
+              h.span.class(styles.groupCount).children(String(count)),
               h.span.class(classes(iconMasks.chevron, collapsed ? false : styles.groupChevronOpen)).attr('aria-hidden', 'true'),
             ),
           ...(collapsed
@@ -2134,11 +2305,34 @@ export const ThreadListNoDeps = ThreadListDef.make({
               .class(styles.groups)
               .attr('aria-label', 'Search results')
               .children(...model.hits.map(hitRow))
-      const threads = ThreadRow.drawnThreads(model.threads, model.filter, model.unread)
+      const drawn = ThreadRow.drawnThreads(model.threads, model.filter, model.unread)
+      // Working and Done read the rows' facts: the presets DSH adds over the plain page.
+      const threads =
+        model.filter === 'working'
+          ? drawn.filter(thread => stateOf(thread.id) === 'working' || stateOf(thread.id) === 'waiting')
+          : model.filter === 'done'
+            ? drawn.filter(thread => model.facts[thread.id]?.done === true)
+            : drawn
       const ordered = ThreadRow.orderThreads(threads, model.sort)
+      // Every thread's count when the list shows every thread (DSH's \"Done 295\" over rows that are not loaded), else the
+      // rows drawn: a search or a preset narrows them, and a count of every thread would not be theirs.
+      const counted = model.filter === 'all' && model.counts !== null ? model.counts : null
+      // Never below the rows drawn: a count read a moment before a turn started must not hide the row it now holds.
+      const countOf = (section: Section, inside: number) => {
+        if (counted === null) return inside
+        const server = {
+          pinned: counted.pinned,
+          active: counted.working,
+          done: counted.done,
+          archived: 0,
+          idle: counted.all - counted.pinned - counted.working - counted.done,
+        }[section]
+        return Math.max(inside, server)
+      }
       const sections = sectionOrder.flatMap(section => {
         const inside = ordered.filter(thread => sectionOf(thread) === section)
-        return inside.length === 0 ? [] : [stateSection(section, inside)]
+        const count = countOf(section, inside.length)
+        return count === 0 ? [] : [stateSection(section, inside, count)]
       })
       return h.ul
         .attr('id', 'threads')
@@ -2159,21 +2353,6 @@ export const ThreadListNoDeps = ThreadListDef.make({
         )
     }
 
-    /**
-     * Selection mode is offered only where there is something to archive: the Archived view is read-only, so it shows
-     * no toggle at all rather than a mode whose action could never run.
-     */
-    const selectionToggle = () =>
-      model.filter === 'archived' || model.threads.length === 0
-        ? []
-        : [
-            Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ToggledSelecting() })
-              .attr('id', 'thread-select')
-              .attr('aria-pressed', model.selecting ? 'true' : 'false')
-              .class(classes(buttonClasses.ghost, styles.newThread))
-              .children(h.span.class(iconMasks.check).attr('aria-hidden', 'true'), model.selecting ? 'Done selecting' : 'Select threads'),
-          ]
-
     /** The bar the mode adds: how many rows the batch holds, and the one button that runs it. */
     const selectionBar = () =>
       model.selecting
@@ -2190,6 +2369,12 @@ export const ThreadListNoDeps = ThreadListDef.make({
                   .attr('id', 'archive-selected')
                   .class(buttonClasses.primarySm)
                   .children('Archive selected'),
+                // The mode is entered from the filters popover (Select threads) and left here.
+                Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ToggledSelecting() })
+                  .attr('id', 'thread-select')
+                  .attr('aria-pressed', 'true')
+                  .class(buttonClasses.ghostSm)
+                  .children('Done'),
               ),
           ]
         : []
@@ -2267,49 +2452,13 @@ export const ThreadListNoDeps = ThreadListDef.make({
             .on('input', ({ value }) => ThreadListMessage.TypedQuery({ value }))
             .on('keydown', ({ key }) => (key === 'Escape' ? ThreadListMessage.ClearedQuery() : undefined), { preventDefault: true }),
         ),
-        // DSH's project picker: every project, or one, chosen from a list the person can search.
-        model.compact ? null : projectPicker(),
-        // The compact landing leaves the sort and the filter to the dock's own list: the rows are what it is for.
-        model.compact
-          ? null
-          : h.div.class(styles.controls).children(
-              h.select
-                .attr('id', 'thread-sort')
-                .attr('aria-label', 'Sort threads')
-                .class(styles.control)
-                .value(model.sort)
-                .on('change', ({ value }) => ThreadListMessage.ChoseSort({ sort: value === 'oldest' ? 'oldest' : value === 'title' ? 'title' : 'recent' }))
-                .children(
-                  h.option.attr('value', 'recent').children('Newest'),
-                  h.option.attr('value', 'oldest').children('Oldest'),
-                  h.option.attr('value', 'title').children('Title'),
-                ),
-              h.select
-                .attr('id', 'thread-group')
-                .attr('aria-label', 'Group threads')
-                .class(styles.control)
-                .value(model.group)
-                .on('change', ({ value }) => ThreadListMessage.ChoseGroup({ group: value === 'project' ? 'project' : 'state' }))
-                .children(h.option.attr('value', 'state').children('By state'), h.option.attr('value', 'project').children('By project')),
-              h.select
-                .attr('id', 'thread-filter')
-                .attr('aria-label', 'Show threads')
-                .class(styles.control)
-                .value(model.filter)
-                .on('change', ({ value }) =>
-                  ThreadListMessage.ChoseFilter({ filter: value === 'unread' ? 'unread' : value === 'archived' ? 'archived' : 'all' }),
-                )
-                .children(
-                  h.option.attr('value', 'all').children('All'),
-                  h.option.attr('value', 'unread').children('Unread'),
-                  h.option.attr('value', 'archived').children('Archived'),
-                ),
-            ),
+        // DSH's toolbar: the project picker, then the filters popover (presets with counts, the list's order and
+        // grouping, Select threads). The compact landing leaves both to the dock's own list: the rows are what it is for.
+        model.compact ? null : h.div.class(styles.toolbar).children(projectPicker(), filtersMenu()),
         Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
           .attr('id', 'new-thread')
           .class(classes(buttonClasses.ghost, styles.newThread))
           .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), 'New thread'),
-        ...selectionToggle(),
         model.error === ''
           ? h.p.attr('id', 'thread-list-error').children('')
           : h.p.attr('id', 'thread-list-error').class(inlineError).attr('role', 'alert').children(model.error),

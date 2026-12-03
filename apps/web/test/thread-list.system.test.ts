@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, openThreads, platform, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { listOption, openSession, openThreads, platform, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * The sidebar's thread list as an Effect UI island (`plans/30-effect-ui.md`, phase 3): its rows, its search, the
@@ -121,7 +121,7 @@ describe('archiving a selection of threads', () => {
           yield* paths.shoot(page, 'thread-archive-selected-desktop-01-three-rows.png')
 
           // The selection mode is offered where rows can be archived, and each drawn row gets its own named checkbox.
-          yield* Effect.promise(() => page.locator('#thread-select').click())
+          yield* listOption(page, 'select')
           for (const title of titles) yield* seeVisible(page, `#threads [aria-label="Select ${title}"]`)
 
           // Two rows, from the keyboard: the third is never in the batch.
@@ -168,8 +168,8 @@ describe('archiving a selection of threads', () => {
           const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
           const mobile = yield* open(phone)
           yield* openThreads(mobile, phone)
-          yield* seeVisible(mobile, '#thread-select')
-          yield* Effect.promise(() => mobile.locator('#thread-select').click())
+          yield* seeVisible(mobile, '#thread-filters')
+          yield* listOption(mobile, 'select')
           const box = mobile.getByRole('checkbox', { name: 'Select Batch gamma', exact: true })
           yield* Effect.promise(() => box.waitFor({ state: 'visible', timeout: 0 }))
           // The label around the box is the target a thumb hits; the box itself stays a checkbox, not a slab.
@@ -218,7 +218,7 @@ describe('the thread list controls on a phone', () => {
           yield* seeVisible(page, '#threads')
 
           // The two scope controls in the list's head: drawn by the app, not the browser, and a finger picks them.
-          for (const control of ['#thread-sort', '#thread-filter']) {
+          for (const control of ['#thread-project', '#thread-filters']) {
             yield* seeVisible(page, control)
             const drawn = yield* Effect.promise(() => page.locator(control).getAttribute('class'))
             assert.isAbove((drawn ?? '').length, 0, `${control} is drawn by the app, not left a native control`)
@@ -228,7 +228,7 @@ describe('the thread list controls on a phone', () => {
           yield* paths.shoot(page, 'thread-list-controls-phone-01-sort-filter.png')
 
           // The batch's pick control: the label around the box is what a thumb hits, and it holds the named checkbox.
-          yield* Effect.promise(() => page.locator('#thread-select').click())
+          yield* listOption(page, 'select')
           const pick = page.locator('#threads [data-pick]').first()
           yield* seeVisible(page, '#threads [data-pick]')
           const target = yield* Effect.promise(() => pick.boundingBox())

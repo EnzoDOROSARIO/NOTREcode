@@ -232,5 +232,6 @@ Calls made (DSH's, the owner asleep):
 | Slice | State | Branch | Notes |
 | ----- | ----- | ------ | ----- |
 | L1    | ◐     | `tl-l1-row-menu` | The floating row menu above, with icons and key hints; hover Done is a circle-check icon with its tooltip. `LoadThreadsPage` became a switch: a page read before an archive could land after it and draw the archived row again (`thread-list-archived` failed 2 runs in 6, then 8 of 8 passed). |
+| L2    | ◐     | `tl-l2-filters` | DSH's \"All threads ▾\" beside the project picker: a popover (ui-kit `Menu`, radio items) with the presets and every thread's count (All, Working, Unread, Done, Archived; `threads.counts`, which agent-loop fills with Working), the order and the grouping, Select threads, and Reset. The three selects and the Select threads button go; selection mode is left from its own bar (Done). Section headers count every thread while the list shows all of them, never below the rows drawn. Board and Sidebar settings are not in it: the rail already holds both. |
 
-Resume here: L2 (filters popover with server counts).
+Resume here: L3 (subagents nested under their parent, orphans and empty drafts grouped, host on idle rows, No project).

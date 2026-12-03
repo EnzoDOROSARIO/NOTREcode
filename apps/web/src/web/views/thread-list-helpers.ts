@@ -89,7 +89,8 @@ const orderThreads = (threads: ReadonlyArray<Thread>, sort: ThreadSort): Readonl
 
 /**
  * The threads the list draws for its `filter`: every unarchived one, the ones carrying unread rows, or the archived
- * ones. An archived thread is read-only, so it is never in the other two.
+ * ones. An archived thread is read-only, so it is never in the others. Working and Done read the rows' facts, so the
+ * list narrows those itself; here they are every unarchived thread.
  */
 const drawnThreads = (threads: ReadonlyArray<Thread>, filter: ThreadFilter, unread: ReadonlyArray<{ readonly thread: string | null }>): ReadonlyArray<Thread> =>
   filter === 'archived'

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, openThreads, platform, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { listOption, openSession, openThreads, platform, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * Purging from the Archived view on the real app (VISION §16.33's web half): an archived row's own menu offers Purge,
@@ -33,7 +33,7 @@ const thread = (page: Page, title: string, answer: string) =>
   })
 
 /** The list's own filter control, the one a person uses: a `change` on the select. */
-const filterTo = (page: Page, value: 'all' | 'unread' | 'archived') => Effect.promise(() => page.selectOption('#thread-filter', value))
+const filterTo = (page: Page, value: 'all' | 'unread' | 'archived') => listOption(page, `filter:${value}`)
 
 /** Waits until a row leaves the list it was drawn in. */
 const gone = (page: Page, title: string) => Effect.promise(() => rowOf(page, title).waitFor({ state: 'detached', timeout: 5_000 }))
@@ -98,7 +98,7 @@ describe('purge from an archived row', () => {
           const page = yield* open(phone)
           yield* openThreads(page, phone)
           yield* ready(page)
-          yield* seeVisible(page, '#thread-filter')
+          yield* seeVisible(page, '#thread-filters')
 
           // Only an archived row offers Purge: a live row's menu has no such item to press.
           yield* seeText(page, '#threads [data-thread]', 'Kept thread')

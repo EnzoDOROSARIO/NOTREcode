@@ -18,8 +18,11 @@ export type UrlPatch = Readonly<Record<string, string | null>>
 export const ThreadSort = Schema.Literals(['recent', 'oldest', 'title'])
 export type ThreadSort = typeof ThreadSort.Type
 
-/** Which threads the list draws: every unarchived one (the default), the unread ones, or the archived ones. */
-export const ThreadFilter = Schema.Literals(['all', 'unread', 'archived'])
+/**
+ * Which threads the list draws (DSH's presets): every unarchived one (the default), the ones a turn works on, the
+ * unread ones, the done ones, or the archived ones.
+ */
+export const ThreadFilter = Schema.Literals(['all', 'working', 'unread', 'done', 'archived'])
 export type ThreadFilter = typeof ThreadFilter.Type
 
 /** How the list groups its rows: DSH's state sections (the default), or one group per project. */

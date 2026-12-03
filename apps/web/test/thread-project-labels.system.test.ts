@@ -4,7 +4,7 @@ import type { Thread } from '@maocode/threads/contracts'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { ThreadRow } from '../src/web/views/thread-list-helpers.ts'
-import { openSession, openThreads, platform, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
+import { listOption, openSession, openThreads, platform, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * VISION §10.17: two projects whose folder name is the same must still read as two groups. A person with `/work/alpha/web`
@@ -130,7 +130,7 @@ describe('two project folders with the same name in the thread list', () => {
 
           const page = yield* open(desktop)
           // The project headers are the list's other grouping (DSH's state sections are the default).
-          yield* Effect.promise(() => page.selectOption('#thread-group', 'project'))
+          yield* listOption(page, 'group:project')
           yield* ready(page)
           // Two threads, one per `/web` folder, recorded through the app's own `threads.create`.
           const create = yield* door(page)

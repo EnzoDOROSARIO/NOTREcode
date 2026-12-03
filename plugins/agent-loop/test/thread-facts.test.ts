@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { threadsFacts } from '@maocode/threads/facts'
+import { threadsCounts, threadsFacts, threadsMark } from '@maocode/threads/facts'
 import { threadsSee } from '@maocode/threads/seen'
 import { Deferred, Effect, type Scope } from 'effect'
 import { agentRun } from '../src/index.ts'
@@ -45,6 +45,12 @@ describe('threads.facts', () => {
           assert.deepInclude(byId.get(quick.id), { state: 'idle', activity: '', unread: true, jobs: 0, subagents: 0 }, 'the answer came after the caller read')
           assert.deepInclude(byId.get(held.id), { state: 'working', activity: 'Using fixture.wait' })
           assert.deepInclude(byId.get('no-such-thread'), { state: 'idle', unread: false }, 'a missing thread keeps the defaults')
+          // The list's counts, over every thread: one works, both have news since their reader's place, and marks move them.
+          assert.deepStrictEqual(yield* kernel.invoke(threadsCounts, {}), { all: 2, archived: 0, pinned: 0, done: 0, unread: 2, working: 1 })
+          yield* kernel.invoke(threadsMark, { thread: quick.id, done: true })
+          yield* kernel.invoke(threadsMark, { thread: held.id, pinned: true })
+          assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { pinned: 1, done: 1 })
+          assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: '/no/such/project' }), { all: 0, working: 0 })
           yield* Deferred.succeed(gates.release, undefined)
           yield* settled(held.run.runId)
         }),
