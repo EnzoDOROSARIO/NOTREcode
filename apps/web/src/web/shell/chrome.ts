@@ -425,7 +425,30 @@ const sidebarTop = <M>(h: Html.H<M>, options: { readonly collapsed: boolean; rea
           ]),
     )
 
+const panelToggleStyles = { wide: css.class({ phone: { display: 'none' } }), mirrored: css.class({ transform: 'scaleX(-1)' }) }
+
+/**
+ * DSH's right-panel toggle at the end of the main view's top bar (owner round 4, r4-img8). With nothing on the right it is
+ * disabled, and its tip says how a panel gets there.
+ */
+const panelToggle = <M>(h: Html.H<M>, options: { readonly open: boolean; readonly empty: boolean; readonly toggle: M }) =>
+  h.button
+    .attr('type', 'button')
+    .attr('id', scopedId('right-panel-toggle'))
+    .attr('aria-label', options.open ? 'Hide the right panel' : 'Show the right panel')
+    .attr('aria-pressed', String(options.open))
+    .attr(
+      'data-tip',
+      options.empty ? 'No panel on the right yet: drag a tab or a thread there' : options.open ? 'Hide the right panel' : 'Show the right panel',
+    )
+    .attr('aria-disabled', options.empty ? 'true' : undefined)
+    .attr('data-tip-side', 'bottom')
+    .class(classes(buttonClasses.iconHeader, panelToggleStyles.wide))
+    .on('click', () => (options.empty ? undefined : options.toggle))
+    .children(h.span.class(classes(iconMasks.sidebar, panelToggleStyles.mirrored)).attr('aria-hidden', 'true'))
+
 export class ShellChrome {
+  static readonly panelToggle = panelToggle
   static readonly sidebarTop = sidebarTop
   static readonly button = shellButton
   static readonly appControls = appControls

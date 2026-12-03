@@ -59,6 +59,8 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.header, 'core:budget', 300),
   coreItem(ThreadRegions.header, 'core:actions', 400),
   coreItem(ThreadRegions.header, 'core:run-state', 500),
+  // DSH's top bar ends with the right panel's toggle (owner round 4, r4-img8).
+  coreItem(ThreadRegions.header, 'core:trail', 600),
   coreItem(ThreadRegions.body, 'core:landing', 100),
   coreItem(ThreadRegions.body, 'core:onboarding', 200),
   coreItem(ThreadRegions.body, 'core:timeline', 300),

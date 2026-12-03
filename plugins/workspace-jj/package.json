@@ -12,7 +12,8 @@
     "./ui/vcs-history": "./src/ui/vcs-history.ts",
     "./cli/workspaces": "./src/cli/workspaces.ts",
     "./tui/pull-requests": "./src/tui/pull-requests.ts",
-    "./tui/workspaces": "./src/tui/workspaces.ts"
+    "./tui/workspaces": "./src/tui/workspaces.ts",
+    "./ui/workspace-chip": "./src/ui/workspace-chip.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

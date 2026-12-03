@@ -1,6 +1,7 @@
 import { Component, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import type { Panel } from '@maocode/docklayout/tree'
+import { Layouts } from '@maocode/docklayout/tree'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import type { makeLayoutView } from '@maocode/docklayout/ui/view'
 import { ModelChanges } from '@maocode/threads/contracts'
@@ -87,6 +88,12 @@ const TipsHostChild = Component.lazy('TipsHost', () => import('./tips-host.ts').
 const SettingsDialogChild = Component.lazy('SettingsDialog', () => import('./settings-dialog.ts').then(module => module.SettingsDialog))
 
 const identity = (message: ShellMessage) => message
+/** Whether the right side area holds a panel and shows it: DSH's top bar toggle says Hide then. */
+const rightDockOpen = (model: ShellModel) => {
+  const right = Layouts.docksOf(model.panels.layout).right
+  return right.group !== null && !right.collapsed
+}
+
 const toPanels = (message: Parameters<typeof ShellMessage.GotPanelsMessage>[0]['message']) => ShellMessage.GotPanelsMessage({ message })
 
 const styles = {
@@ -244,6 +251,13 @@ export const makeShellView = (options: ShellViewOptions) => {
     return {
       panel,
       wrap: (message: Parameters<typeof ShellMessage.GotThreadsMessage>[0]['message']) => ShellMessage.GotThreadsMessage({ key: panel, message }),
+      // DSH's top bar ends with the right panel's toggle; a phone has no right panel beside the thread.
+      trail: (): Content =>
+        ShellChrome.panelToggle(h, {
+          open: rightDockOpen(model),
+          empty: Layouts.docksOf(model.panels.layout).right.group === null,
+          toggle: toPanels(LayoutMessage.ToggledDock({ side: 'right' })),
+        }),
       lead: (): Content => ShellChrome.drawerButton(h, model, { id: scopedId('open-sidebar'), wrap: identity }),
       // DSH's model seat beside Send: "model · effort ⌄"; the picker opens above the card, from the focused tab's chip.
       model: (): Content =>

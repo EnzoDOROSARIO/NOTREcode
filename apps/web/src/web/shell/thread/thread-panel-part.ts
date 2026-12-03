@@ -476,6 +476,8 @@ const styles = {
 /** What the shell draws into a panel: its own chrome (sidebar toggle, model picker chip, budgets) and plugin slots. */
 interface ThreadPanelInputs<M, RS = never> {
   readonly lead: () => View.Content<M, RS>
+  /** The header's last control: the shell's right-panel toggle (DSH's top bar). */
+  readonly trail: () => View.Content<M, RS>
   /** The model and effort chip in the composer's control row: it opens the shell's picker. */
   readonly model: () => View.Content<M, RS>
   readonly budget: () => View.Content<M, RS> | null
@@ -532,6 +534,7 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
   return h.header.class(classes(styles.header, phoneTargets)).children(
     inputs.region(ThreadRegions.header, {
       'core:lead': () => inputs.lead(),
+      'core:trail': () => inputs.trail(),
       'core:title': () =>
         h.h1
           .attr('id', scopedId('thread-title'))

@@ -30,6 +30,19 @@ export const pullRequestPanel = {
  * workspace root. `rail: true` gives it a tab in the left rail once per device, like DSH's Jujutsu page; two panels keep
  * their own selection and filter.
  */
+/**
+ * DSH's workspace chip in the main view's top bar (owner round 4): where the focused thread works, and the way to its
+ * history. A slot item of the thread header, before the thread's ⋯ menu.
+ */
+export const workspaceChip = {
+  _tag: 'SlotItem',
+  plugin: 'workspace-jj',
+  slot: 'thread.header.actions',
+  id: 'workspace-jj.chip',
+  title: 'Workspace',
+  source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/workspace-chip' },
+} satisfies UiContribution
+
 export const vcsHistoryPanel = {
   _tag: 'PanelKind',
   plugin: 'workspace-jj',

@@ -37,6 +37,7 @@ const Host = Html.component({ name: 'ThreadPanelHost', model: ThreadPanelModel, 
   subscriptions: $ => ThreadPanelPart.subscriptions($.model, message => HostMessage.Panel({ message }), `${panel}/`),
   view: (h, model) =>
     ThreadPanelPart.view(h, model, {
+      trail: () => h.span.attr('data-trail', ''),
       lead: () =>
         h.button
           .attr('id', 'show-other')
