@@ -4,7 +4,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { BackupResult, RestorePlan } from '@maocode/runtime/backup-contracts'
 import { Effect } from 'effect'
-import { BackupMessage, BackupNoDeps, BackUp, PreviewRestore, Restore } from '../src/web/views/islands/backup-component.ts'
+import { AskConfirm, BackUp, BackupMessage, BackupNoDeps, PreviewRestore, Restore } from '../src/web/views/islands/backup-component.ts'
 
 /**
  * The Backup section (`plans/ui-parity.md` §4.12): back up the installation now (`installation.backup`), and restore an
@@ -102,17 +102,19 @@ describe('Backup on Effect UI', () => {
         .toExist()
         // The confirmation names the archive and the fact that files and the database are replaced.
         .click(button('Restore'))
-        .expect(Locator.attr('data-confirm', 'restore'))
-        .toExist()
-        .expect(Locator.text('/p/home/backups/maocode-20261126T201500Z.tar.gz'))
-        .toExist()
-        .click(Locator.attr('data-action', 'confirm'))
+        .expectExact(
+          AskConfirm.make({
+            title: 'Restore this archive?',
+            body: '/p/home/backups/maocode-20261126T201500Z.tar.gz: the files it lists are overwritten and its database replaces this one. Files it does not hold stay.',
+            confirmLabel: 'Restore',
+            danger: true,
+          }),
+        )
+        .resolve(AskConfirm, BackupMessage.Confirmed())
         .expectExact(Restore.make({ archive: '/p/home/backups/maocode-20261126T201500Z.tar.gz' }))
         .resolve(Restore, BackupMessage.Restored({ plan: plan({ applied: true }) }))
         .expect(Locator.text('Restart the runtime; the staged database is swapped in at the next start.'))
         .toExist()
-        .expect(Locator.attr('data-confirm', 'restore'))
-        .toBeAbsent()
     }),
   )
 
@@ -123,11 +125,8 @@ describe('Backup on Effect UI', () => {
         .click(button('Preview restore'))
         .resolve(PreviewRestore, BackupMessage.Previewed({ plan: plan({ archive: '/p/home/backups/a.tar.gz' }) }))
         .click(button('Restore'))
-        .expect(Locator.attr('data-confirm', 'restore'))
-        .toExist()
-        .click(Locator.attr('data-action', 'cancel'))
-        .expect(Locator.attr('data-confirm', 'restore'))
-        .toBeAbsent()
+        .resolve(AskConfirm, BackupMessage.Cancelled())
+        .expectNone()
         // Typing another archive drops the plan it no longer describes.
         .type(HtmlLocator.label('Archive'), '/p/home/backups/b.tar.gz')
         .expect(Locator.attr('data-restore-plan', ''))
@@ -151,7 +150,7 @@ describe('Backup on Effect UI', () => {
       const s = yield* Story.make(BackupNoDeps, {})
       s.send(BackupMessage.Previewed({ plan: plan() }))
       s.send(BackupMessage.ClickedRestore({ archive: plan().archive }))
-      s.send(BackupMessage.Confirmed())
+      s.resolve(AskConfirm, BackupMessage.Confirmed())
       s.resolve(Restore, BackupMessage.Failed({ message: 'ArchiveInvalid: not a readable maocode backup — pass the .tar.gz installation.backup wrote' }))
       assert.strictEqual(s.model.plan?.verified, true)
       assert.strictEqual(s.model.error, 'ArchiveInvalid: not a readable maocode backup — pass the .tar.gz installation.backup wrote')

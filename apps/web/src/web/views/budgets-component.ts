@@ -16,7 +16,9 @@ import {
 } from '@maocode/budgets/contracts'
 import { configSet } from '@maocode/config/contracts'
 import { runsResume, runsRetry, runsWatch } from '@maocode/runs/contracts'
-import { Context, Effect, Schema, Stream } from 'effect'
+import { Context, Effect, Layer, Schema, Stream } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
@@ -30,9 +32,6 @@ const Draft = Schema.Struct({ id: Schema.String, scope: BudgetScope, metric: Bud
 type Draft = typeof Draft.Type
 const DraftField = Schema.Literals(['id', 'scope', 'metric', 'window', 'limit'])
 type DraftField = typeof DraftField.Type
-
-/** Which resume a confirm holds: every run a budget holds (`runId: null`), or one of them, whose mode names its command. */
-const ResumeAsk = Schema.Struct({ id: Schema.String, runId: Schema.NullOr(Schema.String), mode: Schema.NullOr(HeldRun.fields.mode) })
 
 /**
  * Settings › Budgets as an Effect UI island (`effect-ui/island.ts`): every budget's spend in its window, held runs, and
@@ -138,6 +137,44 @@ const resumeThenLoad = <A, E>(client: Context.Service.Shape<typeof KernelClient>
     Effect.catch(error => Effect.succeed(BudgetsMessage.Failed({ message: describeError(error) }))),
   )
 
+/**
+ * Resuming spends again, so a person is always asked first, in the page dialog: the question names what it continues and
+ * the spend it is at; a yes is `ResumeConfirmed`, anything else leaves it held.
+ */
+export class AskResume extends Command.Service<AskResume>()('budgets/AskResume', {
+  args: { id: Schema.String, runId: Schema.NullOr(Schema.String), mode: Schema.NullOr(HeldRun.fields.mode), question: Schema.String },
+  success: BudgetsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({
+        id,
+        runId,
+        mode,
+        question,
+      }: {
+        readonly id: string
+        readonly runId: string | null
+        readonly mode: HeldRun['mode'] | null
+        readonly question: string
+      }) => {
+        const [title = question, ...rest] = question.split('? ')
+        return askPerson<typeof BudgetsMessage.Type>(dialogs, {
+          plugin: 'budgets',
+          title: `${title}?`,
+          body: rest.join('? '),
+          confirmLabel: 'Resume',
+          tone: 'primary',
+          yes: BudgetsMessage.ResumeConfirmed({ id, runId, mode }),
+          no: BudgetsMessage.ResumeCancelled(),
+          busy: message => BudgetsMessage.Failed({ message }),
+        })
+      }
+    }),
+  )
+}
+
 export class ResumeBudget extends Command.Service<ResumeBudget>()('budgets-island/ResumeBudget', {
   args: { id: Schema.String },
   success: BudgetsMessage,
@@ -222,21 +259,6 @@ const styles = {
     phone: { gridTemplateColumns: 'minmax(0, 1fr)', paddingInline: 1 },
   }),
   /** The confirm a resume asks for: what it costs, then the two answers. */
-  confirm: css.class({
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) auto',
-    alignItems: 'center',
-    gap: 1,
-    paddingBlock: 0.75,
-    paddingInline: 1.25,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    phone: { gridTemplateColumns: 'minmax(0, 1fr)', paddingInline: 1 },
-  }),
-  confirmText: css.class({ margin: 0, fontSize: 'sm' }),
   heldItem: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   note: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
   form: css.class({
@@ -277,8 +299,6 @@ const BudgetsModel = Schema.Struct({
   draft: Draft,
   busy: Schema.Boolean,
   error: Schema.String,
-  /** The resume a press asked for, waiting for its confirm; nothing is invoked while it is set. */
-  confirming: Schema.NullOr(ResumeAsk),
   /** What the last resume did, said inline; '' until one runs. */
   note: Schema.String,
 })
@@ -330,32 +350,8 @@ const resumeId = (statusId: string, runId: string | null) => (runId === null ? `
 const resumeAsk = (status: BudgetStatus, runId: string | null) =>
   `${runId === null ? `Resume ${status.held.length} held run${status.held.length === 1 ? '' : 's'}` : `Resume run ${runId}`}? ${status.id} is ${status.state}: ${amount(status.metric, status.spent)} of ${amount(status.metric, status.limit)} (${status.window}). ${runId === null ? 'Their' : 'Its'} next call is checked again.`
 
-/** Resuming spends again, so it is always asked: the confirm names what it continues, and Cancel leaves it held. */
-const resumeConfirm = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetStatus, runId: string | null, mode: HeldRun['mode'] | null) => {
-  const id = resumeId(status.id, runId)
-  return h.div
-    .attr('id', `${id}-ask`)
-    .attr('role', 'group')
-    .attr('aria-label', `Confirm resuming ${runId === null ? `the runs ${status.id} holds` : `run ${runId}`}`)
-    .class(styles.confirm)
-    .children(
-      h.p.class(styles.confirmText).children(resumeAsk(status, runId)),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: BudgetsMessage.ResumeConfirmed({ id: status.id, runId, mode }) })
-          .attr('id', `${id}-confirm`)
-          .class(buttonClasses.primarySm)
-          .children(model.busy ? 'Resuming…' : 'Resume'),
-        Button(h, { props: { type: 'button' }, onPress: BudgetsMessage.ResumeCancelled() })
-          .attr('id', `${id}-cancel`)
-          .class(buttonClasses.secondarySm)
-          .children('Cancel'),
-      ),
-    )
-})
-
 /** One run a budget holds: what paused or refused it, and the two-resume question that continues it. */
 const heldRun = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetStatus, run: HeldRun) => {
-  const asking = model.confirming !== null && model.confirming.id === status.id && model.confirming.runId === run.runId
   return h.li
     .key(`${status.id}:${run.runId}`)
     .attr('data-run', run.runId)
@@ -377,12 +373,10 @@ const heldRun = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetStatu
           .class(buttonClasses.secondarySm)
           .children(run.mode === 'paused' ? 'Resume' : 'Retry'),
       ),
-      ...(asking ? [resumeConfirm(h, model, status, run.runId, run.mode)] : []),
     )
 })
 
 const statusRow = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetStatus, entry: BudgetEntry | undefined) => {
-  const asking = model.confirming !== null && model.confirming.id === status.id && model.confirming.runId === null
   return h.li
     .key(`${status.id}:${status.subject ?? '*'}`)
     .class(styles.item)
@@ -429,7 +423,6 @@ const statusRow = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetSta
             : []),
         ),
       ),
-      ...(asking ? [resumeConfirm(h, model, status, null, null)] : []),
       ...(status.held.length === 0
         ? []
         : [
@@ -442,8 +435,7 @@ const statusRow = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetSta
 })
 
 export const BudgetsNoDeps = BudgetsDef.make({
-  init: $ =>
-    $.set({ available: 'loading', entries: [], statuses: [], draft: draftInitial, busy: false, error: '', confirming: null, note: '' }).run(LoadBudget.make()),
+  init: $ => $.set({ available: 'loading', entries: [], statuses: [], draft: draftInitial, busy: false, error: '', note: '' }).run(LoadBudget.make()),
   update: {
     Refresh: $ => $.run(LoadBudget.make()),
     Loaded: ($, { entries, statuses, note }) => $.evolve({ available: 'on', entries, statuses, busy: false, error: '', note: note ?? '' }),
@@ -457,14 +449,17 @@ export const BudgetsNoDeps = BudgetsDef.make({
             .run(SaveBudget.make({ draft: $.model.draft, enable: $.model.available === 'off' }))
             .emit(BudgetsEvents.Changed()),
     Removed: ($, { id }) => ($.model.busy ? $ : $.evolve({ busy: true }).run(RemoveBudget.make({ id })).emit(BudgetsEvents.Changed())),
-    ResumeAsked: ($, { id, runId, mode }) => ($.model.busy ? $ : $.evolve({ confirming: { id, runId, mode } })),
-    ResumeCancelled: $ => $.evolve({ confirming: null }),
+    ResumeAsked: ($, { id, runId, mode }) => {
+      const status = $.model.statuses.find(each => each.id === id)
+      return $.model.busy || status === undefined ? $ : $.run(AskResume.make({ id, runId, mode, question: resumeAsk(status, runId) }))
+    },
+    ResumeCancelled: $ => $,
     // A resume spends against a budget that is probably still exhausted: the confirm said so, and this is the press it asked for.
     ResumeConfirmed: ($, { id, runId, mode }) =>
       $.model.busy
         ? $
         : (runId === null || mode === null ? $.run(ResumeBudget.make({ id })) : $.run(ResumeHeldRun.make({ id, runId, mode })))
-            .evolve({ busy: true, confirming: null, note: '' })
+            .evolve({ busy: true, note: '' })
             .emit(BudgetsEvents.Changed()),
     AddAsked: $ => $.run(HtmlCommand.focus(BudgetIdField, () => BudgetsMessage.FormFocused())),
     FormFocused: $ => $,
@@ -569,4 +564,13 @@ export const BudgetsNoDeps = BudgetsDef.make({
 })
 
 /** Budgets on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */
-export const Budgets = BudgetsNoDeps.pipe(Component.provide([LoadBudget.layer, SaveBudget.layer, RemoveBudget.layer, ResumeBudget.layer, ResumeHeldRun.layer]))
+export const Budgets = BudgetsNoDeps.pipe(
+  Component.provide([
+    LoadBudget.layer,
+    SaveBudget.layer,
+    RemoveBudget.layer,
+    ResumeBudget.layer,
+    ResumeHeldRun.layer,
+    AskResume.layer.pipe(Layer.provide(PageDialog.layer)),
+  ]),
+)

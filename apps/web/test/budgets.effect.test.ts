@@ -6,7 +6,16 @@ import { assert, describe, it } from '@effect/vitest'
 import { BudgetEntry, BudgetStatus } from '@maocode/budgets/contracts'
 import { Effect, Schema } from 'effect'
 import scenes from '../../../plugins/budgets/ui/scenes.ts'
-import { BudgetsEvents, BudgetsMessage, BudgetsNoDeps, LoadBudget, RemoveBudget, ResumeBudget, SaveBudget } from '../src/web/views/budgets-component.ts'
+import {
+  AskResume,
+  BudgetsEvents,
+  BudgetsMessage,
+  BudgetsNoDeps,
+  LoadBudget,
+  RemoveBudget,
+  ResumeBudget,
+  SaveBudget,
+} from '../src/web/views/budgets-component.ts'
 
 /**
  * The Budgets section (`plans/sandbox.md` chunk A, `plans/ui-parity.md`): every budget's spend in its window, the runs a
@@ -86,11 +95,8 @@ describe('Budgets on Effect UI', () => {
         .expect(Locator.attr('data-state', 'exhausted'))
         .toExist()
         .click(Locator.attr('id', 'resume-monthly-spend'))
-        // Resuming spends, so the row asks first: nothing is pending until the confirm is pressed.
-        .expectNone()
-        .expect(Locator.text('monthly-spend is exhausted: $5.2000 of $5.0000 (month)'))
-        .toExist()
-        .click(Locator.attr('id', 'resume-monthly-spend-confirm'))
+        // Resuming spends, so a person is asked first in the page dialog: nothing runs before their yes.
+        .resolve(AskResume, BudgetsMessage.ResumeConfirmed({ id: 'monthly-spend', runId: null, mode: null }))
         .expectExact(ResumeBudget.make({ id: 'monthly-spend' }))
         .emitted(BudgetsEvents.Changed())
         // Resumed: the run is no longer held, so the row drops its button and the scene's other two rows stay.

@@ -2,7 +2,9 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { Checkpoint, CheckpointDiffResult, checkpointsDiff, checkpointsList, checkpointsRewind, RewindResult } from '@maocode/checkpoints/contracts'
-import { Effect, Schema } from 'effect'
+import { Effect, Layer, Schema } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { inlineError, settingsNote, settingsPanel, srOnly } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents, IslandParams } from '@maocode/web-plugin'
@@ -88,6 +90,39 @@ export class LoadDiff extends Command.Service<LoadDiff>()('checkpoints-island/Lo
 }
 
 /** Restore the files and fork the conversation at one checkpoint: both halves the CLI's rewind does, confirmed first. */
+/** Rewind asks first: a person answers it in the page dialog, and their answer is `Confirmed` or `Cancelled`. */
+export class AskConfirm extends Command.Service<AskConfirm>()('checkpoints-island/AskConfirm', {
+  args: { title: Schema.String, body: Schema.String, confirmLabel: Schema.String, danger: Schema.Boolean },
+  success: CheckpointsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({
+        title,
+        body,
+        confirmLabel,
+        danger,
+      }: {
+        readonly title: string
+        readonly body: string
+        readonly confirmLabel: string
+        readonly danger: boolean
+      }) =>
+        askPerson<typeof CheckpointsMessage.Type>(dialogs, {
+          plugin: 'checkpoints',
+          title,
+          body,
+          confirmLabel,
+          tone: danger ? 'danger' : 'primary',
+          yes: CheckpointsMessage.Confirmed(),
+          no: CheckpointsMessage.Cancelled(),
+          busy: message => CheckpointsMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
 export class Rewind extends Command.Service<Rewind>()('checkpoints-island/Rewind', {
   args: { checkpointId: Schema.String },
   success: CheckpointsMessage,
@@ -141,18 +176,6 @@ const styles = {
   diffPending: css.class({ display: 'flex', flexDirection: 'column', gap: 1, paddingBlock: 0.75 }),
   diffPendingBar: css.class({ height: '12px', borderRadius: 'xs', backgroundColor: 'bg-muted', animation: 'pulse 1.6s ease-in-out infinite' }),
   diffPendingBarShort: css.class({ width: '54%' }),
-  confirm: css.class({
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 1.5,
-    paddingBlock: 1.25,
-    paddingInline: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'danger',
-    borderRadius: 'md',
-  }),
 }
 
 const CheckpointsModel = Schema.Struct({
@@ -198,8 +221,6 @@ const rewindNotice = (result: RewindResult): string => {
     parts.push(`Conversation forked at seq ${result.conversation.messageSeq}: continue in thread ${result.conversation.threadId}.`)
   return parts.join(' ')
 }
-
-const pendingOf = (model: CheckpointsModel, checkpointId: string) => model.pending === checkpointId
 
 /** `checkpoints.diff`: the files it would restore, the patch since the checkpoint, and the messages posted after it. */
 const diffView = CheckpointsDef.fragment((h, model: CheckpointsModel) => {
@@ -248,30 +269,6 @@ const pendingDiffView = CheckpointsDef.fragment((h, checkpointId: string) =>
     ),
 )
 
-/** Rewind asks first: it restores files and forks the conversation, and nothing is discarded without the answer. */
-const confirmView = CheckpointsDef.fragment((h, pending: string) =>
-  h.div
-    .attr('data-confirm-rewind', pending)
-    .attr('role', 'alertdialog')
-    .attr('aria-label', 'Rewind to the checkpoint')
-    .class(styles.confirm)
-    .children(
-      h.p
-        .class(settingsNote)
-        .children('Rewind to here? The files are restored and the conversation continues in a fork; messages after this checkpoint stay in this thread.'),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button' }, onPress: CheckpointsMessage.Confirmed() })
-          .attr('data-action', 'confirm')
-          .class(buttonClasses.danger)
-          .children('Rewind'),
-        Button(h, { props: { type: 'button' }, onPress: CheckpointsMessage.Cancelled() })
-          .attr('data-action', 'cancel')
-          .class(buttonClasses.secondarySm)
-          .children('Cancel'),
-      ),
-    ),
-)
-
 /** One checkpoint: its moment, its seq, what it covers, and the two actions it offers. */
 const rowView = CheckpointsDef.fragment((h, model: CheckpointsModel, checkpoint: CheckpointRow) =>
   h.li
@@ -296,7 +293,6 @@ const rowView = CheckpointsDef.fragment((h, model: CheckpointsModel, checkpoint:
           .children('Rewind to here'),
       ),
       model.diffOf === checkpoint.id ? (model.diffLoading ? pendingDiffView(h, checkpoint.id) : diffView(h, model)) : [],
-      pendingOf(model, checkpoint.id) ? confirmView(h, checkpoint.id) : [],
     ),
 )
 
@@ -312,7 +308,15 @@ export const CheckpointsNoDeps = CheckpointsDef.make({
     LoadedDiff: ($, { checkpointId, diff }) => (checkpointId === $.model.diffOf ? $.evolve({ diff, diffLoading: false }) : $.evolve({})),
     DiffFailed: ($, { checkpointId, message }) => (checkpointId === $.model.diffOf ? $.evolve({ diffLoading: false, error: message }) : $.evolve({})),
     ClickedDiff: ($, { checkpointId }) => $.evolve({ diffOf: checkpointId, diff: null, diffLoading: true }).run(LoadDiff.make({ checkpointId })),
-    ClickedRewind: ($, { checkpointId }) => $.evolve({ pending: checkpointId, notice: '' }),
+    ClickedRewind: ($, { checkpointId }) =>
+      $.evolve({ pending: checkpointId, notice: '' }).run(
+        AskConfirm.make({
+          title: 'Rewind to this checkpoint?',
+          body: 'The files are restored and the conversation continues in a fork; messages after this checkpoint stay in this thread.',
+          confirmLabel: 'Rewind',
+          danger: true,
+        }),
+      ),
     Cancelled: $ => $.evolve({ pending: null }),
     Confirmed: $ => {
       const pending = $.model.pending
@@ -366,4 +370,6 @@ export const CheckpointsNoDeps = CheckpointsDef.make({
 export const CheckpointsEvents = IslandEvents
 
 /** Checkpoints on Effect UI: its Commands read and write through the page's connection, provided by the island. */
-export const Checkpoints = CheckpointsNoDeps.pipe(Component.provide([LoadCheckpoints.layer, LoadDiff.layer, Rewind.layer], { local: true }))
+export const Checkpoints = CheckpointsNoDeps.pipe(
+  Component.provide([LoadCheckpoints.layer, LoadDiff.layer, Rewind.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))], { local: true }),
+)

@@ -4,7 +4,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { RestorePlan } from '@maocode/runtime/backup-contracts'
 import { Effect } from 'effect'
-import { BackupMessage, BackupNoDeps, PreviewRestore, Restore } from '../src/web/views/islands/backup-component.ts'
+import { AskConfirm, BackupMessage, BackupNoDeps, PreviewRestore, Restore } from '../src/web/views/islands/backup-component.ts'
 
 /**
  * A restore preview belongs to the exact archive the reader asked for
@@ -57,8 +57,10 @@ describe('Backup restore preview targets one archive', () => {
         .send(BackupMessage.ClickedPreview())
         .resolve(PreviewRestore, BackupMessage.Previewed({ plan: plan() }))
         .send(BackupMessage.ClickedRestore({ archive: '/scratch/A' }))
+        .keepPending(AskConfirm)
+        // The archive changes while the question is open: a yes to it restores nothing.
         .send(BackupMessage.TypedArchive({ value: '/scratch/B' }))
-        .send(BackupMessage.Confirmed())
+        .resolve(AskConfirm, BackupMessage.Confirmed())
         .expectNone()
       assert.isNull(s.model.pending)
     }),
@@ -74,13 +76,17 @@ describe('Backup restore preview targets one archive', () => {
         .expect(Locator.attr('data-restore-archive', ''))
         .toHaveText('/scratch/A/')
         .click(button('Restore'))
-        .expect(Locator.attr('data-confirm-archive', ''))
-        .toHaveText('/scratch/A/')
-        .click(Locator.attr('data-action', 'confirm'))
+        .expectExact(
+          AskConfirm.make({
+            title: 'Restore this archive?',
+            body: '/scratch/A/: the files it lists are overwritten and its database replaces this one. Files it does not hold stay.',
+            confirmLabel: 'Restore',
+            danger: true,
+          }),
+        )
+        .resolve(AskConfirm, BackupMessage.Confirmed())
         .expectExact(Restore.make({ archive: '/scratch/A/' }))
         .resolve(Restore, BackupMessage.Restored({ plan: plan({ archive: '/scratch/A/', applied: true }) }))
-        .expect(Locator.attr('data-confirm', 'restore'))
-        .toBeAbsent()
     }),
   )
 
@@ -99,13 +105,9 @@ describe('Backup restore preview targets one archive', () => {
         .expect(Locator.attr('data-action', 'restore'))
         .toExist()
         .click(button('Restore'))
-        .expect(Locator.attr('data-confirm', 'restore'))
-        .toExist()
-        .click(Locator.attr('data-action', 'confirm'))
+        .resolve(AskConfirm, BackupMessage.Confirmed())
         .expectExact(Restore.make({ archive: '/scratch/B' }))
         .resolve(Restore, BackupMessage.Restored({ plan: plan({ archive: '/scratch/B', applied: true }) }))
-        .expect(Locator.attr('data-confirm', 'restore'))
-        .toBeAbsent()
     }),
   )
 

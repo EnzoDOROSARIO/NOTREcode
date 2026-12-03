@@ -124,27 +124,12 @@ const seeTouchTarget = (page: Page, selector: string) =>
   })
 
 /** The actions each panel draws, and the confirmation each write opens: measured on a phone, asserted below. */
-const workspaceActions = [
-  '[data-action="diff"]',
-  '[data-action="integrate"]',
-  '[data-action="menu"]',
-  '[data-confirm="integrate"] [data-action="confirm"]',
-  '[data-confirm="integrate"] [data-action="cancel"]',
-]
-const checkpointActions = [
-  '[data-checkpoint-action="diff"]',
-  '[data-checkpoint-action="rewind"]',
-  '[data-confirm-rewind] [data-action="confirm"]',
-  '[data-confirm-rewind] [data-action="cancel"]',
-]
+const workspaceActions = ['[data-action="diff"]', '[data-action="integrate"]', '[data-action="menu"]', '#page-dialog-confirm', '#page-dialog-cancel']
+const checkpointActions = ['[data-checkpoint-action="diff"]', '[data-checkpoint-action="rewind"]', '#page-dialog-confirm', '#page-dialog-cancel']
 const processActions = ['[data-action="start"]', '[data-process-action="logs"]', '[data-process-action="stop"]', '[data-action="close-logs"]']
 const healthActions = ['[data-health-action="dismiss"]', '[data-action="doctor"]']
 const backupActions = ['[data-action="backup"]', '[data-action="preview"]']
-const restoreConfirmActions = [
-  '[data-restore-plan] [data-action="restore"]',
-  '[data-confirm="restore"] [data-action="confirm"]',
-  '[data-confirm="restore"] [data-action="cancel"]',
-]
+const restoreConfirmActions = ['[data-restore-plan] [data-action="restore"]', '#page-dialog-confirm', '#page-dialog-cancel']
 
 /** The Health state a background failure leaves behind, decoded from `health.list` as the panel reads it. */
 const HealthAnswer = Schema.Struct({
@@ -275,12 +260,12 @@ describe('web: registry islands', () => {
 
             // Rewind asks first, saying exactly what it restores and forks; cancelling keeps the checkpoint.
             yield* clickSelector(page, '[data-checkpoint] [data-checkpoint-action="rewind"]')
-            yield* seeAttached(page, '[data-confirm-rewind]')
-            yield* seeText(page, '[data-confirm-rewind]', 'Rewind to here?')
+            yield* seeAttached(page, '#page-dialog')
+            yield* seeText(page, '#page-dialog', 'Rewind to this checkpoint?')
             yield* shoot('checkpoints-04-confirm')
             if (phone(viewport)) yield* Effect.forEach(checkpointActions, selector => seeTouchTarget(page, selector), { discard: true })
-            yield* clickSelector(page, '[data-confirm-rewind] [data-action="cancel"]')
-            yield* seeGone(page, '[data-confirm-rewind]')
+            yield* clickSelector(page, '#page-dialog-cancel')
+            yield* seeGone(page, '#page-dialog')
 
             // Workspaces: one row per recorded workspace, with the project's own jj status and the base it branches from.
             yield* openFromPalette(page, 'Open Workspaces')
@@ -298,12 +283,12 @@ describe('web: registry islands', () => {
 
             // Integrate asks first, naming the base it would move; cancelling writes nothing.
             yield* clickSelector(page, `[data-workspace="${thread}"] [data-action="integrate"]`)
-            yield* seeAttached(page, '[data-confirm="integrate"]')
-            yield* seeText(page, '[data-confirm="integrate"]', 'Integrate this workspace into main?')
+            yield* seeAttached(page, '#page-dialog')
+            yield* seeText(page, '#page-dialog', 'Integrate this workspace into main?')
             yield* shoot('workspaces-04-confirm')
             if (phone(viewport)) yield* Effect.forEach(workspaceActions, selector => seeTouchTarget(page, selector), { discard: true })
-            yield* clickSelector(page, '[data-confirm="integrate"] [data-action="cancel"]')
-            yield* seeGone(page, '[data-confirm="integrate"]')
+            yield* clickSelector(page, '#page-dialog-cancel')
+            yield* seeGone(page, '#page-dialog')
             // Remove sits last under the row's `⋯` menu (15b98b75c): measured once the menu is open, and Escape folds it away.
             if (phone(viewport)) {
               yield* clickSelector(page, `[data-workspace="${thread}"] [data-action="menu"]`)
@@ -382,14 +367,12 @@ describe('web: registry islands', () => {
             yield* seeText(page, '[data-restore-plan]', 'checksums verified')
             yield* shoot('backup-03-preview')
             yield* clickSelector(page, '[data-restore-plan] [data-action="restore"]')
-            yield* seeAttached(page, '[data-confirm="restore"]')
-            yield* seeText(page, '[data-confirm="restore"]', 'overwritten and its database replaces this one')
-            // The dialog body scrolls: the confirm below the preview is what the screenshot is for.
-            yield* Effect.promise(() => page.locator('[data-confirm="restore"]').scrollIntoViewIfNeeded())
+            yield* seeAttached(page, '#page-dialog')
+            yield* seeText(page, '#page-dialog', 'overwritten and its database replaces this one')
             if (phone(viewport)) yield* Effect.forEach(restoreConfirmActions, selector => seeTouchTarget(page, selector), { discard: true })
             yield* shoot('backup-04-confirm')
-            yield* clickSelector(page, '[data-confirm="restore"] [data-action="cancel"]')
-            yield* seeGone(page, '[data-confirm="restore"]')
+            yield* clickSelector(page, '#page-dialog-cancel')
+            yield* seeGone(page, '#page-dialog')
 
             yield* pressKey(page, 'Escape')
             yield* Effect.promise(() => page.close())

@@ -229,17 +229,17 @@ describe('web: backlog board', () => {
               yield* Effect.promise(() => page.locator('#backlog-sheet-close').click())
               yield* Effect.promise(() => page.locator('#backlog-column-done').scrollIntoViewIfNeeded())
               yield* Effect.promise(() => page.locator(cardIn('review', title)).dragTo(page.locator('#backlog-column-done')))
-              yield* seeText(page, '#backlog-confirm', 'accept the review and move to done?')
-              yield* press(page, '#backlog-accept-confirm', 'Escape')
-              yield* Effect.promise(() => page.locator('#backlog-confirm[hidden]').waitFor({ state: 'attached', timeout: 0 }))
+              yield* seeText(page, '#page-dialog', 'Accept the review and move to done?')
+              yield* press(page, '#page-dialog-cancel', 'Escape')
+              yield* Effect.promise(() => page.locator('#page-dialog').waitFor({ state: 'detached', timeout: 0 }))
               yield* seeAttached(page, cardIn('review', title))
               yield* Effect.promise(() => page.locator(cardIn('review', title)).dragTo(page.locator('#backlog-column-done')))
             }
             // Phone: the sheet's status select asks the same question.
             if (phone(viewport)) yield* Effect.promise(() => page.selectOption('#backlog-status', 'done'))
-            yield* seeText(page, '#backlog-confirm', 'accept the review and move to done?')
+            yield* seeText(page, '#page-dialog', 'Accept the review and move to done?')
             yield* shoot('04-confirm')
-            yield* Effect.promise(() => page.locator('#backlog-accept-confirm').click())
+            yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
             yield* seeAttached(page, cardIn('done', title))
             yield* shoot('05-done')
             if (phone(viewport)) {

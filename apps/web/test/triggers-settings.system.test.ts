@@ -146,14 +146,14 @@ describe('web: Settings › Triggers', () => {
           const last = pages.at(-1)
           if (last === undefined) return yield* Effect.die(new Error('no page was opened'))
           yield* Effect.promise(() => last.locator(`#triggers-list [data-trigger-toggle="${other}"]`).click())
-          yield* seeAttached(last, `[data-confirm="${other}"]`)
-          yield* seeText(last, `[data-confirm="${other}"]`, `Disable ${deploy}?`)
+          yield* seeAttached(last, '#page-dialog')
+          yield* seeText(last, '#page-dialog', `Disable ${deploy}?`)
           assert.strictEqual(
             yield* Effect.promise(() => last.locator(`[data-trigger="${other}"]`).getAttribute('data-trigger-enabled')),
             'on',
             'the row is unchanged while the confirmation is open',
           )
-          yield* Effect.promise(() => last.locator(`[data-confirm="${other}"] [data-action="confirm"]`).click())
+          yield* Effect.promise(() => last.locator('#page-dialog-confirm').click())
           // Bounded: a switch that never lands names the row it left on instead of spending the test's budget.
           yield* seeVisible(last, `[data-trigger="${other}"][data-trigger-enabled="off"]`)
           yield* seeText(last, '#triggers-notice', `Disabled ${deploy}. It keeps its history.`)

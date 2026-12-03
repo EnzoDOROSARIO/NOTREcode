@@ -10,7 +10,7 @@ import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { IslandParams } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import { CheckpointsMessage, CheckpointsNoDeps, LoadCheckpoints, LoadDiff, Rewind } from '../src/web/views/islands/checkpoints-component.ts'
+import { AskConfirm, CheckpointsMessage, CheckpointsNoDeps, LoadCheckpoints, LoadDiff, Rewind } from '../src/web/views/islands/checkpoints-component.ts'
 
 /**
  * The Checkpoints panel from its scenes (`plugins/checkpoints/ui/scenes.ts`, plans/sandbox.md chunk A): the thread's rewind
@@ -150,8 +150,15 @@ describe('the Checkpoints panel from its scenes', () => {
       const s = yield* HtmlScene.make(checkpointsOn(kernelFor('checkpoints-populated')), {})
       s.resolve(LoadCheckpoints, loaded('checkpoints-populated'))
         .click(Locator.inside(Locator.attr('data-checkpoint', 'ck_0003'), Locator.attr('data-checkpoint-action', 'rewind')))
-        .expect(Locator.attr('data-confirm-rewind', 'ck_0003'))
-        .toHaveAttribute('aria-label', 'Rewind to the checkpoint')
+        .expectHas(
+          AskConfirm.make({
+            title: 'Rewind to this checkpoint?',
+            body: 'The files are restored and the conversation continues in a fork; messages after this checkpoint stay in this thread.',
+            confirmLabel: 'Rewind',
+            danger: true,
+          }),
+        )
+        .resolve(AskConfirm, CheckpointsMessage.Cancelled())
     }),
   )
 

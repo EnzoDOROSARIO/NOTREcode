@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Fire, Trigger } from '@maocode/triggers/contracts'
 import { Effect } from 'effect'
 import { PageUrl } from '../src/web/url-state.ts'
-import { LoadHistory, LoadTriggers, SetEnabled, TriggersMessage, TriggersNoDeps } from '../src/web/views/islands/triggers-component.ts'
+import { AskConfirm, LoadHistory, LoadTriggers, SetEnabled, TriggersMessage, TriggersNoDeps } from '../src/web/views/islands/triggers-component.ts'
 
 /**
  * Settings › Triggers: the one place every trigger is listed, thread-scoped or not, with the history of each and a
@@ -81,23 +81,20 @@ describe('Settings › Triggers on Effect UI', () => {
         .toHaveAttribute('data-trigger-enabled', 'on')
         .expect(Locator.attr('data-trigger-summary', 't-nightly'))
         .toHaveText('every day at 03:00')
-        // The switch asks first: nothing is disabled by one click.
-        .expect(Locator.attr('data-confirm', 't-wait'))
-        .toBeAbsent()
-        .click(Locator.attr('data-trigger-toggle', 't-wait'))
-        .expect(Locator.attr('data-confirm', 't-wait'))
-        .toExist()
-        // Choosing another row's switch while one confirmation is open asks about that one, not both.
+        // The switch asks a person in the page dialog first: nothing is disabled by one click, and a no changes nothing.
         .click(Locator.attr('data-trigger-toggle', 't-nightly'))
-        .expect(Locator.attr('data-confirm', 't-wait'))
-        .toBeAbsent()
-        .expect(Locator.attr('data-confirm', 't-nightly'))
-        .toExist()
-        .click(Locator.attr('data-trigger-toggle', 't-nightly'))
-        .expect(Locator.attr('data-confirm', 't-nightly'))
-        .toBeAbsent()
+        .expectExact(
+          AskConfirm.make({
+            title: 'Disable nightly check?',
+            body: 'It stops firing; it and its history stay, and you can enable it again.',
+            confirmLabel: 'Disable',
+            danger: false,
+          }),
+        )
+        .resolve(AskConfirm, TriggersMessage.Cancelled())
+        .expectNone()
         .click(Locator.attr('data-trigger-toggle', 't-wait'))
-        .click(Locator.attr('data-action', 'confirm'))
+        .resolve(AskConfirm, TriggersMessage.Confirmed())
         .expectExact(SetEnabled.make({ id: 't-wait', enabled: false }))
         .resolve(SetEnabled, TriggersMessage.Switched({ trigger: wait({ enabled: false }) }))
     }),
@@ -108,7 +105,7 @@ describe('Settings › Triggers on Effect UI', () => {
       const s = yield* HtmlScene.make(TriggersNoDeps, {})
       s.resolve(LoadTriggers, twoTriggers)
         .click(Locator.attr('data-trigger-toggle', 't-wait'))
-        .click(Locator.attr('data-action', 'confirm'))
+        .resolve(AskConfirm, TriggersMessage.Confirmed())
         .expectExact(SetEnabled.make({ id: 't-wait', enabled: false }))
         .resolve(SetEnabled, TriggersMessage.Switched({ trigger: wait({ enabled: false, updatedAt: 1_700_000_500_000 }) }))
         .expect(row('t-wait'))
@@ -119,7 +116,7 @@ describe('Settings › Triggers on Effect UI', () => {
         .toHaveText('Disabled wake in 30 minutes. It keeps its history.')
         // Enabling it again is the same switch, the other way: one confirmation, the same command with `enabled: true`.
         .click(Locator.attr('data-trigger-toggle', 't-wait'))
-        .click(Locator.attr('data-action', 'confirm'))
+        .resolve(AskConfirm, TriggersMessage.Confirmed())
         .expectExact(SetEnabled.make({ id: 't-wait', enabled: true }))
         .resolve(SetEnabled, TriggersMessage.Switched({ trigger: wait({ updatedAt: 1_700_000_600_000 }) }))
         .expect(row('t-wait'))

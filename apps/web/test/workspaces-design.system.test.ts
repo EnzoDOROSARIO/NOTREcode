@@ -156,9 +156,9 @@ describe('the Workspaces row on the real app', () => {
 
             // Behind its confirmation, Cancel writes nothing: the row is still listed afterwards.
             yield* clickSelector(page, `${changed} [data-action="remove"]`)
-            yield* seeAttached(page, '[data-confirm="remove"]')
-            yield* clickSelector(page, '[data-confirm="remove"] [data-action="cancel"]')
-            yield* seeGone(page, '[data-confirm="remove"]')
+            yield* seeAttached(page, '#page-dialog')
+            yield* clickSelector(page, '#page-dialog-cancel')
+            yield* seeGone(page, '#page-dialog')
             yield* seeAttached(page, changed)
 
             // The fold: the whole directory and the raw state, and the row still does not pan on a phone.

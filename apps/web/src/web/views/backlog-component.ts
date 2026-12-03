@@ -15,7 +15,9 @@ import {
   ItemDetail,
 } from '@maocode/backlog/contracts'
 import { configSet } from '@maocode/config/contracts'
-import { Context, Effect, Schema, Stream } from 'effect'
+import { Context, Effect, Layer, Schema, Stream } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { classes, inlineError, phoneTargets, settingsNote, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError, explainError } from '../errors.ts'
@@ -127,6 +129,29 @@ export class LoadItem extends Command.Service<LoadItem>()('backlog-island/LoadIt
   )
 }
 
+/** Done while a review waits asks a person first, in the page dialog: their yes accepts that review with the move. */
+export class AskAccept extends Command.Service<AskAccept>()('backlog-island/AskAccept', {
+  args: { id: Schema.String, title: Schema.String },
+  success: BacklogMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({ id, title }: { readonly id: string; readonly title: string }) =>
+        askPerson<typeof BacklogMessage.Type>(dialogs, {
+          plugin: 'backlog',
+          title: 'Accept the review and move to done?',
+          body: `b:${id}${title === '' ? '' : ` ${title}`}: its review is accepted with the move.`,
+          confirmLabel: 'Accept and move',
+          tone: 'primary',
+          yes: BacklogMessage.AcceptConfirmed(),
+          no: BacklogMessage.AcceptCancelled(),
+          busy: message => BacklogMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
 export class MoveItem extends Command.Service<MoveItem>()('backlog-island/MoveItem', {
   args: { id: Schema.String, status: Schema.String, acceptReview: Schema.Boolean },
   success: BacklogMessage,
@@ -201,7 +226,7 @@ export class EnableBacklog extends Command.Service<EnableBacklog>()('backlog-isl
   )
 }
 
-type BacklogService = LoadBoard | LoadItem | MoveItem | CreateItem | CommentItem | StartItem | ReconcileBoard | EnableBacklog
+type BacklogService = LoadBoard | LoadItem | MoveItem | CreateItem | CommentItem | StartItem | ReconcileBoard | EnableBacklog | AskAccept
 
 const field = {
   boxSizing: 'border-box',
@@ -326,20 +351,6 @@ const styles = {
   text: css.class({ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 'sm' }),
   muted: css.class({ color: 'fg-muted', overflowWrap: 'anywhere', fontSize: 'xs' }),
   actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap' }),
-  confirm: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 1,
-    flexWrap: 'wrap',
-    paddingBlock: 1,
-    paddingInline: 2,
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'border',
-    backgroundColor: 'bg-muted',
-    fontSize: 'sm',
-    phone: { paddingInline: 1 },
-  }),
 }
 
 const BacklogModel = Schema.Struct({
@@ -383,7 +394,10 @@ const moveOrConfirm = (board: BacklogModel, id: string, status: string): BoardSt
   const toDone = board.columns.find(column => column.id === status)?.category === 'done'
   const pending = toDone && board.items.find(each => each.id === id)?.attention === 'review'
   return pending
-    ? { model: { ...board, dragging: '', confirming: { id, status } }, commands: [] }
+    ? {
+        model: { ...board, dragging: '', confirming: { id, status } },
+        commands: [AskAccept.make({ id, title: board.items.find(each => each.id === id)?.title ?? '' })],
+      }
     : { model: { ...board, busy: true, dragging: '', confirming: null }, commands: [MoveItem.make({ id, status, acceptReview: false })] }
 }
 
@@ -422,28 +436,6 @@ const cardRef = (id: string) => Html.ref(`BacklogCard-${id}`, 'button')
 
 /** The empty board's one action: the caret goes to the new-item field, so typing adds the first item. */
 const NewItemField = Html.ref('NewItemField', 'input')
-
-const confirmBar = ({ h, model }: Board) => {
-  const pending = model.confirming
-  if (pending === null) return h.div.attr('id', 'backlog-confirm').attr('hidden', '')
-  const item = model.items.find(each => each.id === pending.id)
-  return h.div
-    .attr('id', 'backlog-confirm')
-    .class(classes(styles.confirm, phoneTargets))
-    .attr('role', 'alertdialog')
-    .attr('aria-label', 'Accept the review')
-    .children(
-      h.span.class(styles.text).children(`b:${pending.id}${item === undefined ? '' : ` ${item.title}`}: accept the review and move to done?`),
-      Button(h, { props: { type: 'button', disabled: model.busy }, onPress: BacklogMessage.AcceptConfirmed() })
-        .attr('id', 'backlog-accept-confirm')
-        .class(buttonClasses.primarySm)
-        .children('Accept and move'),
-      Button(h, { props: { type: 'button' }, onPress: BacklogMessage.AcceptCancelled() })
-        .attr('id', 'backlog-accept-cancel')
-        .class(buttonClasses.secondarySm)
-        .children('Cancel'),
-    )
-}
 
 const card = ({ h, model }: Board, item: Item) =>
   h.li.key(item.id).children(
@@ -692,7 +684,6 @@ const board = (context: Board) =>
             .attr('aria-label', 'Close board')
             .children('×'),
         ),
-        confirmBar(context),
         context.model.error === ''
           ? context.h.p.attr('id', 'backlog-error').attr('hidden', '')
           : context.h.p.attr('id', 'backlog-error').class(inlineError).attr('role', 'alert').children(context.model.error),
@@ -836,5 +827,6 @@ export const Backlog = BacklogNoDeps.pipe(
     StartItem.layer,
     ReconcileBoard.layer,
     EnableBacklog.layer,
+    AskAccept.layer.pipe(Layer.provide(PageDialog.layer)),
   ]),
 )

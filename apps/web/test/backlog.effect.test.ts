@@ -7,15 +7,16 @@ import { Column, Item, type ItemDetail } from '@maocode/backlog/contracts'
 import { Effect, Schema } from 'effect'
 import scenes from '../../../plugins/backlog/ui/scenes.ts'
 import {
+  AskAccept,
   BacklogEvents,
   BacklogMessage,
   BacklogNoDeps,
-  boardFailure,
   CreateItem,
   EnableBacklog,
   LoadBoard,
   LoadItem,
   MoveItem,
+  boardFailure,
 } from '../src/web/views/backlog-component.ts'
 import { BacklogMessage as ShellMessage } from '../src/web/shell/chrome-parts.ts'
 
@@ -202,11 +203,9 @@ describe('the backlog board on Effect UI', () => {
         .expectExact(MoveItem.make({ id: 'x2ct', status: 'doing', acceptReview: false }))
         .resolve(MoveItem, loaded({ columns: [todo, doing, done], items: [{ ...held, status: 'doing' }] }))
         .keydown(Locator.attr('id', 'backlog-card-x2ct'), 'ArrowRight')
-        // The review is still pending: the board asks before accepting it, and the card has not moved.
-        .expectNone()
-        .expect(Locator.attr('id', 'backlog-confirm'))
-        .toHaveText('b:x2ct Fix login: accept the review and move to done?Accept and moveCancel')
-        .click(Locator.attr('id', 'backlog-accept-confirm'))
+        // The review is still pending: a person is asked in the page dialog before it is accepted; the card has not moved.
+        .expectExact(AskAccept.make({ id: 'x2ct', title: 'Fix login' }))
+        .resolve(AskAccept, BacklogMessage.AcceptConfirmed())
         .expectExact(MoveItem.make({ id: 'x2ct', status: 'done', acceptReview: true }))
         .resolve(MoveItem, loaded({ columns: [todo, doing, done], items: [{ ...held, status: 'done' }] }))
         .expect(Locator.attr('id', 'backlog-card-x2ct'))

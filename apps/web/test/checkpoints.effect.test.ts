@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Checkpoint, CheckpointDiffResult, RewindResult } from '@maocode/checkpoints/contracts'
 import { Effect } from 'effect'
 import { IslandEvents } from '../src/web/effect-ui/island.ts'
-import { CheckpointsMessage, CheckpointsNoDeps, LoadCheckpoints, LoadDiff, Rewind } from '../src/web/views/islands/checkpoints-component.ts'
+import { AskConfirm, CheckpointsMessage, CheckpointsNoDeps, LoadCheckpoints, LoadDiff, Rewind } from '../src/web/views/islands/checkpoints-component.ts'
 
 /**
  * The Checkpoints panel (`plans/ui-parity.md` W1): one thread's rewind points from `checkpoints.list`, what changed since
@@ -155,9 +155,15 @@ describe('Checkpoints on Effect UI', () => {
       const s = yield* HtmlScene.make(CheckpointsNoDeps, {})
       s.resolve(LoadCheckpoints, loaded([checkpoint('cp1')]))
         .click(inCheckpoint('cp1', button('Rewind to here')))
-        .expect(Locator.attr('data-confirm-rewind', 'cp1'))
-        .toExist()
-        .click(Locator.attr('data-action', 'confirm'))
+        .expectExact(
+          AskConfirm.make({
+            title: 'Rewind to this checkpoint?',
+            body: 'The files are restored and the conversation continues in a fork; messages after this checkpoint stay in this thread.',
+            confirmLabel: 'Rewind',
+            danger: true,
+          }),
+        )
+        .resolve(AskConfirm, CheckpointsMessage.Confirmed())
         .expectExact(Rewind.make({ checkpointId: 'cp1' }))
         .resolve(Rewind, CheckpointsMessage.Rewound({ result: rewind() }))
         .expect(Locator.text('Files restored in /p/maocode-threads/thread-t1: 2 put back, 1 removed.'))
@@ -175,11 +181,8 @@ describe('Checkpoints on Effect UI', () => {
       const s = yield* HtmlScene.make(CheckpointsNoDeps, {})
       s.resolve(LoadCheckpoints, loaded([checkpoint('cp1')]))
         .click(inCheckpoint('cp1', button('Rewind to here')))
-        .expect(Locator.attr('data-confirm-rewind', 'cp1'))
-        .toExist()
-        .click(Locator.attr('data-action', 'cancel'))
-        .expect(Locator.attr('data-confirm-rewind', 'cp1'))
-        .toBeAbsent()
+        .resolve(AskConfirm, CheckpointsMessage.Cancelled())
+        .expectNone()
     }),
   )
 
@@ -188,7 +191,7 @@ describe('Checkpoints on Effect UI', () => {
       const s = yield* HtmlScene.make(CheckpointsNoDeps, {})
       s.resolve(LoadCheckpoints, loaded([checkpoint('cp1')]))
         .click(inCheckpoint('cp1', button('Rewind to here')))
-        .click(Locator.attr('data-action', 'confirm'))
+        .resolve(AskConfirm, CheckpointsMessage.Confirmed())
         .resolve(Rewind, CheckpointsMessage.Failed({ message: 'CheckpointTreeTruncated: it never recorded every file — take a manual checkpoint instead' }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText('CheckpointTreeTruncated: it never recorded every file — take a manual checkpoint instead')
@@ -203,10 +206,10 @@ describe('Checkpoints on Effect UI', () => {
       s.resolve(LoadCheckpoints, loaded([checkpoint('cp1')]))
       s.send(CheckpointsMessage.ClickedRewind({ checkpointId: 'cp1' }))
       assert.strictEqual(s.model.pending, 'cp1')
-      s.send(CheckpointsMessage.Cancelled())
+      s.resolve(AskConfirm, CheckpointsMessage.Cancelled())
       assert.strictEqual(s.model.pending, null)
       s.send(CheckpointsMessage.ClickedRewind({ checkpointId: 'cp1' }))
-      s.send(CheckpointsMessage.Confirmed())
+      s.resolve(AskConfirm, CheckpointsMessage.Confirmed())
       assert.strictEqual(s.model.busy, true)
       assert.strictEqual(s.model.pending, null)
       // A rewind without a conversation half opens no panel: the event belongs to the fork, not the files. The story's

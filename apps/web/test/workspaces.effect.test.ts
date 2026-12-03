@@ -4,7 +4,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Revision, Workspace } from '@maocode/workspace-jj/contracts'
 import { Effect } from 'effect'
-import { Integrate, LoadDiff, LoadWorkspaces, Remove, WorkspacesMessage, WorkspacesNoDeps } from '../src/web/views/islands/workspaces-component.ts'
+import { AskConfirm, Integrate, LoadDiff, LoadWorkspaces, Remove, WorkspacesMessage, WorkspacesNoDeps } from '../src/web/views/islands/workspaces-component.ts'
 
 /**
  * The Workspaces panel (`plans/ui-parity.md` W1): its empty state, its failure alert, one row per recorded workspace
@@ -108,9 +108,7 @@ describe('Workspaces on Effect UI', () => {
       const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
       s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '', [revision('k1', 'One'), revision('k2', 'Two')])] }))
         .click(inRow('t1', button('Integrate')))
-        .expect(Locator.attr('data-confirm', 'integrate'))
-        .toExist()
-        .click(Locator.attr('data-action', 'confirm'))
+        .resolve(AskConfirm, WorkspacesMessage.Confirmed())
         .expectExact(Integrate.make({ thread: 't1' }))
         .resolve(
           Integrate,
@@ -136,7 +134,7 @@ describe('Workspaces on Effect UI', () => {
       const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
       s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '', [revision('k1', 'One', true)])] }))
         .click(inRow('t1', button('Integrate')))
-        .click(Locator.attr('data-action', 'confirm'))
+        .resolve(AskConfirm, WorkspacesMessage.Confirmed())
         .resolve(
           Integrate,
           WorkspacesMessage.Integrated({
@@ -161,14 +159,11 @@ describe('Workspaces on Effect UI', () => {
       s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '')] }))
         .click(menu('t1'))
         .click(removeItem('t1'))
-        .expect(Locator.attr('data-confirm', 'remove'))
-        .toExist()
-        .click(Locator.attr('data-action', 'cancel'))
-        .expect(Locator.attr('data-confirm', 'remove'))
-        .toBeAbsent()
+        .resolve(AskConfirm, WorkspacesMessage.Cancelled())
+        .expectNone()
         .click(menu('t1'))
         .click(removeItem('t1'))
-        .click(Locator.attr('data-action', 'confirm'))
+        .resolve(AskConfirm, WorkspacesMessage.Confirmed())
         .expectExact(Remove.make({ thread: 't1' }))
         .resolve(Remove, WorkspacesMessage.Removed({ thread: 't1', name: 'thread-t1', path: '/p/maocode-threads/thread-t1' }))
         .expect(Locator.text('Removed thread-t1 (/p/maocode-threads/thread-t1).'))
@@ -183,7 +178,7 @@ describe('Workspaces on Effect UI', () => {
       s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '')] }))
         .click(menu('t1'))
         .click(removeItem('t1'))
-        .click(Locator.attr('data-action', 'confirm'))
+        .resolve(AskConfirm, WorkspacesMessage.Confirmed())
         .resolve(
           Remove,
           WorkspacesMessage.Failed({
@@ -274,14 +269,11 @@ describe('Workspaces on Effect UI', () => {
         WorkspacesMessage.Loaded({ rows: [row('t1', 'M one.txt', [revision('k1', 'One')]), row('t2', 'M two.txt', [revision('k2', 'Two')])] }),
       )
         .click(inRow('t2', button('Integrate')))
-        .expect(Locator.attr('data-confirm', 'integrate'))
-        .toExist()
-        .click(Locator.attr('data-action', 'cancel'))
-        .expect(Locator.attr('data-confirm', 'integrate'))
-        .toBeAbsent()
+        .resolve(AskConfirm, WorkspacesMessage.Cancelled())
+        .expectNone()
         .expectNone()
         .click(inRow('t2', button('Integrate')))
-        .click(Locator.attr('data-action', 'confirm'))
+        .resolve(AskConfirm, WorkspacesMessage.Confirmed())
         // One write, for the row the user confirmed: the other workspace is not touched.
         .expectExact(Integrate.make({ thread: 't2' }))
         .resolve(
@@ -325,7 +317,7 @@ describe('Workspaces on Effect UI', () => {
       s.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '')] }))
       s.send(WorkspacesMessage.ClickedIntegrate({ thread: 't1', base: 'main@origin' }))
       assert.deepStrictEqual(s.model.pending, { action: 'integrate', thread: 't1', what: 'main@origin' })
-      s.send(WorkspacesMessage.Confirmed())
+      s.resolve(AskConfirm, WorkspacesMessage.Confirmed())
       assert.strictEqual(s.model.busy, true)
       assert.strictEqual(s.model.pending, null)
       s.resolve(

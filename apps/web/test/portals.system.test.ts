@@ -87,7 +87,7 @@ const seeTouchTarget = (page: Page, selector: string) =>
 /** The actions one portal row draws, and each confirmation's own two: measured on a phone, asserted below. */
 const rowActions = ['[data-portal-action="open"]', '[data-portal-action="link"]', '[data-portal-action="extend"]', '[data-portal-action="close"]']
 const extendConfirm = ['[data-confirm="extend"] [data-action="confirm"]', '[data-confirm="extend"] [data-action="cancel"]']
-const closeConfirm = ['[data-confirm="close"] [data-action="confirm"]', '[data-confirm="close"] [data-action="cancel"]']
+const closeConfirm = ['#page-dialog-confirm', '#page-dialog-cancel']
 
 describe('web: portals', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -169,10 +169,10 @@ describe('web: portals', () => {
 
             // Close asks first too; confirming ends the portal for every viewer and the row says closed.
             yield* clickSelector(page, '[data-portal][data-status="open"] [data-portal-action="close"]')
-            yield* seeAttached(page, '[data-confirm="close"]')
-            yield* seeText(page, '[data-confirm="close"]', 'Close Fixture server for every viewer?')
+            yield* seeAttached(page, '#page-dialog')
+            yield* seeText(page, '#page-dialog', 'Close Fixture server for every viewer?')
             if (phone(viewport)) yield* Effect.forEach([...rowActions, ...closeConfirm], selector => seeTouchTarget(page, selector), { discard: true })
-            yield* clickSelector(page, '[data-confirm="close"] [data-action="confirm"]')
+            yield* clickSelector(page, '#page-dialog-confirm')
             yield* seeText(page, '[data-portals-notice]', 'every open channel ended')
             yield* seeFirst(page, '[data-portal][data-status="closed"]')
             yield* shoot('portals-06-closed')

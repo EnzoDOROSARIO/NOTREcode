@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { BudgetEntry, BudgetStatus } from '@maocode/budgets/contracts'
 import { Effect, Schema } from 'effect'
-import { BudgetsEvents, BudgetsMessage, BudgetsNoDeps, LoadBudget, ResumeBudget, ResumeHeldRun } from '../src/web/views/budgets-component.ts'
+import { AskResume, BudgetsEvents, BudgetsMessage, BudgetsNoDeps, LoadBudget, ResumeBudget, ResumeHeldRun } from '../src/web/views/budgets-component.ts'
 
 /**
  * The held runs of Settings › Budgets (`plans/17-verification-debt.md` row W8): a budget pause or refusal leaves a run
@@ -83,7 +83,7 @@ const loaded = (each: ReadonlyArray<BudgetStatus>, note?: string) =>
 /** The confirm a whole-budget resume puts in the page: the budget, its spend, and that the next call is checked again. */
 const budgetConfirm = 'Resume 2 held runs? monthly-spend is exhausted: $5.2000 of $5.0000 (month). Their next call is checked again.'
 
-/** The confirm one held run's resume puts in the page. */
+/** The question one held run's resume asks in the page dialog. */
 const runConfirm = 'Resume run run-parked? monthly-spend is exhausted: $5.2000 of $5.0000 (month). Its next call is checked again.'
 
 describe('Settings › Budgets: holding and resuming runs', () => {
@@ -117,18 +117,14 @@ describe('Settings › Budgets: holding and resuming runs', () => {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
       s.resolve(LoadBudget, loaded(statuses))
         .click(Locator.attr('id', 'resume-run-run-parked'))
-        // Asked: nothing was invoked, so nothing spent.
-        .expectNone()
-        .expect(Locator.text(runConfirm))
-        .toExist()
-        .click(Locator.attr('id', 'resume-run-run-parked-confirm'))
+        // Asked a person in the page dialog: nothing was invoked, so nothing spent.
+        .expectExact(AskResume.make({ id: 'monthly-spend', runId: 'run-parked', mode: 'paused', question: runConfirm }))
+        .resolve(AskResume, BudgetsMessage.ResumeConfirmed({ id: 'monthly-spend', runId: 'run-parked', mode: 'paused' }))
         .expectExact(ResumeHeldRun.make({ id: 'monthly-spend', runId: 'run-parked', mode: 'paused' }))
         .emitted(BudgetsEvents.Changed())
         .resolve(ResumeHeldRun, loaded(statuses, 'run-parked resumed — its next call is checked against monthly-spend again.'))
         .expect(HtmlLocator.role('status'))
         .toHaveText('run-parked resumed — its next call is checked against monthly-spend again.')
-        .expect(Locator.text(runConfirm))
-        .toBeAbsent()
     }),
   )
 
@@ -137,8 +133,7 @@ describe('Settings › Budgets: holding and resuming runs', () => {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
       s.resolve(LoadBudget, loaded(statuses))
         .click(Locator.attr('id', 'resume-run-run-refused'))
-        .expectNone()
-        .click(Locator.attr('id', 'resume-run-run-refused-confirm'))
+        .resolve(AskResume, BudgetsMessage.ResumeConfirmed({ id: 'monthly-spend', runId: 'run-refused', mode: 'refused' }))
         .expectExact(ResumeHeldRun.make({ id: 'monthly-spend', runId: 'run-refused', mode: 'refused' }))
         .emitted(BudgetsEvents.Changed())
         .resolve(ResumeHeldRun, loaded(statuses, 'run-refused retried — its next call is checked against monthly-spend again.'))
@@ -152,10 +147,8 @@ describe('Settings › Budgets: holding and resuming runs', () => {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
       s.resolve(LoadBudget, loaded(statuses))
         .click(Locator.attr('id', 'resume-monthly-spend'))
-        .expectNone()
-        .expect(Locator.text(budgetConfirm))
-        .toExist()
-        .click(Locator.attr('id', 'resume-monthly-spend-confirm'))
+        .expectExact(AskResume.make({ id: 'monthly-spend', runId: null, mode: null, question: budgetConfirm }))
+        .resolve(AskResume, BudgetsMessage.ResumeConfirmed({ id: 'monthly-spend', runId: null, mode: null }))
         .expectExact(ResumeBudget.make({ id: 'monthly-spend' }))
         .emitted(BudgetsEvents.Changed())
         .resolve(
@@ -178,12 +171,8 @@ describe('Settings › Budgets: holding and resuming runs', () => {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
       s.resolve(LoadBudget, loaded(statuses))
         .click(Locator.attr('id', 'resume-monthly-spend'))
-        .expect(Locator.text(budgetConfirm))
-        .toExist()
-        .click(Locator.attr('id', 'resume-monthly-spend-cancel'))
+        .resolve(AskResume, BudgetsMessage.ResumeCancelled())
         .expectNone()
-        .expect(Locator.text(budgetConfirm))
-        .toBeAbsent()
         .expect(Locator.attr('id', 'resume-monthly-spend'))
         .toExist()
     }),

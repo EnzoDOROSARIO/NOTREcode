@@ -8,6 +8,7 @@ import type { Process } from '@maocode/processes/contracts'
 import { Effect, Schema } from 'effect'
 import scenes from '../../../plugins/portals/ui/scenes.ts'
 import {
+  AskConfirm,
   ClosePortal,
   CopyLink,
   ExtendPortal,
@@ -202,9 +203,7 @@ describe('Portals on Effect UI', () => {
       s.resolve(LoadPortals, loaded([portal({ id: 'ptl_a' })]))
         .resolve(LoadProcesses, processes([]))
         .click(inPortal('ptl_a', button('Close')))
-        .expect(Locator.attr('data-confirm', 'close'))
-        .toExist()
-        .click(Locator.inside(Locator.attr('data-confirm', 'close'), Locator.attr('data-action', 'confirm')))
+        .resolve(AskConfirm, PortalsMessage.Confirmed())
         .expectExact(ClosePortal.make({ id: 'ptl_a' }))
         .resolve(ClosePortal, PortalsMessage.Closed({ portal: portalRecord({ id: 'ptl_a', status: 'closed', closedAt: 1_700_000_100_000 }) }))
         .expect(Locator.text('Closed Web dev server; every open channel ended.'))
@@ -220,11 +219,8 @@ describe('Portals on Effect UI', () => {
       s.resolve(LoadPortals, loaded([portal({ id: 'ptl_a' })]))
         .resolve(LoadProcesses, processes([]))
         .click(inPortal('ptl_a', button('Close')))
-        .expect(Locator.attr('data-confirm', 'close'))
-        .toExist()
-        .click(Locator.inside(Locator.attr('data-confirm', 'close'), Locator.attr('data-action', 'cancel')))
-        .expect(Locator.attr('data-confirm', 'close'))
-        .toBeAbsent()
+        .resolve(AskConfirm, PortalsMessage.Cancelled())
+        .expectNone()
     }),
   )
 
@@ -294,7 +290,7 @@ describe('Portals on Effect UI', () => {
       s.resolve(LoadPortals, loaded([portal({ id: 'ptl_a' })])).resolve(LoadProcesses, processes([]))
       s.send(PortalsMessage.ClickedClose({ id: 'ptl_a' }))
       assert.strictEqual(s.model.pending, 'close:ptl_a')
-      s.send(PortalsMessage.Confirmed())
+      s.resolve(AskConfirm, PortalsMessage.Confirmed())
       assert.strictEqual(s.model.busy, true)
       s.resolve(ClosePortal, PortalsMessage.Failed({ message: 'PortalRefused: no portal ptl_a on this installation' }))
       assert.strictEqual(s.model.portals.length, 1)

@@ -8,7 +8,7 @@ import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { WebCommands } from '../src/web/ui-control/commands.ts'
 import { WebItems } from '../src/web/ui-control/snapshot.ts'
 import { resumedNote, resumedRunNote } from '../src/web/views/budget-notes.ts'
-import { BudgetsEvents, BudgetsMessage, BudgetsNoDeps, LoadBudget, ResumeBudget } from '../src/web/views/budgets-component.ts'
+import { AskResume, BudgetsEvents, BudgetsMessage, BudgetsNoDeps, LoadBudget, ResumeBudget } from '../src/web/views/budgets-component.ts'
 import { loadShellActions } from '../src/web/views/palette.ts'
 import { bootModel } from './fixtures/shell-root.ts'
 
@@ -120,7 +120,7 @@ describe('one resume, one note', () => {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
       s.resolve(LoadBudget, BudgetsMessage.Loaded({ entries: [], statuses: [status] }))
         .click(Locator.attr('id', 'resume-monthly-spend'))
-        .click(Locator.attr('id', 'resume-monthly-spend-confirm'))
+        .resolve(AskResume, BudgetsMessage.ResumeConfirmed({ id: 'monthly-spend', runId: null, mode: null }))
         .expectExact(ResumeBudget.make({ id: 'monthly-spend' }))
         .emitted(BudgetsEvents.Changed())
         .resolve(ResumeBudget, BudgetsMessage.Loaded({ entries: [], statuses: [], note: resumedNote(outcome) }))

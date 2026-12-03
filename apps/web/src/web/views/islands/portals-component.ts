@@ -14,7 +14,9 @@ import {
   portalsTicket,
 } from '@maocode/portals/contracts'
 import { Process, processesList } from '@maocode/processes/contracts'
-import { Clock, Effect, Schema, Stream } from 'effect'
+import { Clock, Effect, Layer, Schema, Stream } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { copyText } from '../../clipboard.ts'
 import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
@@ -243,6 +245,39 @@ export class ExtendPortal extends Command.Service<ExtendPortal>()('portals-islan
 }
 
 /** `portals.close`: ends every open channel at once, so the contract only takes a confirmed call. */
+/** Close asks first: a person answers it in the page dialog, and their answer is `Confirmed` or `Cancelled`. */
+export class AskConfirm extends Command.Service<AskConfirm>()('portals-island/AskConfirm', {
+  args: { title: Schema.String, body: Schema.String, confirmLabel: Schema.String, danger: Schema.Boolean },
+  success: PortalsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({
+        title,
+        body,
+        confirmLabel,
+        danger,
+      }: {
+        readonly title: string
+        readonly body: string
+        readonly confirmLabel: string
+        readonly danger: boolean
+      }) =>
+        askPerson<typeof PortalsMessage.Type>(dialogs, {
+          plugin: 'portals',
+          title,
+          body,
+          confirmLabel,
+          tone: danger ? 'danger' : 'primary',
+          yes: PortalsMessage.Confirmed(),
+          no: PortalsMessage.Cancelled(),
+          busy: message => PortalsMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
 export class ClosePortal extends Command.Service<ClosePortal>()('portals-island/ClosePortal', {
   args: { id: Schema.String },
   success: PortalsMessage,
@@ -535,7 +570,6 @@ const rowView = PortalsDef.fragment((h, model: PortalsModel, row: PortalRow) =>
       h.p.class(styles.facts).children(`${left(row, model.now)}${row.closedAt === null ? ` · until ${moment(row.expiresAt)}` : ''}`),
       row.status === 'open' ? actionsView(h, model, row) : [],
       asks(model, 'extend', row.id) ? extendConfirmView(h, model, row) : [],
-      asks(model, 'close', row.id) ? closeConfirmView(h, row) : [],
     ),
 )
 
@@ -601,28 +635,6 @@ const extendConfirmView = PortalsDef.fragment((h, model: PortalsModel, row: Port
               `${preset.label} is past portals.maxTtlSeconds (${durationLabel(model.maxTtlSeconds)}): raise it with \`mao config set ${maxTtlKey} <seconds>\` to extend that far.`,
             ),
         ),
-    ),
-)
-
-/** Closing ends every viewer's channel at once, so the row asks what goes away before it goes. */
-const closeConfirmView = PortalsDef.fragment((h, row: PortalRow) =>
-  h.div
-    .attr('data-confirm', 'close')
-    .attr('role', 'alertdialog')
-    .attr('aria-label', 'Close the portal')
-    .class(styles.confirm)
-    .children(
-      h.p.class(settingsNote).children(`Close ${row.title} for every viewer? An open browser tab stops loading.`),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button' }, onPress: PortalsMessage.Confirmed() })
-          .attr('data-action', 'confirm')
-          .class(buttonClasses.danger)
-          .children('Close portal'),
-        Button(h, { props: { type: 'button' }, onPress: PortalsMessage.Cancelled() })
-          .attr('data-action', 'cancel')
-          .class(buttonClasses.secondarySm)
-          .children('Cancel'),
-      ),
     ),
 )
 
@@ -746,7 +758,12 @@ export const PortalsNoDeps = PortalsDef.make({
       }).run(LoadPortals.make()),
     ClickedExtend: ($, { id }) => $.evolve({ pending: `extend:${id}`, notice: '', error: '' }),
     ClickedExtendTo: ($, { id, ttlSeconds }) => $.evolve({ pending: '', busy: true, notice: '', error: '' }).run(ExtendPortal.make({ portal: id, ttlSeconds })),
-    ClickedClose: ($, { id }) => $.evolve({ pending: `close:${id}`, notice: '', error: '' }),
+    ClickedClose: ($, { id }) => {
+      const title = $.model.portals.find(row => row.id === id)?.title ?? id
+      return $.evolve({ pending: `close:${id}`, notice: '', error: '' }).run(
+        AskConfirm.make({ title: `Close ${title} for every viewer?`, body: 'An open browser tab stops loading.', confirmLabel: 'Close portal', danger: true }),
+      )
+    },
     Cancelled: $ => $.evolve({ pending: '' }),
     Confirmed: $ => {
       const asked = confirmation($.model)
@@ -824,7 +841,17 @@ export const PortalsEvents = IslandEvents
 /** Portals on Effect UI: its Commands read and write through the page's connection, provided by the island. */
 export const Portals = PortalsNoDeps.pipe(
   Component.provide(
-    [LoadPortals.layer, LoadProcesses.layer, LoadAudit.layer, OpenPortal.layer, ExtendPortal.layer, ClosePortal.layer, MintTicket.layer, CopyLink.layer],
+    [
+      LoadPortals.layer,
+      LoadProcesses.layer,
+      LoadAudit.layer,
+      OpenPortal.layer,
+      ExtendPortal.layer,
+      ClosePortal.layer,
+      MintTicket.layer,
+      CopyLink.layer,
+      AskConfirm.layer.pipe(Layer.provide(PageDialog.layer)),
+    ],
     { local: true },
   ),
 )

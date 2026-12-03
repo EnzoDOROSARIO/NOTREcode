@@ -2,7 +2,9 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { BackupResult, installationBackup, installationRestore, installationRestorePreview, RestorePlan } from '@maocode/runtime/backup-contracts'
-import { Effect, Schema } from 'effect'
+import { Effect, Layer, Schema } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
@@ -70,6 +72,39 @@ export class PreviewRestore extends Command.Service<PreviewRestore>()('backup-is
 }
 
 /** `installation.restore`: applies the previewed plan; the database this runtime has open is swapped in at the next start. */
+/** Restore asks first: a person answers it in the page dialog, and their answer is `Confirmed` or `Cancelled`. */
+export class AskConfirm extends Command.Service<AskConfirm>()('backup-island/AskConfirm', {
+  args: { title: Schema.String, body: Schema.String, confirmLabel: Schema.String, danger: Schema.Boolean },
+  success: BackupMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({
+        title,
+        body,
+        confirmLabel,
+        danger,
+      }: {
+        readonly title: string
+        readonly body: string
+        readonly confirmLabel: string
+        readonly danger: boolean
+      }) =>
+        askPerson<typeof BackupMessage.Type>(dialogs, {
+          plugin: 'backup',
+          title,
+          body,
+          confirmLabel,
+          tone: danger ? 'danger' : 'primary',
+          yes: BackupMessage.Confirmed(),
+          no: BackupMessage.Cancelled(),
+          busy: message => BackupMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
 export class Restore extends Command.Service<Restore>()('backup-island/Restore', {
   args: { archive: Schema.String },
   success: BackupMessage,
@@ -120,17 +155,6 @@ const styles = {
   files: css.class({ margin: 0, padding: 0, listStyle: 'none', fontFamily: 'mono', fontSize: 'xs', lineHeight: 'code', maxHeight: '240px', overflow: 'auto' }),
   file: css.class({ display: 'flex', gap: 1.5, overflowWrap: 'anywhere' }),
   change: css.class({ flex: 'none', width: '80px', color: 'fg-muted' }),
-  confirm: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1.5,
-    paddingBlock: 1.25,
-    paddingInline: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'danger',
-    borderRadius: 'md',
-  }),
 }
 
 const BackupModel = Schema.Struct({
@@ -214,31 +238,6 @@ const planView = BackupDef.fragment((h, plan: RestorePlanValue) =>
     ),
 )
 
-/** The confirmation: files and the database are replaced, and nothing is restored until the user answers it. */
-const confirmView = BackupDef.fragment((h, archive: string) =>
-  h.div
-    .attr('data-confirm', 'restore')
-    .attr('role', 'alertdialog')
-    .attr('aria-label', 'Restore the backup')
-    .class(styles.confirm)
-    .children(
-      h.p
-        .class(settingsNote)
-        .children('Restore this archive? The files it lists are overwritten and its database replaces this one. Files it does not hold stay.'),
-      h.p.attr('data-confirm-archive', '').class(styles.path).children(archive),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button' }, onPress: BackupMessage.Confirmed() })
-          .attr('data-action', 'confirm')
-          .class(buttonClasses.danger)
-          .children('Restore'),
-        Button(h, { props: { type: 'button' }, onPress: BackupMessage.Cancelled() })
-          .attr('data-action', 'cancel')
-          .class(buttonClasses.secondarySm)
-          .children('Cancel'),
-      ),
-    ),
-)
-
 /** What the last backup wrote: its path, its size and what it left out. */
 const resultView = BackupDef.fragment((h, result: BackupResultValue) =>
   h.div
@@ -293,7 +292,15 @@ export const BackupNoDeps = BackupDef.make({
       $.model.requested === null || $.model.requested === $.model.archive.trim()
         ? $.evolve({ busy: false, plan, error: '' })
         : $.evolve({ busy: false, plan: null }),
-    ClickedRestore: ($, { archive }) => $.evolve({ pending: archive, notice: '' }),
+    ClickedRestore: ($, { archive }) =>
+      $.evolve({ pending: archive, notice: '' }).run(
+        AskConfirm.make({
+          title: 'Restore this archive?',
+          body: `${archive}: the files it lists are overwritten and its database replaces this one. Files it does not hold stay.`,
+          confirmLabel: 'Restore',
+          danger: true,
+        }),
+      ),
     Cancelled: $ => $.evolve({ pending: null }),
     Confirmed: $ => {
       const pending = $.model.pending
@@ -355,7 +362,6 @@ export const BackupNoDeps = BackupDef.make({
               .children('A restore previews first: it verifies every checksum and lists what would change, and nothing is written until you confirm.'),
           ),
         model.plan === null ? [] : planView(h, model.plan),
-        model.pending === null ? [] : confirmView(h, model.pending),
       )
   },
 })
@@ -364,4 +370,6 @@ export const BackupNoDeps = BackupDef.make({
 export const BackupEvents = IslandEvents
 
 /** Backup on Effect UI: its Commands read and write through the page's connection. */
-export const Backup = BackupNoDeps.pipe(Component.provide([BackUp.layer, PreviewRestore.layer, Restore.layer]))
+export const Backup = BackupNoDeps.pipe(
+  Component.provide([BackUp.layer, PreviewRestore.layer, Restore.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))]),
+)

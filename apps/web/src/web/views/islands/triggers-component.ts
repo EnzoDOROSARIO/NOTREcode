@@ -2,7 +2,9 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { Fire, Trigger, triggersDisable, triggersEnable, triggersHistory, triggersList } from '@maocode/triggers/contracts'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Layer, Schema, Stream } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
@@ -82,6 +84,39 @@ export class LoadHistory extends Command.Service<LoadHistory>()('triggers-island
  * `triggers.enable` or `triggers.disable`, whichever the row asked for: turning a trigger off leaves it and its history
  * in place, so the same switch turns it back on.
  */
+/** Switching a trigger asks first: a person answers it in the page dialog, and their answer is `Confirmed` or `Cancelled`. */
+export class AskConfirm extends Command.Service<AskConfirm>()('triggers-island/AskConfirm', {
+  args: { title: Schema.String, body: Schema.String, confirmLabel: Schema.String, danger: Schema.Boolean },
+  success: TriggersMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({
+        title,
+        body,
+        confirmLabel,
+        danger,
+      }: {
+        readonly title: string
+        readonly body: string
+        readonly confirmLabel: string
+        readonly danger: boolean
+      }) =>
+        askPerson<typeof TriggersMessage.Type>(dialogs, {
+          plugin: 'triggers',
+          title,
+          body,
+          confirmLabel,
+          tone: danger ? 'danger' : 'primary',
+          yes: TriggersMessage.Confirmed(),
+          no: TriggersMessage.Cancelled(),
+          busy: message => TriggersMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
 export class SetEnabled extends Command.Service<SetEnabled>()('triggers-island/SetEnabled', {
   args: { id: Schema.String, enabled: Schema.Boolean },
   success: TriggersMessage,
@@ -142,19 +177,6 @@ const styles = {
   at: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
   outcome: css.class({ color: 'fg-muted', fontSize: 'xs', textTransform: 'uppercase', letterSpacing: 'open', whiteSpace: 'nowrap' }),
   reason: css.class({ flex: '1 1 200px', minWidth: '0px' }),
-  confirm: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1.5,
-    marginBottom: 1.25,
-    marginInline: 1.75,
-    paddingBlock: 1.25,
-    paddingInline: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'danger',
-    borderRadius: 'md',
-  }),
 }
 
 const TriggersModel = Schema.Struct({
@@ -239,35 +261,6 @@ const triggerRow = TriggersDef.fragment((h, model: TriggersModel, trigger: Trigg
                     ),
           )
         : [],
-      model.pending === trigger.id ? confirmView(h, trigger) : [],
-    ),
-)
-
-/** The confirmation: one switch, named, and nothing changes until the user answers it. */
-const confirmView = TriggersDef.fragment((h, trigger: Trigger) =>
-  h.div
-    .attr('data-confirm', trigger.id)
-    .attr('role', 'alertdialog')
-    .attr('aria-label', `${trigger.enabled ? 'Disable' : 'Enable'} ${trigger.name}`)
-    .class(styles.confirm)
-    .children(
-      h.p
-        .class(settingsNote)
-        .children(
-          trigger.enabled
-            ? `Disable ${trigger.name}? It stops firing; it and its history stay, and you can enable it again.`
-            : `Enable ${trigger.name}? It fires on its source again from now on.`,
-        ),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button', disabled: false }, onPress: TriggersMessage.Confirmed() })
-          .attr('data-action', 'confirm')
-          .class(buttonClasses.secondarySm)
-          .children(trigger.enabled ? 'Disable' : 'Enable'),
-        Button(h, { props: { type: 'button' }, onPress: TriggersMessage.Cancelled() })
-          .attr('data-action', 'cancel')
-          .class(buttonClasses.ghostXs)
-          .children('Cancel'),
-      ),
     ),
 )
 
@@ -288,7 +281,22 @@ export const TriggersNoDeps = TriggersDef.make({
     LoadedHistory: ($, { id, fires }) => $.evolve({ fires, firesFor: id, busy: false, error: '' }),
     // One confirmation at a time: choosing another row's switch asks about that row instead, and the same row's switch
     // again withdraws the question.
-    ClickedSwitch: ($, { id }) => $.evolve({ pending: $.model.pending === id ? '' : id, notice: '' }),
+    ClickedSwitch: ($, { id }) => {
+      const trigger = $.model.triggers.find(row => row.id === id)
+      if (trigger === undefined) return $.evolve({})
+      return $.evolve({ pending: id, notice: '' }).run(
+        AskConfirm.make(
+          trigger.enabled
+            ? {
+                title: `Disable ${trigger.name}?`,
+                body: 'It stops firing; it and its history stay, and you can enable it again.',
+                confirmLabel: 'Disable',
+                danger: false,
+              }
+            : { title: `Enable ${trigger.name}?`, body: 'It fires on its source again from now on.', confirmLabel: 'Enable', danger: false },
+        ),
+      )
+    },
     ClickedHistory: ($, { id }) => {
       // The row that is open closes it, whether the command names it or names nothing: one row's history at a time.
       const closing = id === '' || $.model.open === id
@@ -342,4 +350,6 @@ export const TriggersNoDeps = TriggersDef.make({
 export const TriggersEvents = IslandEvents
 
 /** Triggers on Effect UI: its Commands read and switch through the page's connection. */
-export const Triggers = TriggersNoDeps.pipe(Component.provide([LoadTriggers.layer, LoadHistory.layer, SetEnabled.layer]))
+export const Triggers = TriggersNoDeps.pipe(
+  Component.provide([LoadTriggers.layer, LoadHistory.layer, SetEnabled.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))]),
+)

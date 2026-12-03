@@ -2,7 +2,9 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { Revision, Workspace, workspacesDiff, workspacesIntegrate, workspacesList, workspacesRemove, workspacesStatus } from '@maocode/workspace-jj/contracts'
-import { Effect, Schema } from 'effect'
+import { Effect, Layer, Schema } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { IslandEvents } from '../../effect-ui/island.ts'
@@ -110,6 +112,39 @@ export class LoadDiff extends Command.Service<LoadDiff>()('workspaces-island/Loa
 }
 
 /** `workspaces.integrate`: rebases the workspace's revisions onto its base, then the list is read again. */
+/** Integrate and Remove ask first: a person answers it in the page dialog, and their answer is `Confirmed` or `Cancelled`. */
+export class AskConfirm extends Command.Service<AskConfirm>()('workspaces-island/AskConfirm', {
+  args: { title: Schema.String, body: Schema.String, confirmLabel: Schema.String, danger: Schema.Boolean },
+  success: WorkspacesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({
+        title,
+        body,
+        confirmLabel,
+        danger,
+      }: {
+        readonly title: string
+        readonly body: string
+        readonly confirmLabel: string
+        readonly danger: boolean
+      }) =>
+        askPerson<typeof WorkspacesMessage.Type>(dialogs, {
+          plugin: 'workspaces',
+          title,
+          body,
+          confirmLabel,
+          tone: danger ? 'danger' : 'primary',
+          yes: WorkspacesMessage.Confirmed(),
+          no: WorkspacesMessage.Cancelled(),
+          busy: message => WorkspacesMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
 export class Integrate extends Command.Service<Integrate>()('workspaces-island/Integrate', {
   args: { thread: Schema.String },
   success: WorkspacesMessage,
@@ -229,18 +264,6 @@ const styles = {
     overflow: 'auto',
     whiteSpace: 'pre',
   }),
-  confirm: css.class({
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 1.5,
-    paddingBlock: 1.25,
-    paddingInline: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'danger',
-    borderRadius: 'md',
-  }),
 }
 
 const WorkspacesModel = Schema.Struct({
@@ -283,10 +306,10 @@ const integratedNotice = (out: {
   return `Rebased ${out.revisions.length} revision(s) onto ${out.base}; the base was not moved${out.note === null ? '.' : `: ${out.note}`}`
 }
 
-const confirmText = (pending: PendingWriteValue): string =>
-  pending.action === 'integrate'
-    ? `Integrate this workspace into ${pending.what}? Its revisions are rebased, then the base advances; conflicts are reported, never forced.`
-    : `Remove ${pending.what}? Its directory is deleted and a workspace that still holds unintegrated changes refuses to go.`
+const confirmBody = (action: PendingWriteValue['action']): string =>
+  action === 'integrate'
+    ? 'Its revisions are rebased, then the base advances; conflicts are reported, never forced.'
+    : 'Its directory is deleted; a workspace that still holds unintegrated changes refuses to go.'
 
 /** `workspaces.diff`'s patch in a `<pre>`; nothing changed is said, not shown as an empty block. */
 const diffView = WorkspacesDef.fragment((h, model: WorkspacesModel) =>
@@ -329,28 +352,6 @@ const revisionSummary = (row: WorkspaceRow): string => {
 const menuRef = (thread: string) => Html.ref(`workspace-row-menu-${thread}`, 'button')
 
 const returnFocus = (thread: string) => HtmlCommand.Focus.make({ ref: menuRef(thread) }).pipe(Command.asNoop)
-
-/** The confirmation of one write: nothing is integrated or removed until the user answers it. */
-const confirmView = WorkspacesDef.fragment((h, pending: PendingWriteValue) =>
-  h.div
-    .attr('data-confirm', pending.action)
-    .attr('role', 'alertdialog')
-    .attr('aria-label', pending.action === 'integrate' ? 'Integrate the workspace' : 'Remove the workspace')
-    .class(styles.confirm)
-    .children(
-      h.p.class(settingsNote).children(confirmText(pending)),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button' }, onPress: WorkspacesMessage.Confirmed() })
-          .attr('data-action', 'confirm')
-          .class(pending.action === 'integrate' ? buttonClasses.primarySm : buttonClasses.danger)
-          .children(pending.action === 'integrate' ? 'Integrate' : 'Remove'),
-        Button(h, { props: { type: 'button' }, onPress: WorkspacesMessage.Cancelled() })
-          .attr('data-action', 'cancel')
-          .class(buttonClasses.secondarySm)
-          .children('Cancel'),
-      ),
-    ),
-)
 
 /** The row's fold: the directory it lives in and the state it is in, both whole, both wrapped rather than clipped. */
 const detailsView = WorkspacesDef.fragment((h, model: WorkspacesModel, row: WorkspaceRow) => {
@@ -405,7 +406,6 @@ const rowMenu = WorkspacesDef.fragment((h, row: WorkspaceRow) =>
 const rowView = WorkspacesDef.fragment((h, model: WorkspacesModel, row: WorkspaceRow) => {
   const thread = row.workspace.thread
   const base = row.workspace.base
-  const pending = model.pending !== null && model.pending.thread === thread ? model.pending : null
   const menuOpen = model.menu === thread
   const detailsOpen = model.details === thread
   const work = knownWork(row).length
@@ -454,7 +454,6 @@ const rowView = WorkspacesDef.fragment((h, model: WorkspacesModel, row: Workspac
       detailsView(h, model, row),
       model.diffOf === thread ? diffView(h, model) : [],
       menuOpen ? rowMenu(h, row) : [],
-      pending === null ? [] : confirmView(h, pending),
     )
 })
 
@@ -467,8 +466,14 @@ export const WorkspacesNoDeps = WorkspacesDef.make({
     Loaded: ($, { rows }) => $.evolve({ rows, busy: false, error: '' }),
     LoadedDiff: ($, { thread, patch, truncated }) => $.evolve({ diffOf: thread, patch, truncated }),
     ClickedDiff: ($, { thread }) => $.evolve({ diffOf: thread, patch: '', truncated: false }).run(LoadDiff.make({ thread })),
-    ClickedIntegrate: ($, { thread, base }) => $.evolve({ pending: { action: 'integrate', thread, what: base }, menu: '', notice: '' }),
-    ClickedRemove: ($, { thread, path }) => $.evolve({ pending: { action: 'remove', thread, what: path }, menu: '', notice: '' }),
+    ClickedIntegrate: ($, { thread, base }) =>
+      $.evolve({ pending: { action: 'integrate', thread, what: base }, menu: '', notice: '' }).run(
+        AskConfirm.make({ title: `Integrate this workspace into ${base}?`, body: confirmBody('integrate'), confirmLabel: 'Integrate', danger: false }),
+      ),
+    ClickedRemove: ($, { thread, path }) =>
+      $.evolve({ pending: { action: 'remove', thread, what: path }, menu: '', notice: '' }).run(
+        AskConfirm.make({ title: `Remove ${path}?`, body: confirmBody('remove'), confirmLabel: 'Remove', danger: true }),
+      ),
     ToggledMenu: ($, { thread }) => $.evolve({ menu: $.model.menu === thread ? '' : thread }),
     ClosedMenu: $ => ($.model.menu === '' ? $.evolve({}) : $.evolve({ menu: '' }).run(returnFocus($.model.menu))),
     ToggledDetails: ($, { thread }) => $.evolve({ details: $.model.details === thread ? '' : thread }),
@@ -517,4 +522,6 @@ export const events = IslandEvents
 
 /** Workspaces on Effect UI: its Commands read and write through the page's connection, provided by the island. */
 /** The workspace list on Effect UI: its Commands read, integrate and remove through the page's connection. */
-export const component = WorkspacesNoDeps.pipe(Component.provide([LoadWorkspaces.layer, LoadDiff.layer, Integrate.layer, Remove.layer]))
+export const component = WorkspacesNoDeps.pipe(
+  Component.provide([LoadWorkspaces.layer, LoadDiff.layer, Integrate.layer, Remove.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))]),
+)
