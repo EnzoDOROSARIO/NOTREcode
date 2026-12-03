@@ -20,3 +20,17 @@ export const promptsPanel = {
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/prompt-stash/ui/prompts' },
 } satisfies UiContribution
+
+/** DSH's \"Saved prompts…\" in the composer's ⋯ menu (owner round 5): the Prompts panel. */
+export const savedPromptsCommand = {
+  _tag: 'ComposerCommand',
+  plugin: 'prompt-stash',
+  id: 'prompts.saved',
+  slash: 'prompts',
+  title: 'Saved prompts…',
+  description: 'Reuse a prompt you saved',
+  icon: 'bookmark',
+  section: 'commands',
+  run: { _tag: 'Page', command: 'page.panel.open', input: { kind: 'prompts' } },
+  more: true,
+} satisfies UiContribution

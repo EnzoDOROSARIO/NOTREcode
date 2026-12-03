@@ -73,6 +73,7 @@ const specs = {
   'review.requestchanges': { affects: [`items.${WebItems.reviews}`], when: listed(WebItems.reviews) },
   'review.reject': { affects: [`items.${WebItems.reviews}`], when: listed(WebItems.reviews) },
   'composer.type': { affects: [Composer], when: focused },
+  'composer.reuse': { affects: [Composer], when: focused },
   'composer.starter': { affects: [Composer], when: listed(WebItems.starters) },
   'composer.send': { affects: [Composer, Attachments, `items.${WebItems.runs}`] },
   // "Send now" interrupts the running turn and sends the draft: it needs a run to interrupt and text to send.

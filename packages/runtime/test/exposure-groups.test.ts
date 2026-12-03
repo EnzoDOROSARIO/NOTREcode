@@ -182,7 +182,9 @@ const runtimeDispatch = (file: string, argument: string) =>
   // `liveStreams` / `directStreams` key a thread's kept streams; `.stream(key, source)` is not an operation call.
   (file === 'apps/web/src/web/shell/thread/thread-view-part.ts' && argument === 'key') ||
   // The composer's `/` menu: a plugin's `ComposerCommand` (`ui.contributions`) names the operation its row runs.
-  (file === 'apps/web/src/web/views/mention-composer.ts' && argument === 'run.operation')
+  (file === 'apps/web/src/web/views/mention-composer.ts' && argument === 'run.operation') ||
+  // The composer's ⋯ menu: the same `ComposerCommand` runs, from the entries `ui.contributions` lists.
+  (file === 'apps/web/src/web/views/composer-more-component.ts' && argument === 'payload.operation')
 
 const workspaceSources = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem

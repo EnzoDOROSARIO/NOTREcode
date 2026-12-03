@@ -132,6 +132,7 @@ describe('the web command catalog', () => {
     // one fails this case until it is named, and a tool that loses its command cannot slip out of the comparison.
     const shellTools = [
       'composer.removeattachment',
+      'composer.reuse',
       'composer.starter',
       'composer.type',
       // An agent answers the page dialog only where the question lets anyone answer; page.dialog.answer stays a person's.

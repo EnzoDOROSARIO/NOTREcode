@@ -1,5 +1,5 @@
 import { turnRunKind } from '@maocode/agent-loop'
-import { contribute, definePlugin } from '@maocode/kernel'
+import { contribute, contributeEach, definePlugin } from '@maocode/kernel'
 import { runsStart } from '@maocode/runs'
 import { migrate } from '@maocode/storage'
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
@@ -83,6 +83,21 @@ const buildServices = (options: CheckpointsOptions) =>
     }
   })
 
+/** DSH's "Rewind to an earlier turn…" (owner round 5): the Checkpoints panel on the focused thread, from the ⋯ menu. */
+const rewindCommand = {
+  _tag: 'ComposerCommand',
+  plugin: 'checkpoints',
+  id: 'checkpoints.rewind-to',
+  slash: 'rewind',
+  title: 'Rewind to an earlier turn…',
+  description: "Return the thread or its files to a turn's checkpoint",
+  icon: 'history',
+  section: 'thread',
+  run: { _tag: 'Page', command: 'page.panel.open', input: { kind: 'checkpoints' } },
+  needsThread: true,
+  more: true,
+} as const
+
 const operationsOf = (services: { readonly recorder: Recorder; readonly rewinder: Rewinder; readonly store: ReturnType<typeof makeStore> }) => [
   contribute(checkpointsCreate).impl({
     name: 'capture',
@@ -147,5 +162,16 @@ export const checkpointsPlugin = (options: CheckpointsOptions = {}) =>
     setup: Effect.map(buildServices(options), services => [
       ...operationsOf(services),
       ...(options.eachTurn === false ? [] : [turnContribution(services.recorder)]),
+      // DSH's "Rewind to an earlier turn…" in the composer's ⋯ menu: the thread's Checkpoints panel. Selected by id, so
+      // a kernel without the layout plugin keeps this plugin whole.
+      contributeEach({
+        select: operation => operation.id === 'ui.contributions',
+        build: () => ({
+          phase: 'finalize',
+          name: 'ui-checkpoints-rewind',
+          map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
+            Effect.succeed(input.slot === undefined ? [...entries, rewindCommand] : entries),
+        }),
+      }),
     ]),
   })

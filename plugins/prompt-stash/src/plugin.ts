@@ -5,7 +5,7 @@ import { SqlClient } from 'effect/sql'
 import { maxLibraryCharacters, maxPrompts, promptsList, promptsRemove, promptsSave } from './contracts.ts'
 import { makeLibrary } from './library.ts'
 import { migrations } from './store.ts'
-import { promptsPanel } from './ui-metadata.ts'
+import { promptsPanel, savedPromptsCommand } from './ui-metadata.ts'
 
 /**
  * The plugin configuration (`plugins.builtin.prompt-stash.config` once a runtime lists it). Both bounds default to the
@@ -56,7 +56,7 @@ export const promptStashPlugin = (options: PromptStashOptions = {}) =>
             phase: 'finalize',
             name: 'ui-prompts',
             map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
-              Effect.succeed(input.slot === undefined ? [...entries, promptsPanel] : entries),
+              Effect.succeed(input.slot === undefined ? [...entries, promptsPanel, savedPromptsCommand] : entries),
           }),
         }),
       ]

@@ -112,6 +112,8 @@ export const UiContribution = Schema.Union([
     ]),
     /** `true`: offered only once the thread exists (an operation on it); a new thread's menu leaves it out. */
     needsThread: Schema.optionalKey(Schema.Boolean),
+    /** `true`: also offered in the composer's ⋯ menu beside the model (DSH's more actions), under its `title`. */
+    more: Schema.optionalKey(Schema.Boolean),
   }),
 ])
 export type UiContribution = typeof UiContribution.Type

@@ -1,7 +1,7 @@
 import type { Message as ThreadMessage } from '@maocode/threads/contracts'
 import { Command, Component, Mount, type Subscription, UiSchema, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { Effect, Layer, Schema, Stream } from 'effect'
+import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { iconMasks } from '../../icons.ts'
@@ -20,6 +20,8 @@ import { openThread, pendingCall, type ThreadViewOut, ThreadViewMessage, ThreadV
 const Queue = Component.lazy('Queue', () => import('../../views/queue-component.ts').then(module => module.Queue))
 const Reminders = Component.lazy('Reminders', () => import('../../views/reminders-component.ts').then(module => module.Reminders))
 const LiveWork = Component.lazy('LiveWork', () => import('../../views/live-work-component.ts').then(module => module.LiveWork))
+const ComposerMore = Component.lazy('ComposerMore', () => import('../../views/composer-more-component.ts').then(module => module.ComposerMore))
+const RunningTool = Component.lazy('RunningTool', () => import('../../views/running-tool-component.ts').then(module => module.RunningTool))
 const ColumnHandle = Component.lazy('ColumnHandle', () => import('../../views/column-handle-component.ts').then(module => module.ColumnHandle))
 const MeterLine = Component.lazy('MeterLine', () => import('../../views/meter-line-component.ts').then(module => module.MeterLine))
 const TurnRail = Component.lazy('TurnRail', () => import('../../views/turn-rail-component.ts').then(module => module.TurnRail))
@@ -679,7 +681,14 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                       ),
                       h.div.class(classes(styles.barEnd, phoneTargets)).children(
                         inputs.region(ThreadRegions.composerEnd, {
+                          // DSH's more actions beside the model: the thread's plugins' entries and the page's own.
+                          'core:more': () =>
+                            ComposerMore(h, {
+                              key: `more:${inputs.panel}`,
+                              props: { id: scopedId('composer-more'), threadId: model.threadView.threadId },
+                            }),
                           'core:model': () => inputs.model(),
+                          'core:running': () => runningView(h, model),
                           'core:context': () => contextView(h, { panel: inputs.panel, part: 'meter', wrap: inputs.wrap }),
                           'core:send': () => h.span.class(styles.host).children(...ComposerBar.send(h, model.threadView, toThreadView)),
                         }),
@@ -716,6 +725,31 @@ const columnHandle = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
         onEmit: event => inputs.wrap(ThreadPanelMessage.ResizedColumn({ width: event.width })),
       }),
     )
+}
+
+/** A shell call's input, when it names a command line. */
+const decodeCommand = Schema.decodeUnknownOption(Schema.Struct({ command: Schema.String }))
+
+/**
+ * The call the turn runs now, as DSH names it beside the model (owner round 5): a shell call by its command's first word
+ * (`bash`, `pnpm`), another by its operation's last segment; its whole command or input in the tip.
+ */
+const runningCall = (model: ThreadPanelModel) => {
+  const view = model.threadView
+  const call = view.live.calls.findLast(each => view.toolStatus[each.callId] === 'running' || view.toolStatus[each.callId] === 'approval')
+  if (call === undefined || !view.busy) return null
+  const command = Option.match(decodeCommand(call.input), { onNone: () => '', onSome: found => found.command })
+  const first = command.trim().split(/\s+/u)[0] ?? ''
+  return {
+    callId: call.callId,
+    label: first === '' ? (call.operationId.split('.').at(-1) ?? call.operationId) : first,
+    detail: command === '' ? call.operationId : command,
+  }
+}
+
+const runningView = <M>(h: Html.H<M>, model: ThreadPanelModel) => {
+  const call = runningCall(model)
+  return call === null ? null : RunningTool(h, { key: `running:${call.callId}`, props: call })
 }
 
 /** The newest marks the rail draws: past this many turns the earliest ones are reached by scrolling. */

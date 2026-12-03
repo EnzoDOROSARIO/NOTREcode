@@ -424,6 +424,24 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
+    name: 'composer.reuse',
+    webmcpLocal: true,
+    title: 'Reuse your last message',
+    description:
+      'Puts the last message you sent in the focused thread back into its message box, to edit and send again (DSH\'s "Reuse a message from this thread"); nothing is sent.',
+    input: noInput,
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      const last = thread.threadView.messages.findLast(message => message.author.kind === 'human' && message.parts.some(part => part._tag === 'Text'))
+      if (last === undefined) return 'This thread has no message of yours yet: type one in the message box.'
+      const value = last.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
+      return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value })])
+    },
+    palette: query =>
+      query.threadId === '' ? [] : [{ label: 'Reuse your last message', keywords: 'reuse repeat previous message again edit', input: empty, onQuery: true }],
+  }),
+  action({
     name: 'composer.starter',
     webmcpLocal: true,
     title: 'Choose a starter task',

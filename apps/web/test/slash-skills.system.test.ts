@@ -68,7 +68,7 @@ describe('web: the slash menu', () => {
           for (const handle of ['/file', '/plan', '/compact', '/model', '/archive', '/diffs', '/mcp-servers']) yield* seeText(page, menu, handle)
           yield* paths.shoot(page, 'web-thread-ux/slash-commands-desktop.png')
           yield* fill(page, '#message-draft', '/pla')
-          yield* seeText(page, `${menu} [data-active="true"]`, 'Plan/plan')
+          yield* seeText(page, `${menu} [data-active="true"]`, 'Plan mode/plan')
           yield* press(page, '#message-draft', 'Enter')
           // `/plan` ran agent.mode: the draft is empty again and the row shows the Plan chip.
           yield* Effect.promise(() => page.locator('[data-context-island="plan"] [data-mode="plan"]').waitFor({ timeout: 10_000 }))

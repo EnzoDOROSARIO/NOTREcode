@@ -332,7 +332,7 @@ Resume here: round 4 landed; round 5 below.
 | E1    | ○     | | Revision chips with a graph popover; image refs with a hover preview and the gallery (helper). |
 | E2    | ○     | | DSH's queue, working and goal rows above the composer, and the bottom arrow (helper). |
 | E3    | ○     | | DSH's top bar extras (helper). |
-| E4    | ○     | | The composer's ⋯ menu and the running tool with its duration (lead). |
+| E4    | ◐     | `r5-e4-composer-more` | A ⋯ beside the model lists every `ComposerCommand` with `more: true` (side-chat's Ask a side question, agent-loop's Plan mode, prompt-stash's Saved prompts…, checkpoints' Rewind to an earlier turn…), then the page's Reuse your last message (`page.composer.reuse`). While a call runs (or waits on approval), its name (a shell call's first word) and a live clock sit beside the model. Not done: DSH's Point at UI, Send later, Prompt history, Undo / Redo last turn (no operation behind them yet). |
 
 Resume here: E4 (lead); E1, E2, E3 delegated.
 

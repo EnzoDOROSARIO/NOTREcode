@@ -401,6 +401,7 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
             section: 'thread',
             run: { _tag: 'Page', command: 'page.panel.open', input: { kind: 'side-chat' } },
             needsThread: true,
+            more: true,
           },
         ],
       })
