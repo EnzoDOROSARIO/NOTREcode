@@ -422,10 +422,10 @@ Answers: helpers may run on Opus (DECIDED: agent `opus`, route claude_work_9388/
 | Slice | State | Branch | Notes |
 | ----- | ----- | ------ | ----- |
 | I1    | ◐     | `r9-nav` | New thread opens its own tab (reuses a blank one); Back resets a tab to the new-thread page; the composer + menu closes on an outside press; archiving several threads closes all their tabs; a dragged revision rebases its branch (lead). |
-| I2    | ○     | | Every panel opens and draws something, a system test opens them all; Agent messages fixed (helper p1). |
+| I2    | ◐     | `r9-p1` | `every-panel.system.test.ts` opens all 47 kinds on desktop and phone with every plugin on, screenshots in `apps/web/artifacts/panels/`. Fixed: the dev server now proxies plugin frame pages (Agent messages, Tasks, Compositions drew blank there), thread views declare `threadId` so the palette opens them on the focused thread, Workspaces says it is reading. The live server served `ui/messages.html` with 200 after the restart. |
 | I3    | ○     | | One panel look (header, toolbar, rows, empty states) applied to every panel; the launcher redesigned (helper p2). |
 | I4    | ○     | | Count badges on rail items from a `PanelKind` count source; waits that need a person become notifications (helper p3). |
-| I5    | ○     | | Status bar: the `…` overflow works; `Update · N` chip and its panel; rail foot settings glyph and Pair a phone (helper p4). |
+| I5    | ◐     | `r9-p4` | The status row draws every item and wraps (no `…` there; the header keeps its fold, its duplicate items fixed); DSH's gear and a Pair a phone QR item (web-app, `web.login` link made on press); plugin-manager's `installation.updates` (read) / `installation.fetchUpdates` / `installation.update` (owner-only, confirm) behind `Update · N` and its panel. Open: DSH's + and link rail items. |
 | I6    | ○     | | The header's account and model chip opens the AI accounts panel on that account, with DSH's AI accounts panel (helper g3, resumed on Opus). |
 
 Resume here: integrate p1-p4 and g3 as they report; then G1, G4, G5, G6 and B4 items 2-3 on Opus.
