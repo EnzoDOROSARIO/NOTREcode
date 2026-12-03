@@ -326,9 +326,9 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 70. ✓ A bottom status bar across the window holds one chip per AI account: what is left of its tightest window, its reset countdown and how many threads it works for; a tooltip with every window, its reset day and whether the focused thread uses it; a click opens the account cards (limit reached, read time, extra usage, an Enable toggle); a right click offers use it for this thread, pin, move, hide, show hidden and short names.
 71. ◐ The composer works like DSH's: a + menu (attach files, plan mode), a tools control naming the thread's agent preset with a popover to switch, use all tools or reset, a plan chip only while planning, a model picker that searches models and accounts with each account's quota, reasoning effort and fallbacks, and a / menu in sections (this thread, commands, MCP servers, skills); Enter queues or steers while a turn runs as a setting says; a draft and its files survive a thread switch and a reload; attached files sit in a scrolling strip that opens the gallery. missing: XHigh and Max efforts.
 72. ○ The window's chrome works like DSH's: the sidebar has a top bar (collapse, back, forward, new thread, palette) over a narrow icon column at DSH's default width; a + opens a new tab right of the tabs; a tab's right-click menu pins, renames, copies, closes and lays out; the main view has a top bar with the workspace and a thread menu; the column's width handle sits left of the conversation and shows only near it. missing: all of it.
-73. ○ A thread row can be dragged from the list into any place of the dock to open that thread there, and stays in the list. missing: all of it.
-74. ○ A history view shows the repository's revisions as a graph, for jj and for git, like DSH's History tab. missing: all of it.
-75. ○ The web UI takes DSH's colours, backgrounds, radii and spacing for most elements. missing: all of it.
+73. ✓ A thread row can be dragged from the list into any place of the dock to open that thread there, and stays in the list. missing: an Open in entry in the row menu.
+74. ◐ A history view shows the repository's revisions as a graph, for jj and for git, like DSH's History tab, with fetch, push and undo. missing: compare, the selected revision in the URL.
+75. ◐ The web UI takes DSH's colours, backgrounds, radii and spacing for most elements. missing: DSH's 32 px control height and 6 px control radius in the views.
 
 ## 11. Distribution: federation, fleet, relay and pools
 
