@@ -17,6 +17,12 @@ export interface Mention {
   readonly target: string
 }
 
+/** A mention and where its token stands in the text: `[start, end)`. */
+export interface MentionSpan extends Mention {
+  readonly start: number
+  readonly end: number
+}
+
 /**
  * A mention in prose: `@` at the start of a word, then `kind:target`, ending where a sentence does. A target holds no
  * whitespace, so the token ends at one — a space in a path travels as `%20` (`token` writes it that way).
@@ -52,6 +58,22 @@ export class Mentions {
       mentions.push({ kind, target })
     }
     return mentions
+  }
+
+  /**
+   * Every token in a text where it stands, repeats included: `start` is its `@`, `end` is one past its last character, so
+   * `text.slice(start, end)` is the token as written. What a composer draws as a chip and keeps whole while editing.
+   */
+  static readonly spans = (text: string): ReadonlyArray<MentionSpan> => {
+    const spans: Array<MentionSpan> = []
+    for (const match of text.matchAll(tokenPattern)) {
+      const kind = kindOf(match[1])
+      const raw = match[2] ?? ''
+      if (kind === undefined || raw === '') continue
+      const end = match.index + match[0].length
+      spans.push({ kind, target: unescapeTarget(raw), start: end - kind.length - raw.length - 2, end })
+    }
+    return spans
   }
 
   /**

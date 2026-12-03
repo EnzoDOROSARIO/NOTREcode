@@ -55,8 +55,9 @@ export const SharedDraft = Mount.makeStream('ComposerSharedDraft', { args: { thr
 )
 
 const styles = {
-  field: css.class({ display: 'flex', minWidth: 0 }),
+  field: css.class({ position: 'relative', display: 'flex', minWidth: 0 }),
   input: css.class({
+    position: 'relative',
     flex: 1,
     boxSizing: 'border-box',
     minHeight: '44px',
@@ -75,6 +76,8 @@ const styles = {
     fieldSizing: 'content',
     _placeholder: { color: 'fg-subtle' },
     phone: { paddingInline: 1.5 },
+    // While the mirror under it draws chips, the field shows only its caret and selection; the mirror shows the text.
+    '&[data-chips="true"]': { color: 'transparent', caretColor: 'fg' },
   }),
 }
 
@@ -129,6 +132,8 @@ export const Composer = ComposerDef.make({
         .class(styles.field)
         .on('submit', ComposerMessage.Submitted())
         .children(
+          // The picked references' chips draw here, under the field (`mention-overlay.ts`, loaded with the `@` list).
+          h.div.attr('data-part', 'composer-chips').attr('data-draft', model.draft),
           h.textarea
             .attr('id', id('message-draft'))
             .class(styles.input)

@@ -115,16 +115,16 @@ describe('web: the composer @ mentions', () => {
             yield* waitForValue(page, '^read @agent:[-\\w.:]+ $')
             yield* Effect.promise(() => page.locator(menu).waitFor({ state: 'detached', timeout: 0 }))
             // Taking a row is not a send: nothing of the draft is posted, and the caret stays in the field it completes.
-            assert.strictEqual(yield* Effect.promise(() => page.locator('#messages', { hasText: '@agent:' }).count()), 0, 'the pick posts nothing')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('#messages [data-mention-chip]').count()), 0, 'the pick posts nothing')
             assert.isTrue(
               yield* Effect.promise(() => page.evaluate(selector => document.activeElement === document.querySelector(selector), field)),
               'the pick leaves the caret in the field',
             )
             yield* shoot('02-inserted')
 
-            // The token is the message: it travels as typed, and the answer lands under it.
+            // The token is the message: it travels as typed, and the sent message draws it as the agent's chip.
             yield* press(page, field, 'Enter')
-            yield* Effect.promise(() => page.locator('#messages', { hasText: '@agent:' }).waitFor({ timeout: 0 }))
+            yield* Effect.promise(() => page.locator('#messages [data-turn="user"] [data-mention-chip="agent"]').waitFor({ timeout: 0 }))
             // The posted message can draw before the composer takes its cleared draft back: wait for it, bounded.
             yield* Effect.promise(() =>
               page

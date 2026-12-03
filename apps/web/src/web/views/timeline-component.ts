@@ -1,4 +1,5 @@
 import { Command, Mount, Subscription, UiSchema, type View } from '@effect/ui'
+import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-tokens'
 import { ToolViews } from '@maocode/runtime-contracts/tool-view'
 import { Html } from '@effect/ui/html'
 import { PreviewCard, type PreviewCardTriggerElement } from '@effect/ui-kit'
@@ -14,6 +15,8 @@ import { type FileRef, type Item, MessageLines, type SteerStatus, type ToolRow }
 import { buttonClasses } from '../ui/button-classes.ts'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import { Attachments } from './attachments.ts'
+import { chipStyles, type MentionFace, MentionChips, MentionLabels } from './mention-chips.ts'
+import { MentionLabelReads } from './mention-labels.ts'
 import { type MarkdownRefs, markdownNodes, refNodes } from './markdown-view.ts'
 import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
 
@@ -55,6 +58,8 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   RevealedQuote: { root: Schema.String, text: Schema.String, messageId: Schema.String },
   /** Whether the quoted passage is still drawn: a quote of a message the timeline no longer holds says so. */
   QuoteShown: { found: Schema.Boolean },
+  /** What the references the person's messages name turned out to be: their chips redraw with it. */
+  LabeledMentions: { labels: MentionLabels },
 })
 
 /** The clipboard write behind a message's Copy: typed, so a replay or a test reads which message it copied. */
@@ -552,7 +557,30 @@ const dividerOf = (at: number, now: number): string => {
 /** The image preview card: the image it shows, whether it is open and the trigger it is placed against. */
 const Preview = Schema.Struct({ uri: Schema.String, open: Schema.Boolean, trigger: Schema.NullOr(Schema.String) })
 
-const TimelineModel = Schema.Struct({ facts: TimelineFacts, now: Schema.Number, copied: Schema.String, registry: Schema.Number, preview: Preview })
+const TimelineModel = Schema.Struct({
+  facts: TimelineFacts,
+  now: Schema.Number,
+  copied: Schema.String,
+  registry: Schema.Number,
+  preview: Preview,
+  /** What each reference the person's messages name turned out to be, by `MentionChips.key`. */
+  mentionLabels: MentionLabels,
+})
+
+/** The references the person's messages name that the model has no label for yet: a file needs none. */
+const unlabelled = (model: typeof TimelineModel.Type): ReadonlyArray<MentionSpan> => {
+  const seen = new Set<string>()
+  return model.facts.items.flatMap(item =>
+    item._tag === 'User'
+      ? Mentions.spans(item.text).filter(span => {
+          const key = MentionChips.key(span)
+          if (span.kind === 'file' || model.mentionLabels[key] !== undefined || seen.has(key)) return false
+          seen.add(key)
+          return true
+        })
+      : [],
+  )
+}
 
 /** An http(s) image is drawn from its address; a workspace path or an artifact from what the thread view read. */
 const sourceOf = (facts: TimelineFacts, uri: string): string => (/^https?:\/\//iu.test(uri) ? uri : (facts.thumbs[uri] ?? ''))
@@ -579,18 +607,29 @@ export const Timeline = TimelineDef.make({
       copied: '',
       registry: pageRegistry.version(),
       preview: { uri: '', open: false, trigger: null },
+      mentionLabels: {},
     }),
-  subscriptions: $ => [
-    Subscription.make('registry', registryChanges),
-    Subscription.make('facts', timelineChannels.of($.props.panel).changes.pipe(Stream.map(facts => TimelineMessage.Received({ facts })))),
-    // The clock runs only while a turn works: an idle thread costs no timer.
-    $.model.facts.items.some(item => item._tag === 'Working')
-      ? Subscription.make(
-          'working-clock',
-          Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => TimelineMessage.Ticked({ now })))),
-        )
-      : false,
-  ],
+  subscriptions: $ => {
+    const unread = unlabelled($.model)
+    return [
+      Subscription.make('registry', registryChanges),
+      Subscription.make('facts', timelineChannels.of($.props.panel).changes.pipe(Stream.map(facts => TimelineMessage.Received({ facts })))),
+      // The clock runs only while a turn works: an idle thread costs no timer.
+      $.model.facts.items.some(item => item._tag === 'Working')
+        ? Subscription.make(
+            'working-clock',
+            Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => TimelineMessage.Ticked({ now })))),
+          )
+        : false,
+      // The labels of the references nobody has read yet: one read, restarted when another message names a new one.
+      unread.length === 0
+        ? false
+        : Subscription.make(
+            `mention-labels:${unread.map(MentionChips.key).join(' ')}`,
+            Stream.fromEffect(MentionLabelReads.resolve(unread)).pipe(Stream.map(labels => TimelineMessage.LabeledMentions({ labels }))),
+          ),
+    ]
+  },
   update: {
     Received: ($, { facts }) => $.evolve({ facts }),
     Ticked: ($, { now }) => $.evolve({ now }),
@@ -608,6 +647,7 @@ export const Timeline = TimelineDef.make({
     OpenedPanel: ($, { kind, params }) => $.emit(TimelineEvents.OpenedPanel({ kind, params })),
     RevealedQuote: ($, { root, text, messageId }) => $.run(RevealQuote.make({ root, text, messageId })),
     QuoteShown: $ => $.evolve({}),
+    LabeledMentions: ($, { labels }) => $.evolve({ mentionLabels: { ...$.model.mentionLabels, ...labels } }),
   },
   view: (h, model) => {
     const facts = model.facts
@@ -678,6 +718,53 @@ export const Timeline = TimelineDef.make({
         return h.img.class(styles.previewImage).attr('src', src).attr('alt', name)
       }
       return [image(), h.p.class(styles.previewName).attr('data-part', 'image-preview-name').children(name)]
+    }
+
+    /** A reference the person picked, as the chip the composer drew it with; a thread's chip opens that thread. */
+    const chipView = (span: MentionSpan) => {
+      const face: MentionFace = MentionChips.faceOf(span, model.mentionLabels[MentionChips.key(span)])
+      const mark =
+        face.mark._tag === 'Icon'
+          ? h.span.class(classes(face.mark.mask, chipStyles.icon)).attr('aria-hidden', 'true')
+          : h.span
+              .class(classes(chipStyles.tile, face.mark.tile))
+              .attr('aria-hidden', 'true')
+              .children(face.mark.mask === '' ? face.mark.letter : h.span.class(classes(face.mark.mask, chipStyles.tileMark)))
+      const words = [
+        mark,
+        h.span.class(chipStyles.label).children(face.label),
+        ...(face.detail === '' ? [] : [h.span.class(chipStyles.detail).children(face.detail)]),
+      ]
+      if (span.kind === 'thread' && face.state !== 'unknown')
+        return h.button
+          .attr('type', 'button')
+          .class(classes(chipStyles.chip, chipStyles.action))
+          .attr('data-mention-chip', span.kind)
+          .attr('data-mention-target', span.target)
+          .attr('data-state', face.state)
+          .attr('title', face.tip)
+          .attr('aria-label', `Open thread ${face.label}`)
+          .on('click', TimelineMessage.OpenedPanel({ kind: 'thread', params: { threadId: span.target } }))
+          .children(...words)
+      return h.span
+        .class(chipStyles.chip)
+        .attr('data-mention-chip', span.kind)
+        .attr('data-mention-target', span.target)
+        .attr('data-state', face.state)
+        .attr('title', face.tip)
+        .children(...words)
+    }
+
+    /** A person's message: its text with its refs drawn, and each reference it picked as a chip. */
+    const userText = (text: string, refs: MarkdownRefs<typeof TimelineMessage.Type>): View.Children<typeof TimelineMessage.Type> => {
+      const pieces: Array<View.Children<typeof TimelineMessage.Type>[number]> = []
+      let at = 0
+      for (const span of Mentions.spans(text)) {
+        pieces.push(...refNodes(text.slice(at, span.start), refs), chipView(span))
+        at = span.end
+      }
+      pieces.push(...refNodes(text.slice(at), refs))
+      return pieces
     }
 
     const steerView = (steer: SteerStatus) =>
@@ -903,9 +990,9 @@ export const Timeline = TimelineDef.make({
                                 h.div
                                   .class(styles.foldedBubble)
                                   .attr('data-part', 'message-folded')
-                                  .children(...refNodes(item.text, refsOf(item.key, triggerOf))),
+                                  .children(...userText(item.text, refsOf(item.key, triggerOf))),
                               ]
-                            : refNodes(item.text, refsOf(item.key, triggerOf))),
+                            : userText(item.text, refsOf(item.key, triggerOf))),
                         ),
                     ]),
                 ...(foldable

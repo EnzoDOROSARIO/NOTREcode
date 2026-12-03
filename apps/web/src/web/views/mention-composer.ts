@@ -20,6 +20,8 @@ import { describeError } from '../errors.ts'
 import { iconMasks, isMask } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { composerRequest, composerRequests } from './composer-requests.ts'
+import { mentionMasks } from './mention-chips.ts'
+import { bindChips } from './mention-overlay.ts'
 import { type CommandRun, type MentionRow, MentionRows } from './mention-rows.ts'
 
 /** The open list: the rows for the mention being typed, the active one, and what could not be listed. */
@@ -77,42 +79,9 @@ export class MentionCompletion {
   }
 }
 
-/** The row icons only these menus draw, kept in this lazy chunk rather than the page's shared set. */
-const menuMaskBase = {
-  display: 'inline-flex',
-  flex: 'none',
-  width: '16px',
-  height: '16px',
-  backgroundColor: 'currentColor',
-  maskRepeat: 'no-repeat',
-  maskPosition: 'center',
-  maskSize: 'contain',
-} as const
-
-const menuIcons = {
-  file: css.class(menuMaskBase, {
-    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'/%3E%3Cpath d='M14 3v5h5'/%3E%3Cpath d='M9 13h6'/%3E%3Cpath d='M9 17h4'/%3E%3C/svg%3E")`,
-  }),
-  folder: css.class(menuMaskBase, {
-    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/%3E%3C/svg%3E")`,
-  }),
-  bot: css.class(menuMaskBase, {
-    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='8' width='16' height='12' rx='2'/%3E%3Cpath d='M12 4v4'/%3E%3Cpath d='M9 13v2'/%3E%3Cpath d='M15 13v2'/%3E%3C/svg%3E")`,
-  }),
-  skill: css.class(menuMaskBase, {
-    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='4' width='16' height='16' rx='2'/%3E%3Cpath d='m9 15 6-6'/%3E%3C/svg%3E")`,
-  }),
-  backlog: css.class(menuMaskBase, {
-    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8'/%3E%3C/svg%3E")`,
-  }),
-  plug: css.class(menuMaskBase, {
-    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3v5'/%3E%3Cpath d='M15 3v5'/%3E%3Cpath d='M6 8h12v3a6 6 0 0 1-12 0z'/%3E%3Cpath d='M12 17v4'/%3E%3C/svg%3E")`,
-  }),
-} satisfies Readonly<Record<string, string>>
-
 /** A row's icon: one of these, then one of the page's, then a generic mark. */
 const iconClass = (name: string): string => {
-  const own = Object.entries(menuIcons).find(([key]) => key === name)?.[1]
+  const own = Object.entries(mentionMasks).find(([key]) => key === name)?.[1]
   if (own !== undefined) return own
   return isMask(name) ? iconMasks[name] : iconMasks.dots
 }
@@ -391,6 +360,10 @@ export const compose = (host: Host) =>
         if (shown() === null || !(event.target instanceof Node) || menu.contains(event.target) || field.contains(event.target)) return
         onClosed()
       }
+
+      // The picked references as chips over the field: the composer draws an empty layer for them in its form.
+      const chips = form.querySelector('[data-part="composer-chips"]')
+      if (chips instanceof HTMLElement) yield* bindChips({ field, layer: chips }).pipe(Effect.forkScoped)
 
       field.addEventListener('input', onInput)
       // The chunk loads after the field draws: a draft typed (or filled) before this listener existed is read now.

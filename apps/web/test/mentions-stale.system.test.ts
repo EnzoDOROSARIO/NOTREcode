@@ -216,7 +216,7 @@ describe('web: a delayed mention lookup', () => {
             yield* waitForValue(page, '^read @agent:[-\\w.:]+ $')
             yield* Effect.promise(() => page.locator(menu).waitFor({ state: 'detached', timeout: 0 }))
             assert.strictEqual(
-              yield* Effect.promise(() => page.locator('#messages', { hasText: '@agent:' }).count()),
+              yield* Effect.promise(() => page.locator('#messages [data-mention-chip]').count()),
               0,
               `the pick posts nothing (${viewport.name})`,
             )

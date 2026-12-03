@@ -302,8 +302,17 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * (`thread.composer.attachments`) with its files part, the quote parts a sent message carries in the timeline's rows
  * (`Quote` from the threads contracts) and the timeline's quote blocks. Tried first, measured: loading the marking code
  * with the first quote pressed (`RevealQuote`) took 29 B gz back.
+ *
+ * Initial 348 700 → 348 750 for round 11's mention chips (c3): 348 620 → 348 719 B gz measured with
+ * `node apps/web/src/bundle-size.ts` (entry 54 555 → 54 582). Every module of the initial chunks renders to the same
+ * bytes as on main; the growth is the preload lists of the lazy imports (the timeline, the `@` list) naming the three
+ * shared lazy chunks the chips add (`mention-labels`, `mention-tokens`, `agent-glyphs`). Tried first, measured: moving
+ * the mirror's class and `aria-hidden` from the composer into the lazy overlay changed nothing in the initial chunks.
+ *
+ * Entry 54 600 → 54 650 for the @ chips' lazy-load list entries rebased onto the annotations and timestamps slots:
+ * 54 602 B gz measured.
  */
-export const webBudgets = { entryGzipBytes: 54_600, initialGzipBytes: 348_700 } as const
+export const webBudgets = { entryGzipBytes: 54_650, initialGzipBytes: 348_750 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

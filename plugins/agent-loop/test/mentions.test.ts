@@ -25,6 +25,20 @@ describe('the `@` mention grammar', () => {
     assert.deepStrictEqual(Mentions.parse('(@file:a.ts) then @file:a.ts'), [{ kind: 'file', target: 'a.ts' }])
   })
 
+  it('finds every token where it stands, repeats included', () => {
+    const text = '(@file:a%20b.ts) and @thread:t1, then @file:a%20b.ts'
+    const spans = Mentions.spans(text)
+    assert.deepStrictEqual(
+      spans.map(span => ({ kind: span.kind, target: span.target, written: text.slice(span.start, span.end) })),
+      [
+        { kind: 'file', target: 'a b.ts', written: '@file:a%20b.ts' },
+        { kind: 'thread', target: 't1', written: '@thread:t1' },
+        { kind: 'file', target: 'a b.ts', written: '@file:a%20b.ts' },
+      ],
+    )
+    assert.deepStrictEqual(Mentions.spans('mail a@b.c and @nope:x'), [])
+  })
+
   it('writes the token a composer inserts', () => {
     assert.strictEqual(Mentions.token({ kind: 'file', target: 'src/a b.ts' }), '@file:src/a%20b.ts')
     assert.deepStrictEqual(Mentions.parse(Mentions.token({ kind: 'thread', target: 'x' })), [{ kind: 'thread', target: 'x' }])

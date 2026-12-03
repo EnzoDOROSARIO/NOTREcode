@@ -9,6 +9,7 @@
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
+    "./agent-glyphs": "./src/ui/agent-glyphs.ts",
     "./ui/agents": "./src/ui/agents.ts"
   },
   "dependencies": {

@@ -29,7 +29,7 @@ import {
   AgentThread,
   builtInHandle,
 } from '../contracts.ts'
-import { chromeMasks, glyphMasks } from './agent-glyphs.ts'
+import { AgentTones, chromeMasks, glyphMasks } from './agent-glyphs.ts'
 
 /**
  * The Agents panel, ported from `@dshfiles/agents` (`agents-panel.tsx`, `agent-list.tsx`, `agent-editor-form.tsx`,
@@ -43,12 +43,7 @@ import { chromeMasks, glyphMasks } from './agent-glyphs.ts'
  * agents. Start thread asks the shell for a new thread tab with the agent picked (`OpenPanel { kind: 'thread' }`).
  */
 
-const toneCount = 6
 const efforts = ['low', 'medium', 'high'] as const
-
-/** The slot an agent with no chosen colour paints with: a stable hash of its handle, so it keeps one colour everywhere. */
-const toneOf = (agent: { readonly handle: string; readonly tone: number | null }): number =>
-  agent.tone ?? [...agent.handle].reduce((hash, char) => (hash * 31 + (char.codePointAt(0) ?? 0)) % 9_973, 7) % toneCount
 
 /** A name as a mentionable handle (DSH's `Agents.handleFrom`), or `agent` when nothing usable is left. */
 const handleFrom = (name: string): string => {
@@ -779,16 +774,6 @@ const styles = {
   }),
 }
 
-/** The six identity tiles: the slot's colour drawing the glyph on its tint, as DSH's `AgentGlyph`; the theme sets both. */
-const toneTiles = [
-  css.class({ backgroundColor: 'agent-1-subtle', color: 'agent-1' }),
-  css.class({ backgroundColor: 'agent-2-subtle', color: 'agent-2' }),
-  css.class({ backgroundColor: 'agent-3-subtle', color: 'agent-3' }),
-  css.class({ backgroundColor: 'agent-4-subtle', color: 'agent-4' }),
-  css.class({ backgroundColor: 'agent-5-subtle', color: 'agent-5' }),
-  css.class({ backgroundColor: 'agent-6-subtle', color: 'agent-6' }),
-]
-
 /** The six swatches, solid. */
 const toneSwatches = [
   css.class({ backgroundColor: 'agent-1' }),
@@ -807,7 +792,7 @@ const glyphTile = AgentsDef.fragment((h, glyph: AgentGlyph, name: string, slot: 
     .attr('aria-hidden', 'true')
     .attr('data-agent-glyph', glyph === '' ? 'letter' : glyph)
     .attr('data-agent-tone', String(slot))
-    .class(classes(styles.tile, large && styles.tileLarge, toneTiles[slot] ?? toneTiles[0] ?? ''))
+    .class(classes(styles.tile, large && styles.tileLarge, AgentTones.tiles[slot] ?? AgentTones.tiles[0] ?? ''))
     .children(glyph === '' ? name.slice(0, 1).toUpperCase() : h.span.class(classes(glyphMasks[glyph], large ? styles.markLarge : styles.mark))),
 )
 
@@ -891,7 +876,7 @@ const listRow = AgentsDef.fragment((h, model: AgentsModel, agent: AgentInfo) => 
           h.span
             .class(styles.rowHead)
             .children(
-              glyphTile(h, glyphOf(agent.glyph), name, toneOf({ handle: agent.id, tone: agent.tone ?? null }), false),
+              glyphTile(h, glyphOf(agent.glyph), name, AgentTones.of({ handle: agent.id, tone: agent.tone ?? null }), false),
               h.span.class(styles.rowName).children(name),
               h.span.class(styles.handle).children(`@${agent.id}`),
             ),
@@ -937,7 +922,7 @@ const identitySection = AgentsDef.fragment((h, model: AgentsModel) => {
     .class(classes(styles.input, styles.mono))
     .value(locked ? `@ ${draft.handle}` : draft.handle)
     .on('input', ({ value }) => AgentsMessage.TypedHandle({ value }))
-  const slot = toneOf({ handle: saveInputOf(draft, model.creating).handle, tone: draft.tone })
+  const slot = AgentTones.of({ handle: saveInputOf(draft, model.creating).handle, tone: draft.tone })
   return h.section
     .attr('data-agent-section', 'identity')
     .class(styles.section)
@@ -1244,7 +1229,7 @@ const editorView = AgentsDef.fragment((h, model: AgentsModel) => {
         h.h2
           .attr('data-agent-title', '')
           .class(styles.editorName)
-          .children(glyphTile(h, model.draft.glyph, name, toneOf({ handle, tone: model.draft.tone }), true), h.span.class(truncate).children(name)),
+          .children(glyphTile(h, model.draft.glyph, name, AgentTones.of({ handle, tone: model.draft.tone }), true), h.span.class(truncate).children(name)),
         h.p.attr('data-agent-facts', '').class(styles.facts).children(facts),
       ),
       agent === undefined
