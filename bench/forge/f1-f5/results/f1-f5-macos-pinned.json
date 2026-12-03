@@ -17,9 +17,7 @@
       "variant": "control",
       "workload": "--help",
       "runs": 15,
-      "exitCodes": [
-        0
-      ],
+      "exitCodes": [0],
       "wallMedianMs": 116.7,
       "totalMedianMs": 83.4,
       "phases": [
@@ -44,9 +42,7 @@
       "variant": "control",
       "workload": "status",
       "runs": 15,
-      "exitCodes": [
-        0
-      ],
+      "exitCodes": [0],
       "wallMedianMs": 467.7,
       "totalMedianMs": 435,
       "phases": [
@@ -96,9 +92,7 @@
       "variant": "control",
       "workload": "threads list",
       "runs": 15,
-      "exitCodes": [
-        0
-      ],
+      "exitCodes": [0],
       "wallMedianMs": 1021.5,
       "totalMedianMs": 948.2,
       "phases": [
@@ -148,9 +142,7 @@
       "variant": "control",
       "workload": "config get",
       "runs": 15,
-      "exitCodes": [
-        0
-      ],
+      "exitCodes": [0],
       "wallMedianMs": 560.5,
       "totalMedianMs": 514.7,
       "phases": [
@@ -200,9 +192,7 @@
       "variant": "after",
       "workload": "--help",
       "runs": 15,
-      "exitCodes": [
-        0
-      ],
+      "exitCodes": [0],
       "wallMedianMs": 109.7,
       "totalMedianMs": 80.1,
       "phases": [
@@ -227,9 +217,7 @@
       "variant": "after",
       "workload": "status",
       "runs": 15,
-      "exitCodes": [
-        0
-      ],
+      "exitCodes": [0],
       "wallMedianMs": 431.7,
       "totalMedianMs": 401.7,
       "phases": [
@@ -279,9 +267,7 @@
       "variant": "after",
       "workload": "threads list",
       "runs": 15,
-      "exitCodes": [
-        0
-      ],
+      "exitCodes": [0],
       "wallMedianMs": 768.3,
       "totalMedianMs": 701.2,
       "phases": [
@@ -331,9 +317,7 @@
       "variant": "after",
       "workload": "config get",
       "runs": 15,
-      "exitCodes": [
-        0
-      ],
+      "exitCodes": [0],
       "wallMedianMs": 449.7,
       "totalMedianMs": 410.2,
       "phases": [
@@ -402,10 +386,5 @@
       "medianDeltaMs": -122.6
     }
   ],
-  "samples": [
-    {},
-    {},
-    {},
-    {}
-  ]
+  "samples": [{}, {}, {}, {}]
 }

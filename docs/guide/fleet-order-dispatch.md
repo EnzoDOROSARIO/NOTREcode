@@ -31,9 +31,7 @@ configured.
       "digest": "<64-hex from plans.previewOrders>",
       "base": "<40-hex, the same base>",
       "project": "/home/you/dev/maocode",
-      "orders": [
-        { "key": "m17", "execution": { "workerId": "alita", "account": "codex-work", "model": "deepseek-v4.1-flash" } }
-      ],
+      "orders": [{ "key": "m17", "execution": { "workerId": "alita", "account": "codex-work", "model": "deepseek-v4.1-flash" } }],
       "tickMinutes": 15
     }
   ]
@@ -58,13 +56,13 @@ mao ops run backlog.dispatchOrder '{"lane":"m12","orderKey":"m17"}'  # that orde
 
 One tick starts **at most one** order. The report says what happened:
 
-| State | Meaning |
-| --- | --- |
-| `started` | this tick started the item (`starts: 1`); the fields name the thread and attempt run |
+| State             | Meaning                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------ |
+| `started`         | this tick started the item (`starts: 1`); the fields name the thread and attempt run                   |
 | `already-started` | the same lane/digest/order was already started, or a crash was reconciled from the item's attempt link |
-| `held` | a check refused it, and `reason` names the check; nothing was started |
-| `in-flight` | another driver owns the intent run |
-| `idle` | every packet order is already started, refused or not ready |
+| `held`            | a check refused it, and `reason` names the check; nothing was started                                  |
+| `in-flight`       | another driver owns the intent run                                                                     |
+| `idle`            | every packet order is already started, refused or not ready                                            |
 
 Before a start, the tick checks the item's own readiness through `backlog.ready` (no bypass is offered), the bound
 worker's live evidence through `fleet.workers` (connected, not draining, a free slot, and a free-disk reading of at least

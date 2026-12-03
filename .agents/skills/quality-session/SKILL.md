@@ -40,12 +40,12 @@ Skip it for a single landed fix with a green regression test, and skip it for pu
 A session covers **one surface on one host** — that is what makes its report readable. Cover the rest in later
 sessions, or in parallel by handing each to an executor.
 
-| Surface | What the person does                                       | Hosts that falsify it                    |
-| ------- | ---------------------------------------------------------- | ---------------------------------------- |
-| CLI     | installs, `--help`, setup, threads, plugins, doctor, serve | macOS, Linux                           |
-| Web     | first message, palette, settings, plugins, phone at 390    | macOS, Linux                           |
-| TUI     | panes, overlays, keys, palette, resize, reconnect          | macOS, Linux (tmux)                    |
-| Remote  | this Mac against a `mao serve` on the Linux box          | macOS client, Linux server             |
+| Surface | What the person does                                       | Hosts that falsify it      |
+| ------- | ---------------------------------------------------------- | -------------------------- |
+| CLI     | installs, `--help`, setup, threads, plugins, doctor, serve | macOS, Linux               |
+| Web     | first message, palette, settings, plugins, phone at 390    | macOS, Linux               |
+| TUI     | panes, overlays, keys, palette, resize, reconnect          | macOS, Linux (tmux)        |
+| Remote  | this Mac against a `mao serve` on the Linux box            | macOS client, Linux server |
 
 Rotate surfaces the commits touched: re-running one surface on one host mostly re-finds known findings, so change the
 host or the account state (no model, no organization, no plugins) to reach new ones.

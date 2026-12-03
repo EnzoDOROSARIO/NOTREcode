@@ -37,8 +37,7 @@ const flag = (args: ReadonlyArray<string>, name: string) => {
 const now = () => performance.now()
 
 /** The environment a booted runtime sees: the scratch home and nothing else of this process's own. */
-const environment = (variables: Record<string, string>) =>
-  Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: variables })))
+const environment = (variables: Record<string, string>) => Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: variables })))
 
 /** One process lifetime on `home`, as an entry point runs it. */
 const session = <A, E>(options: { readonly home: string; readonly use: Effect.Effect<A, E, Kernel> }) =>
@@ -124,7 +123,12 @@ const generateHome = Effect.fn('bench backup generate')(function* (options: { re
   // skills and packs, so the archive is not one shape.
   const files = options.mb
   for (let index = 0; index < files; index++) {
-    const where = index % 10 === 0 ? `skills/skill-${index}/references/bundle.js` : index % 7 === 0 ? `packs/pack-${index}/dist/bundle.js` : `plugins/generated-${index % 30}/dist/chunk-${index}.js`
+    const where =
+      index % 10 === 0
+        ? `skills/skill-${index}/references/bundle.js`
+        : index % 7 === 0
+          ? `packs/pack-${index}/dist/bundle.js`
+          : `plugins/generated-${index % 30}/dist/chunk-${index}.js`
     yield* write(where, generate(megabyte, index + 1))
   }
   // Never in a default archive: the 100 MB an installation's artifacts can reach.
@@ -137,7 +141,10 @@ const generateHome = Effect.fn('bench backup generate')(function* (options: { re
       for (let index = 0; index < threads; index++) {
         const thread = yield* kernel.invoke(threadsCreate, { title: `bench thread ${index}` })
         for (let message = 0; message < messagesPerThread; message++)
-          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: new TextDecoder().decode(generate(messageBytes, index * 1000 + message + 1)) }] })
+          yield* kernel.invoke(messagesSend, {
+            thread: thread.id,
+            parts: [{ _tag: 'Text', text: new TextDecoder().decode(generate(messageBytes, index * 1000 + message + 1)) }],
+          })
       }
       return threads
     }),

@@ -110,15 +110,20 @@ const program = Effect.gen(function* () {
   const rows: Array<Row> = []
   for (const candidate of candidates) {
     const child = yield* spawner.spawn(
-      ChildProcess.make(
-        process.execPath,
-        [path.join(import.meta.dirname, 'measure.ts'), fixture, candidate.shape, candidate.codec, String(options.rounds)],
-        { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', extendEnv: false },
-      ),
+      ChildProcess.make(process.execPath, [path.join(import.meta.dirname, 'measure.ts'), fixture, candidate.shape, candidate.codec, String(options.rounds)], {
+        stdin: 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+        extendEnv: false,
+      }),
     )
     // Stderr drains on its own fiber: a child that fills it would block before it prints its line.
     const errors: Array<string> = []
-    yield* child.stderr.pipe(Stream.decodeText, Stream.runForEach(line => Effect.sync(() => void errors.push(line))), Effect.forkScoped)
+    yield* child.stderr.pipe(
+      Stream.decodeText,
+      Stream.runForEach(line => Effect.sync(() => void errors.push(line))),
+      Effect.forkScoped,
+    )
     const text = yield* child.stdout.pipe(Stream.decodeText, Stream.mkString)
     const code = yield* child.exitCode
     if (code !== 0) return yield* Effect.die(new Error(`${candidate.shape}/${candidate.codec} exited ${code}: ${errors.join('')}`))
@@ -179,7 +184,9 @@ const program = Effect.gen(function* () {
   for (const row of table) {
     yield* Console.log(`| ${row.candidate} | ${human(row.bytes)} | ${row.relative} | ${row.encodeMs} | ${row.decodeMs} | ${row.peakRss} | ${row.draws} |`)
   }
-  yield* Console.log(`\n| candidate | bytes | of baseline | compress ms | decompress ms |\n| (the CLI numbers had ${spawnMs} ms of process spawn subtracted) | | | | |`)
+  yield* Console.log(
+    `\n| candidate | bytes | of baseline | compress ms | decompress ms |\n| (the CLI numbers had ${spawnMs} ms of process spawn subtracted) | | | | |`,
+  )
   yield* Console.log('| --- | --- | --- | --- | --- |')
   for (const row of cli) {
     yield* Console.log(`| ${row.candidate} | ${human(row.bytes)} | ${row.relative} | ${row.compressMs} | ${row.decompressMs} |`)

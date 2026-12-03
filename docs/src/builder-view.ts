@@ -321,7 +321,12 @@ const valueOf = (value: JsonValue | undefined): string => (value === null || val
  * the config changed since the review) → Done. The fragment's bootstrap is traded once for the session cookie and the
  * CSRF token every later call repeats.
  */
-const setupPanel = (options: { readonly bootstrap: string; readonly catalog: CatalogData; readonly state: () => BuilderState; readonly name: () => string }) => {
+const setupPanel = (options: {
+  readonly bootstrap: string
+  readonly catalog: CatalogData
+  readonly state: () => BuilderState
+  readonly name: () => string
+}) => {
   const steps = element(
     'ol',
     { className: 'mao-steps', attributes: { 'data-setup-steps': '' } },

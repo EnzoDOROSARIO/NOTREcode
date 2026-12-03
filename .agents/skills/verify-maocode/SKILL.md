@@ -72,12 +72,12 @@ $S down --dry-run && $S down             # stops the process group, deletes the 
 A visual claim needs all four cells of **one** fixture. Two shots taken on two instances, at two widths, after two
 different action paths are two anecdotes, not a before/after.
 
-| Cell          | How                                                                                                 |
-| ------------- | --------------------------------------------------------------------------------------------------- |
-| desktop light | `$S shot --name <feature>-light …` (1280×800; `--viewport` defaults to `both`)                        |
-| phone light   | the same command (390×844, touch)                                                                   |
-| desktop dark  | `$S mao -- config set web.theme '{"mode":"dark","name":"default"}'`, then the same shot as `-dark`  |
-| phone dark    | the same instance, still dark                                                                       |
+| Cell          | How                                                                                                |
+| ------------- | -------------------------------------------------------------------------------------------------- |
+| desktop light | `$S shot --name <feature>-light …` (1280×800; `--viewport` defaults to `both`)                     |
+| phone light   | the same command (390×844, touch)                                                                  |
+| desktop dark  | `$S mao -- config set web.theme '{"mode":"dark","name":"default"}'`, then the same shot as `-dark` |
+| phone dark    | the same instance, still dark                                                                      |
 
 1. **One `up` … one `down` covers every cell.** `web.theme` is installation state (`mao config set`, Settings' theme
    switch, the palette's `Theme: dark`), and `shot` opens a fresh page that reads it at connect: no reload, no restart,

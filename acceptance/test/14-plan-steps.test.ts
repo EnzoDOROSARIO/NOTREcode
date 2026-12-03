@@ -164,23 +164,13 @@ describe('criterion 14: a plan runs as steps, each gated by its own win conditio
           )
 
         assert.strictEqual((yield* state()).steps[0]?.state, 'waiting')
-        yield* maoOk(
-          cli,
-          where,
-          ['op', 'run', 'runs.signal', JSON.stringify({ runId: started.runId, event: 'plan.ci', data: { conclusion: 'success' } })],
-          env,
-        )
+        yield* maoOk(cli, where, ['op', 'run', 'runs.signal', JSON.stringify({ runId: started.runId, event: 'plan.ci', data: { conclusion: 'success' } })], env)
         const afterCi = yield* state()
         assert.strictEqual(afterCi.steps[0]?.state, 'done')
         // A person answers the gate, never the agent whose work is reviewed.
         yield* maoOk(cli, where, ['op', 'run', 'plans.approve', JSON.stringify({ id: started.id, key: 'approve' })], env)
         assert.strictEqual((yield* state()).steps[1]?.state, 'done')
-        yield* maoOk(
-          cli,
-          where,
-          ['op', 'run', 'runs.signal', JSON.stringify({ runId: started.runId, event: 'plan.land', data: { status: 'landed' } })],
-          env,
-        )
+        yield* maoOk(cli, where, ['op', 'run', 'runs.signal', JSON.stringify({ runId: started.runId, event: 'plan.land', data: { status: 'landed' } })], env)
         const complete = yield* state()
         assert.strictEqual(complete.phase, 'complete')
         assert.deepStrictEqual(
@@ -203,12 +193,7 @@ describe('criterion 14: a plan runs as steps, each gated by its own win conditio
         const started = yield* Schema.decodeUnknownEffect(Started)(
           yield* json((yield* maoOk(cli, where, ['op', 'run', 'plans.start', JSON.stringify({ threadId: thread, plan: upgradePlan })], env)).stdout),
         )
-        yield* maoOk(
-          cli,
-          where,
-          ['op', 'run', 'runs.signal', JSON.stringify({ runId: started.runId, event: 'plan.ci', data: { conclusion: 'success' } })],
-          env,
-        )
+        yield* maoOk(cli, where, ['op', 'run', 'runs.signal', JSON.stringify({ runId: started.runId, event: 'plan.ci', data: { conclusion: 'success' } })], env)
         yield* maoOk(cli, where, ['op', 'run', 'plans.reject', JSON.stringify({ id: started.id, key: 'approve', reason: 'wrong version' })], env)
         const parked = yield* Schema.decodeUnknownEffect(PlanState)(
           yield* json((yield* maoOk(cli, where, ['op', 'run', 'plans.get', JSON.stringify({ id: started.id })], env)).stdout),
@@ -265,7 +250,9 @@ describe('criterion 14: a plan runs as steps, each gated by its own win conditio
         ])
         const stubbornThread = (yield* maoOk(cli, where, ['threads', 'new', 'a note nobody accepts'])).stdout.trim().split('\n')[0] ?? ''
         const parked = yield* Schema.decodeUnknownEffect(Started)(
-          yield* json((yield* maoOk(cli, where, ['op', 'run', 'plans.start', JSON.stringify({ threadId: stubbornThread, plan: judgedPlan })], stubborn)).stdout),
+          yield* json(
+            (yield* maoOk(cli, where, ['op', 'run', 'plans.start', JSON.stringify({ threadId: stubbornThread, plan: judgedPlan })], stubborn)).stdout,
+          ),
         )
         const state = yield* Schema.decodeUnknownEffect(PlanState)(
           yield* json((yield* maoOk(cli, where, ['op', 'run', 'plans.get', JSON.stringify({ id: parked.id })], stubborn)).stdout),

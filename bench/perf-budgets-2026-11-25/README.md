@@ -10,11 +10,11 @@ Apple M1 Pro (10 cores, 16 GB), macOS, Node 24.21.0; the bundle built by `node a
 against the same scratch home and project the bench uses.
 
 | Node flags after the shebang's `--max-semi-space-size=2` | Idle `phys_footprint` (20 runs, min–max) | Idle RSS | `mao threads list` peak footprint (min–max) | `mao threads list` wall (mean ± σ) | Δ latency |
-| -------------------------------------------------------- | --------------------------------------- | -------- | ------------------------------------------- | --------------------------------- | --------- |
-| — (what ships)                                           | 100 MB (98–113)                         | 139 MB   | 73.4 MB (72.4–74.7)                         | 300.1 ± 18.8 ms                   | —         |
-| `--optimize-for-size`                                    | 97 MB (94–112)                          | 137 MB   | 71.8 MB (70.2–107)                          | 331.6 ± 4.0 ms                    | +10.5 %   |
-| `--lite-mode`                                            | 93 MB (91–102)                          | 125 MB   | 72.9 MB (69.2–103)                          | 349.1 ± 11.9 ms                   | +16.3 %   |
-| `--optimize-for-size --lite-mode`                        | 93 MB (90–104)                          | 126 MB   | 70.6 MB (68.8–102)                          | 345.1 ± 9.5 ms                    | +15.0 %   |
+| -------------------------------------------------------- | ---------------------------------------- | -------- | ------------------------------------------- | ---------------------------------- | --------- |
+| — (what ships)                                           | 100 MB (98–113)                          | 139 MB   | 73.4 MB (72.4–74.7)                         | 300.1 ± 18.8 ms                    | —         |
+| `--optimize-for-size`                                    | 97 MB (94–112)                           | 137 MB   | 71.8 MB (70.2–107)                          | 331.6 ± 4.0 ms                     | +10.5 %   |
+| `--lite-mode`                                            | 93 MB (91–102)                           | 125 MB   | 72.9 MB (69.2–103)                          | 349.1 ± 11.9 ms                    | +16.3 %   |
+| `--optimize-for-size --lite-mode`                        | 93 MB (90–104)                           | 126 MB   | 70.6 MB (68.8–102)                          | 345.1 ± 9.5 ms                     | +15.0 %   |
 
 **Verdict: neither flag earns the shebang, so line 1 of `apps/cli/src/main.ts` is unchanged.** The bar was ≥ 10 MB of idle
 footprint at ≤ 5 % more latency: the best cut is 7 MB (`--lite-mode`, alone or with `--optimize-for-size`) for 15–16 %

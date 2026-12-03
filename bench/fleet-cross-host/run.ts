@@ -32,7 +32,16 @@ import { makeKernel } from '@maocode/kernel'
 import { Console, Effect, Fiber, FileSystem, Layer, Option, Path, PubSub, Ref, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import * as Stdio from 'effect/Stdio'
-import { fleetEnroll, fleetExec, type FleetExecEvent, fleetPlugin, fleetRun, fleetWorkers, makeCoordinator, takeSnapshot } from '../../plugins/fleet/src/index.ts'
+import {
+  fleetEnroll,
+  fleetExec,
+  type FleetExecEvent,
+  fleetPlugin,
+  fleetRun,
+  fleetWorkers,
+  makeCoordinator,
+  takeSnapshot,
+} from '../../plugins/fleet/src/index.ts'
 // `bench/` is under the root workspace, which does not depend on this plugin: the path is the honest import here.
 import { ShellJobs, toolsCorePlugin, Workspace } from '../../plugins/tools-core/src/index.ts'
 
@@ -88,8 +97,7 @@ type Area = (typeof areas)[number]
  * The command both passes run: make its own output directory, then one short read of a padding file. The snapshot
  * carries files, not empty directories, so the command creates the directory it writes into on either side.
  */
-const commandOf = (area: Area, index: number) =>
-  `mkdir -p out/${area} && wc -c data/pad-${pad(index)}.bin > out/${area}/cmd-${pad(index)}.txt`
+const commandOf = (area: Area, index: number) => `mkdir -p out/${area} && wc -c data/pad-${pad(index)}.bin > out/${area}/cmd-${pad(index)}.txt`
 
 /**
  * A synthetic workspace of `bytes` bytes: `files` distinct padding files (distinct content, so the content-addressed
@@ -156,12 +164,7 @@ const rank = (samples: ReadonlyArray<number>, share: number) => {
   return Math.round(sorted[at] ?? 0)
 }
 
-const platformLayer = Layer.mergeAll(
-  NodeServices.layer,
-  NodeCrypto.layerDigest,
-  NodeCrypto.layerSecureRandom,
-  NodeSocket.layerWebSocketConstructor,
-)
+const platformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom, NodeSocket.layerWebSocketConstructor)
 
 const bench = Effect.scoped(
   Effect.gen(function* () {
@@ -203,7 +206,20 @@ const bench = Effect.scoped(
     if (flags.worker === 'local') {
       const child = yield* ChildProcess.make(
         host.execPath,
-        [path.join(checkout, 'apps', 'cli', 'src', 'main.ts'), 'worker', 'join', enrollment.url, '--token', enrollment.token, '--id', 'cross-host-1', '--slots', String(flags.slots), '--home', workerHome],
+        [
+          path.join(checkout, 'apps', 'cli', 'src', 'main.ts'),
+          'worker',
+          'join',
+          enrollment.url,
+          '--token',
+          enrollment.token,
+          '--id',
+          'cross-host-1',
+          '--slots',
+          String(flags.slots),
+          '--home',
+          workerHome,
+        ],
         { env: { MAOCODE_HOME: workerHome, NODE_NO_WARNINGS: '1' }, extendEnv: true, stdin: 'ignore' },
       )
       yield* Effect.addFinalizer(() => Effect.ignore(child.kill({ killSignal: 'SIGTERM' })))
@@ -333,13 +349,19 @@ const bench = Effect.scoped(
       yield* Console.log(`cross-host bench, ${fleetCommands.length} commands over a ${Math.round(workspace.bytes / 1024 / 1024)} MB workspace`)
       yield* Console.log(`  commit ${commit.sha} (${commit.branch}${commit.dirty ? ', dirty' : ''}), node ${result.node}`)
       yield* Console.log(`  this box: ${localBefore.name}, ${localBefore.cpus} cpus ${localBefore.model}, load ${localBefore.load} → ${localAfter.load}`)
-      yield* Console.log(`  worker: ${worker.id} on ${result.hosts.worker.on}, ${worker.platform}, ${worker.cpus} cpus, load ${workerLoadBefore} → ${workerLoadAfter}`)
-      yield* Console.log(`  snapshot: ${snapshot.manifest.length} files, ${Math.round(snapshot.bytes / 1024 / 1024)} MB, ${Math.round(snapshot.hashMs)} ms to hash`)
+      yield* Console.log(
+        `  worker: ${worker.id} on ${result.hosts.worker.on}, ${worker.platform}, ${worker.cpus} cpus, load ${workerLoadBefore} → ${workerLoadAfter}`,
+      )
+      yield* Console.log(
+        `  snapshot: ${snapshot.manifest.length} files, ${Math.round(snapshot.bytes / 1024 / 1024)} MB, ${Math.round(snapshot.hashMs)} ms to hash`,
+      )
       yield* Console.log(`  local  : ${result.local.wallMs} ms total, p50 ${result.local.p50Ms} ms, p95 ${result.local.p95Ms} ms`)
       yield* Console.log(
         `  worker : ${result.remote.wallMs} ms total, p50 ${result.remote.p50Ms} ms, p95 ${result.remote.p95Ms} ms, ${(wire.bytes / 1024 / 1024).toFixed(1)} MB over the wire in ${wire.syncs} syncs (${wire.blobs} blobs)`,
       )
-      yield* Console.log(`  edits  : ${applied} files changed on the worker, ${result.edits.returned}/${fleetCommands.length} back here, ${verified} with the expected size`)
+      yield* Console.log(
+        `  edits  : ${applied} files changed on the worker, ${result.edits.returned}/${fleetCommands.length} back here, ${verified} with the expected size`,
+      )
       if (failures.length > 0) {
         yield* Console.log(`  FAILED : ${failures.length} of ${fleetCommands.length} commands`)
         for (const failure of failures) yield* Console.error(`  ${failure.command} → exit ${String(failure.status)}: ${failure.output}`)

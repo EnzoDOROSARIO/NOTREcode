@@ -1,12 +1,12 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ Plugins · enabled · ## ─────────────────────────────────────────────────┐ │
-│ │   ○ DSH compatibility    builtin · no version · 1 op                     │ │
 │ │   ○ Policies             builtin · no version · 1 op                     │ │
 │ │   ○ References           builtin · no version · 1 op                     │ │
 │ │   ● Agent plan           builtin · 0.1.0 · 2 ops                         │ │
 │ │   ○ Project checks       builtin · no version · 1 op                     │ │
 │ │   ● Self-improve         builtin · 0.1.0 · 10 ops                        │ │
 │ │   ● Agent presets        builtin · 0.1.0 · 7 ops                         │ │
+│ │   ● Agents               builtin · 0.1.0 · 5 ops · 1 missing             │ │
 │ │   ● keep-awake           builtin · 0.1.0 · 1 op                          │ │
 │ │   ● starters             builtin · 0.1.0 · 1 op                          │ │
 │ │   ● side-chat            builtin · 0.1.0 · 3 ops                         │ │

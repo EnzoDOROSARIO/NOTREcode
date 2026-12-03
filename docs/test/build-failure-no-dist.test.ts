@@ -10,7 +10,9 @@ it.live('a failed build leaves the previous dist', () =>
     const out = yield* fs.makeTempDirectoryScoped()
     yield* fs.makeDirectory(path.join(out, 'dist'))
     yield* fs.writeFileString(path.join(out, 'dist', 'old.html'), 'old')
-    const result = yield* Effect.result(stagedDist({ out, build: staging => fs.writeFileString(path.join(staging, 'partial.html'), 'x').pipe(Effect.andThen(Effect.fail('astro exited 1'))) }))
+    const result = yield* Effect.result(
+      stagedDist({ out, build: staging => fs.writeFileString(path.join(staging, 'partial.html'), 'x').pipe(Effect.andThen(Effect.fail('astro exited 1'))) }),
+    )
     assert.strictEqual(result._tag, 'Failure')
     assert.isTrue(yield* fs.exists(path.join(out, 'dist', 'old.html')))
     assert.isFalse(yield* fs.exists(path.join(out, 'dist', 'partial.html')))

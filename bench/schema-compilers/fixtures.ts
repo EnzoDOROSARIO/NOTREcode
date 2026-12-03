@@ -140,9 +140,7 @@ const layoutDocumentPayload = () => ({
       g3: { id: 'g3', panels: ['p4'], active: 'p4' },
       g4: { id: 'g4', panels: ['p5'], active: 'p5' },
     },
-    panels: Object.fromEntries(
-      [1, 2, 3, 4, 5].map(index => [`p${index}`, panelRecord(index)]),
-    ),
+    panels: Object.fromEntries([1, 2, 3, 4, 5].map(index => [`p${index}`, panelRecord(index)])),
     floating: [{ group: 'g4', rect: { x: 0.1, y: 0.1, width: 0.3, height: 0.25 } }],
     active: 'g2',
     maximized: null,
@@ -168,7 +166,12 @@ const conformancePayload = () => ({
       check: 'writes-say-when',
       status: 'fail',
       findings: [
-        { severity: 'error', operation: 'watchtower.refresh', message: 'A write operation does not say when it runs.', fix: 'Describe it as a write, or make it a query.' },
+        {
+          severity: 'error',
+          operation: 'watchtower.refresh',
+          message: 'A write operation does not say when it runs.',
+          fix: 'Describe it as a write, or make it a query.',
+        },
         { severity: 'warn', operation: 'watchtower.list', message: 'A read named like a destructive verb.', fix: 'Rename it, or confirm it writes.' },
       ],
     },
@@ -197,7 +200,11 @@ const wireClient = (): Workload[] => {
     contracts: { 'threads.list': 'sha256:1', 'threads.get': 'sha256:2' },
     limits: { maxFrameBytes: 1 << 20, maxInFlight: 32 },
   }
-  const result = { _tag: 'Result' as const, id: 'r-1', output: { threads: Array.from({ length: 20 }, (_, index) => ({ id: `t:${index}`, title: `Thread ${index}`, updatedAt: 1_763_000_000_000 + index })) } }
+  const result = {
+    _tag: 'Result' as const,
+    id: 'r-1',
+    output: { threads: Array.from({ length: 20 }, (_, index) => ({ id: `t:${index}`, title: `Thread ${index}`, updatedAt: 1_763_000_000_000 + index })) },
+  }
   return [
     {
       name: 'clientFrame.invoke',
@@ -328,7 +335,20 @@ const layout = (): Workload[] => {
       codec: LayoutDocument,
       valid: payload,
       // A branch whose child sizes sum to 0.9: the filter, not a struct field, is what refuses it.
-      invalid: { ...payload, layout: { ...payload.layout, root: { _tag: 'Branch', orientation: 'row', children: [{ size: 0.5, node: { _tag: 'Leaf', group: 'g1' } }, { size: 0.4, node: { _tag: 'Leaf', group: 'g2' } }] } } },
+      invalid: {
+        ...payload,
+        layout: {
+          ...payload.layout,
+          root: {
+            _tag: 'Branch',
+            orientation: 'row',
+            children: [
+              { size: 0.5, node: { _tag: 'Leaf', group: 'g1' } },
+              { size: 0.4, node: { _tag: 'Leaf', group: 'g2' } },
+            ],
+          },
+        },
+      },
       bytes: jsonBytes(payload),
     },
   ]
@@ -365,16 +385,25 @@ const unsupported = (): Workload[] => {
   }
   const JsonSchemaNode: Schema.Codec<JsonSchemaNode> = Schema.Struct({
     type: Schema.optionalKey(Schema.Union([Schema.String, Schema.Array(Schema.String)])),
-    properties: Schema.optionalKey(Schema.Record(Schema.String, Schema.suspend(() => JsonSchemaNode))),
+    properties: Schema.optionalKey(
+      Schema.Record(
+        Schema.String,
+        Schema.suspend(() => JsonSchemaNode),
+      ),
+    ),
     required: Schema.optionalKey(Schema.Array(Schema.String)),
     additionalProperties: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.suspend(() => JsonSchemaNode)])),
     items: Schema.optionalKey(Schema.Union([Schema.Literal(false), Schema.suspend(() => JsonSchemaNode)])),
     enum: Schema.optionalKey(Schema.Array(Schema.Json)),
     $ref: Schema.optionalKey(Schema.String),
-    $defs: Schema.optionalKey(Schema.Record(Schema.String, Schema.suspend(() => JsonSchemaNode))),
+    $defs: Schema.optionalKey(
+      Schema.Record(
+        Schema.String,
+        Schema.suspend(() => JsonSchemaNode),
+      ),
+    ),
   })
-  const PickedFile = Schema.declare((value: unknown): value is { readonly name: string } =>
-    typeof value === 'object' && value !== null && 'name' in value)
+  const PickedFile = Schema.declare((value: unknown): value is { readonly name: string } => typeof value === 'object' && value !== null && 'name' in value)
   const node = {
     type: 'object',
     properties: {
@@ -410,13 +439,7 @@ const unsupported = (): Workload[] => {
 }
 
 /** Every workload, in the order the table lists them. */
-export const workloads = (): ReadonlyArray<Workload> => [
-  ...wireClient(),
-  ...languageHost(),
-  ...layout(),
-  ...conformance(),
-  ...unsupported(),
-]
+export const workloads = (): ReadonlyArray<Workload> => [...wireClient(), ...languageHost(), ...layout(), ...conformance(), ...unsupported()]
 
 /**
  * A schema almost nobody validates with: one field, used once. It exists to measure what a compiler costs a schema that

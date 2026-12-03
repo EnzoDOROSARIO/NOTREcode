@@ -44,8 +44,8 @@ const median = (values: ReadonlyArray<number>) => {
   return sorted[Math.floor(sorted.length / 2)] ?? 0
 }
 
-const failed = (what: string, error: string) => new StreamFanoutFailed({ message: `${what}: ${error}`, hint: 'Run `node bench/steady-state/stream-fanout.ts --runs 1` to see the failure.' })
-
+const failed = (what: string, error: string) =>
+  new StreamFanoutFailed({ message: `${what}: ${error}`, hint: 'Run `node bench/steady-state/stream-fanout.ts --runs 1` to see the failure.' })
 
 /** The installation the bench serves: one token, the agent loop and the events every client watches. */
 const installation = {
@@ -85,12 +85,16 @@ const program = Effect.gen(function* () {
       const info = yield* Effect.tryPromise({ try: () => host.call('runtime.info', {}), catch: error => failed('runtime.info', String(error)) })
       const address = info.server
       if (address === null) return yield* failed('runtime.info', 'the server profile bound no transport')
-      const clients = yield* Effect.forEach(Array.from({ length: options.subscribers }, () => undefined), () =>
-        Effect.tryPromise({ try: () => connect(address.wsUrl, { token: 'bench-token' }), catch: error => failed('connect', String(error)) }),
+      const clients = yield* Effect.forEach(
+        Array.from({ length: options.subscribers }, () => undefined),
+        () => Effect.tryPromise({ try: () => connect(address.wsUrl, { token: 'bench-token' }), catch: error => failed('connect', String(error)) }),
       )
       yield* Effect.addFinalizer(() => Effect.promise(() => Promise.all(clients.map(client => client.close()))).pipe(Effect.ignore))
       for (let run = 0; run < options.runs; run++) {
-        const thread = yield* Effect.tryPromise({ try: () => host.threads.create({ title: `fanout ${run}` }), catch: error => failed('threads.create', String(error)) })
+        const thread = yield* Effect.tryPromise({
+          try: () => host.threads.create({ title: `fanout ${run}` }),
+          catch: error => failed('threads.create', String(error)),
+        })
         let received = 0
         let lagged = 0
         const controller = new AbortController()
@@ -114,9 +118,10 @@ const program = Effect.gen(function* () {
     Effect.promise(() => host.close()).pipe(Effect.ignore),
   )
   yield* fs.remove(root, { recursive: true, force: true }).pipe(Effect.ignore)
-  const load = yield* fs
-    .readFileString('/proc/loadavg')
-    .pipe(Effect.map(text => text.trim().split(' ').slice(0, 3).join(' ')), Effect.orElseSucceed(() => 'unknown'))
+  const load = yield* fs.readFileString('/proc/loadavg').pipe(
+    Effect.map(text => text.trim().split(' ').slice(0, 3).join(' ')),
+    Effect.orElseSucceed(() => 'unknown'),
+  )
   yield* Console.log(
     JSON.stringify({
       row: 'FANOUT1',

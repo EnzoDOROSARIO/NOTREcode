@@ -41,9 +41,9 @@ by caller data with no bound, an exposure that reaches one channel only, a doc t
 
 One table, both passes merged, ordered error → warn → gap → info:
 
-| # | Rule | Status | Evidence | Fix | Cost |
-| - | ---- | ------ | -------- | --- | ---- |
-| 1 | Performance 7 (bound everything) | gap | `packages/kernel/src/kernel.ts:283` | cap the scoped plan cache (LRU) | M |
+| #   | Rule                             | Status | Evidence                            | Fix                             | Cost |
+| --- | -------------------------------- | ------ | ----------------------------------- | ------------------------------- | ---- |
+| 1   | Performance 7 (bound everything) | gap    | `packages/kernel/src/kernel.ts:283` | cap the scoped plan cache (LRU) | M    |
 
 `Cost`: S (minutes, local, no contract change), M (a change with tests), L (a plan decision or contract change).
 A complete run: [references/kernel-audit-2026-11-24.md](references/kernel-audit-2026-11-24.md).

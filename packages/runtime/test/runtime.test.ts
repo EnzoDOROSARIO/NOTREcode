@@ -124,6 +124,7 @@ describe('local profile', () => {
               'agent-plan',
               'self-improve',
               'agent-presets',
+              'agents',
               'keep-awake',
               'starters',
               'side-chat',

@@ -26,11 +26,11 @@ better and costs less to deflate. A mismatch between a source file and its resto
 AMD Ryzen 7 3800X (8 cores, 16 threads), 25 GB RAM, WSL2 on Linux 6.18.58.1-microsoft-standard-WSL2, Node 24.22.3,
 `main@aa15c8df`, load average 13–18 while the fleet ran on the same box (`/proc/loadavg` at the start of each run).
 
-| Phase    | Time    | Peak RSS (`VmHWM`) | What it produced                                                          |
-| -------- | ------- | ------------------ | ------------------------------------------------------------------------- |
-| generate | 7.1 s   | 357 MB             | 500 MiB of files, 101 MB of artifacts, 53.3 MB database (655 MB on disk)    |
-| backup   | 23.7 s  | 3 072 MB           | a 457.5 MB archive: 503 files, a 53.3 MB database snapshot, 505 tar entries |
-| restore  | 10.5 s  | 3 042 MB           | a 555 MB home; 503 of 503 files match by SHA-256, `verified: true`          |
+| Phase    | Time   | Peak RSS (`VmHWM`) | What it produced                                                            |
+| -------- | ------ | ------------------ | --------------------------------------------------------------------------- |
+| generate | 7.1 s  | 357 MB             | 500 MiB of files, 101 MB of artifacts, 53.3 MB database (655 MB on disk)    |
+| backup   | 23.7 s | 3 072 MB           | a 457.5 MB archive: 503 files, a 53.3 MB database snapshot, 505 tar entries |
+| restore  | 10.5 s | 3 042 MB           | a 555 MB home; 503 of 503 files match by SHA-256, `verified: true`          |
 
 Peak RSS comes from the phase's own process, so the two numbers are separate: `VmHWM` after the last phase of one run
 would only say "the larger of the two". The 3 GB is the finding, and it is 5.5× the home's included bytes: entries

@@ -44,8 +44,20 @@ const row = (name: string, targets: ReadonlyArray<Schema.Schema<any, any>>, oper
 }
 
 const sizes = [1, 10, 50, 100, 400]
-const distinct = sizes.map(count => row(`distinct-${count}`, Array.from({ length: count }, (_, index) => sibling(index)), ['decode']))
-const repeated = sizes.map(count => row(`repeated-${count}`, Array.from({ length: count }, () => sibling(0)), ['decode']))
+const distinct = sizes.map(count =>
+  row(
+    `distinct-${count}`,
+    Array.from({ length: count }, (_, index) => sibling(index)),
+    ['decode'],
+  ),
+)
+const repeated = sizes.map(count =>
+  row(
+    `repeated-${count}`,
+    Array.from({ length: count }, () => sibling(0)),
+    ['decode'],
+  ),
+)
 
 const Shared = Schema.Struct({ id: Schema.String, kind: Schema.String, weight: Schema.Number })
 const sharedChild = sizes.map(count =>
@@ -59,9 +71,13 @@ const sharedChild = sizes.map(count =>
 const kilobytes = (bytes: number) => `${(bytes / 1024).toFixed(1)} KiB`
 const print = (title: string, rows: ReadonlyArray<ReturnType<typeof row>>) => {
   console.log(title)
-  console.log(`  ${'case'.padEnd(20)}${'targets'.padStart(8)}${'ms'.padStart(9)}${'bytes'.padStart(12)}${'lines'.padStart(8)}${'installs'.padStart(10)}${'factories'.padStart(11)}`)
+  console.log(
+    `  ${'case'.padEnd(20)}${'targets'.padStart(8)}${'ms'.padStart(9)}${'bytes'.padStart(12)}${'lines'.padStart(8)}${'installs'.padStart(10)}${'factories'.padStart(11)}`,
+  )
   for (const entry of rows) {
-    console.log(`  ${entry.name.padEnd(20)}${String(entry.targets).padStart(8)}${entry.milliseconds.toFixed(2).padStart(9)}${kilobytes(entry.bytes).padStart(12)}${String(entry.lines).padStart(8)}${String(entry.installations).padStart(10)}${String(entry.factories).padStart(11)}`)
+    console.log(
+      `  ${entry.name.padEnd(20)}${String(entry.targets).padStart(8)}${entry.milliseconds.toFixed(2).padStart(9)}${kilobytes(entry.bytes).padStart(12)}${String(entry.lines).padStart(8)}${String(entry.installations).padStart(10)}${String(entry.factories).padStart(11)}`,
+    )
   }
   console.log('')
 }

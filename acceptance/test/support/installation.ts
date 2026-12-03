@@ -71,8 +71,10 @@ export const installation = (
   })
 
 /** The bundle of this run: `globalSetup` built it before any file started, so this only resolves it. */
-export const buildCli: Effect.Effect<string, unknown, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner> =
-  Effect.map(buildRunBundle, bundle => bundle.cli)
+export const buildCli: Effect.Effect<string, unknown, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner> = Effect.map(
+  buildRunBundle,
+  bundle => bundle.cli,
+)
 
 /** One `mao` command, as a user runs it in a shell: a new Node process on the installation's home and project. */
 export const mao = (cli: string, where: Installation, args: ReadonlyArray<string>, env: Readonly<Record<string, string>> = {}) =>

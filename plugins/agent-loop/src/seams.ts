@@ -86,7 +86,9 @@ export const agentPresetsResolve = defineOperation({
   input: Schema.Struct({
     threadId: Schema.optionalKey(Schema.String),
     /** The preset the thread's agent names: it wins over the default, never over the thread's own choice. */
-    agentPreset: Schema.optionalKey(Schema.String),
+    agentPreset: Schema.optionalKey(
+      Schema.String.annotate({ description: 'The preset the thread’s agent names; it wins over the default, never over the thread’s own choice.' }),
+    ),
   }),
   output: PresetResolution,
   error: PresetResolveFailed,

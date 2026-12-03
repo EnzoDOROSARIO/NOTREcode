@@ -21,12 +21,12 @@ curl -sS -H "Authorization: Bearer $MISTRAL_API_KEY" https://api.mistral.ai/v1/b
   jq '{api: .api_budget, vibe: .vibe_budget}'
 ```
 
-| field | meaning |
-| --- | --- |
-| `usage_percentage` | the currency-independent figure the console's bars use; 11 significant digits here, so it resolves ≈ 0.00003 % of a bucket per step |
-| `initial_budget` | the bucket's limit in `currency` (25.5 and 255 EUR for this organization) |
-| `used` | **not in the response**: derived as `initial_budget * usage_percentage / 100`. Every euro figure below is derived that way. |
-| `reset_at`, `payg_enabled`, `currency` | both buckets reset `2026-12-01T00:00:00Z`; pay-as-you-go off on both |
+| field                                  | meaning                                                                                                                             |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `usage_percentage`                     | the currency-independent figure the console's bars use; 11 significant digits here, so it resolves ≈ 0.00003 % of a bucket per step |
+| `initial_budget`                       | the bucket's limit in `currency` (25.5 and 255 EUR for this organization)                                                           |
+| `used`                                 | **not in the response**: derived as `initial_budget * usage_percentage / 100`. Every euro figure below is derived that way.         |
+| `reset_at`, `payg_enabled`, `currency` | both buckets reset `2026-12-01T00:00:00Z`; pay-as-you-go off on both                                                                |
 
 A one-line reader (prints percent, limit and derived euros for both buckets, never the key):
 
@@ -42,11 +42,11 @@ Three reads around live Vibe turns on one machine: macOS 26 (`vibe 3.1.5` at `/U
 org `17f336bf-e1dd-45fc-b73f-2f99b0ebfd24`, 2026-11-29 late evening. Nothing was started for the measurement: the turns
 between the reads are the agent turns of the session that took the reads, so the marginal cost of measuring was zero.
 
-| read | time (UTC) | `api_budget` | `vibe_budget` |
-| --- | --- | --- | --- |
-| 1 | 21:53 | 100.000000 % — 25.50 / 25.50 EUR | 65.876002 % — 167.9838 / 255 EUR |
-| 2 | 21:53:47 | 100.000000 % — 25.50 / 25.50 EUR | 65.891186 % — 168.0225 / 255 EUR |
-| 3 | 21:54:21 | 100.000000 % — 25.50 / 25.50 EUR | 65.925810 % — 168.1108 / 255 EUR |
+| read | time (UTC) | `api_budget`                     | `vibe_budget`                    |
+| ---- | ---------- | -------------------------------- | -------------------------------- |
+| 1    | 21:53      | 100.000000 % — 25.50 / 25.50 EUR | 65.876002 % — 167.9838 / 255 EUR |
+| 2    | 21:53:47   | 100.000000 % — 25.50 / 25.50 EUR | 65.891186 % — 168.0225 / 255 EUR |
+| 3    | 21:54:21   | 100.000000 % — 25.50 / 25.50 EUR | 65.925810 % — 168.1108 / 255 EUR |
 
 Deltas over the ≈ 95 s the three reads span: **`api_budget` +0.000000 pp (+0.0000 EUR), `vibe_budget` +0.049808 pp
 (+0.1270 EUR)**. Several Vibe turns ran in that window and not one cent of them landed on the API credit: the turn bills
@@ -57,10 +57,10 @@ That the API bucket could not have moved is partly a property of the day: it is 
 earlier probe in the plan (§1: 2026-11-27, `api_budget` 80.2 % = 20.46 EUR, `vibe_budget` 0 %), the two-day picture is
 one-directional:
 
-| bucket | 2026-11-27 (plan §1) | 2026-11-29 (reads above) |
-| --- | --- | --- |
-| API credit | 20.46 / 25.50 EUR (80.2 %) | 25.50 / 25.50 EUR (100 %, exhausted) |
-| Vibe & Studio | 0 / 255 EUR | 168.11 / 255 EUR (65.9 %) |
+| bucket        | 2026-11-27 (plan §1)       | 2026-11-29 (reads above)             |
+| ------------- | -------------------------- | ------------------------------------ |
+| API credit    | 20.46 / 25.50 EUR (80.2 %) | 25.50 / 25.50 EUR (100 %, exhausted) |
+| Vibe & Studio | 0 / 255 EUR                | 168.11 / 255 EUR (65.9 %)            |
 
 So the work the owner did with Vibe over those two days billed Vibe & Studio, ~ 66 % of a 255 EUR allowance, while the
 25.50 EUR API credit filled up separately and is now spent.
@@ -71,7 +71,7 @@ So the work the owner did with Vibe over those two days billed Vibe & Studio, ~ 
    `vibe -p <prompt> --output streaming` with `VIBE_CLI_OIDC_ENABLED=1` and `MISTRAL_API_KEY` removed
    (`plugins/agent-runtimes/src/protocol-vibe.ts`, `plugins/ai-accounts/src/drivers.ts`). The turns measured here ran
    with an app-server session credential in the environment and the API key still exported, so they prove the
-   *bucket* answer for a Vibe turn, not the precedence inside maocode's own spawn. The plan's open question — whether a
+   _bucket_ answer for a Vibe turn, not the precedence inside maocode's own spawn. The plan's open question — whether a
    stored browser sign-in outranks `~/.vibe/.env`'s `MISTRAL_API_KEY`, which is the only credential a headless child
    would otherwise find — is still open. Wanted: **one consented maocode Vibe turn**:
 
@@ -101,7 +101,7 @@ So the work the owner did with Vibe over those two days billed Vibe & Studio, ~ 
 `plugins/ai-accounts/src/mistral-billing.ts` reads exactly these two buckets off an `api`-kind account's key, so the card
 can show both numbers without any new credential. Two consequences worth keeping in the UI copy honest:
 
-- The 255 EUR bucket is the one Vibe turns spend, and an API-key account can *read* it while spending the other one:
+- The 255 EUR bucket is the one Vibe turns spend, and an API-key account can _read_ it while spending the other one:
   showing both under a Vibe turn's card is a read, not a claim about what that turn billed.
 - With API credit at 100 % and pay-as-you-go off, a Mistral model call through an `api` account fails until
   `2026-12-01T00:00:00Z`; the account's own quota reading names that date, which is what
@@ -149,18 +149,18 @@ node verification/src/vibe-subscription-billing.ts /tmp/vibe-billing.json       
 
 ### The receipt
 
-| field | what it records |
-| --- | --- |
-| `cli.version` | `vibe --version`, so the measurement names the build it holds for. |
-| `alias` | The model alias the profile selected: only `deepseek-v4-1-flash-1017` counts, or the turn spent a different price. |
-| `consent.ownerApproved`, `consent.textOnly` | The owner approved this one turn's spend, and the prompt could not call tools. |
-| `turn.ran`, `turn.completed`, `turn.fresh` | A turn ran between the reads, finished, and started after the first read. |
-| `source.sameAccount` | Both reads came from one account and organization: two counters cannot be subtracted. |
-| `source.quiet` | Nothing else could have spent in the window. |
-| `source.measuredVia` | `accounts.quota` (the CLI's own reading) or `console`, when the CLI's figure is rounded or absent. |
-| `source.deadlineSeconds`, `source.lagSeconds` | How long billing may lag before a still counter is lag rather than evidence, and how long the second read actually waited. |
-| `precision.apiCreditPercent`, `precision.vibeStudioPercent` | The observed resolution of each bucket in percentage points. |
-| `before`/`after` | One sample per bucket each: `available`, `usedPercent`, and the `resetAt` identifier both reads must agree on. `after` never lower than `before` inside one window. |
+| field                                                       | what it records                                                                                                                                                     |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cli.version`                                               | `vibe --version`, so the measurement names the build it holds for.                                                                                                  |
+| `alias`                                                     | The model alias the profile selected: only `deepseek-v4-1-flash-1017` counts, or the turn spent a different price.                                                  |
+| `consent.ownerApproved`, `consent.textOnly`                 | The owner approved this one turn's spend, and the prompt could not call tools.                                                                                      |
+| `turn.ran`, `turn.completed`, `turn.fresh`                  | A turn ran between the reads, finished, and started after the first read.                                                                                           |
+| `source.sameAccount`                                        | Both reads came from one account and organization: two counters cannot be subtracted.                                                                               |
+| `source.quiet`                                              | Nothing else could have spent in the window.                                                                                                                        |
+| `source.measuredVia`                                        | `accounts.quota` (the CLI's own reading) or `console`, when the CLI's figure is rounded or absent.                                                                  |
+| `source.deadlineSeconds`, `source.lagSeconds`               | How long billing may lag before a still counter is lag rather than evidence, and how long the second read actually waited.                                          |
+| `precision.apiCreditPercent`, `precision.vibeStudioPercent` | The observed resolution of each bucket in percentage points.                                                                                                        |
+| `before`/`after`                                            | One sample per bucket each: `available`, `usedPercent`, and the `resetAt` identifier both reads must agree on. `after` never lower than `before` inside one window. |
 
 Amounts stay deltas: `after − before` and the two resolutions. An account id, an organization id, a balance, a limit or a
 token is refused outright (`failed`), not redacted.

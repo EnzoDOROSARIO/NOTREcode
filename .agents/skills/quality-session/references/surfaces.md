@@ -75,6 +75,7 @@ Build once (`pnpm install --frozen-lockfile` + `node apps/cli/build.ts --no-bina
    Run the approval command exactly as printed, with no extra env, and record that it fails on a non-default home:
    the page and the CLI disagree about which home holds the request, and three different shapes name one request
    (match code, request id, approval id).
+
 4. Browser side: the same two widths against `http://<tailnet-ip>:<port>/`, screenshot before and after approval
    (`03-after-*.png`): what a signed-in remote visitor lands on is a finding of its own.
 5. Cross-client consistency: a thread created in the remote TUI must appear in the Mac's list and the browser sidebar;

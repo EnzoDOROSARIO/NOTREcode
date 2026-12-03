@@ -43,7 +43,12 @@ const main = async () => {
   const heapAfterSetup = memory()
 
   started = performance.now()
-  const bound = built.map(workload => ({ name: workload.name, run: (input: unknown) => workload.schema.parse(input), valid: workload.valid, invalid: workload.invalid }))
+  const bound = built.map(workload => ({
+    name: workload.name,
+    run: (input: unknown) => workload.schema.parse(input),
+    valid: workload.valid,
+    invalid: workload.invalid,
+  }))
   clock('bind', started)
 
   const cold: Record<string, number> = {}

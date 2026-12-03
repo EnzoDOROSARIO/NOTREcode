@@ -109,8 +109,7 @@ const mcpScenario = (samples: number, scratch: string) =>
     // Subscribe before the first save: a reload outcome from a warmup must not be mistaken for the next one.
     const outcomes = yield* host.subscribe
     yield* Effect.forkScoped(host.watch)
-    const listed = (operation: string) =>
-      Effect.map(client.listTools(), tools => tools.tools.some(tool => tool.name === operation))
+    const listed = (operation: string) => Effect.map(client.listTools(), tools => tools.tools.some(tool => tool.name === operation))
     /** Outcomes queue on the subscription: drop what the previous sample left. */
     const drain = PubSub.take(outcomes).pipe(Effect.timeoutOption('2 millis'), Effect.repeat({ until: Option.isNone }))
 
@@ -152,17 +151,13 @@ const tuiScenario = (samples: number, scratch: string) =>
     yield* Effect.addFinalizer(() => connection.close)
     const term = yield* makeTestTerminal({ columns: 100, rows: 30 })
     const frames = yield* makeFrames
-    yield* runTui({ connection, color: 'none', onFrame: frames.onFrame }).pipe(
-      Effect.provideService(Terminal.Terminal, term.terminal),
-      Effect.forkScoped,
-    )
+    yield* runTui({ connection, color: 'none', onFrame: frames.onFrame }).pipe(Effect.provideService(Terminal.Terminal, term.terminal), Effect.forkScoped)
     yield* frames.until(seen => seen.model.connection === 'ready')
     // One palette, filtered to the bench tools, opened before the first save and left open: every sample adds a row to it.
     yield* term.press('ctrl+p')
     yield* term.type('bench.ping')
 
-    const waitForFrame = (operation: string) =>
-      frames.until(seen => seen.model.overlay._tag === 'Palette' && seen.text.includes(operation))
+    const waitForFrame = (operation: string) => frames.until(seen => seen.model.overlay._tag === 'Palette' && seen.text.includes(operation))
 
     // A warmup save, so the plugin host's watcher is armed and the first generation is not a sample.
     yield* fs.writeFileString(file, pluginSource('bench.ping-warmup'))

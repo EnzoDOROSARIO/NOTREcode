@@ -116,11 +116,11 @@ reported, never silently applied as "nothing".
 
 Three commands answer the same question at different widths, and none of them writes anything:
 
-| Command                     | Answers                                                                  |
-| --------------------------- | ------------------------------------------------------------------------ |
-| `mao profiles list`         | Every profile, the active one, and each row's switches in one line       |
-| `mao profiles diff mine`    | Setting by setting against the defaults; `--against web` picks another   |
-| `mao profiles show mine`    | The same diff, plus the file, the chain and each document's contribution |
+| Command                  | Answers                                                                  |
+| ------------------------ | ------------------------------------------------------------------------ |
+| `mao profiles list`      | Every profile, the active one, and each row's switches in one line       |
+| `mao profiles diff mine` | Setting by setting against the defaults; `--against web` picks another   |
+| `mao profiles show mine` | The same diff, plus the file, the chain and each document's contribution |
 
 The result is not a claim in a document: it is the layer the runtime applies. `mao config get` names it as the source of
 a value, with the file and the chain that produced it:
@@ -158,9 +158,9 @@ mine applies from now on; `mao profiles use --clear` returns to the defaults.
 $ mao profiles list
 active: mine (installation, home)
 base: release	packages/runtime/distribution.json	everything sets over it
-  full	builtin	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan	Every first-party plugin that makes sense for one person: tracing, budgets, the 
+  full	builtin	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan	Every first-party plugin that makes sense for one person: tracing, budgets, the
 * mine	home	+tracing,budgets,backlog,task-collab,prompt-stash,policies,references,agent-plan	approvals auto-edit	from full[plugins] + web	Every first-party plugin, my web switches and edits without asking.
-  minimal	builtin	The defaults: only what every installation runs (threads, runs, the inbox, MCP, 
+  minimal	builtin	The defaults: only what every installation runs (threads, runs, the inbox, MCP,
   web	home	+backlog	approvals auto-edit	The plugins I keep on while working on the web app, and edits without asking.
 ```
 
@@ -170,12 +170,12 @@ Every refusal names the fix, so a profile that cannot be composed never becomes 
 
 | Refused                                     | Error                       | The hint says                                           |
 | ------------------------------------------- | --------------------------- | ------------------------------------------------------- |
-| a profile that does not exist               | `ProfileMissing`            | create it, or pick one from `mao profiles list`          |
-| a loop, or a chain deeper than 8            | `ProfileCycle`              | which entry closes the loop, in the file that closes it  |
-| an unknown part (`full[nope]`)              | `ProfileOverlayIncomplete`  | the parts a profile has: `plugins, approvals, accounts`  |
-| a part the profile never sets               | `ProfileOverlayIncomplete`  | keep only what it defines, or drop the brackets          |
-| a `format`/`version` this build cannot read | `ProfileVersionUnsupported` | `mao upgrade`, or a version 1 `mao profiles export`      |
-| both `extends` and `use`                    | `ProfileOverlayIncomplete`  | one parent aliases `use: ["full"]`; keep one spelling    |
+| a profile that does not exist               | `ProfileMissing`            | create it, or pick one from `mao profiles list`         |
+| a loop, or a chain deeper than 8            | `ProfileCycle`              | which entry closes the loop, in the file that closes it |
+| an unknown part (`full[nope]`)              | `ProfileOverlayIncomplete`  | the parts a profile has: `plugins, approvals, accounts` |
+| a part the profile never sets               | `ProfileOverlayIncomplete`  | keep only what it defines, or drop the brackets         |
+| a `format`/`version` this build cannot read | `ProfileVersionUnsupported` | `mao upgrade`, or a version 1 `mao profiles export`     |
+| both `extends` and `use`                    | `ProfileOverlayIncomplete`  | one parent aliases `use: ["full"]`; keep one spelling   |
 
 ```text
 $ mao profiles show mine

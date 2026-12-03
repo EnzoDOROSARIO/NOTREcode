@@ -15,10 +15,10 @@ tooling/fleet-lead/landing-profile.json
 It is one JSON document with two plugin-config fragments, `integration-queue` and `project-checks`, each decoded by that
 plugin's own contract:
 
-| Fragment            | Where it goes                                  |
-| ------------------- | ---------------------------------------------- |
-| `integration-queue` | `plugins.builtin.integration-queue.config`     |
-| `project-checks`    | `plugins.builtin.project-checks.config`        |
+| Fragment            | Where it goes                              |
+| ------------------- | ------------------------------------------ |
+| `integration-queue` | `plugins.builtin.integration-queue.config` |
+| `project-checks`    | `plugins.builtin.project-checks.config`    |
 
 Copy the two blocks into the lander's installation config, or into the project's `.maocode/config.json` when everyone
 who lands there should gate the same way. Unknown keys are refused where the file is read, so a typo fails at load
@@ -29,16 +29,16 @@ instead of silently limiting nothing.
 Cheapest first, all required. A required check that does not pass refuses the landing; the entry parks with the first
 failing line of its receipt and the command to read the rest.
 
-| Id          | Runs                                     | What a red one means                                                        |
-| ----------- | ---------------------------------------- | --------------------------------------------------------------------------- |
+| Id          | Runs                                              | What a red one means                                                    |
+| ----------- | ------------------------------------------------- | ----------------------------------------------------------------------- |
 | `install`   | `pnpm install --frozen-lockfile --prefer-offline` | the lockfile does not match the manifests: fix the lock, never the flag |
-| `typecheck` | `node --run typecheck:all`               | every package was checked: four checkers over the repository                |
-| `lint`      | `node --run lint`                        | a rule, a cycle, an unused dependency or a cap was exceeded                 |
-| `fmt`       | `node --run fmt:check`                   | a file is not formatted                                                     |
-| `regen`     | `node --run regen -- --check`            | a generated file is stale: regenerate, never hand-edit it                   |
-| `map`       | `node --run map -- --check`              | the feature map drifted from the operation registry                         |
-| `features`  | `node --run features:check`              | the feature checks disagree with the registry                               |
-| `tests`     | `pnpm exec vitest run --maxWorkers=4`    | a test failed: read the receipt's file results and failure blocks           |
+| `typecheck` | `node --run typecheck:all`                        | every package was checked: four checkers over the repository            |
+| `lint`      | `node --run lint`                                 | a rule, a cycle, an unused dependency or a cap was exceeded             |
+| `fmt`       | `node --run fmt:check`                            | a file is not formatted                                                 |
+| `regen`     | `node --run regen -- --check`                     | a generated file is stale: regenerate, never hand-edit it               |
+| `map`       | `node --run map -- --check`                       | the feature map drifted from the operation registry                     |
+| `features`  | `node --run features:check`                       | the feature checks disagree with the registry                           |
+| `tests`     | `pnpm exec vitest run --maxWorkers=4`             | a test failed: read the receipt's file results and failure blocks       |
 
 **The suite runs whole, with no file filter.** Naming files would make the gate a reduced suite, and the tests a land
 must always run — `no-node-imports`, `render-parity`, `thin-import-graph`, `bundle-budget`, `builtins`, `w1`,
@@ -52,13 +52,13 @@ proves the profile declares it and that no other gate can be rerun that way.
 
 ## The batch
 
-| Setting        | Value     | Why                                                                    |
-| -------------- | --------- | ---------------------------------------------------------------------- |
-| `requireChecks`| `true`    | a project that declares no checks parks instead of landing unchecked    |
-| `batchSize`    | `6`       | six queued entries are stacked and gated in one run                     |
-| `remote.name`  | `origin`  | the base is fetched before the stack and read back from there           |
-| `remote.fetch` | `true`    | a batch starts where the remote is, not where the last one left it      |
-| `remote.push`  | `false`   | the template publishes nothing: a shared profile carries no write access |
+| Setting         | Value    | Why                                                                      |
+| --------------- | -------- | ------------------------------------------------------------------------ |
+| `requireChecks` | `true`   | a project that declares no checks parks instead of landing unchecked     |
+| `batchSize`     | `6`      | six queued entries are stacked and gated in one run                      |
+| `remote.name`   | `origin` | the base is fetched before the stack and read back from there            |
+| `remote.fetch`  | `true`   | a batch starts where the remote is, not where the last one left it       |
+| `remote.push`   | `false`  | the template publishes nothing: a shared profile carries no write access |
 
 Six entries, one stack, one gate run, one receipt — and every entry the receipt covered names that receipt, so "what
 proved this landing" is one query. A red batch is bisected by prefix: the culprit costs O(log N) gate runs, the rest
@@ -85,15 +85,15 @@ as it was and the entry parks.
 `pnpm exec vitest run plugins/integration-queue/test/fleet-gates.system.test.ts` runs the profile against six real jj
 workspaces and a bare origin:
 
-| Case | What it proves |
-| ---- | -------------- |
-| the profile decodes | both fragments through the real contracts, publication off, the eight ids in order |
+| Case                 | What it proves                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------- |
+| the profile decodes  | both fragments through the real contracts, publication off, the eight ids in order                |
 | verification refuses | a missing `map` gate, a narrowed suite, a publishing template, `requireChecks: false`, a typo key |
-| always-run coverage | the eight files exist and are collected by the unfiltered suite |
-| six green | one gate run, one receipt with all eight gates, `origin` at the tree the receipt checked |
-| one red of six | the culprit parks naming its gate, the five land on a later receipt, `origin` never takes it |
-| trusted repair | both appended rows and the regenerated bytes reach `origin` |
-| genuine conflict | parks; the repair invents nothing |
+| always-run coverage  | the eight files exist and are collected by the unfiltered suite                                   |
+| six green            | one gate run, one receipt with all eight gates, `origin` at the tree the receipt checked          |
+| one red of six       | the culprit parks naming its gate, the five land on a later receipt, `origin` never takes it      |
+| trusted repair       | both appended rows and the regenerated bytes reach `origin`                                       |
+| genuine conflict     | parks; the repair invents nothing                                                                 |
 
 The gate commands in those cases are fixture argv that record their ids: the suite proves the **selection** — every gate
 of the profile, in every gate run — not the compilers and the runner themselves.
@@ -119,19 +119,19 @@ node --run features:check
 pnpm exec vitest run --maxWorkers=4
 ```
 
-| Field          | Recorded when the run happens |
-| -------------- | ----------------------------- |
-| checkout       |                               |
-| host, CPU      |                               |
-| `install`      |                               |
-| `typecheck`    |                               |
-| `lint`         |                               |
-| `fmt`          |                               |
-| `regen`        |                               |
-| `map`          |                               |
-| `features`     |                               |
-| `tests`        |                               |
-| wall clock     |                               |
+| Field       | Recorded when the run happens |
+| ----------- | ----------------------------- |
+| checkout    |                               |
+| host, CPU   |                               |
+| `install`   |                               |
+| `typecheck` |                               |
+| `lint`      |                               |
+| `fmt`       |                               |
+| `regen`     |                               |
+| `map`       |                               |
+| `features`  |                               |
+| `tests`     |                               |
+| wall clock  |                               |
 
 Then, and only then, one queued landing on that checkout: it must produce one receipt naming those eight checks and
 move `origin` to the tree that receipt read.

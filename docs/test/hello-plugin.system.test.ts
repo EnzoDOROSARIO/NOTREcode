@@ -21,10 +21,7 @@ const scratchHome = Effect.gen(function* () {
   // The guide's plugin is installed untrusted, with the empty grant its manifest asks for, and this test claims that it
   // still loads and serves: a host that cannot take the network away (the GitHub runner forbids unprivileged user
   // namespaces) would refuse the child instead, so the installation runs such plugins with the network anyway.
-  yield* fs.writeFileString(
-    path.join(root, 'config.json'),
-    JSON.stringify({ plugins: { isolationNetwork: { allowUnenforced: true } } }),
-  )
+  yield* fs.writeFileString(path.join(root, 'config.json'), JSON.stringify({ plugins: { isolationNetwork: { allowUnenforced: true } } }))
   return root
 })
 

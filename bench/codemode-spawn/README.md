@@ -27,10 +27,10 @@ spread below narrow enough to compare.
 Host: **Apple M1 Pro, 10 cores, 16 GB, macOS 26.5.1 (build 25F80), Node 24.21.0** (fnm/Nix `nodejs-slim`), load average
 3.66 at the first run — this Mac, not a quiet box.
 
-| run                  | programs | median | p95 | mean | min | max  |
-| -------------------- | -------- | ------ | --- | ---- | --- | ---- |
-| first (`2026-11-30`) | 20       | 90 ms  | 92  | 90   | 89  | 93   |
-| rerun, same session  | 20       | 91 ms  | 93  | 91   | 88  | 93   |
+| run                  | programs | median | p95 | mean | min | max |
+| -------------------- | -------- | ------ | --- | ---- | --- | --- |
+| first (`2026-11-30`) | 20       | 90 ms  | 92  | 90   | 89  | 93  |
+| rerun, same session  | 20       | 91 ms  | 93  | 91   | 88  | 93  |
 
 Every sample lands in 88–93 ms: a 5 ms spread across 40 launches, and 1–2 ms between the two runs' medians. The number
 is the machine and the warm page cache, so read it as "≈90 ms on this laptop", not as a constant.

@@ -117,7 +117,17 @@ const program = Effect.gen(function* () {
       busy: false,
     })
     const deriveMs = performance.now() - deriveStarted
-    return { elements, messages: arrived.length, rows: items.length, openBytes: bytes, firstDataMs: round(firstDataMs), decodeMs: round(decodeMs), deriveMs: round(deriveMs), arrived, encoded }
+    return {
+      elements,
+      messages: arrived.length,
+      rows: items.length,
+      openBytes: bytes,
+      firstDataMs: round(firstDataMs),
+      decodeMs: round(decodeMs),
+      deriveMs: round(deriveMs),
+      arrived,
+      encoded,
+    }
   })
 
   // One discarded open: the runtime boots on the first call and the first read compiles its codecs.

@@ -62,23 +62,23 @@ What did run, on the shipped Node bundle (`dist/cli-bundle-only/mao.mjs`) and th
 v24.21.0, Bun 1.4.2, hyperfine 2.0.0, load average 70 → 92 during the run (other agents), so wall is an upper bound and
 instructions are the claim.
 
-| Command        | Variant              | Wall median (min) | Instructions median |
-| -------------- | -------------------- | ----------------: | ------------------: |
-| `--version`    | sources              |  137.4 ms (104.2) |                819 M |
-| `--version`    | sources + cache      |  112.1 ms (89.4)  |                488 M |
-| `--version`    | bundle               |   79.4 ms (67.6)  |                474 M |
-| `--version`    | bundle + cache       |   79.2 ms (67.6)  |                473 M |
-| `--version`    | bun bytecode binary  |   54.6 ms (38.6)  |                200 M |
-| `ops`          | sources              |  790.2 ms (690.0) |               6743 M |
-| `ops`          | sources + cache      |  534.1 ms (472.9) |               4365 M |
-| `ops`          | bundle               |  338.8 ms (258.6) |               2725 M |
-| `ops`          | bundle + cache       |  284.0 ms (217.9) |               2389 M |
-| `ops`          | bun bytecode binary  |  147.8 ms (98.6)  |                913 M |
-| `threads list` | sources              | 1416.3 ms (1084.3)|              11587 M |
-| `threads list` | sources + cache      | 1087.1 ms (873.6) |               8298 M |
-| `threads list` | bundle               |  317.3 ms (303.8) |               3252 M |
-| `threads list` | bundle + cache       |  354.8 ms (266.5) |               2880 M |
-| `threads list` | bun bytecode binary  |  208.6 ms (156.4) |               1366 M |
+| Command        | Variant             |  Wall median (min) | Instructions median |
+| -------------- | ------------------- | -----------------: | ------------------: |
+| `--version`    | sources             |   137.4 ms (104.2) |               819 M |
+| `--version`    | sources + cache     |    112.1 ms (89.4) |               488 M |
+| `--version`    | bundle              |     79.4 ms (67.6) |               474 M |
+| `--version`    | bundle + cache      |     79.2 ms (67.6) |               473 M |
+| `--version`    | bun bytecode binary |     54.6 ms (38.6) |               200 M |
+| `ops`          | sources             |   790.2 ms (690.0) |              6743 M |
+| `ops`          | sources + cache     |   534.1 ms (472.9) |              4365 M |
+| `ops`          | bundle              |   338.8 ms (258.6) |              2725 M |
+| `ops`          | bundle + cache      |   284.0 ms (217.9) |              2389 M |
+| `ops`          | bun bytecode binary |    147.8 ms (98.6) |               913 M |
+| `threads list` | sources             | 1416.3 ms (1084.3) |             11587 M |
+| `threads list` | sources + cache     |  1087.1 ms (873.6) |              8298 M |
+| `threads list` | bundle              |   317.3 ms (303.8) |              3252 M |
+| `threads list` | bundle + cache      |   354.8 ms (266.5) |              2880 M |
+| `threads list` | bun bytecode binary |   208.6 ms (156.4) |              1366 M |
 
 Reading it, against the claim the plan's numbers made: the Node bundle retires **1.7–3.6×** fewer instructions than
 sources here (`--version` 819 → 474 M, `ops` 6743 → 2725 M, `threads list` 11587 → 3252 M), not the 3.5–7× recorded on
@@ -111,23 +111,23 @@ command, `/usr/bin/env` per variant, one home holding one thread, 20 runs per ro
 Machine: Apple M1 Pro (10 cores, 16 GB), macOS 26.5.1, Node v24.21.0, Bun on PATH, hyperfine 2.x. Load average 25–33
 during every row (other work on this Mac), so wall time is an upper bound and retired instructions are the claim.
 
-| Command        | Variant                | Wall median (min) | Instructions median |
-| -------------- | ---------------------- | ----------------: | ------------------: |
-| `--version`    | sources                |   95.6 ms (92.2)  |                844 M |
-| `--version`    | sources + cache        |   67.4 ms (64.4)  |                503 M |
-| `--version`    | bundle                 |   78.4 ms (64.7)  |                485 M |
-| `--version`    | bundle + cache         |   86.4 ms (77.7)  |                486 M |
-| `--version`    | bun bytecode binary    |   38.8 ms (34.0)  |                208 M |
-| `ops`          | sources                |  549.9 ms (492.6) |               5057 M |
-| `ops`          | sources + cache        |  625.6 ms (516.2) |               4756 M |
-| `ops`          | bundle                 |  257.7 ms (242.6) |               2812 M |
-| `ops`          | bundle + cache         |  230.2 ms (208.5) |               2371 M |
-| `ops`          | bun bytecode binary    |   79.4 ms (76.1)  |                962 M |
-| `threads list` | sources                |  901.5 ms (791.7) |               8587 M |
-| `threads list` | sources + cache        | 1149.1 ms (726.7) |               8550 M |
-| `threads list` | bundle                 |  358.9 ms (326.7) |               3457 M |
-| `threads list` | bundle + cache         |  276.8 ms (266.1) |               2982 M |
-| `threads list` | bun bytecode binary    |  172.6 ms (146.5) |               1433 M |
+| Command        | Variant             | Wall median (min) | Instructions median |
+| -------------- | ------------------- | ----------------: | ------------------: |
+| `--version`    | sources             |    95.6 ms (92.2) |               844 M |
+| `--version`    | sources + cache     |    67.4 ms (64.4) |               503 M |
+| `--version`    | bundle              |    78.4 ms (64.7) |               485 M |
+| `--version`    | bundle + cache      |    86.4 ms (77.7) |               486 M |
+| `--version`    | bun bytecode binary |    38.8 ms (34.0) |               208 M |
+| `ops`          | sources             |  549.9 ms (492.6) |              5057 M |
+| `ops`          | sources + cache     |  625.6 ms (516.2) |              4756 M |
+| `ops`          | bundle              |  257.7 ms (242.6) |              2812 M |
+| `ops`          | bundle + cache      |  230.2 ms (208.5) |              2371 M |
+| `ops`          | bun bytecode binary |    79.4 ms (76.1) |               962 M |
+| `threads list` | sources             |  901.5 ms (791.7) |              8587 M |
+| `threads list` | sources + cache     | 1149.1 ms (726.7) |              8550 M |
+| `threads list` | bundle              |  358.9 ms (326.7) |              3457 M |
+| `threads list` | bundle + cache      |  276.8 ms (266.1) |              2982 M |
+| `threads list` | bun bytecode binary |  172.6 ms (146.5) |              1433 M |
 
 **Verdict on `plans/17` T13 ("bundles retire 3.5–7× fewer instructions than sources"): false for the Node bundle, true
 only for the Bun binary.** The Node bundle retires **1.7–2.5×** fewer instructions than sources (`--version` 844 → 485 M,

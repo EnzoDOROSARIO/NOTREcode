@@ -27,16 +27,16 @@ verifies its `sha256` and starts `cmd` with `args`.
 
 What the entry declares, and why nothing else is in it:
 
-| field                                     | value                                                         |
-| ----------------------------------------- | ------------------------------------------------------------- |
-| `id`, `name`                              | `maocode`                                                     |
-| `version`                                 | the release it pins, `0.0.2`                                  |
-| `description`, `repository`, `authors`    | one line, the repository, the author                          |
-| `license`, `license_url`                  | MIT, linking the license text the registry requires           |
-| `distribution.binary.<platform>.archive`  | the release asset under `cli/<version>/`, never `/latest/`    |
-| `distribution.binary.<platform>.sha256`   | that asset's digest, as the release's `SHA256SUMS` lists it   |
-| `distribution.binary.<platform>.cmd`      | the asset itself, `./mao-<platform>` (a raw binary)           |
-| `distribution.binary.<platform>.args`     | `["acp"]`: the subcommand that serves ACP on stdio            |
+| field                                    | value                                                       |
+| ---------------------------------------- | ----------------------------------------------------------- |
+| `id`, `name`                             | `maocode`                                                   |
+| `version`                                | the release it pins, `0.0.2`                                |
+| `description`, `repository`, `authors`   | one line, the repository, the author                        |
+| `license`, `license_url`                 | MIT, linking the license text the registry requires         |
+| `distribution.binary.<platform>.archive` | the release asset under `cli/<version>/`, never `/latest/`  |
+| `distribution.binary.<platform>.sha256`  | that asset's digest, as the release's `SHA256SUMS` lists it |
+| `distribution.binary.<platform>.cmd`     | the asset itself, `./mao-<platform>` (a raw binary)         |
+| `distribution.binary.<platform>.args`    | `["acp"]`: the subcommand that serves ACP on stdio          |
 
 maocode is **not published** to the public registry yet: that is the owner's decision, not a missing step. Until then the
 file is the artifact, and the two installs below give the same agent.
@@ -65,12 +65,12 @@ Pick maocode in the new-thread menu; Zed spawns `mao acp` and talks JSON-RPC 2.0
 `env` in an entry is a map of values, so maocode's entry leaves it empty: the editor's own environment is what the agent
 gets, and cwd is the workspace. These variables change what it serves:
 
-| variable                 | effect                                                                                                  |
-| ------------------------ | ------------------------------------------------------------------------------------------------------- |
-| `MAOCODE_HOME`           | the installation it reads and writes (default `~/.maocode`): plugins, config, threads, accounts         |
-| `MAOCODE_PROJECT`        | the project `session/new` accepts, when the editor's cwd is not the one you want served                 |
-| `MAOCODE_PROFILE`        | the user profile for that process (a shell alias per editor or per project is a small profile file)      |
-| `MAOCODE_SCRIPTED_MODEL` | a JSON script of turns instead of a model: a demo or a test that spends no tokens                        |
+| variable                 | effect                                                                                              |
+| ------------------------ | --------------------------------------------------------------------------------------------------- |
+| `MAOCODE_HOME`           | the installation it reads and writes (default `~/.maocode`): plugins, config, threads, accounts     |
+| `MAOCODE_PROJECT`        | the project `session/new` accepts, when the editor's cwd is not the one you want served             |
+| `MAOCODE_PROFILE`        | the user profile for that process (a shell alias per editor or per project is a small profile file) |
+| `MAOCODE_SCRIPTED_MODEL` | a JSON script of turns instead of a model: a demo or a test that spends no tokens                   |
 
 ## What a session is
 

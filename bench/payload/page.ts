@@ -15,7 +15,11 @@ const isHead = (head: Message | PreviewHead): head is PreviewHead => 'p' in head
 
 /** What a row shows, whichever shape delivered it: who and when on the left, the preview of its parts on the right. */
 const previewOf = (head: Message | PreviewHead) =>
-  isHead(head) ? head.p.map(part => part.p ?? part.t ?? part.u ?? '').join(' ') : head.parts.map(part => (part._tag === 'Text' ? part.text : part._tag === 'ToolCall' ? part.tool : part._tag === 'ToolResult' ? String(part.output) : '')).join(' ')
+  isHead(head)
+    ? head.p.map(part => part.p ?? part.t ?? part.u ?? '').join(' ')
+    : head.parts
+        .map(part => (part._tag === 'Text' ? part.text : part._tag === 'ToolCall' ? part.tool : part._tag === 'ToolResult' ? String(part.output) : ''))
+        .join(' ')
 
 const draw = (heads: ReadonlyArray<Message | PreviewHead>) => {
   const list = document.getElementById('list')
@@ -47,7 +51,7 @@ declare global {
   }
 }
 
-window.measure = async (input) => {
+window.measure = async input => {
   const bytes = Uint8Array.from(atob(input.b64), character => character.charCodeAt(0))
   const started = performance.now()
   const decoded = await Wire.decode({ shape: input.shape, codec: input.codec }, bytes)

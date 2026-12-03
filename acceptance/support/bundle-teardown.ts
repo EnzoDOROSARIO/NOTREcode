@@ -10,8 +10,7 @@ import { buildRunBundle } from '../test/support/bundle.ts'
  * every run left its bundle behind, and a build inside a test file paid the build out of that file's own timeout. It is
  * keyed by the run, so this run never removes another run's bundle.
  */
-export const setup = () =>
-  Effect.runPromise(buildRunBundle.pipe(Effect.provide(NodeServices.layer), Effect.asVoid))
+export const setup = () => Effect.runPromise(buildRunBundle.pipe(Effect.provide(NodeServices.layer), Effect.asVoid))
 
 /** Removes this run's bundle, if it is still there. */
 export const teardown = async () => {

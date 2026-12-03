@@ -97,7 +97,10 @@ const program = Effect.gen(function* () {
   const rows: Array<Row> = []
   yield* Effect.scoped(
     Effect.gen(function* () {
-      const browser = yield* Effect.acquireRelease(Effect.promise(() => chromium.launch()), instance => Effect.promise(() => instance.close()))
+      const browser = yield* Effect.acquireRelease(
+        Effect.promise(() => chromium.launch()),
+        instance => Effect.promise(() => instance.close()),
+      )
       const surface = yield* Effect.promise(() => browser.newPage())
       yield* Effect.promise(() => surface.setContent(html))
       for (const candidate of candidates) {

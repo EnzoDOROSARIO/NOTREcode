@@ -42,20 +42,15 @@ export const buildRunBundle: Effect.Effect<
   const directory = path.join(root, 'acceptance', '.runtime', `cli-${stamp}`)
   const cli = path.join(directory, 'mao.mjs')
   if (yield* claimed(directory)) {
-    yield* succeeded(
-      yield* run('node', [path.join(root, 'apps/cli/build.ts'), '--out-dir', directory, '--no-binaries'], { cwd: root }),
-      'apps/cli/build.ts',
-    )
+    yield* succeeded(yield* run('node', [path.join(root, 'apps/cli/build.ts'), '--out-dir', directory, '--no-binaries'], { cwd: root }), 'apps/cli/build.ts')
     return { directory, cli }
   }
   // The globalSetup, or another worker, holds the claim and is building: its `mao.mjs` is the signal that the bundle is
   // complete. Two minutes is the slowest build measured on a loaded machine (28 s) with room for a run that queues behind
   // the web UI's lock.
-  yield* Effect.retry(
-    fs.exists(cli).pipe(
-      Effect.filterOrFail(Boolean, () => new Error(`the worker that claimed ${directory} has not written mao.mjs yet`)),
-    ),
-    { schedule: Schedule.spaced('200 millis'), times: 600 },
-  ).pipe(Effect.mapError(error => new Error(`${error.message}; it is still missing after two minutes, so that build failed`)))
+  yield* Effect.retry(fs.exists(cli).pipe(Effect.filterOrFail(Boolean, () => new Error(`the worker that claimed ${directory} has not written mao.mjs yet`))), {
+    schedule: Schedule.spaced('200 millis'),
+    times: 600,
+  }).pipe(Effect.mapError(error => new Error(`${error.message}; it is still missing after two minutes, so that build failed`)))
   return { directory, cli }
 })

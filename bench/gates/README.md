@@ -16,13 +16,13 @@ node --run features:check                 # every plugin's features.json against
 
 Milliseconds, three runs, median of the three.
 
-| Gate                          | clean tree                  | after one plugin file changed |
-| ----------------------------- | --------------------------- | ----------------------------- |
-| `typecheck` (`tsrs --fast`)   | 1517, 1418, 1429 → **1429** | 1629, 1620, 1785 → **1629**   |
+| Gate                           | clean tree                  | after one plugin file changed |
+| ------------------------------ | --------------------------- | ----------------------------- |
+| `typecheck` (`tsrs --fast`)    | 1517, 1418, 1429 → **1429** | 1629, 1620, 1785 → **1629**   |
 | `lint` (ratchet, cycles, knip) | 9710, 5598, 5636 → **5636** | 6182, 5704, 5357 → **5704**   |
-| `regen -- --check`            | 7440, 7084, 6924 → **7084** | 7075, 6780, 7173 → **7075**   |
-| `map --check`                 | 3448, 3956, 3355 → **3448** | 3531, 3449, 3290 → **3449**   |
-| `features:check`              | 361, 370, 368 → **368**     | 329, 352, 371 → **352**       |
+| `regen -- --check`             | 7440, 7084, 6924 → **7084** | 7075, 6780, 7173 → **7075**   |
+| `map --check`                  | 3448, 3956, 3355 → **3448** | 3531, 3449, 3290 → **3449**   |
+| `features:check`               | 361, 370, 368 → **368**     | 329, 352, 371 → **352**       |
 
 The first `lint` run pays a cold page cache; the other two are the number to compare against.
 
@@ -31,13 +31,13 @@ The first `lint` run pays a cold page cache; the other two are the number to com
 Same machine, same two trees, cache cleared before the first run. `first` is the run that has to do the work (nothing
 cached yet, or an input moved); `next` is the two runs after it.
 
-| Gate                          | clean tree, first → next      | one plugin file changed, first → next |
-| ----------------------------- | ----------------------------- | ------------------------------------- |
-| `typecheck`                   | 1967 → **500, 501**           | 1959 → **517, 494**                   |
-| `lint`                        | 5772 → **5221, 5227**         | 5308 → **5239, 5251**                 |
-| `regen -- --check`            | 7375 → **887, 888**           | 7141 → **879, 889**                   |
-| `map --check`                 | 3154 → **757, 728**           | 3152 → **741, 748**                   |
-| `features:check`              | 333 → **324, 318**            | 323 → **317, 322**                    |
+| Gate               | clean tree, first → next | one plugin file changed, first → next |
+| ------------------ | ------------------------ | ------------------------------------- |
+| `typecheck`        | 1967 → **500, 501**      | 1959 → **517, 494**                   |
+| `lint`             | 5772 → **5221, 5227**    | 5308 → **5239, 5251**                 |
+| `regen -- --check` | 7375 → **887, 888**      | 7141 → **879, 889**                   |
+| `map --check`      | 3154 → **757, 728**      | 3152 → **741, 748**                   |
+| `features:check`   | 333 → **324, 318**       | 323 → **317, 322**                    |
 
 Read it as: a repeated gate run on a tree that did not move costs 0.50 s (typecheck), 0.89 s (regen), 0.74 s (map)
 instead of 1.43 s, 7.08 s and 3.45 s. A run that does have work is at or slightly above its old cost: typecheck pays

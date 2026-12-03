@@ -31,11 +31,7 @@ const program = Effect.gen(function* () {
   const instructions = 'Read the changelog first. '.repeat(40)
   yield* Effect.forEach(
     Array.from({ length: presets }, (_, index) => `p${index}`),
-    id =>
-      fs.writeFileString(
-        path.join(directory, `${id}.json`),
-        JSON.stringify({ id, name: id, description: `${id} preset`, instructions, tags: ['bench'] }),
-      ),
+    id => fs.writeFileString(path.join(directory, `${id}.json`), JSON.stringify({ id, name: id, description: `${id} preset`, instructions, tags: ['bench'] })),
     { discard: true },
   )
 

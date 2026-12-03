@@ -65,18 +65,27 @@ const main = async () => {
     limits: { maxFrameBytes: 1048576, maxInFlight: 32 },
   })
   // `decodeHello` is `decodeUnknownEffect(Hello)`, not a JSON-string codec: it takes the object.
-  const hello = ({
+  const hello = {
     protocol: 1,
     plugin: { id: 'bench-plugin', version: '1.2.3' },
-    operations: Array.from({ length: 8 }, (_, index) => ({ id: `bench.op${index}`, kind: 'query', description: `Operation ${index}: enough words to pass.`, input: {}, output: {} })),
+    operations: Array.from({ length: 8 }, (_, index) => ({
+      id: `bench.op${index}`,
+      kind: 'query',
+      description: `Operation ${index}: enough words to pass.`,
+      input: {},
+      output: {},
+    })),
     contributions: Array.from({ length: 6 }, (_, index) => ({ name: `contribution-${index}`, operation: `bench.op${index}`, phase: 'impl', band: 'default' })),
-  })
+  }
 
   // `Effect.runSync` around the real decoders: the Effect runtime cost is in every number below, in all three variants.
   const workloads: ReadonlyArray<{ name: string; run: () => void }> = [
     { name: 'effect-runtime-only', run: () => Effect.runSync(Effect.succeed(1)) },
     { name: 'decodeClientFrame (Invoke)', run: () => Effect.runSync(transport.decodeClientFrame(invoke)) },
-    { name: 'decodeClientFrame (Hello)', run: () => Effect.runSync(transport.decodeClientFrame(JSON.stringify({ _tag: 'Hello', token: 'tok', protocol: { min: 1, max: 2 } }))) },
+    {
+      name: 'decodeClientFrame (Hello)',
+      run: () => Effect.runSync(transport.decodeClientFrame(JSON.stringify({ _tag: 'Hello', token: 'tok', protocol: { min: 1, max: 2 } }))),
+    },
     { name: 'decodeServerFrame (Welcome)', run: () => Effect.runSync(transport.decodeServerFrame(welcome)) },
     { name: 'decodeHello', run: () => Effect.runSync(languageHost.decodeHello(hello)) },
     { name: 'encodeServerFrame', run: () => transport.encodeServerFrame({ _tag: 'Complete', id: 'r-1' }) },

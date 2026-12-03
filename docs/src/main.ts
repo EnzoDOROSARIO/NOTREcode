@@ -457,23 +457,27 @@ export const runDocs = (args: ReadonlyArray<string>) =>
         ['catalog-projection.json', `${JSON.stringify(projection, null, 2)}\n`],
       ],
     })
-    const inventory = yield* stagedDist({ out, build: staging => Effect.gen(function* () {
-    yield* astroBuild({ site, out: staging })
-    // The projection's inventory lands after the build, which owns public/: a consumer reads the JSON and fetches each
-    // path it lists. Only paths the projection lists are copied, so a stray file cannot leak through the export.
-    const inventory = yield* Effect.forEach(
-      projection.media,
-      entry => Effect.map(fs.readFile(path.join(repo, entry.path)), bytes => [`catalog-media/${entry.path}`, bytes] as const),
-      { concurrency: 16 },
-    )
-    yield* Effect.forEach(
-      inventory,
-      ([file, bytes]) =>
-        Effect.andThen(fs.makeDirectory(path.dirname(path.join(staging, file)), { recursive: true }), fs.writeFile(path.join(staging, file), bytes)),
-      { concurrency: 16, discard: true },
-    )
-    return inventory
-    }) })
+    const inventory = yield* stagedDist({
+      out,
+      build: staging =>
+        Effect.gen(function* () {
+          yield* astroBuild({ site, out: staging })
+          // The projection's inventory lands after the build, which owns public/: a consumer reads the JSON and fetches each
+          // path it lists. Only paths the projection lists are copied, so a stray file cannot leak through the export.
+          const inventory = yield* Effect.forEach(
+            projection.media,
+            entry => Effect.map(fs.readFile(path.join(repo, entry.path)), bytes => [`catalog-media/${entry.path}`, bytes] as const),
+            { concurrency: 16 },
+          )
+          yield* Effect.forEach(
+            inventory,
+            ([file, bytes]) =>
+              Effect.andThen(fs.makeDirectory(path.dirname(path.join(staging, file)), { recursive: true }), fs.writeFile(path.join(staging, file), bytes)),
+            { concurrency: 16, discard: true },
+          )
+          return inventory
+        }),
+    })
     yield* Console.log(
       `built ${path.relative(repo, out)}/dist: ${generatedPages.pages.length} pages (${catalog.plugins.length} catalog pages, ${media.length} images); projection: ${projection.entries.length} entries, ${inventory.length} artifacts at /catalog-media/; docs/reference: ${stale.length === 0 ? 'unchanged' : `updated ${stale.map(([file]) => file).join(', ')}`}`,
     )

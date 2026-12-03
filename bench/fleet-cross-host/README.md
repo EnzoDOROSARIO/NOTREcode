@@ -27,8 +27,8 @@ genuinely new and really come back as edits.
 
 Two passes, both through the kernel operations and neither through a helper:
 
-| Pass     | Call                                                                                                  | What it pays                                                                     |
-| -------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Pass     | Call                                                                                                   | What it pays                                                                     |
+| -------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
 | `local`  | `fleet.run` with `placement: 'local'`, 20 times                                                        | the process, nothing else: local placement never snapshots                       |
 | `worker` | `mao worker join` on the enrolled worker, then `fleet.exec` with `returnEdits: true`, once per command | a 50 MB snapshot and the missing bytes per call, the run, the files applied back |
 
@@ -52,8 +52,8 @@ its finalizer; a worker started by hand on another machine is the operator's to 
 ## Measured 2026-11-29
 
 **One machine only.** emi-fixe: AMD Ryzen 7 3800X, 8 cores / 16 threads, WSL2 (ext4 on a virtual disk), Node 24.22.3,
-commit `63c7b7f1d465`. The worker ran on this box over loopback, so the pair below is *local* against *a worker on the
-same box*, not two machines. The box was shared with other agents, so this is three runs with the load each saw, not
+commit `63c7b7f1d465`. The worker ran on this box over loopback, so the pair below is _local_ against _a worker on the
+same box_, not two machines. The box was shared with other agents, so this is three runs with the load each saw, not
 one number.
 
 | Run | Load before | Snapshot hash | Local wall | Local p50 / p95 | Worker wall | Worker p50 / p95 | Wire    | Edits   |

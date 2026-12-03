@@ -5,430 +5,430 @@
 
 Legend: ✓ yes · ◐ partial · ✗ no · ? not verified. Each cell: status, then the shortest evidence. `maocode` is this repository (live operation registry + plugin READMEs).
 
-| Project | Cohort | Read at | Scanned |
-| --- | --- | --- | --- |
-| t3code | Harnesses | `82e6b02980` | 2026-11-30 |
-| OpenCode | Harnesses | `01328b65e9` | 2026-11-30 |
-| DSH | Harnesses | — | 2026-11-30 |
-| dshfiles | Harnesses | `019f6bcff0` | 2026-11-30 |
-| pi | Harnesses | `f8149d1abd` | 2026-11-30 |
-| Claude Code | Harnesses | `4cc5e8b63a` | 2026-11-30 |
-| Codex | Harnesses | `06f334aa4b` | 2026-11-30 |
-| Goose | Harnesses | `8256b9ac9f` | 2026-11-30 |
-| Paperclip | Orchestrators | `c5107f12fe` | 2026-11-30 |
-| Gas City | Orchestrators | `1865cd539e` | 2026-11-30 |
-| Symphony | Orchestrators | `be10a1b79d` | 2026-11-30 |
-| Multica | Orchestrators | `9a2d336584` | 2026-11-30 |
-| Vibe Kanban | Orchestrators | `3f095f0186` | 2026-11-30 |
-| Temporal Agent Kit | Orchestrators | `39325952df` | 2026-11-30 |
-| Paseo | Workbenches | `60943dde1c` | 2026-11-30 |
-| cmux | Workbenches | `6419f8626c` | 2026-11-30 |
-| Emdash | Workbenches | `c8769892fd` | 2026-11-30 |
-| Happier | Workbenches | `7beb0b1c8d` | 2026-11-30 |
-| Orca | Workbenches | `bc471d51c9` | 2026-11-30 |
-| Paradev | Workbenches | `64fa0243d7` | 2026-11-30 |
-| devlanes | Workbenches | `d870e3d95b` | 2026-11-30 |
-| Conductor | Closed products (docs only) | — | 2026-11-30 |
-| Cursor | Closed products (docs only) | — | 2026-11-30 |
-| Zed agent | Closed products (docs only) | — | 2026-11-30 |
-| Amp | Closed products (docs only) | — | 2026-11-30 |
-| Delta (Zed) | Closed products (docs only) | — | 2026-11-30 |
-| Factory | Closed products (docs only) | — | 2026-11-30 |
-| boat.dev | Closed products (docs only) | — | 2026-11-30 |
-| rat-stack | Agent systems (Joel Hooks) | `a218e38a90` | 2026-11-30 |
-| Mischief | Agent systems (Joel Hooks) | `d3642a5855` | 2026-11-30 |
-| peons | Agent systems (Joel Hooks) | `21dc476b29` | 2026-11-30 |
-| Rat King | Agent systems (Joel Hooks) | `e335fee9d8` | 2026-11-30 |
-| joelclaw | Agent systems (Joel Hooks) | `2d7a943d94` | 2026-11-30 |
-| herdr | Workbenches | `e8d7d9705a` | 2026-11-30 |
-| Clove | Workbenches | `cba43b33e6` | 2026-11-30 |
-| Kody | Workbenches | `eeef9496f9` | 2026-11-30 |
-| jj-musubi | VCS tooling | `4176fd2d67` | 2026-11-30 |
+| Project            | Cohort                      | Read at      | Scanned    |
+| ------------------ | --------------------------- | ------------ | ---------- |
+| t3code             | Harnesses                   | `82e6b02980` | 2026-11-30 |
+| OpenCode           | Harnesses                   | `01328b65e9` | 2026-11-30 |
+| DSH                | Harnesses                   | —            | 2026-11-30 |
+| dshfiles           | Harnesses                   | `019f6bcff0` | 2026-11-30 |
+| pi                 | Harnesses                   | `f8149d1abd` | 2026-11-30 |
+| Claude Code        | Harnesses                   | `4cc5e8b63a` | 2026-11-30 |
+| Codex              | Harnesses                   | `06f334aa4b` | 2026-11-30 |
+| Goose              | Harnesses                   | `8256b9ac9f` | 2026-11-30 |
+| Paperclip          | Orchestrators               | `c5107f12fe` | 2026-11-30 |
+| Gas City           | Orchestrators               | `1865cd539e` | 2026-11-30 |
+| Symphony           | Orchestrators               | `be10a1b79d` | 2026-11-30 |
+| Multica            | Orchestrators               | `9a2d336584` | 2026-11-30 |
+| Vibe Kanban        | Orchestrators               | `3f095f0186` | 2026-11-30 |
+| Temporal Agent Kit | Orchestrators               | `39325952df` | 2026-11-30 |
+| Paseo              | Workbenches                 | `60943dde1c` | 2026-11-30 |
+| cmux               | Workbenches                 | `6419f8626c` | 2026-11-30 |
+| Emdash             | Workbenches                 | `c8769892fd` | 2026-11-30 |
+| Happier            | Workbenches                 | `7beb0b1c8d` | 2026-11-30 |
+| Orca               | Workbenches                 | `bc471d51c9` | 2026-11-30 |
+| Paradev            | Workbenches                 | `64fa0243d7` | 2026-11-30 |
+| devlanes           | Workbenches                 | `d870e3d95b` | 2026-11-30 |
+| Conductor          | Closed products (docs only) | —            | 2026-11-30 |
+| Cursor             | Closed products (docs only) | —            | 2026-11-30 |
+| Zed agent          | Closed products (docs only) | —            | 2026-11-30 |
+| Amp                | Closed products (docs only) | —            | 2026-11-30 |
+| Delta (Zed)        | Closed products (docs only) | —            | 2026-11-30 |
+| Factory            | Closed products (docs only) | —            | 2026-11-30 |
+| boat.dev           | Closed products (docs only) | —            | 2026-11-30 |
+| rat-stack          | Agent systems (Joel Hooks)  | `a218e38a90` | 2026-11-30 |
+| Mischief           | Agent systems (Joel Hooks)  | `d3642a5855` | 2026-11-30 |
+| peons              | Agent systems (Joel Hooks)  | `21dc476b29` | 2026-11-30 |
+| Rat King           | Agent systems (Joel Hooks)  | `e335fee9d8` | 2026-11-30 |
+| joelclaw           | Agent systems (Joel Hooks)  | `2d7a943d94` | 2026-11-30 |
+| herdr              | Workbenches                 | `e8d7d9705a` | 2026-11-30 |
+| Clove              | Workbenches                 | `cba43b33e6` | 2026-11-30 |
+| Kody               | Workbenches                 | `eeef9496f9` | 2026-11-30 |
+| jj-musubi          | VCS tooling                 | `4176fd2d67` | 2026-11-30 |
 
 ## Capability matrix: Harnesses
 
 ### agent loop
 
-| Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Turn loop with streaming tool calls | ✓ plugins/agent-loop, `agent.run` | ◐ drives provider runtimes (Codex, Claude, OpenCode, pi) instead of its… | ✓ packages/core/src/session | ✓ @deepseek-ai/dsh-agent | ✓ plugins/@dshfiles/agent-loop | ✓ `pi` core loop | ✓ interactive and `-p` | ✓ codex-rs core | ✓ oi-kit agent state machine |
-| Drive external CLI agents (Claude Code, Codex, …) as runtimes | ✓ plugins/agent-runtimes: `claude-code`, `codex` (exec), `codex-app-ser… | ✓ Codex, Claude, OpenCode, pi, Cursor runtimes | ? | ? | ? | ? | ? | ? | ? |
-| Steer, queue and interrupt a running turn | ✓ `agent.steer`/`agent.interrupt`, steering lands mid-turn; `mao thread… | ✓ heading: Queue messages offline on mobile | ✓ session prompt queue | ✓ prompt mode queue\|steer | ✓ queue-reorder, request-messages | ✓ queued steering messages | ✓ interactive queue, `--bg` stop | ✓ `codex queue` | ✓ heading: Queue Messages |
-| Subagents and delegation | ✓ plugins/delegation: `agent.delegate` to child threads, the coordinato… | ◐ orchestration-v2 orchestrator MCP server (docs) | ✓ subagent-job.ts, subagent-completion.ts | ✓ subagent / subagent_fork tools | ✓ plugins/@dshfiles/agents, settings-subagent | ✗ no subagents in core | ✓ `--agents`, Task subagents | ✓ `codex agents` on the shared app-server | ✓ heading: Delegate work to an agent |
-| Long-running goals with continuation rounds | ✓ plugins/goals: rounds until done with evidence, blocked, stalled or o… | ✓ `/goal` with Codex and Claude (docs/user/composer.md) | ? | ✓ create_goal / update_goal, continuation rounds | ✓ goal-tool, goal-stall-guard | ✗ not in --help | ✓ `/goal` (t3code docs/user/composer.md) | ✓ `/goal` (t3code docs/user/composer.md) | ? |
-| Plan / read-only exploration mode | ✓ `agent.mode` plan (read-only), `agent.plan.approve` to build | ✓ docs/user/permission-modes.md | ✓ plan agent | ? | ✓ plugins/@dshfiles/agent-plan | ◐ `--plan` from the plan-mode extension | ✓ `--permission-mode plan` | ? | ◐ heading: Permission Modes |
-| Per-session model and reasoning-effort switching | ◐ per-thread/project effort and per-run model; no per-step effort | ✓ provider switching docs | ✓ model variants | ✓ model + effort picker | ✓ model-effort-picker, model-selection | ✓ `--thinking`, `--models` cycling | ✓ `--effort`, `--model` | ✓ `-c model=…`, effort config | ? |
+| Feature                                                       | maocode                                                                  | t3code                                                                   | OpenCode                                  | DSH                                              | dshfiles                                      | pi                                      | Claude Code                              | Codex                                     | Goose                                |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ | ----------------------------------------- | ------------------------------------------------ | --------------------------------------------- | --------------------------------------- | ---------------------------------------- | ----------------------------------------- | ------------------------------------ |
+| Turn loop with streaming tool calls                           | ✓ plugins/agent-loop, `agent.run`                                        | ◐ drives provider runtimes (Codex, Claude, OpenCode, pi) instead of its… | ✓ packages/core/src/session               | ✓ @deepseek-ai/dsh-agent                         | ✓ plugins/@dshfiles/agent-loop                | ✓ `pi` core loop                        | ✓ interactive and `-p`                   | ✓ codex-rs core                           | ✓ oi-kit agent state machine         |
+| Drive external CLI agents (Claude Code, Codex, …) as runtimes | ✓ plugins/agent-runtimes: `claude-code`, `codex` (exec), `codex-app-ser… | ✓ Codex, Claude, OpenCode, pi, Cursor runtimes                           | ?                                         | ?                                                | ?                                             | ?                                       | ?                                        | ?                                         | ?                                    |
+| Steer, queue and interrupt a running turn                     | ✓ `agent.steer`/`agent.interrupt`, steering lands mid-turn; `mao thread… | ✓ heading: Queue messages offline on mobile                              | ✓ session prompt queue                    | ✓ prompt mode queue\|steer                       | ✓ queue-reorder, request-messages             | ✓ queued steering messages              | ✓ interactive queue, `--bg` stop         | ✓ `codex queue`                           | ✓ heading: Queue Messages            |
+| Subagents and delegation                                      | ✓ plugins/delegation: `agent.delegate` to child threads, the coordinato… | ◐ orchestration-v2 orchestrator MCP server (docs)                        | ✓ subagent-job.ts, subagent-completion.ts | ✓ subagent / subagent_fork tools                 | ✓ plugins/@dshfiles/agents, settings-subagent | ✗ no subagents in core                  | ✓ `--agents`, Task subagents             | ✓ `codex agents` on the shared app-server | ✓ heading: Delegate work to an agent |
+| Long-running goals with continuation rounds                   | ✓ plugins/goals: rounds until done with evidence, blocked, stalled or o… | ✓ `/goal` with Codex and Claude (docs/user/composer.md)                  | ?                                         | ✓ create_goal / update_goal, continuation rounds | ✓ goal-tool, goal-stall-guard                 | ✗ not in --help                         | ✓ `/goal` (t3code docs/user/composer.md) | ✓ `/goal` (t3code docs/user/composer.md)  | ?                                    |
+| Plan / read-only exploration mode                             | ✓ `agent.mode` plan (read-only), `agent.plan.approve` to build           | ✓ docs/user/permission-modes.md                                          | ✓ plan agent                              | ?                                                | ✓ plugins/@dshfiles/agent-plan                | ◐ `--plan` from the plan-mode extension | ✓ `--permission-mode plan`               | ?                                         | ◐ heading: Permission Modes          |
+| Per-session model and reasoning-effort switching              | ◐ per-thread/project effort and per-run model; no per-step effort        | ✓ provider switching docs                                                | ✓ model variants                          | ✓ model + effort picker                          | ✓ model-effort-picker, model-selection        | ✓ `--thinking`, `--models` cycling      | ✓ `--effort`, `--model`                  | ✓ `-c model=…`, effort config             | ?                                    |
 
 ### tools
 
-| Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| File read/write/edit/patch, shell, grep/glob | ✓ plugins/tools-core: fs.*, shell.* | ◐ tools belong to the provider runtime | ✓ packages/core/src/tool | ✓ read/edit/apply_patch/bash/grep/glob | ✓ apply-patch, tool-bash, tool-fs | ✓ read, bash, edit, write | ✓ Read/Edit/Bash/Grep/Glob | ✓ apply_patch, shell | ? |
-| Web search and fetch tools | ✓ plugins/web-tools: `web.fetch` (SSRF guard), `web.search` over plugga… | ◐ via provider runtimes | ✓ packages/core/src/websearch.ts | ✓ web_search / web_fetch | ✓ settings-web-search | ✗ not in core; extensions | ✓ WebSearch / WebFetch | ✓ web search tool | ? |
-| Deferred tool discovery (tool search) | ✓ plugins/mcp `tools.search`: BM25, /regex/, select:id | ? | ? | ✓ tool_search / tool_call | ✓ plugins/@dshfiles/tool-search | ✗ not in --help | ✓ ToolSearch for deferred tools | ? | ? |
-| LSP diagnostics fed back after edits | ✓ plugins/code-intel, `code.diagnostics` | ✗ not in docs | ✓ LSP client in core | ? | ? | ✗ not in core | ✓ LSP (listed under `--bare` skips) | ? | ? |
-| Format on write | ✓ code-intel finalize contribution (H5) | ? | ✓ packages/core/src/formatter.ts | ? | ? | ? | ◐ through PostToolUse hooks | ? | ? |
-| Persistent processes / terminals that survive restarts | ✓ plugins/processes detached supervisor (H7) | ✓ docs/user/terminal.md | ✓ persistent-pty, packages/process-daemon | ✓ background jobs | ✓ background-jobs, sidebar-terminal | ✗ not in core | ✓ background shells | ◐ unified exec sessions | ? |
-| Ask-the-user question tool | ✓ plugins/agent-loop `questions.ask`: choices, a typed answer, an HTML … | ✓ docs/user/question-attachments.md | ✓ question tool | ✓ ask_user_question | ✓ tool-ask-user, agent-questions | ✗ not in core | ✓ AskUserQuestion | ? | ? |
-| Browser preview / verification | ✓ `plugins/agent-browser`: navigate, snapshot, click, screenshot | ✓ default-browser, browser-import docs | ✓ v2.4.0 built-in desktop browser the agent reads and drives (CHANGELOG… | ✓ preview browser tools | ✓ plugins/@dshfiles/preview | ✗ not in core | ✓ `--chrome` | ? | ? |
-| Tool surface budget per channel: a bounded list, then search/describe/call | ✓ plugins/mcp `tools.surface`: flat while ≤40 tools/10k tokens, else co… | ✗ none of its own; the provider runtimes defer (plans/26 §2.7) | ◐ community tool-search plugin; a built-in MCP search tool is a request… | ? | ? | ✓ `deferred: true` tools + `tool_search`; `codemode.inlineBudget` 3000 … | ✓ MCP tool search defers past 10 % of the context, `alwaysLoad` exempts… | ◐ defers MCP tools past 10 % of the context (plans/26 §2.7) | ? |
-| An agent drives the open web UI through page tools (WebMCP) | ✓ plugins/webmcp: every exposed operation and page action registered on… | ? | ? | ? | ? | ? | ? | ? | ? |
+| Feature                                                                    | maocode                                                                  | t3code                                                         | OpenCode                                                                 | DSH                                    | dshfiles                            | pi                                                                       | Claude Code                                                              | Codex                                                       | Goose |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ | ----------------------------------------------------------- | ----- |
+| File read/write/edit/patch, shell, grep/glob                               | ✓ plugins/tools-core: fs._, shell._                                      | ◐ tools belong to the provider runtime                         | ✓ packages/core/src/tool                                                 | ✓ read/edit/apply_patch/bash/grep/glob | ✓ apply-patch, tool-bash, tool-fs   | ✓ read, bash, edit, write                                                | ✓ Read/Edit/Bash/Grep/Glob                                               | ✓ apply_patch, shell                                        | ?     |
+| Web search and fetch tools                                                 | ✓ plugins/web-tools: `web.fetch` (SSRF guard), `web.search` over plugga… | ◐ via provider runtimes                                        | ✓ packages/core/src/websearch.ts                                         | ✓ web_search / web_fetch               | ✓ settings-web-search               | ✗ not in core; extensions                                                | ✓ WebSearch / WebFetch                                                   | ✓ web search tool                                           | ?     |
+| Deferred tool discovery (tool search)                                      | ✓ plugins/mcp `tools.search`: BM25, /regex/, select:id                   | ?                                                              | ?                                                                        | ✓ tool_search / tool_call              | ✓ plugins/@dshfiles/tool-search     | ✗ not in --help                                                          | ✓ ToolSearch for deferred tools                                          | ?                                                           | ?     |
+| LSP diagnostics fed back after edits                                       | ✓ plugins/code-intel, `code.diagnostics`                                 | ✗ not in docs                                                  | ✓ LSP client in core                                                     | ?                                      | ?                                   | ✗ not in core                                                            | ✓ LSP (listed under `--bare` skips)                                      | ?                                                           | ?     |
+| Format on write                                                            | ✓ code-intel finalize contribution (H5)                                  | ?                                                              | ✓ packages/core/src/formatter.ts                                         | ?                                      | ?                                   | ?                                                                        | ◐ through PostToolUse hooks                                              | ?                                                           | ?     |
+| Persistent processes / terminals that survive restarts                     | ✓ plugins/processes detached supervisor (H7)                             | ✓ docs/user/terminal.md                                        | ✓ persistent-pty, packages/process-daemon                                | ✓ background jobs                      | ✓ background-jobs, sidebar-terminal | ✗ not in core                                                            | ✓ background shells                                                      | ◐ unified exec sessions                                     | ?     |
+| Ask-the-user question tool                                                 | ✓ plugins/agent-loop `questions.ask`: choices, a typed answer, an HTML … | ✓ docs/user/question-attachments.md                            | ✓ question tool                                                          | ✓ ask_user_question                    | ✓ tool-ask-user, agent-questions    | ✗ not in core                                                            | ✓ AskUserQuestion                                                        | ?                                                           | ?     |
+| Browser preview / verification                                             | ✓ `plugins/agent-browser`: navigate, snapshot, click, screenshot         | ✓ default-browser, browser-import docs                         | ✓ v2.4.0 built-in desktop browser the agent reads and drives (CHANGELOG… | ✓ preview browser tools                | ✓ plugins/@dshfiles/preview         | ✗ not in core                                                            | ✓ `--chrome`                                                             | ?                                                           | ?     |
+| Tool surface budget per channel: a bounded list, then search/describe/call | ✓ plugins/mcp `tools.surface`: flat while ≤40 tools/10k tokens, else co… | ✗ none of its own; the provider runtimes defer (plans/26 §2.7) | ◐ community tool-search plugin; a built-in MCP search tool is a request… | ?                                      | ?                                   | ✓ `deferred: true` tools + `tool_search`; `codemode.inlineBudget` 3000 … | ✓ MCP tool search defers past 10 % of the context, `alwaysLoad` exempts… | ◐ defers MCP tools past 10 % of the context (plans/26 §2.7) | ?     |
+| An agent drives the open web UI through page tools (WebMCP)                | ✓ plugins/webmcp: every exposed operation and page action registered on… | ?                                                              | ?                                                                        | ?                                      | ?                                   | ?                                                                        | ?                                                                        | ?                                                           | ?     |
 
 ### context/compaction
 
-| Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| AGENTS.md / CLAUDE.md discovery | ✓ plugins/instructions (H3) | ◐ provider runtimes load them | ✓ instruction-discovery.ts | ✓ workspace instructions | ✓ instructions plugin | ✓ `--no-context-files` toggles AGENTS.md/CLAUDE.md | ✓ CLAUDE.md auto-discovery | ✓ AGENTS.md | ◐ heading: Custom Context Files |
-| Automatic context compaction | ✓ `context.compact`, stable prompt prefix, context inspector (plugins/a… | ✓ heading: Compact long conversations | ✓ compaction.buffer (CHANGELOG v2.2.5) | ✓ automatic compaction | ✓ context-compaction | ✓ auto-compaction | ✓ `--autocompact` | ✓ auto compact | ✓ oi-kit-context-management |
-| Provider prompt caching | ✓ stable prompt prefix with provider prompt caching (plugins/agent-loop) | ? | ✓ provider cache hints | ? | ? | ✓ provider caching | ✓ `--exclude-dynamic-system-prompt-sections` for cache reuse | ✓ Responses API cache | ? |
-| Persistent memory across sessions | ✓ plugins/memory (H20 partial: no supersede/embeddings) | ✗ not in docs | ? | ✓ memory_search / memory_note | ✓ memory, optmem-core | ✗ not in core | ✓ auto-memory | ✓ package: memories | ? |
-| Run archive: every agent run, from any harness and machine, captured and hybrid-searchable | ◐ plugins/sessions: Claude Code, Codex, opencode and pi sessions search… | ? | ? | ◐ memory_search over thread digests | ◐ session-search, optmem-core | ? | ? | ? | ? |
-| Skills (on-demand instruction packs) | ✓ plugins/skills: `skills.*`, no context cost until a task needs one | ✓ heading: Commands and skills | ✓ packages/core/src/skill; skills loaded from MCP servers (df79010bc, 2… | ✓ skill tool and catalog | ✓ skills shipped with the profile | ✓ `--skill` | ✓ skills via /skill-name; skills from MCP servers as `server:skill` (CH… | ✓ skills | ✓ heading: When to Use Agents, Skills, or Recipes |
-| Token, context and cost reporting | ✓ `usage.report` per thread, model and participant; context inspector | ✓ docs/user/usage.md | ✓ `opencode stats` | ✓ usage plugin | ✓ agent-telemetry, session digest | ◐ heading: Usage | ✓ /context, /cost | ? | ✓ heading: Token Usage |
+| Feature                                                                                    | maocode                                                                  | t3code                                | OpenCode                                                                 | DSH                                 | dshfiles                          | pi                                                 | Claude Code                                                              | Codex                 | Goose                                             |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------- | --------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------ | --------------------- | ------------------------------------------------- |
+| AGENTS.md / CLAUDE.md discovery                                                            | ✓ plugins/instructions (H3)                                              | ◐ provider runtimes load them         | ✓ instruction-discovery.ts                                               | ✓ workspace instructions            | ✓ instructions plugin             | ✓ `--no-context-files` toggles AGENTS.md/CLAUDE.md | ✓ CLAUDE.md auto-discovery                                               | ✓ AGENTS.md           | ◐ heading: Custom Context Files                   |
+| Automatic context compaction                                                               | ✓ `context.compact`, stable prompt prefix, context inspector (plugins/a… | ✓ heading: Compact long conversations | ✓ compaction.buffer (CHANGELOG v2.2.5)                                   | ✓ automatic compaction              | ✓ context-compaction              | ✓ auto-compaction                                  | ✓ `--autocompact`                                                        | ✓ auto compact        | ✓ oi-kit-context-management                       |
+| Provider prompt caching                                                                    | ✓ stable prompt prefix with provider prompt caching (plugins/agent-loop) | ?                                     | ✓ provider cache hints                                                   | ?                                   | ?                                 | ✓ provider caching                                 | ✓ `--exclude-dynamic-system-prompt-sections` for cache reuse             | ✓ Responses API cache | ?                                                 |
+| Persistent memory across sessions                                                          | ✓ plugins/memory (H20 partial: no supersede/embeddings)                  | ✗ not in docs                         | ?                                                                        | ✓ memory_search / memory_note       | ✓ memory, optmem-core             | ✗ not in core                                      | ✓ auto-memory                                                            | ✓ package: memories   | ?                                                 |
+| Run archive: every agent run, from any harness and machine, captured and hybrid-searchable | ◐ plugins/sessions: Claude Code, Codex, opencode and pi sessions search… | ?                                     | ?                                                                        | ◐ memory_search over thread digests | ◐ session-search, optmem-core     | ?                                                  | ?                                                                        | ?                     | ?                                                 |
+| Skills (on-demand instruction packs)                                                       | ✓ plugins/skills: `skills.*`, no context cost until a task needs one     | ✓ heading: Commands and skills        | ✓ packages/core/src/skill; skills loaded from MCP servers (df79010bc, 2… | ✓ skill tool and catalog            | ✓ skills shipped with the profile | ✓ `--skill`                                        | ✓ skills via /skill-name; skills from MCP servers as `server:skill` (CH… | ✓ skills              | ✓ heading: When to Use Agents, Skills, or Recipes |
+| Token, context and cost reporting                                                          | ✓ `usage.report` per thread, model and participant; context inspector    | ✓ docs/user/usage.md                  | ✓ `opencode stats`                                                       | ✓ usage plugin                      | ✓ agent-telemetry, session digest | ◐ heading: Usage                                   | ✓ /context, /cost                                                        | ?                     | ✓ heading: Token Usage                            |
 
 ### sessions/threads
 
-| Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Persistent sessions with resume/continue | ✓ plugins/threads; `mao --continue` / `--resume <thread>` | ✓ thread sidebar | ✓ `-c`, `-s`, `session` | ✓ sessions | ✓ session-persistence-jsonl | ✓ `-c`, `-r`, `--session` | ✓ `-c`, `-r` | ✓ `resume` | ✓ sessions |
-| Fork / branch a session | ✓ `threads.fork` | ✓ heading: Trademarks and forks | ✓ `--fork` | ✓ subagent_fork, session fork | ? | ✓ `--fork` | ✓ `--fork-session` | ✓ `codex fork` | ◐ heading: Fork Session |
-| Checkpoint and rewind files + conversation | ✓ plugins/checkpoints on the JJ op log (H6) | ✓ docs/user/snap-shot.md | ✓ snapshot.ts, session/revert.ts | ◐ JJ revision panel; no per-turn rewind seen | ✓ session-undo | ? | ✓ rewind | ? | ? |
-| Session export / import | ✓ `threads.export` / `threads.import` | ✓ thread-migration, browser-import | ✓ `session export/import` | ? | ✓ thread-transfer | ✓ `--export` HTML | ◐ `import` from other agents, `purge` | ◐ `migrate-rollouts` | ✓ heading: session export [options] |
-| Portable handoff to another agent or provider | ✓ `threads.handoff` to a fresh context or another runtime | ✓ portable-handoffs, provider-switching-and-context | ✗ not in docs | ? | ✓ thread-transfer | ◐ pi-durable reset and handoff | ? | ? | ? |
-| Search across past sessions | ✓ `threads.search` | ? | ◐ session full-text search behind a dev flag (09bfa6041, 2026-11-20) | ✓ session-search plugin | ✓ session-search | ? | ◐ resume picker filter | ? | ◐ heading: Search Sessions |
-| Commit → thread link (a trailer that names the thread) | ✓ plugins/team + plugins/workspace-jj: `Maocode-Thread: mao://…` on `wo… | ? | ? | ? | ? | ? | ? | ? | ? |
+| Feature                                                | maocode                                                                  | t3code                                              | OpenCode                                                             | DSH                                          | dshfiles                    | pi                             | Claude Code                           | Codex                | Goose                               |
+| ------------------------------------------------------ | ------------------------------------------------------------------------ | --------------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------- | --------------------------- | ------------------------------ | ------------------------------------- | -------------------- | ----------------------------------- |
+| Persistent sessions with resume/continue               | ✓ plugins/threads; `mao --continue` / `--resume <thread>`                | ✓ thread sidebar                                    | ✓ `-c`, `-s`, `session`                                              | ✓ sessions                                   | ✓ session-persistence-jsonl | ✓ `-c`, `-r`, `--session`      | ✓ `-c`, `-r`                          | ✓ `resume`           | ✓ sessions                          |
+| Fork / branch a session                                | ✓ `threads.fork`                                                         | ✓ heading: Trademarks and forks                     | ✓ `--fork`                                                           | ✓ subagent_fork, session fork                | ?                           | ✓ `--fork`                     | ✓ `--fork-session`                    | ✓ `codex fork`       | ◐ heading: Fork Session             |
+| Checkpoint and rewind files + conversation             | ✓ plugins/checkpoints on the JJ op log (H6)                              | ✓ docs/user/snap-shot.md                            | ✓ snapshot.ts, session/revert.ts                                     | ◐ JJ revision panel; no per-turn rewind seen | ✓ session-undo              | ?                              | ✓ rewind                              | ?                    | ?                                   |
+| Session export / import                                | ✓ `threads.export` / `threads.import`                                    | ✓ thread-migration, browser-import                  | ✓ `session export/import`                                            | ?                                            | ✓ thread-transfer           | ✓ `--export` HTML              | ◐ `import` from other agents, `purge` | ◐ `migrate-rollouts` | ✓ heading: session export [options] |
+| Portable handoff to another agent or provider          | ✓ `threads.handoff` to a fresh context or another runtime                | ✓ portable-handoffs, provider-switching-and-context | ✗ not in docs                                                        | ?                                            | ✓ thread-transfer           | ◐ pi-durable reset and handoff | ?                                     | ?                    | ?                                   |
+| Search across past sessions                            | ✓ `threads.search`                                                       | ?                                                   | ◐ session full-text search behind a dev flag (09bfa6041, 2026-11-20) | ✓ session-search plugin                      | ✓ session-search            | ?                              | ◐ resume picker filter                | ?                    | ◐ heading: Search Sessions          |
+| Commit → thread link (a trailer that names the thread) | ✓ plugins/team + plugins/workspace-jj: `Maocode-Thread: mao://…` on `wo… | ?                                                   | ?                                                                    | ?                                            | ?                           | ?                              | ?                                     | ?                    | ?                                   |
 
 ### multiplayer
 
-| Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Several humans and agents in one thread | ✓ authenticated transport, participants; `presence.list` (the one publi… | ◐ devices and remote access on one account | ◐ share links | ◐ multi-host plugin | ✓ multi-host, mentions | ✗ single user | ✗ single user | ✗ single user | ? |
-| Agent-to-agent messaging, mentions and an attention inbox | ✓ plugins/agent-mail: `agents.send/read/mail`, queued→delivered→read→an… | ✓ mobile-notifications docs | ? | ✓ send_message across the agent tree | ✓ agent-communication, mentions | ✗ not in core | ◐ changelog: Fixed Read, @-mentions and compaction hanging on a named p… | ✓ package: agent-message-board-client | ? |
-| Federation between independent installations | ✓ did:key federation: signed peers over the relay (VT8), thread handoff… | ✗ not in docs | ✗ not in docs | ✗ not in packages | ✗ not in plugins | ✗ not in --help | ✗ not in --help | ✗ not in --help | ? |
-| Remote and phone access to a running harness | ✓ plugins/relay: phone access through an end-to-end encrypted relay, pa… | ✓ remote-access, devices, tailscale, ssh, apps/mobile | ✓ `pair`, `service`, `--server`, machines over iroh (cfbf3f717, 2026-11… | ✓ LAN web GUI, phone pairing | ✓ phone-access, phone-pairing, pwa | ✗ not in --help | ✓ remote control, `--cloud` | ✓ `remote-control`, `--remote` | ? |
-| Backlog / Kanban linked to threads and agents | ✓ plugins/backlog: board shared by people and agents, GitHub issues and… | ✗ not in docs | ? | ✓ backlog items linked to threads (`b:k3f9`) | ✓ backlog, backlog-jira, backlog-notion | ✗ not in --help | ◐ task list inside a session | ? | ? |
-| Cross-device sessions through an end-to-end-encrypted relay | ✓ plugins/relay: end-to-end encrypted relay, QR pairing, installation p… | ✓ heading: Relay connection diagnostics | ? | ? | ? | ? | ? | ? | ? |
-| Discover what another installation offers: signed entries, search, revoke | ✓ plugins/discovery: signed publish/search/revoke over the signed peer … | ? | ? | ? | ? | ? | ? | ? | ? |
-| Co-edited drafts: several people and agents edit one prompt or note | ◐ plugins/drafts: Yjs CRDT body + title, bounded update log, snapshot, … | ? | ? | ? | ? | ? | ? | ? | ? |
-| Spaces: a shared surface where people and agents plan together | ✓ pages on Yjs, history, media, search, pins, web panel | ? | ? | ? | ? | ? | ? | ? | ? |
+| Feature                                                                   | maocode                                                                  | t3code                                                | OpenCode                                                                 | DSH                                          | dshfiles                                | pi              | Claude Code                                                              | Codex                                 | Goose |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------- | --------------------------------------- | --------------- | ------------------------------------------------------------------------ | ------------------------------------- | ----- |
+| Several humans and agents in one thread                                   | ✓ authenticated transport, participants; `presence.list` (the one publi… | ◐ devices and remote access on one account            | ◐ share links                                                            | ◐ multi-host plugin                          | ✓ multi-host, mentions                  | ✗ single user   | ✗ single user                                                            | ✗ single user                         | ?     |
+| Agent-to-agent messaging, mentions and an attention inbox                 | ✓ plugins/agent-mail: `agents.send/read/mail`, queued→delivered→read→an… | ✓ mobile-notifications docs                           | ?                                                                        | ✓ send_message across the agent tree         | ✓ agent-communication, mentions         | ✗ not in core   | ◐ changelog: Fixed Read, @-mentions and compaction hanging on a named p… | ✓ package: agent-message-board-client | ?     |
+| Federation between independent installations                              | ✓ did:key federation: signed peers over the relay (VT8), thread handoff… | ✗ not in docs                                         | ✗ not in docs                                                            | ✗ not in packages                            | ✗ not in plugins                        | ✗ not in --help | ✗ not in --help                                                          | ✗ not in --help                       | ?     |
+| Remote and phone access to a running harness                              | ✓ plugins/relay: phone access through an end-to-end encrypted relay, pa… | ✓ remote-access, devices, tailscale, ssh, apps/mobile | ✓ `pair`, `service`, `--server`, machines over iroh (cfbf3f717, 2026-11… | ✓ LAN web GUI, phone pairing                 | ✓ phone-access, phone-pairing, pwa      | ✗ not in --help | ✓ remote control, `--cloud`                                              | ✓ `remote-control`, `--remote`        | ?     |
+| Backlog / Kanban linked to threads and agents                             | ✓ plugins/backlog: board shared by people and agents, GitHub issues and… | ✗ not in docs                                         | ?                                                                        | ✓ backlog items linked to threads (`b:k3f9`) | ✓ backlog, backlog-jira, backlog-notion | ✗ not in --help | ◐ task list inside a session                                             | ?                                     | ?     |
+| Cross-device sessions through an end-to-end-encrypted relay               | ✓ plugins/relay: end-to-end encrypted relay, QR pairing, installation p… | ✓ heading: Relay connection diagnostics               | ?                                                                        | ?                                            | ?                                       | ?               | ?                                                                        | ?                                     | ?     |
+| Discover what another installation offers: signed entries, search, revoke | ✓ plugins/discovery: signed publish/search/revoke over the signed peer … | ?                                                     | ?                                                                        | ?                                            | ?                                       | ?               | ?                                                                        | ?                                     | ?     |
+| Co-edited drafts: several people and agents edit one prompt or note       | ◐ plugins/drafts: Yjs CRDT body + title, bounded update log, snapshot, … | ?                                                     | ?                                                                        | ?                                            | ?                                       | ?               | ?                                                                        | ?                                     | ?     |
+| Spaces: a shared surface where people and agents plan together            | ✓ pages on Yjs, history, media, search, pins, web panel                  | ?                                                     | ?                                                                        | ?                                            | ?                                       | ?               | ?                                                                        | ?                                     | ?     |
 
 ### durability
 
-| Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Durable runs: journal, crash recovery, approvals that survive restarts | ✓ plugins/runs: journal, pins, approvals, recovery | ◐ background service keeps sessions | ◐ background service | ◐ session persistence | ◐ session-controller | ◐ packages/durable (experimental) | ◐ `--bg` sessions, `respawn` | ◐ app-server daemon | ? |
-| Schedules and automations | ✓ plugins/triggers: timer, cron, event, webhook… automations and `wake.… | ✓ scheduled tasks and webhook automations (docs/user/project-settings.m… | ✓ automations on timer, cron or MCP event (CHANGELOG v2.4.0, 2026-11-23) | ✓ schedule_create / schedule_edit | ✓ schedule, project-automations | ✗ not in --help | ? | ? | ✓ heading: Can custom agents be scheduled to run? |
-| Background agents with attach / logs / stop | ✓ attach a running turn, `mao runs watch`, `mao logs`, `runs.cancel` | ✓ docs/user/background-service.md | ✓ `service start\|status\|stop` | ✓ background sessions | ✓ background-jobs | ✗ not in --help | ✓ `--bg`, `attach`, `logs`, `stop` | ✓ `codex agents` | ◐ heading: Running goose serve as a Background Service (macOS) |
-| Reconnectable streams: resume live events from an offset without gaps | ✓ `events.watch { after }` replays gap-free; threads snapshot + delta (… | ? | ? | ? | ? | ◐ pi-durable: watching a conversation | ? | ? | ? |
+| Feature                                                                | maocode                                                                  | t3code                                                                   | OpenCode                                                                 | DSH                               | dshfiles                        | pi                                    | Claude Code                        | Codex               | Goose                                                          |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ | --------------------------------- | ------------------------------- | ------------------------------------- | ---------------------------------- | ------------------- | -------------------------------------------------------------- |
+| Durable runs: journal, crash recovery, approvals that survive restarts | ✓ plugins/runs: journal, pins, approvals, recovery                       | ◐ background service keeps sessions                                      | ◐ background service                                                     | ◐ session persistence             | ◐ session-controller            | ◐ packages/durable (experimental)     | ◐ `--bg` sessions, `respawn`       | ◐ app-server daemon | ?                                                              |
+| Schedules and automations                                              | ✓ plugins/triggers: timer, cron, event, webhook… automations and `wake.… | ✓ scheduled tasks and webhook automations (docs/user/project-settings.m… | ✓ automations on timer, cron or MCP event (CHANGELOG v2.4.0, 2026-11-23) | ✓ schedule_create / schedule_edit | ✓ schedule, project-automations | ✗ not in --help                       | ?                                  | ?                   | ✓ heading: Can custom agents be scheduled to run?              |
+| Background agents with attach / logs / stop                            | ✓ attach a running turn, `mao runs watch`, `mao logs`, `runs.cancel`     | ✓ docs/user/background-service.md                                        | ✓ `service start\|status\|stop`                                          | ✓ background sessions             | ✓ background-jobs               | ✗ not in --help                       | ✓ `--bg`, `attach`, `logs`, `stop` | ✓ `codex agents`    | ◐ heading: Running goose serve as a Background Service (macOS) |
+| Reconnectable streams: resume live events from an offset without gaps  | ✓ `events.watch { after }` replays gap-free; threads snapshot + delta (… | ?                                                                        | ?                                                                        | ?                                 | ?                               | ◐ pi-durable: watching a conversation | ?                                  | ?                   | ?                                                              |
 
 ### plugins/extensibility
 
-| Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Plugin system | ✓ every behavior is an operation; contributions in 6 phases | ✗ provider packages, no user plugins | ✓ packages/plugin | ✓ Cordis plugins, plugin_manager bundles | ✓ ~150 plugins | ✓ extensions | ✓ `plugin` | ✓ `plugin` | ✓ extensions are MCP servers |
-| Hot reload with versioned history and revert | ✓ generations, content-hash history, auto-revert | ? | ◐ `reload` (configuration) | ✓ Cordis HMR | ✓ hmr-gate | ◐ chord: plugins reload host by host | ✗ not in --help | ✗ not in --help | ? |
-| Lifecycle hooks around tools and turns | ✓ admit/prepare/around/impl/finalize/observe on every op | ? | ✓ plugin hooks | ✓ Cordis events and interceptors | ✓ policies, hmr-gate | ✓ extension events | ✓ hooks | ✓ hooks | ✓ heading: Hooks |
-| Install / enable / disable plugins from a registry | ✓ plugins/plugin-manager: `plugins.install/enable/disable/update/remove` | ✗ not in docs | ✓ `plugin list/add/update/remove`; a `name@range`, branch or `@latest` … | ✓ bundles install/enable | ✓ dshx add/update/remove | ✓ `install`, `remove`, `update`, `list` | ✓ `plugin` marketplace | ✓ `plugin` | ◐ heading: Install a Plugin |
-| Shareable packs: agents, workflows, automations and config in one unit | ◐ `packs.*`: plugins, settings, agents, skills, triggers, MCP servers a… | ? | ? | ◐ plugin bundles | ✓ package: resource-packs | ? | ✓ plugins bundle commands, agents, hooks, skills, MCP | ? | ? |
-| Named profiles: layered settings chosen per invocation, installation or project | ✓ plugins/config: `profiles.list/get/diff/create/use/export/import/remo… | ? | ? | ✓ `cordis.yml` + `cordis.patch.yml` profile layers (plugins/dsh-compat/… | ✓ checked-in profile directories (`profiles/web`, README.md) | ? | ? | ◐ flag: --profile | ? |
-| Run another harness’s plugins unmodified (host compatibility) | ◐ plugins/dsh-compat: `dsh.inspect/import/sync/profile`; each plugin is… | ? | ? | ✓ runs dshfiles’ ~150 Cordis plugins natively | ✓ ~150 plugins written for DSH/Cordis | ? | ? | ? | ? |
+| Feature                                                                         | maocode                                                                  | t3code                               | OpenCode                                                                 | DSH                                                                      | dshfiles                                                     | pi                                      | Claude Code                                           | Codex             | Goose                        |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------ | --------------------------------------- | ----------------------------------------------------- | ----------------- | ---------------------------- |
+| Plugin system                                                                   | ✓ every behavior is an operation; contributions in 6 phases              | ✗ provider packages, no user plugins | ✓ packages/plugin                                                        | ✓ Cordis plugins, plugin_manager bundles                                 | ✓ ~150 plugins                                               | ✓ extensions                            | ✓ `plugin`                                            | ✓ `plugin`        | ✓ extensions are MCP servers |
+| Hot reload with versioned history and revert                                    | ✓ generations, content-hash history, auto-revert                         | ?                                    | ◐ `reload` (configuration)                                               | ✓ Cordis HMR                                                             | ✓ hmr-gate                                                   | ◐ chord: plugins reload host by host    | ✗ not in --help                                       | ✗ not in --help   | ?                            |
+| Lifecycle hooks around tools and turns                                          | ✓ admit/prepare/around/impl/finalize/observe on every op                 | ?                                    | ✓ plugin hooks                                                           | ✓ Cordis events and interceptors                                         | ✓ policies, hmr-gate                                         | ✓ extension events                      | ✓ hooks                                               | ✓ hooks           | ✓ heading: Hooks             |
+| Install / enable / disable plugins from a registry                              | ✓ plugins/plugin-manager: `plugins.install/enable/disable/update/remove` | ✗ not in docs                        | ✓ `plugin list/add/update/remove`; a `name@range`, branch or `@latest` … | ✓ bundles install/enable                                                 | ✓ dshx add/update/remove                                     | ✓ `install`, `remove`, `update`, `list` | ✓ `plugin` marketplace                                | ✓ `plugin`        | ◐ heading: Install a Plugin  |
+| Shareable packs: agents, workflows, automations and config in one unit          | ◐ `packs.*`: plugins, settings, agents, skills, triggers, MCP servers a… | ?                                    | ?                                                                        | ◐ plugin bundles                                                         | ✓ package: resource-packs                                    | ?                                       | ✓ plugins bundle commands, agents, hooks, skills, MCP | ?                 | ?                            |
+| Named profiles: layered settings chosen per invocation, installation or project | ✓ plugins/config: `profiles.list/get/diff/create/use/export/import/remo… | ?                                    | ?                                                                        | ✓ `cordis.yml` + `cordis.patch.yml` profile layers (plugins/dsh-compat/… | ✓ checked-in profile directories (`profiles/web`, README.md) | ?                                       | ?                                                     | ◐ flag: --profile | ?                            |
+| Run another harness’s plugins unmodified (host compatibility)                   | ◐ plugins/dsh-compat: `dsh.inspect/import/sync/profile`; each plugin is… | ?                                    | ?                                                                        | ✓ runs dshfiles’ ~150 Cordis plugins natively                            | ✓ ~150 plugins written for DSH/Cordis                        | ?                                       | ?                                                     | ?                 | ?                            |
 
 ### MCP
 
-| Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Use MCP servers (client) | ✓ plugins/mcp: `mcp.servers.*`, tools as `mcp.<server>.<tool>` | ◐ through provider runtimes | ✓ `mcp add/list/auth/logout` | ✓ MCP tools | ✓ mcp-servers | ✓ `mcp`, packages/mcp | ✓ `mcp`, `--mcp-config` | ✓ `mcp` | ✓ MCP extensions |
-| Expose the harness as an MCP server | ✓ plugins/mcp: `mao mcp serve` + HTTP endpoint from exposure marks | ✓ docs/user/outside-agents.md (MCP) | ? | ✓ serves its tools to Claude Code as MCP server `dsh` (this session) | ✓ mcp-endpoint | ? | ✓ `mcp serve` | ✓ mcp-server | ? |
-| Agent Client Protocol (ACP) | ✓ plugins/acp: `mao acp` serves maocode as an ACP agent over stdin/stdo… | ✓ packages/effect-acp, provider-acp | ✓ `opencode acp` | ? | ? | ◐ `--mode rpc` instead | ✗ not in --help | ✗ not in --help | ✓ ACP server and ACP providers |
+| Feature                             | maocode                                                                  | t3code                              | OpenCode                     | DSH                                                                  | dshfiles       | pi                     | Claude Code             | Codex           | Goose                          |
+| ----------------------------------- | ------------------------------------------------------------------------ | ----------------------------------- | ---------------------------- | -------------------------------------------------------------------- | -------------- | ---------------------- | ----------------------- | --------------- | ------------------------------ |
+| Use MCP servers (client)            | ✓ plugins/mcp: `mcp.servers.*`, tools as `mcp.<server>.<tool>`           | ◐ through provider runtimes         | ✓ `mcp add/list/auth/logout` | ✓ MCP tools                                                          | ✓ mcp-servers  | ✓ `mcp`, packages/mcp  | ✓ `mcp`, `--mcp-config` | ✓ `mcp`         | ✓ MCP extensions               |
+| Expose the harness as an MCP server | ✓ plugins/mcp: `mao mcp serve` + HTTP endpoint from exposure marks       | ✓ docs/user/outside-agents.md (MCP) | ?                            | ✓ serves its tools to Claude Code as MCP server `dsh` (this session) | ✓ mcp-endpoint | ?                      | ✓ `mcp serve`           | ✓ mcp-server    | ?                              |
+| Agent Client Protocol (ACP)         | ✓ plugins/acp: `mao acp` serves maocode as an ACP agent over stdin/stdo… | ✓ packages/effect-acp, provider-acp | ✓ `opencode acp`             | ?                                                                    | ?              | ◐ `--mode rpc` instead | ✗ not in --help         | ✗ not in --help | ✓ ACP server and ACP providers |
 
 ### accounts/subscriptions
 
-| Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Multiple model providers | ✓ anthropic, openai, deepseek, openrouter, compatible | ✓ Codex, Claude, OpenCode, pi, Cursor, Grok, Muse, ACP | ✓ models.dev catalog | ✓ provider routes | ✓ settings-models | ✓ `--provider`, `--list-models` | ◐ Anthropic + Bedrock/Vertex/Foundry | ✓ model providers config | ✓ 85+ providers, local models |
-| Subscription / OAuth login (ChatGPT, Claude, Copilot) | ✓ plugins/ai-accounts, a CLI built-in: one official-CLI profile per acc… | ✓ uses the provider CLIs’ logins | ✓ `auth login`, github-copilot | ✓ AI accounts | ✓ ai-accounts, credential-port | ✓ `auth print-bearer-token` (openai-codex) | ✓ `auth`, `setup-token` | ✓ `login` | ◐ heading: OAuth Callback Port |
-| Several accounts per provider, quota and rotation | ✓ plugins/ai-accounts: N accounts per provider, strategies, quota fallb… | ✓ docs/user/usage.md (limits) | ◐ `auth switch`, usage-limits.ts | ✓ AI accounts and quota | ✓ ai-accounts | ? | ✗ one login | ✗ one login | ? |
-| Model fallback chains | ✓ models fallback contribution | ? | ◐ model-retry.ts | ? | ? | ? | ✓ `--fallback-model` | ? | ? |
+| Feature                                               | maocode                                                                  | t3code                                                 | OpenCode                         | DSH                     | dshfiles                       | pi                                         | Claude Code                          | Codex                    | Goose                          |
+| ----------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------ | -------------------------------- | ----------------------- | ------------------------------ | ------------------------------------------ | ------------------------------------ | ------------------------ | ------------------------------ |
+| Multiple model providers                              | ✓ anthropic, openai, deepseek, openrouter, compatible                    | ✓ Codex, Claude, OpenCode, pi, Cursor, Grok, Muse, ACP | ✓ models.dev catalog             | ✓ provider routes       | ✓ settings-models              | ✓ `--provider`, `--list-models`            | ◐ Anthropic + Bedrock/Vertex/Foundry | ✓ model providers config | ✓ 85+ providers, local models  |
+| Subscription / OAuth login (ChatGPT, Claude, Copilot) | ✓ plugins/ai-accounts, a CLI built-in: one official-CLI profile per acc… | ✓ uses the provider CLIs’ logins                       | ✓ `auth login`, github-copilot   | ✓ AI accounts           | ✓ ai-accounts, credential-port | ✓ `auth print-bearer-token` (openai-codex) | ✓ `auth`, `setup-token`              | ✓ `login`                | ◐ heading: OAuth Callback Port |
+| Several accounts per provider, quota and rotation     | ✓ plugins/ai-accounts: N accounts per provider, strategies, quota fallb… | ✓ docs/user/usage.md (limits)                          | ◐ `auth switch`, usage-limits.ts | ✓ AI accounts and quota | ✓ ai-accounts                  | ?                                          | ✗ one login                          | ✗ one login              | ?                              |
+| Model fallback chains                                 | ✓ models fallback contribution                                           | ?                                                      | ◐ model-retry.ts                 | ?                       | ?                              | ?                                          | ✓ `--fallback-model`                 | ?                        | ?                              |
 
 ### UI/CLI
 
-| Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Rich artifacts: HTML/mermaid/image previews, deliverables, whiteboard | ◐ sandboxed HTML + Mermaid cards; no deliverables view or whiteboard | ✓ docs/user/html-renders.md (visual replies) | ◐ artifact.ts; `generate_video` and a browser pane (v2.4.0) | ✓ present files, whiteboard | ✓ html-render, mermaid-diagrams, deliverables, attachment-gallery | ◐ `--export` HTML transcript | ? | ✓ package: attachment-store | ? |
-| Terminal UI | ✓ apps/tui: full-screen terminal UI over the same operations | ✗ web/desktop app | ✓ packages/tui, `mini`, and a Rust client on OpenTUI (packages/cli-rs, … | ✗ web GUI | ✗ web GUI | ✓ TUI (`--tui-mode`) | ✓ interactive default | ✓ interactive default | ◐ heading: Interactive Mode |
-| Web UI | ✓ Effect UI web UI (apps/web): threads, run control, plugins, palette, … | ✓ apps/web | ✓ packages/web, `serve` | ✓ DSH web GUI | ✓ chat, thread-sidebar, pwa | ✗ terminal only | ◐ claude.ai/code cloud sessions | ◐ Codex cloud | ◐ heading: serve [options] |
-| Desktop and mobile apps | ◐ installable PWA (apps/web `manifest.webmanifest`, `sw.js`); no native… | ✓ apps/desktop, apps/mobile | ✓ packages/desktop | ◐ PWA | ◐ pwa | ✗ terminal only | ✓ `--desktop` | ✓ `codex app` | ✓ heading: Quick File Search in goose Desktop |
-| Headless mode with JSON event stream / structured output | ✓ `mao -p` with JSON and stream-JSON output | ✗ server API | ✓ `run --format json` | ? | ✓ dshx `--json` envelope | ✓ `-p`, `--mode json\|rpc` | ✓ `-p --output-format stream-json`, `--json-schema` | ✓ `exec --json` | ◐ heading: JSON Output Format |
-| Every capability callable from the CLI (operation registry) | ✓ `mao ops`, `mao op run <id>` | ? | ◐ `opencode api <operation-id>` | ? | ◐ `dshx tools call` | ✗ not in --help | ✗ not in --help | ✗ not in --help | ? |
-| Doctor and shell completions | ✓ `mao doctor` + shell completions, a recovery hint on every warning | ✓ `t3 trace`, `triage` | ✓ `debug`, `--completions` | ? | ✓ dshx check/doctor | ✗ not in --help | ✓ `doctor` | ✓ `doctor`, `completion` | ✓ heading: completion |
-| Native attention signals: needs-you badges, pane rings, OS notifications | ✓ thread-list unread badges, inbox needs-you list, opt-in macOS notific… | ✓ mobile notifications | ✓ push notifications for the mobile apps (4c2977b82); Windows taskbar p… | ? | ? | ? | ? | ? | ? |
-| Saved workbench layouts and presets per device or user | ✓ packages/docklayout: `docklayout.presets.list/get/save/remove`, layou… | ? | ? | ? | ✓ named layouts (Pane options › Layouts) | ? | ? | ? | ? |
+| Feature                                                                  | maocode                                                                  | t3code                                       | OpenCode                                                                 | DSH                         | dshfiles                                                          | pi                           | Claude Code                                         | Codex                       | Goose                                         |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------ | -------------------------------------------- | ------------------------------------------------------------------------ | --------------------------- | ----------------------------------------------------------------- | ---------------------------- | --------------------------------------------------- | --------------------------- | --------------------------------------------- |
+| Rich artifacts: HTML/mermaid/image previews, deliverables, whiteboard    | ◐ sandboxed HTML + Mermaid cards; no deliverables view or whiteboard     | ✓ docs/user/html-renders.md (visual replies) | ◐ artifact.ts; `generate_video` and a browser pane (v2.4.0)              | ✓ present files, whiteboard | ✓ html-render, mermaid-diagrams, deliverables, attachment-gallery | ◐ `--export` HTML transcript | ?                                                   | ✓ package: attachment-store | ?                                             |
+| Terminal UI                                                              | ✓ apps/tui: full-screen terminal UI over the same operations             | ✗ web/desktop app                            | ✓ packages/tui, `mini`, and a Rust client on OpenTUI (packages/cli-rs, … | ✗ web GUI                   | ✗ web GUI                                                         | ✓ TUI (`--tui-mode`)         | ✓ interactive default                               | ✓ interactive default       | ◐ heading: Interactive Mode                   |
+| Web UI                                                                   | ✓ Effect UI web UI (apps/web): threads, run control, plugins, palette, … | ✓ apps/web                                   | ✓ packages/web, `serve`                                                  | ✓ DSH web GUI               | ✓ chat, thread-sidebar, pwa                                       | ✗ terminal only              | ◐ claude.ai/code cloud sessions                     | ◐ Codex cloud               | ◐ heading: serve [options]                    |
+| Desktop and mobile apps                                                  | ◐ installable PWA (apps/web `manifest.webmanifest`, `sw.js`); no native… | ✓ apps/desktop, apps/mobile                  | ✓ packages/desktop                                                       | ◐ PWA                       | ◐ pwa                                                             | ✗ terminal only              | ✓ `--desktop`                                       | ✓ `codex app`               | ✓ heading: Quick File Search in goose Desktop |
+| Headless mode with JSON event stream / structured output                 | ✓ `mao -p` with JSON and stream-JSON output                              | ✗ server API                                 | ✓ `run --format json`                                                    | ?                           | ✓ dshx `--json` envelope                                          | ✓ `-p`, `--mode json\|rpc`   | ✓ `-p --output-format stream-json`, `--json-schema` | ✓ `exec --json`             | ◐ heading: JSON Output Format                 |
+| Every capability callable from the CLI (operation registry)              | ✓ `mao ops`, `mao op run <id>`                                           | ?                                            | ◐ `opencode api <operation-id>`                                          | ?                           | ◐ `dshx tools call`                                               | ✗ not in --help              | ✗ not in --help                                     | ✗ not in --help             | ?                                             |
+| Doctor and shell completions                                             | ✓ `mao doctor` + shell completions, a recovery hint on every warning     | ✓ `t3 trace`, `triage`                       | ✓ `debug`, `--completions`                                               | ?                           | ✓ dshx check/doctor                                               | ✗ not in --help              | ✓ `doctor`                                          | ✓ `doctor`, `completion`    | ✓ heading: completion                         |
+| Native attention signals: needs-you badges, pane rings, OS notifications | ✓ thread-list unread badges, inbox needs-you list, opt-in macOS notific… | ✓ mobile notifications                       | ✓ push notifications for the mobile apps (4c2977b82); Windows taskbar p… | ?                           | ?                                                                 | ?                            | ?                                                   | ?                           | ?                                             |
+| Saved workbench layouts and presets per device or user                   | ✓ packages/docklayout: `docklayout.presets.list/get/save/remove`, layou… | ?                                            | ?                                                                        | ?                           | ✓ named layouts (Pane options › Layouts)                          | ?                            | ?                                                   | ?                           | ?                                             |
 
 ### deploy
 
-| Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Per-thread worktree / JJ workspace isolation | ✓ plugins/workspace-jj with recipes | ✓ source-control packages | ✓ worktree.ts, `run --worktree` | ✓ jj thread workspaces | ✓ jj-integration, git-worktrees | ✗ not in --help | ✓ `--worktree` | ◐ cloud tasks, `apply` | ? |
-| Pull requests and code review | ◐ `thread.pullRequest.open`/`list`; pr-steward; no inline diff review | ✓ source-control-github/gitlab/forgejo/… | ✓ GitHub agent | ✓ pull request tools | ✓ pull-requests, pulls-review, diffs-review | ✗ not in --help | ✓ `--from-pr`, `ultrareview` | ✓ `codex review` | ? |
-| Line comments on an agent diff, sent back to the agent | ✓ plugins/reviews: line comments on the diff go back to the agent | ◐ heading: Send feedback to OpenAI | ? | ? | ✓ diffs-review, pulls-review | ? | ? | ? | ? |
-| Self-hosted server / cloud deploy | ◐ Cloudflare DO + VPS Alchemy stacks ⚠ never deployed | ◐ infra/, background service | ✓ `serve`, console | ? | ? | ✗ not in --help | ◐ self-hosted `--environment` | ◐ `exec-server` | ◐ heading: Self-Hosting ML Detection Endpoints |
-| Distributed workers (shard tests and runs across machines) | ✓ plugins/fleet: delta sync, cost planner ⚠ one machine | ◐ ssh / tailscale remote hosts | ? | ? | ? | ◐ pi-env: tools run on another machine over SSH | ◐ cloud environments | ◐ Codex cloud | ? |
-| OS sandbox for agent commands | ✓ bubblewrap on Linux, `sandbox-exec` on macOS; Windows missing | ? | ? | ✓ file sandbox modes | ? | ◐ Docker sandboxes (containerization docs) | ✓ sandboxed bash | ✓ `codex sandbox`, `-s` modes | ? |
-| Isolated workers: microVMs or containers provisioned, forked and released on demand | ✓ plugins/compute + compute-microvm: firecracker/smolvm/microsandbox/gv… | ? | ? | ? | ? | ? | ? | ◐ Codex cloud tasks; local exec sessions are not provisioned workers | ? |
-| Shared dev-server portals: open a thread’s localhost for its viewers | ◐ portals with expiry, revoke, audit; web chip, TUI; no public links | ? | ? | ? | ? | ? | ? | ? | ? |
-| Sync VCS history (op log, commits, bookmarks) across machines | ✗ no cross-machine VCS sync: fleet sends a filtered workspace snapshot … | ? | ? | ? | ? | ? | ? | ? | ? |
+| Feature                                                                             | maocode                                                                  | t3code                                   | OpenCode                        | DSH                    | dshfiles                                    | pi                                              | Claude Code                   | Codex                                                                | Goose                                          |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------- | ------------------------------- | ---------------------- | ------------------------------------------- | ----------------------------------------------- | ----------------------------- | -------------------------------------------------------------------- | ---------------------------------------------- |
+| Per-thread worktree / JJ workspace isolation                                        | ✓ plugins/workspace-jj with recipes                                      | ✓ source-control packages                | ✓ worktree.ts, `run --worktree` | ✓ jj thread workspaces | ✓ jj-integration, git-worktrees             | ✗ not in --help                                 | ✓ `--worktree`                | ◐ cloud tasks, `apply`                                               | ?                                              |
+| Pull requests and code review                                                       | ◐ `thread.pullRequest.open`/`list`; pr-steward; no inline diff review    | ✓ source-control-github/gitlab/forgejo/… | ✓ GitHub agent                  | ✓ pull request tools   | ✓ pull-requests, pulls-review, diffs-review | ✗ not in --help                                 | ✓ `--from-pr`, `ultrareview`  | ✓ `codex review`                                                     | ?                                              |
+| Line comments on an agent diff, sent back to the agent                              | ✓ plugins/reviews: line comments on the diff go back to the agent        | ◐ heading: Send feedback to OpenAI       | ?                               | ?                      | ✓ diffs-review, pulls-review                | ?                                               | ?                             | ?                                                                    | ?                                              |
+| Self-hosted server / cloud deploy                                                   | ◐ Cloudflare DO + VPS Alchemy stacks ⚠ never deployed                    | ◐ infra/, background service             | ✓ `serve`, console              | ?                      | ?                                           | ✗ not in --help                                 | ◐ self-hosted `--environment` | ◐ `exec-server`                                                      | ◐ heading: Self-Hosting ML Detection Endpoints |
+| Distributed workers (shard tests and runs across machines)                          | ✓ plugins/fleet: delta sync, cost planner ⚠ one machine                  | ◐ ssh / tailscale remote hosts           | ?                               | ?                      | ?                                           | ◐ pi-env: tools run on another machine over SSH | ◐ cloud environments          | ◐ Codex cloud                                                        | ?                                              |
+| OS sandbox for agent commands                                                       | ✓ bubblewrap on Linux, `sandbox-exec` on macOS; Windows missing          | ?                                        | ?                               | ✓ file sandbox modes   | ?                                           | ◐ Docker sandboxes (containerization docs)      | ✓ sandboxed bash              | ✓ `codex sandbox`, `-s` modes                                        | ?                                              |
+| Isolated workers: microVMs or containers provisioned, forked and released on demand | ✓ plugins/compute + compute-microvm: firecracker/smolvm/microsandbox/gv… | ?                                        | ?                               | ?                      | ?                                           | ?                                               | ?                             | ◐ Codex cloud tasks; local exec sessions are not provisioned workers | ?                                              |
+| Shared dev-server portals: open a thread’s localhost for its viewers                | ◐ portals with expiry, revoke, audit; web chip, TUI; no public links     | ?                                        | ?                               | ?                      | ?                                           | ?                                               | ?                             | ?                                                                    | ?                                              |
+| Sync VCS history (op log, commits, bookmarks) across machines                       | ✗ no cross-machine VCS sync: fleet sends a filtered workspace snapshot … | ?                                        | ?                               | ?                      | ?                                           | ?                                               | ?                             | ?                                                                    | ?                                              |
 
 ### codemode
 
-| Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Code mode: the model writes code against the tool/operation registry | ✓ `code.run`/`code.api` through the opt-in codemode built-in; its host … | ? | ✓ packages/codemode, core/src/codemode | ◐ workflow scripts orchestrate subagents | ? | ✓ packages/codemode: QuickJS, tools only | ? | ? | ✓ heading: How Code Mode Works |
-| Scripted multi-agent workflows (fan-out, pipelines) | ◐ `bestof.*` and `agent.delegate`; no declarative scripted pipeline | ✓ durable TypeScript workflows: step/wait/agent/ask/sleep/queue, pools,… | ? | ✓ workflow tool: agent/pipeline/parallel | ? | ✗ not in --help | ◐ `ultrareview` multi-agent | ? | ◐ recipes |
+| Feature                                                              | maocode                                                                  | t3code                                                                   | OpenCode                               | DSH                                      | dshfiles | pi                                       | Claude Code                 | Codex | Goose                          |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ | -------------------------------------- | ---------------------------------------- | -------- | ---------------------------------------- | --------------------------- | ----- | ------------------------------ |
+| Code mode: the model writes code against the tool/operation registry | ✓ `code.run`/`code.api` through the opt-in codemode built-in; its host … | ?                                                                        | ✓ packages/codemode, core/src/codemode | ◐ workflow scripts orchestrate subagents | ?        | ✓ packages/codemode: QuickJS, tools only | ?                           | ?     | ✓ heading: How Code Mode Works |
+| Scripted multi-agent workflows (fan-out, pipelines)                  | ◐ `bestof.*` and `agent.delegate`; no declarative scripted pipeline      | ✓ durable TypeScript workflows: step/wait/agent/ask/sleep/queue, pools,… | ?                                      | ✓ workflow tool: agent/pipeline/parallel | ?        | ✗ not in --help                          | ◐ `ultrareview` multi-agent | ?     | ◐ recipes                      |
 
 ### evals
 
-| Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Deterministic model replay / recorded HTTP for tests | ✓ scriptedModels + TestClock | ✓ packages/provider-testing | ✓ packages/http-recorder, simulation | ? | ? | ? | ? | ? | ? |
-| Evals and cost measurement of agents and plugins | ◐ agent evals price runs through `@maocode/models`; no plugin evals | ? | ? | ? | ◐ project-checks, test-runs | ◐ packages/evals | ? | ? | ◐ evals/ |
-| Traces and run inspection | ✓ stored spans and `operations.explain`, `mao traces list\|get`, and Set… | ✓ `t3 trace`, activity log | ◐ event-logger.ts | ✓ traces and errors tools, traces plugin | ✓ agent-telemetry, activity-timeline | ✓ heading: Updates, telemetry, and warnings | ◐ OpenTelemetry export | ◐ OpenTelemetry export | ◐ heading: Sending traces to a hosted OTLP backend |
+| Feature                                              | maocode                                                                   | t3code                      | OpenCode                             | DSH                                      | dshfiles                             | pi                                          | Claude Code            | Codex                  | Goose                                              |
+| ---------------------------------------------------- | ------------------------------------------------------------------------- | --------------------------- | ------------------------------------ | ---------------------------------------- | ------------------------------------ | ------------------------------------------- | ---------------------- | ---------------------- | -------------------------------------------------- |
+| Deterministic model replay / recorded HTTP for tests | ✓ scriptedModels + TestClock                                              | ✓ packages/provider-testing | ✓ packages/http-recorder, simulation | ?                                        | ?                                    | ?                                           | ?                      | ?                      | ?                                                  |
+| Evals and cost measurement of agents and plugins     | ◐ agent evals price runs through `@maocode/models`; no plugin evals       | ?                           | ?                                    | ?                                        | ◐ project-checks, test-runs          | ◐ packages/evals                            | ?                      | ?                      | ◐ evals/                                           |
+| Traces and run inspection                            | ✓ stored spans and `operations.explain`, `mao traces list\|get`, and Set… | ✓ `t3 trace`, activity log  | ◐ event-logger.ts                    | ✓ traces and errors tools, traces plugin | ✓ agent-telemetry, activity-timeline | ✓ heading: Updates, telemetry, and warnings | ◐ OpenTelemetry export | ◐ OpenTelemetry export | ◐ heading: Sending traces to a hosted OTLP backend |
 
 ### orchestration
 
-| Feature | maocode | t3code | OpenCode | DSH | dshfiles | pi | Claude Code | Codex | Goose |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Durable work graph: units of work with dependencies, fan-out and gates | ◐ backlog `depends-on`/`blocks`, `tasks.*` pool; no gated fan-out | ◐ durable workflow runs with parent/child runs, queue pools and ask gat… | ? | ◐ workflow tool, not durable | ? | ? | ? | ? | ? |
-| Enforced review and approval stages before work counts as done | ✓ plugins/reviews: finished work waits in review with its diff; one app… | ? | ? | ? | ? | ? | ? | ? | ? |
-| Issue-driven autonomous runs: a tracker item or mention starts an isolated run | ◐ backlog sync, webhook + `github.pr` triggers; no end-to-end mention | ◐ webhook automations | ? | ? | ? | ? | ? | ? | ? |
-| Agent organizations: roles, reporting lines, hiring approvals | ◐ plugins/members: organizations, projects, members, roles, invitations… | ? | ? | ◐ agent tree (subagent names) | ? | ? | ? | ? | ? |
-| Spend budgets per agent or project with alerts and auto-pause | ✓ plugins/budgets: refuse before spending, alert at 80 %, pause runs at… | ? | ? | ? | ? | ? | ? | ? | ? |
-| Approvals re-checked by a second model: risk score, adaptive or synchronous review | ◐ `riskAdvice: 'decide'` second opinion; no risk score or auto-approve | ? | ? | ? | ? | ? | ? | ✓ Guardian auto-approval review per action type: `status`, `riskLevel`,… | ? |
+| Feature                                                                            | maocode                                                                  | t3code                                                                   | OpenCode | DSH                           | dshfiles | pi  | Claude Code | Codex                                                                    | Goose |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ | -------- | ----------------------------- | -------- | --- | ----------- | ------------------------------------------------------------------------ | ----- |
+| Durable work graph: units of work with dependencies, fan-out and gates             | ◐ backlog `depends-on`/`blocks`, `tasks.*` pool; no gated fan-out        | ◐ durable workflow runs with parent/child runs, queue pools and ask gat… | ?        | ◐ workflow tool, not durable  | ?        | ?   | ?           | ?                                                                        | ?     |
+| Enforced review and approval stages before work counts as done                     | ✓ plugins/reviews: finished work waits in review with its diff; one app… | ?                                                                        | ?        | ?                             | ?        | ?   | ?           | ?                                                                        | ?     |
+| Issue-driven autonomous runs: a tracker item or mention starts an isolated run     | ◐ backlog sync, webhook + `github.pr` triggers; no end-to-end mention    | ◐ webhook automations                                                    | ?        | ?                             | ?        | ?   | ?           | ?                                                                        | ?     |
+| Agent organizations: roles, reporting lines, hiring approvals                      | ◐ plugins/members: organizations, projects, members, roles, invitations… | ?                                                                        | ?        | ◐ agent tree (subagent names) | ?        | ?   | ?           | ?                                                                        | ?     |
+| Spend budgets per agent or project with alerts and auto-pause                      | ✓ plugins/budgets: refuse before spending, alert at 80 %, pause runs at… | ?                                                                        | ?        | ?                             | ?        | ?   | ?           | ?                                                                        | ?     |
+| Approvals re-checked by a second model: risk score, adaptive or synchronous review | ◐ `riskAdvice: 'decide'` second opinion; no risk score or auto-approve   | ?                                                                        | ?        | ?                             | ?        | ?   | ?           | ✓ Guardian auto-approval review per action type: `status`, `riskLevel`,… | ?     |
 
 ## Capability matrix: Orchestrators
 
-| Group | Feature | maocode | Paperclip | Gas City | Symphony | Multica | Vibe Kanban | Temporal Agent Kit |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| agent loop | Turn loop with streaming tool calls | ✓ | ◐ | ◐ | ? | ? | ? | ✓ |
-|  | Drive external CLI agents (Claude Code, Codex, …) as runtimes | ✓ | ✓ | ✓ | ◐ | ✓ | ✓ | ? |
-|  | Steer, queue and interrupt a running turn | ✓ | ? | ? | ? | ✓ | ? | ✓ |
-|  | Subagents and delegation | ✓ | ✓ | ✓ | ? | ? | ? | ✓ |
-|  | Long-running goals with continuation rounds | ✓ | ✓ | ? | ? | ? | ? | ? |
-|  | Plan / read-only exploration mode | ✓ | ✓ | ? | ? | ? | ? | ? |
-|  | Per-session model and reasoning-effort switching | ◐ | ? | ◐ | ? | ? | ? | ? |
-| tools | Browser preview / verification | ✓ | ? | ? | ? | ? | ✓ | ? |
-| context/compaction | AGENTS.md / CLAUDE.md discovery | ✓ | ◐ | ? | ? | ? | ? | ? |
-|  | Persistent memory across sessions | ✓ | ◐ | ? | ? | ◐ | ? | ◐ |
-|  | Skills (on-demand instruction packs) | ✓ | ✓ | ◐ | ? | ✓ | ? | ✓ |
-|  | Token, context and cost reporting | ✓ | ✓ | ✓ | ? | ✓ | ✓ | ? |
-| sessions/threads | Persistent sessions with resume/continue | ✓ | ✓ | ✓ | ✓ | ? | ✓ | ✓ |
-|  | Fork / branch a session | ✓ | ◐ | ◐ | ? | ? | ? | ? |
-|  | Checkpoint and rewind files + conversation | ✓ | ? | ? | ◐ | ? | ? | ◐ |
-|  | Session export / import | ✓ | ✓ | ? | ? | ? | ? | ? |
-|  | Search across past sessions | ✓ | ✓ | ? | ? | ? | ? | ? |
-| multiplayer | Several humans and agents in one thread | ✓ | ✓ | ? | ? | ✓ | ? | ? |
-|  | Agent-to-agent messaging, mentions and an attention inbox | ✓ | ◐ | ✓ | ? | ✓ | ✓ | ? |
-|  | Remote and phone access to a running harness | ✓ | ✓ | ? | ? | ◐ | ? | ? |
-|  | Backlog / Kanban linked to threads and agents | ✓ | ✓ | ◐ | ? | ✓ | ✓ | ? |
-|  | Cross-device sessions through an end-to-end-encrypted relay | ✓ | ? | ? | ? | ? | ◐ | ? |
-|  | Co-edited drafts: several people and agents edit one prompt or note | ◐ | ? | ? | ? | ◐ | ? | ? |
-| durability | Durable runs: journal, crash recovery, approvals that survive restarts | ✓ | ◐ | ✓ | ? | ◐ | ? | ✓ |
-|  | Schedules and automations | ✓ | ✓ | ✓ | ◐ | ✓ | ? | ? |
-|  | Background agents with attach / logs / stop | ✓ | ? | ? | ? | ? | ? | ◐ |
-|  | Reconnectable streams: resume live events from an offset without gaps | ✓ | ? | ✓ | ? | ? | ? | ✓ |
-| plugins/extensibility | Plugin system | ✓ | ✓ | ◐ | ◐ | ✓ | ✓ | ? |
-|  | Lifecycle hooks around tools and turns | ✓ | ? | ✓ | ✓ | ? | ? | ? |
-|  | Install / enable / disable plugins from a registry | ✓ | ✓ | ? | ? | ? | ◐ | ? |
-|  | Shareable packs: agents, workflows, automations and config in one unit | ◐ | ✓ | ✓ | ? | ? | ? | ? |
-|  | Named profiles: layered settings chosen per invocation, installation or project | ✓ | ? | ? | ◐ | ◐ | ? | ? |
-| MCP | Use MCP servers (client) | ✓ | ✓ | ✓ | ? | ? | ✓ | ? |
-|  | Expose the harness as an MCP server | ✓ | ✓ | ◐ | ? | ? | ✓ | ? |
-|  | Agent Client Protocol (ACP) | ✓ | ? | ◐ | ? | ◐ | ? | ? |
-| accounts/subscriptions | Multiple model providers | ✓ | ✓ | ✓ | ? | ? | ? | ? |
-|  | Subscription / OAuth login (ChatGPT, Claude, Copilot) | ✓ | ✓ | ✓ | ? | ✓ | ? | ? |
-|  | Several accounts per provider, quota and rotation | ✓ | ✓ | ? | ? | ? | ? | ? |
-| UI/CLI | Rich artifacts: HTML/mermaid/image previews, deliverables, whiteboard | ◐ | ✓ | ◐ | ? | ? | ? | ? |
-|  | Web UI | ✓ | ✓ | ✓ | ? | ✓ | ✓ | ? |
-|  | Desktop and mobile apps | ◐ | ◐ | ? | ? | ✓ | ✓ | ? |
-|  | Headless mode with JSON event stream / structured output | ✓ | ? | ✓ | ? | ? | ? | ? |
-|  | Doctor and shell completions | ✓ | ? | ✓ | ? | ? | ? | ? |
-|  | Native attention signals: needs-you badges, pane rings, OS notifications | ✓ | ? | ? | ? | ✓ | ? | ? |
-|  | Saved workbench layouts and presets per device or user | ✓ | ? | ? | ◐ | ? | ? | ? |
-| deploy | Per-thread worktree / JJ workspace isolation | ✓ | ? | ✓ | ✓ | ? | ✓ | ? |
-|  | Pull requests and code review | ◐ | ? | ✓ | ? | ? | ✓ | ? |
-|  | Line comments on an agent diff, sent back to the agent | ✓ | ? | ? | ? | ? | ✓ | ? |
-|  | Self-hosted server / cloud deploy | ◐ | ✓ | ? | ? | ✓ | ✓ | ? |
-|  | Distributed workers (shard tests and runs across machines) | ✓ | ? | ✓ | ? | ? | ? | ? |
-|  | OS sandbox for agent commands | ✓ | ◐ | ? | ? | ? | ? | ? |
-| codemode | Code mode: the model writes code against the tool/operation registry | ✓ | ? | ? | ? | ? | ? | ✓ |
-|  | Scripted multi-agent workflows (fan-out, pipelines) | ◐ | ◐ | ✓ | ✓ | ? | ? | ? |
-| evals | Evals and cost measurement of agents and plugins | ◐ | ✓ | ? | ? | ? | ? | ? |
-|  | Traces and run inspection | ✓ | ✓ | ✓ | ? | ✓ | ? | ✓ |
-| orchestration | Durable work graph: units of work with dependencies, fan-out and gates | ◐ | ◐ | ✓ | ◐ | ◐ | ? | ◐ |
-|  | Enforced review and approval stages before work counts as done | ✓ | ✓ | ✓ | ◐ | ✓ | ? | ? |
-|  | Issue-driven autonomous runs: a tracker item or mention starts an isolated run | ◐ | ✓ | ◐ | ✓ | ✓ | ◐ | ? |
-|  | Agent organizations: roles, reporting lines, hiring approvals | ◐ | ✓ | ◐ | ? | ✓ | ? | ? |
-|  | Spend budgets per agent or project with alerts and auto-pause | ✓ | ✓ | ? | ? | ◐ | ? | ? |
+| Group                  | Feature                                                                         | maocode | Paperclip | Gas City | Symphony | Multica | Vibe Kanban | Temporal Agent Kit |
+| ---------------------- | ------------------------------------------------------------------------------- | ------- | --------- | -------- | -------- | ------- | ----------- | ------------------ |
+| agent loop             | Turn loop with streaming tool calls                                             | ✓       | ◐         | ◐        | ?        | ?       | ?           | ✓                  |
+|                        | Drive external CLI agents (Claude Code, Codex, …) as runtimes                   | ✓       | ✓         | ✓        | ◐        | ✓       | ✓           | ?                  |
+|                        | Steer, queue and interrupt a running turn                                       | ✓       | ?         | ?        | ?        | ✓       | ?           | ✓                  |
+|                        | Subagents and delegation                                                        | ✓       | ✓         | ✓        | ?        | ?       | ?           | ✓                  |
+|                        | Long-running goals with continuation rounds                                     | ✓       | ✓         | ?        | ?        | ?       | ?           | ?                  |
+|                        | Plan / read-only exploration mode                                               | ✓       | ✓         | ?        | ?        | ?       | ?           | ?                  |
+|                        | Per-session model and reasoning-effort switching                                | ◐       | ?         | ◐        | ?        | ?       | ?           | ?                  |
+| tools                  | Browser preview / verification                                                  | ✓       | ?         | ?        | ?        | ?       | ✓           | ?                  |
+| context/compaction     | AGENTS.md / CLAUDE.md discovery                                                 | ✓       | ◐         | ?        | ?        | ?       | ?           | ?                  |
+|                        | Persistent memory across sessions                                               | ✓       | ◐         | ?        | ?        | ◐       | ?           | ◐                  |
+|                        | Skills (on-demand instruction packs)                                            | ✓       | ✓         | ◐        | ?        | ✓       | ?           | ✓                  |
+|                        | Token, context and cost reporting                                               | ✓       | ✓         | ✓        | ?        | ✓       | ✓           | ?                  |
+| sessions/threads       | Persistent sessions with resume/continue                                        | ✓       | ✓         | ✓        | ✓        | ?       | ✓           | ✓                  |
+|                        | Fork / branch a session                                                         | ✓       | ◐         | ◐        | ?        | ?       | ?           | ?                  |
+|                        | Checkpoint and rewind files + conversation                                      | ✓       | ?         | ?        | ◐        | ?       | ?           | ◐                  |
+|                        | Session export / import                                                         | ✓       | ✓         | ?        | ?        | ?       | ?           | ?                  |
+|                        | Search across past sessions                                                     | ✓       | ✓         | ?        | ?        | ?       | ?           | ?                  |
+| multiplayer            | Several humans and agents in one thread                                         | ✓       | ✓         | ?        | ?        | ✓       | ?           | ?                  |
+|                        | Agent-to-agent messaging, mentions and an attention inbox                       | ✓       | ◐         | ✓        | ?        | ✓       | ✓           | ?                  |
+|                        | Remote and phone access to a running harness                                    | ✓       | ✓         | ?        | ?        | ◐       | ?           | ?                  |
+|                        | Backlog / Kanban linked to threads and agents                                   | ✓       | ✓         | ◐        | ?        | ✓       | ✓           | ?                  |
+|                        | Cross-device sessions through an end-to-end-encrypted relay                     | ✓       | ?         | ?        | ?        | ?       | ◐           | ?                  |
+|                        | Co-edited drafts: several people and agents edit one prompt or note             | ◐       | ?         | ?        | ?        | ◐       | ?           | ?                  |
+| durability             | Durable runs: journal, crash recovery, approvals that survive restarts          | ✓       | ◐         | ✓        | ?        | ◐       | ?           | ✓                  |
+|                        | Schedules and automations                                                       | ✓       | ✓         | ✓        | ◐        | ✓       | ?           | ?                  |
+|                        | Background agents with attach / logs / stop                                     | ✓       | ?         | ?        | ?        | ?       | ?           | ◐                  |
+|                        | Reconnectable streams: resume live events from an offset without gaps           | ✓       | ?         | ✓        | ?        | ?       | ?           | ✓                  |
+| plugins/extensibility  | Plugin system                                                                   | ✓       | ✓         | ◐        | ◐        | ✓       | ✓           | ?                  |
+|                        | Lifecycle hooks around tools and turns                                          | ✓       | ?         | ✓        | ✓        | ?       | ?           | ?                  |
+|                        | Install / enable / disable plugins from a registry                              | ✓       | ✓         | ?        | ?        | ?       | ◐           | ?                  |
+|                        | Shareable packs: agents, workflows, automations and config in one unit          | ◐       | ✓         | ✓        | ?        | ?       | ?           | ?                  |
+|                        | Named profiles: layered settings chosen per invocation, installation or project | ✓       | ?         | ?        | ◐        | ◐       | ?           | ?                  |
+| MCP                    | Use MCP servers (client)                                                        | ✓       | ✓         | ✓        | ?        | ?       | ✓           | ?                  |
+|                        | Expose the harness as an MCP server                                             | ✓       | ✓         | ◐        | ?        | ?       | ✓           | ?                  |
+|                        | Agent Client Protocol (ACP)                                                     | ✓       | ?         | ◐        | ?        | ◐       | ?           | ?                  |
+| accounts/subscriptions | Multiple model providers                                                        | ✓       | ✓         | ✓        | ?        | ?       | ?           | ?                  |
+|                        | Subscription / OAuth login (ChatGPT, Claude, Copilot)                           | ✓       | ✓         | ✓        | ?        | ✓       | ?           | ?                  |
+|                        | Several accounts per provider, quota and rotation                               | ✓       | ✓         | ?        | ?        | ?       | ?           | ?                  |
+| UI/CLI                 | Rich artifacts: HTML/mermaid/image previews, deliverables, whiteboard           | ◐       | ✓         | ◐        | ?        | ?       | ?           | ?                  |
+|                        | Web UI                                                                          | ✓       | ✓         | ✓        | ?        | ✓       | ✓           | ?                  |
+|                        | Desktop and mobile apps                                                         | ◐       | ◐         | ?        | ?        | ✓       | ✓           | ?                  |
+|                        | Headless mode with JSON event stream / structured output                        | ✓       | ?         | ✓        | ?        | ?       | ?           | ?                  |
+|                        | Doctor and shell completions                                                    | ✓       | ?         | ✓        | ?        | ?       | ?           | ?                  |
+|                        | Native attention signals: needs-you badges, pane rings, OS notifications        | ✓       | ?         | ?        | ?        | ✓       | ?           | ?                  |
+|                        | Saved workbench layouts and presets per device or user                          | ✓       | ?         | ?        | ◐        | ?       | ?           | ?                  |
+| deploy                 | Per-thread worktree / JJ workspace isolation                                    | ✓       | ?         | ✓        | ✓        | ?       | ✓           | ?                  |
+|                        | Pull requests and code review                                                   | ◐       | ?         | ✓        | ?        | ?       | ✓           | ?                  |
+|                        | Line comments on an agent diff, sent back to the agent                          | ✓       | ?         | ?        | ?        | ?       | ✓           | ?                  |
+|                        | Self-hosted server / cloud deploy                                               | ◐       | ✓         | ?        | ?        | ✓       | ✓           | ?                  |
+|                        | Distributed workers (shard tests and runs across machines)                      | ✓       | ?         | ✓        | ?        | ?       | ?           | ?                  |
+|                        | OS sandbox for agent commands                                                   | ✓       | ◐         | ?        | ?        | ?       | ?           | ?                  |
+| codemode               | Code mode: the model writes code against the tool/operation registry            | ✓       | ?         | ?        | ?        | ?       | ?           | ✓                  |
+|                        | Scripted multi-agent workflows (fan-out, pipelines)                             | ◐       | ◐         | ✓        | ✓        | ?       | ?           | ?                  |
+| evals                  | Evals and cost measurement of agents and plugins                                | ◐       | ✓         | ?        | ?        | ?       | ?           | ?                  |
+|                        | Traces and run inspection                                                       | ✓       | ✓         | ✓        | ?        | ✓       | ?           | ✓                  |
+| orchestration          | Durable work graph: units of work with dependencies, fan-out and gates          | ◐       | ◐         | ✓        | ◐        | ◐       | ?           | ◐                  |
+|                        | Enforced review and approval stages before work counts as done                  | ✓       | ✓         | ✓        | ◐        | ✓       | ?           | ?                  |
+|                        | Issue-driven autonomous runs: a tracker item or mention starts an isolated run  | ◐       | ✓         | ◐        | ✓        | ✓       | ◐           | ?                  |
+|                        | Agent organizations: roles, reporting lines, hiring approvals                   | ◐       | ✓         | ◐        | ?        | ✓       | ?           | ?                  |
+|                        | Spend budgets per agent or project with alerts and auto-pause                   | ✓       | ✓         | ?        | ?        | ◐       | ?           | ?                  |
 
 ## Capability matrix: Workbenches
 
-| Group | Feature | maocode | Paseo | cmux | Emdash | Happier | Orca | Paradev | devlanes | herdr | Clove | Kody |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| agent loop | Turn loop with streaming tool calls | ✓ | ◐ | ? | ? | ? | ◐ | ◐ | ? | ? | ? | ? |
-|  | Drive external CLI agents (Claude Code, Codex, …) as runtimes | ✓ | ✓ | ◐ | ✓ | ✓ | ✓ | ✓ | ? | ? | ? | ? |
-|  | Steer, queue and interrupt a running turn | ✓ | ◐ | ◐ | ? | ✓ | ? | ✓ | ? | ? | ? | ? |
-|  | Subagents and delegation | ✓ | ✓ | ◐ | ? | ✓ | ✓ | ✓ | ? | ? | ? | ? |
-|  | Long-running goals with continuation rounds | ✓ | ? | ? | ? | ◐ | ? | ? | ? | ? | ? | ? |
-|  | Plan / read-only exploration mode | ✓ | ◐ | ? | ? | ? | ? | ? | ? | ? | ? | ? |
-|  | Per-session model and reasoning-effort switching | ◐ | ? | ? | ◐ | ◐ | ✓ | ✓ | ? | ? | ? | ? |
-| tools | Persistent processes / terminals that survive restarts | ✓ | ? | ✓ | ? | ? | ? | ✓ | ? | ? | ? | ? |
-|  | Browser preview / verification | ✓ | ? | ✓ | ? | ? | ✓ | ✓ | ? | ? | ? | ? |
-|  | An agent drives the open web UI through page tools (WebMCP) | ✓ | ? | ✓ | ? | ? | ? | ? | ? | ? | ? | ? |
-| context/compaction | Persistent memory across sessions | ✓ | ? | ◐ | ? | ? | ✓ | ✓ | ◐ | ? | ? | ? |
-|  | Skills (on-demand instruction packs) | ✓ | ◐ | ◐ | ? | ? | ✓ | ✓ | ◐ | ? | ? | ? |
-|  | Token, context and cost reporting | ✓ | ✓ | ? | ? | ? | ? | ✓ | ? | ? | ? | ? |
-| sessions/threads | Persistent sessions with resume/continue | ✓ | ✓ | ✓ | ? | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
-|  | Fork / branch a session | ✓ | ? | ? | ? | ? | ? | ✓ | ? | ? | ? | ? |
-|  | Checkpoint and rewind files + conversation | ✓ | ? | ? | ? | ◐ | ✓ | ◐ | ? | ? | ? | ? |
-|  | Session export / import | ✓ | ? | ? | ? | ◐ | ? | ? | ? | ? | ? | ? |
-|  | Portable handoff to another agent or provider | ✓ | ? | ? | ? | ✓ | ◐ | ✓ | ? | ? | ? | ? |
-| multiplayer | Several humans and agents in one thread | ✓ | ? | ? | ? | ✓ | ? | ? | ? | ? | ? | ? |
-|  | Agent-to-agent messaging, mentions and an attention inbox | ✓ | ? | ✓ | ? | ? | ✓ | ◐ | ? | ? | ? | ? |
-|  | Federation between independent installations | ✓ | ◐ | ? | ? | ? | ◐ | ? | ? | ? | ? | ? |
-|  | Remote and phone access to a running harness | ✓ | ✓ | ◐ | ◐ | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
-|  | Backlog / Kanban linked to threads and agents | ✓ | ? | ? | ◐ | ◐ | ◐ | ✓ | ? | ? | ? | ? |
-|  | Cross-device sessions through an end-to-end-encrypted relay | ✓ | ✓ | ? | ? | ✓ | ◐ | ◐ | ? | ? | ? | ? |
-| durability | Durable runs: journal, crash recovery, approvals that survive restarts | ✓ | ◐ | ? | ? | ◐ | ? | ? | ? | ? | ? | ? |
-|  | Schedules and automations | ✓ | ? | ◐ | ? | ? | ✓ | ✓ | ? | ? | ? | ? |
-|  | Background agents with attach / logs / stop | ✓ | ◐ | ? | ◐ | ✓ | ✓ | ✓ | ? | ? | ? | ? |
-|  | Reconnectable streams: resume live events from an offset without gaps | ✓ | ◐ | ? | ? | ◐ | ? | ? | ? | ? | ? | ? |
-| plugins/extensibility | Plugin system | ✓ | ✓ | ? | ✓ | ? | ✓ | ✓ | ✓ | ? | ? | ? |
-|  | Hot reload with versioned history and revert | ✓ | ? | ? | ? | ? | ? | ? | ✓ | ? | ? | ? |
-|  | Lifecycle hooks around tools and turns | ✓ | ✓ | ✓ | ? | ? | ✓ | ? | ? | ? | ? | ? |
-|  | Install / enable / disable plugins from a registry | ✓ | ✓ | ? | ? | ? | ✓ | ✓ | ◐ | ? | ? | ? |
-|  | Named profiles: layered settings chosen per invocation, installation or project | ✓ | ? | ? | ? | ✓ | ✓ | ? | ✓ | ? | ? | ? |
-| MCP | Use MCP servers (client) | ✓ | ✓ | ? | ? | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
-|  | Expose the harness as an MCP server | ✓ | ✓ | ? | ? | ✓ | ? | ✓ | ✓ | ? | ? | ? |
-|  | Agent Client Protocol (ACP) | ✓ | ? | ? | ? | ✓ | ? | ? | ? | ? | ? | ? |
-| accounts/subscriptions | Multiple model providers | ✓ | ✓ | ? | ? | ✓ | ✓ | ✓ | ? | ? | ? | ? |
-|  | Subscription / OAuth login (ChatGPT, Claude, Copilot) | ✓ | ✓ | ? | ? | ✓ | ◐ | ✓ | ✓ | ? | ? | ? |
-|  | Several accounts per provider, quota and rotation | ✓ | ✓ | ? | ? | ✓ | ✓ | ✓ | ◐ | ? | ? | ? |
-| UI/CLI | Rich artifacts: HTML/mermaid/image previews, deliverables, whiteboard | ◐ | ◐ | ? | ? | ✓ | ✓ | ◐ | ? | ? | ? | ? |
-|  | Terminal UI | ✓ | ? | ◐ | ? | ? | ◐ | ? | ? | ? | ? | ? |
-|  | Web UI | ✓ | ✓ | ? | ? | ✓ | ? | ✓ | ✓ | ? | ? | ? |
-|  | Desktop and mobile apps | ◐ | ✓ | ◐ | ◐ | ✓ | ✓ | ✓ | ◐ | ? | ✓ | ✓ |
-|  | Headless mode with JSON event stream / structured output | ✓ | ? | ? | ? | ◐ | ◐ | ? | ◐ | ? | ? | ? |
-|  | Doctor and shell completions | ✓ | ? | ◐ | ? | ? | ? | ◐ | ◐ | ? | ? | ? |
-|  | Native attention signals: needs-you badges, pane rings, OS notifications | ✓ | ✓ | ✓ | ? | ? | ✓ | ✓ | ? | ? | ? | ? |
-| deploy | Per-thread worktree / JJ workspace isolation | ✓ | ✓ | ? | ✓ | ? | ✓ | ✓ | ✓ | ? | ✓ | ? |
-|  | Pull requests and code review | ◐ | ? | ? | ✓ | ◐ | ✓ | ✓ | ? | ? | ? | ? |
-|  | Line comments on an agent diff, sent back to the agent | ✓ | ? | ? | ◐ | ? | ✓ | ✓ | ? | ? | ? | ? |
-|  | Self-hosted server / cloud deploy | ◐ | ? | ? | ? | ✓ | ? | ? | ? | ? | ? | ? |
-|  | Distributed workers (shard tests and runs across machines) | ✓ | ? | ? | ? | ? | ◐ | ◐ | ? | ? | ? | ? |
-|  | OS sandbox for agent commands | ✓ | ? | ? | ? | ? | ? | ✓ | ✓ | ? | ? | ? |
-| codemode | Scripted multi-agent workflows (fan-out, pipelines) | ◐ | ? | ◐ | ? | ? | ✓ | ✓ | ? | ? | ? | ? |
-| evals | Traces and run inspection | ✓ | ? | ? | ? | ◐ | ◐ | ✓ | ? | ? | ? | ? |
-| orchestration | Durable work graph: units of work with dependencies, fan-out and gates | ◐ | ? | ? | ? | ? | ✓ | ? | ? | ? | ? | ? |
-|  | Enforced review and approval stages before work counts as done | ✓ | ? | ? | ? | ? | ◐ | ? | ? | ? | ? | ? |
-|  | Issue-driven autonomous runs: a tracker item or mention starts an isolated run | ◐ | ? | ? | ◐ | ? | ✓ | ✓ | ? | ? | ? | ? |
-|  | Agent organizations: roles, reporting lines, hiring approvals | ◐ | ? | ? | ? | ? | ◐ | ◐ | ? | ? | ? | ? |
-|  | Spend budgets per agent or project with alerts and auto-pause | ✓ | ? | ? | ? | ? | ? | ◐ | ? | ? | ? | ? |
+| Group                  | Feature                                                                         | maocode | Paseo | cmux | Emdash | Happier | Orca | Paradev | devlanes | herdr | Clove | Kody |
+| ---------------------- | ------------------------------------------------------------------------------- | ------- | ----- | ---- | ------ | ------- | ---- | ------- | -------- | ----- | ----- | ---- |
+| agent loop             | Turn loop with streaming tool calls                                             | ✓       | ◐     | ?    | ?      | ?       | ◐    | ◐       | ?        | ?     | ?     | ?    |
+|                        | Drive external CLI agents (Claude Code, Codex, …) as runtimes                   | ✓       | ✓     | ◐    | ✓      | ✓       | ✓    | ✓       | ?        | ?     | ?     | ?    |
+|                        | Steer, queue and interrupt a running turn                                       | ✓       | ◐     | ◐    | ?      | ✓       | ?    | ✓       | ?        | ?     | ?     | ?    |
+|                        | Subagents and delegation                                                        | ✓       | ✓     | ◐    | ?      | ✓       | ✓    | ✓       | ?        | ?     | ?     | ?    |
+|                        | Long-running goals with continuation rounds                                     | ✓       | ?     | ?    | ?      | ◐       | ?    | ?       | ?        | ?     | ?     | ?    |
+|                        | Plan / read-only exploration mode                                               | ✓       | ◐     | ?    | ?      | ?       | ?    | ?       | ?        | ?     | ?     | ?    |
+|                        | Per-session model and reasoning-effort switching                                | ◐       | ?     | ?    | ◐      | ◐       | ✓    | ✓       | ?        | ?     | ?     | ?    |
+| tools                  | Persistent processes / terminals that survive restarts                          | ✓       | ?     | ✓    | ?      | ?       | ?    | ✓       | ?        | ?     | ?     | ?    |
+|                        | Browser preview / verification                                                  | ✓       | ?     | ✓    | ?      | ?       | ✓    | ✓       | ?        | ?     | ?     | ?    |
+|                        | An agent drives the open web UI through page tools (WebMCP)                     | ✓       | ?     | ✓    | ?      | ?       | ?    | ?       | ?        | ?     | ?     | ?    |
+| context/compaction     | Persistent memory across sessions                                               | ✓       | ?     | ◐    | ?      | ?       | ✓    | ✓       | ◐        | ?     | ?     | ?    |
+|                        | Skills (on-demand instruction packs)                                            | ✓       | ◐     | ◐    | ?      | ?       | ✓    | ✓       | ◐        | ?     | ?     | ?    |
+|                        | Token, context and cost reporting                                               | ✓       | ✓     | ?    | ?      | ?       | ?    | ✓       | ?        | ?     | ?     | ?    |
+| sessions/threads       | Persistent sessions with resume/continue                                        | ✓       | ✓     | ✓    | ?      | ✓       | ✓    | ✓       | ✓        | ?     | ?     | ?    |
+|                        | Fork / branch a session                                                         | ✓       | ?     | ?    | ?      | ?       | ?    | ✓       | ?        | ?     | ?     | ?    |
+|                        | Checkpoint and rewind files + conversation                                      | ✓       | ?     | ?    | ?      | ◐       | ✓    | ◐       | ?        | ?     | ?     | ?    |
+|                        | Session export / import                                                         | ✓       | ?     | ?    | ?      | ◐       | ?    | ?       | ?        | ?     | ?     | ?    |
+|                        | Portable handoff to another agent or provider                                   | ✓       | ?     | ?    | ?      | ✓       | ◐    | ✓       | ?        | ?     | ?     | ?    |
+| multiplayer            | Several humans and agents in one thread                                         | ✓       | ?     | ?    | ?      | ✓       | ?    | ?       | ?        | ?     | ?     | ?    |
+|                        | Agent-to-agent messaging, mentions and an attention inbox                       | ✓       | ?     | ✓    | ?      | ?       | ✓    | ◐       | ?        | ?     | ?     | ?    |
+|                        | Federation between independent installations                                    | ✓       | ◐     | ?    | ?      | ?       | ◐    | ?       | ?        | ?     | ?     | ?    |
+|                        | Remote and phone access to a running harness                                    | ✓       | ✓     | ◐    | ◐      | ✓       | ✓    | ✓       | ✓        | ?     | ?     | ?    |
+|                        | Backlog / Kanban linked to threads and agents                                   | ✓       | ?     | ?    | ◐      | ◐       | ◐    | ✓       | ?        | ?     | ?     | ?    |
+|                        | Cross-device sessions through an end-to-end-encrypted relay                     | ✓       | ✓     | ?    | ?      | ✓       | ◐    | ◐       | ?        | ?     | ?     | ?    |
+| durability             | Durable runs: journal, crash recovery, approvals that survive restarts          | ✓       | ◐     | ?    | ?      | ◐       | ?    | ?       | ?        | ?     | ?     | ?    |
+|                        | Schedules and automations                                                       | ✓       | ?     | ◐    | ?      | ?       | ✓    | ✓       | ?        | ?     | ?     | ?    |
+|                        | Background agents with attach / logs / stop                                     | ✓       | ◐     | ?    | ◐      | ✓       | ✓    | ✓       | ?        | ?     | ?     | ?    |
+|                        | Reconnectable streams: resume live events from an offset without gaps           | ✓       | ◐     | ?    | ?      | ◐       | ?    | ?       | ?        | ?     | ?     | ?    |
+| plugins/extensibility  | Plugin system                                                                   | ✓       | ✓     | ?    | ✓      | ?       | ✓    | ✓       | ✓        | ?     | ?     | ?    |
+|                        | Hot reload with versioned history and revert                                    | ✓       | ?     | ?    | ?      | ?       | ?    | ?       | ✓        | ?     | ?     | ?    |
+|                        | Lifecycle hooks around tools and turns                                          | ✓       | ✓     | ✓    | ?      | ?       | ✓    | ?       | ?        | ?     | ?     | ?    |
+|                        | Install / enable / disable plugins from a registry                              | ✓       | ✓     | ?    | ?      | ?       | ✓    | ✓       | ◐        | ?     | ?     | ?    |
+|                        | Named profiles: layered settings chosen per invocation, installation or project | ✓       | ?     | ?    | ?      | ✓       | ✓    | ?       | ✓        | ?     | ?     | ?    |
+| MCP                    | Use MCP servers (client)                                                        | ✓       | ✓     | ?    | ?      | ✓       | ✓    | ✓       | ✓        | ?     | ?     | ?    |
+|                        | Expose the harness as an MCP server                                             | ✓       | ✓     | ?    | ?      | ✓       | ?    | ✓       | ✓        | ?     | ?     | ?    |
+|                        | Agent Client Protocol (ACP)                                                     | ✓       | ?     | ?    | ?      | ✓       | ?    | ?       | ?        | ?     | ?     | ?    |
+| accounts/subscriptions | Multiple model providers                                                        | ✓       | ✓     | ?    | ?      | ✓       | ✓    | ✓       | ?        | ?     | ?     | ?    |
+|                        | Subscription / OAuth login (ChatGPT, Claude, Copilot)                           | ✓       | ✓     | ?    | ?      | ✓       | ◐    | ✓       | ✓        | ?     | ?     | ?    |
+|                        | Several accounts per provider, quota and rotation                               | ✓       | ✓     | ?    | ?      | ✓       | ✓    | ✓       | ◐        | ?     | ?     | ?    |
+| UI/CLI                 | Rich artifacts: HTML/mermaid/image previews, deliverables, whiteboard           | ◐       | ◐     | ?    | ?      | ✓       | ✓    | ◐       | ?        | ?     | ?     | ?    |
+|                        | Terminal UI                                                                     | ✓       | ?     | ◐    | ?      | ?       | ◐    | ?       | ?        | ?     | ?     | ?    |
+|                        | Web UI                                                                          | ✓       | ✓     | ?    | ?      | ✓       | ?    | ✓       | ✓        | ?     | ?     | ?    |
+|                        | Desktop and mobile apps                                                         | ◐       | ✓     | ◐    | ◐      | ✓       | ✓    | ✓       | ◐        | ?     | ✓     | ✓    |
+|                        | Headless mode with JSON event stream / structured output                        | ✓       | ?     | ?    | ?      | ◐       | ◐    | ?       | ◐        | ?     | ?     | ?    |
+|                        | Doctor and shell completions                                                    | ✓       | ?     | ◐    | ?      | ?       | ?    | ◐       | ◐        | ?     | ?     | ?    |
+|                        | Native attention signals: needs-you badges, pane rings, OS notifications        | ✓       | ✓     | ✓    | ?      | ?       | ✓    | ✓       | ?        | ?     | ?     | ?    |
+| deploy                 | Per-thread worktree / JJ workspace isolation                                    | ✓       | ✓     | ?    | ✓      | ?       | ✓    | ✓       | ✓        | ?     | ✓     | ?    |
+|                        | Pull requests and code review                                                   | ◐       | ?     | ?    | ✓      | ◐       | ✓    | ✓       | ?        | ?     | ?     | ?    |
+|                        | Line comments on an agent diff, sent back to the agent                          | ✓       | ?     | ?    | ◐      | ?       | ✓    | ✓       | ?        | ?     | ?     | ?    |
+|                        | Self-hosted server / cloud deploy                                               | ◐       | ?     | ?    | ?      | ✓       | ?    | ?       | ?        | ?     | ?     | ?    |
+|                        | Distributed workers (shard tests and runs across machines)                      | ✓       | ?     | ?    | ?      | ?       | ◐    | ◐       | ?        | ?     | ?     | ?    |
+|                        | OS sandbox for agent commands                                                   | ✓       | ?     | ?    | ?      | ?       | ?    | ✓       | ✓        | ?     | ?     | ?    |
+| codemode               | Scripted multi-agent workflows (fan-out, pipelines)                             | ◐       | ?     | ◐    | ?      | ?       | ✓    | ✓       | ?        | ?     | ?     | ?    |
+| evals                  | Traces and run inspection                                                       | ✓       | ?     | ?    | ?      | ◐       | ◐    | ✓       | ?        | ?     | ?     | ?    |
+| orchestration          | Durable work graph: units of work with dependencies, fan-out and gates          | ◐       | ?     | ?    | ?      | ?       | ✓    | ?       | ?        | ?     | ?     | ?    |
+|                        | Enforced review and approval stages before work counts as done                  | ✓       | ?     | ?    | ?      | ?       | ◐    | ?       | ?        | ?     | ?     | ?    |
+|                        | Issue-driven autonomous runs: a tracker item or mention starts an isolated run  | ◐       | ?     | ?    | ◐      | ?       | ✓    | ✓       | ?        | ?     | ?     | ?    |
+|                        | Agent organizations: roles, reporting lines, hiring approvals                   | ◐       | ?     | ?    | ?      | ?       | ◐    | ◐       | ?        | ?     | ?     | ?    |
+|                        | Spend budgets per agent or project with alerts and auto-pause                   | ✓       | ?     | ?    | ?      | ?       | ?    | ◐       | ?        | ?     | ?     | ?    |
 
 ## Capability matrix: Closed products (docs only)
 
-| Group | Feature | maocode | Conductor | Cursor | Zed agent | Amp | Delta (Zed) | Factory | boat.dev |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| agent loop | Turn loop with streaming tool calls | ✓ | ? | ✓ | ? | ? | ? | ✓ | ? |
-|  | Drive external CLI agents (Claude Code, Codex, …) as runtimes | ✓ | ✓ | ? | ✓ | ? | ? | ? | ? |
-|  | Steer, queue and interrupt a running turn | ✓ | ? | ? | ? | ? | ? | ✓ | ? |
-|  | Subagents and delegation | ✓ | ? | ✓ | ? | ? | ◐ | ✓ | ? |
-|  | Plan / read-only exploration mode | ✓ | ? | ✓ | ? | ? | ? | ? | ? |
-|  | Per-session model and reasoning-effort switching | ◐ | ? | ? | ? | ? | ? | ◐ | ? |
-| tools | File read/write/edit/patch, shell, grep/glob | ✓ | ? | ? | ? | ? | ? | ◐ | ? |
-|  | Web search and fetch tools | ✓ | ? | ? | ? | ? | ? | ◐ | ? |
-|  | Deferred tool discovery (tool search) | ✓ | ? | ? | ? | ? | ? | ◐ | ? |
-|  | Browser preview / verification | ✓ | ? | ✓ | ? | ? | ? | ◐ | ? |
-| context/compaction | AGENTS.md / CLAUDE.md discovery | ✓ | ? | ? | ? | ? | ? | ◐ | ? |
-|  | Automatic context compaction | ✓ | ? | ? | ◐ | ? | ? | ◐ | ? |
-|  | Persistent memory across sessions | ✓ | ? | ? | ? | ? | ? | ◐ | ? |
-|  | Skills (on-demand instruction packs) | ✓ | ? | ✓ | ? | ? | ? | ✓ | ? |
-|  | Token, context and cost reporting | ✓ | ? | ? | ◐ | ◐ | ? | ✓ | ? |
-| sessions/threads | Persistent sessions with resume/continue | ✓ | ? | ? | ✓ | ✓ | ✓ | ✓ | ✓ |
-|  | Fork / branch a session | ✓ | ? | ? | ? | ? | ? | ✓ | ? |
-|  | Checkpoint and rewind files + conversation | ✓ | ? | ✓ | ? | ? | ? | ◐ | ✓ |
-|  | Session export / import | ✓ | ? | ? | ? | ◐ | ? | ? | ? |
-|  | Portable handoff to another agent or provider | ✓ | ? | ? | ? | ? | ? | ◐ | ? |
-|  | Search across past sessions | ✓ | ? | ? | ? | ? | ? | ✓ | ? |
-|  | Commit → thread link (a trailer that names the thread) | ✓ | ? | ? | ? | ✓ | ? | ? | ? |
-| multiplayer | Several humans and agents in one thread | ✓ | ◐ | ◐ | ? | ✓ | ✓ | ? | ? |
-|  | Agent-to-agent messaging, mentions and an attention inbox | ✓ | ? | ? | ? | ? | ◐ | ◐ | ? |
-|  | Remote and phone access to a running harness | ✓ | ? | ✓ | ? | ? | ? | ✓ | ? |
-|  | Backlog / Kanban linked to threads and agents | ✓ | ? | ? | ? | ? | ? | ✓ | ? |
-|  | Spaces: a shared surface where people and agents plan together | ✓ | ? | ? | ? | ✓ | ? | ? | ? |
-| durability | Schedules and automations | ✓ | ? | ✓ | ? | ? | ? | ✓ | ? |
-|  | Background agents with attach / logs / stop | ✓ | ? | ✓ | ? | ◐ | ? | ? | ? |
-| plugins/extensibility | Plugin system | ✓ | ? | ✓ | ◐ | ? | ◐ | ✓ | ? |
-|  | Lifecycle hooks around tools and turns | ✓ | ? | ✓ | ? | ? | ? | ✓ | ? |
-|  | Install / enable / disable plugins from a registry | ✓ | ? | ✓ | ? | ? | ? | ✓ | ? |
-|  | Named profiles: layered settings chosen per invocation, installation or project | ✓ | ? | ? | ◐ | ? | ? | ? | ? |
-| MCP | Use MCP servers (client) | ✓ | ? | ✓ | ✓ | ◐ | ? | ✓ | ? |
-|  | Expose the harness as an MCP server | ✓ | ? | ? | ? | ? | ? | ✓ | ? |
-|  | Agent Client Protocol (ACP) | ✓ | ? | ✓ | ✓ | ? | ? | ✓ | ? |
-| accounts/subscriptions | Multiple model providers | ✓ | ? | ✓ | ? | ✓ | ? | ? | ? |
-|  | Subscription / OAuth login (ChatGPT, Claude, Copilot) | ✓ | ? | ? | ? | ◐ | ? | ✓ | ✓ |
-|  | Several accounts per provider, quota and rotation | ✓ | ? | ? | ? | ✓ | ? | ✓ | ? |
-| UI/CLI | Rich artifacts: HTML/mermaid/image previews, deliverables, whiteboard | ◐ | ? | ✓ | ? | ✓ | ? | ✓ | ? |
-|  | Terminal UI | ✓ | ? | ? | ? | ? | ? | ✓ | ? |
-|  | Desktop and mobile apps | ◐ | ? | ✓ | ? | ✓ | ? | ✓ | ? |
-|  | Doctor and shell completions | ✓ | ? | ? | ? | ? | ? | ✓ | ? |
-| deploy | Per-thread worktree / JJ workspace isolation | ✓ | ✓ | ? | ? | ? | ✓ | ✓ | ? |
-|  | Pull requests and code review | ◐ | ✓ | ✓ | ? | ✓ | ? | ✓ | ? |
-|  | Line comments on an agent diff, sent back to the agent | ✓ | ✓ | ✓ | ? | ? | ? | ✓ | ? |
-|  | Self-hosted server / cloud deploy | ◐ | ? | ? | ? | ? | ? | ✓ | ? |
-|  | Distributed workers (shard tests and runs across machines) | ✓ | ? | ◐ | ? | ? | ? | ? | ? |
-|  | OS sandbox for agent commands | ✓ | ? | ✓ | ? | ? | ? | ✓ | ✓ |
-|  | Isolated workers: microVMs or containers provisioned, forked and released on demand | ✓ | ? | ✓ | ? | ? | ? | ? | ✓ |
-|  | Shared dev-server portals: open a thread’s localhost for its viewers | ◐ | ? | ? | ? | ✓ | ? | ? | ? |
-|  | Sync VCS history (op log, commits, bookmarks) across machines | ✗ | ? | ? | ? | ? | ◐ | ? | ? |
-| evals | Evals and cost measurement of agents and plugins | ◐ | ? | ✓ | ? | ? | ? | ◐ | ? |
-|  | Traces and run inspection | ✓ | ? | ? | ? | ? | ? | ✓ | ? |
-| orchestration | Issue-driven autonomous runs: a tracker item or mention starts an isolated run | ◐ | ? | ✓ | ? | ? | ? | ? | ? |
-|  | Agent organizations: roles, reporting lines, hiring approvals | ◐ | ? | ✓ | ? | ? | ? | ? | ? |
+| Group                  | Feature                                                                             | maocode | Conductor | Cursor | Zed agent | Amp | Delta (Zed) | Factory | boat.dev |
+| ---------------------- | ----------------------------------------------------------------------------------- | ------- | --------- | ------ | --------- | --- | ----------- | ------- | -------- |
+| agent loop             | Turn loop with streaming tool calls                                                 | ✓       | ?         | ✓      | ?         | ?   | ?           | ✓       | ?        |
+|                        | Drive external CLI agents (Claude Code, Codex, …) as runtimes                       | ✓       | ✓         | ?      | ✓         | ?   | ?           | ?       | ?        |
+|                        | Steer, queue and interrupt a running turn                                           | ✓       | ?         | ?      | ?         | ?   | ?           | ✓       | ?        |
+|                        | Subagents and delegation                                                            | ✓       | ?         | ✓      | ?         | ?   | ◐           | ✓       | ?        |
+|                        | Plan / read-only exploration mode                                                   | ✓       | ?         | ✓      | ?         | ?   | ?           | ?       | ?        |
+|                        | Per-session model and reasoning-effort switching                                    | ◐       | ?         | ?      | ?         | ?   | ?           | ◐       | ?        |
+| tools                  | File read/write/edit/patch, shell, grep/glob                                        | ✓       | ?         | ?      | ?         | ?   | ?           | ◐       | ?        |
+|                        | Web search and fetch tools                                                          | ✓       | ?         | ?      | ?         | ?   | ?           | ◐       | ?        |
+|                        | Deferred tool discovery (tool search)                                               | ✓       | ?         | ?      | ?         | ?   | ?           | ◐       | ?        |
+|                        | Browser preview / verification                                                      | ✓       | ?         | ✓      | ?         | ?   | ?           | ◐       | ?        |
+| context/compaction     | AGENTS.md / CLAUDE.md discovery                                                     | ✓       | ?         | ?      | ?         | ?   | ?           | ◐       | ?        |
+|                        | Automatic context compaction                                                        | ✓       | ?         | ?      | ◐         | ?   | ?           | ◐       | ?        |
+|                        | Persistent memory across sessions                                                   | ✓       | ?         | ?      | ?         | ?   | ?           | ◐       | ?        |
+|                        | Skills (on-demand instruction packs)                                                | ✓       | ?         | ✓      | ?         | ?   | ?           | ✓       | ?        |
+|                        | Token, context and cost reporting                                                   | ✓       | ?         | ?      | ◐         | ◐   | ?           | ✓       | ?        |
+| sessions/threads       | Persistent sessions with resume/continue                                            | ✓       | ?         | ?      | ✓         | ✓   | ✓           | ✓       | ✓        |
+|                        | Fork / branch a session                                                             | ✓       | ?         | ?      | ?         | ?   | ?           | ✓       | ?        |
+|                        | Checkpoint and rewind files + conversation                                          | ✓       | ?         | ✓      | ?         | ?   | ?           | ◐       | ✓        |
+|                        | Session export / import                                                             | ✓       | ?         | ?      | ?         | ◐   | ?           | ?       | ?        |
+|                        | Portable handoff to another agent or provider                                       | ✓       | ?         | ?      | ?         | ?   | ?           | ◐       | ?        |
+|                        | Search across past sessions                                                         | ✓       | ?         | ?      | ?         | ?   | ?           | ✓       | ?        |
+|                        | Commit → thread link (a trailer that names the thread)                              | ✓       | ?         | ?      | ?         | ✓   | ?           | ?       | ?        |
+| multiplayer            | Several humans and agents in one thread                                             | ✓       | ◐         | ◐      | ?         | ✓   | ✓           | ?       | ?        |
+|                        | Agent-to-agent messaging, mentions and an attention inbox                           | ✓       | ?         | ?      | ?         | ?   | ◐           | ◐       | ?        |
+|                        | Remote and phone access to a running harness                                        | ✓       | ?         | ✓      | ?         | ?   | ?           | ✓       | ?        |
+|                        | Backlog / Kanban linked to threads and agents                                       | ✓       | ?         | ?      | ?         | ?   | ?           | ✓       | ?        |
+|                        | Spaces: a shared surface where people and agents plan together                      | ✓       | ?         | ?      | ?         | ✓   | ?           | ?       | ?        |
+| durability             | Schedules and automations                                                           | ✓       | ?         | ✓      | ?         | ?   | ?           | ✓       | ?        |
+|                        | Background agents with attach / logs / stop                                         | ✓       | ?         | ✓      | ?         | ◐   | ?           | ?       | ?        |
+| plugins/extensibility  | Plugin system                                                                       | ✓       | ?         | ✓      | ◐         | ?   | ◐           | ✓       | ?        |
+|                        | Lifecycle hooks around tools and turns                                              | ✓       | ?         | ✓      | ?         | ?   | ?           | ✓       | ?        |
+|                        | Install / enable / disable plugins from a registry                                  | ✓       | ?         | ✓      | ?         | ?   | ?           | ✓       | ?        |
+|                        | Named profiles: layered settings chosen per invocation, installation or project     | ✓       | ?         | ?      | ◐         | ?   | ?           | ?       | ?        |
+| MCP                    | Use MCP servers (client)                                                            | ✓       | ?         | ✓      | ✓         | ◐   | ?           | ✓       | ?        |
+|                        | Expose the harness as an MCP server                                                 | ✓       | ?         | ?      | ?         | ?   | ?           | ✓       | ?        |
+|                        | Agent Client Protocol (ACP)                                                         | ✓       | ?         | ✓      | ✓         | ?   | ?           | ✓       | ?        |
+| accounts/subscriptions | Multiple model providers                                                            | ✓       | ?         | ✓      | ?         | ✓   | ?           | ?       | ?        |
+|                        | Subscription / OAuth login (ChatGPT, Claude, Copilot)                               | ✓       | ?         | ?      | ?         | ◐   | ?           | ✓       | ✓        |
+|                        | Several accounts per provider, quota and rotation                                   | ✓       | ?         | ?      | ?         | ✓   | ?           | ✓       | ?        |
+| UI/CLI                 | Rich artifacts: HTML/mermaid/image previews, deliverables, whiteboard               | ◐       | ?         | ✓      | ?         | ✓   | ?           | ✓       | ?        |
+|                        | Terminal UI                                                                         | ✓       | ?         | ?      | ?         | ?   | ?           | ✓       | ?        |
+|                        | Desktop and mobile apps                                                             | ◐       | ?         | ✓      | ?         | ✓   | ?           | ✓       | ?        |
+|                        | Doctor and shell completions                                                        | ✓       | ?         | ?      | ?         | ?   | ?           | ✓       | ?        |
+| deploy                 | Per-thread worktree / JJ workspace isolation                                        | ✓       | ✓         | ?      | ?         | ?   | ✓           | ✓       | ?        |
+|                        | Pull requests and code review                                                       | ◐       | ✓         | ✓      | ?         | ✓   | ?           | ✓       | ?        |
+|                        | Line comments on an agent diff, sent back to the agent                              | ✓       | ✓         | ✓      | ?         | ?   | ?           | ✓       | ?        |
+|                        | Self-hosted server / cloud deploy                                                   | ◐       | ?         | ?      | ?         | ?   | ?           | ✓       | ?        |
+|                        | Distributed workers (shard tests and runs across machines)                          | ✓       | ?         | ◐      | ?         | ?   | ?           | ?       | ?        |
+|                        | OS sandbox for agent commands                                                       | ✓       | ?         | ✓      | ?         | ?   | ?           | ✓       | ✓        |
+|                        | Isolated workers: microVMs or containers provisioned, forked and released on demand | ✓       | ?         | ✓      | ?         | ?   | ?           | ?       | ✓        |
+|                        | Shared dev-server portals: open a thread’s localhost for its viewers                | ◐       | ?         | ?      | ?         | ✓   | ?           | ?       | ?        |
+|                        | Sync VCS history (op log, commits, bookmarks) across machines                       | ✗       | ?         | ?      | ?         | ?   | ◐           | ?       | ?        |
+| evals                  | Evals and cost measurement of agents and plugins                                    | ◐       | ?         | ✓      | ?         | ?   | ?           | ◐       | ?        |
+|                        | Traces and run inspection                                                           | ✓       | ?         | ?      | ?         | ?   | ?           | ✓       | ?        |
+| orchestration          | Issue-driven autonomous runs: a tracker item or mention starts an isolated run      | ◐       | ?         | ✓      | ?         | ?   | ?           | ?       | ?        |
+|                        | Agent organizations: roles, reporting lines, hiring approvals                       | ◐       | ?         | ✓      | ?         | ?   | ?           | ?       | ?        |
 
 ## Capability matrix: Agent systems (Joel Hooks)
 
-| Group | Feature | maocode | rat-stack | Mischief | peons | Rat King | joelclaw |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| agent loop | Steer, queue and interrupt a running turn | ✓ | ? | ? | ? | ? | ✓ |
-| context/compaction | Persistent memory across sessions | ✓ | ? | ? | ? | ? | ✓ |
-|  | Run archive: every agent run, from any harness and machine, captured and hybrid-searchable | ◐ | ? | ? | ? | ? | ✓ |
-|  | Skills (on-demand instruction packs) | ✓ | ? | ? | ? | ? | ✓ |
-| sessions/threads | Persistent sessions with resume/continue | ✓ | ? | ? | ? | ? | ◐ |
-|  | Fork / branch a session | ✓ | ? | ? | ? | ? | ◐ |
-| multiplayer | Federation between independent installations | ✓ | ? | ? | ? | ◐ | ? |
-| durability | Durable runs: journal, crash recovery, approvals that survive restarts | ✓ | ? | ✓ | ◐ | ? | ✓ |
-| plugins/extensibility | Plugin system | ✓ | ? | ? | ◐ | ? | ✓ |
-| MCP | Use MCP servers (client) | ✓ | ? | ? | ? | ✓ | ✓ |
-| accounts/subscriptions | Subscription / OAuth login (ChatGPT, Claude, Copilot) | ✓ | ✓ | ? | ? | ? | ? |
-|  | Model fallback chains | ✓ | ? | ? | ? | ? | ✓ |
-| UI/CLI | Web UI | ✓ | ✓ | ? | ? | ? | ✓ |
-|  | Every capability callable from the CLI (operation registry) | ✓ | ✓ | ✓ | ? | ? | ? |
-|  | Saved workbench layouts and presets per device or user | ✓ | ◐ | ? | ? | ? | ? |
-| codemode | Code mode: the model writes code against the tool/operation registry | ✓ | ✓ | ? | ? | ? | ? |
-|  | Scripted multi-agent workflows (fan-out, pipelines) | ◐ | ? | ? | ✓ | ? | ? |
-| evals | Traces and run inspection | ✓ | ? | ✓ | ? | ? | ✓ |
-| orchestration | Durable work graph: units of work with dependencies, fan-out and gates | ◐ | ? | ✓ | ◐ | ? | ? |
-|  | Agent organizations: roles, reporting lines, hiring approvals | ◐ | ? | ? | ? | ? | ◐ |
-|  | Spend budgets per agent or project with alerts and auto-pause | ✓ | ? | ? | ◐ | ? | ? |
+| Group                  | Feature                                                                                    | maocode | rat-stack | Mischief | peons | Rat King | joelclaw |
+| ---------------------- | ------------------------------------------------------------------------------------------ | ------- | --------- | -------- | ----- | -------- | -------- |
+| agent loop             | Steer, queue and interrupt a running turn                                                  | ✓       | ?         | ?        | ?     | ?        | ✓        |
+| context/compaction     | Persistent memory across sessions                                                          | ✓       | ?         | ?        | ?     | ?        | ✓        |
+|                        | Run archive: every agent run, from any harness and machine, captured and hybrid-searchable | ◐       | ?         | ?        | ?     | ?        | ✓        |
+|                        | Skills (on-demand instruction packs)                                                       | ✓       | ?         | ?        | ?     | ?        | ✓        |
+| sessions/threads       | Persistent sessions with resume/continue                                                   | ✓       | ?         | ?        | ?     | ?        | ◐        |
+|                        | Fork / branch a session                                                                    | ✓       | ?         | ?        | ?     | ?        | ◐        |
+| multiplayer            | Federation between independent installations                                               | ✓       | ?         | ?        | ?     | ◐        | ?        |
+| durability             | Durable runs: journal, crash recovery, approvals that survive restarts                     | ✓       | ?         | ✓        | ◐     | ?        | ✓        |
+| plugins/extensibility  | Plugin system                                                                              | ✓       | ?         | ?        | ◐     | ?        | ✓        |
+| MCP                    | Use MCP servers (client)                                                                   | ✓       | ?         | ?        | ?     | ✓        | ✓        |
+| accounts/subscriptions | Subscription / OAuth login (ChatGPT, Claude, Copilot)                                      | ✓       | ✓         | ?        | ?     | ?        | ?        |
+|                        | Model fallback chains                                                                      | ✓       | ?         | ?        | ?     | ?        | ✓        |
+| UI/CLI                 | Web UI                                                                                     | ✓       | ✓         | ?        | ?     | ?        | ✓        |
+|                        | Every capability callable from the CLI (operation registry)                                | ✓       | ✓         | ✓        | ?     | ?        | ?        |
+|                        | Saved workbench layouts and presets per device or user                                     | ✓       | ◐         | ?        | ?     | ?        | ?        |
+| codemode               | Code mode: the model writes code against the tool/operation registry                       | ✓       | ✓         | ?        | ?     | ?        | ?        |
+|                        | Scripted multi-agent workflows (fan-out, pipelines)                                        | ◐       | ?         | ?        | ✓     | ?        | ?        |
+| evals                  | Traces and run inspection                                                                  | ✓       | ?         | ✓        | ?     | ?        | ✓        |
+| orchestration          | Durable work graph: units of work with dependencies, fan-out and gates                     | ◐       | ?         | ✓        | ◐     | ?        | ?        |
+|                        | Agent organizations: roles, reporting lines, hiring approvals                              | ◐       | ?         | ?        | ?     | ?        | ◐        |
+|                        | Spend budgets per agent or project with alerts and auto-pause                              | ✓       | ?         | ?        | ◐     | ?        | ?        |
 
 ## Capability matrix: VCS tooling
 
-| Group | Feature | maocode | jj-musubi |
-| --- | --- | --- | --- |
-| agent loop | Steer, queue and interrupt a running turn | ✓ | ◐ |
-| sessions/threads | Checkpoint and rewind files + conversation | ✓ | ✗ |
-| accounts/subscriptions | Subscription / OAuth login (ChatGPT, Claude, Copilot) | ✓ | ◐ |
-| deploy | Per-thread worktree / JJ workspace isolation | ✓ | ✓ |
-|  | Sync VCS history (op log, commits, bookmarks) across machines | ✗ | ✓ |
+| Group                  | Feature                                                       | maocode | jj-musubi |
+| ---------------------- | ------------------------------------------------------------- | ------- | --------- |
+| agent loop             | Steer, queue and interrupt a running turn                     | ✓       | ◐         |
+| sessions/threads       | Checkpoint and rewind files + conversation                    | ✓       | ✗         |
+| accounts/subscriptions | Subscription / OAuth login (ChatGPT, Claude, Copilot)         | ✓       | ◐         |
+| deploy                 | Per-thread worktree / JJ workspace isolation                  | ✓       | ✓         |
+|                        | Sync VCS history (op log, commits, bookmarks) across machines | ✗       | ✓         |
 
 ## They have, we don’t (prioritized)
 
@@ -468,6 +468,7 @@ first scan; 1 notable.
 first scan; 8 notable.
 
 Changelog v2.4.1 — 2026-11-23:
+
 - macOS 12 Session Fix: OpenCode can save assistant messages again on the older SQLite version included with macOS 12. (#65771)
 - Config-Only Providers Show Their Models: Providers you set up only in your config, such as Ollama, now show their models in /models without a /connect login. (#65793)
 - Unread /btw Answers: When a side question finishes behind another side-panel tab, its tab shows an unread dot until you open it. (#65821)
@@ -519,6 +520,7 @@ first scan; 5 notable.
 first scan; 0 notable.
 
 Changelog 2.1.332:
+
 - Added skills from MCP servers (beta). They show as server:skill in the / menu; other skills keep their names
 - Added a PreSkillShellCommand hook event that can refuse a skill or command's inline shell commands as it loads; on 2.1.331 and older, a settings file naming it opens a dialog at start
 - Added "Always deliver" to the prompt for held messages from other sessions
@@ -530,6 +532,7 @@ Changelog 2.1.332:
 first scan; 2 notable.
 
 Changelog Unreleased:
+
 - Fix missing command lifecycle events when unified exec cannot create a process, preserving approval rejection and sandbox retry behavior. Thanks @Marvinthebored (#44557).
 
 - `06f334a` Add opt-in shadow intake for Guardian V3 (#63949) (2026-11-25)
@@ -554,6 +557,7 @@ first scan; 3 notable.
 first scan; 3 notable.
 
 Changelog [Unreleased]:
+
 - gc no longer migrates an existing bd database's schema; an operator
 - New cities are born split. gc init now writes a [storage] section
 - It runs conversation lanes and, unless a v2 gap is configured
@@ -599,6 +603,7 @@ first scan; 3 notable.
 first scan; 3 notable.
 
 Changelog 0.17.4 - 2026-11-23:
+
 - Fixed numbered sublists overlapping their text and quotes inside lists overlapping later messages on Android (#10499)
 - Fixed Android terminal input so it asks the keyboard to exclude typed text from personalized learning (#10586)
 - Fixed conversations disappearing when directory capitalization differs on a case-insensitive file system (#10555 by @yzim)
@@ -612,6 +617,7 @@ Changelog 0.17.4 - 2026-11-23:
 first scan; 0 notable.
 
 Changelog Unreleased:
+
 - Merge Workspace Into moves every tab from one workspace into another, from the sidebar or the Workspace menu (#19735)
 - A slider in Settings > Workspace Colors sets how strongly a color fills rows that aren't selected (#21377) -- thanks @mmartinovich for the report!
 - An SSH machine can write to your clipboard over OSC 52 once you allow it, and cmux remembers the choice (#18442) -- thanks @simjak for the report!
@@ -750,6 +756,7 @@ first scan; 3 notable.
 first scan; 1 notable.
 
 Changelog Unreleased:
+
 - Rename a machine with jj config set --user musubi.machine-name : every repo on it
 - Machines in a hive that share a name are all shown with part of their ids, as
 - Every machine and hub must upgrade together: a machine and a hub of releases either side of
@@ -760,5 +767,5 @@ Changelog Unreleased:
 
 Extractors disagree with the curated baseline here; re-check and update `catalog.ts` or the `curated` configuration.
 
-- **Checkpoint and rewind files + conversation** / jj-musubi: extractors now see jj-musubi for this feature: Snapshot limits and cleanup (docs/guides/snapshots.md); Undo across machines (docs/guides/working-across-machines.md); After musubi create --fresh or musubi join --fresh, jj undo  (CHANGELOG.md)
+- **Checkpoint and rewind files + conversation** / jj-musubi: extractors now see jj-musubi for this feature: Snapshot limits and cleanup (docs/guides/snapshots.md); Undo across machines (docs/guides/working-across-machines.md); After musubi create --fresh or musubi join --fresh, jj undo (CHANGELOG.md)
 - **Several humans and agents in one thread** / Codex: extractors now see Codex for this feature: collaboration-mode-templates (codex-rs)

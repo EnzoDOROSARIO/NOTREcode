@@ -26,9 +26,7 @@ export const compile = (): Compilation => {
   const source = SchemaAOTCompiler.compile(targets)
   const milliseconds = performance.now() - started
   // A target that generates nothing leaves the generated module without a `setCompiler` call for it.
-  const refused = all
-    .filter((_, index) => !SchemaAOTCompiler.compile([targets[index]!]).includes('setCompiler('))
-    .map(workload => workload.name)
+  const refused = all.filter((_, index) => !SchemaAOTCompiler.compile([targets[index]!]).includes('setCompiler(')).map(workload => workload.name)
   return {
     source,
     milliseconds: Math.round(milliseconds * 1000) / 1000,

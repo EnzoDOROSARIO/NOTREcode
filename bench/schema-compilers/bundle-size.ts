@@ -154,17 +154,22 @@ const program = Effect.gen(function* () {
 
   const base = sizes.find(size => size.name === 'baseline')
   const kilobytes = (bytes: number) => `${(bytes / 1024).toFixed(1)} KiB`
-  const delta = (value: number, reference: number) => `${value - reference >= 0 ? '+' : ''}${kilobytes(value - reference)} (${reference === 0 ? '—' : `${((value / reference - 1) * 100).toFixed(1)}%`})`
+  const delta = (value: number, reference: number) =>
+    `${value - reference >= 0 ? '+' : ''}${kilobytes(value - reference)} (${reference === 0 ? '—' : `${((value / reference - 1) * 100).toFixed(1)}%`})`
   yield* Console.log('bundle size, tree-shaken ES module with Effect bundled in')
   yield* Console.log(`  ${'entry'.padEnd(16)}${'raw'.padStart(12)}${'minified'.padStart(12)}${'gzip'.padStart(12)}`)
   for (const size of sizes) {
-    yield* Console.log(`  ${size.name.padEnd(16)}${kilobytes(size.raw).padStart(12)}${kilobytes(size.minified).padStart(12)}${kilobytes(size.gzip).padStart(12)}`)
+    yield* Console.log(
+      `  ${size.name.padEnd(16)}${kilobytes(size.raw).padStart(12)}${kilobytes(size.minified).padStart(12)}${kilobytes(size.gzip).padStart(12)}`,
+    )
   }
   if (base !== undefined) {
     yield* Console.log('')
     yield* Console.log('against the baseline, by the compressed size a server sends')
     for (const size of sizes.filter(entry => entry.name !== 'baseline')) {
-      yield* Console.log(`  ${size.name.padEnd(16)} raw ${delta(size.raw, base.raw)}  minified ${delta(size.minified, base.minified)}  gzip ${delta(size.gzip, base.gzip)}`)
+      yield* Console.log(
+        `  ${size.name.padEnd(16)} raw ${delta(size.raw, base.raw)}  minified ${delta(size.minified, base.minified)}  gzip ${delta(size.gzip, base.gzip)}`,
+      )
     }
   }
 

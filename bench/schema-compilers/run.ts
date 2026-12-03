@@ -35,7 +35,9 @@ const flag = (name: string): string | undefined => {
 
 const runCount = Number(flag('--runs') ?? 5)
 const cpus = flag('--cpus') ?? '12-15'
-const only = flag('--only')?.split(',').map(part => part.trim())
+const only = flag('--only')
+  ?.split(',')
+  .map(part => part.trim())
 
 interface Rates {
   readonly perSecond: number
@@ -95,7 +97,10 @@ const program = Effect.gen(function* () {
     `aot build step: ${fixed(compilation.milliseconds, 2)} ms for ${compilation.targets} targets → ${kilobytes(compilation.bytes)} of JavaScript (${compilation.lines} lines); refused: ${compilation.refused.length === 0 ? 'none' : compilation.refused.join(', ')}`,
   )
 
-  const load = yield* fs.readFileString('/proc/loadavg').pipe(Effect.map(text => text.trim()), Effect.orElseSucceed(() => 'unavailable'))
+  const load = yield* fs.readFileString('/proc/loadavg').pipe(
+    Effect.map(text => text.trim()),
+    Effect.orElseSucceed(() => 'unavailable'),
+  )
   const machine = {
     cpus,
     load,
@@ -117,23 +122,37 @@ const program = Effect.gen(function* () {
   const measureVariant = (variant: string, worker: string, prefix: string, run: number) =>
     Effect.gen(function* () {
       const started = yield* Clock.currentTimeMillis
-      const before = yield* fs.readFileString('/proc/loadavg').pipe(Effect.map(text => text.split(' ')[0] ?? '?'), Effect.orElseSucceed(() => '?'))
-      const output = yield* spawner.string(
-        ChildProcess.make('taskset', ['-c', cpus, node, '--expose-gc', new URL(worker, here).pathname, '--variant', variant], {
-          cwd: repo.pathname,
-          stdout: 'pipe',
-          stderr: 'inherit',
-        }),
-      ).pipe(Effect.orElseSucceed(() => ''))
-      const after = yield* fs.readFileString('/proc/loadavg').pipe(Effect.map(text => text.split(' ')[0] ?? '?'), Effect.orElseSucceed(() => '?'))
+      const before = yield* fs.readFileString('/proc/loadavg').pipe(
+        Effect.map(text => text.split(' ')[0] ?? '?'),
+        Effect.orElseSucceed(() => '?'),
+      )
+      const output = yield* spawner
+        .string(
+          ChildProcess.make('taskset', ['-c', cpus, node, '--expose-gc', new URL(worker, here).pathname, '--variant', variant], {
+            cwd: repo.pathname,
+            stdout: 'pipe',
+            stderr: 'inherit',
+          }),
+        )
+        .pipe(Effect.orElseSucceed(() => ''))
+      const after = yield* fs.readFileString('/proc/loadavg').pipe(
+        Effect.map(text => text.split(' ')[0] ?? '?'),
+        Effect.orElseSucceed(() => '?'),
+      )
       const elapsed = (yield* Clock.currentTimeMillis) - started
       const line = output.split('\n').find(entry => entry.startsWith('RESULT '))
       if (line === undefined) {
         const skip = output.split('\n').find(entry => entry.startsWith('SKIP '))
-        return skip === undefined ? ({ variant: `${prefix}${variant}`, error: `no RESULT line in ${elapsed} ms` } as const) : ({ variant: `${prefix}${variant}`, skip } as const)
+        return skip === undefined
+          ? ({ variant: `${prefix}${variant}`, error: `no RESULT line in ${elapsed} ms` } as const)
+          : ({ variant: `${prefix}${variant}`, skip } as const)
       }
       const result = JSON.parse(line.slice('RESULT '.length)) as WorkerResult
-      yield* fs.writeFileString(measurements, `${JSON.stringify({ at: new Date(yield* Clock.currentTimeMillis).toISOString(), machine, run, loadBefore: before, loadAfter: after, result })}\n`, { flag: 'a' })
+      yield* fs.writeFileString(
+        measurements,
+        `${JSON.stringify({ at: new Date(yield* Clock.currentTimeMillis).toISOString(), machine, run, loadBefore: before, loadAfter: after, result })}\n`,
+        { flag: 'a' },
+      )
       return { variant: `${prefix}${variant}`, loadBefore: before, loadAfter: after, result } as const
     })
 
@@ -164,15 +183,12 @@ const program = Effect.gen(function* () {
   ]
   const byVariant = (variant: string) => samples.filter(sample => sample.variant === variant)
   const cold = (variant: string, key: string) => medianOf(byVariant(variant).map(sample => sample.result.coldStart[key]))
-  const firstDecode = (variant: string, workload: string) =>
-    medianOf(byVariant(variant).map(sample => sample.result.coldStart.firstDecode[workload]))
+  const firstDecode = (variant: string, workload: string) => medianOf(byVariant(variant).map(sample => sample.result.coldStart.firstDecode[workload]))
   const rate = (variant: string, workload: string, which: 'valid' | 'invalid', key: keyof Rates) =>
     medianOf(byVariant(variant).map(sample => (which === 'valid' ? sample.result.valid[workload] : sample.result.invalid[workload])?.[key]))
   const allocation = (variant: string, workload: string) => medianOf(byVariant(variant).map(sample => sample.result.allocations[workload]))
-  const heap = (variant: string, key: string) =>
-    medianOf(byVariant(variant).map(sample => (sample.result.memory[key] as { heap?: number } | undefined)?.heap))
-  const workloadsOf = (variant: string): ReadonlyArray<string> =>
-    [...new Set(byVariant(variant).flatMap(sample => Object.keys(sample.result.valid)))]
+  const heap = (variant: string, key: string) => medianOf(byVariant(variant).map(sample => (sample.result.memory[key] as { heap?: number } | undefined)?.heap))
+  const workloadsOf = (variant: string): ReadonlyArray<string> => [...new Set(byVariant(variant).flatMap(sample => Object.keys(sample.result.valid)))]
 
   // --- correctness parity, inside a family: the baseline's value and refusal for every workload it covers -------------
   const mismatches: string[] = []
@@ -184,7 +200,8 @@ const program = Effect.gen(function* () {
       for (const workload of workloadsOf(base)) {
         const mine = byVariant(variant)[0]?.result.correctness[workload]
         const theirs = reference.result.correctness[workload]
-        if (mine !== undefined && JSON.stringify(mine) !== JSON.stringify(theirs)) mismatches.push(`${variant} / ${workload}: ${JSON.stringify(mine).slice(0, 120)} vs ${JSON.stringify(theirs).slice(0, 120)}`)
+        if (mine !== undefined && JSON.stringify(mine) !== JSON.stringify(theirs))
+          mismatches.push(`${variant} / ${workload}: ${JSON.stringify(mine).slice(0, 120)} vs ${JSON.stringify(theirs).slice(0, 120)}`)
       }
     }
   }
@@ -251,10 +268,16 @@ const program = Effect.gen(function* () {
       `  ${variant.padEnd(16)} retained setup ${kilobytes(retained).padStart(11)}  heap at end ${kilobytes(heap(variant, 'final')).padStart(11)}  rare first-use ${fixed(cold(variant, 'rare.firstUseAll'), 2).padStart(6)}  rare second-use ${fixed(cold(variant, 'rare.secondUseAll'), 2).padStart(5)}`,
     )
   }
-  yield* Console.log(`  aot build step: ${fixed(compilation.milliseconds, 2)} ms, ${kilobytes(compilation.bytes)}, refused: ${compilation.refused.length === 0 ? 'none' : compilation.refused.join(', ')}`)
+  yield* Console.log(
+    `  aot build step: ${fixed(compilation.milliseconds, 2)} ms, ${kilobytes(compilation.bytes)}, refused: ${compilation.refused.length === 0 ? 'none' : compilation.refused.join(', ')}`,
+  )
 
   yield* Console.log('')
-  yield* Console.log(mismatches.length === 0 ? 'correctness: every variant matched its baseline value and refusal for all workloads' : `correctness: ${mismatches.length} mismatches\n  ${mismatches.join('\n  ')}`)
+  yield* Console.log(
+    mismatches.length === 0
+      ? 'correctness: every variant matched its baseline value and refusal for all workloads'
+      : `correctness: ${mismatches.length} mismatches\n  ${mismatches.join('\n  ')}`,
+  )
   if (skipped.length > 0) yield* Console.log(`skipped: ${[...new Set(skipped)].join('; ')}`)
 
   // --- persist the aggregate for the README ------------------------------------------------------------------------
@@ -262,7 +285,13 @@ const program = Effect.gen(function* () {
     at: new Date(yield* Clock.currentTimeMillis).toISOString(),
     machine,
     runs: runCount,
-    compilation: { milliseconds: compilation.milliseconds, bytes: compilation.bytes, lines: compilation.lines, targets: compilation.targets, refused: compilation.refused },
+    compilation: {
+      milliseconds: compilation.milliseconds,
+      bytes: compilation.bytes,
+      lines: compilation.lines,
+      targets: compilation.targets,
+      refused: compilation.refused,
+    },
     mismatches,
     workloads: Object.fromEntries(families.map(family => [family.name, family.variants.length === 0 ? [] : workloadsOf(family.baseline)])),
     variants: Object.fromEntries(

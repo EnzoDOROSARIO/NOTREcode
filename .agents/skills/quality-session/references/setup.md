@@ -22,12 +22,12 @@ ls -la ~/.maocode | head -3; pgrep -af 'mao.mjs serve' | head
 
 ## Hosts
 
-| Host | Reach it | Notes |
-| ---- | -------- | ----- |
-| macOS | this machine | `/usr/bin/time -p` for timings; Playwright chromium is already installed |
-| Linux, ssh | `ssh user@worker-a.example` | **`/tmp` is a small tmpfs**: keep worktrees, scratch homes and `node_modules` under `$HOME` (`mktemp -d -p "$HOME" qa-fresh.XXXXXX`) |
-| Linux, DSH remote thread | a DSH agent thread running on that box | how the Linux session ran: it needs neither the Mac's disk nor a tunnel, and hands back the report |
-| Mac → Linux server | Tailscale (`ssh` + `http://100.64.0.5:7397`) | both ends on the same commit; the server binds its tailnet address |
+| Host                     | Reach it                                     | Notes                                                                                                                                |
+| ------------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| macOS                    | this machine                                 | `/usr/bin/time -p` for timings; Playwright chromium is already installed                                                             |
+| Linux, ssh               | `ssh user@worker-a.example`                  | **`/tmp` is a small tmpfs**: keep worktrees, scratch homes and `node_modules` under `$HOME` (`mktemp -d -p "$HOME" qa-fresh.XXXXXX`) |
+| Linux, DSH remote thread | a DSH agent thread running on that box       | how the Linux session ran: it needs neither the Mac's disk nor a tunnel, and hands back the report                                   |
+| Mac → Linux server       | Tailscale (`ssh` + `http://100.64.0.5:7397`) | both ends on the same commit; the server binds its tailnet address                                                                   |
 
 On Linux the checkout is git: `git -C ~/dev/maocode worktree add ~/qa-wt origin/main`, then the same
 `pnpm install --frozen-lockfile` and build. `/usr/bin/time` does not exist there; time a spawn in Python reading
@@ -44,7 +44,7 @@ the fastest way to tell whether a Linux-only failure is the product or your scra
 2. Client: `mao servers add <name> '<#login= link>'` — the pairing stores the token in the secret store, so every later
    command takes `--server <name>` with no URL.
 3. Prove the client really uses the pair: `mao servers list`, then `mao threads list --server <name>` (must fail fast when
-   the server is down, ~0.6 s, with a hint about the *paired* server).
+   the server is down, ~0.6 s, with a hint about the _paired_ server).
 4. Keep the two homes apart in your notes: a request lives in the server's scratch home, so its approval command needs
    `MAOCODE_HOME=<server scratch>` — that mismatch is itself a finding class.
 5. On Linux the token may live in the Secret Service instead of a keychain: `secret-tool` reads its aliases from stderr.

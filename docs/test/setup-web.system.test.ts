@@ -128,13 +128,7 @@ interface SetupSession {
 }
 
 const Body = Schema.Record(Schema.String, Schema.Json)
-const api = (options: {
-  readonly base: string
-  readonly route: string
-  readonly session?: SetupSession
-  readonly body?: unknown
-  readonly origin?: string
-}) =>
+const api = (options: { readonly base: string; readonly route: string; readonly session?: SetupSession; readonly body?: unknown; readonly origin?: string }) =>
   Effect.promise(async () => {
     const session = options.session
     const headers = new Headers()
@@ -185,7 +179,13 @@ describe('mao setup --web', () => {
         const wrongCsrf = yield* api({ ...server, session: { ...session, csrf: 'nope' }, route: 'state' })
         assert.strictEqual(wrongCsrf.status, 403)
         assert.strictEqual(wrongCsrf.body['error'], 'missing or wrong CSRF token')
-        const foreign = yield* api({ ...server, session, route: 'review', body: { target: 'installation', document: exportOf([]) }, origin: 'http://evil.example' })
+        const foreign = yield* api({
+          ...server,
+          session,
+          route: 'review',
+          body: { target: 'installation', document: exportOf([]) },
+          origin: 'http://evil.example',
+        })
         assert.strictEqual(foreign.status, 403)
         assert.strictEqual(foreign.body['error'], 'refused Origin http://evil.example')
 
@@ -315,7 +315,10 @@ describe('mao setup --web', () => {
         yield* Effect.promise(() => page.locator('div[data-plugin="backlog"]').waitFor())
         assert.strictEqual(yield* Effect.promise(() => page.locator('div[data-plugin="advisor"]').count()), 0)
         yield* Effect.promise(() => page.locator('button[data-action="toggle"][data-plugin="backlog"]').click())
-        assert.strictEqual(yield* Effect.promise(() => page.locator('button[data-action="toggle"][data-plugin="backlog"]').getAttribute('aria-pressed')), 'true')
+        assert.strictEqual(
+          yield* Effect.promise(() => page.locator('button[data-action="toggle"][data-plugin="backlog"]').getAttribute('aria-pressed')),
+          'true',
+        )
         yield* Effect.promise(() => page.locator('button[data-action="to-key"]').click())
         yield* Effect.promise(() => page.locator('[data-step="key"][data-state="current"]').waitFor())
         yield* Effect.promise(() => page.locator('button[data-action="skip-key"]').click())

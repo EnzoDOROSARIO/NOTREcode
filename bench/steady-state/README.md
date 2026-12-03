@@ -11,11 +11,11 @@ node bench/steady-state/stream-fanout.ts --subscribers 1 --runs 5
 node bench/steady-state/stream-fanout.ts --subscribers 20 --runs 5
 ```
 
-| Script                  | What runs                                                                                                                                                                                |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `stream-turn.ts`        | `connectLocal` on a file home (SQLite, the bus over `bus_events`), R scripted runs of S model calls, each streaming D text deltas and one `memory_search` call, W `agent.events` readers |
-| `reload-generations.ts` | one runtime watching its home `plugins/`, N edits of a plugin whose setup allocates a ballast; heap after GC per reload                                                                  |
-| `snapshot-merge.ts`     | the web thread view's and the TUI's update for one `messages.watch` snapshot of N messages                                                                                               |
+| Script                  | What runs                                                                                                                                                                                                                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `stream-turn.ts`        | `connectLocal` on a file home (SQLite, the bus over `bus_events`), R scripted runs of S model calls, each streaming D text deltas and one `memory_search` call, W `agent.events` readers                                                                                                                           |
+| `reload-generations.ts` | one runtime watching its home `plugins/`, N edits of a plugin whose setup allocates a ballast; heap after GC per reload                                                                                                                                                                                            |
+| `snapshot-merge.ts`     | the web thread view's and the TUI's update for one `messages.watch` snapshot of N messages                                                                                                                                                                                                                         |
 | `stream-fanout.ts`      | `connectLocal` on a scratch home with the `server` profile, N WebSocket subscribers of one `agent.events` stream over R scripted runs of S model calls, D text deltas each; it prints the deltas each subscriber received against what it should have, so a run nobody consumed is visible instead of looking fast |
 
 ## Measured 2026-11-28
@@ -68,10 +68,10 @@ runtime path runs it.
 Apple Silicon, Node 24, no CPU pinning, `--steps 20 --deltas 40`, median of 3 runs. `stream-fanout.ts` at 1 then 20
 subscribers, before (`agent.events` runs and encodes once per subscriber) and after (`fanout: true` shares one run):
 
-| Change                                              | 1 subscriber | 20 subscribers | Cost of 19 more watchers |
-| --------------------------------------------------- | ------------ | -------------- | ------------------------ |
-| one run and one encoding per stream                 | 346 ms       | 885 ms         | 539 ms                   |
-| after                                               | 264 ms       | 691 ms         | 427 ms                   |
+| Change                              | 1 subscriber | 20 subscribers | Cost of 19 more watchers |
+| ----------------------------------- | ------------ | -------------- | ------------------------ |
+| one run and one encoding per stream | 346 ms       | 885 ms         | 539 ms                   |
+| after                               | 264 ms       | 691 ms         | 427 ms                   |
 
 Same direction as the Linux box the change was found on, smaller magnitude: the scripted run itself dominates this bench
 on a fast machine. Each subscriber received `800/800` deltas (20 × 40) in both cases, which is what makes the wall time

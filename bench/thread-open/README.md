@@ -12,14 +12,14 @@ Seeds a scratch home in `/tmp` with one thread of `messages` messages — each a
 and a 4 KB tool result, and every eighth a human turn with an attachment reference, which is the shape of a long real
 history — then opens `messages.watch` over the local channel (the kernel boundary the transport wraps) and records:
 
-| field | what it is |
-| ----- | ---------- |
-| `openBytes` | UTF-8 bytes of the open's elements, JSON-encoded as the transport puts them in a frame |
-| `firstDataMs` | stream start → the first element (the snapshot) |
-| `decodeMs` | the client's decode of that element with the operation's output codec |
-| `deriveMs` | `timelineItems`, the rows the thread view draws |
-| `deltaEncodeFreshUs`, `deltaEncodeSharedUs` | one live delta encoded with a codec built per element, against one built per operation |
-| `cursorDecodeMs` | a second decode of the page — what the transport paid per element to read the resume cursor before this change |
+| field                                       | what it is                                                                                                     |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `openBytes`                                 | UTF-8 bytes of the open's elements, JSON-encoded as the transport puts them in a frame                         |
+| `firstDataMs`                               | stream start → the first element (the snapshot)                                                                |
+| `decodeMs`                                  | the client's decode of that element with the operation's output codec                                          |
+| `deriveMs`                                  | `timelineItems`, the rows the thread view draws                                                                |
+| `deltaEncodeFreshUs`, `deltaEncodeSharedUs` | one live delta encoded with a codec built per element, against one built per operation                         |
+| `cursorDecodeMs`                            | a second decode of the page — what the transport paid per element to read the resume cursor before this change |
 
 Omit `tail` for the unbounded open (the shape an older client asks for), or pass `tail: 80` for the bounded first page.
 JSON line, no timing assertion. Each configuration is run three times; the medians are below.
@@ -31,32 +31,32 @@ Hardware: AMD Ryzen 7 3800X (8 cores, 16 threads), 25 GB RAM, WSL2 on Linux 6.18
 
 2 000 messages (7.8 MB of history), medians of three runs each:
 
-| | all messages (before) | newest 80 (after) | change |
-| - | --------------------- | ----------------- | ------ |
-| open payload | 7 844 277 B | 314 259 B | **25×** smaller |
-| time to first data | 100.4 ms | 10.1 ms | 10× faster |
-| client decode | 14.3 ms | 0.8 ms | 18× faster |
-| timeline derive | 7.8 ms | 0.3 ms | 26× faster |
-| second decode for the cursor | 15.1 ms | 0.9 ms | the transport no longer does it at all |
+|                              | all messages (before) | newest 80 (after) | change                                 |
+| ---------------------------- | --------------------- | ----------------- | -------------------------------------- |
+| open payload                 | 7 844 277 B           | 314 259 B         | **25×** smaller                        |
+| time to first data           | 100.4 ms              | 10.1 ms           | 10× faster                             |
+| client decode                | 14.3 ms               | 0.8 ms            | 18× faster                             |
+| timeline derive              | 7.8 ms                | 0.3 ms            | 26× faster                             |
+| second decode for the cursor | 15.1 ms               | 0.9 ms            | the transport no longer does it at all |
 
 500 messages (2.0 MB), medians of three runs each:
 
-| | all messages (before) | newest 80 (after) | change |
-| - | --------------------- | ----------------- | ------ |
-| open payload | 1 956 360 B | 313 567 B | 6.2× smaller |
-| time to first data | 27.3 ms | 8.3 ms | 3.3× faster |
-| client decode | 3.4 ms | 0.8 ms | 4× faster |
-| timeline derive | 1.4 ms | 0.3 ms | 5× faster |
+|                    | all messages (before) | newest 80 (after) | change       |
+| ------------------ | --------------------- | ----------------- | ------------ |
+| open payload       | 1 956 360 B           | 313 567 B         | 6.2× smaller |
+| time to first data | 27.3 ms               | 8.3 ms            | 3.3× faster  |
+| client decode      | 3.4 ms                | 0.8 ms            | 4× faster    |
+| timeline derive    | 1.4 ms                | 0.3 ms            | 5× faster    |
 
 Payload bytes are exact and repeat run to run. The timings drift with what else the machine runs: the same 2 000-message
 pair measured 55.2 ms against 4.4 ms earlier in the same session, at load average 3.5 against 11.1 for the run above, so
-read the *ratio* in one row, never a single number across rows.
+read the _ratio_ in one row, never a single number across rows.
 
 The page is 313–314 KB whatever the history behind it: 80 messages of this shape. That is the point — the open no longer
 scales with the thread.
 
 `deltaEncodeFreshUs` and `deltaEncodeSharedUs` stay within noise of each other (8–12 µs on every run): a per-element
-codec build was never the cost worth chasing. What a second codec cost was the *decode* it forced on every element — the
+codec build was never the cost worth chasing. What a second codec cost was the _decode_ it forced on every element — the
 last row of the first table — and that decode is gone from the wire path.
 
 ## What changed

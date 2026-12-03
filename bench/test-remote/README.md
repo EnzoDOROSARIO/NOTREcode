@@ -43,14 +43,14 @@ time and no slowest file to record — only the reason.
 
 One command per row. "unreachable" is a `connect` timeout on the port, not an auth refusal:
 
-| target                             | address                             | `:22`       | verdict                                                                                                       |
-| ---------------------------------- | ----------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------- |
-| `emi-fixe`                         | `100.118.78.54` (`emi@emi-fixe`)    | unreachable | the 2026-11-29 PowerShell default-shell fix never landed: `ssh emi@emi-fixe` no longer answers at all         |
-| `actual`                           | `100.84.196.80`                     | unreachable | tailscale `ping` answers in 2 ms; `:22` over the tailnet is dropped                                            |
-| `ops-pi`, `raspberrypi`, `dokploy` | `100.74.173.9`, `100.79.137.75`, `100.90.142.88` | unreachable | same: tailscale transport up, `:22` dropped                                                        |
-| `m1-perso`                         | `100.107.228.50`                    | unreachable | tailscale `ping` 62 ms, `:22` dropped; and it is a Mac, so it is no second Linux worker either                  |
-| `actual`, `m1-perso`               | `192.168.1.37`, `192.168.1.24` (LAN) | open        | `Permission denied (publickey)`: the LAN path works, the coordinator holds no key to walk it                    |
-| coordinator itself                 | `cachyos-x8664-alex`, `192.168.1.78` | —           | load average 12.24 / 10.75 / 11.52 after 3 d 20 h up: not an idle coordinator                                   |
+| target                             | address                                          | `:22`       | verdict                                                                                               |
+| ---------------------------------- | ------------------------------------------------ | ----------- | ----------------------------------------------------------------------------------------------------- |
+| `emi-fixe`                         | `100.118.78.54` (`emi@emi-fixe`)                 | unreachable | the 2026-11-29 PowerShell default-shell fix never landed: `ssh emi@emi-fixe` no longer answers at all |
+| `actual`                           | `100.84.196.80`                                  | unreachable | tailscale `ping` answers in 2 ms; `:22` over the tailnet is dropped                                   |
+| `ops-pi`, `raspberrypi`, `dokploy` | `100.74.173.9`, `100.79.137.75`, `100.90.142.88` | unreachable | same: tailscale transport up, `:22` dropped                                                           |
+| `m1-perso`                         | `100.107.228.50`                                 | unreachable | tailscale `ping` 62 ms, `:22` dropped; and it is a Mac, so it is no second Linux worker either        |
+| `actual`, `m1-perso`               | `192.168.1.37`, `192.168.1.24` (LAN)             | open        | `Permission denied (publickey)`: the LAN path works, the coordinator holds no key to walk it          |
+| coordinator itself                 | `cachyos-x8664-alex`, `192.168.1.78`             | —           | load average 12.24 / 10.75 / 11.52 after 3 d 20 h up: not an idle coordinator                         |
 
 The key is the blocker, and it is outside the workspace: `~/.ssh` here holds `authorized_keys`, `config`, `known_hosts*`
 and the GitHub deploy key `maocode_deploy`. `id_ed25519` — the one the `Host *` block names, hence ssh's `no such
@@ -82,11 +82,11 @@ in this order, so a worker that fails one costs a message in the report and neve
 `node bench/test-remote/probe.ts m1=astahmer@m1-perso cachyos=astahmer@cachyos-x8664-alex emi=emi@emi-fixe`, exit 1
 (4 failing steps):
 
-| host                  | posix shell       | GNU tools                    | not this host          | `/tmp` space  |
-| --------------------- | ----------------- | ---------------------------- | ---------------------- | ------------- |
-| `m1-perso`            | ok: `/bin/zsh`    | ok: GNU tar 1.35             | **no**: it is this Mac | ok: 24 GiB    |
-| `cachyos-x8664-alex`  | ok: `/bin/bash`   | ok: GNU tar 1.35             | ok                     | **no**: 877 MiB |
-| `emi-fixe` (Windows)  | **no**: PowerShell | **no**: nothing on PATH     | ok                     | **no**: no `df` |
+| host                 | posix shell        | GNU tools               | not this host          | `/tmp` space    |
+| -------------------- | ------------------ | ----------------------- | ---------------------- | --------------- |
+| `m1-perso`           | ok: `/bin/zsh`     | ok: GNU tar 1.35        | **no**: it is this Mac | ok: 24 GiB      |
+| `cachyos-x8664-alex` | ok: `/bin/bash`    | ok: GNU tar 1.35        | ok                     | **no**: 877 MiB |
+| `emi-fixe` (Windows) | **no**: PowerShell | **no**: nothing on PATH | ok                     | **no**: no `df` |
 
 Each failure, as the run and the probe reported it:
 
@@ -110,7 +110,7 @@ key; `dokploy-ubuntu-4gb-fsn1-2` fails host-key verification.
 
 1. `emi-fixe`: point the Windows OpenSSH default shell at bash (or expose WSL's sshd on a port of its own) — then it is
    a ready 16-core worker, no repository change.
-2. `m1-perso`: use a second *machine* instead of this Mac; nothing in the harness can make the coordinator's own host a
+2. `m1-perso`: use a second _machine_ instead of this Mac; nothing in the harness can make the coordinator's own host a
    worker.
 3. `cachyos-x8664-alex`: free its `/tmp` — then it is a ready 12-core worker. Letting the worker bootstrap honour
    `TMPDIR` would need a change in `tooling/test-remote/main.ts`, outside this bench.

@@ -107,11 +107,7 @@ const main = async () => {
   const bound: Bound[] = (fixtures.workloads() as ReadonlyArray<Fixture>).map(workload => {
     const codec = workload.codec as Schema.Codec<unknown, unknown>
     const run: (input: unknown) => unknown =
-      workload.kind === 'encode'
-        ? SchemaModule.encodeSync(codec)
-        : workload.kind === 'is'
-          ? SchemaModule.is(codec)
-          : SchemaModule.decodeUnknownSync(codec)
+      workload.kind === 'encode' ? SchemaModule.encodeSync(codec) : workload.kind === 'is' ? SchemaModule.is(codec) : SchemaModule.decodeUnknownSync(codec)
     return { name: workload.name, run, valid: workload.valid, invalid: workload.invalid }
   })
   clock('bind', started)
@@ -160,7 +156,7 @@ const main = async () => {
   }
 
   // --- what a global enable costs schemas that are never reused ------------------------------------------------------
-  const rareRuns = fixtures.rareSchemas().map((schema) => SchemaModule.decodeUnknownSync(schema))
+  const rareRuns = fixtures.rareSchemas().map(schema => SchemaModule.decodeUnknownSync(schema))
   const rareFirst = performance.now()
   for (const run of rareRuns) run(fixtures.rarePayload)
   timings['rare.firstUseAll'] = Math.round((performance.now() - rareFirst) * 1000) / 1000
@@ -174,10 +170,7 @@ const main = async () => {
   // package's exports, so a compiled decoder is observable only through the throughput and first-use numbers above.
   // `run.ts` records which targets AOT refused, which is observable from `SchemaAOTCompiler.compile`.
 
-  const beforeFirstValue = ['import.effect', 'import.compiler', 'import.fixtures', 'setup', 'bind'].reduce(
-    (sum, key) => sum + (timings[key] ?? 0),
-    0,
-  )
+  const beforeFirstValue = ['import.effect', 'import.compiler', 'import.fixtures', 'setup', 'bind'].reduce((sum, key) => sum + (timings[key] ?? 0), 0)
 
   console.log(
     `RESULT ${JSON.stringify({

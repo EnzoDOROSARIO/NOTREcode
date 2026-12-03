@@ -45,10 +45,7 @@ const percentile = (sorted: Float64Array, fraction: number): number => {
  * The deadline is checked every 64 calls rather than every call, so a sub-microsecond workload does not pay clock
  * arithmetic on every op. Every variant pays the same timer overhead, which is what keeps the comparison fair.
  */
-export const measure = (
-  call: () => unknown,
-  options: { readonly warmupMs: number; readonly measureMs: number; readonly maxSamples: number },
-): Rates => {
+export const measure = (call: () => unknown, options: { readonly warmupMs: number; readonly measureMs: number; readonly maxSamples: number }): Rates => {
   const warmupEnd = performance.now() + options.warmupMs
   while (performance.now() < warmupEnd) call()
   const samples = new Float64Array(options.maxSamples)
@@ -87,7 +84,7 @@ export const measure = (
  * `JSON.stringify` preserves key order and distinguishes `undefined`, so it is the cheapest exact enough digest here.
  */
 const digest = (value: unknown): string => {
-  const text = typeof value === 'string' ? value : JSON.stringify(value) ?? String(value)
+  const text = typeof value === 'string' ? value : (JSON.stringify(value) ?? String(value))
   return text.length > 400 ? `${text.slice(0, 400)}…${text.length}` : text
 }
 

@@ -64,7 +64,8 @@ const ssh = (target: string, script: string) =>
   })
 
 /** The last line that says something: OpenSSH writes its warnings to stderr, the answer usually to stdout. */
-const answer = (run: { readonly stdout: string; readonly stderr: string }) => run.stdout.split('\n').filter(Boolean).at(-1) ?? run.stderr.split('\n').filter(Boolean).at(-1) ?? ''
+const answer = (run: { readonly stdout: string; readonly stderr: string }) =>
+  run.stdout.split('\n').filter(Boolean).at(-1) ?? run.stderr.split('\n').filter(Boolean).at(-1) ?? ''
 
 /**
  * Step 1: the run hands the worker one multi-line POSIX script. Any of sh, bash or zsh runs it; PowerShell and cmd do
@@ -80,7 +81,10 @@ const loginShell = (worker: Worker) =>
         )
       return run.stdout.includes('arithmetic=2')
         ? ok(run.stdout.replace('shell=', 'shell ').replace(' arithmetic=', ', arithmetic '))
-        : failed(`it answers "${run.stdout || answer(run)}", which is not a POSIX shell`, `Point the account's shell, or the SSH server's default shell, at sh, bash or zsh on ${worker.sshTarget}.`)
+        : failed(
+            `it answers "${run.stdout || answer(run)}", which is not a POSIX shell`,
+            `Point the account's shell, or the SSH server's default shell, at sh, bash or zsh on ${worker.sshTarget}.`,
+          )
     }),
   )
 
@@ -98,7 +102,10 @@ const tools = (worker: Worker) =>
       const version = run.stdout.split('\n').find(line => line.startsWith('tar=')) ?? 'tar=?'
       return version.includes('GNU tar')
         ? ok(version.slice(4))
-        : failed(`${version.slice(4)}: the BSD tar cannot read the dependency cache`, 'Put GNU tar first on the PATH: `worker.sh` extracts the cache with `--null -T -`.')
+        : failed(
+            `${version.slice(4)}: the BSD tar cannot read the dependency cache`,
+            'Put GNU tar first on the PATH: `worker.sh` extracts the cache with `--null -T -`.',
+          )
     }),
   )
 
@@ -162,7 +169,9 @@ const program = Effect.gen(function* () {
       if (check._tag === 'Failed') yield* Console.log(`  ${''.padEnd(16)} next: ${check.hint}`)
     }
   }
-  yield* Console.log(`\n${failedSteps === 0 ? 'every worker is ready for `pnpm run test:remote`' : `${failedSteps} failing step${failedSteps === 1 ? '' : 's'} before a run can start`}`)
+  yield* Console.log(
+    `\n${failedSteps === 0 ? 'every worker is ready for `pnpm run test:remote`' : `${failedSteps} failing step${failedSteps === 1 ? '' : 's'} before a run can start`}`,
+  )
   return failedSteps === 0 ? 0 : 1
 })
 

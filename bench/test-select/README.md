@@ -228,26 +228,26 @@ Medians over the warm samples (the module and added-test-file cases have three; 
 gate runs is a full run). `select s` is only measured where the gate answers without running; `run s` is the real run of
 exactly what it picked; `red` counts failures in that run, most of them the host's baseline.
 
-| case          | gate                    | picked | select s | run s | CPU s | red | exit | fallback   |
-| ------------- | ----------------------- | ------ | -------- | ----- | ----- | --- | ---- | ---------- |
-| module        | `related --run`         | 33     | fused    | 15.1  | 57.4  | 0   | 0    | —          |
-| module        | `run --changed`         | 33     | 0.48     | 12.2  | 53.2  | 0   | 0    | —          |
-| module        | `test:select`           | 33     | 1.17     | 13.9  | 56.2  | 0   | 0    | —          |
-| config        | `related --run`         | 1445   | fused    | 528.9 | 2736  | 39  | 1    | —          |
-| config        | `run --changed`         | 1445   | 0.39     | 465.0 | 2418  | 37  | 1    | —          |
-| config        | `test:select`           | all    | 0.61     | 511.5 | 2665  | 40  | 1    | `toolchain`|
-| global setup  | `related --run`         | 1445   | fused    | 432.0 | 2322  | 37  | 1    | —          |
-| global setup  | `run --changed`         | 1445   | 0.41     | 439.8 | 2382  | 38  | 1    | —          |
-| global setup  | `test:select`           | all    | 0.54     | 509.6 | 2634  | 37  | 1    | `toolchain`|
-| added test    | `related --run`         | 1      | fused    | 2.16  | 3.5   | 0   | 0    | —          |
-| added test    | `run --changed`         | 1      | 0.43     | 2.19  | 4.2   | 0   | 0    | —          |
-| added test    | `test:select`           | **0**  | 0.90     | 445.7 | 2372  | 36  | 1    | —          |
-| known red     | `related --run`         | 1      | fused    | 2.15  | 3.5   | 1   | 1    | —          |
-| known red     | `run --changed`         | 1      | 0.43     | 2.19  | 4.2   | 1   | 1    | —          |
-| known red     | `test:select`           | **0**  | 0.90     | 435.7 | 2346  | 38  | 1    | —          |
-| cold/no map   | `test:select`           | all    | 0.43     | 429.8 | 2502  | 36  | 1    | `no-record`|
-| cold/no map   | `related --run`         | 1445   | fused    | 461.7 | 2591  | 36  | 1    | —          |
-| cold/no map   | `run --changed`         | 1445   | 0.39     | 449.0 | 2565  | 38  | 1    | —          |
+| case         | gate            | picked | select s | run s | CPU s | red | exit | fallback    |
+| ------------ | --------------- | ------ | -------- | ----- | ----- | --- | ---- | ----------- |
+| module       | `related --run` | 33     | fused    | 15.1  | 57.4  | 0   | 0    | —           |
+| module       | `run --changed` | 33     | 0.48     | 12.2  | 53.2  | 0   | 0    | —           |
+| module       | `test:select`   | 33     | 1.17     | 13.9  | 56.2  | 0   | 0    | —           |
+| config       | `related --run` | 1445   | fused    | 528.9 | 2736  | 39  | 1    | —           |
+| config       | `run --changed` | 1445   | 0.39     | 465.0 | 2418  | 37  | 1    | —           |
+| config       | `test:select`   | all    | 0.61     | 511.5 | 2665  | 40  | 1    | `toolchain` |
+| global setup | `related --run` | 1445   | fused    | 432.0 | 2322  | 37  | 1    | —           |
+| global setup | `run --changed` | 1445   | 0.41     | 439.8 | 2382  | 38  | 1    | —           |
+| global setup | `test:select`   | all    | 0.54     | 509.6 | 2634  | 37  | 1    | `toolchain` |
+| added test   | `related --run` | 1      | fused    | 2.16  | 3.5   | 0   | 0    | —           |
+| added test   | `run --changed` | 1      | 0.43     | 2.19  | 4.2   | 0   | 0    | —           |
+| added test   | `test:select`   | **0**  | 0.90     | 445.7 | 2372  | 36  | 1    | —           |
+| known red    | `related --run` | 1      | fused    | 2.15  | 3.5   | 1   | 1    | —           |
+| known red    | `run --changed` | 1      | 0.43     | 2.19  | 4.2   | 1   | 1    | —           |
+| known red    | `test:select`   | **0**  | 0.90     | 435.7 | 2346  | 38  | 1    | —           |
+| cold/no map  | `test:select`   | all    | 0.43     | 429.8 | 2502  | 36  | 1    | `no-record` |
+| cold/no map  | `related --run` | 1445   | fused    | 461.7 | 2591  | 36  | 1    | —           |
+| cold/no map  | `run --changed` | 1445   | 0.39     | 449.0 | 2565  | 38  | 1    | —           |
 
 Controls: the cold record (record and transform cache removed) is one full run, **1 445 files, 685 s wall, 3 423 s CPU,
 40 failed**, and it writes the record for 1 445 files. Warm full runs — the added-test-file gate that fell through to
@@ -288,7 +288,7 @@ the whole project, and the known-red control — cost 437–459 s wall and 2 346
    ground truth honest, and this one needed a reproduction pass. A gate is only as safe as the red you planted in it.
 6. **What the harness refuses to report.** A red that does not reproduce is not a gate's miss (37 of 40 did reproduce,
    the rest were load); a row without its selection or run seconds is not a measurement; a gate that ran nothing is
-   "claims empty" and fails the scorecard; a gate that named nothing while the whole project ran is an *anomaly* — the
+   "claims empty" and fails the scorecard; a gate that named nothing while the whole project ran is an _anomaly_ — the
    cost is real, the answer is not a lie. `test_gates.py` pins each of those rules on fixture rows, so the scorecard
    cannot be tuned by editing the results file.
 

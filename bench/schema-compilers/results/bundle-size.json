@@ -32,11 +32,5 @@
       "gzip": 23781
     }
   ],
-  "entries": [
-    "baseline",
-    "jit-global",
-    "jit-selective",
-    "aot",
-    "zod-mirror"
-  ]
+  "entries": ["baseline", "jit-global", "jit-selective", "aot", "zod-mirror"]
 }

@@ -111,8 +111,7 @@ const settled: MoveFacts = {
 const stateOf = (facts: MoveFacts) => moveVerdict(facts).state
 const reasonsOf = (facts: MoveFacts) => moveVerdict(facts).reasons.join(' ')
 
-const isRecord = (value: Json): value is Readonly<Record<string, Json>> =>
-  typeof value === 'object' && value !== null && !globalThis.Array.isArray(value)
+const isRecord = (value: Json): value is Readonly<Record<string, Json>> => typeof value === 'object' && value !== null && !globalThis.Array.isArray(value)
 
 /** One JSON object: what a `--json` answer is, or a failure naming what came back instead. */
 const objectOf = (payload: Json, what: string): Readonly<Record<string, Json>> => {
@@ -197,7 +196,8 @@ const joinCommandOf = (stdout: string) => {
 const ssh = (host: Host, command: string, cwd: string) =>
   run('ssh', ['-4', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', host.target, command], { cwd, timeout: '3 minutes' })
 
-const sshSucceeded = (host: Host, command: string, cwd: string, what: string) => Effect.flatMap(ssh(host, command, cwd), ran => succeeded(ran, `${what} (${host.target})`))
+const sshSucceeded = (host: Host, command: string, cwd: string, what: string) =>
+  Effect.flatMap(ssh(host, command, cwd), ran => succeeded(ran, `${what} (${host.target})`))
 
 /** The same digest both sides, whatever the platform calls the tool. */
 const digestCommand = (file: string) => `if command -v shasum >/dev/null; then shasum -a 256 ${file}; else sha256sum ${file}; fi`
@@ -214,7 +214,10 @@ const hashOn = (host: Host | 'here', file: string, cwd: string) => {
 
 /** The dirty change's identity on a machine: the JJ change id, which no ordinary file copy can invent. */
 const changeIdOn = (host: Host | 'here', workspace: string, cwd: string) => {
-  const ran = host === 'here' ? run('jj', ['log', '--no-graph', '-r', '@', '-T', 'change_id.short()'], { cwd: workspace }) : ssh(host, `cd ${workspace} && jj log --no-graph -r @ -T 'change_id.short()'`, cwd)
+  const ran =
+    host === 'here'
+      ? run('jj', ['log', '--no-graph', '-r', '@', '-T', 'change_id.short()'], { cwd: workspace })
+      : ssh(host, `cd ${workspace} && jj log --no-graph -r @ -T 'change_id.short()'`, cwd)
   return Effect.map(ran, result => {
     const id = result.stdout.trim()
     assert.match(id, /^[a-z0-9]{4,}$/u, `no change id on ${host === 'here' ? 'this machine' : host.target}: ${result.stdout}${result.stderr}`)
@@ -232,39 +235,41 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
    * named mutation for the red record is an early `return { state: facts.phase }` in `moveVerdict`: it turns `drained`
    * into a pass while a cleanup receipt is still owed, and the last case here goes red.
    */
-  it.live('a wrong target, a busy target, lost scratch, a cursor behind the checkpoint and a state of drained while cleanup is pending each refuse the move', () =>
-    Effect.sync(() => {
-      assert.strictEqual(stateOf(settled), 'moved', 'a settled move is a move')
+  it.live(
+    'a wrong target, a busy target, lost scratch, a cursor behind the checkpoint and a state of drained while cleanup is pending each refuse the move',
+    () =>
+      Effect.sync(() => {
+        assert.strictEqual(stateOf(settled), 'moved', 'a settled move is a move')
 
-      // Two hosts of one platform prove nothing about case-sensitivity or path semantics: never a pass.
-      assert.strictEqual(stateOf({ ...settled, targetPlatform: 'linux' }), 'blocked')
-      assert.match(reasonsOf({ ...settled, targetPlatform: 'linux' }), /same-platform linux/u)
+        // Two hosts of one platform prove nothing about case-sensitivity or path semantics: never a pass.
+        assert.strictEqual(stateOf({ ...settled, targetPlatform: 'linux' }), 'blocked')
+        assert.match(reasonsOf({ ...settled, targetPlatform: 'linux' }), /same-platform linux/u)
 
-      // The owner is playing a game on the target: nothing new starts there, and no drain may pick it.
-      assert.strictEqual(stateOf({ ...settled, targetBusy: true }), 'blocked')
-      assert.match(reasonsOf({ ...settled, targetBusy: true }), /target-busy/u)
-      assert.strictEqual(stateOf({ ...settled, targetDraining: true }), 'blocked')
+        // The owner is playing a game on the target: nothing new starts there, and no drain may pick it.
+        assert.strictEqual(stateOf({ ...settled, targetBusy: true }), 'blocked')
+        assert.match(reasonsOf({ ...settled, targetBusy: true }), /target-busy/u)
+        assert.strictEqual(stateOf({ ...settled, targetDraining: true }), 'blocked')
 
-      // A declared scratch resource the target cannot rebuild fails the move before the cutover, not after it.
-      assert.strictEqual(stateOf({ ...settled, missingScratch: ['postgres/data'] }), 'blocked')
-      assert.match(reasonsOf({ ...settled, missingScratch: ['postgres/data'] }), /scratch-missing postgres\/data/u)
+        // A declared scratch resource the target cannot rebuild fails the move before the cutover, not after it.
+        assert.strictEqual(stateOf({ ...settled, missingScratch: ['postgres/data'] }), 'blocked')
+        assert.match(reasonsOf({ ...settled, missingScratch: ['postgres/data'] }), /scratch-missing postgres\/data/u)
 
-      // Resuming from behind the checkpoint replays what the home already committed.
-      assert.strictEqual(stateOf({ ...settled, restoredCursor: { bus: 41, journal: 12 } }), 'blocked')
-      assert.match(reasonsOf({ ...settled, restoredCursor: { bus: 41, journal: 12 } }), /cursor-behind bus 41 < 43/u)
-      assert.strictEqual(stateOf({ ...settled, restoredCursor: { bus: 43, journal: 11 } }), 'blocked')
+        // Resuming from behind the checkpoint replays what the home already committed.
+        assert.strictEqual(stateOf({ ...settled, restoredCursor: { bus: 41, journal: 12 } }), 'blocked')
+        assert.match(reasonsOf({ ...settled, restoredCursor: { bus: 41, journal: 12 } }), /cursor-behind bus 41 < 43/u)
+        assert.strictEqual(stateOf({ ...settled, restoredCursor: { bus: 43, journal: 11 } }), 'blocked')
 
-      // A source that still holds a writer may not hand the workspace over.
-      assert.strictEqual(stateOf({ ...settled, sourceWriters: ['run r-1'] }), 'blocked')
-      assert.match(reasonsOf({ ...settled, sourceWriters: ['run r-1'] }), /source-live run r-1/u)
+        // A source that still holds a writer may not hand the workspace over.
+        assert.strictEqual(stateOf({ ...settled, sourceWriters: ['run r-1'] }), 'blocked')
+        assert.match(reasonsOf({ ...settled, sourceWriters: ['run r-1'] }), /source-live run r-1/u)
 
-      // The trap: the product says drained and the source still owes its spool. Not finished, not safe to stop.
-      const eager = { ...settled, phase: 'drained', pendingCleanup: ['source spool'] }
-      assert.strictEqual(stateOf(eager), 'cleanup-pending', 'drained with a pending cleanup receipt is cleanup pending')
-      assert.match(reasonsOf(eager), /cleanup-pending source spool/u)
-      assert.strictEqual(stateOf({ ...settled, phase: 'drained' }), 'drained', 'a clean finish-only drain is safe to stop')
-      assert.strictEqual(stateOf({ ...settled, phase: 'moving' }), 'blocked', 'a drain in flight has moved nothing yet')
-    }),
+        // The trap: the product says drained and the source still owes its spool. Not finished, not safe to stop.
+        const eager = { ...settled, phase: 'drained', pendingCleanup: ['source spool'] }
+        assert.strictEqual(stateOf(eager), 'cleanup-pending', 'drained with a pending cleanup receipt is cleanup pending')
+        assert.match(reasonsOf(eager), /cleanup-pending source spool/u)
+        assert.strictEqual(stateOf({ ...settled, phase: 'drained' }), 'drained', 'a clean finish-only drain is safe to stop')
+        assert.strictEqual(stateOf({ ...settled, phase: 'moving' }), 'blocked', 'a drain in flight has moved nothing yet')
+      }),
   )
 
   /**
@@ -302,8 +307,7 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
           'probe the second machine',
         )
         const [targetPlatform = '', targetNode = '', targetJj = ''] = probe.stdout.trim().split('|')
-        const here =
-          globalThis.process.platform === 'darwin' ? 'Darwin' : globalThis.process.platform === 'linux' ? 'Linux' : globalThis.process.platform
+        const here = globalThis.process.platform === 'darwin' ? 'Darwin' : globalThis.process.platform === 'linux' ? 'Linux' : globalThis.process.platform
         const host: Host = { ...probeHost, platform: targetPlatform, nodeVersion: targetNode, jjVersion: targetJj }
         assert.notStrictEqual(targetPlatform, here, `a move needs two platforms: ${here} to ${targetPlatform} proves nothing this gate is for`)
         assert.notStrictEqual(targetJj, 'none', `${settings.target} has no jj, so its restored workspace cannot be read back`)
@@ -354,10 +358,7 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
         assert.include(listed.stdout, targetId)
         assert.isTrue(yield* fs.exists(path.join(home.home, 'data', 'maocode.sqlite')), 'the home holds the store')
         for (const workerId of [sourceId, targetId]) {
-          assert.isFalse(
-            yield* fs.exists(path.join(home.root, workerId, 'data', 'maocode.sqlite')),
-            `worker ${workerId} must not hold a store of its own`,
-          )
+          assert.isFalse(yield* fs.exists(path.join(home.root, workerId, 'data', 'maocode.sqlite')), `worker ${workerId} must not hold a store of its own`)
         }
 
         // A dirty workspace on the case-sensitive machine: two names a case-insensitive one cannot hold, plus edits.
@@ -447,7 +448,11 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
 
         // Safe to stop: a finish-only drain ends with nothing outstanding and leaves no live process behind it.
         const finished = yield* maoOk(cli, home, ['fleet', 'drain', targetId, '--confirm', '--request-id', 'hh14-finish', '--json'], secret)
-        assert.match(finished.stdout, /"(outstanding|pending|cleanup)"\s*:\s*(0|\[\])/u, `a finish-only drain ends with nothing outstanding: ${finished.stdout}`)
+        assert.match(
+          finished.stdout,
+          /"(outstanding|pending|cleanup)"\s*:\s*(0|\[\])/u,
+          `a finish-only drain ends with nothing outstanding: ${finished.stdout}`,
+        )
         assert.strictEqual(yield* liveProcessesOn(host, `${remoteRoot}/home`, home.root), 0, 'the target left no process running')
 
         const record = {

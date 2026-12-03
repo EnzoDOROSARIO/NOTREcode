@@ -11,7 +11,9 @@ import { Schema } from 'effect'
  */
 
 /** A mentionable handle: lowercase, starting with a letter, at most 32 characters (DSH's rule). */
-const AgentHandle = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/))
+const AgentHandle = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/)).annotate({
+  description: 'The agent’s @handle without the @: lowercase letters, digits and dashes (`mao agents list` names them).',
+})
 
 /** The loop's own agent, always present; it may be edited and switched off, never removed. */
 export const builtInHandle = 'default'
@@ -40,21 +42,39 @@ export const agentLimits = {
 export const AgentDraft = Schema.Struct({
   handle: AgentHandle,
   /** What lists, the `@` menu and mention cards show; default: the handle. */
-  name: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(agentLimits.name))),
-  glyph: Schema.optionalKey(AgentGlyph),
+  name: Schema.optionalKey(
+    Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(agentLimits.name)).annotate({
+      description: 'The name shown in the directory and the @ menu.',
+    }),
+  ),
+  glyph: Schema.optionalKey(AgentGlyph.annotate({ description: 'The icon on the agent’s tile; empty draws its first letter.' })),
   /** One of six identity slots the theme paints; `null` follows the slot the handle hashes to. */
-  tone: Schema.optionalKey(Schema.NullOr(AgentTone)),
-  description: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(agentLimits.description))),
+  tone: Schema.optionalKey(Schema.NullOr(AgentTone).annotate({ description: 'The tile’s colour, 1 to 6; null returns to the default for the handle.' })),
+  description: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(agentLimits.description)).annotate({ description: 'One line under the name in the directory.' }),
+  ),
   /** The standing brief: it follows the system prompt of every turn the agent runs. */
-  instructions: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(agentLimits.instructions))),
+  instructions: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(agentLimits.instructions)).annotate({
+      description: 'The brief added after the system prompt on every turn the agent runs.',
+    }),
+  ),
   /** A model id (`provider/model`); `null` follows the loop's default model. */
-  model: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)),
+  model: Schema.optionalKey(
+    Schema.NullOr(Schema.NonEmptyString).annotate({
+      description: 'The model it runs on (`provider/model`, `mao models list`); null uses the installation default.',
+    }),
+  ),
   /** `null` asks the provider for its own default effort. */
-  reasoningEffort: Schema.optionalKey(Schema.NullOr(ReasoningEffort)),
+  reasoningEffort: Schema.optionalKey(
+    Schema.NullOr(ReasoningEffort).annotate({ description: 'Its reasoning effort when a run names none; null uses the model default.' }),
+  ),
   /** An agent preset id (`agentPresets.list`); `null` runs the host default. */
-  preset: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)),
+  preset: Schema.optionalKey(
+    Schema.NullOr(Schema.NonEmptyString).annotate({ description: 'The tool preset it runs with (`mao presets list`); null uses the host default.' }),
+  ),
   /** `false`: the `@` menu and mentions leave it out. */
-  enabled: Schema.optionalKey(Schema.Boolean),
+  enabled: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Whether the @ menu and mentions reach it.' })),
 })
 export type AgentDraft = typeof AgentDraft.Type
 
@@ -110,7 +130,12 @@ export const agentsSave = defineOperation({
   kind: 'mutation',
   description:
     'Creates or edits a saved agent: its name, glyph, colour, description, instructions, model, reasoning effort, tool preset and whether mentions reach it. Writes `agent-loop.agents` in the installation configuration, so the next turn that names the agent runs with it; running threads keep the turn they are in. `create: true` refuses a handle that exists; without it an unknown handle is refused, so a typo never creates an agent. Runs only when the user asked.',
-  input: Schema.Struct({ agent: AgentDraft, create: Schema.optionalKey(Schema.Boolean) }),
+  input: Schema.Struct({
+    agent: AgentDraft,
+    create: Schema.optionalKey(
+      Schema.Boolean.annotate({ description: 'Create a new agent; refused when the handle exists. Without it an unknown handle is refused.' }),
+    ),
+  }),
   output: Schema.Struct({ handle: Schema.String, created: Schema.Boolean, changed: Schema.Array(Schema.String) }),
   error: Schema.Union([AgentUnknown, AgentHandleTaken, AgentDirectoryFailure]),
 })
@@ -120,7 +145,10 @@ export const agentsRemove = defineOperation({
   kind: 'mutation',
   description:
     'Removes a saved agent from `agent-loop.agents` and its list of threads; the threads themselves stay, and `@handle` mentions stop reaching it. The built-in `default` agent cannot be removed (turn it off with agents.enable). Runs only when the user asked; `confirm: true` is required.',
-  input: Schema.Struct({ handle: AgentHandle, confirm: Schema.Literal(true) }),
+  input: Schema.Struct({
+    handle: AgentHandle,
+    confirm: Schema.Literal(true).annotate({ description: 'Required: removing deletes the agent and its thread list.' }),
+  }),
   output: Schema.Struct({ handle: Schema.String, removed: Schema.Literal(true) }),
   error: Schema.Union([AgentUnknown, AgentBuiltIn, AgentDirectoryFailure]),
 })
@@ -130,7 +158,7 @@ export const agentsEnable = defineOperation({
   kind: 'mutation',
   description:
     'Turns a saved agent on or off. An agent that is off is left out of the `@` menu and mentions; a turn that names it explicitly still runs. Runs only when the user asked.',
-  input: Schema.Struct({ handle: AgentHandle, enabled: Schema.Boolean }),
+  input: Schema.Struct({ handle: AgentHandle, enabled: Schema.Boolean.annotate({ description: 'true turns it on, false off.' }) }),
   output: Schema.Struct({ handle: Schema.String, enabled: Schema.Boolean }),
   error: Schema.Union([AgentUnknown, AgentDirectoryFailure]),
 })
@@ -139,7 +167,12 @@ export const agentsThreads = defineOperation({
   id: 'agents.threads',
   kind: 'query',
   description: 'The threads an agent ran in, newest first (at most 50 are kept per agent), with how many there are and when the agent last ran. Read-only.',
-  input: Schema.Struct({ handle: AgentHandle, limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: agentLimits.threads }))) }),
+  input: Schema.Struct({
+    handle: AgentHandle,
+    limit: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: agentLimits.threads })).annotate({ description: 'How many threads to return, newest first.' }),
+    ),
+  }),
   output: Schema.Struct({ handle: Schema.String, total: Schema.Number, lastUsedAt: Schema.NullOr(Schema.Number), threads: Schema.Array(AgentThread) }),
   error: AgentDirectoryFailure,
 })
@@ -149,7 +182,12 @@ export const agentsEvents = defineOperation({
   kind: 'query',
   description:
     'An agent’s history, newest first: created, edited (which fields), turned on or off, removed, and each thread it started. At most 200 are kept per agent. Read-only.',
-  input: Schema.Struct({ handle: AgentHandle, limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: agentLimits.events }))) }),
+  input: Schema.Struct({
+    handle: AgentHandle,
+    limit: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: agentLimits.events })).annotate({ description: 'How many events to return, newest first.' }),
+    ),
+  }),
   output: Schema.Struct({ handle: Schema.String, events: Schema.Array(AgentEvent) }),
   error: AgentDirectoryFailure,
 })

@@ -2,9 +2,9 @@
 
 A fleet is two kinds of machine, and each runs one long-lived process:
 
-| Host                     | Process                              | Keeps                                                    |
-| ------------------------ | ------------------------------------ | -------------------------------------------------------- |
-| the coordinator (cachyos) | `mao serve` on the installation home | the queue, the runs, the rejoin tokens it handed out      |
+| Host                             | Process                              | Keeps                                                         |
+| -------------------------------- | ------------------------------------ | ------------------------------------------------------------- |
+| the coordinator (cachyos)        | `mao serve` on the installation home | the queue, the runs, the rejoin tokens it handed out          |
 | every worker (cachyos, m1-perso) | `mao worker join <url> --id <id>`    | its blob cache, its snapshots, the credential it rejoins with |
 
 Both outlive the terminal that started them, so both belong to the service manager, as **two separate units with two
@@ -41,13 +41,13 @@ Restarting on a clean exit would undo a decision a person made, so both units be
 ## Name the units yourself
 
 `mao serve install` writes one fixed name — `maocode-serve.service` on Linux, `com.maocode.serve` on macOS — because it
-installs *the* server of *this* home. A fleet host names its units for the machine and the role instead, so two
+installs _the_ server of _this_ home. A fleet host names its units for the machine and the role instead, so two
 installations cannot fight over one name and a worker is never confused with a coordinator:
 
-| Role        | Unit                                    | launchd label                  |
-| ----------- | --------------------------------------- | ------------------------------ |
-| coordinator | `maocode-serve-cachyos.service`         | `com.maocode.serve.m1persona`  |
-| worker      | `maocode-worker-cachyos.service`        | `com.maocode.worker.m1persona` |
+| Role        | Unit                             | launchd label                  |
+| ----------- | -------------------------------- | ------------------------------ |
+| coordinator | `maocode-serve-cachyos.service`  | `com.maocode.serve.m1persona`  |
+| worker      | `maocode-worker-cachyos.service` | `com.maocode.worker.m1persona` |
 
 Get the content from the generator rather than by hand, then keep the name you chose:
 

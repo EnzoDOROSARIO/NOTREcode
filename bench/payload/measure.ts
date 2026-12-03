@@ -22,7 +22,10 @@ const program = Effect.gen(function* () {
   // SAFETY: `node.ts` spawns this script with those four arguments, in that order and of those types.
   const [fixture, shape, codec, rounds = '5'] = args as [string, Shape, Codec, string?]
   // SAFETY: the fixture is the JSON `transcripts.ts` wrote, and `threads.import` validates it before a benchmark uses it.
-  const document = JSON.parse(yield* fs.readFileString(path.resolve(fixture!))) as { readonly thread: { readonly id: string }; readonly messages: ReadonlyArray<Message> }
+  const document = JSON.parse(yield* fs.readFileString(path.resolve(fixture!))) as {
+    readonly thread: { readonly id: string }
+    readonly messages: ReadonlyArray<Message>
+  }
   const candidate: Candidate = { shape: shape!, codec: codec! }
   let peak = 0
   const sampler = setInterval(() => {

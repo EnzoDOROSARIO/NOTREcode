@@ -63,7 +63,13 @@ const main = async () => {
 
   const results: Record<string, Rates> = {}
   const correctness: Record<string, unknown> = {}
-  for (const workload of fixtures.workloads() as ReadonlyArray<{ name: string; kind: 'decode' | 'encode' | 'is'; codec: Schema.Codec<any, any>; valid: unknown; invalid: unknown }>) {
+  for (const workload of fixtures.workloads() as ReadonlyArray<{
+    name: string
+    kind: 'decode' | 'encode' | 'is'
+    codec: Schema.Codec<any, any>
+    valid: unknown
+    invalid: unknown
+  }>) {
     const run =
       workload.kind === 'encode'
         ? SchemaModule.encodeSync(workload.codec)
@@ -79,7 +85,11 @@ const main = async () => {
     `RESULT ${JSON.stringify({
       variant,
       codeGeneration: blocked,
-      coldStart: { importEffect: Math.round(importEffect * 100) / 100, importCompiler: Math.round(importCompiler * 100) / 100, setup: Math.round(setup * 100) / 100 },
+      coldStart: {
+        importEffect: Math.round(importEffect * 100) / 100,
+        importCompiler: Math.round(importCompiler * 100) / 100,
+        setup: Math.round(setup * 100) / 100,
+      },
       rates: results,
       correctness,
     })}`,

@@ -185,7 +185,7 @@ const encode = async (candidate: Candidate, thread: string, messages: ReadonlyAr
   compress(candidate.codec, shapeBytes(candidate.shape, thread, messages))
 
 interface SnapshotOutput {
-  readonly _tag: "Snapshot"
+  readonly _tag: 'Snapshot'
   readonly thread: string
   readonly messages: ReadonlyArray<Message>
 }

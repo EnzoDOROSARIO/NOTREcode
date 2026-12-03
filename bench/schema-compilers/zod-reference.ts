@@ -81,7 +81,11 @@ export const zodWorkloads = (z: Zod, mode: 'runtime' | 'global' | 'selective') =
     z.object({ _tag: z.literal('Cancel'), id: z.string() }),
   ])
 
-  const participant = z.object({ id: z.string(), kind: z.enum(['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker']), installation: z.string().optional() })
+  const participant = z.object({
+    id: z.string(),
+    kind: z.enum(['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker']),
+    installation: z.string().optional(),
+  })
   const generation = z.object({
     id: z.number(),
     identity: z.string(),
@@ -129,7 +133,13 @@ export const zodWorkloads = (z: Zod, mode: 'runtime' | 'global' | 'selective') =
   })
 
   const pluginFrame = z.discriminatedUnion('t', [
-    z.object({ t: z.literal('hello'), protocol: z.literal(1), plugin: z.object({ id: z.string().min(1), version: z.string().min(1) }), operations: z.array(operationSpec), contributions: z.array(contributionSpec) }),
+    z.object({
+      t: z.literal('hello'),
+      protocol: z.literal(1),
+      plugin: z.object({ id: z.string().min(1), version: z.string().min(1) }),
+      operations: z.array(operationSpec),
+      contributions: z.array(contributionSpec),
+    }),
     z.object({ t: z.literal('result'), id: z.int(), value: z.unknown() }),
     z.object({ t: z.literal('error'), id: z.int(), error: z.unknown() }),
     z.object({ t: z.literal('fault'), id: z.int(), message: z.string(), hint: z.string().optional() }),
@@ -144,7 +154,17 @@ export const zodWorkloads = (z: Zod, mode: 'runtime' | 'global' | 'selective') =
     operations: z.array(z.string()),
     checks: z.array(
       z.object({
-        check: z.enum(['contracts-serialize', 'writes-say-when', 'destructive-confirm', 'errors-hint', 'exposure-classified', 'isolated-setup', 'isolated-grants', 'no-node-imports', 'hot-reload']),
+        check: z.enum([
+          'contracts-serialize',
+          'writes-say-when',
+          'destructive-confirm',
+          'errors-hint',
+          'exposure-classified',
+          'isolated-setup',
+          'isolated-grants',
+          'no-node-imports',
+          'hot-reload',
+        ]),
         status: z.enum(['pass', 'fail', 'skip']),
         findings: z.array(finding),
         note: z.string().optional(),
@@ -201,7 +221,12 @@ export const zodWorkloads = (z: Zod, mode: 'runtime' | 'global' | 'selective') =
         check: 'writes-say-when',
         status: 'fail',
         findings: [
-          { severity: 'error', operation: 'watchtower.refresh', message: 'A write operation does not say when it runs.', fix: 'Describe it as a write, or make it a query.' },
+          {
+            severity: 'error',
+            operation: 'watchtower.refresh',
+            message: 'A write operation does not say when it runs.',
+            fix: 'Describe it as a write, or make it a query.',
+          },
           { severity: 'warn', operation: 'watchtower.list', message: 'A read named like a destructive verb.', fix: 'Rename it, or confirm it writes.' },
         ],
       },
@@ -215,7 +240,12 @@ export const zodWorkloads = (z: Zod, mode: 'runtime' | 'global' | 'selective') =
   push('serverFrame.welcome.zod', serverFrame, welcome, { ...welcome, participant: { id: 'x' } })
   push('serverFrame.result.zod', serverFrame, { _tag: 'Result', id: 'r-1', output: { threads: 20 } }, { _tag: 'Result', id: 'r-1' })
   push('hello.zod', hello, helloPayload, { ...helloPayload, contributions: [{ name: '', operation: '', phase: 'impl' }] })
-  push('pluginFrame.call.zod', pluginFrame, { t: 'call', id: 13, run: 12, operation: 'threads.list', input: { limit: 10 } }, { t: 'call', id: 13, operation: 'threads.list' })
+  push(
+    'pluginFrame.call.zod',
+    pluginFrame,
+    { t: 'call', id: 13, run: 12, operation: 'threads.list', input: { limit: 10 } },
+    { t: 'call', id: 13, operation: 'threads.list' },
+  )
   push('conformanceReport.zod', conformanceReport, report, { ...report, checks: [{ check: 'nope', status: 'pass', findings: [] }] })
 
   return built

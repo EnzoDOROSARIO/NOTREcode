@@ -1,7 +1,7 @@
 # Payload bench
 
 What opening a long thread costs, and which change buys what. The problem it measures: `messages.watch` answers a
-subscription with a `Snapshot` of *every* message of the thread in one `Element` frame, so a 10 000-message thread arrives
+subscription with a `Snapshot` of _every_ message of the thread in one `Element` frame, so a 10 000-message thread arrives
 as one text frame of about 9 MB that the browser cannot draw anything from until it has parsed all of it.
 
 **Where this lands on `main` (2026-11-29).** The paging half is done: `messages.watch` takes `tail` and opens on the
@@ -47,14 +47,14 @@ them. `--shape text|tools` tilts the mix; `--messages` and `--out` change the si
 
 A candidate is a **shape** of the same thread, then a **codec** over it (`bench/payload/wire.ts`):
 
-| shape           | what it sends                                                                                                    |
-| --------------- | ---------------------------------------------------------------------------------------------------------------- |
+| shape           | what it sends                                                                                                         |
+| --------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `json`          | the unbounded shape: one `Element` frame whose `Snapshot` holds every message, encoded by the transport's own encoder |
-| `columnar`      | structure of arrays: one array per field, authors and repeated strings interned once                              |
-| `previews`      | a header per message (identity, who, when, 160-character preview of each part, byte counts), no bodies            |
-| `page`          | the same shape with the newest 100 messages (`tail`), the page a thread opens on today                             |
-| `page-previews` | headers for the newest 100                                                                                        |
-| `resume`        | today's shape after a cursor: the delta of a second open (20 new messages measured)                                |
+| `columnar`      | structure of arrays: one array per field, authors and repeated strings interned once                                  |
+| `previews`      | a header per message (identity, who, when, 160-character preview of each part, byte counts), no bodies                |
+| `page`          | the same shape with the newest 100 messages (`tail`), the page a thread opens on today                                |
+| `page-previews` | headers for the newest 100                                                                                            |
+| `resume`        | today's shape after a cursor: the delta of a second open (20 new messages measured)                                   |
 
 Codecs are `identity`, `deflate-raw` (what WebSocket `permessage-deflate` carries per message) and `gzip`, both through
 `CompressionStream` / `DecompressionStream` — a platform primitive in Node and in a browser, so no dependency and no
@@ -71,38 +71,38 @@ Read the ratios and the bytes, not the absolute milliseconds, and treat peak RSS
 Server side (`node.ts`): encode ms is the side that builds the frame, decode ms the side that reads it, peak RSS the
 process's.
 
-| candidate               | bytes   | of baseline | encode ms | decode ms | peak RSS | draws                   |
-| ----------------------- | ------- | ----------- | --------- | --------- | -------- | ----------------------- |
-| `json`                  | 8.93 MB | 100 %       | 102.6     | 64.7      | 389 MB   | 10 000 bodies, 10 000 heads |
-| `json + deflate-raw`    | 1.20 MB | 13 %        | 214.8     | 101.0     | 376 MB   | 10 000 bodies, 10 000 heads |
-| `json + gzip`           | 1.20 MB | 13 %        | 219.4     | 109.6     | 376 MB   | 10 000 bodies, 10 000 heads |
-| `columnar`              | 6.59 MB | 74 %        | 62.3      | 57.6      | 382 MB   | 10 000 bodies, 10 000 heads |
-| `columnar + gzip`       | 837 kB  | 10 %        | 157.9     | 75.2      | 329 MB   | 10 000 bodies, 10 000 heads |
-| `previews`              | 2.29 MB | 26 %        | 38.7      | 17.6      | 225 MB   | 0 bodies, 10 000 heads  |
-| `previews + gzip`       | 196 kB  | 2 %         | 71.8      | 27.9      | 238 MB   | 0 bodies, 10 000 heads  |
-| `page`                  | 79 kB   | 1 %         | 1.9       | 0.7       | 170 MB   | 100 bodies, 100 heads   |
-| `page + gzip`           | 14 kB   | 0 %         | 3.6       | 1.6       | 170 MB   | 100 bodies, 100 heads   |
-| `page-previews`         | 23 kB   | 0 %         | 0.4       | 0.2       | 158 MB   | 0 bodies, 100 heads     |
-| `page-previews + gzip`  | 3 kB    | 0 %         | 1.8       | 1.1       | 169 MB   | 0 bodies, 100 heads     |
-| `resume`                | 19 kB   | 0 %         | 0.5       | 0.2       | 158 MB   | 20 bodies, 20 heads     |
+| candidate              | bytes   | of baseline | encode ms | decode ms | peak RSS | draws                       |
+| ---------------------- | ------- | ----------- | --------- | --------- | -------- | --------------------------- |
+| `json`                 | 8.93 MB | 100 %       | 102.6     | 64.7      | 389 MB   | 10 000 bodies, 10 000 heads |
+| `json + deflate-raw`   | 1.20 MB | 13 %        | 214.8     | 101.0     | 376 MB   | 10 000 bodies, 10 000 heads |
+| `json + gzip`          | 1.20 MB | 13 %        | 219.4     | 109.6     | 376 MB   | 10 000 bodies, 10 000 heads |
+| `columnar`             | 6.59 MB | 74 %        | 62.3      | 57.6      | 382 MB   | 10 000 bodies, 10 000 heads |
+| `columnar + gzip`      | 837 kB  | 10 %        | 157.9     | 75.2      | 329 MB   | 10 000 bodies, 10 000 heads |
+| `previews`             | 2.29 MB | 26 %        | 38.7      | 17.6      | 225 MB   | 0 bodies, 10 000 heads      |
+| `previews + gzip`      | 196 kB  | 2 %         | 71.8      | 27.9      | 238 MB   | 0 bodies, 10 000 heads      |
+| `page`                 | 79 kB   | 1 %         | 1.9       | 0.7       | 170 MB   | 100 bodies, 100 heads       |
+| `page + gzip`          | 14 kB   | 0 %         | 3.6       | 1.6       | 170 MB   | 100 bodies, 100 heads       |
+| `page-previews`        | 23 kB   | 0 %         | 0.4       | 0.2       | 158 MB   | 0 bodies, 100 heads         |
+| `page-previews + gzip` | 3 kB    | 0 %         | 1.8       | 1.1       | 169 MB   | 0 bodies, 100 heads         |
+| `resume`               | 19 kB   | 0 %         | 0.5       | 0.2       | 158 MB   | 20 bodies, 20 heads         |
 
 Browser side (`browser.ts`): decompress, `decodeServerFrame`, then draw the newest 100 rows, in one Chromium tab. The
 floor is about 20 ms (two `requestAnimationFrame`s), so anything at 0 % of the baseline is at the floor.
 
-| candidate               | bytes   | decode ms | draw ms | first paint ms | drawn |
-| ----------------------- | ------- | --------- | ------- | -------------- | ----- |
-| `json`                  | 8.93 MB | 52.4      | 0.8     | 63.4           | 100   |
-| `json + deflate-raw`    | 1.20 MB | 69.4      | 0.7     | 77.0           | 100   |
-| `json + gzip`           | 1.20 MB | 54.7      | 0.6     | 68.6           | 100   |
-| `columnar`              | 6.59 MB | 34.7      | 0.5     | 45.2           | 100   |
-| `columnar + gzip`       | 837 kB  | 41.2      | 0.6     | 54.3           | 100   |
-| `previews`              | 2.29 MB | 9.4       | 0.6     | 19.7           | 100   |
-| `previews + gzip`       | 196 kB  | 15.4      | 0.5     | 42.3           | 100   |
-| `page`                  | 79 kB   | 0.4       | 0.4     | 23.8           | 100   |
-| `page + gzip`           | 14 kB   | 0.6       | 0.5     | 30.6           | 100   |
-| `page-previews`         | 23 kB   | 0.2       | 0.5     | 29.6           | 100   |
-| `page-previews + gzip`  | 3 kB    | 0.3       | 0.7     | 31.4           | 100   |
-| `resume`                | 19 kB   | 0.1       | 0.2     | 29.4           | 20    |
+| candidate              | bytes   | decode ms | draw ms | first paint ms | drawn |
+| ---------------------- | ------- | --------- | ------- | -------------- | ----- |
+| `json`                 | 8.93 MB | 52.4      | 0.8     | 63.4           | 100   |
+| `json + deflate-raw`   | 1.20 MB | 69.4      | 0.7     | 77.0           | 100   |
+| `json + gzip`          | 1.20 MB | 54.7      | 0.6     | 68.6           | 100   |
+| `columnar`             | 6.59 MB | 34.7      | 0.5     | 45.2           | 100   |
+| `columnar + gzip`      | 837 kB  | 41.2      | 0.6     | 54.3           | 100   |
+| `previews`             | 2.29 MB | 9.4       | 0.6     | 19.7           | 100   |
+| `previews + gzip`      | 196 kB  | 15.4      | 0.5     | 42.3           | 100   |
+| `page`                 | 79 kB   | 0.4       | 0.4     | 23.8           | 100   |
+| `page + gzip`          | 14 kB   | 0.6       | 0.5     | 30.6           | 100   |
+| `page-previews`        | 23 kB   | 0.2       | 0.5     | 29.6           | 100   |
+| `page-previews + gzip` | 3 kB    | 0.3       | 0.7     | 31.4           | 100   |
+| `resume`               | 19 kB   | 0.1       | 0.2     | 29.4           | 20    |
 
 Codecs a browser can take over HTTP (`node.ts`, CLI, minus the 11.9 ms of process spawn and with the pipe in the number):
 
@@ -128,20 +128,20 @@ the second run, and where the two disagreed the range is given.
 
 Server side (`node bench/payload/node.ts`):
 
-| candidate              | bytes   | encode ms     | decode ms     | peak RSS     |
-| ---------------------- | ------- | ------------- | ------------- | ------------ |
-| `json`                 | 8.90 MB | 47.6 / 55.4   | 17.9 / 19.0   | 396–398 MB   |
-| `json + deflate-raw`   | 1.20 MB | 158.0 / 211.8 | 38.7 / 56.5   | 404–431 MB   |
-| `json + gzip`          | 1.20 MB | 156.5 / 206.9 | 37.9 / 70.4   | 338–370 MB   |
-| `columnar`             | 6.56 MB | 32.2 / 35.8   | 14.9 / 17.6   | 345–348 MB   |
-| `columnar + gzip`      | 837 kB  | 121.2 / 148.7 | 29.1 / 44.0   | 366–397 MB   |
-| `previews`             | 2.29 MB | 12.6 / 15.6   | 8.4 / 8.6     | 234–238 MB   |
-| `previews + gzip`      | 197 kB  | 27.9 / 37.9   | 13.1 / 30.2   | 240–241 MB   |
-| `page`                 | 79 kB   | 0.8 / 0.9     | 0.2 / 0.4     | 157–158 MB   |
-| `page + gzip`          | 14 kB   | 2.3 / 4.1     | 0.8 / 1.7     | 160–162 MB   |
-| `page-previews`        | 23 kB   | 0.1 / 0.2     | 0.1           | 153–155 MB   |
-| `page-previews + gzip` | 4 kB    | 0.8 / 1.1     | 0.5 / 0.7     | 158–160 MB   |
-| `resume`               | 19 kB   | 0.3           | 0.1           | 153–154 MB   |
+| candidate              | bytes   | encode ms     | decode ms   | peak RSS   |
+| ---------------------- | ------- | ------------- | ----------- | ---------- |
+| `json`                 | 8.90 MB | 47.6 / 55.4   | 17.9 / 19.0 | 396–398 MB |
+| `json + deflate-raw`   | 1.20 MB | 158.0 / 211.8 | 38.7 / 56.5 | 404–431 MB |
+| `json + gzip`          | 1.20 MB | 156.5 / 206.9 | 37.9 / 70.4 | 338–370 MB |
+| `columnar`             | 6.56 MB | 32.2 / 35.8   | 14.9 / 17.6 | 345–348 MB |
+| `columnar + gzip`      | 837 kB  | 121.2 / 148.7 | 29.1 / 44.0 | 366–397 MB |
+| `previews`             | 2.29 MB | 12.6 / 15.6   | 8.4 / 8.6   | 234–238 MB |
+| `previews + gzip`      | 197 kB  | 27.9 / 37.9   | 13.1 / 30.2 | 240–241 MB |
+| `page`                 | 79 kB   | 0.8 / 0.9     | 0.2 / 0.4   | 157–158 MB |
+| `page + gzip`          | 14 kB   | 2.3 / 4.1     | 0.8 / 1.7   | 160–162 MB |
+| `page-previews`        | 23 kB   | 0.1 / 0.2     | 0.1         | 153–155 MB |
+| `page-previews + gzip` | 4 kB    | 0.8 / 1.1     | 0.5 / 0.7   | 158–160 MB |
+| `resume`               | 19 kB   | 0.3           | 0.1         | 153–154 MB |
 
 The CLI codecs on this box are `gzip` only: `brotli` and `zstd` are not installed, so those five rows are skipped and
 named instead of silently dropped (`brew install brotli zstd` fills them; the 2026-11-28 table above is where their
@@ -164,9 +164,9 @@ Browser side (`node bench/payload/browser.ts`), second run of two:
 | `page-previews + gzip` | 4 kB    | 0.3       | 30.0           |
 | `resume`               | 19 kB   | 0.1       | 30.0           |
 
-**What reproduced and what did not.** The bytes, the shape ordering and the *decode* cost of a codec all reproduce: this
+**What reproduced and what did not.** The bytes, the shape ordering and the _decode_ cost of a codec all reproduce: this
 box decodes 8.9 MB of JSON in 21.6 ms, and pays 26.7–28.1 ms for the same messages once they are compressed, because
-inflating them costs what parsing saved. Compression being *visibly worse* at first paint did **not** reproduce at this
+inflating them costs what parsing saved. Compression being _visibly worse_ at first paint did **not** reproduce at this
 granularity: the first run here read 34.2 ms for `json` against 29.8–31.0 compressed (compression ahead, on a box at load
 19), the second 34.6 against 38.3–39.7 (compression behind). Four milliseconds is the noise band of this machine, so the
 honest reading is the one both boxes agree on — a codec buys 7.4× fewer bytes, costs encode on the server and decode in
@@ -197,23 +197,23 @@ Verified by reading `packages/transport/src/{protocol,client,server,node-server}
 ## The compression this bench recommends (landed)
 
 Recommendation 3 below (`json + deflate-raw`) is the one candidate that changes no contract, and it lands as a setting
-rather than a default, because every number in this bench is a decision about a frame that *must* stay large.
+rather than a default, because every number in this bench is a decision about a frame that _must_ stay large.
 `packages/transport/src/compression.ts` is that setting:
 
-| setting                                                                    | what one frame goes out as                                                        |
-| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `codec: 'off'` (the default)                                               | the same JSON text; one branch per frame, nothing allocated, no encoder            |
-| `codec: 'deflate-raw'`, peer did not negotiate                             | the same JSON text — a peer from before this setting is never sent bytes           |
-| `codec: 'deflate-raw'`, negotiated, frame under `minFrameBytes` (1 MiB)     | text: below about a megabyte this bench measures the codec losing                 |
-| `codec: 'deflate-raw'`, negotiated, frame over the floor                   | `MC`, envelope version, codec id, then the deflated bytes: one binary frame        |
+| setting                                                                 | what one frame goes out as                                                  |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `codec: 'off'` (the default)                                            | the same JSON text; one branch per frame, nothing allocated, no encoder     |
+| `codec: 'deflate-raw'`, peer did not negotiate                          | the same JSON text — a peer from before this setting is never sent bytes    |
+| `codec: 'deflate-raw'`, negotiated, frame under `minFrameBytes` (1 MiB) | text: below about a megabyte this bench measures the codec losing           |
+| `codec: 'deflate-raw'`, negotiated, frame over the floor                | `MC`, envelope version, codec id, then the deflated bytes: one binary frame |
 
 The bytes, same fixture and same commands on this box (2026-11-29 fixture, 8 899 566 B; medians of 15 encodes of a page
 and 5 of the whole thread, the frame built by `messages.watch`'s own encoder):
 
-| frame                                      | before      | after       | after, as a share | encode    | decode   |
-| ------------------------------------------ | ----------- | ----------- | ----------------- | --------- | -------- |
-| one first page (the newest 100, `tail`)     | 80 831 B    | 14 120 B    | 17.5 %            | 1.3 ms    | 0.3 ms   |
-| the unbounded snapshot (all 10 000)         | 8 899 566 B | 1 196 826 B | 13.4 %            | 123.9 ms  | —        |
+| frame                                   | before      | after       | after, as a share | encode   | decode |
+| --------------------------------------- | ----------- | ----------- | ----------------- | -------- | ------ |
+| one first page (the newest 100, `tail`) | 80 831 B    | 14 120 B    | 17.5 %            | 1.3 ms   | 0.3 ms |
+| the unbounded snapshot (all 10 000)     | 8 899 566 B | 1 196 826 B | 13.4 %            | 123.9 ms | —      |
 
 `32 KiB` is the budget one first page is held to (`firstPageByteTarget`): it holds `page-previews` (23 kB) and a deflated
 page (14 kB) with room for a page that still carries bodies, and today's undeflated page (80 831 B) is 2.5× over it. A
@@ -226,7 +226,7 @@ budget before the codec, under it after, and the decoded frame is the frame that
 
 1. **Compressing the whole frame buys 7.4× and costs the server CPU.** 8.90–8.93 MB → 1.20 MB for deflate/gzip, +110 to
    +160 ms of encoding per open on top of the 48–103 ms it already costs to build the frame, and it does not make the
-   browser's work cheaper: the wire shrinks 7.4× while the browser's decode goes *up*, from 17.9–52.4 ms to 26.7–69.4 ms
+   browser's work cheaper: the wire shrinks 7.4× while the browser's decode goes _up_, from 17.9–52.4 ms to 26.7–69.4 ms
    (both boxes, every run), because inflating 9 MB of input costs about what parsing it saved. First paint follows that on
    the quieter box (63 → 69–77 ms); on the busier one it is inside noise, so read the decode column, which is the one both
    boxes agree on.
@@ -266,13 +266,13 @@ is the one this bench was built to argue for:
 Two candidates are not worth building: `columnar` without a codec (74 % of today's bytes for a second encoding of the
 same data) and any level above `gzip -6` (a few percent for hundreds of milliseconds).
 
-What this bench does *not* ask for is a change to the **contract**. Every number above is a decision about the **shape**
+What this bench does _not_ ask for is a change to the **contract**. Every number above is a decision about the **shape**
 the `messages.watch` contract sends, which is why the page needed no protocol move at all: the frame stays JSON text, no
 version bumps, and an older peer that sends no `tail` keeps getting the unbounded snapshot it asks for. The codec is the
 one thing that touches the transport, and it does so without moving a wire type: a peer that has not negotiated keeps
 reading text, and only the frames past the floor are binary. Turning `perMessageDeflate` on instead stays a one-line
 experiment on any host that must keep sending large frames, and this bench still recommends against it as a default:
-+110 to +210 ms of server CPU per open, a *higher* browser decode, and no first-paint gain this bench could resolve on a
++110 to +210 ms of server CPU per open, a _higher_ browser decode, and no first-paint gain this bench could resolve on a
 busy machine.
 
 ## Not measured here

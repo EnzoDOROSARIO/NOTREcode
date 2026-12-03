@@ -13,8 +13,8 @@ and one line of isolation proof: `~/.maocode` untouched, the 7340 server not con
 
 ## Blockers / ## Major / ## Minor
 
-| # | Step | What happened (verbatim, trimmed) | What a user expects | Severity | Status |
-| - | ---- | --------------------------------- | ------------------- | -------- | ------ |
+| #   | Step | What happened (verbatim, trimmed) | What a user expects | Severity | Status |
+| --- | ---- | --------------------------------- | ------------------- | -------- | ------ |
 ```
 
 1. **One row per finding.** The step is the exact sequence (`mao plugins enable hello`), not the feature name.
