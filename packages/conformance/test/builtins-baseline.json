@@ -8,5 +8,6 @@
   "tools-core": ["exposure-classified"],
   "workspace-jj": ["exposure-classified"],
   "processes": ["exposure-classified"],
+  "agent-loop": ["exposure-classified"],
   "ai-accounts": ["exposure-classified"]
 }
