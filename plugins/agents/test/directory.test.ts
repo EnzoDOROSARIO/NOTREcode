@@ -1,0 +1,127 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { agentRun, agentsList } from '@maocode/agent-loop/contracts'
+import { agentsEnable, agentsEvents, agentsRemove, agentsSave, agentsThreads, type AgentDraft } from '@maocode/agents/contracts'
+import { Kernel } from '@maocode/kernel'
+import type { ModelRequest } from '@maocode/models/contracts'
+import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { Effect } from 'effect'
+import { scratch, session } from './harness.ts'
+
+const reviewer: AgentDraft = {
+  handle: 'reviewer',
+  name: 'Code reviewer',
+  glyph: 'search',
+  tone: 2,
+  description: 'Reads a diff and names what breaks.',
+  instructions: 'Role: review the change.\nOutput: a ranked list.',
+  model: null,
+  reasoningEffort: 'high',
+  preset: null,
+  enabled: true,
+}
+
+describe('the agent directory', () => {
+  it.live(
+    'saves, edits, turns off and removes an agent through agent-loop.agents, and records each step in its history',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, turns: [] },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const created = yield* kernel.invoke(agentsSave, { agent: reviewer, create: true })
+            assert.deepStrictEqual(created, {
+              handle: 'reviewer',
+              created: true,
+              changed: ['name', 'glyph', 'tone', 'description', 'instructions', 'reasoningEffort'],
+            })
+            const listed = (yield* kernel.invoke(agentsList, {})).find(agent => agent.id === 'reviewer')
+            assert.deepInclude(listed, { name: 'Code reviewer', glyph: 'search', tone: 2, enabled: true, reasoningEffort: 'high', modelPinned: false })
+            assert.include(listed?.systemPrompt ?? '', 'Role: review the change.', 'the brief follows the system prompt')
+
+            const taken = yield* Effect.flip(kernel.invoke(agentsSave, { agent: reviewer, create: true }))
+            assert.strictEqual(taken._tag, 'AgentHandleTaken')
+            const unknown = yield* Effect.flip(kernel.invoke(agentsSave, { agent: { ...reviewer, handle: 'reviwer' } }))
+            assert.strictEqual(unknown._tag, 'AgentUnknown')
+
+            const edited = yield* kernel.invoke(agentsSave, { agent: { ...reviewer, instructions: 'Role: review.', model: 'scripted/default' } })
+            assert.deepStrictEqual(edited.changed, ['instructions', 'model'])
+            yield* kernel.invoke(agentsEnable, { handle: 'reviewer', enabled: false })
+            assert.deepInclude(
+              (yield* kernel.invoke(agentsList, {})).find(agent => agent.id === 'reviewer'),
+              { enabled: false, modelPinned: true },
+            )
+
+            const builtIn = yield* Effect.flip(kernel.invoke(agentsRemove, { handle: 'default', confirm: true }))
+            assert.strictEqual(builtIn._tag, 'AgentBuiltIn')
+            yield* kernel.invoke(agentsRemove, { handle: 'reviewer', confirm: true })
+            assert.isUndefined((yield* kernel.invoke(agentsList, {})).find(agent => agent.id === 'reviewer'))
+
+            const history = yield* kernel.invoke(agentsEvents, { handle: 'reviewer' })
+            assert.deepStrictEqual(
+              history.events.map(event => [event.kind, event.detail]),
+              [
+                ['removed', ''],
+                ['disabled', ''],
+                ['edited', 'instructions, model'],
+                ['created', 'name, glyph, tone, description, instructions, reasoningEffort'],
+              ],
+            )
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime profile (SQLite files, every built-in) and writes the configuration five times.
+    20_000,
+  )
+
+  it.live(
+    'a turn that names a saved agent runs its brief and effort, and joins the threads that agent lists',
+    () => {
+      const requests: Array<ModelRequest> = []
+      return Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          {
+            home: dirs.home,
+            turns: [
+              request => {
+                requests.push(request)
+                return { text: ['Looks fine.'] }
+              },
+            ],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* kernel.invoke(agentsSave, { agent: reviewer, create: true })
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'Review the parser' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'review this' }] })
+            const run = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'reviewer', wait: true })
+            assert.deepInclude(run, { started: true, state: 'completed' })
+            const used = yield* kernel.invoke(agentsThreads, { handle: 'reviewer' })
+            assert.strictEqual(used.total, 1)
+            assert.deepStrictEqual(
+              used.threads.map(row => [row.threadId, row.title]),
+              [[thread.id, 'Review the parser']],
+            )
+            assert.isNotNull(used.lastUsedAt)
+            assert.strictEqual((yield* kernel.invoke(agentsThreads, { handle: 'default' })).total, 0)
+          }),
+        )
+      }).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            assert.lengthOf(requests, 1)
+            assert.include(requests[0]?.system ?? '', 'Output: a ranked list.', "the agent's brief is in the system prompt")
+            assert.strictEqual(requests[0]?.reasoningEffort, 'high', "the agent's own effort")
+          }),
+        ),
+        Effect.scoped,
+        Effect.provide(NodeServices.layer),
+      )
+    },
+    // Boots the local runtime profile and runs one scripted turn.
+    20_000,
+  )
+})

@@ -1,0 +1,32 @@
+{
+  "name": "@maocode/agents",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/agents": "./src/ui/agents.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/agent-presets": "workspace:*",
+    "@maocode/design": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/models": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/storage": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "agents"
+  }
+}

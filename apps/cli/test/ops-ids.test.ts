@@ -52,8 +52,13 @@ agent.plan.approve
 agent.run
 agent.steer
 agent.tools
+agents.enable
+agents.events
 agents.get
 agents.list
+agents.remove
+agents.save
+agents.threads
 approvals.getMode
 approvals.setMode
 assist.deliver

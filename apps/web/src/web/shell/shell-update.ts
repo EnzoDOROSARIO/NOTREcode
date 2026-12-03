@@ -233,7 +233,7 @@ const threadPanelAsked = (model: ShellModel, out: ThreadPanelOut, key: string): 
     case 'Created': {
       // The panel created its thread: its tab follows, and the new-thread page's model choice moves to the thread.
       const request = { threadId: out.threadId, title: out.title, newTab: false, panel: key }
-      const choice = model.agentChoices[newThreadChoiceKey]
+      const choice = model.agentChoices[newThreadChoiceKey] ?? ShellLayout.agentOf(model.panels.layout.panels[key])
       if (choice === undefined) return { ...model, threadPanelRequest: request }
       const { [newThreadChoiceKey]: _draft, ...rest } = model.agentChoices
       return { ...model, threadPanelRequest: request, agentChoices: { ...rest, [out.threadId]: choice } }
@@ -291,7 +291,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     const commands: Array<ShellCommand> = []
     for (const panel of panels) {
       const threadId = ShellLayout.threadOf(panel)
-      const thread = { threadId, title: ShellRead.panelTitle(model, panel) ?? '', choice: model.agentChoices[threadId], runId: model.runFollow[threadId] ?? '' }
+      const choice = model.agentChoices[threadId] ?? (threadId === '' ? ShellLayout.agentOf(panel) : undefined)
+      const thread = { threadId, title: ShellRead.panelTitle(model, panel) ?? '', choice, runId: model.runFollow[threadId] ?? '' }
       const item = threads[panel.id]
       if (item === undefined) {
         const opened = ThreadPanelPart.init()

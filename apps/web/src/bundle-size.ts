@@ -289,8 +289,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  *
  * DSH's AI accounts panel fits under those: 54 490 and 348 050 B gz measured with it (it alone added 29 and 21 B gz). The island table's row for the panel and Settings › Accounts' lazy import from its plugin; the
  * panel's operations and `models.providers` moved out of the contracts the page loads at boot (346 900 → 347 051 before).
+ *
+ * Initial 348 150 → 348 300 for the Agents directory (g4): 348 050 → 348 216 B gz measured with
+ * `node apps/web/src/bundle-size.ts` on main with DSH's AI accounts panel (entry 54 490 → 54 522). The panel itself is
+ * a lazy island (35 kB, 11.3 kB gz); what the first frame gains is the agent identity fields on `AgentInfo` (the thread
+ * view decodes `agents.list`), the six agent colour tokens and their tints in the theme sheet, and a new-thread tab
+ * reading its `agent` param.
  */
-export const webBudgets = { entryGzipBytes: 54_600, initialGzipBytes: 348_150 } as const
+export const webBudgets = { entryGzipBytes: 54_600, initialGzipBytes: 348_300 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

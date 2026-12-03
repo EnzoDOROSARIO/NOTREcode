@@ -403,7 +403,10 @@ const load = Effect.fn('mentions load')(function* (input: { readonly draft: stri
         : listed(
             'agents',
             notes,
-            client.invoke(agentsList, {}).pipe(Effect.map(found => found.map(agent => ({ id: agent.id, description: agent.description })))),
+            client.invoke(agentsList, {}).pipe(
+              // An agent turned off in the Agents panel is left out: mentions do not reach it.
+              Effect.map(found => found.filter(agent => agent.enabled !== false).map(agent => ({ id: agent.id, description: agent.description }))),
+            ),
           ),
       !wants('skill') ? Effect.succeed(null) : optional('skills', notes, client.invoke(skillsList, {})),
       !wants('backlog')

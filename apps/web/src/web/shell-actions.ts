@@ -432,10 +432,21 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'New thread',
     description:
-      "Shows the new-thread page in the focused thread tab, or with `group` (a group id from page.state) in a new tab at the end of that group's strip, as its `+` does; the next message sent there creates the thread.",
-    input: Schema.Struct({ group: Schema.optionalKey(Schema.String) }),
+      "Shows the new-thread page in the focused thread tab, or with `group` (a group id from page.state) in a new tab at the end of that group's strip, as its `+` does; the next message sent there creates the thread. `agent` (agents.list): a new tab whose thread runs that agent.",
+    input: Schema.Struct({ group: Schema.optionalKey(Schema.String), agent: Schema.optionalKey(Schema.NonEmptyString) }),
     run: call => {
       const group = call.input.group
+      const agent = call.input.agent
+      if (group !== undefined && call.model.panels.layout.groups[group] === undefined) return `No group ${group}: page.state lists the groups (layout.groups).`
+      // A tab of its own whose new-thread page runs the agent: the thread panel reads it from its `agent` param.
+      if (agent !== undefined) {
+        const opening = { kind: shellKinds.thread, params: { threadId: '', agent } }
+        return [
+          call.m.GotPanelsMessage({
+            message: LayoutMessage.OpenedPanel(group === undefined ? opening : { ...opening, to: { _tag: 'Center', group } }),
+          }),
+        ]
+      }
       if (group === undefined) return [call.m.PaletteRan({ action: { _tag: 'NewThread' } })]
       if (call.model.panels.layout.groups[group] === undefined) return `No group ${group}: page.state lists the groups (layout.groups).`
       return [

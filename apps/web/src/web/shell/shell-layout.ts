@@ -25,6 +25,15 @@ const threadOf = (panel: Pick<Panel, 'params'>): string => {
   return typeof threadId === 'string' ? threadId : ''
 }
 
+/**
+ * The agent a new-thread tab opened with (`page.thread.new { agent }`, the Agents panel's Start thread): its first
+ * message runs that agent on its own model. `undefined` for any other tab.
+ */
+const agentOf = (panel: Pick<Panel, 'params'> | undefined): { readonly id: string; readonly model: string } | undefined => {
+  const agent = panel?.params['agent']
+  return typeof agent === 'string' && agent !== '' ? { id: agent, model: '' } : undefined
+}
+
 /** The named slots the shell draws; a plugin adds items with `contributeUi` (packages/docklayout README, "Slots"). */
 export const shellSlots = {
   threadHeader: 'thread.header.actions',
@@ -120,6 +129,7 @@ const upgradeLayout = (layout: Layout): Layout => {
 /** The shell's layout: its kinds, the thread a tab shows, the arrangement a new device starts from and its upgrade. */
 export class ShellLayout {
   static readonly threadOf = threadOf
+  static readonly agentOf = agentOf
   static readonly registerKinds = registerShellKinds
   static readonly defaultDocument = defaultDocument
   static readonly upgrade = upgradeLayout

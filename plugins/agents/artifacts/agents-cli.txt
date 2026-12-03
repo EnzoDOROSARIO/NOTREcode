@@ -1,0 +1,24 @@
+$ mao agents save --agent.handle reviewer --agent.name 'Code reviewer' --agent.glyph search --create
+saved @reviewer
+$ mao agents save --agent.handle reviewer --agent.reasoning-effort high
+saved @reviewer
+$ mao agents list
+default	(no model)	inherit	28/28 tools	The default coding agent.	(default)
+reviewer	(no model)	inherit	9/9 tools	reviewer
+$ mao agents enable reviewer --enabled false
+@reviewer	enabled false
+$ mao agents enable reviewer --enabled true
+@reviewer	enabled true
+$ mao agents threads reviewer
+@reviewer	0 threads
+no threads yet
+$ mao agents events reviewer
+enabled	
+disabled	
+edited	reasoningEffort
+created	name, glyph
+$ mao agents remove default --yes
+error: the built-in @default agent cannot be removed
+hint: Turn it off with its switch (agents.enable { handle: "default", enabled: false }) instead.
+$ mao agents remove reviewer --yes
+removed @reviewer

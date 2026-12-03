@@ -1,0 +1,72 @@
+{
+  "plugin": "agents",
+  "features": [
+    {
+      "id": "directory",
+      "title": "Save agents as @handles with a brief, a model and a tool preset",
+      "summary": "agents.save creates or edits an agent (name, glyph, colour, description, instructions, model, reasoning effort, tool preset) by writing agent-loop.agents, so the next turn that names it runs with it; agents.enable turns it off for mentions, agents.remove deletes it with confirm, and the built-in @default cannot be removed. agents.events lists its history.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["agents.save", "agents.enable", "agents.remove", "agents.events"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agents/test/directory.test.ts",
+          "test": "saves, edits, turns off and removes an agent through agent-loop.agents, and records each step in its history"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/agents/test/agents-ui.effect.test.ts",
+          "test": "lists the loop’s own agents with their count, and an edit to a saved one saves the whole draft"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/agents/test/agents-ui.effect.test.ts",
+          "test": "a new agent takes its handle from its name and saves with create, refusing an empty name first"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/agents/test/agents-ui.effect.test.ts",
+          "test": "two panels keep their own selection and edits"
+        },
+        { "kind": "cli", "recording": "plugins/agents/artifacts/agents-cli.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/agents/editor-desktop.png",
+          "phone": "apps/web/artifacts/agents/editor-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "start-thread",
+      "title": "Start a thread that runs an agent, and see the threads it ran in",
+      "summary": "Start thread (page.thread.new { agent }) opens a new tab whose first message runs that agent with its brief, model and effort; agents.threads lists the threads each agent ran in, which the Threads tab shows, and the composer's @agent: list offers every agent that is on.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["agents.threads"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agents/test/directory.test.ts",
+          "test": "a turn that names a saved agent runs its brief and effort, and joins the threads that agent lists"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/agents/test/agents-ui.effect.test.ts",
+          "test": "Start thread asks the page for a new thread that runs the agent"
+        },
+        { "kind": "cli", "recording": "plugins/agents/artifacts/agents-cli.txt" },
+        {
+          "kind": "system",
+          "file": "apps/web/test/agents-panel.system.test.ts",
+          "test": "creates an agent with a brief and a model, starts a thread that runs it, and the @agent: list offers it"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/agents/threads-desktop.png",
+          "phone": "apps/web/artifacts/agents/list-phone.png"
+        }
+      ]
+    }
+  ]
+}

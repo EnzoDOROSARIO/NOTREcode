@@ -68,6 +68,7 @@ export const contractModules: ReadonlyArray<ContractModule> = [
   { package: '@maocode/portals', subpath: 'contracts' },
   { package: '@maocode/code-intel', subpath: 'contracts', array: 'codeIntelOperations' },
   { package: '@maocode/agent-loop', subpath: 'contracts' },
+  { package: '@maocode/agents', subpath: 'contracts' },
   { package: '@maocode/agent-loop', subpath: 'context' },
   { package: '@maocode/agent-loop', subpath: 'modes' },
   { package: '@maocode/federation', subpath: 'contracts' },

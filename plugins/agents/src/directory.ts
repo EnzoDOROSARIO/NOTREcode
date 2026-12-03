@@ -1,0 +1,199 @@
+import { agentRun, agentsList } from '@maocode/agent-loop/contracts'
+import { Kernel } from '@maocode/kernel'
+import { threadsGet } from '@maocode/threads/contracts'
+import { Clock, Effect, Schema } from 'effect'
+import {
+  AgentBuiltIn,
+  AgentDirectoryFailure,
+  type AgentDraft,
+  AgentHandleTaken,
+  agentLimits,
+  agentsEnable,
+  agentsEvents,
+  agentsRemove,
+  agentsSave,
+  agentsThreads,
+  AgentUnknown,
+  builtInHandle,
+} from './contracts.ts'
+import type { DirectoryStore } from './store.ts'
+
+/** The loop's setting the directory writes: the agents are configuration, so they export, import and diff like any. */
+const agentsSetting = 'agent-loop.agents'
+
+/** A stored definition as configuration holds it: the directory edits its own keys and keeps every other one. */
+const StoredAgents = Schema.Array(Schema.Record(Schema.String, Schema.Json))
+type StoredAgent = Readonly<Record<string, Schema.Json>>
+
+/**
+ * What the directory reads of `config.get` and `config.set` answers. It calls them by id (`invokeEncoded`), as
+ * agent-presets does, because the config plugin's package depends on the runtime, which carries this one.
+ */
+const ConfigLayers = Schema.Struct({
+  settings: Schema.Array(Schema.Struct({ layers: Schema.Array(Schema.Struct({ source: Schema.String, value: Schema.Json })) })),
+})
+const ConfigWritten = Schema.Struct({
+  live: Schema.NullOr(Schema.Struct({ failed: Schema.NullOr(Schema.Struct({ message: Schema.String, hint: Schema.String })) })),
+})
+
+/** The definition keys the directory owns, with the value an empty or default draft field leaves out of the file. */
+const ownedKeys = ['name', 'glyph', 'tone', 'description', 'instructions', 'model', 'reasoningEffort', 'preset', 'enabled'] as const
+
+type OwnedKey = (typeof ownedKeys)[number]
+
+/** A field's value as the file holds it: `undefined` is the default, which the file leaves out. */
+const trimmed = (value: string) => (value.trim() === '' ? undefined : value.trim())
+const ownedValue = (draft: AgentDraft, key: OwnedKey): Schema.Json | undefined => {
+  switch (key) {
+    case 'name':
+      return draft.name === undefined ? undefined : trimmed(draft.name)
+    case 'glyph':
+      return draft.glyph === '' ? undefined : draft.glyph
+    case 'description':
+      return draft.description === undefined ? undefined : trimmed(draft.description)
+    case 'instructions':
+      return draft.instructions === undefined || draft.instructions.trim() === '' ? undefined : draft.instructions.trimEnd()
+    case 'enabled':
+      return draft.enabled === false ? false : undefined
+    case 'tone':
+    case 'model':
+    case 'reasoningEffort':
+    case 'preset':
+      return draft[key] ?? undefined
+  }
+}
+
+/** The stored definition with the fields the draft names set or cleared; every other key, the directory's or not, is kept. */
+const withDraft = (stored: StoredAgent, draft: AgentDraft): StoredAgent => {
+  const named = ownedKeys.filter(key => Object.hasOwn(draft, key))
+  const kept = Object.entries(stored).filter(([key]) => !named.some(owner => owner === key))
+  const written = named.flatMap(key => {
+    const value = ownedValue(draft, key)
+    return value === undefined ? [] : [[key, value] as const]
+  })
+  return Object.fromEntries([...kept, ...written])
+}
+
+/** The owned keys whose value differs, in form order: what an `edited` line names. */
+const changedKeys = (before: StoredAgent, after: StoredAgent): ReadonlyArray<string> =>
+  ownedKeys.filter(key => JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null))
+
+const failure = (what: string) => (error: { readonly message: string }) =>
+  new AgentDirectoryFailure({
+    message: `${what} failed: ${error.message}`,
+    hint: 'hint' in error && typeof error.hint === 'string' ? error.hint : `Check it with \`mao config get ${agentsSetting}\`, then retry.`,
+  })
+
+const unknownAgent = (handle: string, known: ReadonlyArray<string>) =>
+  new AgentUnknown({
+    handle,
+    known,
+    message: `no saved agent is called @${handle}`,
+    hint: `Use one of ${known.map(id => `@${id}`).join(', ')} (agents.list), or create it with agents.save { create: true }.`,
+  })
+
+/**
+ * The directory over the loop's configuration and its own history store. Every write is one `config.set` of the whole
+ * `agent-loop.agents` list at the installation scope, so the running loop swaps in the new agents as one generation.
+ */
+export const makeDirectory = (store: DirectoryStore) => {
+  const installationAgents = Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const read = yield* kernel
+      .invokeEncoded('config.get', { key: agentsSetting, project: null })
+      .pipe(Effect.flatMap(Schema.decodeUnknownEffect(ConfigLayers)), Effect.mapError(failure('reading agent-loop.agents')))
+    const layer = read.settings[0]?.layers.find(entry => entry.source === 'installation')
+    return yield* Schema.decodeUnknownEffect(StoredAgents)(layer?.value ?? []).pipe(Effect.mapError(failure('reading agent-loop.agents')))
+  })
+
+  /** Every agent id (`taken`) and the loop's own (`native`): an agent a CLI runs (`agent-runtimes`) is not the directory's to edit. */
+  const handles = Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const listed = yield* kernel.invoke(agentsList, {}).pipe(Effect.mapError(failure('agents.list')))
+    return { taken: listed.map(agent => agent.id), native: listed.flatMap(agent => (agent.external === true ? [] : [agent.id])) }
+  })
+  const knownHandles = Effect.map(handles, known => known.native)
+
+  const write = (agents: ReadonlyArray<StoredAgent>) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const result = yield* kernel
+        .invokeEncoded('config.set', { key: agentsSetting, value: agents, scope: 'installation' })
+        .pipe(Effect.flatMap(Schema.decodeUnknownEffect(ConfigWritten)), Effect.mapError(failure('saving agent-loop.agents')))
+      if (result.live?.failed)
+        return yield* new AgentDirectoryFailure({ message: `the agent was saved, but ${result.live.failed.message}`, hint: result.live.failed.hint })
+    })
+
+  const save = Effect.fn('agent save')(function* (input: typeof agentsSave.input.Type) {
+    const agent = input.agent
+    yield* Effect.annotateCurrentSpan({ handle: agent.handle, create: input.create === true })
+    const known = yield* handles
+    if (input.create === true && known.taken.includes(agent.handle))
+      return yield* new AgentHandleTaken({
+        handle: agent.handle,
+        message: `@${agent.handle} is already an agent`,
+        hint: `Pick another handle, or edit @${agent.handle} instead (agents.save without create).`,
+      })
+    if (input.create !== true && !known.native.includes(agent.handle)) return yield* unknownAgent(agent.handle, known.native)
+    const stored = yield* installationAgents
+    const before = stored.find(entry => entry['id'] === agent.handle) ?? { id: agent.handle }
+    const after = withDraft(before, agent)
+    const next = stored.some(entry => entry['id'] === agent.handle) ? stored.map(entry => (entry['id'] === agent.handle ? after : entry)) : [...stored, after]
+    const changed = changedKeys(before, after)
+    yield* write(next)
+    const at = yield* Clock.currentTimeMillis
+    const created = input.create === true
+    if (created || changed.length > 0) yield* store.record({ handle: agent.handle, at, kind: created ? 'created' : 'edited', detail: changed.join(', ') })
+    return { handle: agent.handle, created, changed }
+  })
+
+  const enable = Effect.fn('agent enable')(function* (input: typeof agentsEnable.input.Type) {
+    yield* Effect.annotateCurrentSpan({ handle: input.handle, enabled: input.enabled })
+    const known = yield* knownHandles
+    if (!known.includes(input.handle)) return yield* unknownAgent(input.handle, known)
+    const stored = yield* installationAgents
+    const before = stored.find(entry => entry['id'] === input.handle) ?? { id: input.handle }
+    const kept = Object.entries(before).filter(([key]) => key !== 'enabled')
+    const after: StoredAgent = Object.fromEntries(input.enabled ? kept : [...kept, ['enabled', false]])
+    const next = stored.some(entry => entry['id'] === input.handle) ? stored.map(entry => (entry['id'] === input.handle ? after : entry)) : [...stored, after]
+    yield* write(next)
+    const at = yield* Clock.currentTimeMillis
+    yield* store.record({ handle: input.handle, at, kind: input.enabled ? 'enabled' : 'disabled', detail: '' })
+    return { handle: input.handle, enabled: input.enabled }
+  })
+
+  const remove = Effect.fn('agent remove')(function* (input: typeof agentsRemove.input.Type) {
+    yield* Effect.annotateCurrentSpan({ handle: input.handle })
+    if (input.handle === builtInHandle)
+      return yield* new AgentBuiltIn({
+        handle: input.handle,
+        message: 'the built-in @default agent cannot be removed',
+        hint: 'Turn it off with its switch (agents.enable { handle: "default", enabled: false }) instead.',
+      })
+    const stored = yield* installationAgents
+    if (!stored.some(entry => entry['id'] === input.handle)) return yield* unknownAgent(input.handle, yield* knownHandles)
+    yield* write(stored.filter(entry => entry['id'] !== input.handle))
+    yield* store.forget(input.handle)
+    const at = yield* Clock.currentTimeMillis
+    yield* store.record({ handle: input.handle, at, kind: 'removed', detail: '' })
+    return { handle: input.handle, removed: true as const }
+  })
+
+  const threads = (input: typeof agentsThreads.input.Type) =>
+    Effect.map(store.threads({ handle: input.handle, limit: input.limit ?? agentLimits.threads }), listed => ({ handle: input.handle, ...listed }))
+
+  const events = (input: typeof agentsEvents.input.Type) =>
+    Effect.map(store.events({ handle: input.handle, limit: input.limit ?? 50 }), listed => ({ handle: input.handle, events: listed }))
+
+  /** A turn started: the thread joins its agent's list (the agent the call named, else the loop's default). */
+  const turnStarted = Effect.fn('agent thread record')(function* (input: typeof agentRun.input.Type) {
+    const kernel = yield* Kernel
+    const handle = input.agent ?? (yield* kernel.invoke(agentsList, {})).find(agent => agent.isDefault)?.id
+    if (handle === undefined) return
+    const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
+    const at = yield* Clock.currentTimeMillis
+    yield* store.ranIn({ handle, threadId: input.threadId, title: thread.title.slice(0, 200), at })
+  })
+
+  return { save, enable, remove, threads, events, turnStarted }
+}

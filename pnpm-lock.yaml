@@ -425,6 +425,9 @@ importers:
       '@maocode/agent-loop':
         specifier: workspace:*
         version: link:../../plugins/agent-loop
+      '@maocode/agents':
+        specifier: workspace:*
+        version: link:../../plugins/agents
       '@maocode/ai-accounts':
         specifier: workspace:*
         version: link:../../plugins/ai-accounts
@@ -875,6 +878,9 @@ importers:
       '@maocode/agent-presets':
         specifier: workspace:*
         version: link:../../plugins/agent-presets
+      '@maocode/agents':
+        specifier: workspace:*
+        version: link:../../plugins/agents
       '@maocode/ai-accounts':
         specifier: workspace:*
         version: link:../../plugins/ai-accounts
@@ -1638,6 +1644,9 @@ importers:
       '@maocode/agent-runtimes':
         specifier: workspace:*
         version: link:../../plugins/agent-runtimes
+      '@maocode/agents':
+        specifier: workspace:*
+        version: link:../../plugins/agents
       '@maocode/ai-accounts':
         specifier: workspace:*
         version: link:../../plugins/ai-accounts
@@ -2540,6 +2549,87 @@ importers:
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../threads
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/agents:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5))(effect@4.1.5)
+      '@maocode/agent-loop':
+        specifier: workspace:*
+        version: link:../agent-loop
+      '@maocode/agent-presets':
+        specifier: workspace:*
+        version: link:../agent-presets
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../models
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/agents/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/agent-loop':
+        specifier: workspace:*
+        version: link:../../agent-loop
+      '@maocode/agents':
+        specifier: workspace:*
+        version: link:..
+      '@maocode/config':
+        specifier: workspace:*
+        version: link:../../config
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../../models
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.5

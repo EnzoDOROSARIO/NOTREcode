@@ -1,0 +1,157 @@
+import { AgentTone } from '@maocode/agent-loop/contracts'
+import { defineOperation } from '@maocode/kernel'
+import { ReasoningEffort } from '@maocode/models/contracts'
+import { Schema } from 'effect'
+
+/**
+ * The agent directory's contracts, ported from `@dshfiles/agents` `src/agent.ts` (MIT, 0.1.0): an agent is a saved
+ * `@handle` with a name, a glyph, a colour, a brief, a model and a tool preset. The directory reads agents through the
+ * loop's own `agents.list` / `agents.get` and writes them as the loop's configuration (`agent-loop.agents`), so an agent
+ * saved here is the agent `agent.run { agent }` runs and the one `@agent:<handle>` mentions resolve.
+ */
+
+/** A mentionable handle: lowercase, starting with a letter, at most 32 characters (DSH's rule). */
+const AgentHandle = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/))
+
+/** The loop's own agent, always present; it may be edited and switched off, never removed. */
+export const builtInHandle = 'default'
+
+/** The marks an agent can wear, drawn as outlined icons on its colour tile; `''` draws its name's first letter. */
+export const agentGlyphNames = ['bot', 'search', 'compass', 'wrench', 'pen', 'flask', 'ruler', 'shield', 'book', 'bolt'] as const
+export const AgentGlyph = Schema.Literals(['', ...agentGlyphNames])
+export type AgentGlyph = typeof AgentGlyph.Type
+
+export const agentLimits = {
+  name: 60,
+  description: 200,
+  instructions: 8_000,
+  /** Newest threads kept per agent; an older row is pruned so one agent cannot grow the table without bound. */
+  threads: 50,
+  /** Newest history rows kept per agent. */
+  events: 200,
+} as const
+
+/**
+ * Everything a person or an agent decides about an agent; usage (threads, events) is the directory's own record. Only
+ * `handle` is required: a field left out keeps its saved value (a new agent: its default), so `mao agents save
+ * --agent.handle reviewer --agent.reasoning-effort high` changes the effort alone. `null`, `''` and `enabled: true` are
+ * the defaults and clear a saved value.
+ */
+export const AgentDraft = Schema.Struct({
+  handle: AgentHandle,
+  /** What lists, the `@` menu and mention cards show; default: the handle. */
+  name: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(agentLimits.name))),
+  glyph: Schema.optionalKey(AgentGlyph),
+  /** One of six identity slots the theme paints; `null` follows the slot the handle hashes to. */
+  tone: Schema.optionalKey(Schema.NullOr(AgentTone)),
+  description: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(agentLimits.description))),
+  /** The standing brief: it follows the system prompt of every turn the agent runs. */
+  instructions: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(agentLimits.instructions))),
+  /** A model id (`provider/model`); `null` follows the loop's default model. */
+  model: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)),
+  /** `null` asks the provider for its own default effort. */
+  reasoningEffort: Schema.optionalKey(Schema.NullOr(ReasoningEffort)),
+  /** An agent preset id (`agentPresets.list`); `null` runs the host default. */
+  preset: Schema.optionalKey(Schema.NullOr(Schema.NonEmptyString)),
+  /** `false`: the `@` menu and mentions leave it out. */
+  enabled: Schema.optionalKey(Schema.Boolean),
+})
+export type AgentDraft = typeof AgentDraft.Type
+
+/** One thread an agent ran in: a real row, so the list and its count survive a restart. */
+export const AgentThread = Schema.Struct({
+  threadId: Schema.String,
+  title: Schema.String,
+  startedAt: Schema.Number,
+  lastRunAt: Schema.Number,
+})
+export type AgentThread = typeof AgentThread.Type
+
+export const AgentEventKind = Schema.Literals(['created', 'edited', 'enabled', 'disabled', 'removed', 'thread'])
+export type AgentEventKind = typeof AgentEventKind.Type
+
+/** One line of an agent's history: what changed and when; `detail` names the fields or the thread, never a payload. */
+export const AgentEvent = Schema.Struct({
+  id: Schema.Number,
+  at: Schema.Number,
+  kind: AgentEventKind,
+  detail: Schema.String,
+  threadId: Schema.NullOr(Schema.String),
+})
+export type AgentEvent = typeof AgentEvent.Type
+
+export class AgentUnknown extends Schema.TaggedError<AgentUnknown>()('AgentUnknown', {
+  handle: Schema.String,
+  known: Schema.Array(Schema.String),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class AgentHandleTaken extends Schema.TaggedError<AgentHandleTaken>()('AgentHandleTaken', {
+  handle: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export class AgentBuiltIn extends Schema.TaggedError<AgentBuiltIn>()('AgentBuiltIn', {
+  handle: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** The configuration or the history store could not be read or written; `hint` says what to check. */
+export class AgentDirectoryFailure extends Schema.TaggedError<AgentDirectoryFailure>()('AgentDirectoryFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const agentsSave = defineOperation({
+  id: 'agents.save',
+  kind: 'mutation',
+  description:
+    'Creates or edits a saved agent: its name, glyph, colour, description, instructions, model, reasoning effort, tool preset and whether mentions reach it. Writes `agent-loop.agents` in the installation configuration, so the next turn that names the agent runs with it; running threads keep the turn they are in. `create: true` refuses a handle that exists; without it an unknown handle is refused, so a typo never creates an agent. Runs only when the user asked.',
+  input: Schema.Struct({ agent: AgentDraft, create: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Struct({ handle: Schema.String, created: Schema.Boolean, changed: Schema.Array(Schema.String) }),
+  error: Schema.Union([AgentUnknown, AgentHandleTaken, AgentDirectoryFailure]),
+})
+
+export const agentsRemove = defineOperation({
+  id: 'agents.remove',
+  kind: 'mutation',
+  description:
+    'Removes a saved agent from `agent-loop.agents` and its list of threads; the threads themselves stay, and `@handle` mentions stop reaching it. The built-in `default` agent cannot be removed (turn it off with agents.enable). Runs only when the user asked; `confirm: true` is required.',
+  input: Schema.Struct({ handle: AgentHandle, confirm: Schema.Literal(true) }),
+  output: Schema.Struct({ handle: Schema.String, removed: Schema.Literal(true) }),
+  error: Schema.Union([AgentUnknown, AgentBuiltIn, AgentDirectoryFailure]),
+})
+
+export const agentsEnable = defineOperation({
+  id: 'agents.enable',
+  kind: 'mutation',
+  description:
+    'Turns a saved agent on or off. An agent that is off is left out of the `@` menu and mentions; a turn that names it explicitly still runs. Runs only when the user asked.',
+  input: Schema.Struct({ handle: AgentHandle, enabled: Schema.Boolean }),
+  output: Schema.Struct({ handle: Schema.String, enabled: Schema.Boolean }),
+  error: Schema.Union([AgentUnknown, AgentDirectoryFailure]),
+})
+
+export const agentsThreads = defineOperation({
+  id: 'agents.threads',
+  kind: 'query',
+  description: 'The threads an agent ran in, newest first (at most 50 are kept per agent), with how many there are and when the agent last ran. Read-only.',
+  input: Schema.Struct({ handle: AgentHandle, limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: agentLimits.threads }))) }),
+  output: Schema.Struct({ handle: Schema.String, total: Schema.Number, lastUsedAt: Schema.NullOr(Schema.Number), threads: Schema.Array(AgentThread) }),
+  error: AgentDirectoryFailure,
+})
+
+export const agentsEvents = defineOperation({
+  id: 'agents.events',
+  kind: 'query',
+  description:
+    'An agent’s history, newest first: created, edited (which fields), turned on or off, removed, and each thread it started. At most 200 are kept per agent. Read-only.',
+  input: Schema.Struct({ handle: AgentHandle, limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: agentLimits.events }))) }),
+  output: Schema.Struct({ handle: Schema.String, events: Schema.Array(AgentEvent) }),
+  error: AgentDirectoryFailure,
+})
+
+export const operations = [agentsSave, agentsRemove, agentsEnable, agentsThreads, agentsEvents] as const
