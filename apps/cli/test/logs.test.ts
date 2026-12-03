@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Path, Ref, type Scope } from 'effect'
+import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Path, Queue, Ref, type Scope } from 'effect'
 import { TestClock } from 'effect/testing'
 import { logsCommand } from '../src/commands/logs.ts'
 import { bufferedOutput, Output, type OutputShape } from '../src/output.ts'
@@ -178,21 +178,19 @@ describe('mao logs: the shared server log', () => {
       // The command's own output, one Ref per stream: what a pipe reads must be the rows alone, nothing else.
       const rows = yield* Ref.make<string>('')
       const diagnostics = yield* Ref.make<string>('')
+      // Each row the command prints is a signal: a step waits on the rows themselves, never on a count of scheduler turns.
+      const printedRow = yield* Queue.unbounded<void>()
       const output: OutputShape = {
-        write: text => Ref.update(rows, current => `${current}${text}`),
-        line: text => Ref.update(rows, current => `${current}${text ?? ''}\n`),
+        write: text => Ref.update(rows, current => `${current}${text}`).pipe(Effect.andThen(Queue.offer(printedRow, undefined))),
+        line: text => Ref.update(rows, current => `${current}${text ?? ''}\n`).pipe(Effect.andThen(Queue.offer(printedRow, undefined))),
         status: text => Ref.update(diagnostics, current => `${current}${text ?? ''}\n`),
         diagnostic: text => Ref.update(diagnostics, current => `${current}${text}\n`),
       }
       const printed = () => Ref.get(rows)
-      // Scheduler turns and test-clock ticks until the follow loop printed what the step waits for: no wall-clock sleep.
-      const settle = (done: (text: string) => boolean, left = 60): Effect.Effect<void> =>
+      // Waits until the rows hold what the step expects; the file reads are real I/O, so how many turns that takes is not fixed.
+      const settle = (done: (text: string) => boolean): Effect.Effect<void> =>
         Effect.gen(function* () {
-          if (left === 0) return
-          yield* Effect.yieldNow
-          if (done(yield* printed())) return
-          yield* TestClock.adjust(1000)
-          return yield* settle(done, left - 1)
+          while (!done(yield* printed())) yield* Queue.take(printedRow)
         })
       const fiber = yield* Effect.forkScoped(
         logsCommand
@@ -206,6 +204,8 @@ describe('mao logs: the shared server log', () => {
             ),
           ),
       )
+      // The daemon's clock: the poll interval elapses on the test clock, as often as the follow loop sleeps on it.
+      yield* Effect.forkScoped(Effect.forever(TestClock.adjust(1000).pipe(Effect.andThen(Effect.yieldNow))))
       yield* settle(text => text.includes('level=info ready'))
       const before = yield* printed()
       assert.strictEqual(before.split('level=info ready').length - 1, 1, 'the tail that already existed prints once')
@@ -213,11 +213,13 @@ describe('mao logs: the shared server log', () => {
       // The daemon appends a complete line (a logfmt write ends in a newline): a poll prints exactly that line.
       yield* fs.writeFileString(file, 'level=info boot\nlevel=info ready\nlevel=error late failure\n')
       yield* settle(text => text.includes('late failure'))
-      yield* settle(() => false, 5)
+      // A later append proves later polls ran: had one reprinted the followed line, it would show before this one.
+      yield* fs.writeFileString(file, 'level=info boot\nlevel=info ready\nlevel=error late failure\nlevel=info later\n')
+      yield* settle(text => text.includes('level=info later'))
       const after = yield* printed()
       assert.strictEqual(after.split('level=error late failure').length - 1, 1, 'a followed line prints once, never twice')
       // Piped, the rows are stable: no padding, no colour, no repeat of the header between polls.
-      assert.strictEqual(after, 'level=info boot\nlevel=info ready\nlevel=error late failure\n')
+      assert.strictEqual(after, 'level=info boot\nlevel=info ready\nlevel=error late failure\nlevel=info later\n')
       assert.notInclude(after, '\u001b', 'a pipe gets no terminal control codes')
       const head = yield* Ref.get(diagnostics)
       assert.strictEqual(head.split('source-abc pid 4242').length - 1, 1, 'the counts are a header, printed once, on stderr')
