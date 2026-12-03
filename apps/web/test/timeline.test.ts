@@ -335,6 +335,15 @@ describe('timeline model changes', () => {
       open.map(item => (item._tag === 'Fold' ? `fold:${item.open}` : item._tag === 'Tool' ? item.callId : item._tag)),
       ['User', 'fold:true', 'c1', 'c2', 'c3', 'Prose', 'TurnEnd'],
     )
+    // `web.toolCalls: open`: the fold starts open, and the same toggle closes it.
+    assert.deepStrictEqual(
+      rows(input({ messages, foldsOpen: true })).map(item => (item._tag === 'Fold' ? `fold:${item.open}` : item._tag === 'Tool' ? item.callId : item._tag)),
+      ['User', 'fold:true', 'c1', 'c2', 'c3', 'Prose', 'TurnEnd'],
+    )
+    assert.deepStrictEqual(
+      rows(input({ messages, foldsOpen: true, expanded: ['fold:r1'] })).map(item => (item._tag === 'Fold' ? `fold:${item.open}` : item._tag)),
+      ['User', 'fold:false', 'Prose', 'TurnEnd'],
+    )
     // A run still going folds nothing: its calls are the work the person is watching.
     assert.notInclude(
       rows(input({ messages, busy: true, live: { runId: 'r1', step: 10, text: '', calls: [] } })).map(item => item._tag),

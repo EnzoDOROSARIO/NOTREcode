@@ -106,6 +106,8 @@ export const ThreadViewModel = Schema.Struct({
   steers: Schema.Record(Schema.String, SteerEntry),
   /** Messages this page queued for after the running turn: each one reads the dock's queue part again. */
   queued: Schema.Number,
+  /** `web.toolCalls: open`: a finished turn's work starts open instead of folded (Settings, `mao config set`). */
+  foldsOpen: Schema.Boolean,
   /** Who wrote what the timeline draws, by participant id: the label a message carries instead of a transport id. */
   names: Names,
   /** Authors whose name was asked for: a snapshot repeats the same ids, and one ask per author is enough. */
@@ -161,6 +163,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   SubmittedQueue: {},
   /** `agent.queue.add` answered: the draft waits in the dock's queue (or went at once when the turn had ended). */
   QueuedMessage: {},
+  /** `web.toolCalls` now, and after every settings change from any client. */
+  ReceivedFoldPreference: { open: Schema.Boolean },
   CreatedThread: { threadId: Schema.String, title: Schema.String, text: Schema.String, correlationId: Schema.String },
   StartedRun: { runId: Schema.String },
   Steered: { runId: Schema.String, delivered: Schema.String, messageId: Schema.String, mode: SteerMode },
@@ -500,6 +504,7 @@ const itemsOf = (model: ThreadViewModel) =>
     names: new Map(Object.entries(model.names)),
     expanded: model.expanded,
     pinned: tool => pageRegistry.slotItems(`timeline.card:${tool}`).length > 0,
+    foldsOpen: model.foldsOpen,
   })
 
 const only = (model: ThreadViewModel): ThreadViewStep => ({ model, commands: [] })
@@ -626,6 +631,8 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     }
     case 'QueuedMessage':
       return only({ ...model, queued: model.queued + 1 })
+    case 'ReceivedFoldPreference':
+      return only({ ...model, foldsOpen: message.open })
     case 'ReceivedMessages':
       return receivedMessages(model, message.event)
     case 'ReceivedNames':
@@ -747,11 +754,27 @@ const watchRun = (runId: string, replay: boolean) =>
   )
 
 /** `prefix` keeps two panels' keys apart in one shell instance (a key may appear once per instance). */
+/** `web.toolCalls` now and after every settings change; a page without the config plugin keeps folds folded. */
+const foldPreference: Stream.Stream<ThreadViewMessage, never, KernelClient> = Stream.unwrap(
+  loadChunk(() => import('@maocode/config/contracts')).pipe(
+    Effect.flatMap(contracts =>
+      KernelClient.use(client => {
+        const read = client.invoke(contracts.configGet, { key: 'web.toolCalls' }).pipe(
+          Effect.map(result => ThreadViewMessage.ReceivedFoldPreference({ open: result.settings[0]?.value === 'open' })),
+          Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedFoldPreference({ open: false }))),
+        )
+        return Effect.succeed(Stream.concat(Stream.make(undefined), client.stream(contracts.configChanges, {})).pipe(Stream.mapEffect(() => read)))
+      }),
+    ),
+  ),
+).pipe(Stream.catch(() => Stream.empty))
+
 const subscriptions = <M>(
   model: ThreadViewModel,
   wrap: (message: ThreadViewMessage) => M,
   prefix = '',
 ): ReadonlyArray<Subscription.Subscription<M, KernelClient>> => [
+  Subscription.make(`${prefix}toolCalls`, foldPreference.pipe(Stream.map(wrap))),
   ...(model.threadId === ''
     ? []
     : [
@@ -798,6 +821,7 @@ const emptyModel: ThreadViewModel = {
   defaultAgent: { id: '', model: '' },
   steers: {},
   queued: 0,
+  foldsOpen: false,
   names: {},
   askedNames: [],
   pending: [],

@@ -126,6 +126,8 @@ export interface TimelineInput {
    * artifact): DSH keeps those out of the fold, so the card a person reads or answers never hides behind "Worked for".
    */
   readonly pinned?: (tool: string) => boolean
+  /** `web.toolCalls: open`: a finished turn's fold starts open, and its key in `expanded` closes it instead. */
+  readonly foldsOpen?: boolean
 }
 
 /** The loop stamps each step's message with `{ runId, step }` under this extension kind. */
@@ -296,7 +298,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
         })
   }
   if (input.busy) shown.push({ _tag: 'Working', key: 'working', since: lastHumanAt, thought: lastLine(input.live.reasoning ?? '') })
-  return foldWork({ items: shown, runOfItem, runSpan, running, expanded, pinned: input.pinned ?? (() => false) })
+  return foldWork({ items: shown, runOfItem, runSpan, running, expanded, pinned: input.pinned ?? (() => false), foldsOpen: input.foldsOpen ?? false })
 }
 
 /** A person's message after 30 minutes of quiet, on another day than the one before, or the thread's first. */
@@ -323,6 +325,7 @@ const foldWork = (input: {
   readonly running: string
   readonly expanded: ReadonlySet<string>
   readonly pinned: (tool: string) => boolean
+  readonly foldsOpen: boolean
 }): ReadonlyArray<Item> => {
   // The answer is the run's last text: it stays in view below the fold.
   const answers = new Set<string>()
@@ -355,7 +358,7 @@ const foldWork = (input: {
     const run = runOf(item)
     if (run === undefined) return [item]
     const key = `fold:${run}`
-    const open = input.expanded.has(key) || opened.has(run)
+    const open = input.expanded.has(key) !== input.foldsOpen || opened.has(run)
     if (placed.has(key)) return open ? [item] : []
     placed.add(key)
     const span = input.runSpan.get(run)

@@ -179,8 +179,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * command and messages, the composer's queue button and Alt+Enter, the dock's lazy queue host and `page.composer.queue`.
  * Tried first: the queue's contract loads with the first queued message (−621 B gz), and the dock part is a lazy
  * component (`views/queue-component.ts`).
+ *
+ * Initial 336 300 → 336 500 for `web.toolCalls` (slice 21): 336 211 → 336 473 B gz, the thread view's follower of the
+ * setting (its read, its config.changes stream, the message) and the timeline's `foldsOpen`; the config contract it
+ * reads loads lazily, as the theme's does.
  */
-export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 336_300 } as const
+export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 336_500 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

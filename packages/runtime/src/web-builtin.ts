@@ -18,17 +18,24 @@ const WebConfig = Schema.Struct({
       default: { mode: 'system', name: 'default' },
     }),
   ),
+  toolCalls: Schema.optionalKey(
+    Schema.Literals(['folded', 'open']).annotate({
+      description: 'How a finished turn\'s work draws in the thread: folded under one "Worked for" line, or open. Every open page follows a change.',
+      default: 'folded',
+    }),
+  ),
 })
 
 /**
- * Preferences of the web UI that belong to the installation rather than to one browser: the theme. It contributes no
+ * Preferences of the web UI that belong to the installation rather than to one browser: the theme, and whether a finished
+ * turn's work starts folded. It contributes no
  * operation; the page reads `web.*` through `config.get` and follows `config.changes`, so the CLI, an agent or another
  * page changing it repaints every open page.
  */
 export const webBuiltin = (): BuiltinPlugin =>
   builtin({
     id: 'web',
-    description: 'Web UI preferences shared by every browser of the installation (theme).',
+    description: 'Web UI preferences shared by every browser of the installation (theme, folded tool calls).',
     enabledByDefault: true,
     config: WebConfig,
     plugins: () => [],

@@ -139,7 +139,7 @@ Every row of the feature map, after slices 1–19. `✓` at DSH parity; `DEFERRE
 | Share as draft removed | ✓ | slice 1 |
 | Working placeholder | ✓ | slice 2 |
 | Thinking row | ✓ | slices 2 and 10 |
-| Finished turn folds | ✓; `DEFERRED` the `web.thread.toolCalls` setting | slice 10. The fold opens in one press and stays open while a row inside is open; a setting (a config key, its exposure, the Settings row) waits for someone to ask for folds open by default. |
+| Finished turn folds | ✓ | slice 10, and slice 21: `web.toolCalls` (`folded` by default, or `open`) in the web built-in's settings; every open page follows a change made through the server (Settings, an agent). |
 | Message actions | ✓ copy, time; `DEFERRED` Fork | slice 3; Fork per message is in plans/31. |
 | Time dividers, since you left | ✓ dividers; `DEFERRED` since you left | slice 3. It needs a per-person read cursor kept by the server (a browser-only cursor disagrees across devices), and its recap spends tokens. |
 | Turn rail / minimap, back to bottom | ✓ | slices 3 and 17 |
@@ -155,4 +155,9 @@ Every row of the feature map, after slices 1–19. `✓` at DSH parity; `DEFERRE
 
 Owner question kept open: Enter queues while a turn runs (DSH's default, steer on Alt+Enter) or steers (today).
 
-Resume here: owner feedback on the parity review.
+| 20    | ◐     | `web-ux-25-dialog-split` | Lead decision: only a destructive question is an alert dialog; any other is a plain dialog a press outside or Escape dismisses. |
+| 21    | ◐     | `web-ux-26-toolcalls` | `web.toolCalls: folded \| open`: a finished turn's work starts open when set, and the fold's toggle closes it; the thread view reads it with `config.get` and follows `config.changes` (writes through the server; a CLI process's write applies on the next load, as the theme). |
+
+Lead's order (2026-12-03): thread items first (since you left, @ and / menus in the card, an image gallery for attachments, a phone sheet for the composer pickers), then the remaining in-row confirms (backlog, budgets, checkpoints, triggers, workspaces, portals); then the owner's DSH thread list and the status bar (brief.md, "Owner, 2026-12-03 00:30").
+
+Resume here: since you left.
