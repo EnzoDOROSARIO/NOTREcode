@@ -10,6 +10,7 @@ export const pendingReviewsPanel = {
   plugin: 'reviews',
   id: 'reviews',
   title: 'Reviews',
+  description: 'Runs held for a person to accept or send back.',
   icon: 'branch',
   multiple: false,
   // The reviews waiting for a decision (99+ past a hundred). A review asked for or settled is an inbox notice, so the

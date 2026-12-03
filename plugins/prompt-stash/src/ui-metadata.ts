@@ -15,6 +15,7 @@ export const promptsPanel = {
   plugin: 'prompt-stash',
   id: 'prompts',
   title: 'Prompts',
+  description: 'Prompts you saved to send again.',
   // A name from the page's own outline set (`apps/web/src/web/icons.ts`); an unknown one draws no glyph.
   icon: 'plan',
   multiple: true,

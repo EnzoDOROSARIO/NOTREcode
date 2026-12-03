@@ -63,6 +63,7 @@ export const vcsHistoryPanel = {
   plugin: 'workspace-jj',
   id: 'vcs-history',
   title: 'Version control',
+  description: 'Revisions, bookmarks and operations of the project.',
   icon: 'branch',
   multiple: true,
   rail: true,

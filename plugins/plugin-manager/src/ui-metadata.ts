@@ -10,6 +10,7 @@ export const packsPanel = {
   plugin: 'plugin-manager',
   id: 'packs',
   title: 'Packs',
+  description: 'Plugin packs to install in one step.',
   icon: 'install',
   source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/packs' },
 } satisfies UiContribution

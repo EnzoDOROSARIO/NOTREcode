@@ -13,6 +13,8 @@ export interface RunsPanelKind {
   readonly plugin: string
   readonly id: string
   readonly title: string
+  /** One line the launcher and the palette draw under the title. */
+  readonly description?: string
   readonly icon?: string
   /** `true`: two panels of this kind are useful side by side, and each keeps its own filter. */
   readonly multiple?: boolean
@@ -25,6 +27,7 @@ export const runsPanel = {
   plugin: 'runs',
   id: 'runs',
   title: 'Runs',
+  description: 'Every durable run: turns, jobs and workflows.',
   icon: 'clock',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/runs/ui/runs' },
@@ -40,6 +43,7 @@ export const elsewherePanel = {
   plugin: 'runs',
   id: 'elsewhere',
   title: 'Running elsewhere',
+  description: 'Work this installation runs on other machines.',
   icon: 'monitor',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/runs/ui/elsewhere' },
@@ -55,6 +59,7 @@ export const othersPanel = {
   plugin: 'runs',
   id: 'others',
   title: 'Other agents',
+  description: 'Agents of other harnesses working in your projects.',
   icon: 'threads',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/runs/ui/others' },

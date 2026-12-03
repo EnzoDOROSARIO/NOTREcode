@@ -68,6 +68,7 @@ describe('Deliverables on Effect UI', () => {
         plugin: 'artifacts',
         id: 'deliverables',
         title: 'Deliverables',
+        description: 'Files agents stored or a message attached, to preview.',
         icon: 'attach',
         multiple: true,
         source: { _tag: 'Island', module: '@maocode/artifacts/ui/deliverables' },

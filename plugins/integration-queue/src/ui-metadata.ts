@@ -13,6 +13,7 @@ const queuePanel: UiContribution = {
   plugin: 'integration-queue',
   id: 'integration-queue',
   title: 'Landing queue',
+  description: 'Thread workspaces waiting to land, by target branch.',
   icon: 'branch',
   multiple: true,
   // The integrations still in flight, read again on each queue change.

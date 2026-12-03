@@ -49,6 +49,7 @@ describe('Runs on Effect UI', () => {
         plugin: 'runs',
         id: 'runs',
         title: 'Runs',
+        description: 'Every durable run: turns, jobs and workflows.',
         icon: 'clock',
         multiple: true,
         source: { _tag: 'Island', module: '@maocode/runs/ui/runs' },

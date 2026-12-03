@@ -15,6 +15,7 @@ export const bestOfPanel = {
   plugin: 'best-of',
   id: 'best-of',
   title: 'Best of',
+  description: 'One task run in several workspaces, compared to keep the best.',
   icon: 'branch',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/best-of/ui/best-of' },

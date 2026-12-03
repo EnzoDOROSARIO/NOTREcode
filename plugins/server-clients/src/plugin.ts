@@ -264,6 +264,7 @@ export const makeServerClientsPlugin = (options: ServerClientsOptions = {}) =>
                   plugin: 'server-clients',
                   id: 'server-clients.clients',
                   title: 'Clients',
+                  description: 'Who is connected to this server, and what each runs.',
                   icon: 'users',
                   multiple: true,
                   source: { _tag: 'Module', path: 'ui/clients-panel.js' },

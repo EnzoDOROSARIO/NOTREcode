@@ -97,6 +97,7 @@ describe('Running elsewhere on Effect UI', () => {
         plugin: 'runs',
         id: 'elsewhere',
         title: 'Running elsewhere',
+        description: 'Work this installation runs on other machines.',
         icon: 'monitor',
         multiple: true,
         source: { _tag: 'Island', module: '@maocode/runs/ui/elsewhere' },

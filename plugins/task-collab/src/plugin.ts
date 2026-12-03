@@ -533,6 +533,7 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
               plugin: 'task-collab',
               id: 'task-collab.tasks',
               title: 'Tasks',
+              description: 'Backlog items published for other installations.',
               icon: 'list-checks',
               multiple: false,
               source: { _tag: 'Frame', path: 'ui/tasks.html' },

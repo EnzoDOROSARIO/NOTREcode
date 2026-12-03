@@ -757,6 +757,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
               plugin: 'compositions',
               id: 'compositions.operations',
               title: 'Operations',
+              description: 'Every operation, what implements it and contributes to it.',
               icon: 'plan',
               multiple: false,
               source: { _tag: 'Frame', path: 'ui/operations.html' },

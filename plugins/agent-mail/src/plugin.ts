@@ -927,6 +927,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
               plugin: 'agent-mail',
               id: 'agent-mail.messages',
               title: 'Agent messages',
+              description: 'What agents sent each other, read or answered.',
               icon: 'mail',
               multiple: false,
               source: { _tag: 'Frame', path: 'ui/messages.html' },

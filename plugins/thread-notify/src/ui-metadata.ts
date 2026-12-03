@@ -12,6 +12,7 @@ export const subscriptionsPanel = {
   plugin: 'thread-notify',
   id: 'subscriptions',
   title: 'Subscriptions',
+  description: 'Which threads hear a thread finish.',
   icon: 'now',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/thread-notify/ui/subscriptions' },

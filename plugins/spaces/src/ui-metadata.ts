@@ -11,6 +11,7 @@ export const spacesPanel = {
   plugin: 'spaces',
   id: 'spaces',
   title: 'Spaces',
+  description: 'Shared pages a team keeps on the host.',
   icon: 'archive',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/spaces/ui/spaces' },

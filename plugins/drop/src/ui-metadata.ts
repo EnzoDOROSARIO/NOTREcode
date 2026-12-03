@@ -15,6 +15,7 @@ export const dropsPanel = {
   plugin: 'drop',
   id: 'drop',
   title: 'Drops',
+  description: 'Files and secrets sent between people and peers.',
   icon: 'send',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/drop/ui/drop' },

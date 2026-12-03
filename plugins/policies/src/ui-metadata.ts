@@ -13,6 +13,7 @@ export const policiesPanel = {
   plugin: 'policies',
   id: 'policies',
   title: 'Policies',
+  description: 'Rules that refuse a call, whatever its approval mode says.',
   icon: 'stop',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/policies/ui/policies' },

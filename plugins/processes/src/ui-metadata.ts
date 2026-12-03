@@ -5,6 +5,7 @@ export const processesPanel = {
   plugin: 'processes',
   id: 'processes',
   title: 'Processes',
+  description: 'Dev servers and watchers this installation supervises.',
   icon: 'play',
   multiple: false,
   // The processes running now: no stream says when one stops, so the page reads it again every 30 s while visible.

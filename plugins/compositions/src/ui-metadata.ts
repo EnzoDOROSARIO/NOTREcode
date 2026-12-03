@@ -12,6 +12,7 @@ export const compositionsPanel = {
   plugin: 'compositions',
   id: 'compositions',
   title: 'Compositions',
+  description: 'Proposed changes to how operations compose, and every version.',
   icon: 'plan',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/compositions/ui/compositions' },

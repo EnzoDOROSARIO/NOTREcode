@@ -15,6 +15,7 @@ export const poolsPanel = {
   plugin: 'pools',
   id: 'pools',
   title: 'Pools',
+  description: 'Accounts shared between installations, their leases and ledger.',
   icon: 'users',
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/pools/ui/pools' },

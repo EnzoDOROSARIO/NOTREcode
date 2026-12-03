@@ -13,6 +13,7 @@ export const readyPanel = {
   plugin: 'backlog',
   id: 'backlog.ready',
   title: 'Ready work',
+  description: 'Open backlog items, and what each one still waits on.',
   icon: 'list-checks',
   multiple: false,
   source: { _tag: 'Island', module: '@maocode/backlog/ui/ready' },
