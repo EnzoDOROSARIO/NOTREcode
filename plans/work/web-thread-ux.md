@@ -409,5 +409,7 @@ W0 landed as `r6-w0`: `PanelKind` declares `params`, `instanceKey`, `opensIn` an
 
 Landed: `r8-h2a` (lazy diffs: per-file counts, Flat / Tree, a file's patch read when opened, `vcs.diff`), `r8-h2b` (the right-click menu; nine `vcs.*` write operations). Not yet: reviewed marks, Change evolution, Compare with, Select for review, New workspace here.
 
-Resume here: H2c (drag a bookmark, a tag or a revision's branch onto a revision: `vcs.bookmark.set`, `vcs.tag.set`, `vcs.rebase`), H3 item 6 (the new-tab launcher plugin), then the trimming slice and G1-G6.
+`r8-h2c`: drag a bookmark, a tag or a mutable revision onto a row (`vcs.bookmark.set`, `vcs.tag.set`, `vcs.rebase` source).
+
+Resume here: H3 item 6 (the new-tab launcher plugin), then the trimming slice and G1-G6.
 
