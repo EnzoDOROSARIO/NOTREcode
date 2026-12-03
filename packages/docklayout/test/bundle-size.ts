@@ -45,8 +45,13 @@ const pureCalls = [
  * commit with the script above on this Mac (Node 24.11). The view now draws through `orderSlot`, which settles the claims
  * without the diagnostics, so `resolveSlot` drops out of the chunk: 21 059 B. A claim settler with no diagnostics at all
  * measured 20 975 B, so the settling itself is the unavoidable ~180 B; the budget is the measurement plus ~0.2 %.
+ *
+ * 2026-12-03: an icon left of every group and sidebar menu entry, as DSH's pane menu draws (owner round 3): 21 059 B
+ * before, 21 343 B with each icon its own nine-atom mask class, 21 285 B (+226 B) with the mask shape shared and each
+ * icon keyed by its action (no lookup table), measured with the script above on this Mac (Node 24.11). The menu draws on
+ * the first frame with the group header, so it cannot load lazily; the budget is the measurement plus ~0.2 %.
  */
-export const layoutBudgets = { eagerGzipBytes: 21_100 } as const
+export const layoutBudgets = { eagerGzipBytes: 21_330 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

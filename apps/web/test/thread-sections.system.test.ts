@@ -28,6 +28,20 @@ const sectionIs = (page: Page, name: string, text: string) =>
     ),
   )
 
+/** The kit has placed the open filters popover once it wrote the anchor's size on its positioner. */
+const filtersPlaced = (page: Page) =>
+  Effect.promise(() =>
+    page.waitForFunction(
+      () => {
+        const popup = document.getElementById('thread-filters-menu')
+        const width = popup?.parentElement?.style.getPropertyValue('--anchor-width') ?? ''
+        return popup !== null && popup.checkVisibility() && width !== '' && width !== '0px'
+      },
+      null,
+      { timeout: 5_000 },
+    ),
+  )
+
 const section = (page: Page, name: string) =>
   Effect.promise(() =>
     page
@@ -109,17 +123,39 @@ describe('web: the thread list sections', () => {
           yield* Effect.promise(() => page.locator('#thread-filters').click())
           yield* seeText(page, '[data-list-option="filter:working"]', 'Working1')
           yield* seeText(page, '[data-list-option="filter:all"]', 'All threads4')
-          yield* Effect.promise(() =>
-            page.waitForFunction(
-              () => (document.getElementById('thread-filters-menu')?.parentElement?.style.getPropertyValue('--anchor-width') ?? '0px') !== '0px',
-              null,
-              {
-                timeout: 5_000,
-              },
-            ),
+          yield* filtersPlaced(page)
+          // DSH opens it outside the sidebar, on its right, top-aligned with the button: the list stays in view.
+          const placement = yield* Effect.promise(() =>
+            page.evaluate(() => {
+              const popup = document.getElementById('thread-filters-menu')?.getBoundingClientRect()
+              const sidebar = document.getElementById('thread-list')?.closest('[data-wb-dock]')?.getBoundingClientRect()
+              const button = document.getElementById('thread-filters')?.getBoundingClientRect()
+              return { popupLeft: popup?.left ?? 0, popupTop: popup?.top ?? 0, sidebarRight: sidebar?.right ?? Infinity, buttonTop: button?.top ?? 0 }
+            }),
           )
+          assert.isAtLeast(placement.popupLeft, placement.sidebarRight, 'the filters popover opens right of the sidebar')
+          assert.approximately(placement.popupTop, placement.buttonTop, 1, 'its top lines up with the button')
           yield* paths.shoot(page, 'thread-list/filters-desktop.png')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
+          // A phone has no room beside the list: the popover falls back below its button, inside the screen.
+          const phone = viewports[1] ?? { name: 'phone', width: 390, height: 844, touch: true }
+          yield* Effect.promise(() => page.setViewportSize({ width: phone.width, height: phone.height }))
+          yield* openThreads(page, phone)
+          yield* Effect.promise(() => page.locator('#thread-filters').click())
+          yield* filtersPlaced(page)
+          const fallback = yield* Effect.promise(() =>
+            page.evaluate(() => {
+              const popup = document.getElementById('thread-filters-menu')?.getBoundingClientRect()
+              const button = document.getElementById('thread-filters')?.getBoundingClientRect()
+              return { left: popup?.left ?? -1, right: popup?.right ?? Infinity, top: popup?.top ?? 0, buttonBottom: button?.bottom ?? Infinity }
+            }),
+          )
+          assert.isAtLeast(fallback.left, 0, 'inside the screen on the left')
+          assert.isAtMost(fallback.right, phone.width, 'inside the screen on the right')
+          assert.isAtLeast(fallback.top, fallback.buttonBottom, 'below its button')
+          yield* paths.shoot(page, 'thread-list/filters-phone.png')
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
+          yield* Effect.promise(() => page.setViewportSize({ width: 1280, height: 800 }))
           yield* listOption(page, 'filter:working')
           yield* Effect.promise(() => page.locator('#threads [data-thread]', { hasText: 'Idle idea' }).waitFor({ state: 'detached', timeout: 10_000 }))
           assert.strictEqual(yield* Effect.promise(() => page.locator('#threads [data-thread]').count()), 1, 'only the working thread')

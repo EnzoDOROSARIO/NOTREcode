@@ -131,6 +131,17 @@ const shoot = (page: Page, name: string) =>
 const seen = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().waitFor({ state: 'attached', timeout: 30_000 }))
 const count = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).count())
 
+/**
+ * The masks `selector` draws, as the page computes them: each must be an SVG `url(…)`. A stylesheet that lacks a mask's
+ * rule leaves `none`, and the glyph is a filled square of `currentColor` (the owner's "colored squares").
+ */
+const masks = (page: Page, selector: string) =>
+  Effect.promise(() =>
+    page.evaluate(selector => [...document.querySelectorAll(selector)].map(element => getComputedStyle(element).maskImage.slice(0, 30)), selector),
+  )
+
+const allPainted = (painted: ReadonlyArray<string>) => painted.length > 0 && painted.every(mask => mask.startsWith('url("data:image/svg+xml'))
+
 /** The palette action that opens Settings on a section, or a registered island's panel. */
 const palette = (page: Page, query: string) =>
   Effect.promise(async () => {
@@ -201,7 +212,23 @@ describe('web: the owner’s browser on `mao serve`', () => {
             if (viewport.touch) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
             // The thread's own row: the project group that now holds it carries `#threads li` too.
             yield* seen(page, '#threads li[data-thread]')
-            yield* Effect.promise(() => page.locator('#threads li[data-thread]', { hasText: title }).click())
+            // The row's Done and ⋯ on hover, from the built stylesheet: line icons, never filled squares.
+            const row = page.locator('#threads li[data-thread]', { hasText: title })
+            yield* Effect.promise(() => row.hover())
+            const rowMasks = yield* masks(page, '#threads [data-row-done] > span, #threads [data-row-actions] > span')
+            assert.isTrue(allPainted(rowMasks), `the row's hover actions paint their masks: ${rowMasks.join(', ')}`)
+            yield* shoot(page, `served-owner-${viewport.name}-00-row-actions.png`)
+            if (!viewport.touch) {
+              // The main area's pane menu (Split right, Split down…): an icon left of each entry, DSH's.
+              yield* Effect.promise(() => page.locator('[data-wb-center] [data-wb-menu]').first().click())
+              yield* seen(page, '[data-wb-center] [data-wb-menu-icon]')
+              const menuMasks = yield* masks(page, '[data-wb-center] [data-wb-menu-icon]')
+              assert.isTrue(allPainted(menuMasks), `the pane menu paints its icons: ${menuMasks.join(', ')}`)
+              yield* shoot(page, `served-owner-${viewport.name}-00-pane-menu.png`)
+              yield* Effect.promise(() => page.locator('[data-wb-center] [data-wb-menu]').first().click())
+              yield* Effect.promise(() => page.locator('[data-wb-center] [data-wb-menu-icon]').first().waitFor({ state: 'detached', timeout: 5_000 }))
+            }
+            yield* Effect.promise(() => row.click())
 
             // The header: the preset list loaded (no red "!"), and the plan chip read the thread's (empty) plan.
             yield* seen(page, '[data-agent-preset]')

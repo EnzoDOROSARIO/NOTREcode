@@ -469,6 +469,46 @@ describe('group menu', () => {
   )
 })
 
+describe('group menu icons', () => {
+  it.effect('draws an icon left of every action, as DSH’s pane menu does, and Restore’s own on a maximized group', () =>
+    Effect.gen(function* () {
+      const registry = createRegistry<IslandParams>()
+      registerDemoKinds(registry)
+      const { Host } = layoutHost({ registry, defaultDocument: emptyDocument })
+      const s = yield* HtmlScene.make(Host, {})
+      const menu = Locator.attr('data-wb-menu', 'g1')
+      const icon = (action: string, glyph: string) => Locator.inside(Locator.attr('data-wb-action', action), Locator.attr('data-wb-menu-icon', glyph))
+      const layout = Layouts.openPanel(emptyLayout, { kind: 'thread', params: { threadId: 't1' }, title: 'A thread' })
+      const opened = s
+        .resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout, states: {} }, notice: '' }))
+        .click(menu)
+        .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [{ name: 'Review', panels: 1 }] }))
+      const pairs = [
+        ['splitRight', 'splitRight'],
+        ['splitDown', 'splitDown'],
+        ['float', 'float'],
+        ['maximize', 'maximize'],
+        ['zen', 'zen'],
+        ['close', 'close'],
+        ['toLeft', 'toLeft'],
+        ['toRight', 'toRight'],
+      ] as const
+      const checked = pairs.reduce((scene, [action, glyph]) => scene.expect(icon(action, glyph)).toExist(), opened)
+      checked
+        .expect(Locator.inside(Locator.attr('data-wb-preset', 'Review'), Locator.attr('data-wb-menu-icon', 'layout')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('data-wb-reset'), Locator.attr('data-wb-menu-icon', 'reset')))
+        .toExist()
+        .click(Locator.attr('data-wb-action', 'maximize'))
+        .resolve(FocusSelector, LayoutMessage.FocusedElement())
+        .click(menu)
+        .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [] }))
+        .expect(icon('maximize', 'restore'))
+        .toExist()
+    }),
+  )
+})
+
 describe('two panels of one kind on the page', () => {
   it.effect('keep their own text: typing in one leaves the other as it was', () =>
     Effect.gen(function* () {

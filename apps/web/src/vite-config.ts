@@ -1,5 +1,5 @@
 import { DevToolsVite } from '@effect/ui-devtools/node'
-import type { InlineConfig } from 'vite'
+import type { InlineConfig, Plugin } from 'vite'
 import { yumcssExtractVite } from 'yumcss/vite'
 import { css } from './web/design/css.ts'
 
@@ -52,6 +52,44 @@ const scannedSources = [/\/apps\/web\/src\//, /\/packages\/(?:discover-ui|dockla
  * under apps/web and show the error overlay.
  */
 export const cssExtractor = () => yumcssExtractVite(css, { root: repositoryRoot, include: scannedSources })
+
+/** Vite's eight-character content hash in a built file name: `assets/style-Sd2llkWG.css`. */
+const hashedName = /^(?<stem>.+)-[\w-]{8}\.css$/u
+
+const contentHash = async (text: string) => {
+  const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))
+  return btoa(String.fromCodePoint(...digest.subarray(0, 6)))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+}
+
+/**
+ * Names the stylesheet after what it holds. YumCSS writes the atomic rules into the CSS asset in its own
+ * `generateBundle`, after Vite hashed the file name over a one-line anchor, so the name never changed with the rules:
+ * served `immutable` and kept cache-first by the service worker (`public/sw.js`), a browser that once loaded the page
+ * kept the first stylesheet forever, and every rule added since (new icon masks, popover surfaces) never reached it.
+ * Runs after YumCSS (`order: 'post'`, later in the plugin list) and rewrites the one page that links the file.
+ */
+const stylesheetContentHash = (): Plugin => ({
+  name: 'maocode:stylesheet-content-hash',
+  apply: 'build',
+  generateBundle: {
+    order: 'post',
+    async handler(_options, bundle) {
+      for (const output of Object.values(bundle)) {
+        const stem = output.type === 'asset' && typeof output.source === 'string' ? hashedName.exec(output.fileName)?.groups?.['stem'] : undefined
+        if (output.type !== 'asset' || typeof output.source !== 'string' || stem === undefined) continue
+        const renamed = `${stem}-${await contentHash(output.source)}.css`
+        if (renamed === output.fileName) continue
+        delete bundle[output.fileName]
+        this.emitFile({ type: 'asset', fileName: renamed, source: output.source })
+        for (const page of Object.values(bundle))
+          if (page.type === 'asset' && typeof page.source === 'string' && page.fileName.endsWith('.html'))
+            page.source = page.source.replaceAll(`/${output.fileName}`, `/${renamed}`)
+      }
+    },
+  },
+})
 
 /** Libraries only a lazy chunk uses stay out of `vendor` (a group takes every match): Effect's crypto (the relay
  * handshake), the opt-in WebMCP polyfill (`@mcp-b/*` with its MCP SDK and zod, plugins/webmcp) and Yjs with lib0 (the shared-draft editor,
@@ -127,7 +165,7 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
     root: options.root,
     configFile: false,
     logLevel: 'warn',
-    plugins: [cssExtractor(), ...(devtools === undefined ? [] : [devtools])],
+    plugins: [cssExtractor(), stylesheetContentHash(), ...(devtools === undefined ? [] : [devtools])],
     // The dev server prebundles what the transport client uses: without these the page fetches hundreds of raw Effect
     // modules on every load instead of prebundled chunks.
     optimizeDeps: { include: ['effect', 'effect/http', 'effect/socket', '@effect/ui', '@effect/ui/html', '@effect/ui-kit'] },

@@ -496,6 +496,59 @@ const glyphs = {
   }),
 }
 
+/**
+ * The menus' entry icons, keyed by the group action they draw (`satisfies` below), left of each label as in DSH's pane menu: the Lucide outlines (ISC) DSH draws there
+ * (`columns-2`, `rows-2`, `picture-in-picture-2`, `maximize-2`, `minimize-2`, `focus`, `x`, `panel-left`,
+ * `panel-right`, `app-window`, `layout-template`, `rotate-ccw`), redrawn as masks in the strip's stroke.
+ */
+const menuGlyphs = {
+  splitRight: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3Cpath d='M12 3v18'/%3E%3C/svg%3E")`,
+  }),
+  splitDown: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3Cpath d='M3 12h18'/%3E%3C/svg%3E")`,
+  }),
+  float: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4'/%3E%3Crect width='10' height='7' x='12' y='13' rx='2'/%3E%3C/svg%3E")`,
+  }),
+  maximize: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 3h6v6'/%3E%3Cpath d='M9 21H3v-6'/%3E%3Cpath d='M21 3l-7 7'/%3E%3Cpath d='M3 21l7-7'/%3E%3C/svg%3E")`,
+  }),
+  restore: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 14h6v6'/%3E%3Cpath d='M20 10h-6V4'/%3E%3Cpath d='M14 10l7-7'/%3E%3Cpath d='M3 21l7-7'/%3E%3C/svg%3E")`,
+  }),
+  zen: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M3 7V5a2 2 0 0 1 2-2h2'/%3E%3Cpath d='M17 3h2a2 2 0 0 1 2 2v2'/%3E%3Cpath d='M21 17v2a2 2 0 0 1-2 2h-2'/%3E%3Cpath d='M7 21H5a2 2 0 0 1-2-2v-2'/%3E%3C/svg%3E")`,
+  }),
+  close: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 6L6 18'/%3E%3Cpath d='M6 6l12 12'/%3E%3C/svg%3E")`,
+  }),
+  toLeft: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3Cpath d='M9 3v18'/%3E%3C/svg%3E")`,
+  }),
+  toRight: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3Cpath d='M15 3v18'/%3E%3C/svg%3E")`,
+  }),
+  toMain: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='4' width='20' height='16' rx='2'/%3E%3Cpath d='M10 4v4'/%3E%3Cpath d='M2 8h20'/%3E%3Cpath d='M6 4v4'/%3E%3C/svg%3E")`,
+  }),
+  // Dock puts a floating group back in the grid: the main area's window, as Move to main area draws it.
+  dock: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='4' width='20' height='16' rx='2'/%3E%3Cpath d='M10 4v4'/%3E%3Cpath d='M2 8h20'/%3E%3Cpath d='M6 4v4'/%3E%3C/svg%3E")`,
+  }),
+  layout: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='7' x='3' y='3' rx='1'/%3E%3Crect width='9' height='7' x='3' y='14' rx='1'/%3E%3Crect width='5' height='7' x='16' y='14' rx='1'/%3E%3C/svg%3E")`,
+  }),
+  reset: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'/%3E%3Cpath d='M3 3v5h5'/%3E%3C/svg%3E")`,
+  }),
+} satisfies Record<GroupAction | 'restore' | 'layout' | 'reset', string>
+
+/** The shape every menu icon shares; each entry of `menuGlyphs` adds only its outline, so the page ships one copy. */
+const menuGlyph = css.class(maskBase)
+
+type MenuGlyph = keyof typeof menuGlyphs
+
 /** A panel's params as an island reads them (`IslandParams`): ids and names, so a stored JSON value becomes its text. */
 const paramsText = (params: Params): Readonly<Record<string, string>> =>
   Object.fromEntries(Object.entries(params).map(([key, value]) => [key, typeof value === 'string' ? value : JSON.stringify(value)]))
@@ -688,14 +741,21 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .style({ inset: target._tag === 'Center' ? '0' : overlayInsets[target.edge] })
     }
 
-    const menuItem = (options: { readonly label: string; readonly message: LayoutMessage; readonly data: readonly [string, string] }) =>
+    const menuIcon = (icon: MenuGlyph) => h.span.class(styles.icon, menuGlyph, menuGlyphs[icon]).attr('aria-hidden', 'true').attr('data-wb-menu-icon', icon)
+
+    const menuItem = (options: {
+      readonly label: string
+      readonly message: LayoutMessage
+      readonly data: readonly [string, string]
+      readonly icon: MenuGlyph
+    }) =>
       h.button
         .attr('type', 'button')
         .attr('role', 'menuitem')
         .class(styles.menuItem)
         .attr(options.data[0], options.data[1])
         .on('click', wrap(options.message))
-        .children(options.label)
+        .children(menuIcon(options.icon), options.label)
 
     /** One `menuitem` per panel: a strip's every-tab list and a phone's "More panels" draw the same rows. */
     const tabItems = (panels: ReadonlyArray<Panel>, current: string): ReadonlyArray<Out> =>
@@ -720,7 +780,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .class(styles.menuItem)
           .attr('data-wb-preset', preset.name)
           .on('click', wrap(LayoutMessage.ChosePreset({ name: preset.name })))
-          .children(h.span.class(styles.grow).children(preset.name), h.span.class(styles.count).children(String(preset.panels))),
+          .children(menuIcon('layout'), h.span.class(styles.grow).children(preset.name), h.span.class(styles.count).children(String(preset.panels))),
       ),
       h.form
         .class(styles.presetForm)
@@ -742,7 +802,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             .attr('data-wb-preset-save', '')
             .children('Save'),
         ),
-      menuItem({ label: 'Reset layout', message: LayoutMessage.ResetLayout(), data: ['data-wb-reset', ''] }),
+      menuItem({ label: 'Reset layout', message: LayoutMessage.ResetLayout(), data: ['data-wb-reset', ''], icon: 'reset' }),
     ]
 
     const groupMenu = (group: Group, floating: boolean): ReadonlyArray<Out> => {
@@ -755,13 +815,15 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           ? [
               ...groupActions
                 .filter(item => item.floating === undefined || item.floating === floating)
-                .map(item =>
-                  menuItem({
-                    label: item.action === 'maximize' && model.layout.maximized === group.id ? 'Restore' : item.title,
+                .map(item => {
+                  const restores = item.action === 'maximize' && model.layout.maximized === group.id
+                  return menuItem({
+                    label: restores ? 'Restore' : item.title,
                     message: LayoutMessage.ChoseGroupAction({ group: group.id, action: item.action }),
                     data: ['data-wb-action', item.action],
-                  }),
-                ),
+                    icon: restores ? 'restore' : item.action,
+                  })
+                }),
               // Every registered kind, plugins' included: the "new tab" chooser lives in the group's menu.
               ...kinds.map(kind =>
                 h.button
@@ -1081,9 +1143,15 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                           label: item.title,
                           message: LayoutMessage.ChoseGroupAction({ group: group.id, action: item.action }),
                           data: ['data-wb-action', item.action],
+                          icon: item.action,
                         }),
                       ),
-                      menuItem({ label: `Close ${title}`, message: LayoutMessage.ClosedTab({ panel: shown.id }), data: ['data-wb-action', 'closeTab'] }),
+                      menuItem({
+                        label: `Close ${title}`,
+                        message: LayoutMessage.ClosedTab({ panel: shown.id }),
+                        data: ['data-wb-action', 'closeTab'],
+                        icon: 'close',
+                      }),
                     )
                 : null,
             ),

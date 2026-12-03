@@ -2,7 +2,7 @@ import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Button, Menu, MenuTrigger } from '@effect/ui-kit'
+import { Button, Combobox, Menu, MenuTrigger } from '@effect/ui-kit'
 import { AgentEvent, agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { InboxEvent, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
 import {
@@ -131,7 +131,7 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** `threads.counts` answered: every thread's count per preset and section, not only the loaded page's. */
   LoadedCounts: { counts: Schema.NullOr(Counts) },
   /** DSH's project picker: open or close it, type in its search, pick a project (`''` for every project). */
-  ToggledProjectMenu: {},
+  ToggledProjectMenu: { open: Schema.Boolean },
   TypedProjectQuery: { value: Schema.String },
   ChoseProject: { project: Schema.String },
   /** The row menu's marks (DSH's Pin, Done, Snooze, Mark unread): the reader's own, through `threads.mark`. */
@@ -305,6 +305,8 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
  */
 /** The picker's \"No project\" (`?project=none`, never a path): `threads.list` reads `''` as the threads with none. */
 const noProject = 'none'
+/** The picker's "All projects" item: a combobox value is never `''`, which it reads as no value at all. */
+const allProjects = 'all'
 const serverProject = (project: string) => (project === noProject ? '' : project)
 
 /** `LoadThreadsPage`'s args, built field by field so an absent field stays absent. */
@@ -871,8 +873,6 @@ const styles = {
   // A group the sections do not hold (orphaned subagents, empty drafts): its title, its count and Archive all.
   extraGroup: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 1.25, marginTop: 1, color: 'fg-subtle', fontSize: 'xs' }),
   extraTitle: css.class({ flex: 1, minWidth: 0 }),
-  // The picker's search has no icon beside it: its text starts where the rows' do.
-  pickerSearch: css.class({ paddingLeft: 1.25 }),
   pickerBox: css.class({ position: 'relative', flex: 1 }),
   picker: css.class({
     display: 'flex',
@@ -891,25 +891,10 @@ const styles = {
     cursor: 'pointer',
     phone: { height: '44px' },
   }),
-  pickerMenu: css.class({
-    position: 'absolute',
-    zIndex: 5,
-    top: 'calc(100% + 4px)',
-    left: 0,
-    right: 0,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 0.5,
-    maxHeight: '50vh',
-    overflowY: 'auto',
-    padding: 0.75,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'popover',
-  }),
+  // DSH's project list is as wide as its button, and scrolls under its search past the room below it.
+  projectPopup: css.class({ width: 'var(--anchor-width)', minWidth: '200px', maxHeight: 'min(420px, var(--available-height))' }),
+  pickerSearchBox: css.class({ position: 'relative', flex: 'none', marginBottom: 0.5, color: 'fg-subtle' }),
+  projectList: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', minHeight: 0, overflowY: 'auto' }),
   toolbar: css.class({ display: 'flex', gap: 1, marginBottom: 1, '& > *': { minWidth: 0 } }),
   filtersBox: css.class({ flex: 'none', maxWidth: '50%' }),
   filtersPopup: css.class({ minWidth: '260px' }),
@@ -925,8 +910,18 @@ const styles = {
   menuHeading: css.class({ paddingInline: 1.25, paddingTop: 0.75, paddingBottom: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
   menuCount: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   menuCheck: css.class({ display: 'grid', placeItems: 'center', flex: 'none', width: '16px' }),
-  // The row menu floats in the top layer: the positioner is a bare popover, the popup is the card.
-  menuPositioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', zIndex: 20 }),
+  // The row menu floats in the top layer: the positioner is a bare popover, the popup is the card. Until the kit has
+  // placed it (`--anchor-width` written) it sits at the viewport's corner, over the picker's own button: a click's
+  // release would land on an item there and pick it, so it stays see-through and lets presses pass until then.
+  menuPositioner: css.class({
+    margin: 0,
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    overflow: 'visible',
+    zIndex: 20,
+    '&:not([style*="--anchor-width"])': { opacity: 0, pointerEvents: 'none' },
+  }),
   menuPopup: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -1002,30 +997,6 @@ const styles = {
     _groupFocusWithin: { opacity: 1 },
     touch: { opacity: 1 },
     phone: { opacity: 1 },
-  }),
-  menu: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'px',
-    margin: 0,
-    marginInline: 1.25,
-    marginBottom: 0.5,
-    padding: 0.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'popover',
-  }),
-  menuItem: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-    width: '100%',
-    paddingInline: 1.25,
-    minHeight: '32px',
-    phone: { minHeight: '44px' },
   }),
   rename: css.class({
     flex: 1,
@@ -1161,6 +1132,7 @@ interface RowMenuEntry {
 }
 
 type RowMenuParts = Component.Headless.Parts<typeof Menu>
+type ProjectPickerParts = Component.Headless.Parts<typeof Combobox>
 
 /**
  * DSH's row menu for one thread: Pin, Done and Snooze › with their keys (P, E, H), Rename, Show in thread panel, Copy
@@ -1582,7 +1554,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
         error: '',
         projects: [...new Set([...$.model.projects, ...threads.flatMap(thread => (thread.project === null ? [] : [thread.project]))])].sort(),
       }).run(ReadClock.make()),
-    ToggledProjectMenu: $ => $.evolve({ projectMenu: !$.model.projectMenu, projectQuery: '' }),
+    ToggledProjectMenu: ($, { open }) => $.evolve({ projectMenu: open, projectQuery: '' }),
     TypedProjectQuery: ($, { value }) => $.evolve({ projectQuery: value }),
     ChoseProject: ($, { project }) => {
       PageUrl.write({ project: project === '' ? null : project }, 'push')
@@ -1871,7 +1843,17 @@ export const ThreadListNoDeps = ThreadListDef.make({
           )
       return Menu(h, {
         key: 'list-filters',
-        props: { open: model.filtersOpen, id: 'thread-filters-menu', items, side: 'bottom', align: 'end' },
+        // DSH opens it beside the sidebar, top-aligned with the button, so it never covers the list it filters; a phone
+        // has no room beside it and falls back below (`fallbackAxisSide`).
+        props: {
+          open: model.filtersOpen,
+          id: 'thread-filters-menu',
+          items,
+          side: 'inline-end',
+          align: 'start',
+          sideOffset: 16,
+          collisionAvoidance: { fallbackAxisSide: 'end' },
+        },
         onEmit: {
           Picked: ({ value }) => picked(value),
           Highlighted: () => undefined,
@@ -1934,72 +1916,99 @@ export const ThreadListNoDeps = ThreadListDef.make({
       })
     }
 
+    /**
+     * DSH's project picker, a combobox whose search sits in its popup (ui-kit `Combobox`, `inputInPopup`): opening it
+     * focuses the search, the arrows move through the projects, Enter picks, Escape closes and gives focus back to the
+     * button. The popup is in the top layer, so the rows never draw over it.
+     */
     const projectPicker = () => {
       const label = model.project === '' ? 'All projects' : model.project === noProject ? 'No project' : ThreadRow.projectLabel(model.project)
       const query = model.projectQuery.trim().toLowerCase()
-      const offered = model.projects.filter(project => query === '' || project.toLowerCase().includes(query))
-      const option = (value: string, text: string) =>
-        h.button
-          .key(value === '' ? 'all' : value)
-          .attr('type', 'button')
-          .attr('role', 'option')
-          .attr('aria-selected', value === model.project ? 'true' : 'false')
-          .attr('data-project-option', value === '' ? 'all' : value)
-          .attr('title', value === '' || value === noProject ? undefined : value)
-          .class(classes(styles.menuItem, buttonClasses.ghost))
-          .on('click', ThreadListMessage.ChoseProject({ project: value }))
-          .children(
-            ...(value === '' || value === noProject
-              ? []
-              : [
-                  h.span
-                    .class(classes(styles.avatar, avatarTone(ThreadRow.projectLabel(value))))
-                    .attr('aria-hidden', 'true')
-                    .children(ThreadRow.projectLabel(value).slice(0, 2).toUpperCase()),
-                ]),
-            h.span.class(truncate).children(text),
-          )
-      return h.div.class(styles.pickerBox).children(
-        h.button
-          .attr('type', 'button')
-          .attr('id', 'thread-project')
-          .class(styles.picker)
-          .attr('aria-haspopup', 'listbox')
-          .attr('aria-expanded', model.projectMenu ? 'true' : 'false')
-          .attr('title', model.project === '' ? undefined : model.project)
-          .on('click', ThreadListMessage.ToggledProjectMenu())
-          .children(
-            h.span.class(classes(styles.groupLabel, truncate)).children(label),
-            h.span.class(classes(iconMasks.chevronDown)).attr('aria-hidden', 'true'),
-          ),
-        ...(model.projectMenu
-          ? [
-              h.div
-                .attr('id', 'thread-project-menu')
-                .class(styles.pickerMenu)
-                .on('keydown', ({ key }) => (key === 'Escape' ? ThreadListMessage.ToggledProjectMenu() : undefined))
-                .children(
-                  h.input
-                    .attr('id', 'thread-project-search')
-                    .attr('type', 'search')
-                    .attr('aria-label', 'Search projects')
-                    .attr('placeholder', 'Search projects')
-                    .attr('autofocus', '')
-                    .class(classes(styles.search, styles.pickerSearch))
-                    .value(model.projectQuery)
-                    .on('input', ({ value }) => ThreadListMessage.TypedProjectQuery({ value })),
-                  h.div
-                    .attr('role', 'listbox')
-                    .attr('aria-label', 'Projects')
-                    .children(
-                      ...(query === '' ? [option('', 'All projects'), option(noProject, 'No project')] : []),
-                      ...offered.map(project => option(project, ThreadRow.projectLabel(project))),
-                      ...(offered.length === 0 && query !== '' ? [h.p.class(styles.empty).children('No project matches.')] : []),
-                    ),
-                ),
+      const projects = model.projects.map(project => ({ value: project, label: ThreadRow.projectLabel(project) }))
+      const fixed = [
+        { value: allProjects, label: 'All projects' },
+        { value: noProject, label: 'No project' },
+      ]
+      // A project matches on its whole path, not only the name the row shows; the two fixed choices only while unsearched.
+      const offered = query === '' ? [...fixed, ...projects] : projects.filter(project => project.value.toLowerCase().includes(query))
+      const avatar = (value: string) =>
+        value === allProjects || value === noProject
+          ? []
+          : [
+              h.span
+                .class(classes(styles.avatar, avatarTone(ThreadRow.projectLabel(value))))
+                .attr('aria-hidden', 'true')
+                .children(ThreadRow.projectLabel(value).slice(0, 2).toUpperCase()),
             ]
-          : []),
-      )
+      return Combobox(h, {
+        key: 'project-picker',
+        props: {
+          open: model.projectMenu,
+          inputValue: model.projectQuery,
+          items: [...fixed, ...projects],
+          filteredItems: offered,
+          value: model.project === '' ? allProjects : model.project,
+          inputInPopup: true,
+          autoHighlight: true,
+          id: 'thread-project',
+          side: 'bottom',
+          align: 'start',
+          sideOffset: 4,
+        },
+        onEmit: {
+          RequestedOpen: () => ThreadListMessage.ToggledProjectMenu({ open: true }),
+          RequestedClose: () => ThreadListMessage.ToggledProjectMenu({ open: false }),
+          Picked: ({ value }) => (typeof value === 'string' ? ThreadListMessage.ChoseProject({ project: value === allProjects ? '' : value }) : undefined),
+          RequestedInputValue: ({ inputValue }) => ThreadListMessage.TypedProjectQuery({ value: inputValue }),
+          Highlighted: () => undefined,
+          Settled: () => undefined,
+        },
+        view: (combobox: ProjectPickerParts) =>
+          h.div.class(styles.pickerBox).children(
+            combobox
+              .trigger(h.button)
+              .attr('type', 'button')
+              .class(styles.picker)
+              .attr('title', model.project === '' ? undefined : model.project)
+              .children(
+                combobox.value(h.span.class(classes(styles.groupLabel, truncate))).children(label),
+                combobox.icon(h.span.class(iconMasks.chevronDown)).attr('aria-hidden', 'true'),
+              ),
+            combobox.positioner(h.div.class(styles.menuPositioner)).children(
+              combobox
+                .popup(h.div.class(classes(styles.menuPopup, styles.projectPopup)))
+                .attr('id', 'thread-project-menu')
+                .children(
+                  h.div
+                    .class(styles.pickerSearchBox)
+                    .children(
+                      h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
+                      combobox
+                        .input(h.input)
+                        .attr('id', 'thread-project-search')
+                        .attr('aria-label', 'Search projects')
+                        .attr('placeholder', 'Search projects…')
+                        .class(styles.search),
+                    ),
+                  combobox.empty(h.div.class(styles.empty)).children('No project matches.'),
+                  combobox.list(h.div.class(styles.projectList)).children(
+                    ...combobox.items.map(item =>
+                      combobox
+                        .item({ element: h.div, value: item.value })
+                        .class(styles.menuEntry)
+                        .attr('data-project-option', item.value)
+                        .attr('title', item.value === allProjects || item.value === noProject ? undefined : item.value)
+                        .children(
+                          ...avatar(item.value),
+                          h.span.class(classes(styles.menuLabel, truncate)).children(item.label),
+                          h.span.class(styles.menuCheck).children(combobox.itemIndicator({ element: h.span.class(iconMasks.check), value: item.value }) ?? []),
+                        ),
+                    ),
+                  ),
+                ),
+            ),
+          ),
+      })
     }
 
     /**

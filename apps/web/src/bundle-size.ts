@@ -208,8 +208,16 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  *
  * Initial 337 800 → 338 400 for the model chip's maker marks (owner round 3, C3): 337 758 → 338 336 B gz. The chip draws
  * on the first frame beside Send, so its five mask icons and their colour tokens cannot wait for the picker's chunk.
+ *
+ * Initial 337 800 → 338 000 for the pane menu's icons (owner round 3, DSH's Columns/Rows/Maximize… left of each entry):
+ * 337 715 → 338 009 B gz with a nine-atom class per icon, 337 955 B gz (+240) with the mask shape shared and the icons
+ * keyed by action, measured with `node apps/web/src/bundle-size.ts` on this Mac (Node 24.11). The layout's menus draw
+ * with the group header on the first frame; the project picker's ui-kit Combobox stays in the lazy thread list chunk.
+ *
+ * Both together (the model chip's marks and the pane menu's icons share the entry chunk): entry 49 100 → 49 300 for
+ * 49 295 B gz, initial 338 600 for 338 586 B gz, measured after the two landed on one line.
  */
-export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 338_400 } as const
+export const webBudgets = { entryGzipBytes: 49_300, initialGzipBytes: 338_600 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
