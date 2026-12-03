@@ -1,3 +1,4 @@
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, withInvocation, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsGet, runsList } from '@maocode/runs'
@@ -526,6 +527,20 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         contribute(agentDelegate).impl({ name: 'threads', run: delegate }),
         contribute(delegationReport).impl({ name: 'threads', run: report }),
         contribute(agentChildren).impl({ name: 'threads', run: children }),
+        // The delegate tool's timeline row: how many tasks it handed out, and to how many children.
+        contributeUi({
+          plugin: 'delegation',
+          entries: [
+            {
+              _tag: 'ToolView',
+              plugin: 'delegation',
+              id: 'delegation.view.agent.delegate',
+              tool: 'agent.delegate',
+              label: 'Delegate',
+              summary: ['{input.tasks.length} tasks'],
+            },
+          ],
+        }),
         // Releases a batch: a child's first model response is what makes its prefix a warm cache entry for its siblings.
         firstModelResponse(stagger),
         // Off by default: it adds prompt bytes where `delegation.report` already carries the same results.

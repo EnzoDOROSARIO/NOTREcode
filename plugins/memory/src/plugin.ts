@@ -1,3 +1,4 @@
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape } from '@maocode/kernel'
 import { DecisionAdvice, type DecisionQuestion } from '@maocode/runtime-contracts/decision-advice'
 import { migrate } from '@maocode/storage'
@@ -160,6 +161,14 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
         })
 
       return [
+        // The memory tools' timeline rows: the note it filed, the search it ran.
+        contributeUi({
+          plugin: 'memory',
+          entries: [
+            { _tag: 'ToolView', plugin: 'memory', id: 'memory.view.memory.note', tool: 'memory.note', label: 'Remember', summary: ['{input.text}'] },
+            { _tag: 'ToolView', plugin: 'memory', id: 'memory.view.memory.search', tool: 'memory.search', label: 'Recall', summary: ['{input.query}'] },
+          ],
+        }),
         contribute(memoryNote).impl({
           name: 'sqlite',
           strength: 'default',

@@ -119,4 +119,39 @@ Owner review 2026-12-03 (DSH screenshots): three more slices.
 
 | 18    | ◐     | `web-ux-21-automations` | The thread automations part (was "reminders"): every trigger armed for the thread, reminders and recurring prompts alike, with how often it fired, Run now (`triggers.fire`) and Cancel; "+ Remind" arms another wake-up (30 minutes, 2 hours, tomorrow) through the panel's `page.thread.remind` message. A thread with none sets its first from the palette or `mao wake` (the part draws nothing empty). |
 
-Resume here: parity review of the remaining feature-map rows; owner answer on Enter = queue or steer; the other plugins' tool views (goals, skills, delegation, questions, memory, artifacts); then queued messages, the `web.thread.toolCalls` setting, "since you left".
+| 19    | ◐     | `web-ux-22-plugin-tool-views` | The most used plugin tools describe their own rows: Plan (`todos.write`, its step count and label), Ask (`questions.ask`), Delegate (`agent.delegate`, its task count), Remember and Recall (`memory.note`, `memory.search`). |
+
+## Parity review (2026-12-03)
+
+Every row of the feature map, after slices 1–19. `✓` at DSH parity; `DEFERRED` with its reason (also in
+[plans/31-deferred.md](../31-deferred.md#web-thread-ux-dsh-parity)).
+
+| Feature map row | Verdict | Where / why |
+| --------------- | ------- | ----------- |
+| Composer card | ✓ | slice 1 |
+| `+` at the row's start | ✓ attach; `DEFERRED` its commands menu | `/` on an empty composer and ⌘K already open the commands; a second entry in `+` waits for a composer menu that also holds Send later. |
+| Model seat with effort | ✓ | slice 1 |
+| Context ring and popover | ✓ | slice 1 |
+| Header: title · actions · utilities | ✓ | slice 1 (Fork deferred, plans/31) |
+| Plan mode chip in the bar | ✓ | slice 1 |
+| Primary button send / steer / queue / stop | ✓ | slices 1 and 14 (Alt+Enter or the clock button queues; Enter steers until the owner picks the default) |
+| Share as draft removed | ✓ | slice 1 |
+| Working placeholder | ✓ | slice 2 |
+| Thinking row | ✓ | slices 2 and 10 |
+| Finished turn folds | ✓; `DEFERRED` the `web.thread.toolCalls` setting | slice 10. The fold opens in one press and stays open while a row inside is open; a setting (a config key, its exposure, the Settings row) waits for someone to ask for folds open by default. |
+| Message actions | ✓ copy, time; `DEFERRED` Fork | slice 3; Fork per message is in plans/31. |
+| Time dividers, since you left | ✓ dividers; `DEFERRED` since you left | slice 3. It needs a per-person read cursor kept by the server (a browser-only cursor disagrees across devices), and its recap spends tokens. |
+| Turn rail / minimap, back to bottom | ✓ | slices 3 and 17 |
+| Meter line | ✓ | slice 4 |
+| Dock: todos, goal, queue, jobs, subagents | ✓ | slices 5, 14, 15, 16 |
+| Reminders / automations | ✓ | slices 5 and 18 |
+| Setup state | ✓ | slice 6 |
+| Branch / fork from a message | `DEFERRED` | plans/31 (existing row) |
+| Owner review: fold every detail | ✓ | slice 10 |
+| Owner review: width handle | ✓ | slice 11 |
+| Owner review: tool rows by their plugin | ✓; `DEFERRED` icons, image thumbnails, the long tail of plugin tools | slices 12, 13, 19. Icons wait for file, terminal and diff masks in the design preset; a thumbnail waits for a tool that returns an image (none of tools-core does); every other plugin adds its `ToolView` next to its tools, as the core ones did. |
+| Dialogs (U6–U8) | ✓ | slices 7–9 |
+
+Owner question kept open: Enter queues while a turn runs (DSH's default, steer on Alt+Enter) or steers (today).
+
+Resume here: owner feedback on the parity review.

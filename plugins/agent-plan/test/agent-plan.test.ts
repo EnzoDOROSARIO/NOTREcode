@@ -158,9 +158,9 @@ describe('pinned step (Effect UI island in the thread header, drawn in apps/web/
         return yield* kernel.invoke(uiContributions, {})
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       assert.deepStrictEqual(
-        off.filter(entry => entry.plugin === 'agent-plan'),
-        [],
-        'pinnedStep: false contributes no chip, and the operations still answer',
+        off.filter(entry => entry.plugin === 'agent-plan').map(entry => entry._tag),
+        ['ToolView'],
+        'pinnedStep: false contributes no chip (the plan tool keeps its timeline row), and the operations still answer',
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

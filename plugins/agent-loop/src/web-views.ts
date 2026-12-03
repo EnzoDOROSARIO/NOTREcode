@@ -61,6 +61,13 @@ const timelineViews = (
         source: { _tag: 'Module' as const, path: entry.module },
       })),
     }),
+    // The question's timeline row says what it asked; its card under it is the answer form.
+    contributeUi({
+      plugin: 'agent-loop',
+      entries: [
+        { _tag: 'ToolView', plugin: 'agent-loop', id: 'agent-loop.view.questions.ask', tool: questionsAsk.id, label: 'Ask', summary: ['{input.question}'] },
+      ],
+    }),
   ])
 
 /** Every slot item the agent loop serves from its `ui/` folder, whichever part contributed it. */

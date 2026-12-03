@@ -84,7 +84,17 @@ export const agentPlanPlugin = (options: AgentPlanOptions = {}) =>
 
       // The pinned step is off by this installation's setting, and a kernel without the layout plugin skips it
       // (`contributeUi` is guarded): the plans and their tools still load.
-      const ui = settings.pinnedStep === false ? [] : [contributeUi({ plugin: 'agent-plan', entries: [planStepChip] })]
+      // The plan tool's timeline row reads as the plan it wrote, with or without the pinned step.
+      const planView = {
+        _tag: 'ToolView',
+        plugin: 'agent-plan',
+        id: 'agent-plan.view.todos.write',
+        tool: 'todos.write',
+        label: 'Plan',
+        summary: ['{input.todos.length} steps'],
+        result: ['{output.label}'],
+      } as const
+      const ui = [contributeUi({ plugin: 'agent-plan', entries: settings.pinnedStep === false ? [planView] : [planStepChip, planView] })]
 
       return [
         contribute(todosWrite).impl({

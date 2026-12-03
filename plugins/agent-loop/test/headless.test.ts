@@ -84,7 +84,7 @@ it.live('with a web shell loaded, the same loop serves its timeline views from i
     const entries = yield* kernel.invoke(uiContributions, {})
     assert.deepStrictEqual(
       entries.map(entry => entry.id),
-      ['runs', 'elsewhere', 'others', 'questions.card', 'turn-summary.footer', 'turn-summary.tool-meta'],
+      ['runs', 'elsewhere', 'others', 'agent-loop.view.questions.ask', 'questions.card', 'turn-summary.footer', 'turn-summary.tool-meta'],
     )
     const served = yield* kernel.invoke(uiModule, { plugin: 'agent-loop', path: 'ui/question-card.js' })
     assert.include(served.source, 'question')
