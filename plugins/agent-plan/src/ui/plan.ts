@@ -41,7 +41,12 @@ export class LoadPlan extends Command.Service<LoadPlan>()('plan-step/LoadPlan', 
       const threadId = params['threadId'] ?? ''
       return () =>
         threadId === ''
-          ? Effect.succeed(PlanStepMessage.Failed({ message: 'This header was mounted without a thread; open the thread to see its plan.' }))
+          ? // The new-thread page has no thread yet, so it has no plan: nothing to pin, never a failed read.
+            Effect.succeed(
+              PlanStepMessage.Loaded({
+                plan: { threadId: '', writes: 0, updatedAt: null, label: 'No plan', total: 0, completed: 0, current: null, done: false, steps: [] },
+              }),
+            )
           : client.invoke(todosGet, { threadId }).pipe(
               Effect.match({
                 onSuccess: plan => PlanStepMessage.Loaded({ plan }),

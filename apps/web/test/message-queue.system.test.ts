@@ -26,6 +26,9 @@ describe('web: the thread message queue', () => {
           Effect.gen(function* () {
             const { open, pageErrors, paths } = yield* openSession(script)
             const page = yield* open(viewport)
+            // The new-thread page has no thread, so the plan has nothing to pin: the chip draws nothing, never a retry.
+            yield* Effect.promise(() => page.locator('[data-agent-plan]').first().waitFor({ state: 'attached', timeout: 10_000 }))
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-agent-plan-action="retry"]').count()), 0, 'no plan retry on the new-thread page')
             yield* fill(page, '#message-draft', 'Write a note')
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#approval', 'Demo write')
