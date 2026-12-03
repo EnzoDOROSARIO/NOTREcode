@@ -31,7 +31,7 @@ const thread = (id: string, title: string): Thread => ({
 })
 
 describe('a thread row draws the badges plugins put in thread.row.badges', () => {
-  it.effect("each row mounts the item with its own thread, and a late registration redraws the rows", () =>
+  it.effect('each row mounts the item with its own thread, and a late registration redraws the rows', () =>
     Effect.gen(function* () {
       const scene = yield* SceneKernel.make({
         scene: 'thread-list-badges',

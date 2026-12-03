@@ -260,8 +260,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  *
  * Entry 53 300 → 53 500 and initial 345 500 → 345 750 for round 6's F1 (DSH's folded sidebar head): 53 236 → 53 458 and
  * 345 461 → 345 678 B gz, docklayout's folded top bar (its eager budget names the same growth).
+ *
+ * Entry 53 500 → 53 550 and initial 345 750 → 346 100 for round 6's F2 (the rail foot's slot items and their command
+ * source) and B4 (the thread row's badge slot, the meter reading `usage.thread`): 53 543 and 346 066 B gz measured.
+ * The next change is the trimming slice the lead asked for (lazy page-command tables, built-in islands out of the app).
  */
-export const webBudgets = { entryGzipBytes: 53_500, initialGzipBytes: 345_750 } as const
+export const webBudgets = { entryGzipBytes: 53_550, initialGzipBytes: 346_100 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

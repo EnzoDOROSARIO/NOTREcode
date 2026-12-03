@@ -187,7 +187,7 @@ describe('the thread list tells the shell what was picked', () => {
 })
 
 describe('the thread list Unread preset', () => {
-  it.effect("scene: draws the threads the caller has not read, as threads.facts says, with no inbox of its own", () =>
+  it.effect('scene: draws the threads the caller has not read, as threads.facts says, with no inbox of its own', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 2), thread('b', 1)])
       s.subscription(Subscription.keyOf('facts', ['a,b', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('a', true), fact('b', false)] }))

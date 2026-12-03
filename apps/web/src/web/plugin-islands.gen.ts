@@ -14,6 +14,7 @@ export const pluginIslands = {
   '@maocode/drop/ui/drop': () => import('@maocode/drop/ui/drop'),
   '@maocode/goals/ui/goals': () => import('@maocode/goals/ui/goals'),
   '@maocode/inbox/ui/push': () => import('@maocode/inbox/ui/push'),
+  '@maocode/inbox/ui/row-badge': () => import('@maocode/inbox/ui/row-badge'),
   '@maocode/integration-queue/ui/queue': () => import('@maocode/integration-queue/ui/queue'),
   '@maocode/keep-awake/ui/chip': () => import('@maocode/keep-awake/ui/chip'),
   '@maocode/leftovers/ui/leftovers': () => import('@maocode/leftovers/ui/leftovers'),
