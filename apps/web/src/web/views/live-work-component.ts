@@ -3,20 +3,26 @@ import { Html } from '@effect/ui/html'
 import { agentEvents, agentInterrupt, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { agentChildren } from '@maocode/delegation/contracts'
 import { processesList, processesStop } from '@maocode/processes/contracts'
+import { runsGet } from '@maocode/runs/contracts'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
-import { Clock, Effect, Layer, Schema, Stream } from 'effect'
-import { classes, inlineError, phoneTargets, truncate } from '../design/common.ts'
+import { Clock, Effect, Layer, Option, Schema, Stream } from 'effect'
+import { classes, inlineError, phoneTargets, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
+import { Format } from '../format.ts'
+import { iconMasks } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { stackCard, stackIcons } from './stack-styles.ts'
 
 /**
- * DSH's live work above the composer: the background jobs this thread started that still run (`processes.list`) and
- * the subagents it delegated to that still work (`agent.children`), one quiet row per kind that opens in place: each job
- * with its command, how long it has run and Stop (`processes.stop`), each subagent with its state, Open (its own thread
- * in a tab) and Stop (`agent.interrupt`). Stop asks the page dialog first. Read when the thread opens, when a turn
- * finishes and every 15 seconds while something runs; nothing running draws nothing.
+ * DSH's live work above the composer, the top of its stack. While a turn runs, the Working row: what the turn does now
+ * (the running tool call or command, from `agent.events`), how long it has run, and Open in Runs; it unfolds into the
+ * steps so far. Below it, the background jobs this thread started that still run (`processes.list`) and the subagents it
+ * delegated to that still work (`agent.children`), one quiet row per kind that opens in place: each job with its
+ * command, how long it has run and Stop (`processes.stop`), each subagent with its state, Open (its own thread in a
+ * tab) and Stop (`agent.interrupt`). Stop asks the page dialog first. Jobs and subagents are read when the thread opens,
+ * when a turn finishes and every 15 seconds while something runs; nothing running draws nothing.
  */
 
 const Job = Schema.Struct({ name: Schema.String, command: Schema.String, startedAt: Schema.Number })
@@ -28,10 +34,33 @@ type Live = typeof Live.Type
 const Kind = Schema.Literals(['processes', 'subagents'])
 type Kind = typeof Kind.Type
 
-const LiveWorkProps = Schema.Struct({ threadId: Schema.String })
+/** `runId` and `busy` are the thread view's: the turn that runs now, if one does. */
+const LiveWorkProps = Schema.Struct({ threadId: Schema.String, runId: Schema.String, busy: Schema.Boolean })
+
+const StepStatus = Schema.Literals(['running', 'approval', 'done', 'failed'])
+
+/** One tool call of the running turn, timed by this page's clock when its event arrived. */
+const Step = Schema.Struct({
+  callId: Schema.String,
+  tool: Schema.String,
+  detail: Schema.String,
+  startedAt: Schema.Number,
+  endedAt: Schema.NullOr(Schema.Number),
+  status: StepStatus,
+})
+type Step = typeof Step.Type
 
 export const LiveWorkMessage = UiSchema.TaggedEnum({
   Loaded: { live: Live, now: Schema.Number },
+  /** The running turn's start (`runs.get`), the clock its duration is measured from. */
+  TurnStarted: { runId: Schema.String, startedAt: Schema.Number },
+  Called: { runId: Schema.String, callId: Schema.String, tool: Schema.String, detail: Schema.String, at: Schema.Number },
+  Finished: { runId: Schema.String, callId: Schema.String, failed: Schema.Boolean, at: Schema.Number },
+  Parked: { runId: Schema.String, callId: Schema.String },
+  /** Once a second while the turn runs: the durations move. */
+  Ticked: { now: Schema.Number },
+  ToggledWorking: {},
+  PressedRuns: {},
   Refresh: {},
   Toggled: { kind: Kind },
   PressedOpen: { threadId: Schema.String },
@@ -49,6 +78,10 @@ const LiveWorkModel = Schema.Struct({
   now: Schema.Number,
   open: Schema.Array(Kind),
   error: Schema.String,
+  /** The running turn as this page saw it: its start and the tool calls so far. */
+  turn: Schema.Struct({ runId: Schema.String, startedAt: Schema.Number, steps: Schema.Array(Step) }),
+  /** The Working row is unfolded into its steps. */
+  working: Schema.Boolean,
 })
 
 const settled = ['completed', 'failed', 'cancelled']
@@ -142,6 +175,61 @@ export class StopLive extends Command.Service<StopLive>()('live-work/StopLive', 
   )
 }
 
+/** A shell call's input: its command line is what DSH shows. */
+const ShellInput = Schema.Union([Schema.Struct({ command: Schema.NonEmptyString }), Schema.Struct({ cmd: Schema.NonEmptyString })])
+const decodeShell = Schema.decodeUnknownOption(ShellInput)
+
+/** A shell call's own command line; any other call reads as its tool and its arguments in one line. */
+const detailOf = (operationId: string, input: Schema.Json): string =>
+  Option.match(decodeShell(input), {
+    onSome: shell => ('command' in shell ? shell.command : shell.cmd),
+    onNone: () => `${Format.toolLabel(operationId)} ${Format.summarizeInput(input, 160)}`.trim(),
+  })
+
+/**
+ * The running turn's start (`runs.get`; the page's clock when the run cannot be read): its duration is measured from it,
+ * also after a reload.
+ */
+const readTurn = ([runId]: readonly [string]) =>
+  Stream.fromEffect(
+    KernelClient.use(client => client.invoke(runsGet, { runId })).pipe(
+      Effect.map(run => run.createdAt),
+      Effect.catch(() => Clock.currentTimeMillis),
+      Effect.map(startedAt => LiveWorkMessage.TurnStarted({ runId, startedAt })),
+    ),
+  )
+
+/**
+ * The thread's tool calls as `agent.events` reports them, each stamped with this page's clock. Watched for as long as the
+ * thread is open, as the timeline watches it, so a turn's first call is seen before the panel learns the turn's run.
+ */
+const watchCalls = ([threadId]: readonly [string]) =>
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
+    Stream.filter(isAgentProgress),
+    Stream.mapEffect(delivery =>
+      Effect.map(Clock.currentTimeMillis, at => {
+        const event = delivery.event
+        const runId = event.runId
+        if (event._tag === 'ToolCalled')
+          return LiveWorkMessage.Called({ runId, callId: event.callId, tool: event.operationId, detail: detailOf(event.operationId, event.input), at })
+        if (event._tag === 'ToolFinished') return LiveWorkMessage.Finished({ runId, callId: event.callId, failed: event.isError, at })
+        if (event._tag === 'ApprovalNeeded') return LiveWorkMessage.Parked({ runId, callId: event.callId })
+        return null
+      }),
+    ),
+    Stream.filter(message => message !== null),
+    Stream.catch(() => Stream.empty),
+  )
+
+const ticks = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => LiveWorkMessage.Ticked({ now }))))
+
+/** The call the turn is in now, else the last one it made; none before its first call. */
+const currentStep = (steps: ReadonlyArray<Step>): Step | undefined =>
+  steps.findLast(step => step.status === 'running' || step.status === 'approval') ?? steps.at(-1)
+
+/** A call's steps with one of them changed: a step from another run or an unknown call changes nothing. */
+const withStep = (steps: ReadonlyArray<Step>, callId: string, change: (step: Step) => Step) => steps.map(step => (step.callId === callId ? change(step) : step))
+
 /** A finished turn, or a quarter minute while something runs: a job or a subagent ends on its own clock. */
 const refreshes = (input: readonly [string, boolean]) =>
   Stream.merge(
@@ -195,6 +283,96 @@ const styles = {
   itemFact: css.class({ minWidth: 0, flex: 1, color: 'fg-subtle', fontSize: 'xs' }),
 }
 
+const working = {
+  card: css.class({ display: 'flex', flexDirection: 'column', borderColor: 'border-strong' }),
+  row: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '36px',
+    paddingInline: 0.5,
+    paddingRight: 1,
+    fontSize: 'sm',
+    color: 'fg',
+    phone: { minHeight: '44px', gap: 0.75 },
+  }),
+  toggle: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '28px',
+    height: '28px',
+    padding: 0,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-expanded="true"] > span': { transform: 'rotate(90deg)' },
+  }),
+  spinner: css.class({
+    flex: 'none',
+    width: '12px',
+    height: '12px',
+    borderWidth: '1.5px',
+    borderStyle: 'solid',
+    borderColor: 'fg-subtle',
+    borderTopColor: 'transparent',
+    borderRadius: 'round',
+    animation: 'spin 0.9s linear infinite',
+  }),
+  word: css.class({ flex: 'none', fontWeight: 'semibold' }),
+  detail: css.class({ minWidth: 0, flex: 1, fontFamily: 'mono', fontSize: 'xs', color: 'fg-muted' }),
+  duration: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  open: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 0.5,
+    minHeight: '28px',
+    paddingInline: 0.75,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+  }),
+  /** A phone keeps the arrow: the words stay for screen readers. */
+  openWords: css.class({ phone: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' } }),
+  steps: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    margin: 0,
+    paddingTop: 0,
+    paddingBottom: 1,
+    paddingLeft: 5,
+    paddingRight: 1,
+    listStyle: 'none',
+  }),
+  step: css.class({ display: 'flex', alignItems: 'center', gap: 1, minHeight: '28px', fontSize: 'xs', color: 'fg-muted' }),
+  stepTool: css.class({ flex: 'none', color: 'fg' }),
+}
+
+const stepMarks = {
+  running: css.class({
+    flex: 'none',
+    width: '6px',
+    height: '6px',
+    borderRadius: 'round',
+    backgroundColor: 'accent',
+    animation: 'pulse 1.4s ease-in-out infinite',
+  }),
+  approval: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'round', backgroundColor: 'warning' }),
+  done: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'round', backgroundColor: 'success' }),
+  failed: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'round', backgroundColor: 'danger' }),
+} satisfies Record<Step['status'], string>
+
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /** `12s`, `4m 05s`, `1h 03m`: how long a job has run. */
@@ -215,10 +393,46 @@ const LiveWorkDef = Html.component({
 })
 
 export const LiveWorkNoDeps = LiveWorkDef.make({
-  init: $ => $.set({ jobs: [], subagents: [], now: 0, open: [], error: '' }).run(LoadLiveWork.make({ threadId: $.props.threadId })),
-  subscriptions: $ => [Subscription.make('refresh', [$.props.threadId, $.model.jobs.length + $.model.subagents.length > 0] as const, refreshes)],
+  init: $ =>
+    $.set({ jobs: [], subagents: [], now: 0, open: [], error: '', turn: { runId: '', startedAt: 0, steps: [] }, working: false }).run(
+      LoadLiveWork.make({ threadId: $.props.threadId }),
+    ),
+  subscriptions: $ => {
+    const running = $.props.busy && $.props.runId !== ''
+    return [
+      Subscription.make('refresh', [$.props.threadId, $.model.jobs.length + $.model.subagents.length > 0] as const, refreshes),
+      Subscription.make('calls', [$.props.threadId] as const, watchCalls),
+      running ? Subscription.make('turn', [$.props.runId] as const, readTurn) : false,
+      running ? Subscription.make('tick', ticks) : false,
+    ]
+  },
   update: {
     Loaded: ($, { live, now }) => $.evolve({ ...live, now }),
+    TurnStarted: ($, { runId, startedAt }) =>
+      $.evolve({
+        turn: runId === $.model.turn.runId ? { ...$.model.turn, startedAt } : { runId, startedAt, steps: [] },
+        now: Math.max($.model.now, startedAt),
+      }),
+    Called: ($, step) => {
+      const turn = step.runId === $.model.turn.runId ? $.model.turn : { runId: step.runId, startedAt: step.at, steps: [] }
+      if (turn.steps.some(each => each.callId === step.callId)) return $
+      const next: Step = { callId: step.callId, tool: step.tool, detail: step.detail, startedAt: step.at, endedAt: null, status: 'running' }
+      // A turn of hundreds of calls keeps its last 200 in the fold: the timeline holds them all.
+      return $.evolve({ turn: { ...turn, steps: [...turn.steps, next].slice(-200) }, now: Math.max($.model.now, step.at) })
+    },
+    Finished: ($, { runId, callId, failed, at }) =>
+      runId === $.model.turn.runId
+        ? $.evolve({
+            turn: { ...$.model.turn, steps: withStep($.model.turn.steps, callId, step => ({ ...step, endedAt: at, status: failed ? 'failed' : 'done' })) },
+          })
+        : $,
+    Parked: ($, { runId, callId }) =>
+      runId === $.model.turn.runId
+        ? $.evolve({ turn: { ...$.model.turn, steps: withStep($.model.turn.steps, callId, step => ({ ...step, status: 'approval' })) } })
+        : $,
+    Ticked: ($, { now }) => $.evolve({ now }),
+    ToggledWorking: $ => $.evolve({ working: !$.model.working }),
+    PressedRuns: $ => $.emit(LiveWorkEvents.Open({ kind: 'runs', params: {} })),
     Refresh: $ => $.run(LoadLiveWork.make({ threadId: $.props.threadId })),
     Toggled: ($, { kind }) => $.evolve({ open: $.model.open.includes(kind) ? $.model.open.filter(each => each !== kind) : [...$.model.open, kind] }),
     PressedOpen: ($, { threadId }) => $.emit(LiveWorkEvents.Open({ kind: 'thread', params: { threadId } })),
@@ -272,6 +486,7 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
         ),
     )
     return h.div.attr('data-part', 'live-work').children(
+      h.props.busy ? workingView(h, model) : null,
       ...(model.jobs.length === 0
         ? []
         : [
@@ -312,6 +527,78 @@ export const LiveWorkNoDeps = LiveWorkDef.make({
     )
   },
 })
+
+/** How long a step ran, or has run: a running step counts to the page's last tick. */
+const stepTime = (step: Step, now: number) => elapsed((step.endedAt ?? now) - step.startedAt)
+
+/**
+ * DSH's Working row: the fold, a spinner, what the turn does now (mono, cut to one line, whole on hover), how long that
+ * has taken (the running call's time, else the turn's), and Open in Runs. Unfolded, the calls so far, each with its mark
+ * and time.
+ */
+const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: typeof LiveWorkModel.Type) => {
+  const steps = model.turn.steps
+  const current = currentStep(steps)
+  const live = current !== undefined && (current.status === 'running' || current.status === 'approval')
+  const since = live ? current.startedAt : model.turn.startedAt
+  const duration = since > 0 ? elapsed(model.now - since) : ''
+  return h.div
+    .key('working')
+    .class(classes(stackCard, working.card))
+    .attr('data-part', 'working')
+    .attr('data-run', model.turn.runId)
+    .children(
+      h.div.class(classes(working.row, phoneTargets)).children(
+        h.button
+          .attr('type', 'button')
+          .class(working.toggle)
+          .attr('data-part', 'working-toggle')
+          .attr('aria-expanded', model.working ? 'true' : 'false')
+          .attr('aria-label', model.working ? 'Fold the steps' : `Show the steps so far (${steps.length})`)
+          .attr('data-tip', model.working ? 'Fold the steps' : 'Show the steps so far')
+          .on('click', LiveWorkMessage.ToggledWorking())
+          .children(h.span.class(iconMasks.chevron).attr('aria-hidden', 'true')),
+        h.span.class(working.spinner).attr('aria-hidden', 'true'),
+        h.span.class(working.word).attr('role', 'status').children('Working'),
+        h.span
+          .class(classes(working.detail, truncate))
+          .attr('data-part', 'working-detail')
+          .attr('data-tip', current?.detail ?? '')
+          .children(current?.detail ?? ''),
+        h.span.class(working.duration).attr('data-part', 'working-duration').children(duration),
+        h.button
+          .attr('type', 'button')
+          .class(working.open)
+          .attr('data-live-action', 'runs')
+          .attr('aria-label', 'Open in Runs')
+          .on('click', LiveWorkMessage.PressedRuns())
+          .children(h.span.class(working.openWords).children('Open in Runs'), h.span.class(stackIcons.external).attr('aria-hidden', 'true')),
+      ),
+      model.working
+        ? h.ol
+            .class(working.steps)
+            .attr('data-part', 'working-steps')
+            .children(
+              ...(steps.length === 0
+                ? [h.li.class(working.step).children('Thinking')]
+                : steps.map(step =>
+                    h.li
+                      .key(step.callId)
+                      .class(working.step)
+                      .attr('data-step', step.callId)
+                      .attr('data-status', step.status)
+                      .children(
+                        h.span.class(stepMarks[step.status]).attr('aria-hidden', 'true'),
+                        h.span.class(srOnly).children(step.status),
+                        h.span.class(working.stepTool).children(Format.toolLabel(step.tool)),
+                        h.span.class(classes(working.detail, truncate)).attr('data-tip', step.detail).children(step.detail),
+                        h.span.class(working.duration).children(stepTime(step, model.now)),
+                      ),
+                  )),
+            )
+        : null,
+    )
+}
 
 /** Live work on Effect UI: its reads and stops go through the page's connection and dialog, provided at mount. */
 export const LiveWork = LiveWorkNoDeps.pipe(Component.provide([LoadLiveWork.layer, StopLive.layer.pipe(Layer.provide(PageDialog.layer))]))

@@ -1,3 +1,4 @@
+import type { Command } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
 import { RunControlMessage, RunControlPart } from '../src/web/shell/thread/run-control-part.ts'
@@ -10,6 +11,8 @@ import { ThreadViewMessage } from '../src/web/shell/thread/thread-view-part.ts'
  */
 
 const toView = (message: ThreadViewMessage) => ThreadPanelMessage.GotThreadViewMessage({ message })
+
+const argsOf = (command: Command.Command<unknown, unknown> | undefined) => (command === undefined || command._tag === 'Interrupt' ? undefined : command.args)
 
 const onThread = (threadId: string, title: string): ThreadPanelModel =>
   showThread(ThreadPanelPart.init().model, { threadId, title, choice: undefined, runId: '' })
@@ -115,5 +118,29 @@ describe('two thread panels', () => {
     assert.strictEqual(ThreadPanelPart.update(one, ThreadPanelMessage.ResizedColumn({ width: 100 })).model.columnWidth, 480)
     assert.strictEqual(two.columnWidth, one.columnWidth, 'the other panel keeps its own width')
     assert.isNull(ThreadPanelPart.update(wide.model, ThreadPanelMessage.ResizedColumn({ width: null })).model.columnWidth, 'a reset is the default')
+  })
+
+  it('runs a queued row’s change through ChangeQueue, reads the queue again, and puts an edited message back in the box', () => {
+    const idle = onThread('t1', 'Queue')
+    const busy = ThreadPanelPart.update(idle, toView(ThreadViewMessage.StartedRun({ runId: 'run-1' }))).model
+    const moved = ThreadPanelPart.update(busy, ThreadPanelMessage.ChangedQueue({ id: 'q3', change: { _tag: 'Move', index: 0 } }))
+    assert.strictEqual(moved.commands[0]?.name, 'ChangeQueue')
+    assert.deepStrictEqual(argsOf(moved.commands[0]), { threadId: 't1', id: 'q3', change: { _tag: 'Move', index: 0 }, busy: true })
+    // The run-next arrow knows whether a turn runs: first in line then, sent at once otherwise.
+    assert.deepInclude(argsOf(ThreadPanelPart.update(idle, ThreadPanelMessage.ChangedQueue({ id: 'q1', change: { _tag: 'RunNext' } })).commands[0]), {
+      busy: false,
+    })
+    assert.deepStrictEqual(
+      ThreadPanelPart.update(ThreadPanelPart.init().model, ThreadPanelMessage.ChangedQueue({ id: 'q1', change: { _tag: 'Remove' } })).commands,
+      [],
+    )
+
+    const changed = ThreadPanelPart.update(busy, ThreadPanelMessage.QueueChanged({ error: '', edited: null })).model
+    assert.strictEqual(changed.queue, busy.queue + 1, 'the queue part reads again')
+    const typed = ThreadPanelPart.update(busy, toView(ThreadViewMessage.UpdatedDraft({ value: 'draft first' }))).model
+    const edited = ThreadPanelPart.update(typed, ThreadPanelMessage.QueueChanged({ error: '', edited: 'then the tests' })).model
+    assert.strictEqual(edited.threadView.draft, 'draft first\n\nthen the tests', 'an edit joins the draft, never replaces it')
+    const refused = ThreadPanelPart.update(busy, ThreadPanelMessage.QueueChanged({ error: 'QueueFailure', edited: null })).model
+    assert.strictEqual(refused.threadView.error, 'The queue did not change: QueueFailure')
   })
 })

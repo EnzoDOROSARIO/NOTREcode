@@ -137,12 +137,15 @@ export const clientOperations: ReadonlyArray<string> = [
   'triggers.history',
   'triggers.enable',
   'triggers.disable',
-  // The thread header's goal chip: read and follow the thread's goal, pause or resume it (resume refuses non-persons).
+  // The dock's goal row: read and follow the thread's goal, pause or resume it (resume refuses non-persons), edit its
+  // objective (`goals.update` refuses non-persons) and stop it (`goals.block`: a person's block is at once, resumable).
   'goals.get',
   'goals.list',
   'goals.watch',
   'goals.pause',
   'goals.resume',
+  'goals.update',
+  'goals.block',
   // Review gates and approval envelopes: the review card decides, comments and reads; decisions are human-only by guard.
   'reviews.list',
   'reviews.get',
@@ -601,10 +604,11 @@ export const uiOperations: ReadonlyArray<string> = [
   'threads.mark',
   // The thread list's preset and section counts.
   'threads.counts',
-  // The thread's message queue: the dock lists it, the composer queues, a row sends now or is removed.
+  // The thread's message queue: the dock lists it, the composer queues, a row moves, sends now or is removed.
   'agent.queue.list',
   'agent.queue.add',
   'agent.queue.remove',
+  'agent.queue.move',
   'agent.queue.send',
   // Settings › Accounts reads the stored accounts and asks a CLI for its sign-in state. Adding one, signing one in and
   // adopting a detected login touch the user's subscriptions and profile directories: those stay with `@admin`.

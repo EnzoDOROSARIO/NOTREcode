@@ -19,6 +19,7 @@ import { ThreadPanelMessage, type ThreadPanelModel } from './shell/thread/thread
 import { ThreadViewMessage } from './shell/thread/thread-view-part.ts'
 import { themeModes, themeNames } from './theme.ts'
 import type { PaletteContext } from './views/palette.ts'
+import { QueueChange } from './views/queue-change.ts'
 
 /**
  * The shell's UI actions, declared once: the command palette lists them (its resting rows, the theme and profile rows
@@ -704,6 +705,21 @@ export const shellActions: ReadonlyArray<ShellAction> = [
           ],
   }),
   action({
+    name: 'thread.queue',
+    title: 'Change a queued message',
+    description:
+      "Changes one of the focused thread's queued messages (`id` from agent.queue.list), as its row in the queue above the composer does: `Move` to `index` (0 runs first), `Remove`, `SendNow` (steer the running turn with it), `RunNext` (first in line while a turn runs, sent at once otherwise) or `Edit` (taken out of the queue and put back in the message box). Run only when the user asked.",
+    input: Schema.Struct({ id: Schema.String, change: QueueChange }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (thread.threadView.threadId === '') return 'The new-thread page has no queue yet: send a message first.'
+      return [
+        call.m.GotThreadsMessage({ key: call.model.currentPanel, message: ThreadPanelMessage.ChangedQueue({ id: call.input.id, change: call.input.change }) }),
+      ]
+    },
+  }),
+  action({
     name: 'run.interrupt',
     title: 'Interrupt the turn',
     description: "Stops the focused thread's running turn, as Stop does. Run only when the user asked.",
@@ -1086,6 +1102,7 @@ export const paletteless = {
   'thread.image.open': 'each sent image’s thumbnail opens it',
   'thread.image.step': 'the gallery has its own previous and next buttons, and ← and →',
   'thread.image.close': 'the gallery has its own Close button, and Escape',
+  'thread.queue': 'it needs a queued message’s id: each row of the queue above the composer runs it, by button, drag or Alt+↑/↓',
   'settings.expand': 'the Settings dialog has its own Expand button',
   'settings.section': 'the palette lists each island’s Settings row, which runs it',
   'webmcp.hide': 'the strip has its own Hide button, and a palette row would fold a row the person is already looking at',

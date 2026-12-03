@@ -21,8 +21,8 @@ export const ThreadRegions = {
   /** The composer card's control row, end group: the model and effort picker, the context ring, Send. */
   composerEnd: 'thread.composer.end',
   /**
-   * DSH's input dock above the composer card, stacked in order: the plan's steps (a plugin's item), the goal, the jobs
-   * and subagents still working, the thread's reminders.
+   * DSH's stack above the composer card, top to bottom (owner round 5): the Working row with the jobs and subagents still
+   * working, the goal, the thread's reminders, then the queue on the card; the plan's steps are a plugin's item.
    */
   composerDock: 'thread.composer.dock',
   /** DSH's meter line under the composer card: where the thread runs and what it has cost so far. */
@@ -77,10 +77,10 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.composerEnd, 'core:running', 300),
   coreItem(ThreadRegions.composerEnd, 'core:context', 400),
   coreItem(ThreadRegions.composerEnd, 'core:send', 500),
-  coreItem(ThreadRegions.composerDock, 'core:goal', 100),
-  coreItem(ThreadRegions.composerDock, 'core:queue', 200),
-  coreItem(ThreadRegions.composerDock, 'core:live', 300),
-  coreItem(ThreadRegions.composerDock, 'core:reminders', 400),
+  coreItem(ThreadRegions.composerDock, 'core:live', 100),
+  coreItem(ThreadRegions.composerDock, 'core:goal', 200),
+  coreItem(ThreadRegions.composerDock, 'core:reminders', 300),
+  coreItem(ThreadRegions.composerDock, 'core:queue', 400),
   coreItem(ThreadRegions.composerMeter, 'core:meter', 100),
   coreItem(ThreadRegions.rail, 'core:rail', 100),
 ]

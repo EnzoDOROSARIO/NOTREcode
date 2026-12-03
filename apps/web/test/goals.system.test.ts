@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import { Effect, FileSystem } from 'effect'
 import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -9,7 +9,9 @@ const viewports: ReadonlyArray<Viewport> = [
 
 /**
  * Per conversation (matched on its first message): the agent creates a goal and ends its turn; rounds 1–4 say the same
- * thing, so the goal pauses as stalled; once the person resumes it from the header, round 5 completes it with evidence.
+ * thing, so the goal pauses as stalled. The Ongoing Goal row above the composer (DSH's stack) edits the objective in
+ * place (`goals.update`), asks before it stops the goal (a Cancel keeps it), and once the person resumes it, round 5
+ * completes it with evidence.
  */
 const script = JSON.stringify(
   viewports.flatMap(viewport => {
@@ -24,13 +26,14 @@ const script = JSON.stringify(
   }),
 )
 
-describe('web: goal chip', () => {
+describe('web: the goal row', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'the thread header shows the goal’s rounds and phase, and resumes a paused goal',
+      'the stack’s goal row shows the goal’s rounds and phase, edits its objective, asks before stopping it, and resumes it',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(script)
+          yield* FileSystem.FileSystem.pipe(Effect.flatMap(fs => fs.makeDirectory(`${paths.artifacts}/queue`, { recursive: true })))
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `${viewport.name}-goal-${name}.png`)
@@ -41,6 +44,19 @@ describe('web: goal chip', () => {
             yield* seeText(page, '#goal-chip', '4/5')
             yield* seeText(page, '#goal-action', 'Resume goal')
             yield* shoot('01-paused')
+
+            // The pencil edits the objective in place; Enter saves it through goals.update.
+            yield* Effect.promise(() => page.locator('[data-goal-action="edit"]').click())
+            yield* fill(page, '#goal-objective', 'Ship the release notes and the changelog.')
+            yield* press(page, '#goal-objective', 'Enter')
+            yield* seeText(page, '[data-part="goal-objective"]', 'Ship the release notes and the changelog.')
+            // The trash asks first; Cancel keeps the goal as it was.
+            yield* Effect.promise(() => page.locator('[data-goal-action="stop"]').click())
+            yield* seeText(page, '#page-dialog', 'Stop this goal?')
+            yield* Effect.promise(() => page.locator('#page-dialog-cancel').click())
+            yield* Effect.promise(() => page.locator('#page-dialog').waitFor({ state: 'detached', timeout: 10_000 }))
+            yield* seeAttached(page, '#goal-chip[data-phase="paused"]')
+            yield* paths.shoot(page, `queue/${viewport.name}-05-goal-row.png`)
 
             yield* Effect.promise(() => page.locator('#goal-action').click())
             yield* seeAttached(page, '#goal-chip[data-phase="complete"]')

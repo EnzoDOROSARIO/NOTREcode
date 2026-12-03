@@ -248,8 +248,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Initial 343 550 → 343 950 for round 5's E4 (the composer's ⋯ and running tool): 343 485 → 343 891 B gz. The
  * `composer.reuse` page command, two lazy-component stubs, the running call's reader and the `spin` keyframe; the menu
  * and the chip themselves load with their first draw. The entry stayed under its budget (53 104).
+ *
+ * Initial 343 950 → 344 550 for round 5's E2 (DSH's stack above the composer): 343 891 → 344 509 B gz. The thread panel's
+ * queue messages, its `ChangeQueue` command and the `QueueChange` schema the shell's messages carry; the rows, their icons
+ * and the queue calls load lazily. Moving the schema into the panel pulled the panel into the entry (+8 kB), so it stays.
  */
-export const webBudgets = { entryGzipBytes: 53_150, initialGzipBytes: 343_950 } as const
+export const webBudgets = { entryGzipBytes: 53_150, initialGzipBytes: 344_550 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

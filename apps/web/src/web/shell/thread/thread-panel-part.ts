@@ -8,6 +8,7 @@ import { iconMasks } from '../../icons.ts'
 import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { describeError } from '../../errors.ts'
+import { QueueChange } from '../../views/queue-change.ts'
 import { threadHeaderChannels } from '../../views/thread-header-facts.ts'
 import { ComposerBar } from './composer-bar.ts'
 import { HoldsMessage, HoldsModel, HoldsPart } from './holds-part.ts'
@@ -65,6 +66,8 @@ export const ThreadPanelModel = Schema.Struct({
   columnWidth: Schema.NullOr(Schema.Number),
   /** Reminders this panel set: each one reads the thread's reminders part again. */
   reminders: Schema.Number,
+  /** Queue changes this panel made: each one reads the dock's queue again. */
+  queue: Schema.Number,
 })
 export type ThreadPanelModel = typeof ThreadPanelModel.Type
 
@@ -93,6 +96,10 @@ export const ThreadPanelMessage = UiSchema.TaggedEnum({
   Reminded: { error: Schema.String },
   /** A dock row opens the panel it summarises. */
   OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
+  /** A queued message's row (or `page.thread.queue`): move, delete, steer with, run next or edit it. */
+  ChangedQueue: { id: Schema.String, change: QueueChange },
+  /** The queue changed, or why not; `edited` is the text an edit took out, for the composer. */
+  QueueChanged: { error: Schema.String, edited: Schema.NullOr(Schema.String) },
 })
 
 /**
@@ -117,11 +124,34 @@ class SetReminder extends Command.Service<SetReminder>()('SetReminder', {
   )
 }
 
-/** Back to the newest message: the column is reversed, so its bottom is scroll offset 0. */
+/**
+ * Runs one queued message's change (`QueueChange`) through `agent.queue.*` (`queue-change-run.ts`): the queue
+ * contract and the code that calls it load with the first change, as they do with the first queue.
+ */
+class ChangeQueue extends Command.Service<ChangeQueue>()('ChangeQueue', {
+  args: { threadId: Schema.String, id: Schema.String, change: QueueChange, busy: Schema.Boolean },
+  success: ThreadPanelMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return input =>
+        Effect.promise(() => import('./queue-change-run.ts')).pipe(
+          Effect.flatMap(({ runQueueChange }) => runQueueChange(client, input)),
+          Effect.map(answer => ThreadPanelMessage.QueueChanged(answer)),
+        )
+    }),
+  )
+}
+
+/**
+ * Back to the newest message, smoothly: the column is reversed, so its bottom is scroll offset 0. The button stays until
+ * the column arrives (`FollowTail` says so), so a glide the reader interrupts keeps its way back.
+ */
 const ScrollToBottom = Command.make('ScrollToBottom', { args: { elementId: Schema.String } }, ({ elementId }) =>
   Effect.sync(() => {
-    document.getElementById(elementId)?.scrollTo({ top: 0 })
-    return ThreadPanelMessage.Followed({ following: true })
+    document.getElementById(elementId)?.scrollTo({ top: 0, behavior: 'smooth' })
+    return ThreadPanelMessage.ScrolledToTurn()
   }),
 )
 
@@ -172,7 +202,7 @@ const ScrollToTurn = Command.make('ScrollToTurn', { args: { elementId: Schema.St
 export type ThreadPanelMessage = typeof ThreadPanelMessage.Type
 
 /** What every thread panel's Commands need: the page's connection. */
-const layer = Layer.mergeAll(ThreadViewPart.layer, RunControlPart.layer, ReviewCardPart.layer, SetReminder.layer)
+const layer = Layer.mergeAll(ThreadViewPart.layer, RunControlPart.layer, ReviewCardPart.layer, SetReminder.layer, ChangeQueue.layer)
 
 interface ThreadPanelStep {
   readonly model: ThreadPanelModel
@@ -198,6 +228,7 @@ const init = (): ThreadPanelStep => {
       threadView: opened.model,
       following: true,
       reminders: 0,
+      queue: 0,
       columnWidth: readColumnWidth(),
     },
     commands: wrapped(opened.commands, fromThreadView),
@@ -252,6 +283,22 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
         : { model: { ...model, threadView: { ...model.threadView, error: `The reminder was not set: ${message.error}` } }, commands: [] }
     case 'OpenedPanel':
       return { model: { ...model, outbox: { _tag: 'OpenPanel', kind: message.kind, params: message.params } }, commands: [] }
+    case 'ChangedQueue':
+      return model.threadView.threadId === ''
+        ? { model, commands: [] }
+        : {
+            model,
+            commands: [ChangeQueue.make({ threadId: model.threadView.threadId, id: message.id, change: message.change, busy: model.threadView.busy })],
+          }
+    // A failed change says why where a failed send does; an edit puts the text back in the composer, after any draft.
+    case 'QueueChanged': {
+      const next = { ...model, queue: model.queue + 1 }
+      if (message.error !== '')
+        return { model: { ...next, threadView: { ...next.threadView, error: `The queue did not change: ${message.error}` } }, commands: [] }
+      if (message.edited === null) return { model: next, commands: [] }
+      const draft = next.threadView.draft.trim() === '' ? message.edited : `${next.threadView.draft}\n\n${message.edited}`
+      return threadViewStepped(next, ThreadViewPart.update(next.threadView, ThreadViewMessage.UpdatedDraft({ value: draft })))
+    }
     case 'ResizedColumn': {
       const width = message.width === null ? null : clampColumn(message.width)
       return { model: { ...model, columnWidth: width }, commands: [RememberColumn.make({ width })] }
@@ -296,6 +343,7 @@ export const showThread = (
   holds: HoldsPart.initial,
   following: true,
   reminders: 0,
+  queue: 0,
   columnWidth: readColumnWidth(),
 })
 
@@ -432,10 +480,11 @@ const styles = {
     paddingInline: 1,
   }),
   // The start group gives way first: on a phone it scrolls sideways under the model chip, the ring and Send.
-  // DSH's back-to-bottom: a round button floating above the composer's right edge once the reader scrolls up.
+  // DSH's back-to-bottom (owner round 5): a 36 px round button floating above the stack's right edge, in line with the
+  // card's edge (the column's padding), once the reader scrolls up.
   toBottom: css.class({
     position: 'absolute',
-    right: 0,
+    right: '24px',
     top: '-48px',
     zIndex: 2,
     display: 'inline-flex',
@@ -451,7 +500,9 @@ const styles = {
     boxShadow: 'raised',
     color: 'fg-muted',
     cursor: 'pointer',
-    _hover: { color: 'fg' },
+    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
+    // A narrow pane pads its column 16 px, and the button grows to a 44 px target there.
+    paneNarrow: { right: '16px', top: '-56px' },
   }),
   // DSH's input dock: the plan, the goal and live work stacked above the card, flush with its edges.
   dock: css.class({
@@ -609,6 +660,17 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
             .attr('data-part', 'composer-dock')
             .children(
               inputs.region(ThreadRegions.composerDock, {
+                // DSH's stack, top to bottom: what the turn does now, the goal, the reminders, then the queue on the card.
+                'core:live': () =>
+                  model.threadView.threadId === ''
+                    ? null
+                    : h.div.key(`live:${inputs.panel}:${model.threadView.threadId}`).children(
+                        LiveWork(h, {
+                          key: `live:${inputs.panel}:${model.threadView.threadId}`,
+                          props: { threadId: model.threadView.threadId, runId: model.threadView.runId, busy: model.threadView.busy },
+                          onEmit: event => inputs.wrap(ThreadPanelMessage.OpenedPanel({ kind: event.kind, params: event.params })),
+                        }),
+                      ),
                 'core:goal': () =>
                   model.threadView.threadId === ''
                     ? null
@@ -616,16 +678,6 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         .key(`goal-chip:${inputs.panel}`)
                         .attr('data-goal-chip-island', '')
                         .children(GoalChip(h, { key: `goal-chip:${inputs.panel}`, props: { panel: inputs.panel } })),
-                // Queued messages: read again when this page queued one, and when the turn starts or ends (the turn's end
-                // sends the first one).
-                'core:queue': () => {
-                  const view = model.threadView
-                  if (view.threadId === '') return null
-                  const version = `${view.queued}:${view.busy ? view.runId : 'idle'}`
-                  return h.div
-                    .key(`queue:${inputs.panel}:${view.threadId}:${version}`)
-                    .children(Queue(h, { key: `queue:${inputs.panel}:${view.threadId}:${version}`, props: { threadId: view.threadId, version } }))
-                },
                 'core:reminders': () =>
                   model.threadView.threadId === ''
                     ? null
@@ -636,16 +688,20 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                           onEmit: event => inputs.wrap(ThreadPanelMessage.Remind({ after: event.after })),
                         }),
                       ),
-                'core:live': () =>
-                  model.threadView.threadId === ''
-                    ? null
-                    : h.div.key(`live:${inputs.panel}:${model.threadView.threadId}`).children(
-                        LiveWork(h, {
-                          key: `live:${inputs.panel}:${model.threadView.threadId}`,
-                          props: { threadId: model.threadView.threadId },
-                          onEmit: event => inputs.wrap(ThreadPanelMessage.OpenedPanel({ kind: event.kind, params: event.params })),
-                        }),
-                      ),
+                // Queued messages: read again when this page queued or changed one, and when the turn starts or ends (the
+                // turn's end sends the first one). The part stays mounted, so a read never blanks the rows.
+                'core:queue': () => {
+                  const view = model.threadView
+                  if (view.threadId === '') return null
+                  const version = `${view.queued}:${model.queue}:${view.busy ? view.runId : 'idle'}`
+                  return h.div.key(`queue:${inputs.panel}:${view.threadId}`).children(
+                    Queue(h, {
+                      key: `queue:${inputs.panel}:${view.threadId}`,
+                      props: { threadId: view.threadId, version, busy: view.busy },
+                      onEmit: event => inputs.wrap(ThreadPanelMessage.ChangedQueue({ id: event.id, change: event.change })),
+                    }),
+                  )
+                },
               }),
             ),
           model.following
@@ -655,9 +711,10 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                 .attr('id', scopedId('to-bottom'))
                 .class(classes(styles.toBottom, phoneTargets))
                 .attr('aria-label', 'Back to the newest message')
-                .attr('title', 'Back to the newest message')
+                .attr('data-tip', 'Back to the newest message')
+                .attr('data-tip-side', 'left')
                 .on('click', inputs.wrap(ThreadPanelMessage.PressedBottom()))
-                .children(h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true')),
+                .children(h.span.class(iconMasks.arrowDown).attr('aria-hidden', 'true')),
           inputs.region(ThreadRegions.composer, {
             'core:notices': () =>
               ThreadViewPart.view(h, model.threadView, { part: 'notices', showStarters: inputs.showStarters, panel: inputs.panel, wrap: toThreadView }),

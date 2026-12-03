@@ -26,12 +26,12 @@ const looks: ReadonlyArray<{ readonly id: string; readonly viewport: Viewport; r
 const script = JSON.stringify(looks.map(look => ({ text: [`Answered (${look.id}).`] })))
 
 const regions = {
-  'thread.header': ['core:lead', 'core:title', 'core:budget', 'core:actions', 'core:run-state'],
+  'thread.header': ['core:lead', 'core:title', 'core:budget', 'core:actions', 'core:run-state', 'core:trail'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control', 'core:review', 'core:holds'],
   'thread.composer': ['core:notices', 'core:composer'],
   'thread.composer.start': ['core:attach', 'core:plan'],
-  'thread.composer.end': ['core:model', 'core:context', 'core:send'],
-  'thread.composer.dock': ['core:goal', 'core:queue', 'core:live', 'core:reminders'],
+  'thread.composer.end': ['core:more', 'core:model', 'core:running', 'core:context', 'core:send'],
+  'thread.composer.dock': ['core:live', 'core:goal', 'core:reminders', 'core:queue'],
   'thread.composer.meter': ['core:meter'],
   'thread.rail': ['core:rail'],
 } as const

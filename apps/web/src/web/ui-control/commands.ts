@@ -99,6 +99,8 @@ const specs = {
   'budget.resumerun': { affects: [`items.${WebItems.runs}`] },
   'thread.remind': { affects: ['thread.reminders'], when: focused },
   'thread.width': { affects: [`items.${WebItems.column}`], when: focused },
+  // A queued message's row: the dock's queue part reads the queue again, and an edit fills the message box.
+  'thread.queue': { affects: ['thread.queue', Composer], when: focused },
   // The page dialog's answers: only while it shows a question; settling it closes the overlay.
   'dialog.answer': { affects: [Overlays], when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.dialog) },
   'dialog.choose': { affects: [Overlays], when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.dialog) },

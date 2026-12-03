@@ -8,7 +8,7 @@ import { GoalChipMessage, GoalChipNoDeps, type GoalRow, ToggleGoal } from '../sr
 import { type ThreadHeaderFacts, threadHeaderChannels } from '../src/web/views/thread-header-facts.ts'
 
 /**
- * The thread header's goal chip as an Effect UI component: it watches the thread's goal itself (`goals.watch`) and
+ * The thread's goal row (DSH's Ongoing Goal, above the composer) as an Effect UI component: it watches the thread's goal itself (`goals.watch`) and
  * pauses or resumes it (`goals.pause`, `goals.resume`); the thread comes down the tab's header channel. Each case uses
  * a panel of its own, as two tabs do.
  */
@@ -57,9 +57,9 @@ describe('the goal chip', () => {
       s.subscription(Subscription.keyOf('goal', 't1'), GoalChipMessage.Watched({ goal: goal() }))
       s.expect(chip).toHaveAttribute('data-phase', 'paused')
       s.expect(chip).toHaveText(/Goal paused.*4\/5/u)
-      s.expect(chip).toHaveAttribute('title', 'Ship the release notes')
+      s.expect(chip).toHaveAttribute('data-tip', 'Ship the release notes')
       s.expect(action).toHaveText('Resume goal')
-      s.expect(action).toHaveAttribute('title', 'resume the goal')
+      s.expect(action).toHaveAttribute('data-tip', 'resume the goal')
       s.click(action).expectHas(ToggleGoal.make({ id: 'g1', pause: false }))
       s.expect(action).toBeDisabled()
       s.resolve(ToggleGoal, GoalChipMessage.Answered({ goal: goal({ phase: 'complete', rounds: 5 }) }))
@@ -78,7 +78,7 @@ describe('the goal chip', () => {
       s.click(action).expectHas(ToggleGoal.make({ id: 'g1', pause: true }))
       s.resolve(ToggleGoal, GoalChipMessage.Failed({ message: 'The kernel is gone.' }))
       s.expect(action).toBeDisabled(false)
-      s.expect(chip).toHaveAttribute('title', 'Ship the release notes\nThe kernel is gone.')
+      s.expect(chip).toHaveAttribute('data-tip', 'Ship the release notes\nThe kernel is gone.')
     }),
   )
 
@@ -90,7 +90,7 @@ describe('the goal chip', () => {
         GoalChipMessage.Watched({ goal: goal({ phase: 'blocked', reason: { code: 'rounds', message: 'out of rounds' } }) }),
       )
       s.expect(chip).toHaveAttribute('data-phase', 'blocked')
-      s.expect(chip).toHaveAttribute('title', 'Ship the release notes — rounds: out of rounds')
+      s.expect(chip).toHaveAttribute('data-tip', 'Ship the release notes — rounds: out of rounds')
       s.expect(action).toBeAbsent()
     }),
   )

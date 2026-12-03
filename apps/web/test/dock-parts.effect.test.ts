@@ -54,7 +54,7 @@ describe('the automations part', () => {
 describe('live work above the composer', () => {
   it.effect('names the jobs and subagents still working, one row each, and draws nothing when none run', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(LiveWorkNoDeps, { threadId: 't1' })
+      const s = yield* HtmlScene.make(LiveWorkNoDeps, { threadId: 't1', runId: '', busy: false })
       s.expectHas(LoadLiveWork.make({ threadId: 't1' })).resolve(
         LoadLiveWork,
         LiveWorkMessage.Loaded({
@@ -88,7 +88,7 @@ describe('live work above the composer', () => {
         .resolve(LoadLiveWork, LiveWorkMessage.Loaded({ live: { jobs: [], subagents: [] }, now: 70_000 }))
         .expect(Locator.attr('data-part', 'live-processes'))
         .toBeAbsent()
-      const idle = yield* HtmlScene.make(LiveWorkNoDeps, { threadId: 't2' })
+      const idle = yield* HtmlScene.make(LiveWorkNoDeps, { threadId: 't2', runId: '', busy: false })
       idle.expectHas(LoadLiveWork.make({ threadId: 't2' })).resolve(LoadLiveWork, LiveWorkMessage.Loaded({ live: { jobs: [], subagents: [] }, now: 0 }))
       idle.expect(Locator.attr('data-part', 'live-processes')).toBeAbsent()
     }),
