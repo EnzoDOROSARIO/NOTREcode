@@ -44,6 +44,7 @@ const laneWidths = [
 const styles = {
   graph: css.class({ position: 'relative', flex: 'none', alignSelf: 'stretch' }),
   layer: css.class({ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible' }),
+  grab: css.class({ cursor: 'grab' }),
   badges: css.class({ display: 'flex', gap: 0.5, flex: '0 1 auto', minWidth: 0, overflow: 'hidden' }),
   badge: css.class({
     flex: 'none',
@@ -159,26 +160,52 @@ const graphCell = <M>(h: Html.H<M>, revision: VcsRevision) => {
     )
 }
 
-/** Workspace pills, then local bookmarks boxed, then remote ones dashed with their remote. */
-const badges = <M>(h: Html.H<M>, revision: VcsRevision) =>
-  h.span
-    .class(styles.badges)
-    .children(
-      ...revision.workspaces.map(name =>
-        h.span.key(`ws-${name}`).attr('data-workspace', name).attr('title', `Workspace ${name}`).class(styles.badge).children(name),
-      ),
-      ...revision.bookmarks.map(ref =>
-        ref.remote === null
-          ? h.span.key(`b-${ref.name}`).attr('data-bookmark', ref.name).class(styles.badge).children(ref.name)
-          : h.span
-              .key(`r-${ref.name}@${ref.remote}`)
-              .attr('data-bookmark', `${ref.name}@${ref.remote}`)
-              .attr('data-remote', ref.remote)
-              .class(styles.badge)
-              .children(`${ref.name}@${ref.remote}`),
-      ),
-      ...revision.tags.map(tag => h.span.key(`t-${tag}`).attr('data-tag', tag).class(styles.badge).children(tag)),
-    )
+/** The drag types the Version control panel's rows carry and take: a local bookmark, a tag, a revision. */
+export const dragTypes = {
+  bookmark: 'application/x-maocode-vcs-bookmark',
+  tag: 'application/x-maocode-vcs-tag',
+  revision: 'application/x-maocode-vcs-revision',
+} as const
+
+/**
+ * Workspace pills, then local bookmarks boxed, then remote ones dashed with their remote. With `draggable`, a local
+ * bookmark and a tag drag as themselves onto another row (the panel moves them there).
+ */
+const badges = <M>(h: Html.H<M>, revision: VcsRevision, options: { readonly draggable?: boolean } = {}) =>
+  h.span.class(styles.badges).children(
+    ...revision.workspaces.map(name =>
+      h.span.key(`ws-${name}`).attr('data-workspace', name).attr('title', `Workspace ${name}`).class(styles.badge).children(name),
+    ),
+    ...revision.bookmarks.map(ref =>
+      ref.remote === null
+        ? options.draggable === true
+          ? h.span
+              .key(`b-${ref.name}`)
+              .attr('data-bookmark', ref.name)
+              .attr('data-tip', `Drag ${ref.name} onto a revision to move it there`)
+              .class(styles.badge, styles.grab)
+              .draggable({ [dragTypes.bookmark]: ref.name }, { effectAllowed: 'move' })
+              .children(ref.name)
+          : h.span.key(`b-${ref.name}`).attr('data-bookmark', ref.name).class(styles.badge).children(ref.name)
+        : h.span
+            .key(`r-${ref.name}@${ref.remote}`)
+            .attr('data-bookmark', `${ref.name}@${ref.remote}`)
+            .attr('data-remote', ref.remote)
+            .class(styles.badge)
+            .children(`${ref.name}@${ref.remote}`),
+    ),
+    ...revision.tags.map(tag =>
+      options.draggable === true
+        ? h.span
+            .key(`t-${tag}`)
+            .attr('data-tag', tag)
+            .attr('data-tip', `Drag ${tag} onto a revision to move it there`)
+            .class(styles.badge, styles.grab)
+            .draggable({ [dragTypes.tag]: tag }, { effectAllowed: 'move' })
+            .children(tag)
+        : h.span.key(`t-${tag}`).attr('data-tag', tag).class(styles.badge).children(tag),
+    ),
+  )
 
 /** What the row says: the first line, or a muted "No description"; an empty revision adds a muted "No changes". */
 const summary = <M>(h: Html.H<M>, revision: VcsRevision) =>

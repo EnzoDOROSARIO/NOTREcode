@@ -31,10 +31,11 @@ import {
   vcsRebase,
   vcsRevert,
   vcsShow,
+  vcsTagSet,
   vcsUndo,
 } from '../vcs-contracts.ts'
 import { patchView } from './patch-view.ts'
-import { RevisionRow } from './revision-rows.ts'
+import { dragTypes, RevisionRow } from './revision-rows.ts'
 
 /**
  * The History panel (owner round 4, item 11): DSH's Jujutsu page for a jj or git repository. A header row with the
@@ -122,6 +123,10 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   Rewrote: { output: Schema.String },
   RewriteFailed: { problem: Problem },
   Copied: { id: Schema.String, copied: Schema.Boolean },
+  /** A bookmark, a tag or a revision dragged over a row, and dropped on it. */
+  DragEntered: { changeId: Schema.String },
+  DragLeft: { changeId: Schema.String },
+  Dropped: { changeId: Schema.String, data: Schema.Record(Schema.String, Schema.String) },
 })
 
 /** One history rewrite the menu or a drop asks for, as the `vcs.*` write that runs it. */
@@ -134,6 +139,7 @@ const Rewrite = Schema.Union([
   Schema.TaggedStruct('Abandon', { revision: Schema.String }),
   Schema.TaggedStruct('Rebase', { revision: Schema.String, onto: Schema.String, what: Schema.Literals(['revision', 'source', 'branch']) }),
   Schema.TaggedStruct('Bookmark', { name: Schema.String, revision: Schema.String }),
+  Schema.TaggedStruct('Tag', { name: Schema.String, revision: Schema.String }),
 ])
 type Rewrite = typeof Rewrite.Type
 
@@ -263,6 +269,8 @@ export class RunRewrite extends Command.Service<RunRewrite>()('vcs-history/RunRe
             return client.invoke(vcsRebase, { root, revision: rewrite.revision, onto: rewrite.onto, what: rewrite.what })
           case 'Bookmark':
             return client.invoke(vcsBookmarkSet, { root, name: rewrite.name, revision: rewrite.revision })
+          case 'Tag':
+            return client.invoke(vcsTagSet, { root, name: rewrite.name, revision: rewrite.revision })
         }
       }
       return ({ root, rewrite }: { readonly root: string; readonly rewrite: Rewrite }) =>
@@ -454,6 +462,7 @@ const styles = {
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     '&[data-empty="true"]': { backgroundColor: 'bg-sidebar' },
     '&[aria-selected="true"]': { backgroundColor: 'bg-active', borderLeftColor: 'accent' },
+    '[data-drop-over="true"] > &': { outlineWidth: '2px', outlineStyle: 'dashed', outlineColor: 'accent', outlineOffset: '-2px' },
     phone: { minHeight: '44px' },
     touch: { minHeight: '44px' },
   }),
@@ -607,6 +616,8 @@ const VcsHistoryModel = Schema.Struct({
   /** Rebase branch onto…: the revision whose branch moves, until a destination row is pressed. */
   picking: Schema.NullOr(Schema.String),
   rewriting: Schema.Boolean,
+  /** The row a drag is over, drawn as the drop's destination. */
+  dropOver: Schema.NullOr(Schema.String),
 })
 type VcsHistoryModel = typeof VcsHistoryModel.Type
 
@@ -779,11 +790,17 @@ const detailView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: 
 })
 
 const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: VcsRevision) => {
+  const movable = model.log?.vcs === 'jj' && !revision.immutable
   const selected = model.selected === revision.changeId
   return h.li
     .key(revision.commitId)
     .attr('data-vcs-revision', revision.changeId)
+    .attr('data-drop-over', model.dropOver === revision.changeId ? 'true' : undefined)
     .class(styles.item)
+    .dropTarget({ accepts: [dragTypes.bookmark, dragTypes.tag, dragTypes.revision], dropEffect: 'move' })
+    .on('dragenter', () => VcsHistoryMessage.DragEntered({ changeId: revision.changeId }))
+    .on('dragleave', () => VcsHistoryMessage.DragLeft({ changeId: revision.changeId }))
+    .on('drop', ({ data }) => VcsHistoryMessage.Dropped({ changeId: revision.changeId, data }))
     .children(
       h.button
         .ref(rowRef(revision.changeId))
@@ -798,12 +815,15 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
         .on('click', () => VcsHistoryMessage.ClickedRow({ changeId: revision.changeId }))
         // DSH's right-click menu, opened at the pointer.
         .on('contextmenu', ({ x, y }) => VcsHistoryMessage.OpenedRowMenu({ changeId: revision.changeId, x, y }), { preventDefault: true })
+        // A mutable revision drags onto another row: it moves there with its descendants (`vcs.rebase` source).
+        .draggable({ [dragTypes.revision]: revision.changeId }, { effectAllowed: movable ? 'move' : 'none' })
+        .attr('draggable', movable ? 'true' : 'false')
         .children(
           RevisionRow.graph(h, revision),
           h.span
             .class(styles.body)
             .children(
-              RevisionRow.badges(h, revision),
+              RevisionRow.badges(h, revision, { draggable: model.log?.vcs === 'jj' }),
               RevisionRow.summary(h, revision),
               h.span
                 .attr('data-age', '')
@@ -1069,6 +1089,22 @@ const vcsTitle = { jj: 'Jujutsu', git: 'Git' } satisfies Record<typeof VcsKind.T
 
 type Step = Component.Step<VcsHistoryModel, typeof VcsHistoryMessage.Type, IslandEvents, any, any>
 
+/**
+ * What a drop on a row means (DSH's drag and drop): a local bookmark or a tag moves there, a revision moves there with
+ * its descendants. A drop that changes nothing (onto itself, a bookmark already there) does nothing.
+ */
+const droppedChange = (log: Log, onto: string, data: Readonly<Record<string, string>>): Rewrite | null => {
+  const target = log.revisions.find(revision => revision.changeId === onto)
+  if (target === undefined) return null
+  const bookmark = data[dragTypes.bookmark] ?? ''
+  if (bookmark !== '')
+    return target.bookmarks.some(ref => ref.remote === null && ref.name === bookmark) ? null : { _tag: 'Bookmark', name: bookmark, revision: onto }
+  const tag = data[dragTypes.tag] ?? ''
+  if (tag !== '') return target.tags.includes(tag) ? null : { _tag: 'Tag', name: tag, revision: onto }
+  const moved = data[dragTypes.revision] ?? ''
+  return moved === '' || moved === onto ? null : { _tag: 'Rebase', revision: moved, onto, what: 'source' }
+}
+
 /** Runs one rewrite, once at a time: a second pick while jj works waits for its answer. */
 const rewrite = (step: Step, root: string, change: Rewrite): Step =>
   step.model.rewriting ? step : step.evolve({ rewriting: true, notice: '', problem: null }).run(RunRewrite.make({ root, rewrite: change }))
@@ -1161,6 +1197,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       draft: null,
       picking: null,
       rewriting: false,
+      dropOver: null,
     }).run(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: pageSize }), LoadRoots.make(), ReadFocus.make()),
   update: {
     Loaded: ($, { log, now }) => {
@@ -1259,6 +1296,15 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
         : rewrite(step, root, { _tag: 'Bookmark', name: draft.text.trim(), revision: draft.changeId })
     },
     CancelledPick: $ => $.evolve({ picking: null }),
+    DragEntered: ($, { changeId }) => $.evolve({ dropOver: changeId }),
+    DragLeft: ($, { changeId }) => ($.model.dropOver === changeId ? $.evolve({ dropOver: null }) : $.evolve({})),
+    Dropped: ($, { changeId, data }) => {
+      const log = $.model.log
+      const step = $.evolve({ dropOver: null })
+      if (log === null) return step
+      const change = droppedChange(log, changeId, data)
+      return change === null ? step : rewrite(step, log.root, change)
+    },
     AnsweredAbandon: ($, { changeId, confirmed }) => {
       const root = $.model.log?.root
       return !confirmed || root === undefined ? $.evolve({}) : rewrite($, root, { _tag: 'Abandon', revision: changeId })

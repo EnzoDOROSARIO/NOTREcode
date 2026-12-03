@@ -209,6 +209,11 @@ describe('Version control panel', () => {
               yield* Effect.promise(() => panel.locator('[data-vcs-draft="bookmark"] input').fill('picked-by-menu'))
               yield* Effect.promise(() => panel.locator('[data-vcs-action="save-draft"]').click())
               yield* seeVisible(page, `${panelIn(scope)} [data-bookmark="picked-by-menu"]`, 30_000)
+              // Owner round 8 (item 3): a bookmark dragged onto another revision moves there (`vcs.bookmark.set`).
+              const destination = panel.locator('[data-vcs-revision]', { hasText: 'feat(app): the first screen' }).first()
+              yield* Effect.promise(() => panel.locator('[data-bookmark="picked-by-menu"]').dragTo(destination))
+              yield* seeVisible(page, `${panelIn(scope)} [data-vcs-revision]:has-text("feat(app): the first screen") [data-bookmark="picked-by-menu"]`, 30_000)
+              yield* paths.shoot(page, `vcs-history/${viewport.name}-05-dragged-bookmark.png`)
             }
 
             if (phone) {

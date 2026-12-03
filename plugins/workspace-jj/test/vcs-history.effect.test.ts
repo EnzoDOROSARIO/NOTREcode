@@ -19,6 +19,7 @@ import VcsHistoryIsland, {
   VcsHistoryNoDeps,
   relativeAge,
 } from '../src/ui/vcs-history.ts'
+import { dragTypes } from '../src/ui/revision-rows.ts'
 import type { VcsKind, VcsLandmark, VcsRevision } from '../src/vcs-contracts.ts'
 import { layoutGraph } from '../src/vcs-graph.ts'
 
@@ -341,6 +342,37 @@ describe('History panel on Effect UI', () => {
         .expectExact(AskAbandon.make({ changeId: 'bbbbbbbb', label: 'bbbb “fix: b”' }))
       s.resolve(AskAbandon, VcsHistoryMessage.AnsweredAbandon({ changeId: 'bbbbbbbb', confirmed: true })).expectExact(
         RunRewrite.make({ root, rewrite: { _tag: 'Abandon', revision: 'bbbbbbbb' } }),
+      )
+      s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).expectHas(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+    }),
+  )
+
+  it.effect('story: a dropped bookmark, tag or revision moves onto the row; a drop that changes nothing does nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(VcsHistoryNoDeps, {})
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+        .emitted(VcsHistoryEvents.TitleChanged({ title: 'Jujutsu' }))
+        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+        .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
+      s.send(VcsHistoryMessage.DragEntered({ changeId: 'kkkkkkkk' }))
+      assert.strictEqual(s.model.dropOver, 'kkkkkkkk')
+      // `main` already names the trunk: dropping it there changes nothing.
+      s.send(VcsHistoryMessage.Dropped({ changeId: 'kkkkkkkk', data: { [dragTypes.bookmark]: 'main' } }))
+      assert.isNull(s.model.dropOver)
+      s.expectNone()
+      s.send(VcsHistoryMessage.Dropped({ changeId: 'aaaaaaaa', data: { [dragTypes.bookmark]: 'main' } })).expectExact(
+        RunRewrite.make({ root, rewrite: { _tag: 'Bookmark', name: 'main', revision: 'aaaaaaaa' } }),
+      )
+      s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).expectHas(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.send(VcsHistoryMessage.Dropped({ changeId: 'bbbbbbbb', data: { [dragTypes.tag]: 'v1' } })).expectExact(
+        RunRewrite.make({ root, rewrite: { _tag: 'Tag', name: 'v1', revision: 'bbbbbbbb' } }),
+      )
+      s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).expectHas(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.send(VcsHistoryMessage.Dropped({ changeId: 'bbbbbbbb', data: { [dragTypes.revision]: 'aaaaaaaa' } })).expectExact(
+        RunRewrite.make({ root, rewrite: { _tag: 'Rebase', revision: 'aaaaaaaa', onto: 'bbbbbbbb', what: 'source' } }),
       )
       s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).expectHas(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }))
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
