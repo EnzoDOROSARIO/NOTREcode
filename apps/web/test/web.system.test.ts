@@ -88,16 +88,16 @@ describe('maocode web app', () => {
             yield* seeText(page, '#approval-args', 'hello')
             yield* seeText(page, '#approval-reason', 'demo.write')
             yield* seeText(page, '#run-state[data-state="waitingApproval"]', 'Needs approval')
-            // An empty draft on a busy turn puts Stop in the right seat; text in the draft turns that seat into Steer.
+            // An empty draft on a busy turn puts Stop in the right seat; text in the draft turns that seat into Queue.
             yield* seeText(page, '#interrupt', 'Stop')
             yield* shoot('03-approval')
 
             // Steering posts into the parked turn instead of calling agent.run again.
             yield* fill(page, '#message-draft', 'One more thing')
-            yield* seeText(page, '#send', 'Steer')
-            // Beside the seat, the second action interrupts instead of waiting.
+            yield* seeAttached(page, '#steer')
+            // Beside the seat, the other actions steer at the next step or interrupt instead of waiting.
             yield* seeAttached(page, '#steer-now')
-            yield* press(page, '#message-draft', 'Enter')
+            yield* press(page, '#message-draft', 'Alt+Enter')
             yield* seeText(page, '#messages', 'One more thing')
             yield* seeAttached(page, '#interrupt')
             // The steered bubble shows its delivery state.

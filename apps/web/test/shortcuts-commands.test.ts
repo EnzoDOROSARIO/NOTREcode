@@ -123,11 +123,11 @@ describe('the shortcut sheet’s bindings', () => {
       const s = yield* HtmlScene.make(Shortcuts, {})
       s.expect(Locator.attr('data-command-row', 'Anywhere/Mod+K'))
         .toHaveText('page.palette.open')
-        // Interrupt then send: the one key that runs two commands draws both, under its own row.
+        // Interrupt then send: the one key that runs two commands draws both, under its own row; Enter and Alt+Enter send too.
         .expect(Locator.attr('data-command', 'page.run.interrupt'))
         .toHaveText('page.run.interrupt')
         .expect(Locator.attr('data-command', 'page.composer.send'))
-        .toHaveCount(2)
+        .toHaveCount(3)
         // The row a person reads keeps its key and its action: the id sits beneath it, small, so the sheet stays a sheet.
         .expect(Locator.attr('data-shortcut', 'Mod+K'))
         .toHaveText(/Open the command palette$/u)

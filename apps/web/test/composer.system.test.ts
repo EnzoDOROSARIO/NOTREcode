@@ -116,9 +116,9 @@ describe('web: the composer is an Effect UI body the thread view hosts', () => {
           assert.strictEqual(yield* Effect.promise(() => page.locator('#steer-now').count()), 0, 'no send-now crowds the seat either')
           assert.closeTo(yield* seatRight(page), idle, 1, 'Stop takes the seat Send held')
 
-          // Text arrives: the seat becomes Steer, and both other ways into the run stay one tap away beside it.
+          // Text arrives: the seat becomes Queue (DSH's Enter), and steering and send-now stay one tap away beside it.
           yield* fill(page, '#message-draft', 'and more')
-          assert.deepStrictEqual(yield* seatLabels(page), ['Steer at the next step (Enter)'], 'Steer takes the seat once there is text')
+          assert.deepStrictEqual(yield* seatLabels(page), ['Queue for after this turn (Enter)'], 'Queue takes the seat once there is text')
           const seatBox = yield* Effect.promise(() => page.locator(seat).boundingBox())
           const beside = yield* Effect.promise(() => page.locator('#interrupt').boundingBox())
           assert.isNotNull(seatBox)

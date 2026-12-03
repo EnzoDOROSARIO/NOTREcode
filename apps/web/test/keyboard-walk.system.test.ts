@@ -155,6 +155,8 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
             yield* fill(page, '#message-draft', `Say hi (${viewport.name})`)
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', 'Here is a helper.')
+            // The answer can arrive before the turn ends: Enter on a running turn queues, so wait for it to end.
+            yield* Effect.promise(() => page.locator('#interrupt').waitFor({ state: 'detached', timeout: 15_000 }))
             yield* fill(page, '#message-draft', 'Write a note')
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#approval', 'Demo write')

@@ -62,6 +62,9 @@ Each slice lands as `web-ux-<n>-<slug>`, with desktop + phone screenshots in `ap
 | 4   | The search icon in the header goes: ⌘K and `/` in the composer open the palette.                                              | `DECIDED` |
 | 5   | The page dialog is an alert dialog only for a destructive question (a danger choice): a press outside asks nothing. Any other question is a plain dialog that a press outside or Escape dismisses as Cancel (lead, 2026-12-03, as DSH). | `DECIDED` |
 | 6   | `/` in the composer is DSH's slash menu on the card: a draft starting with `/` lists the skills and a pick writes `/<name> `, which loads the skill into the turn. ⌘K stays the command list; this supersedes QA 2026-11-28 item 7 (`/` opened the palette). | `DECIDED` |
+| 7   | While a turn runs, Enter queues the draft for after it, Alt+Enter steers the turn at its next step and Mod+Enter interrupts and sends now; the seat is Queue (DSH's default). Made by the lead without the owner (asleep), as DSH would. | `DECIDED` |
+| 8   | `/` stays the skills menu on the card and ⌘K the command list (DSH splits them the same way); kept without the owner's answer. | `DECIDED` |
+| 9   | Done (thread list) clears when anyone else posts, the agent included: a thread with news is not done (DSH's "Mark done when idle" is a separate opt-in). | `DECIDED` |
 
 ## Progress
 

@@ -21,7 +21,7 @@ describe('web: the thread message queue', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     for (const viewport of [desktop, phone])
       it.effect(
-        `queues with Alt+Enter while the turn runs, removes one, and sends the next as its own turn at ${viewport.width} px`,
+        `queues with Enter while the turn runs, removes one, and sends the next as its own turn at ${viewport.width} px`,
         () =>
           Effect.gen(function* () {
             const { open, pageErrors, paths } = yield* openSession(script)
@@ -34,10 +34,10 @@ describe('web: the thread message queue', () => {
             yield* seeText(page, '#approval', 'Demo write')
 
             yield* fill(page, '#message-draft', 'then the tests')
-            yield* press(page, '#message-draft', 'Alt+Enter')
+            yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '[data-part="queue"]', 'Queued · then the tests')
             yield* fill(page, '#message-draft', 'and a typo')
-            yield* press(page, '#message-draft', 'Alt+Enter')
+            yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '[data-part="queue"]', 'Queued · and a typo')
             // The dock's plugin items read the thread the page created, not the new-thread page they first drew on: the plan
             // has no steps, so its chip is hidden, never a "Plan unavailable — retry" read against no thread.

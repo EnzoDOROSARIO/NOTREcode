@@ -23,7 +23,8 @@ describe('web: steering a turn parked on an approval', () => {
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#approval', 'Demo write')
           yield* fill(page, '#message-draft', 'One more thing')
-          yield* press(page, '#message-draft', 'Enter')
+          // Alt+Enter steers the running turn (Enter would queue it for after the turn).
+          yield* press(page, '#message-draft', 'Alt+Enter')
           yield* seeText(page, '#messages', 'One more thing')
           yield* Effect.promise(() => page.getByRole('button', { name: 'Approve', exact: true }).click())
           yield* seeText(page, '#messages', 'Saved.')

@@ -200,7 +200,7 @@ export const Composer = ComposerDef.make({
             .attr('id', id('message-draft'))
             .class(styles.input)
             .attr('aria-label', 'Message')
-            .attr('placeholder', facts.threadId === '' ? 'Ask anything' : facts.busy ? 'Steer the running turn' : 'Reply')
+            .attr('placeholder', facts.threadId === '' ? 'Ask anything' : facts.busy ? 'Queue a message for after this turn' : 'Reply')
             .attr('rows', '1')
             .value(model.draft)
             .on('input', ({ value }) => ComposerMessage.Typed({ value }))
@@ -208,10 +208,12 @@ export const Composer = ComposerDef.make({
               'keydown',
               ({ key, shift, alt, meta, ctrl, composing }) => {
                 if (composing) return undefined
-                // Alt+Enter while a turn runs queues the draft for after it (DSH's queue), instead of steering it.
-                if (key === 'Enter' && alt && !shift && facts.busy) return ComposerMessage.SubmittedQueue()
+                // While a turn runs (DSH): Enter queues the draft for after it, Alt+Enter steers the turn at its next
+                // step, Mod+Enter interrupts it and sends now.
+                if (key === 'Enter' && alt && !shift && facts.busy) return ComposerMessage.Submitted()
                 if (key !== 'Enter' || shift || alt) return undefined
-                return facts.busy && (meta || ctrl) ? ComposerMessage.SubmittedNow() : ComposerMessage.Submitted()
+                if (facts.busy && (meta || ctrl)) return ComposerMessage.SubmittedNow()
+                return facts.busy ? ComposerMessage.SubmittedQueue() : ComposerMessage.Submitted()
               },
               { preventDefault: true },
             ),

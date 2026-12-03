@@ -54,12 +54,13 @@ describe('the composer reports what the person does', () => {
     }),
   )
 
-  it.effect('while a turn runs: Enter steers and Mod+Enter sends now', () =>
+  it.effect('while a turn runs: Enter queues, Alt+Enter steers and Mod+Enter sends now (DSH)', () =>
     Effect.gen(function* () {
       const s = yield* opened('p-busy', { busy: true, runId: 'r1', draft: 'more' })
-      s.expect(field).toHaveAttribute('placeholder', 'Steer the running turn')
+      s.expect(field).toHaveAttribute('placeholder', 'Queue a message for after this turn')
       s.keydown(field, 'Enter', { meta: true }).emitted(ComposerEvents.SubmittedNow())
-      s.keydown(field, 'Enter').emitted(ComposerEvents.Submitted())
+      s.keydown(field, 'Enter', { alt: true }).emitted(ComposerEvents.Submitted())
+      s.keydown(field, 'Enter').emitted(ComposerEvents.SubmittedQueue())
     }),
   )
 
