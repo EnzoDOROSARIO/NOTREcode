@@ -223,8 +223,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  *
  * Initial 339 200 → 339 400 for round 3's C7: 339 135 → 339 395 B gz, the panel reading each turn's kind, title and
  * preview for the rail (the rail itself stays lazy: passing it every message as props would cost each draw more).
+ *
+ * Entry 49 300 → 49 400 and initial 339 400 → 339 500 for round 3's C8 (no native select): 49 291 → 49 392 and
+ * 339 395 → 339 495 B gz. No code moved into the initial chunks: the entry's preload map names the lazy `select-field`
+ * chunk (and ui-kit's `Toolbar` and `range`) that fifteen lazy views now share.
  */
-export const webBudgets = { entryGzipBytes: 49_300, initialGzipBytes: 339_400 } as const
+export const webBudgets = { entryGzipBytes: 49_400, initialGzipBytes: 339_500 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

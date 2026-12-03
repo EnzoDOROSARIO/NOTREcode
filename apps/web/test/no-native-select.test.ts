@@ -4,16 +4,13 @@ import { Effect, FileSystem, Path } from 'effect'
 
 /**
  * No native `select` in the web UI (owner round 3: \"we should ban using native select; always prefer ours\"): a view
- * draws `SelectField` (`@maocode/web-plugin/select-field`, ui-kit's Select). The files below still draw one and are
- * being moved; the list only shrinks, and a file that no longer needs its place fails until it is removed.
+ * draws `SelectField` (`@maocode/web-plugin/select-field`, ui-kit's Select).
  */
-const stillNative: ReadonlyArray<string> = []
-
 /** A native select drawn by a view: `h.select`, `context.h.select`, a `<select` in markup or `createElement('select')`. */
 const nativeSelect = /\bh\.select\b|<select\b|createElement\('select'\)/u
 
 describe('the web UI draws no native select', () => {
-  it.effect('every select is the SelectField, apart from the files still being moved', () =>
+  it.effect('every select is the SelectField', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -40,11 +37,7 @@ describe('the web UI draws no native select', () => {
       const files = (yield* Effect.forEach(roots, walk)).flat()
       const offenders: Array<string> = []
       for (const file of files) if (nativeSelect.test(yield* fs.readFileString(file))) offenders.push(path.relative(root, file))
-      assert.deepStrictEqual(
-        offenders.toSorted(),
-        [...stillNative].toSorted(),
-        'a view draws SelectField, not a native select; shrink stillNative as files move',
-      )
+      assert.deepStrictEqual(offenders, [], 'a view draws SelectField (@maocode/web-plugin/select-field), never a native select')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

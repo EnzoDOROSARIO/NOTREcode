@@ -60,7 +60,17 @@ const styles = {
   wide: css.class({ width: '100%' }),
   value: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   chevron: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs' }),
-  positioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', outline: 'none' }),
+  // Until the kit has placed it (`--anchor-width` written) the list sits at the viewport's corner: hidden and
+  // untouchable for that first frame, so it never flashes there or takes a click meant for something else.
+  positioner: css.class({
+    margin: 0,
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    overflow: 'visible',
+    outline: 'none',
+    '&:not([style*="--anchor-width"])': { opacity: 0, pointerEvents: 'none' },
+  }),
   popup: css.class({
     display: 'flex',
     flexDirection: 'column',
