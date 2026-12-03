@@ -238,8 +238,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Entry 49 900 → 50 500 and initial 340 100 → 340 750 for round 4's D2 (DSH's sidebar head): 49 889 → 50 473 and
  * 340 055 → 340 694 B gz. Five icons (sidebar, back, forward, compose, command), the head's buttons, Back and Forward as
  * page commands, and the dock's top bar: all on the first frame.
+ *
+ * Entry 50 500 → 53 150 and initial 340 750 → 343 550 for round 4's D2 tabs and top bar: 50 469 → 53 102 and 340 696 →
+ * 343 485 B gz. The tab strip's + and menu keys (docklayout's eager budget above names its part), eleven page commands
+ * (`tab.*`, `thread.rename|mark|copy|mention`) whose schemas and descriptions the shell's action table carries, the tab
+ * menu's facts and the title field, the thread's ⋯ and the right-panel toggle. Already lazy: the ui-kit Menu and its
+ * modal code, the menu's plan, the thread calls and their Schemas, the workspace chip.
  */
-export const webBudgets = { entryGzipBytes: 50_500, initialGzipBytes: 340_750 } as const
+export const webBudgets = { entryGzipBytes: 53_150, initialGzipBytes: 343_550 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

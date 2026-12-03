@@ -39,6 +39,27 @@ describe("web: DSH's top bar over the thread", () => {
           yield* seeAttached(page, '[data-wb-slot-item="workspace-jj.chip"] [data-workspace-chip="none"]')
           yield* paths.shoot(page, 'web-thread-ux/top-bar-desktop.png')
 
+          // The ⋯ opens the thread tab's own menu (pin, rename, status, copy, mention…) under itself.
+          yield* Effect.promise(() => page.locator('#thread-menu').click())
+          yield* Effect.promise(() =>
+            page.waitForFunction(
+              () => {
+                const popup = document.querySelector('[data-tab-menu]')
+                const button = document.querySelector('#thread-menu')
+                const placed = popup?.closest('[style*="--anchor-width"]') !== null && popup !== null
+                if (!placed || popup === null || button === null) return false
+                const below = popup.getBoundingClientRect().top >= button.getBoundingClientRect().bottom - 1
+                const near = Math.abs(popup.getBoundingClientRect().right - button.getBoundingClientRect().right) < 260
+                return below && near
+              },
+              null,
+              { timeout: 10_000 },
+            ),
+          )
+          yield* Effect.promise(() => page.locator('[data-tab-menu-item="rename"]').waitFor({ timeout: 5_000 }))
+          yield* paths.shoot(page, 'web-thread-ux/top-bar-thread-menu-desktop.png')
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
+
           // The bar's last control shows and hides the right panel; with nothing there yet it is disabled and says why.
           const toggle = page.locator('#right-panel-toggle')
           assert.strictEqual(yield* Effect.promise(() => toggle.getAttribute('aria-disabled')), 'true')

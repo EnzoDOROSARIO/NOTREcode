@@ -57,8 +57,13 @@ const pureCalls = [
  *
  * 2026-12-03: a side area's top bar (`dockTop`, DSH's sidebar head over the rail and the list): 21 651 → 21 797 B, the
  * column wrapper and the hide button moving into the bar. Drawn with the dock on the first frame.
+ *
+ * 2026-12-03: DSH's tab strip (owner round 4): a + after every strip and under every rail, pinned tabs first, Close
+ * others / to the right, the tab menu's keys (right click, Shift+F10, the Menu key) and the host's title field: 21 797 →
+ * 22 567 B. Trimmed first (one + style, close others and right as one message, a shorter pin glyph: +1 193 → +770). All
+ * of it draws or answers on the first frame.
  */
-export const layoutBudgets = { eagerGzipBytes: 21_850 } as const
+export const layoutBudgets = { eagerGzipBytes: 22_620 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

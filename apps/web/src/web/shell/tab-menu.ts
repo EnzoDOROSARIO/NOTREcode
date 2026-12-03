@@ -19,15 +19,26 @@ import { ThreadAct } from './thread-tab-act.ts'
 /** The menu's key in the layout's `menu`: the tab it is open for. */
 const menuPrefix = 'tab:'
 
-/** The tab a layout menu key names, when it is a tab's menu. */
-const openFor = (menu: string | null): string | undefined => (menu?.startsWith(menuPrefix) === true ? menu.slice(menuPrefix.length) : undefined)
+/**
+ * The tab a layout menu key names, when it is a tab's menu. `tab:<panel>|<element id>` opens it against another control
+ * than the tab: the thread's ⋯ in its top bar (DSH's, owner round 4).
+ */
+const keyOf = (menu: string | null): { readonly panel: string; readonly anchor: string } | undefined => {
+  if (menu?.startsWith(menuPrefix) !== true) return undefined
+  const [panel = '', anchor = ''] = menu.slice(menuPrefix.length).split('|')
+  return { panel, anchor: anchor === '' ? `wb-tab-${panel}` : anchor }
+}
+const openFor = (menu: string | null): string | undefined => keyOf(menu)?.panel
+
+/** The key that opens a tab's menu against `anchor` (an element id). */
+const keyFor = (panel: string, anchor: string) => `${menuPrefix}${panel}|${anchor}`
 
 /** The thread a tab shows: the live panel's (a thread it just created) before the tab's params catch up. */
 const threadIdOf = (model: ShellModel, panel: Panel): string =>
   panel.kind === shellKinds.thread ? model.threads[panel.id]?.threadView.threadId || ShellLayout.threadOf(panel) : ''
 
 /** What the menu needs to know of a tab: its thread, its pin, where its group is and what Close… would close. */
-const factsOf = (model: ShellModel, panel: Panel): TabFacts | null => {
+const factsOf = (model: ShellModel, panel: Panel, anchor: string): TabFacts | null => {
   const layout = model.panels.layout
   const group = Layouts.groupOf(layout, panel.id)
   if (group === undefined) return null
@@ -36,6 +47,7 @@ const factsOf = (model: ShellModel, panel: Panel): TabFacts | null => {
   const dock = Layouts.dockOf(layout, group.id)
   return {
     panel: panel.id,
+    anchor,
     threadId,
     pinned: panel.pinned === true,
     editable: threadId !== '' && dock === undefined,
@@ -53,9 +65,9 @@ const TabMenuChild = Component.lazy('TabMenu', () => import('./tab-menu-view.ts'
 
 /** The open tab's menu, against its tab; nothing while no tab's menu is open. */
 const view = (h: H, model: ShellModel) => {
-  const open = openFor(model.panels.menu)
-  const panel = open === undefined ? undefined : model.panels.layout.panels[open]
-  const facts = panel === undefined ? null : factsOf(model, panel)
+  const open = keyOf(model.panels.menu)
+  const panel = open === undefined ? undefined : model.panels.layout.panels[open.panel]
+  const facts = panel === undefined || open === undefined ? null : factsOf(model, panel, open.anchor)
   if (facts === null) return null
   return TabMenuChild(h, {
     key: 'tab-menu',
@@ -155,6 +167,7 @@ export class TabMenu {
   static readonly view = view
   static readonly titleField = titleField
   static readonly openFor = openFor
+  static readonly keyFor = keyFor
   static readonly threadIdOf = threadIdOf
   static readonly act = ActOnThread
   static readonly layer = ActOnThread.layer

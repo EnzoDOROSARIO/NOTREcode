@@ -23,6 +23,8 @@ import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
 /** What the menu needs to know of its tab, read by the shell (`tab-menu.ts`). */
 const TabFacts = Schema.Struct({
   panel: Schema.String,
+  /** The element the menu hangs from: the tab, or the thread's ⋯ in its top bar. */
+  anchor: Schema.String,
   /** The thread the tab shows; `''` for a tab that is not a thread (or the new-thread page). */
   threadId: Schema.String,
   pinned: Schema.Boolean,
@@ -252,7 +254,7 @@ export const TabMenuView = TabMenuDef.make({
       })
     const row = (menu: MenuParts, entry: Entry) => (entry.entries === undefined ? item(menu, entry) : submenu(menu, entry, entry.entries))
     const sections = sectionsOf(props.facts)
-    const anchor = `wb-tab-${props.facts.panel}`
+    const anchor = props.facts.anchor
     return Menu(h, {
       key: 'tab-menu',
       // The shell gives the focus back itself (to the tab, or to what the entry opened, an edited title's field), so the

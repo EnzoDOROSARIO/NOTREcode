@@ -31,7 +31,8 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@maocode/kernel-test": "workspace:*"
+    "@maocode/kernel-test": "workspace:*",
+    "happy-dom": "catalog:"
   },
   "maocode": {
     "id": "workspace-jj",

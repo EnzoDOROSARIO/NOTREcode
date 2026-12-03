@@ -447,7 +447,22 @@ const panelToggle = <M>(h: Html.H<M>, options: { readonly open: boolean; readonl
     .on('click', () => (options.empty ? undefined : options.toggle))
     .children(h.span.class(classes(iconMasks.sidebar, panelToggleStyles.mirrored)).attr('aria-hidden', 'true'))
 
+/** DSH's ⋯ in the thread's top bar: the thread tab's own menu (`tab-menu.ts`), hanging from this button. */
+const threadMenuButton = <M>(h: Html.H<M>, options: { readonly id: string; readonly open: boolean; readonly toggle: M }) =>
+  h.button
+    .attr('type', 'button')
+    .attr('id', options.id)
+    .attr('aria-label', 'Thread actions')
+    .attr('aria-haspopup', 'menu')
+    .attr('aria-expanded', String(options.open))
+    .attr('data-tip', 'Thread actions')
+    .attr('data-tip-side', 'bottom')
+    .class(buttonClasses.iconHeader)
+    .on('click', options.toggle)
+    .children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true'))
+
 export class ShellChrome {
+  static readonly threadMenuButton = threadMenuButton
   static readonly panelToggle = panelToggle
   static readonly sidebarTop = sidebarTop
   static readonly button = shellButton

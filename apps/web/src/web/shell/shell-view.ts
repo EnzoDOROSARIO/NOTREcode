@@ -253,11 +253,19 @@ export const makeShellView = (options: ShellViewOptions) => {
       wrap: (message: Parameters<typeof ShellMessage.GotThreadsMessage>[0]['message']) => ShellMessage.GotThreadsMessage({ key: panel, message }),
       // DSH's top bar ends with the right panel's toggle; a phone has no right panel beside the thread.
       trail: (): Content =>
-        ShellChrome.panelToggle(h, {
-          open: rightDockOpen(model),
-          empty: Layouts.docksOf(model.panels.layout).right.group === null,
-          toggle: toPanels(LayoutMessage.ToggledDock({ side: 'right' })),
-        }),
+        h.span.style({ display: 'contents' }).children(
+          // DSH's ⋯: the thread tab's menu (pin, rename, status, copy, mention, close, layout) under this button.
+          ShellChrome.threadMenuButton(h, {
+            id: scopedId('thread-menu'),
+            open: model.panels.menu === TabMenu.keyFor(panel, scopedId('thread-menu')),
+            toggle: toPanels(LayoutMessage.ToggledMenu({ menu: TabMenu.keyFor(panel, scopedId('thread-menu')) })),
+          }),
+          ShellChrome.panelToggle(h, {
+            open: rightDockOpen(model),
+            empty: Layouts.docksOf(model.panels.layout).right.group === null,
+            toggle: toPanels(LayoutMessage.ToggledDock({ side: 'right' })),
+          }),
+        ),
       lead: (): Content => ShellChrome.drawerButton(h, model, { id: scopedId('open-sidebar'), wrap: identity }),
       // DSH's model seat beside Send: "model · effort ⌄"; the picker opens above the card, from the focused tab's chip.
       model: (): Content =>
