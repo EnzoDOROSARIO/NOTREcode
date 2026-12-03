@@ -434,10 +434,7 @@ const panelToggle = <M>(h: Html.H<M>, options: { readonly open: boolean; readonl
     .attr('id', scopedId('right-panel-toggle'))
     .attr('aria-label', options.open ? 'Hide the right panel' : 'Show the right panel')
     .attr('aria-pressed', String(options.open))
-    .attr(
-      'data-tip',
-      options.empty ? 'No panel on the right yet: drag a tab or a thread there' : options.open ? 'Hide the right panel' : 'Show the right panel',
-    )
+    .attr('data-tip', options.empty ? 'Nothing docked on the right' : options.open ? 'Hide the right panel' : 'Show the right panel')
     .attr('aria-disabled', options.empty ? 'true' : undefined)
     .attr('data-tip-side', 'bottom')
     .class(classes(buttonClasses.iconHeader, panelToggleStyles.wide))
