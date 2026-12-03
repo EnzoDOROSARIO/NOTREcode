@@ -20,7 +20,7 @@ export const threadsSee = defineOperation({
   id: 'threads.see',
   kind: 'mutation',
   description:
-    "Records that the caller read a thread up to message `seq`; it only moves forward. A client runs it as it shows the thread's newest messages; it changes nothing another reader sees.",
+    "Records that the caller read a thread up to message `seq`; it only moves forward. It runs only when a client shows the thread's newest messages to its reader; it changes nothing another reader sees.",
   input: Schema.Struct({ thread: Schema.String, seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
   output: ThreadSeen,
   error: ReadError,
