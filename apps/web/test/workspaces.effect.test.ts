@@ -52,6 +52,11 @@ describe('Workspaces on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(WorkspacesNoDeps, {})
       s.expectExact(LoadWorkspaces)
+        // Owner round 9: before the first read answers, the panel says it is reading, never that there is none.
+        .expect(Locator.text('No thread workspace yet'))
+        .toBeAbsent()
+        .expect(Locator.text('Reading the workspaces…'))
+        .toExist()
         .resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [] }))
         .expect(Locator.text('No thread workspace yet'))
         .toExist()

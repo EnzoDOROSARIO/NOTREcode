@@ -400,6 +400,19 @@ const rowMenu = WorkspacesDef.fragment((h, row: WorkspaceRow) =>
 )
 
 /**
+ * No row to draw: the first read still running says so, a failed read leaves the alert above to say why (no empty state
+ * claims there is none), and only an answered read with no workspace is the empty state.
+ */
+const emptyView = WorkspacesDef.fragment((h, model: WorkspacesModel) => {
+  if (model.busy) return h.p.attr('id', 'workspaces-reading').class(settingsNote).children('Reading the workspaces…')
+  if (model.error !== '') return []
+  return h.p
+    .attr('id', 'workspaces-empty')
+    .class(settingsNote)
+    .children('No thread workspace yet. The command palette’s “Workspaces: Create” makes one for a thread; from the CLI, `mao workspaces create <thread>`.')
+})
+
+/**
  * One workspace: its name, the base and the count above it, then the one named verb — filled only when the row holds
  * work — the quiet Diff, the Details fold and the `⋯` whose last item is Remove.
  */
@@ -459,7 +472,7 @@ const rowView = WorkspacesDef.fragment((h, model: WorkspacesModel, row: Workspac
 
 export const WorkspacesNoDeps = WorkspacesDef.make({
   init: $ =>
-    $.set({ rows: [], diffOf: '', patch: '', truncated: false, pending: null, menu: '', details: '', notice: '', error: '', busy: false }).run(
+    $.set({ rows: [], diffOf: '', patch: '', truncated: false, pending: null, menu: '', details: '', notice: '', error: '', busy: true }).run(
       LoadWorkspaces.make(),
     ),
   update: {
@@ -500,15 +513,7 @@ export const WorkspacesNoDeps = WorkspacesDef.make({
           : h.p.attr('id', 'workspaces-error').attr('role', 'alert').class(inlineError).children(model.error),
         model.notice === '' ? [] : h.p.attr('id', 'workspaces-notice').attr('role', 'status').class(settingsNote).children(model.notice),
         model.rows.length === 0
-          ? // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
-            model.error === ''
-            ? h.p
-                .attr('id', 'workspaces-empty')
-                .class(settingsNote)
-                .children(
-                  'No thread workspace yet. The command palette’s “Workspaces: Create” makes one for a thread; from the CLI, `mao workspaces create <thread>`.',
-                )
-            : []
+          ? emptyView(h, model)
           : h.ul
               .attr('id', 'workspaces-list')
               .class(styles.list)
