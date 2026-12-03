@@ -1,9 +1,19 @@
 import { Context, Effect, Layer } from 'effect'
 import type { UsageEntry, UsageGroup, UsageQuery, UsageReport, UsageStoreError } from './contracts.ts'
 
+/** One recorded call as a thread's route list reads it: who paid, which model, when. */
+export interface UsageCall {
+  readonly account: string | null
+  readonly provider: string
+  readonly model: string
+  readonly at: number
+}
+
 export interface UsageStoreShape {
   readonly append: (entry: UsageEntry) => Effect.Effect<void, UsageStoreError>
   readonly report: (query: UsageQuery) => Effect.Effect<UsageReport, UsageStoreError>
+  /** One thread's calls, oldest first, the newest `limit` of them. */
+  readonly calls: (query: { readonly thread: string; readonly limit: number }) => Effect.Effect<ReadonlyArray<UsageCall>, UsageStoreError>
 }
 
 /** Where usage entries live. Swap the layer (memory, SQL, a remote meter) without touching the operations. */
@@ -89,5 +99,13 @@ export const memoryUsageStore: Layer.Layer<UsageStore> = Layer.sync(UsageStore, 
   return {
     append: entry => Effect.sync(() => void entries.push(entry)),
     report: query => Effect.sync(() => aggregate(entries, query)),
+    calls: query =>
+      Effect.sync(() =>
+        entries
+          .filter(entry => entry.thread === query.thread)
+          .toSorted((left, right) => left.at - right.at)
+          .slice(-query.limit)
+          .map(entry => ({ account: entry.account, provider: entry.provider, model: entry.model, at: entry.at })),
+      ),
   }
 })

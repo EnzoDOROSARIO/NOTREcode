@@ -9,8 +9,10 @@ export {
   UsageReport,
   usageReport,
   UsageStoreError,
+  ThreadRoute,
   ThreadUsage,
   usageThread,
+  usageThreadRoutes,
 } from './contracts.ts'
 export { type AllowedPolicy, DecisionRing, decisionRing, type DecisionRingShape } from './decisions.ts'
 export { type DecisionsOptions, makeDecisionsPlugin } from './decisions-plugin.ts'

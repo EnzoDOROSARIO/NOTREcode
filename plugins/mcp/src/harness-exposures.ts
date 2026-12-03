@@ -629,6 +629,26 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       lines: ['[[{turns} turn(s) · ]]{steps} step(s) · {tokens} tok[[ · cache hit {cacheHit}%]] · {costMicros|dollars}'],
     },
   },
+  // Every account, model and effort a thread ran on (`mao usage thread-routes <id>`): the list under the header's chip.
+  {
+    _tag: 'Tool',
+    operation: 'usage.threadRoutes',
+    cli: { capabilities: [], positional: [threadArgument('threadId')] },
+    render: {
+      _tag: 'Table',
+      rows: 'routes',
+      columns: [
+        { label: 'ACCOUNT', value: '{account|default:-}' },
+        { label: 'MODEL', value: '{model}' },
+        { label: 'EFFORT', value: '{effort|default:-}' },
+        { label: 'TURNS', value: '{turns|default:-}' },
+        { label: 'CALLS', value: '{calls}' },
+        { label: 'FIRST', value: '{firstAt|time}' },
+        { label: 'LAST', value: '{lastAt|time}' },
+      ],
+      empty: 'no recorded calls for this thread yet; send it a message first.',
+    },
+  },
   // What each working subagent of a thread does now (`mao delegation activity`): the rows the composer stack draws.
   {
     _tag: 'Tool',

@@ -763,6 +763,8 @@ export const uiOperations: ReadonlyArray<string> = [
   'threads.archiveHolds',
   // The thread's meter line: turns, steps, tokens, cache hit and cost in one read.
   'usage.thread',
+  // The thread header's model list: every account, model and effort the thread ran on, with its span and turns.
+  'usage.threadRoutes',
   // The Agent toolkit panel: the tools, skills, MCP servers, memory and instruction files a thread's agent can use. It
   // names instruction file paths and memory counts, so a full client reads it and a `@default` token does not.
   'toolkit.describe',

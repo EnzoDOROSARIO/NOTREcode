@@ -1,9 +1,10 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
 import { runKind, runsPlugin, runsStart } from '@maocode/runs'
 import { Effect, Layer, Schema } from 'effect'
-import { memoryUsageStore, sqlUsageStore, type UsageRecordInput, UsageStore, usagePlugin, usageRecord, usageThread } from '../src/index.ts'
+import { TestClock } from 'effect/testing'
+import { memoryUsageStore, sqlUsageStore, type UsageRecordInput, UsageStore, usagePlugin, usageRecord, usageThread, usageThreadRoutes } from '../src/index.ts'
 import { asBuilder } from './fixtures.ts'
 
 /**
@@ -70,6 +71,72 @@ describe.each(stores)('usage.thread on the %s store', (_, store) => {
       const kernel = yield* makeKernel([usagePlugin])
       yield* kernel.invoke(usageRecord, call({ thread: 'th-1' }))
       assert.deepStrictEqual(yield* kernel.invoke(usageThread, { threadId: 'th-1' }), { turns: null, steps: 1, tokens: 120, cacheHit: 40, costMicros: 1_500 })
+    }).pipe(Effect.provide(store())),
+  )
+})
+
+/** The threads plugin's model history, as `usage.threadRoutes` reads it by id: `vibe/flash` at high effort, then low. */
+const threadsModelStub = defineOperation({
+  id: 'threads.model',
+  kind: 'query',
+  description: 'A thread model history for the route list.',
+  input: Schema.Struct({ thread: Schema.String }),
+  output: Schema.Struct({
+    changes: Schema.Array(Schema.Struct({ to: Schema.Struct({ model: Schema.String, effort: Schema.NullOr(Schema.String) }), at: Schema.Number })),
+  }),
+})
+const threadHistory = definePlugin({
+  id: 'thread-history',
+  version: '1.0.0',
+  operations: [threadsModelStub],
+  setup: Effect.succeed([
+    contribute(threadsModelStub).impl({
+      name: 'stub',
+      run: () =>
+        Effect.succeed({
+          changes: [
+            { to: { model: 'vibe/flash', effort: 'high' }, at: 0 },
+            { to: { model: 'vibe/flash', effort: 'low' }, at: 60_000 },
+          ],
+        }),
+    }),
+  ]),
+})
+
+describe.each(stores)('usage.threadRoutes on the %s store', (_, store) => {
+  it.effect('lists each account, model and effort a thread ran on, the newest first, with its span, calls and turns', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([runsPlugin(), turns, threadHistory, usagePlugin])
+      yield* TestClock.adjust('1 second')
+      yield* kernel.invoke(usageRecord, call({ thread: 'th-1', provider: 'vibe', model: 'flash', account: 'acc-a' }))
+      yield* TestClock.adjust('1 second')
+      yield* kernel.invoke(usageRecord, call({ thread: 'th-1', provider: 'vibe', model: 'flash', account: 'acc-a' }))
+      yield* kernel.invoke(runsStart, { kind: 'agent.turn', input: {}, threadId: 'th-1' }).pipe(asBuilder)
+      yield* TestClock.adjust('59 seconds')
+      yield* kernel.invoke(usageRecord, call({ thread: 'th-1', provider: 'vibe', model: 'vibe/flash', account: 'acc-a' }))
+      yield* kernel.invoke(usageRecord, call({ thread: 'th-2', provider: 'vibe', model: 'flash', account: 'acc-z' }))
+      yield* TestClock.adjust('59 seconds')
+      yield* kernel.invoke(usageRecord, call({ thread: 'th-1', provider: 'anthropic', model: 'anthropic/claude' }))
+      yield* kernel.invoke(runsStart, { kind: 'agent.turn', input: {}, threadId: 'th-1' }).pipe(asBuilder)
+
+      assert.deepStrictEqual((yield* kernel.invoke(usageThreadRoutes, { threadId: 'th-1' })).routes, [
+        // No change names `anthropic/claude`: its effort is unknown, and a key call has no account.
+        { account: null, provider: 'anthropic', model: 'anthropic/claude', effort: null, firstAt: 120_000, lastAt: 120_000, calls: 1, turns: 1 },
+        // The effort moved to low at one minute: the same account and model is a route of its own.
+        { account: 'acc-a', provider: 'vibe', model: 'vibe/flash', effort: 'low', firstAt: 61_000, lastAt: 61_000, calls: 1, turns: 0 },
+        { account: 'acc-a', provider: 'vibe', model: 'vibe/flash', effort: 'high', firstAt: 1_000, lastAt: 2_000, calls: 2, turns: 1 },
+      ])
+      assert.deepStrictEqual((yield* kernel.invoke(usageThreadRoutes, { threadId: 'th-none' })).routes, [])
+    }).pipe(Effect.provide(Layer.merge(store(), SqliteClient.layer({ filename: ':memory:' })))),
+  )
+
+  it.effect('without the threads and runs plugins a route has no effort and its turns are unknown', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([usagePlugin])
+      yield* kernel.invoke(usageRecord, call({ thread: 'th-1', account: 'acc-a' }))
+      assert.deepStrictEqual((yield* kernel.invoke(usageThreadRoutes, { threadId: 'th-1' })).routes, [
+        { account: 'acc-a', provider: 'scripted', model: 'scripted/small', effort: null, firstAt: 0, lastAt: 0, calls: 1, turns: null },
+      ])
     }).pipe(Effect.provide(store())),
   )
 })

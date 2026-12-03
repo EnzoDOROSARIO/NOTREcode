@@ -75,5 +75,34 @@ export const usageThread = defineOperation({
   error: UsageStoreError,
 })
 
+/** One account, model and reasoning effort a thread ran on, over the span of its calls: the thread header's route list. */
+export const ThreadRoute = Schema.Struct({
+  /** The account the calls were billed to; `null` for calls recorded without one (a key, a local model). */
+  account: Schema.NullOr(Schema.String),
+  provider: Schema.String,
+  /** The full model id, `<provider>/<name>`. */
+  model: Schema.String,
+  /** The reasoning effort the thread asked for then (`threads.model`); `null` when none was sent or the thread history is unknown. */
+  effort: Schema.NullOr(Schema.String),
+  /** The first and the last call on this route, epoch milliseconds. */
+  firstAt: Count,
+  lastAt: Count,
+  /** Model calls on this route. */
+  calls: Count,
+  /** Agent turns that ended on this route (`runs.list`); `null` when no runs plugin answered. */
+  turns: Schema.NullOr(Count),
+})
+export type ThreadRoute = typeof ThreadRoute.Type
+
+export const usageThreadRoutes = defineOperation({
+  id: 'usage.threadRoutes',
+  kind: 'query',
+  description:
+    'Every account, model and reasoning effort one thread ran on, the one in use now first: each with its first and last call, its model calls and its agent turns. What the thread header lists under its model chip. Read-only.',
+  input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'Thread id, as `mao threads list` prints it.' }) }),
+  output: Schema.Struct({ routes: Schema.Array(ThreadRoute) }),
+  error: UsageStoreError,
+})
+
 /** The observability operations a CLI may call, in one list: what `mao ops list` shows for this plugin. */
-export const operations = [usageRecord, usageReport, usageThread, decisionsRecent] as const
+export const operations = [usageRecord, usageReport, usageThread, usageThreadRoutes, decisionsRecent] as const

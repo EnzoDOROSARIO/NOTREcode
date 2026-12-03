@@ -1,4 +1,4 @@
-import { Effect, Layer } from 'effect'
+import { Effect, Layer, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
 import { type Migration, migrate } from '@maocode/storage'
@@ -47,7 +47,17 @@ const migrations: ReadonlyArray<Migration> = [
       yield* sql`CREATE INDEX usage_entries_project ON usage_entries (project)`
     }),
   },
+  {
+    id: '004_usage_thread_at',
+    run: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      // A thread's route list reads its calls in time order: one index walk instead of a scan of every thread's usage.
+      yield* sql`CREATE INDEX usage_entries_thread_at ON usage_entries (thread, at)`
+    }),
+  },
 ]
+
+const UsageCallRow = Schema.Struct({ account: Schema.NullOr(Schema.String), provider: Schema.String, model: Schema.String, at: Schema.Number })
 
 const groupColumns = {
   participant: 'participant',
@@ -102,7 +112,16 @@ export const sqlUsageStore: Layer.Layer<UsageStore, SqlError, SqlClient.SqlClien
           ORDER BY ${column}`
       },
     })
+    const findCalls = SqlSchema.findAll({
+      Request: Schema.Struct({ thread: Schema.String, limit: Schema.Number }),
+      Result: UsageCallRow,
+      execute: query =>
+        sql`SELECT account, provider, model, at FROM (
+            SELECT account, provider, model, at, id FROM usage_entries WHERE thread = ${query.thread} ORDER BY at DESC, id DESC LIMIT ${query.limit}
+          ) ORDER BY at ASC, id ASC`,
+    })
     return {
+      calls: query => findCalls(query).pipe(Effect.mapError(toStoreError)),
       append: entry =>
         sql`INSERT INTO usage_entries (provider, model, participant, thread, account, project, input_tokens, output_tokens, cached_tokens, cache_write_tokens, cost_micros, measured, at)
           VALUES (${entry.provider}, ${entry.model}, ${entry.participant}, ${entry.thread ?? null}, ${entry.account}, ${entry.project}, ${entry.inputTokens}, ${entry.outputTokens},

@@ -410,6 +410,7 @@ trust.status
 usage.record
 usage.report
 usage.thread
+usage.threadRoutes
 vcs.abandon
 vcs.bookmark.set
 vcs.describe

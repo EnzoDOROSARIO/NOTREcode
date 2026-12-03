@@ -14,6 +14,7 @@ import { ask, collect, textOf } from './harness.ts'
 const lockedStore = Layer.succeed(UsageStore, {
   append: () => Effect.fail(new UsageStoreError({ reason: 'database is locked' })),
   report: () => Effect.succeed({ groups: [] }),
+  calls: () => Effect.succeed([]),
 })
 
 describe('a failed usage.record (gap P-3)', () => {

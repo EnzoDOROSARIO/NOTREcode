@@ -1,14 +1,77 @@
 import { contribute, CurrentInvocation, definePlugin, Kernel } from '@maocode/kernel'
 import { type UsageEntry, type UsageGroup, usageRecord, usageReport } from '@maocode/runtime-contracts/usage'
 import { Clock, Effect, Schema } from 'effect'
-import { type ThreadUsage, usageThread } from './contracts.ts'
-import { UsageStore } from './usage-store.ts'
+import { type ThreadRoute, type ThreadUsage, usageThread, usageThreadRoutes } from './contracts.ts'
+import { type UsageCall, UsageStore } from './usage-store.ts'
 
 /** The most turns one thread's meter counts: `runs.list`'s own ceiling. */
 const turnsRead = 1000
 
 /** `runs.list`'s answer, counted only: the runs plugin is an optional peer, reached by id as the inspector does. */
 const decodeRuns = Schema.decodeUnknownEffect(Schema.Array(Schema.Unknown))
+
+/** The most calls one thread's route list reads: the newest ones, which hold the route in use now. */
+const routeCallsRead = 5000
+
+/** `runs.list`'s turns, with the window each covered: a turn ended on the route of its last call inside it. */
+const decodeTurns = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ createdAt: Schema.Number, updatedAt: Schema.Number })))
+
+/** `threads.model`'s history, only what a route needs: the model and effort each change moved to, and when. */
+const decodeChanges = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    changes: Schema.Array(Schema.Struct({ to: Schema.Struct({ model: Schema.String, effort: Schema.NullOr(Schema.String) }), at: Schema.Number })),
+  }),
+)
+
+type ModelChangeAt = { readonly model: string; readonly effort: string | null; readonly at: number }
+
+/** `small` from the `scripted` provider is `scripted/small`; a recorder that already wrote the full id keeps it. */
+const fullModel = (call: UsageCall) => (call.model.includes('/') ? call.model : `${call.provider}/${call.model}`)
+
+/** The effort the thread asked for at the call: the last change to the call's model at or before it. */
+const effortAt = (changes: ReadonlyArray<ModelChangeAt>, model: string, at: number) =>
+  changes.findLast(change => change.at <= at && change.model === model)?.effort ?? null
+
+/**
+ * A thread's calls folded into its routes (account, model, effort), each with its span, calls and turns, the route of
+ * the newest call first. Turns are counted where they ended: on the route of the last call inside each turn's window.
+ */
+const routesOf = (options: {
+  readonly calls: ReadonlyArray<UsageCall>
+  readonly changes: ReadonlyArray<ModelChangeAt>
+  readonly turns: ReadonlyArray<{ readonly createdAt: number; readonly updatedAt: number }> | null
+}): ReadonlyArray<ThreadRoute> => {
+  const routes = new Map<string, ThreadRoute>()
+  const keyAt: Array<{ readonly at: number; readonly key: string }> = []
+  for (const call of options.calls) {
+    const model = fullModel(call)
+    const effort = effortAt(options.changes, model, call.at)
+    const key = JSON.stringify([call.account, model, effort])
+    keyAt.push({ at: call.at, key })
+    const route = routes.get(key)
+    routes.set(
+      key,
+      route === undefined
+        ? {
+            account: call.account,
+            provider: call.provider,
+            model,
+            effort,
+            firstAt: call.at,
+            lastAt: call.at,
+            calls: 1,
+            turns: options.turns === null ? null : 0,
+          }
+        : { ...route, lastAt: Math.max(route.lastAt, call.at), calls: route.calls + 1 },
+    )
+  }
+  for (const turn of options.turns ?? []) {
+    const last = keyAt.findLast(entry => entry.at >= turn.createdAt && entry.at <= turn.updatedAt)
+    const route = last === undefined ? undefined : routes.get(last.key)
+    if (last !== undefined && route !== undefined) routes.set(last.key, { ...route, turns: (route.turns ?? 0) + 1 })
+  }
+  return [...routes.values()].toSorted((left, right) => right.lastAt - left.lastAt)
+}
 
 /** One thread's usage row as the meter line reads it: a thread nothing recorded for costs nothing yet. */
 const threadUsage = (options: { readonly turns: number | null; readonly usage: UsageGroup | undefined }): ThreadUsage => {
@@ -30,7 +93,7 @@ const threadUsage = (options: { readonly turns: number | null; readonly usage: U
 export const usagePlugin = definePlugin({
   id: 'usage',
   version: '1.0.0',
-  operations: [usageRecord, usageReport, usageThread],
+  operations: [usageRecord, usageReport, usageThread, usageThreadRoutes],
   setup: Effect.gen(function* () {
     const store = yield* UsageStore
     return [
@@ -77,6 +140,29 @@ export const usagePlugin = definePlugin({
             { concurrency: 2 },
           )
           return threadUsage({ turns, usage: report.groups[0] })
+        }),
+      }),
+      contribute(usageThreadRoutes).impl({
+        name: 'store',
+        run: Effect.fn('usage thread routes')(function* (input) {
+          const kernel = yield* Kernel
+          // The thread history and the turns are optional peers: without them a route has no effort and no turn count.
+          const [calls, changes, turns] = yield* Effect.all(
+            [
+              store.calls({ thread: input.threadId, limit: routeCallsRead }),
+              kernel.invokeEncoded('threads.model', { thread: input.threadId }).pipe(
+                Effect.flatMap(decodeChanges),
+                Effect.map(model => model.changes.map(change => ({ model: change.to.model, effort: change.to.effort, at: change.at }))),
+                Effect.orElseSucceed(() => []),
+              ),
+              kernel.invokeEncoded('runs.list', { threadId: input.threadId, kind: 'agent.turn', limit: turnsRead }).pipe(
+                Effect.flatMap(decodeTurns),
+                Effect.orElseSucceed(() => null),
+              ),
+            ],
+            { concurrency: 3 },
+          )
+          return { routes: routesOf({ calls, changes, turns }) }
         }),
       }),
     ]
