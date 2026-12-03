@@ -32,6 +32,7 @@ export const makeShellRoot = (options: ShellRootOptions) => {
   const shell = makeShellUpdate({ registry: options.registry, shellActions, dialogs: pageDialogs })
   const subscriptions = makeShellSubscriptions({
     shell,
+    registry: options.registry,
     shellActions,
     loadPluginUi: makePluginContributions(options.registry),
     dialogs: pageDialogs,

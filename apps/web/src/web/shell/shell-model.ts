@@ -81,6 +81,8 @@ export const ShellModel = Schema.Struct({
   enabledPlugins: Schema.Array(Schema.String),
   /** Rail panels this device was already offered: a closed one is not put back. */
   railOffered: Schema.Array(Schema.String),
+  /** How many things wait in each panel kind that declares a badge (`PanelKind.badge`), by kind id: its pill's count. */
+  badges: Schema.Record(Schema.String, Schema.Int),
   /**
    * Whether `plugins.list` has answered: until it has, `enabledPlugins` is empty because nothing is known, not because
    * nothing is on. The launchers a menu draws from it arrive a moment after the page connects, so anything reading the
@@ -197,6 +199,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   SyncedThreadPanels: {},
   ReceivedThreadTitles: { threads: Schema.Array(ThreadTitle) },
   LoadedPluginUi: { entries: Schema.Int, enabled: Schema.Array(Schema.String) },
+  /** A panel kind's badge query answered: how many things wait in that view now. */
+  ReceivedBadge: { kind: Schema.String, count: Schema.Int },
   ChangedInstall: { event: Schema.Literals(['available', 'installed']) },
   PressedInstall: {},
   AnsweredInstall: { outcome: Schema.String },

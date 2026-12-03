@@ -12,6 +12,8 @@ import { KernelClient } from '../kernel-client.ts'
 import { PageUrl } from '../url-state.ts'
 import { loadPaletteTools } from '../views/palette-tools.ts'
 import { ChromeParts } from './chrome-parts.ts'
+import { PanelBadgeCounts } from './panel-badges.ts'
+import type { ShellRegistry } from './shell-layout.ts'
 import { editable, sequenceIdle, sequenceStep } from './key-sequence.ts'
 import { ShellMessage, type ShellMessages, type ShellModel } from './shell-model.ts'
 import { type Place, ShellRead } from './shell-read.ts'
@@ -168,6 +170,8 @@ interface PluginUiLoaded {
 
 export interface ShellSubscriptionOptions {
   readonly shell: ShellUpdate
+  /** The page's panel kinds: the ones declaring a badge (`PanelKind.badge`) have their count read. */
+  readonly registry: ShellRegistry
   readonly shellActions: ShellActions
   /** Registers the plugins' UI contributions (`ui.contributions`) on the shell's registry and reads the enabled plugins. */
   readonly loadPluginUi: Effect.Effect<PluginUiLoaded, unknown, KernelClient>
@@ -193,6 +197,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     const connected = model.status === 'connected'
     const place = ShellRead.placeOf(model)
     const pageAgentOn = model.enabledPlugins.includes('webmcp') && connected && model.webmcpRequested
+    const badgeSources = connected ? PanelBadgeCounts.sourcesOf(options.registry.kinds()) : []
     return [
       Subscription.make(
         'status',
@@ -219,6 +224,10 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       ),
       Subscription.make('thread-titles', connected, on => (on ? threadTitles : Stream.empty)),
       Subscription.make('keys', keys(overlays)),
+      // The kinds' counts restart with the kinds declaring one: a plugin turned on adds its pill, one turned off drops it.
+      Subscription.make('panel-badges', JSON.stringify(badgeSources), () =>
+        PanelBadgeCounts.counts(badgeSources).pipe(Stream.map(count => ShellMessage.ReceivedBadge(count))),
+      ),
       Subscription.make('key-sequences', sequences),
       // Plugin UI registers once connected, after a reconnect and with every generation (a plugin turned on or off).
       Subscription.make('plugin-ui', connected, on =>

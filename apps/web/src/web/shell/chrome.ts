@@ -1,6 +1,8 @@
-import { Component } from '@effect/ui'
+import { Component, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import type { BudgetMetric } from '@maocode/budgets/contracts'
+import type { BadgeCount } from '@maocode/docklayout/ui/view'
+import { CountBadge } from '@maocode/web-plugin/count-badge'
 import { identity, type Schema } from 'effect'
 import { classes } from '../design/common.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
@@ -67,7 +69,10 @@ export const shellStyles = {
   brand: css.class({ fontSize: 'md', fontWeight: 'semibold', letterSpacing: 'normal' }),
   settingsButton: css.class({ flex: 1, minWidth: 0, justifyContent: 'flex-start' }),
   menuList: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 0.5, padding: 1 }),
-  railButton: css.class({ justifyContent: 'center' }),
+  railButton: css.class({ position: 'relative', justifyContent: 'center' }),
+  // A launcher's count (DSH's Inbox pill): over the rail button's top right corner, or at the end of the menu's row.
+  railButtonBadge: css.class({ position: 'absolute', top: '-2px', right: '-4px' }),
+  menuButtonBadge: css.class({ marginLeft: 'auto' }),
   // DSH's rail foot (owner round 6, r6-img3): a hairline over the column of controls.
   railFoot: css.class({
     display: 'flex',
@@ -194,6 +199,8 @@ const shellButton = <M>(
     readonly onClick: M
     readonly id?: string
     readonly className?: string
+    /** Drawn after the label: a launcher's count pill. */
+    readonly badge?: View.Content<M> | undefined
   },
 ) => {
   const mask = options.mask ?? (options.icon === undefined ? undefined : iconMasks[options.icon])
@@ -203,7 +210,7 @@ const shellButton = <M>(
     .attr('aria-label', options.variant === 'icon' || options.variant === 'iconHeader' ? options.label : undefined)
     .class(classes(buttonClasses[options.variant], options.className ?? ''))
     .on('click', options.onClick)
-    .children(...(mask === undefined ? [] : [h.span.attr('aria-hidden', 'true').children(h.span.class(mask))]), options.label)
+    .children(...(mask === undefined ? [] : [h.span.attr('aria-hidden', 'true').children(h.span.class(mask))]), options.label, options.badge ?? null)
 }
 
 const ThemeSwitchChild = Component.lazy('ThemeSwitch', () => import('../views/theme-component.ts').then(module => module.ThemeSwitch))
@@ -247,9 +254,10 @@ type FootH = Html.H<ShellMessage>
  * 44 px. Its `title` is its words and its tip, unless `tip` says more. The press runs the control's page command (golden
  * rule 12), so a click, a palette row and an agent's `page.*` tool take one path.
  */
-const commandButton = (h: FootH, item: CommandItem, options: { readonly compact: boolean; readonly tip?: string }) => {
+const commandButton = (h: FootH, item: CommandItem, options: { readonly compact: boolean; readonly tip?: string; readonly badge?: BadgeCount | undefined }) => {
   const label = item.title ?? item.id
   const tip = options.tip ?? label
+  const badge = options.badge
   const button = shellButton(h, {
     label,
     mask: item.icon,
@@ -257,8 +265,22 @@ const commandButton = (h: FootH, item: CommandItem, options: { readonly compact:
     onClick: ShellMessage.PressedCommand({ command: { id: item.command.command, input: item.command.input } }),
     id: item.id,
     className: options.compact ? shellStyles.railButton : shellStyles.settingsButton,
+    badge:
+      badge === undefined
+        ? undefined
+        : h.span
+            .class(classes(CountBadge.pill, options.compact ? shellStyles.railButtonBadge : shellStyles.menuButtonBadge))
+            .attr('data-badge', item.id)
+            .attr('data-tone', badge.tone)
+            .children(CountBadge.text(badge.count)),
   })
-  return options.compact ? button.attr('data-tip', tip).attr('data-tip-side', 'right') : button.attr('title', tip)
+  // An icon button is named by its label alone, so its name carries the count the pill shows.
+  if (options.compact)
+    return button
+      .attr('aria-label', badge === undefined ? label : `${label}, ${badge.count} waiting`)
+      .attr('data-tip', tip)
+      .attr('data-tip-side', 'right')
+  return button.attr('title', tip)
 }
 
 const noInput = {}

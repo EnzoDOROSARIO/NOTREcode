@@ -15,6 +15,8 @@ const queuePanel: UiContribution = {
   title: 'Landing queue',
   icon: 'branch',
   multiple: true,
+  // The integrations still in flight, read again on each queue change.
+  badge: { operation: 'integrations.list', input: { status: ['queued', 'running'], limit: 100 }, watch: 'integrations.watch' },
   source: { _tag: 'Island', module: '@maocode/integration-queue/ui/queue' },
 }
 

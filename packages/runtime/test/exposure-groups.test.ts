@@ -186,7 +186,9 @@ const runtimeDispatch = (file: string, argument: string) =>
   // The composer's ⋯ menu: the same `ComposerCommand` runs, from the entries `ui.contributions` lists.
   (file === 'apps/web/src/web/views/composer-more-component.ts' && argument === 'payload.operation') ||
   // A plugin's page command (`PageCommand.run`): the operation its contribution names, checked on the server as any call.
-  (file === 'apps/web/src/web/views/palette-tools-body.ts' && argument === 'request.operation')
+  (file === 'apps/web/src/web/views/palette-tools-body.ts' && argument === 'request.operation') ||
+  // A panel kind's count pill (`PanelKind.badge`): the query its plugin names, checked on the server as any call.
+  (file === 'apps/web/src/web/shell/panel-badge-counts.ts' && (argument === 'source.badge.operation' || argument.startsWith('encodedOperation(watch')))
 
 const workspaceSources = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem

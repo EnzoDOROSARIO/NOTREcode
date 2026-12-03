@@ -23,7 +23,7 @@ pagePanels.provide(() =>
             {
               kind: kind.id,
               title: kind.id === shellKinds.thread ? 'New thread' : kind.title,
-              ...Struct.pick(kind, ['icon', 'plugin']),
+              ...Struct.pick(kind, ['icon', 'plugin', 'badge']),
               description: kind.description ?? viewDescriptions.get(kind.id),
               threadView: (kind.params ?? []).includes('threadId'),
             },

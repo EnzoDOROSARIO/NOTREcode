@@ -38,7 +38,7 @@ import {
   TracesChild,
   UsageChild,
 } from './children.ts'
-import { ShellChrome, shellStyles } from './chrome.ts'
+import { type CommandItem, ShellChrome, shellStyles } from './chrome.ts'
 import {
   AccountsMessage,
   BacklogMessage,
@@ -55,6 +55,7 @@ import {
   TracesMessage,
   UsageMessage,
 } from './chrome-parts.ts'
+import { PanelBadgeCounts } from './panel-badges.ts'
 import { paletteFrame } from './palette-frame.ts'
 import { draftKind } from './plugin-contributions.ts'
 import { makeRegion, ShellRegions } from './regions.ts'
@@ -123,6 +124,12 @@ export const makeShellView = (options: ShellViewOptions) => {
   const slot = (h: H, model: ShellModel, input: { readonly name: string; readonly input: Panel['params']; readonly key?: string; readonly item?: string }) =>
     layoutView(h, model.panels, { wrap: toPanels, slot: input })
 
+  /** The kind a `page.panel.open` command item opens, if it names one the page knows. */
+  const openedKind = (item: CommandItem) => {
+    const kind = item.command.command === 'page.panel.open' ? item.command.input['kind'] : undefined
+    return typeof kind === 'string' ? registry.kind(kind) : undefined
+  }
+
   /** One of the shell's regions (`regions.ts`): the slot's items, the shell's own among them as core items. */
   const { region } = makeRegion({ registry })
 
@@ -136,7 +143,8 @@ export const makeShellView = (options: ShellViewOptions) => {
       input: {},
       key: options.compact ? 'rail-foot' : 'menu-foot',
       core: ShellChrome.footControls(h, model, options),
-      command: item => ShellChrome.commandButton(h, item, options),
+      // A launcher that opens a panel wears that panel's pill (Notifications' unread count).
+      command: item => ShellChrome.commandButton(h, item, { ...options, badge: PanelBadgeCounts.badgeOf({ counts: model.badges, kind: openedKind(item) }) }),
     })
 
   /**
@@ -624,6 +632,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                 wrap: toPanels,
                 panelView: panel => panelView(h, model, panel),
                 panelTitle: panel => ShellRead.panelTitle(model, panel),
+                badge: panel => PanelBadgeCounts.badgeOf({ counts: model.badges, kind: registry.kind(panel.kind) }),
                 // A thread tab's Edit title: the field in place of its title (`tab-menu.ts`).
                 tabLabel: panel => (model.tabTitle?.panel === panel.id ? TabMenu.titleField(h, model.tabTitle) : null),
                 // Everything moved into the sidebars or closed: the main area offers a new thread instead of a blank.

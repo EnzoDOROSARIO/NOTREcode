@@ -1,9 +1,11 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@maocode/design/css'
+import { PanelBadges } from '@maocode/runtime-contracts/ui'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { PagePanels } from '@maocode/web-plugin/page-panels'
+import { CountBadge } from '@maocode/web-plugin/count-badge'
+import { type OpenableView, PagePanels } from '@maocode/web-plugin/page-panels'
 import { Effect, Layer, Option, Schema } from 'effect'
 
 /**
@@ -17,6 +19,9 @@ const View = Schema.Struct({
   title: Schema.String,
   description: Schema.NullOr(Schema.String),
   icon: Schema.NullOr(Schema.String),
+  /** How many things wait in it (its kind's badge); 0 draws no pill. */
+  count: Schema.Int,
+  tone: Schema.Literals(['accent', 'danger']),
 })
 type View = typeof View.Type
 
@@ -47,15 +52,32 @@ export class LoadViews extends Command.Service<LoadViews>()('launcher/LoadViews'
         ),
         Effect.orElseSucceed((): ReadonlyArray<string> => []),
       )
+      // A view's count, as its rail item shows it: a failed read draws no pill.
+      const countOf = (view: OpenableView) =>
+        view.badge === undefined
+          ? Effect.succeed(0)
+          : client.invokeById(view.badge.operation, view.badge.input ?? {}).pipe(
+              Effect.map(answer => PanelBadges.countOf(answer, view.badge?.field)),
+              Effect.orElseSucceed(() => 0),
+            )
       return () =>
         Effect.all([Effect.promise(() => panels.views()), pluginsOff], { concurrency: 'unbounded' }).pipe(
-          Effect.map(([listed, off]) => {
-            const views = listed
-              .filter(view => !view.threadView && (view.plugin === undefined || !off.includes(view.plugin)))
-              .map(view => ({ kind: view.kind, title: view.title, description: view.description ?? null, icon: view.icon ?? null }))
-              .toSorted((left, right) => left.title.localeCompare(right.title))
-            return LauncherMessage.Loaded({ views })
-          }),
+          Effect.flatMap(([listed, off]) =>
+            Effect.forEach(
+              listed.filter(view => !view.threadView && (view.plugin === undefined || !off.includes(view.plugin))),
+              view =>
+                Effect.map(countOf(view), count => ({
+                  kind: view.kind,
+                  title: view.title,
+                  description: view.description ?? null,
+                  icon: view.icon ?? null,
+                  count,
+                  tone: view.badge?.tone ?? 'accent',
+                })),
+              { concurrency: 'unbounded' },
+            ),
+          ),
+          Effect.map(views => LauncherMessage.Loaded({ views: views.toSorted((left, right) => left.title.localeCompare(right.title)) })),
         )
     }),
   )
@@ -120,6 +142,8 @@ const styles = {
     phone: { minHeight: '56px' },
   }),
   glyph: css.class({ display: 'inline-flex', width: '16px', height: '16px', marginTop: 0.25, color: 'fg-muted' }),
+  // The name and its count pill on one line, the pill right after the name.
+  head: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }),
   name: css.class({ fontSize: 'sm', fontWeight: 'medium' }),
   line: css.class({
     gridColumn: '2',
@@ -215,7 +239,19 @@ export const LauncherNoDeps = Def.make({
                           .class(styles.glyph)
                           .attr('aria-hidden', 'true')
                           .children(view.icon === null ? null : h.span.class(view.icon)),
-                        h.span.class(styles.name).children(view.title),
+                        h.span
+                          .class(styles.head)
+                          .children(
+                            h.span.class(styles.name).children(view.title),
+                            view.count <= 0
+                              ? null
+                              : h.span
+                                  .class(CountBadge.pill)
+                                  .attr('data-launcher-count', view.kind)
+                                  .attr('data-tone', view.tone)
+                                  .attr('aria-label', `${view.count} waiting`)
+                                  .children(CountBadge.text(view.count)),
+                          ),
                         view.description === null ? null : h.span.class(styles.line).children(view.description),
                       ),
                   ),

@@ -72,8 +72,14 @@ const pureCalls = [
  * registry holds contributed page commands: 22 950 → 23 152 B, all read when a panel opens or the palette lists.
  *
  * 2026-12-03: a body's OpenPanel may replace its own panel (the new tab's launcher): 23 267 B.
+ *
+ * 2026-12-03: a kind's count pill on its rail item, its tab and its phone switcher item (owner round 9, DSH's Inbox
+ * pill): 23 267 → 23 519 B (+252 B), measured with the script above on this Mac (Node 24.11). The pill's look is one
+ * prebuilt class from `@maocode/web-plugin/count-badge`: joining an imported style object inside `css.class` defeats the
+ * extractor and ships the whole preset (28 475 B). Rail items draw on the first frame, so it cannot load lazily; the
+ * budget is the measurement plus ~0.2 %.
  */
-export const layoutBudgets = { eagerGzipBytes: 23_300 } as const
+export const layoutBudgets = { eagerGzipBytes: 23_570 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

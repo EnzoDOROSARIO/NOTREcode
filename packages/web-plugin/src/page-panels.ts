@@ -1,4 +1,4 @@
-import { Context, Layer } from 'effect'
+import { Context, Layer, type Schema } from 'effect'
 
 /**
  * The views this page can open in a tab, as the shell's layout registry knows them: its own and every enabled plugin's.
@@ -16,6 +16,13 @@ export interface OpenableView {
   readonly plugin?: string
   /** It shows one thread (`threadId`): only a page with a thread focused can open it. */
   readonly threadView: boolean
+  /** How many things wait in it (`PanelKind.badge`): the query whose answer holds the count, and where. */
+  readonly badge?: {
+    readonly operation: string
+    readonly input?: Readonly<Record<string, Schema.Json>>
+    readonly field?: string
+    readonly tone?: 'accent' | 'danger'
+  }
 }
 
 /** Where the list comes from: the shell's registry once it names it. */

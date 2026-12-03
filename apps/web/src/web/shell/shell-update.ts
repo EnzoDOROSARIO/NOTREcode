@@ -447,6 +447,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return model.sidebarOpen ? step({ ...model, sidebarOpen: false }, [MoveFocus.make({ selector: '#open-sidebar' })]) : step(model)
       case 'MovedFocus':
         return step(model)
+      case 'ReceivedBadge':
+        return step({ ...model, badges: { ...model.badges, [message.kind]: message.count } })
       case 'LoadedPluginUi': {
         const loaded = { ...model, enabledPlugins: message.enabled, pluginsLoaded: true }
         return railOffers(loaded)
@@ -780,6 +782,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       installable: false,
       enabledPlugins: [],
       railOffered: readRailOffered(),
+      badges: {},
       pluginsLoaded: false,
       settingsExpanded: false,
       settingsShown: false,

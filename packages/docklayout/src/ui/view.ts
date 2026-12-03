@@ -2,6 +2,7 @@ import { Component, Mount, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { css } from '@maocode/design'
 import { IslandParams } from '@maocode/web-plugin'
+import { CountBadge } from '@maocode/web-plugin/count-badge'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { Layouts } from '../layout/ops.ts'
 import { type Branch, dockWidthBounds, type DropTarget, type Group, type Panel, type SplitNode } from '../layout/schema.ts'
@@ -373,6 +374,9 @@ const styles = {
     '&[data-insert="after"]::after': { content: '""', position: 'absolute', insetInline: '4px', bottom: '-2px', height: '2px', backgroundColor: 'accent' },
   }),
   railIcon: css.class({ display: 'inline-flex', color: 'inherit', '& svg': { width: '18px', height: '18px' } }),
+  // DSH's Inbox pill: over the icon's top right corner, so the label below keeps its width.
+  railBadge: css.class({ position: 'absolute', top: '2px', left: 'calc(50% + 2px)' }),
+  tabBadge: css.class({ marginInline: 0.5 }),
   railLabel: css.class({ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   railFoot: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5, marginTop: 'auto', paddingTop: 1 }),
   // A dock with a top bar (DSH's sidebar head): the bar across the rail and the list, then the two side by side.
@@ -598,6 +602,12 @@ const ShowBody = Mount.make('LayoutShowBody', { args: { key: Schema.String } }, 
 
 const isJson = Schema.is(Schema.Json)
 
+/** A count to draw on a panel's tab and rail item, in its tone. */
+export interface BadgeCount {
+  readonly count: number
+  readonly tone: 'accent' | 'danger'
+}
+
 /** One node the layout draws or is given: an element, a component, text, or nothing. */
 export type LayoutChild<M, R = never> = View.Content<M, R> | string | null
 
@@ -610,6 +620,8 @@ export interface LayoutViewInputs<M, RV = never> {
   readonly panelView?: (panel: Panel) => LayoutChild<M, RV>
   /** A live title for a panel (a thread's current name); `undefined` falls back to the panel's own title, then its kind's. */
   readonly panelTitle?: (panel: Panel) => string | undefined
+  /** How many things wait in a panel (its kind's `badge`), drawn as a pill on its rail item and its tab; none or 0 draws nothing. */
+  readonly badge?: (panel: Panel) => BadgeCount | undefined
   /** On a phone, a control drawn before the panel switcher for the shown panel; `null` draws nothing. */
   readonly phoneLead?: (panel: Panel | undefined) => LayoutChild<M, RV> | null
   /** Drawn in the main area when it holds no panel (the shell's "New thread"); default a short line. */
@@ -661,6 +673,17 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
     const titleOf = (panel: Panel) => inputs.panelTitle?.(panel) ?? panel.title ?? registry.kind(panel.kind)?.title ?? panel.kind
 
     const glyph = (name: keyof typeof glyphs) => h.span.class(glyphs[name]).attr('aria-hidden', 'true')
+
+    /** A panel's count pill, read after the title (`Reviews 3`); nothing at 0. */
+    const badgeOf = (panel: Panel, placement: 'rail' | 'tab'): Out => {
+      const badge = inputs.badge?.(panel)
+      if (badge === undefined || badge.count <= 0) return null
+      return h.span
+        .class(CountBadge.pill, placement === 'rail' ? styles.railBadge : styles.tabBadge)
+        .attr('data-wb-badge', panel.id)
+        .attr('data-tone', badge.tone)
+        .children(CountBadge.text(badge.count))
+    }
 
     const iconOf = (panel: Panel): Out => {
       const icon = registry.kind(panel.kind)?.icon
@@ -796,6 +819,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .children(
             iconOf(panel),
             inputs.tabLabel?.(panel) ?? h.span.class(styles.tabTitle).children(title),
+            badgeOf(panel, 'tab'),
             // A pinned tab shows its pin where the close button was: Close tab in its menu still closes it.
             panel.pinned === true
               ? h.span.class(styles.icon).attr('data-wb-pin', panel.id).attr('aria-label', 'Pinned').children(glyph('pin'))
@@ -1180,6 +1204,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             .attr('aria-hidden', 'true')
             .children(h.span.class(registry.kind(panel.kind)?.icon ?? glyphs.sidebar)),
           h.span.class(styles.railLabel).children(title),
+          badgeOf(panel, 'rail'),
         )
     }
 
@@ -1406,7 +1431,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                                   },
                                   { preventDefault: true },
                                 )
-                                .children(iconOf(panel), h.span.class(styles.tabTitle).children(title)),
+                                .children(iconOf(panel), h.span.class(styles.tabTitle).children(title), badgeOf(panel, 'tab')),
                               h.button
                                 .attr('type', 'button')
                                 .class(styles.iconButton)

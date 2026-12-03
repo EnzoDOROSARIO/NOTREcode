@@ -1,4 +1,4 @@
-import type { PanelPlacement } from '@maocode/runtime-contracts/ui'
+import type { PanelBadge, PanelPlacement } from '@maocode/runtime-contracts/ui'
 import { iconMasks } from '../icons.ts'
 import type { IslandEvents, IslandModule, IslandParams } from './island.ts'
 import type { IslandId } from './island-loaders.ts'
@@ -43,6 +43,8 @@ export interface IslandEntry {
    * allows one.
    */
   readonly params?: ReadonlyArray<string>
+  /** How many things wait in the view (`PanelKind.badge`): the pill on its rail item, its tab and its launcher row. */
+  readonly badge?: PanelBadge
   readonly load: () => Promise<IslandModule<IslandEvents, KernelClient | IslandParams>>
 }
 
@@ -226,6 +228,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
     label: 'Notifications',
     icon: iconMasks.bell,
     place: 'panel',
+    badge: { operation: 'inbox.counts', field: 'unread', watch: 'inbox.watch' },
     load: islandLoader('notification-inbox'),
   },
   {
@@ -233,6 +236,8 @@ export const islands: ReadonlyArray<IslandEntry> = [
     label: 'Access requests',
     icon: iconMasks.users,
     place: 'panel',
+    // Each pending request is an inbox notice (`web.access-request`), opened and closed with it.
+    badge: { operation: 'web.accessRequests', field: 'requests', watch: 'inbox.watch' },
     load: islandLoader('access-requests'),
   },
   {

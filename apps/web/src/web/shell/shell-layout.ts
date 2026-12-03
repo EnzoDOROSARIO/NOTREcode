@@ -75,7 +75,7 @@ const registerShellKinds = (registry: ShellRegistry): void => {
       title: entry.label,
       icon: entry.icon,
       multiple: entry.params !== undefined,
-      ...Struct.pick(entry, ['params', 'opensIn', 'paletteLabel']),
+      ...Struct.pick(entry, ['params', 'opensIn', 'paletteLabel', 'badge']),
     })
   }
 }

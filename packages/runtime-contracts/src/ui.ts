@@ -80,6 +80,39 @@ export type PanelPlacement = typeof PanelPlacement.Type
 
 const JsonObject = Schema.Record(Schema.String, Schema.Json)
 
+/**
+ * The count a panel kind shows on its rail item and its tab (DSH's Inbox pill): how many things wait in that view. The
+ * page calls the query `operation` with `input` (default `{}`) and reads `field`, a dotted path into the answer (default:
+ * the answer itself); a whole number is the count and a list counts its rows. It reads the count again on every event of
+ * the `watch` subscription (called with `{}`), or every 30 s while the page is visible when the kind names none. Zero
+ * draws nothing. `tone`: `accent` (default) for things to look at, `danger` for failures.
+ */
+export const PanelBadge = Schema.Struct({
+  operation: Schema.NonEmptyString,
+  input: Schema.optionalKey(JsonObject),
+  field: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/))),
+  watch: Schema.optionalKey(Schema.NonEmptyString),
+  tone: Schema.optionalKey(Schema.Literals(['accent', 'danger'])),
+})
+export type PanelBadge = typeof PanelBadge.Type
+
+const isJsonObject = Schema.is(JsonObject)
+
+const fieldOf = (value: Schema.Json | undefined, key: string): Schema.Json | undefined =>
+  value !== undefined && isJsonObject(value) && Object.hasOwn(value, key) ? value[key] : undefined
+
+/** The count a badge's `field` names in its query's answer: a whole number, or a list's length; anything else counts none. */
+const countOf = (answer: Schema.Json, field: string | undefined): number => {
+  const value = (field === undefined ? [] : field.split('.')).reduce<Schema.Json | undefined>(fieldOf, answer)
+  if (Array.isArray(value)) return value.length
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 0
+}
+
+/** How the page reads a `PanelBadge`'s count from its query's answer. */
+export class PanelBadges {
+  static readonly countOf = countOf
+}
+
 /** The command id segment a plugin owns: its id with the characters a command id cannot hold dropped (`side-chat` → `sidechat`). */
 const pageCommandSegment = (plugin: string) => plugin.toLowerCase().replace(/[^a-z0-9]/gu, '')
 
@@ -134,6 +167,8 @@ export const UiContribution = Schema.Union([
     paletteLabel: Schema.optionalKey(Schema.NonEmptyString),
     /** `true`: a tab strip's `+` opens this view in the strip's group (a launcher of views); without one, `+` is New thread. */
     newTab: Schema.optionalKey(Schema.Boolean),
+    /** How many things wait in this view, drawn as a pill on its rail item, its tab and its launcher row. */
+    badge: Schema.optionalKey(PanelBadge),
     source: UiSource,
   }).check(
     Schema.makeFilter(kind =>

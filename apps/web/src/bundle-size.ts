@@ -281,8 +281,13 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * descriptions to a table the list loads (347 054 before).
  *
  * Entry 53 800 → 53 850 for round 9's New thread in its own tab and archived tabs closing as a list: 53 832 B gz measured.
+ *
+ * Entry 53 850 → 54 600 and initial 346 900 → 348 150 for round 9's count pills (`PanelKind.badge`: the pill on the
+ * rail, tabs, rail foot and phone menu, and the counts in the shell's model): 54 531 and 348 082 B gz measured (main at
+ * 53 838 and 346 900). The pills draw on the first frame; the count reading and its contracts load with the first count
+ * (`panel-badge-counts.ts`), which took the entry from 54 704 to 54 531.
  */
-export const webBudgets = { entryGzipBytes: 53_850, initialGzipBytes: 346_900 } as const
+export const webBudgets = { entryGzipBytes: 54_600, initialGzipBytes: 348_150 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

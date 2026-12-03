@@ -7,9 +7,9 @@ import { Effect } from 'effect'
 import { LauncherMessage, LauncherNoDeps, LoadViews } from '../src/ui/launcher.ts'
 
 const views = [
-  { kind: 'thread', title: 'New thread', description: 'A conversation with an agent.', icon: null },
-  { kind: 'usage', title: 'Usage', description: 'Tokens and cost by model, account and thread.', icon: null },
-  { kind: 'vcs-history', title: 'Version control', description: null, icon: null },
+  { kind: 'thread', title: 'New thread', description: 'A conversation with an agent.', icon: null, count: 0, tone: 'accent' as const },
+  { kind: 'usage', title: 'Usage', description: 'Tokens and cost by model, account and thread.', icon: null, count: 0, tone: 'accent' as const },
+  { kind: 'vcs-history', title: 'Version control', description: null, icon: null, count: 0, tone: 'accent' as const },
 ]
 
 /** The new tab's launcher (owner round 8, item 6). */
@@ -24,6 +24,25 @@ describe('the launcher', () => {
       s.expect(Locator.attr('data-launcher-views', '1')).toExist()
       s.click(Locator.attr('data-launcher-view', 'vcs-history'))
       s.emitted(IslandEvents.OpenPanel({ kind: 'vcs-history', params: {}, replace: true }))
+    }),
+  )
+
+  it.effect('a view with things waiting wears its count pill after its name, 99+ past 99; a view with none wears no pill', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(LauncherNoDeps, {})
+      s.resolve(
+        LoadViews,
+        LauncherMessage.Loaded({
+          views: [
+            { kind: 'access-requests', title: 'Access requests', description: null, icon: null, count: 3, tone: 'accent' },
+            { kind: 'notification-inbox', title: 'Notifications', description: null, icon: null, count: 140, tone: 'accent' },
+            ...views,
+          ],
+        }),
+      )
+      s.expect(Locator.attr('data-launcher-count', 'access-requests')).toHaveText('3')
+      s.expect(Locator.attr('data-launcher-count', 'notification-inbox')).toHaveText('99+')
+      s.expect(Locator.attr('data-launcher-count', 'usage')).toBeAbsent()
     }),
   )
 

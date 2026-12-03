@@ -35,6 +35,46 @@
           "test": "opens from the palette on a phone, stacks its views in one column of 44 px rows, and a pick opens the view"
         }
       ]
+    },
+    {
+      "id": "count-badges",
+      "title": "A view where something waits wears how many on its rail item, tab and launcher row",
+      "summary": "A panel kind names a count query (PanelKind.badge) and the stream that says when it changes; the page reads it and draws DSH's Inbox pill: accent, white tabular digits, 99+ past 99, nothing at 0. Notifications (unread), Access requests, Reviews (pending), Landing queue (in flight) and Processes (running) declare one; the Notifications launcher at the rail's foot and the phone menu wear its count too.",
+      "surfaces": ["web"],
+      "operations": [],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "packages/runtime-contracts/test/panel-badge.test.ts",
+          "test": "is part of a panel kind any client decodes; a field that is not a dotted path, an empty query or an unknown tone is refused"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/runtime-contracts/test/panel-badge.test.ts",
+          "test": "counts the whole number the field names, a list by its rows, and nothing for anything else"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/docklayout/test/badges.test.ts",
+          "test": "draws the count on a rail item and a tab, 99+ past 99, in its tone, and nothing at 0"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/launcher/test/launcher.effect.test.ts",
+          "test": "a view with things waiting wears its count pill after its name, 99+ past 99; a view with none wears no pill"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/badges.system.test.ts",
+          "test": "three held reviews put 3 on the Notifications launcher, the Reviews tab and its launcher row; deciding one counts 2"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/badges/desktop-01-three-waiting.png",
+          "phone": "apps/web/artifacts/badges/phone-01-menu.png"
+        }
+      ]
     }
   ]
 }

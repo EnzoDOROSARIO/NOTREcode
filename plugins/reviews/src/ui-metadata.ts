@@ -12,6 +12,9 @@ export const pendingReviewsPanel = {
   title: 'Reviews',
   icon: 'branch',
   multiple: false,
+  // The reviews waiting for a decision (99+ past a hundred). A review asked for or settled is an inbox notice, so the
+  // inbox's stream is when the count changes.
+  badge: { operation: 'reviews.list', input: { status: 'pending', limit: 100 }, watch: 'inbox.watch' },
   source: { _tag: 'Island', module: '@maocode/reviews/ui/pending' },
 } satisfies UiContribution
 
