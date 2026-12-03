@@ -307,9 +307,10 @@ const availableBytesOf = (text: string): number | undefined => {
 }
 
 /**
- * The volume a path lives on, from `df -k -P <path>` then `df -i -P <path>`: 1024-byte blocks free (the first table with
+ * The volume a path lives on, from `df -k -P <path>` then `df -i <path>`: 1024-byte blocks free (the first table with
  * an `Available` column), free inodes (the first with an `ifree` column) and the mount point `df` named. Read by header,
- * not by position: macOS 14 prints blocks and inodes in one table, macOS 27 prints `-i` as inodes alone. The mount point
+ * not by position: up to macOS 26 `df -i` prints 512-byte blocks and inodes in one table (and `-P` drops the inodes),
+ * macOS 27 prints `-i` as inodes alone. The mount point
  * may hold spaces, so it is the rest of the line from the `Mounted` column.
  */
 const volumeOf = (text: string): DarwinVolumeReading | undefined => {
@@ -380,7 +381,7 @@ export class DarwinProbes {
         }).pipe(Effect.withSpan('fleet host-pressure darwin memory')),
       readVolume: (path: string) =>
         Effect.flatMap(
-          Effect.all([runProbe(spawner, 'df', ['-k', '-P', path], unmeasurableHint), runProbe(spawner, 'df', ['-i', '-P', path], unmeasurableHint)]),
+          Effect.all([runProbe(spawner, 'df', ['-k', '-P', path], unmeasurableHint), runProbe(spawner, 'df', ['-i', path], unmeasurableHint)]),
           ([blocks, inodes]) => {
             const reading = volumeOf(`${blocks}\n${inodes}`)
             return reading === undefined

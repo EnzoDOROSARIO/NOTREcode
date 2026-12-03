@@ -88,6 +88,15 @@ Filesystem        Inodes    IUsed     IFree IUse% Mounted on
 `),
       { mount: '/', freeBytes: 390511880 * 1024, freeInodes: 390318440 },
     )
+    // macOS 26: `df -i` is the combined table in 512-byte blocks; the 1024-byte blocks before it win.
+    assert.deepStrictEqual(
+      DarwinProbes.parse.volume(`Filesystem   1024-blocks      Used Available Capacity  Mounted on
+/dev/disk3s5   971350180 602088080  21489952    97%    /System/Volumes/Data
+Filesystem   512-blocks       Used Available Capacity  iused     ifree %iused  Mounted on
+/dev/disk3s5 1942700360 1204176272  42979792    97% 19797372 214898960    8%   /System/Volumes/Data
+`),
+      { mount: '/System/Volumes/Data', freeBytes: 21489952 * 1024, freeInodes: 214898960 },
+    )
     // Inodes alone are no reading: the free space is what admission weighs first.
     assert.isUndefined(
       DarwinProbes.parse.volume(`Filesystem        Inodes    IUsed     IFree IUse% Mounted on
