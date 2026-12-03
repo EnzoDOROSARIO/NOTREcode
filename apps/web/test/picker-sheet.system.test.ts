@@ -55,7 +55,10 @@ describe('web: the composer picker as a phone sheet', () => {
           yield* seeAttached(large, '#model-picker')
           yield* Effect.promise(() => large.locator('#picker-search').waitFor({ state: 'visible', timeout: 15_000 }))
           const popover = yield* box(large, '#model-picker')
-          assert.isBelow(popover.width, 400, `a desktop keeps the popover on the card (${popover.width} px)`)
+          // DSH's two panes, the list and the model's details, side by side and inside the window.
+          assert.isAtMost(popover.width, 722, `a desktop draws the two-pane popover (${popover.width} px)`)
+          assert.isAtLeast(popover.x, 0, 'the popover starts inside the window')
+          yield* seeAttached(large, '#picker-details #picker-efforts')
           assert.isFalse(yield* Effect.promise(() => large.locator('#picker-close').isVisible()), 'a desktop draws no sheet head')
           assert.strictEqual(yield* focused(large), 'picker-search', 'a desktop focuses the search')
           yield* paths.shoot(large, 'web-thread-ux/picker-sheet-desktop.png')

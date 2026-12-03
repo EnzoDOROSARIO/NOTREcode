@@ -102,6 +102,13 @@ export const colorTokens = {
   '$ink-900': '#1a1a1a',
   '$ink-950': '#0a0a0a',
   '$ink-1000': '#000000',
+  // A model maker's own mark colour (the composer's model chip and picker, the status bar's account dots): brand
+  // colours, the same in every theme and scheme.
+  '$brand-anthropic': '#d97757',
+  '$brand-openai': '#10a37f',
+  '$brand-mistral': '#fa520f',
+  '$brand-google': '#4285f4',
+  '$brand-deepseek': '#4d6bfe',
 } as const
 
 /** An 8 px scale with quarter steps (a 4 px grid); `px` is the hairline, negative steps pull a row into its gutter. */
@@ -170,6 +177,11 @@ const defaultColors = {
   'danger-subtle': ['colors.$red-50', 'colors.$red-950'],
   'danger-ink': ['colors.$red-700', 'colors.$red-400'],
   focus: ['colors.$cobalt-500', 'colors.$cobalt-300'],
+  'maker-anthropic': ['colors.$brand-anthropic', 'colors.$brand-anthropic'],
+  'maker-openai': ['colors.$brand-openai', 'colors.$brand-openai'],
+  'maker-mistral': ['colors.$brand-mistral', 'colors.$brand-mistral'],
+  'maker-google': ['colors.$brand-google', 'colors.$brand-google'],
+  'maker-deepseek': ['colors.$brand-deepseek', 'colors.$brand-deepseek'],
 } as const
 
 type SemanticColorName = keyof typeof defaultColors
@@ -199,6 +211,11 @@ const warmColors = {
   'accent-subtle': ['colors.$clay-50', 'colors.$clay-950'],
   'accent-ink': ['colors.$clay-700', 'colors.$clay-300'],
   focus: ['colors.$clay-600', 'colors.$clay-300'],
+  'maker-anthropic': ['colors.$brand-anthropic', 'colors.$brand-anthropic'],
+  'maker-openai': ['colors.$brand-openai', 'colors.$brand-openai'],
+  'maker-mistral': ['colors.$brand-mistral', 'colors.$brand-mistral'],
+  'maker-google': ['colors.$brand-google', 'colors.$brand-google'],
+  'maker-deepseek': ['colors.$brand-deepseek', 'colors.$brand-deepseek'],
 } satisfies Readonly<Record<SemanticColorName, SchemePair>>
 
 /** High contrast: pure black and white surfaces, solid borders, 7:1 text and a deeper accent. */
@@ -228,6 +245,11 @@ const contrastColors = {
   'warning-ink': ['colors.$amber-800', 'colors.$amber-300'],
   'danger-ink': ['colors.$red-800', 'colors.$red-300'],
   focus: ['colors.$cobalt-700', 'colors.$cobalt-200'],
+  'maker-anthropic': ['colors.$brand-anthropic', 'colors.$brand-anthropic'],
+  'maker-openai': ['colors.$brand-openai', 'colors.$brand-openai'],
+  'maker-mistral': ['colors.$brand-mistral', 'colors.$brand-mistral'],
+  'maker-google': ['colors.$brand-google', 'colors.$brand-google'],
+  'maker-deepseek': ['colors.$brand-deepseek', 'colors.$brand-deepseek'],
 } satisfies Readonly<Record<SemanticColorName, SchemePair>>
 
 /** Each semantic color as `[light, dark]` token references, for every built-in theme. */
@@ -272,6 +294,11 @@ export const opaqueSemanticColorNames = [
   'danger-subtle',
   'danger-ink',
   'focus',
+  'maker-anthropic',
+  'maker-openai',
+  'maker-mistral',
+  'maker-google',
+  'maker-deepseek',
 ] as const
 export type OpaqueSemanticColor = (typeof opaqueSemanticColorNames)[number]
 

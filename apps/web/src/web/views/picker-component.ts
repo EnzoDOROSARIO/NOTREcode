@@ -1,29 +1,58 @@
-import { Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Schema, Stream } from 'effect'
+import { accountsList } from '@maocode/ai-accounts/contracts'
+import { configGet, configSet } from '@maocode/config/contracts'
+import { Effect, Schema, Stream } from 'effect'
 import { classes, inlineError, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { iconMasks } from '../icons.ts'
+import { KernelClient } from '../kernel-client.ts'
 import { adoptDrawn } from './echoes.ts'
 import { overlayStyles } from './overlay-styles.ts'
 import { Picker, type PickerRow } from './picker.ts'
 import { PickerFacts, pickerChannel } from './picker-facts.ts'
+import { providerIcon } from './provider-icon.ts'
 
 /**
- * The agent, model and effort picker as an Effect UI component (`plans/work/effect-ui-phase4.md`, 3b.5), opening above
- * the composer card from its model chip (DSH's model seat beside Send). The shell keeps the picker's state, because the chip, the page's `picker.*` commands and the ui-control
- * snapshot read it, and publishes it on the page's picker channel (`picker-facts.ts`); the panel draws it, focuses its
- * search as it mounts, and reports the query, the keys and the pick.
+ * The model picker as an Effect UI component (`plans/work/effect-ui-phase4.md`, 3b.5), opening above the composer card
+ * from its model chip: DSH's two panes (owner round 3, r3-img11). The left one searches models and accounts and lists each
+ * model with its maker's mark, the account that runs it and what is left of that account's tightest window; the right one
+ * shows the model under the keys or the pointer: its accounts, the reasoning effort as a segmented control, and its
+ * fallbacks (`models.fallbacks`, for a model the models plugin calls). The shell keeps the picker's state, because the
+ * chip, the page's `picker.*` commands and the ui-control snapshot read it, and publishes it on the page's picker channel
+ * (`picker-facts.ts`); the panel reads the accounts and the fallback chains itself, since only it draws them.
  */
+
+/** An account as a row's badge and the details pane draw it. */
+const PickerAccount = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  kind: Schema.String,
+  /** What is left of its tightest plan window, in percent; `null` before any reading. */
+  left: Schema.NullOr(Schema.Number),
+  /** That window's name: \"Weekly\", \"5-hour\". */
+  window: Schema.String,
+})
+type PickerAccount = typeof PickerAccount.Type
+
+/** `models.fallbacks`: each chain starts with the model asked for. */
+const Chains = Schema.Array(Schema.Array(Schema.String))
+type Chains = typeof Chains.Type
 
 export const PickerMessage = UiSchema.TaggedEnum({
   Received: { facts: PickerFacts },
   Typed: { value: Schema.String },
   PressedKey: { key: Schema.String },
   Picked: { key: Schema.String },
+  Hovered: { key: Schema.String },
   PickedEffort: { effort: Schema.String },
   Dismissed: {},
   Focused: {},
+  LoadedDetails: { accounts: Schema.Array(PickerAccount), chains: Chains },
+  /** Add fallback: the next row picked joins this model's chain instead of becoming the thread's model. */
+  ToggledAddFallback: { on: Schema.Boolean },
+  RemovedFallback: { model: Schema.String },
+  SavedChains: { error: Schema.String },
 })
 
 /** What the panel asks the shell to do: the same messages its Foldkit panel sent. */
@@ -35,41 +64,113 @@ export const PickerEvents = UiSchema.TaggedEnum({
   Closed: {},
 })
 
-const PickerModel = Schema.Struct({ facts: PickerFacts, query: Schema.String, queryEchoes: Schema.Array(Schema.String) })
+const PickerModel = Schema.Struct({
+  facts: PickerFacts,
+  query: Schema.String,
+  queryEchoes: Schema.Array(Schema.String),
+  accounts: Schema.Array(PickerAccount),
+  chains: Chains,
+  /** The model whose fallback the next pick adds, `''` when a pick chooses the thread's model. */
+  addingFallbackTo: Schema.String,
+  error: Schema.String,
+})
 type PickerModel = typeof PickerModel.Type
 
-const labelBase = { fontFamily: 'mono', fontSize: 'sm' } as const
+/** What is left of an account's tightest plan window, as the status bar's chip says it. */
+const leftOf = (
+  quota: {
+    readonly exhausted: boolean
+    readonly windows: ReadonlyArray<{ readonly kind?: string | undefined; readonly label: string; readonly usedPercent: number }>
+  } | null,
+) => {
+  if (quota === null) return { left: null, window: '' }
+  const plan = quota.windows.filter(window => window.kind !== 'model')
+  const tightest = plan.toSorted((a, b) => b.usedPercent - a.usedPercent)[0]
+  if (tightest === undefined) return { left: quota.exhausted ? 0 : null, window: '' }
+  return { left: quota.exhausted ? 0 : Math.max(0, Math.round(100 - tightest.usedPercent)), window: tightest.label }
+}
+
+/** The accounts (`accounts.list`, the last recorded quota: no tokens spent) and the fallback chains, read as it opens. */
+export class LoadDetails extends Command.Service<LoadDetails>()('picker/LoadDetails', { args: {}, success: PickerMessage, mode: 'switch' }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        Effect.all(
+          [
+            client.invoke(accountsList, {}).pipe(
+              Effect.map(views =>
+                views.map(view => ({ id: view.account.id, name: view.account.displayName, kind: view.account.kind, ...leftOf(view.quota ?? null) })),
+              ),
+              Effect.orElseSucceed((): ReadonlyArray<PickerAccount> => []),
+            ),
+            client.invoke(configGet, { key: 'models.fallbacks' }).pipe(
+              Effect.flatMap(found => Schema.decodeUnknownEffect(Chains)(found.settings[0]?.value ?? [])),
+              Effect.orElseSucceed((): Chains => []),
+            ),
+          ],
+          { concurrency: 2 },
+        ).pipe(Effect.map(([accounts, chains]) => PickerMessage.LoadedDetails({ accounts, chains })))
+    }),
+  )
+}
+
+/** Writes `models.fallbacks` (an installation setting, the owner's page): the chains as the picker now has them. */
+export class SaveChains extends Command.Service<SaveChains>()('picker/SaveChains', { args: { chains: Chains }, success: PickerMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ chains }) =>
+        client.invoke(configSet, { key: 'models.fallbacks', value: chains.map(chain => [...chain]) }).pipe(
+          Effect.as(PickerMessage.SavedChains({ error: '' })),
+          Effect.catch(() =>
+            Effect.succeed(PickerMessage.SavedChains({ error: 'The fallbacks could not be saved: run `mao config set models.fallbacks` instead.' })),
+          ),
+        )
+    }),
+  )
+}
+
+/** `model`'s chain with `fallback` added (once), or removed when `remove`: an emptied chain leaves the setting. */
+const withFallback = (input: { readonly chains: Chains; readonly model: string; readonly fallback: string; readonly remove: boolean }): Chains => {
+  const own = input.chains.find(chain => chain[0] === input.model) ?? [input.model]
+  const rest = own.slice(1).filter(model => model !== input.fallback)
+  const next = input.remove ? rest : [...rest, input.fallback]
+  const others = input.chains.filter(chain => chain[0] !== input.model)
+  return next.length === 0 ? others : [...others, [input.model, ...next]]
+}
 
 const styles = {
   // The layer is the page; the panel sits on the composer card (its positioned ancestor), right-aligned above it. A phone
   // dims the page behind it: there the panel is a sheet, and a tap on the dimmed page closes it.
   layer: css.class({ position: 'fixed', inset: 0, zIndex: 40, phone: { backgroundColor: 'scrim' } }),
+  // DSH's two panes side by side: the list on the left, the model under the pointer on the right.
   panel: css.class({
     position: 'absolute',
     right: '8px',
     bottom: 'calc(100% + 8px)',
     zIndex: 41,
-    display: 'flex',
-    flexDirection: 'column',
-    width: 'min(360px, calc(100vw - 32px))',
-    maxHeight: 'min(480px, calc(100dvh - 160px))',
-    padding: 0.75,
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 360px) minmax(0, 1fr)',
+    width: 'min(720px, calc(100vw - 32px))',
+    height: 'min(520px, calc(100dvh - 160px))',
     overflow: 'hidden',
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: 'border-strong',
+    borderColor: 'border',
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
-    // A phone's picker is a bottom sheet (DSH): the whole width, on the bottom edge where the thumb is, over the home bar.
+    // A phone's picker is a bottom sheet (DSH): the whole width, the list over the details, over the home bar.
     phone: {
       position: 'fixed',
       right: 0,
       left: 0,
       bottom: 0,
       width: 'auto',
-      maxHeight: '85dvh',
-      paddingInline: 1.5,
+      height: '85dvh',
+      gridTemplateColumns: 'minmax(0, 1fr)',
+      gridTemplateRows: 'minmax(0, 1fr) auto',
       borderBottomWidth: 0,
       borderBottomLeftRadius: 0,
       borderBottomRightRadius: 0,
@@ -78,44 +179,44 @@ const styles = {
       $raw: { paddingBottom: 'max(12px, env(safe-area-inset-bottom))' },
     },
   }),
-  // The sheet's head: its name and a Close a thumb reaches, since a phone has no Escape key. A desktop popover has neither.
-  head: css.class({ display: 'none', phone: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, paddingBottom: 0.5 } }),
-  title: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold', color: 'fg' }),
-  close: css.class({
-    minWidth: '44px',
-    minHeight: '44px',
-    border: 0,
-    borderRadius: 'full',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+  left: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    minHeight: 0,
+    padding: 0.75,
+    borderRightWidth: '1px',
+    borderRightStyle: 'solid',
+    borderRightColor: 'border',
+    phone: { borderRightWidth: 0 },
   }),
-  efforts: css.class({ display: 'flex', gap: 0.5, paddingTop: 0.5, paddingInline: 0.5 }),
-  effort: css.class({
-    flex: 1,
-    minHeight: '30px',
-    paddingInline: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    '&[aria-checked="true"]': { borderColor: 'fg-subtle', backgroundColor: 'bg-active', color: 'fg' },
-    phone: { minHeight: '44px' },
+  right: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 2,
+    minHeight: 0,
+    overflowY: 'auto',
+    paddingInline: 2,
+    paddingBlock: 1.75,
+    phone: { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', paddingBlock: 1.25, gap: 1.25 },
   }),
+  searchRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    paddingBottom: 0.75,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+  }),
+  searchBox: css.class({ position: 'relative', flex: 1, minWidth: 0 }),
+  searchIcon: css.class({ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'fg-muted', pointerEvents: 'none' }),
   search: css.class({
-    flex: 'none',
     boxSizing: 'border-box',
-    height: '34px',
+    width: '100%',
+    height: '36px',
     paddingBlock: 0,
-    paddingInline: 1.25,
+    paddingRight: 1.25,
+    paddingLeft: 4,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
@@ -128,40 +229,156 @@ const styles = {
     _focus: { borderColor: 'accent' },
     phone: { height: '44px' },
   }),
-  list: css.class({ minHeight: 0, overflowY: 'auto', paddingTop: 0.25 }),
-  row: css.class({
+  close: css.class({
+    display: 'none',
+    minWidth: '44px',
+    minHeight: '44px',
+    border: 0,
+    borderRadius: 'full',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    phone: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center' },
+  }),
+  list: css.class({ minHeight: 0, overflowY: 'auto', paddingTop: 0.5 }),
+  banner: css.class({
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 1,
+    marginTop: 0.75,
+    paddingInline: 1,
+    paddingBlock: 0.5,
+    borderRadius: 'md',
+    backgroundColor: 'accent-subtle',
+    color: 'accent-ink',
+    fontSize: 'sm',
+  }),
+  row: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.25,
     width: '100%',
-    minHeight: '34px',
-    $raw: { padding: '5px 8px' },
+    minHeight: '38px',
+    paddingInline: 1,
     border: 0,
     borderRadius: 'md',
     backgroundColor: 'transparent',
     color: 'fg',
     font: 'inherit',
+    fontSize: 'md',
     textAlign: 'left',
     cursor: 'pointer',
     '&[data-active="true"]': { backgroundColor: 'bg-active' },
     _disabled: { color: 'fg-subtle', cursor: 'default' },
     phone: { minHeight: '44px' },
   }),
-  text: css.class({ display: 'flex', flex: 1, flexDirection: 'column', minWidth: 0, gap: 'px' }),
-  label: css.class(labelBase),
-  selectedLabel: css.class(labelBase, { fontWeight: 'semibold' }),
-  description: css.class({ color: 'fg-subtle', fontSize: '2xs' }),
-  check: css.class({ color: 'accent' }),
+  name: css.class({ flex: 1, minWidth: 0, fontWeight: 'medium' }),
+  subtle: css.class({ color: 'fg-muted', fontWeight: 'normal' }),
+  badge: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', gap: 0.5, minWidth: '42px', color: 'fg-muted', fontSize: 'sm' }),
+  left0: css.class({
+    flex: 'none',
+    minWidth: '40px',
+    textAlign: 'right',
+    color: 'fg-muted',
+    fontSize: 'sm',
+    fontVariantNumeric: 'tabular-nums',
+    '&[data-spent]': { color: 'danger-ink' },
+  }),
+  mark: css.class({ display: 'grid', flex: 'none', placeItems: 'center', width: '16px', color: 'fg' }),
+  chevron: css.class({ flex: 'none', color: 'fg-subtle' }),
+  // The details pane.
+  head: css.class({ display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 1.25, rowGap: 0.25, alignItems: 'center' }),
+  title: css.class({ margin: 0, minWidth: 0, fontSize: 'lg', fontWeight: 'semibold', color: 'fg' }),
+  headLine: css.class({ gridColumn: '2', margin: 0, color: 'fg-muted', fontSize: 'md' }),
+  inUse: css.class({ gridColumn: '2', display: 'inline-flex', alignItems: 'center', gap: 0.5, margin: 0, color: 'fg', fontSize: 'sm' }),
+  section: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75 }),
+  sectionHead: css.class({
+    display: 'flex',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 1,
+    margin: 0,
+    fontSize: 'md',
+    fontWeight: 'medium',
+    color: 'fg',
+  }),
+  sectionNote: css.class({ color: 'fg-muted', fontSize: 'sm', fontWeight: 'normal' }),
+  accountRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 0.5, fontSize: 'md' }),
+  // DSH's segmented control: one track, the chosen segment raised on it.
+  segments: css.class({ display: 'grid', gridAutoFlow: 'column', gridAutoColumns: '1fr', padding: 0.5, borderRadius: 'md', backgroundColor: 'bg-hover' }),
+  segment: css.class({
+    minHeight: '32px',
+    paddingInline: 1,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'md',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+    '&[aria-checked="true"]': { backgroundColor: 'bg-raised', color: 'fg', fontWeight: 'medium', boxShadow: 'control' },
+    phone: { minHeight: '44px' },
+  }),
+  addFallback: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'md',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+    phone: { minHeight: '44px' },
+  }),
+  fallbackRow: css.class({ display: 'flex', alignItems: 'center', gap: 1, fontSize: 'md' }),
+  remove: css.class({
+    marginLeft: 'auto',
+    minWidth: '28px',
+    minHeight: '28px',
+    border: 0,
+    borderRadius: 'full',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    phone: { minWidth: '44px', minHeight: '44px' },
+  }),
+  note: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'sm' }),
 }
 
-/** The efforts `agent.run` accepts, and the provider's own default (`''` sends none). */
+/** The efforts `agent.run` accepts, and the provider's own default (`''` sends none), with DSH's short names. */
 const efforts = [
-  { value: '', label: 'Default', title: 'The provider decides how long the model thinks' },
-  { value: 'low', label: 'Low', title: 'Cheapest and fastest' },
-  { value: 'medium', label: 'Medium', title: 'Balanced' },
-  { value: 'high', label: 'High', title: 'Spends the most output tokens and time on reasoning' },
+  { value: '', label: 'Auto', name: 'Auto', title: 'The provider decides how long the model thinks' },
+  { value: 'low', label: 'Low', name: 'Low', title: 'Cheapest and fastest' },
+  { value: 'medium', label: 'Med', name: 'Medium', title: 'Balanced' },
+  { value: 'high', label: 'High', name: 'High', title: 'Spends the most output tokens and time on reasoning' },
 ] as const
+
+/** An account's dot: one colour per kind of login, its maker's, as DSH tells its providers apart. */
+const dotBase = { flex: 'none', width: '7px', height: '7px', borderRadius: 'full' } as const
+const dots = {
+  claude: css.class(dotBase, { backgroundColor: 'maker-anthropic' }),
+  codex: css.class(dotBase, { backgroundColor: 'maker-openai' }),
+  vibe: css.class(dotBase, { backgroundColor: 'maker-mistral' }),
+  other: css.class(dotBase, { backgroundColor: 'fg-subtle' }),
+}
+const dotOf = (kind: string) => Object.entries(dots).find(([key]) => key === kind)?.[1] ?? dots.other
+
+/** `CA` for "Claude Alex", `C1` for "Claude 1": an account's short name, as DSH's badge says it. */
+const initials = (name: string) =>
+  name
+    .split(/[\s._-]+/u)
+    .filter(word => word !== '')
+    .slice(0, 2)
+    .map(word => (/^\d+$/u.test(word) ? word : (word[0]?.toUpperCase() ?? '')))
+    .join('')
 
 /**
  * The search field: it takes the focus as the panel appears, from whichever control opened it. A touch screen leaves it
@@ -171,46 +388,118 @@ const PickerSearch = Html.ref('PickerSearch', 'input')
 
 const touchScreen = (): boolean => globalThis.matchMedia?.('(hover: none)').matches ?? false
 
-/** The rows on screen and the one the keys stand on: the highlighted row if it is still available, else the first. */
+/**
+ * The rows on screen and the one the keys stand on: the highlighted row if it is still available, else the first. The
+ * search also reads the names of the accounts a row runs on (DSH's \"Search models or accounts\").
+ */
 const listed = (model: PickerModel) => {
-  const rows = Picker.rows({ agents: model.facts.picker.agents, models: model.facts.picker.models, query: model.query })
+  const named = (row: PickerRow) => row.accounts.map(id => model.accounts.find(account => account.id === id)?.name ?? id).join(' ')
+  const terms = model.query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/u)
+    .filter(term => term !== '')
+  const all = Picker.rows({ agents: model.facts.picker.agents, models: model.facts.picker.models, query: '' })
+  const rows = all.filter(row => terms.every(term => `${row.label} ${row.description} ${named(row)}`.toLowerCase().includes(term)))
   const available = rows.filter(row => row.available)
   const active = available.some(row => row.key === model.facts.picker.active) ? model.facts.picker.active : (available[0]?.key ?? '')
   return { rows, active }
 }
 
+/** Whether a model row is what the thread runs. */
+const modelSelected = (row: PickerRow, facts: PickerFacts) =>
+  row.kind === 'model' && row.model === facts.selectedModel && (row.agentId === '' || row.agentId === facts.selectedAgent)
+
+/**
+ * Whether a row is what the thread runs, one row at most: the model's own row when the list has it, else the agent's
+ * \"default model\" row while the thread runs that agent on its own model.
+ */
+const selectedRow = (row: PickerRow, facts: PickerFacts, rows: ReadonlyArray<PickerRow>) =>
+  row.kind === 'model'
+    ? modelSelected(row, facts)
+    : row.agentId === facts.selectedAgent &&
+      (facts.selectedModel === '' || facts.selectedModel === row.model) &&
+      !rows.some(other => modelSelected(other, facts))
+
 const PickerDef = Html.component({ name: 'Picker', model: PickerModel, message: PickerMessage, events: PickerEvents })
 
-export const PickerPanel = PickerDef.make({
+const PickerNoDeps = PickerDef.make({
   init: $ => {
     const facts = pickerChannel.current()
-    const opened = $.set({ facts, query: facts.picker.query, queryEchoes: [] })
+    const opened = $.set({ facts, query: facts.picker.query, queryEchoes: [], accounts: [], chains: [], addingFallbackTo: '', error: '' }).run(
+      LoadDetails.make(),
+    )
     return touchScreen() ? opened : opened.run(HtmlCommand.focus(PickerSearch, () => PickerMessage.Focused()))
   },
   subscriptions: () => [Subscription.make('facts', pickerChannel.changes.pipe(Stream.map(facts => PickerMessage.Received({ facts }))))],
   update: {
     Received: ($, { facts }) => {
       const query = adoptDrawn({ drawn: facts.picker.query, field: $.model.query, echoes: $.model.queryEchoes })
-      return $.set({ facts, query: query.field, queryEchoes: query.echoes })
+      return $.evolve({ facts, query: query.field, queryEchoes: query.echoes })
     },
     Typed: ($, { value }) => $.evolve({ query: value, queryEchoes: [...$.model.queryEchoes, value] }).emit(PickerEvents.Typed({ value })),
     PressedKey: ($, { key }) => {
-      if (key === 'Escape') return $.emit(PickerEvents.Closed())
+      if (key === 'Escape') return $.model.addingFallbackTo === '' ? $.emit(PickerEvents.Closed()) : $.evolve({ addingFallbackTo: '' })
       const { rows, active } = listed($.model)
       if (key === 'Enter') return active === '' ? $ : $.emit(PickerEvents.Ran({ key: active }))
       const next = Picker.nextKey(rows, active, key === 'ArrowDown' ? 1 : -1)
       return next === '' ? $ : $.emit(PickerEvents.Moved({ key: next }))
     },
-    Picked: ($, { key }) => $.emit(PickerEvents.Ran({ key })),
+    Picked: ($, { key }) => {
+      if ($.model.addingFallbackTo === '') return $.emit(PickerEvents.Ran({ key }))
+      const row = Picker.rows({ agents: $.model.facts.picker.agents, models: $.model.facts.picker.models, query: '' }).find(each => each.key === key)
+      if (row === undefined || row.model === '' || row.model === $.model.addingFallbackTo) return $.evolve({ addingFallbackTo: '' })
+      const chains = withFallback({ chains: $.model.chains, model: $.model.addingFallbackTo, fallback: row.model, remove: false })
+      return $.evolve({ chains, addingFallbackTo: '', error: '' }).run(SaveChains.make({ chains }))
+    },
+    Hovered: ($, { key }) => (key === $.model.facts.picker.active ? $ : $.emit(PickerEvents.Moved({ key }))),
     PickedEffort: ($, { effort }) => $.emit(PickerEvents.Effort({ effort })),
     Dismissed: $ => $.emit(PickerEvents.Closed()),
     Focused: $ => $,
+    LoadedDetails: ($, { accounts, chains }) => $.evolve({ accounts, chains }),
+    ToggledAddFallback: ($, { on }) => {
+      const { rows, active } = listed($.model)
+      const shown = rows.find(row => row.key === active)
+      return $.evolve({ addingFallbackTo: on && shown !== undefined ? shown.model : '' })
+    },
+    RemovedFallback: ($, { model }) => {
+      const { rows, active } = listed($.model)
+      const shown = rows.find(row => row.key === active)
+      if (shown === undefined) return $
+      const chains = withFallback({ chains: $.model.chains, model: shown.model, fallback: model, remove: true })
+      return $.evolve({ chains, error: '' }).run(SaveChains.make({ chains }))
+    },
+    SavedChains: ($, { error }) => $.evolve({ error }),
   },
   view: (h, model) => {
     const picker = model.facts.picker
     const { rows, active } = listed(model)
+    const accountOf = (id: string) => model.accounts.find(account => account.id === id)
+    const firstAccount = (row: PickerRow) => (row.accounts.length === 0 ? undefined : accountOf(row.accounts[0] ?? ''))
+    const badge = (row: PickerRow) => {
+      const account = firstAccount(row)
+      if (account === undefined)
+        return h.span
+          .class(styles.badge)
+          .attr('data-part', 'row-account')
+          .children(row.provider === '' ? '' : row.provider.slice(0, 2).toUpperCase())
+      return h.span
+        .class(styles.badge)
+        .attr('data-part', 'row-account')
+        .attr('title', account.name)
+        .children(h.span.class(dotOf(account.kind)), initials(account.name))
+    }
+    const leftCell = (row: PickerRow) => {
+      const account = firstAccount(row)
+      const left = account?.left ?? null
+      return h.span
+        .class(styles.left0)
+        .attr('data-part', 'row-left')
+        .attr('data-spent', left === 0 ? '' : undefined)
+        .children(left === null ? '' : `${left}%`)
+    }
     const rowView = (row: PickerRow) => {
-      const isSelected = row.kind === 'agent' ? row.agentId === model.facts.selectedAgent : row.model === model.facts.selectedModel
+      const isSelected = selectedRow(row, model.facts, rows)
       return h.button
         .key(row.key)
         .attr('type', 'button')
@@ -218,62 +507,164 @@ export const PickerPanel = PickerDef.make({
         .attr('data-value', row.key)
         .attr('data-active', row.key === active ? 'true' : 'false')
         .attr('data-selected', isSelected ? 'true' : 'false')
+        .attr('title', row.description)
         .disabled(!row.available)
         .on('click', PickerMessage.Picked({ key: row.key }))
+        .on('mouseenter', PickerMessage.Hovered({ key: row.key }))
         .children(
+          h.span.class(styles.mark).children(providerIcon(h, { agent: row.agentId, provider: row.provider, model: row.model })),
           h.span
-            .class(styles.text)
+            .class(classes(styles.name, truncate))
             .children(
-              h.span.class(classes(isSelected ? styles.selectedLabel : styles.label, truncate)).children(row.label),
-              h.span.class(classes(styles.description, truncate)).children(row.description),
+              row.kind === 'agent' ? row.label : row.model,
+              ...(row.kind === 'agent' ? [h.span.class(styles.subtle).children(' · default model')] : []),
             ),
-          ...(isSelected ? [h.span.class(classes(iconMasks.check, styles.check)).attr('aria-hidden', 'true')] : []),
+          badge(row),
+          leftCell(row),
+          h.span
+            .class(classes(iconMasks.check, styles.mark))
+            .style({ visibility: isSelected ? 'visible' : 'hidden' })
+            .attr('aria-hidden', 'true'),
+          h.span.class(classes(iconMasks.chevron, styles.chevron)).attr('aria-hidden', 'true'),
         )
     }
-    const group = (heading: string, kind: PickerRow['kind']) => {
-      const rowsOfKind = rows.filter(row => row.kind === kind)
-      return rowsOfKind.length === 0
-        ? []
-        : [
-            h.p.key(`${kind}:heading`).class(overlayStyles.heading).children(heading),
-            h.div
-              .key(kind)
-              .class(overlayStyles.group)
-              .children(...rowsOfKind.map(rowView)),
-          ]
-    }
-    const effortRow = h.div
-      .attr('id', 'picker-efforts')
-      .class(styles.efforts)
-      .attr('role', 'radiogroup')
-      .attr('aria-label', 'Reasoning effort')
-      .children(
-        ...efforts.map(effort =>
-          h.button
-            .key(effort.value === '' ? 'default' : effort.value)
-            .attr('type', 'button')
-            .attr('role', 'radio')
-            .attr('data-effort', effort.value === '' ? 'default' : effort.value)
-            .attr('aria-checked', model.facts.selectedEffort === effort.value ? 'true' : 'false')
-            .attr('title', effort.title)
-            .class(styles.effort)
-            .on('click', PickerMessage.PickedEffort({ effort: effort.value }))
-            .children(effort.label),
+    const shown = rows.find(row => row.key === active) ?? rows.find(row => selectedRow(row, model.facts, rows))
+    const effortName = efforts.find(effort => effort.value === model.facts.selectedEffort)?.name ?? 'Auto'
+    const details = () => {
+      if (shown === undefined) return [h.p.class(styles.note).children(picker.loading ? 'Loading…' : 'Pick a model on the left.')]
+      const accounts = shown.accounts.flatMap(id => {
+        const account = accountOf(id)
+        return account === undefined ? [] : [account]
+      })
+      const chain = model.chains.find(each => each[0] === shown.model)?.slice(1) ?? []
+      // Fallbacks are the models plugin's: a CLI agent's model never goes through `models.fallbacks`.
+      const native = shown.kind === 'model' && shown.provider !== ''
+      return [
+        h.div
+          .attr('id', 'picker-details-head')
+          .class(styles.head)
+          .children(
+            h.span.class(styles.mark).children(providerIcon(h, { agent: shown.agentId, provider: shown.provider, model: shown.model })),
+            h.h2.class(classes(styles.title, truncate)).children(shown.kind === 'agent' ? shown.label : shown.model),
+            h.p.class(styles.headLine).children(accounts[0]?.name ?? (shown.provider !== '' ? shown.provider : shown.agentId)),
+            ...(selectedRow(shown, model.facts, rows)
+              ? [h.p.class(styles.inUse).children(h.span.class(iconMasks.check).attr('aria-hidden', 'true'), 'In use')]
+              : []),
+          ),
+        ...(accounts.length === 0
+          ? []
+          : [
+              h.div
+                .class(styles.section)
+                .attr('data-part', 'picker-accounts')
+                .children(
+                  h.p
+                    .class(styles.sectionHead)
+                    .children(
+                      'Account',
+                      h.span.class(styles.sectionNote).children(`${accounts[0]?.window === '' ? 'Quota' : `${accounts[0]?.window} quota`} left`),
+                    ),
+                  ...accounts.map(account =>
+                    h.div
+                      .key(account.id)
+                      .class(styles.accountRow)
+                      .children(
+                        h.span.class(dotOf(account.kind)),
+                        h.span.class(classes(styles.name, truncate)).children(account.name),
+                        h.span
+                          .class(styles.left0)
+                          .attr('data-spent', account.left === 0 ? '' : undefined)
+                          .children(account.left === null ? '—' : `${account.left}%`),
+                      ),
+                  ),
+                ),
+            ]),
+        h.div.class(styles.section).children(
+          h.p.class(styles.sectionHead).children(h.span.children('Reasoning effort', h.span.class(styles.sectionNote).children(` · ${effortName}`))),
+          h.div
+            .attr('id', 'picker-efforts')
+            .class(styles.segments)
+            .attr('role', 'radiogroup')
+            .attr('aria-label', 'Reasoning effort')
+            .children(
+              ...efforts.map(effort =>
+                h.button
+                  .key(effort.value === '' ? 'default' : effort.value)
+                  .attr('type', 'button')
+                  .attr('role', 'radio')
+                  .attr('data-effort', effort.value === '' ? 'default' : effort.value)
+                  .attr('aria-checked', model.facts.selectedEffort === effort.value ? 'true' : 'false')
+                  .attr('title', effort.title)
+                  .class(styles.segment)
+                  .on('click', PickerMessage.PickedEffort({ effort: effort.value }))
+                  .children(effort.label),
+              ),
+            ),
         ),
-      )
+        ...(native
+          ? [
+              h.div
+                .class(styles.section)
+                .attr('data-part', 'picker-fallbacks')
+                .children(
+                  h.p.class(styles.sectionHead).children(
+                    h.span.children('Fallbacks', h.span.class(styles.sectionNote).children(chain.length === 0 ? ' · none' : ` · ${chain.length}`)),
+                    h.button
+                      .attr('type', 'button')
+                      .attr('id', 'picker-add-fallback')
+                      .class(styles.addFallback)
+                      .attr('aria-pressed', model.addingFallbackTo === '' ? 'false' : 'true')
+                      .on('click', PickerMessage.ToggledAddFallback({ on: model.addingFallbackTo === '' }))
+                      .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), 'Add fallback'),
+                  ),
+                  ...chain.map(fallback =>
+                    h.div
+                      .key(fallback)
+                      .class(styles.fallbackRow)
+                      .attr('data-fallback', fallback)
+                      .children(
+                        providerIcon(h, { agent: '', provider: '', model: fallback }),
+                        h.span.class(truncate).children(fallback),
+                        h.button
+                          .attr('type', 'button')
+                          .class(styles.remove)
+                          .attr('aria-label', `Remove fallback ${fallback}`)
+                          .on('click', PickerMessage.RemovedFallback({ model: fallback }))
+                          .children('×'),
+                      ),
+                  ),
+                ),
+            ]
+          : []),
+        ...(model.error === '' ? [] : [h.p.class(inlineError).attr('role', 'alert').children(model.error)]),
+      ]
+    }
     return h.div.attr('id', 'model-picker-layer').children(
       h.div.class(styles.layer).attr('aria-hidden', 'true').on('click', PickerMessage.Dismissed()),
       h.div
         .attr('id', 'model-picker')
         .class(styles.panel)
         .attr('role', 'dialog')
-        .attr('aria-label', 'Agent and model')
+        .attr('aria-label', 'Model')
         .on('keydown', ({ key }) => (key === 'Escape' ? PickerMessage.PressedKey({ key }) : undefined), { preventDefault: true })
         .children(
-          h.div
-            .class(styles.head)
-            .children(
-              h.h2.class(styles.title).children('Agent and model'),
+          h.div.class(styles.left).children(
+            h.div.class(styles.searchRow).children(
+              h.span.class(styles.searchBox).children(
+                h.span.class(classes(iconMasks.search, styles.searchIcon)).attr('aria-hidden', 'true'),
+                h.input
+                  .attr('id', 'picker-search')
+                  .class(styles.search)
+                  .attr('type', 'text')
+                  .attr('aria-label', 'Search models or accounts')
+                  .attr('placeholder', 'Search models or accounts…')
+                  .value(model.query)
+                  .on('input', ({ value }) => PickerMessage.Typed({ value }))
+                  .on('keydown', ({ key }) => (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Enter' ? PickerMessage.PressedKey({ key }) : undefined), {
+                    preventDefault: true,
+                  })
+                  .ref(PickerSearch),
+              ),
               h.button
                 .attr('type', 'button')
                 .attr('id', 'picker-close')
@@ -282,39 +673,49 @@ export const PickerPanel = PickerDef.make({
                 .on('click', PickerMessage.Dismissed())
                 .children('×'),
             ),
-          h.input
-            .attr('id', 'picker-search')
-            .class(styles.search)
-            .attr('type', 'text')
-            .attr('aria-label', 'Search agents and models')
-            .attr('placeholder', 'Search')
-            .value(model.query)
-            .on('input', ({ value }) => PickerMessage.Typed({ value }))
-            .on('keydown', ({ key }) => (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Enter' ? PickerMessage.PressedKey({ key }) : undefined), {
-              preventDefault: true,
-            })
-            .ref(PickerSearch),
-          h.p.class(overlayStyles.heading).children('Effort'),
-          effortRow,
+            ...(model.addingFallbackTo === ''
+              ? []
+              : [
+                  h.div
+                    .attr('id', 'picker-fallback-banner')
+                    .class(styles.banner)
+                    .children(
+                      h.span.class(truncate).children(`Pick a fallback for ${model.addingFallbackTo}`),
+                      h.button
+                        .attr('type', 'button')
+                        .class(styles.addFallback)
+                        .on('click', PickerMessage.ToggledAddFallback({ on: false }))
+                        .children('Cancel'),
+                    ),
+                ]),
+            h.div
+              .attr('id', 'picker-list')
+              .class(styles.list)
+              .attr('role', 'listbox')
+              .attr('aria-label', 'Models')
+              .children(
+                ...rows.map(rowView),
+                ...(rows.length === 0
+                  ? [
+                      h.p
+                        .attr('id', 'picker-empty')
+                        .class(overlayStyles.empty)
+                        .children(picker.loading ? 'Loading…' : 'No models or accounts match.'),
+                    ]
+                  : []),
+              ),
+            picker.error === ''
+              ? h.p.attr('id', 'picker-error')
+              : h.p.attr('id', 'picker-error').class(inlineError).attr('role', 'alert').children(picker.error),
+          ),
           h.div
-            .attr('id', 'picker-list')
-            .class(styles.list)
-            .attr('role', 'listbox')
-            .attr('aria-label', 'Agents and models')
-            .children(
-              ...group('Agents', 'agent'),
-              ...group('Models', 'model'),
-              ...(rows.length === 0
-                ? [
-                    h.p
-                      .attr('id', 'picker-empty')
-                      .class(overlayStyles.empty)
-                      .children(picker.loading ? 'Loading…' : 'No agents or models match.'),
-                  ]
-                : []),
-            ),
-          picker.error === '' ? h.p.attr('id', 'picker-error') : h.p.attr('id', 'picker-error').class(inlineError).attr('role', 'alert').children(picker.error),
+            .attr('id', 'picker-details')
+            .class(styles.right)
+            .children(...details()),
         ),
     )
   },
 })
+
+/** The picker on Effect UI: its reads and its one write go through the page's connection. */
+export const PickerPanel = PickerNoDeps.pipe(Component.provide([LoadDetails.layer, SaveChains.layer]))

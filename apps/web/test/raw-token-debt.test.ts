@@ -274,7 +274,6 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: 'src/web/views/islands/past-sessions-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
   { file: 'src/web/views/islands/skills-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
   { file: 'src/web/views/palette-component.ts', recipe: 'styles.row', property: 'padding', value: '7px 10px', count: 1 },
-  { file: 'src/web/views/picker-component.ts', recipe: 'styles.row', property: 'padding', value: '5px 8px', count: 1 },
   { file: 'src/web/views/plugin-manager-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
   { file: 'src/web/views/plugins-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
   // The phone sheets sit off the dock's own inset: an 8 px gutter each side.

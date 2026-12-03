@@ -6,7 +6,7 @@ import { describe, it } from '@effect/vitest'
 import type { AgentInfo } from '@maocode/agent-loop/contracts'
 import type { ModelInfo } from '@maocode/models/contracts'
 import { Effect } from 'effect'
-import { PickerEvents, PickerMessage, PickerPanel } from '../src/web/views/picker-component.ts'
+import { LoadDetails, PickerEvents, PickerMessage, PickerPanel, SaveChains } from '../src/web/views/picker-component.ts'
 import { type PickerFacts, pickerChannel } from '../src/web/views/picker-facts.ts'
 import { pickerInitial } from '../src/web/views/picker.ts'
 
@@ -15,7 +15,8 @@ import { pickerInitial } from '../src/web/views/picker.ts'
  * state published on the page's channel, drawn, and the keys, the query and the pick reported back.
  */
 
-const agent = (id: string, model: string | null = 'scripted/default'): AgentInfo => ({
+const agent = (id: string, model: string | null = 'scripted/default', modelChoices: AgentInfo['modelChoices'] = []): AgentInfo => ({
+  modelChoices,
   id,
   description: '',
   model,
@@ -47,6 +48,7 @@ describe('the picker draws the shell’s picker state', () => {
       pickerChannel.publish(facts())
       const s = yield* HtmlScene.make(PickerPanel, {})
       s.resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ accounts: [], chains: [] }))
       s.expect(Locator.attr('data-value', 'agent:default')).toHaveAttribute('data-selected', 'true')
       s.expect(Locator.attr('data-value', 'agent:default')).toHaveAttribute('data-active', 'true')
       s.expect(Locator.attr('data-value', 'model:anthropic/claude')).toHaveAttribute('disabled', '')
@@ -59,6 +61,7 @@ describe('the picker draws the shell’s picker state', () => {
       pickerChannel.publish(facts())
       const s = yield* HtmlScene.make(PickerPanel, {})
       s.resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ accounts: [], chains: [] }))
       s.keydown(Locator.attr('id', 'picker-search'), 'ArrowDown').emitted(PickerEvents.Moved({ key: 'agent:reviewer' }))
       s.subscription('facts', PickerMessage.Received({ facts: facts({ active: 'agent:reviewer' }) }))
       s.keydown(Locator.attr('id', 'picker-search'), 'Enter').emitted(PickerEvents.Ran({ key: 'agent:reviewer' }))
@@ -71,8 +74,54 @@ describe('the picker draws the shell’s picker state', () => {
       pickerChannel.publish(facts())
       const s = yield* HtmlScene.make(PickerPanel, {})
       s.resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(LoadDetails, PickerMessage.LoadedDetails({ accounts: [], chains: [] }))
       s.type(Locator.attr('id', 'picker-search'), 'zzz').emitted(PickerEvents.Typed({ value: 'zzz' }))
-      s.expect(Locator.attr('id', 'picker-empty')).toHaveText('No agents or models match.')
+      s.expect(Locator.attr('id', 'picker-empty')).toHaveText('No models or accounts match.')
+    }),
+  )
+
+  it.effect("DSH's panes: a CLI model wears its account and what is left, the details name it, and Add fallback saves a chain", () =>
+    Effect.gen(function* () {
+      const claude = agent('claude', null, [{ id: 'claude-opus-5-5', source: 'discovered', accounts: ['claude-work'], available: true }])
+      pickerChannel.publish({ ...facts({ agents: [agent('default'), claude] }), selectedAgent: 'claude', selectedModel: 'claude-opus-5-5' })
+      const s = yield* HtmlScene.make(PickerPanel, {})
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(
+        LoadDetails,
+        PickerMessage.LoadedDetails({ accounts: [{ id: 'claude-work', name: 'Claude Work', kind: 'claude', left: 73, window: 'Weekly' }], chains: [] }),
+      )
+      const row = Locator.attr('data-value', 'choice:claude:claude-opus-5-5')
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'row-account'))).toHaveText('CW')
+      s.expect(Locator.inside(row, Locator.attr('data-part', 'row-left'))).toHaveText('73%')
+      s.expect(row).toHaveAttribute('data-selected', 'true')
+      // The details follow the row under the pointer: the account and its weekly quota, and In use for the thread's model.
+      s.fire(row, 'mouseenter', {}).emitted(PickerEvents.Moved({ key: 'choice:claude:claude-opus-5-5' }))
+      s.subscription(
+        'facts',
+        PickerMessage.Received({
+          facts: {
+            ...facts({ agents: [agent('default'), claude], active: 'choice:claude:claude-opus-5-5' }),
+            selectedAgent: 'claude',
+            selectedModel: 'claude-opus-5-5',
+          },
+        }),
+      )
+      s.expect(Locator.attr('id', 'picker-details-head')).toHaveText('claude-opus-5-5Claude WorkIn use')
+      s.expect(Locator.attr('data-part', 'picker-accounts')).toHaveText('AccountWeekly quota leftClaude Work73%')
+      // A CLI's model has no models.fallbacks chain to edit; a native model does.
+      s.expect(Locator.attr('data-part', 'picker-fallbacks')).toBeAbsent()
+      s.subscription(
+        'facts',
+        PickerMessage.Received({
+          facts: { ...facts({ agents: [agent('default'), claude], active: 'model:scripted/alt' }), selectedAgent: 'claude', selectedModel: 'claude-opus-5-5' },
+        }),
+      )
+      s.click(Locator.attr('id', 'picker-add-fallback'))
+      s.expect(Locator.attr('id', 'picker-fallback-banner')).toHaveText('Pick a fallback for scripted/altCancel')
+      s.click(Locator.attr('data-value', 'agent:default'))
+      s.expectExact(SaveChains.make({ chains: [['scripted/alt', 'scripted/default']] })).resolve(SaveChains, PickerMessage.SavedChains({ error: '' }))
+      s.expect(Locator.attr('data-fallback', 'scripted/default')).toExist()
+      s.click(Locator.attr('data-effort', 'high')).emitted(PickerEvents.Effort({ effort: 'high' }))
     }),
   )
 })

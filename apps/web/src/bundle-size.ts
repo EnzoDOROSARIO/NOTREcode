@@ -205,8 +205,11 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  *
  * Initial 337 700 → 337 800 for the thread list's L2–L3: 337 682 → 337 690 B gz (the filters popover, after removing
  * the three selects) → 337 716 (subagents under their parent, the orphan and draft groups, the host on a row).
+ *
+ * Initial 337 800 → 338 400 for the model chip's maker marks (owner round 3, C3): 337 758 → 338 336 B gz. The chip draws
+ * on the first frame beside Send, so its five mask icons and their colour tokens cannot wait for the picker's chunk.
  */
-export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 337_800 } as const
+export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 338_400 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

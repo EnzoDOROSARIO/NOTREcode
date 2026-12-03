@@ -11,6 +11,7 @@ import { islands } from '../effect-ui/islands.ts'
 import { EmptyActions } from '../empty-actions.ts'
 import { scopedId, withIdScope } from '../id-scope.ts'
 import { iconMasks } from '../icons.ts'
+import { providerIcon } from '../views/provider-icon.ts'
 import type { KernelClient } from '../kernel-client.ts'
 import { viewer } from '../viewer.ts'
 import { maxPending } from '../views/attachments.ts'
@@ -245,7 +246,9 @@ export const makeShellView = (options: ShellViewOptions) => {
             .attr('aria-controls', 'model-picker')
             .on('click', ShellMessage.ToggledPicker())
             .children(
-              h.span.class(shellStyles.chipLabel).children(chipLabel),
+              // DSH's chip: the maker's mark before the model's name.
+              providerIcon(h, { agent: threadView.agent.id, provider: '', model: shownModel }),
+              h.span.class(shellStyles.chipLabel).attr('data-part', 'chip-label').children(chipLabel),
               ...(threadView.effort === '' ? [] : [h.span.class(shellStyles.chipEffort).children(`· ${effortLabel(threadView.effort)}`)]),
               h.i.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
             ),

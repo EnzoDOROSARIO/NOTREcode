@@ -62,7 +62,7 @@ describe('the thread header on a phone', () => {
           // Row two is the panel's controls: the model chip keeps a name in it instead of collapsing to a sliver.
           const chip = yield* box(page, '#model-chip')
           assert.isAtLeast(Math.round(chip.width), 88, 'the model chip keeps its label on a phone')
-          const label = yield* box(page, '#model-chip span')
+          const label = yield* box(page, '#model-chip [data-part="chip-label"]')
           assert.isAtLeast(Math.round(label.width), 40, 'the model name is drawn inside the chip')
           assert.isAtLeast(Math.round(chip.y), Math.round(title.y + title.height), 'the controls sit under the title, not beside it')
           yield* paths.shoot(page, 'thread-header-02-phone.png')

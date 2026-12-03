@@ -25,6 +25,10 @@ export interface PickerRow {
   readonly agentId: string
   readonly model: string
   readonly available: boolean
+  /** Who serves it: the provider of a native model, `''` for a CLI's. */
+  readonly provider: string
+  /** The AI accounts whose login runs it (a CLI's catalog names them); empty for a native model. */
+  readonly accounts: ReadonlyArray<string>
 }
 
 /** The agent or model a picked row means for the current thread: an agent keeps its own model, a model row keeps the agent. */
@@ -60,6 +64,8 @@ export class Picker {
       agentId: agent.id,
       model: agent.model ?? '',
       available: true,
+      provider: '',
+      accounts: [...new Set((agent.modelChoices ?? []).flatMap(choice => choice.accounts))],
     }))
     // An external agent's own catalog: each id is a pair with the runtime that serves it, so the row keeps that agent
     // (`choiceOfRow`) instead of landing a CLI's model on whatever agent the thread happens to run.
@@ -72,6 +78,8 @@ export class Picker {
         agentId: agent.id,
         model: choice.id,
         available: choice.available,
+        provider: '',
+        accounts: choice.accounts,
       })),
     )
     const models = input.models.map((model): PickerRow => ({
@@ -82,6 +90,8 @@ export class Picker {
       agentId: '',
       model: model.id,
       available: model.available,
+      provider: model.provider,
+      accounts: [],
     }))
     return [...agents.filter(matches), ...choices.filter(matches), ...models.filter(matches)]
   }
