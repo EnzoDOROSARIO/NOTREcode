@@ -1,11 +1,19 @@
 // @vitest-environment happy-dom
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import type { HarnessUpdatePlan, HarnessUpdateTarget } from '@maocode/ai-accounts/harness'
 import type { FleetPlan } from '@maocode/ai-accounts/harness'
 import { Effect } from 'effect'
-import { HarnessesEvents, HarnessesMessage, HarnessesNoDeps, LoadHarnesses, RunUpdate } from '../src/web/views/harnesses-component.ts'
+import {
+  AskHarnesses,
+  HarnessesEvents,
+  HarnessesMessage,
+  HarnessesNoDeps,
+  LoadHarnesses,
+  RunUpdate,
+  updateQuestion,
+} from '../src/web/views/harnesses-component.ts'
 
 /**
  * What Settings › Harnesses says *before* it touches a machine: one confirmation per plan, naming every row it will
@@ -71,35 +79,39 @@ const nix = target({
 })
 
 const byId = (id: string) => Locator.attr('id', id)
+
+/** The question the page dialog asks for this plan and this press: what the person reads before anything runs. */
+const asked = (plan: HarnessUpdatePlan, confirming: string) => {
+  const question = updateQuestion(plan, confirming)
+  return AskHarnesses.make({ kind: 'cli', title: question.title, body: question.body, confirmLabel: question.confirmLabel })
+}
 const loaded = (plan: HarnessUpdatePlan) => HarnessesMessage.Loaded({ plan, fleet: fleetOf(), fleetError: '' })
 
 describe('Settings › Harnesses: the plan a confirmation shows', () => {
   it.effect('scene: Update all lists each row it will change — version move, installer, command — and the Nix row it will not', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HarnessesNoDeps, {})
-      s.resolve(LoadHarnesses, loaded(planOf([claude, nix]))).click(byId('harnesses-update-all'))
+      const plan = planOf([claude, nix])
+      s.resolve(LoadHarnesses, loaded(plan)).click(byId('harnesses-update-all')).expectExact(asked(plan, '*'))
+      const body = updateQuestion(plan, '*').body
       // The row the plan will change: which versions, who installs it, and the exact command that runs.
-      s.expect(byId('harnesses-confirm-move-claude')).toHaveText('Claude Code 2.1.314 → 2.1.400')
-      s.expect(byId('harnesses-confirm-owner-claude')).toHaveText('installed by npm')
-      s.expect(byId('harnesses-confirm-argv-claude')).toHaveText('/usr/local/bin/npm install --global --ignore-scripts claude@2.1.400')
+      assert.include(body, 'Claude Code 2.1.314 → 2.1.400 · installed by npm')
+      assert.include(body, '$ /usr/local/bin/npm install --global --ignore-scripts claude@2.1.400')
       // The row it leaves alone: its own installer, named, with the step a person runs instead.
-      s.expect(byId('harnesses-confirm-row-opencode')).toBeAbsent()
-      s.expect(byId('harnesses-confirm-manual-opencode')).toHaveText(/OpenCode · Nix/u)
-      s.expect(byId('harnesses-confirm-manual-opencode')).toHaveText(/run nixapply, then re-read/u)
-      // Reading the plan is all the press did: no update is pending until the person confirms.
-      s.expectNone()
+      assert.notInclude(body, '$ nix')
+      assert.match(body, /OpenCode · Nix: .*run nixapply, then re-read/u)
+      // Reading the plan is all the press did: a no runs nothing.
+      s.resolve(AskHarnesses, HarnessesMessage.ClickedCancel()).expectNone()
     }),
   )
 
   it.effect('scene: one row confirms the same way — its versions, its installer, its command — and runs only after the press', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HarnessesNoDeps, {})
-      s.resolve(LoadHarnesses, loaded(planOf([claude]))).click(byId('harnesses-update-claude'))
-      s.expect(byId('harnesses-confirm-move-claude')).toHaveText('Claude Code 2.1.314 → 2.1.400')
-      s.expect(byId('harnesses-confirm-owner-claude')).toHaveText('installed by npm')
-      s.expect(byId('harnesses-confirm-argv-claude')).toHaveText(claude.argv.join(' '))
-      s.expectNone()
-      s.click(byId('harnesses-confirm-yes'))
+      const plan = planOf([claude])
+      s.resolve(LoadHarnesses, loaded(plan)).click(byId('harnesses-update-claude')).expectExact(asked(plan, 'claude'))
+      assert.include(updateQuestion(plan, 'claude').body, `Claude Code 2.1.314 → 2.1.400 · installed by npm\n$ ${claude.argv.join(' ')}`)
+      s.resolve(AskHarnesses, HarnessesMessage.ClickedConfirm())
         .expectExact(RunUpdate.make({ planId: 'plan-1', providers: ['claude'] }))
         .resolve(
           RunUpdate,
@@ -138,7 +150,6 @@ describe('Settings › Harnesses: the plan a confirmation shows', () => {
       s.resolve(LoadHarnesses, loaded(planOf([nix])))
         .expect(byId('harnesses-update-all'))
         .toBeAbsent()
-      s.expect(byId('harnesses-confirm')).toBeAbsent()
       s.expectNone()
     }),
   )

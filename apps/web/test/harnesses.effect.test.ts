@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import {
   type FleetMachine,
   type FleetPlan,
@@ -11,7 +11,16 @@ import {
   type HarnessUpdateReport,
 } from '@maocode/ai-accounts/harness'
 import { Effect } from 'effect'
-import { HarnessesEvents, HarnessesMessage, HarnessesNoDeps, LoadHarnesses, RunFleetUpdate, RunUpdate } from '../src/web/views/harnesses-component.ts'
+import {
+  AskHarnesses,
+  HarnessesEvents,
+  HarnessesMessage,
+  HarnessesNoDeps,
+  LoadHarnesses,
+  RunFleetUpdate,
+  RunUpdate,
+  updateQuestion,
+} from '../src/web/views/harnesses-component.ts'
 
 /**
  * Settings › Harnesses as scenes: one row per CLI, a button only where maocode can drive the installer, and two presses
@@ -141,6 +150,12 @@ const fleetOf = (machines: ReadonlyArray<FleetMachine> = []): FleetPlan => ({
 })
 
 const byId = (id: string) => Locator.attr('id', id)
+
+/** The question the page dialog asks for this plan and this press: what the person reads before anything runs. */
+const asked = (plan: HarnessUpdatePlan, confirming: string) => {
+  const question = updateQuestion(plan, confirming)
+  return AskHarnesses.make({ kind: 'cli', title: question.title, body: question.body, confirmLabel: question.confirmLabel })
+}
 const byRole = (role: 'button', name: string) => HtmlLocator.role(role, { name })
 /** The row after it was updated: the same CLI, now on the version the installer wrote. */
 const afterUpdate = planOf([{ ...claude, state: 'current', fromVersion: '2.1.400', targetVersion: '2.1.400', argv: [] }, nix, current])
@@ -182,19 +197,16 @@ describe('Harnesses on Effect UI', () => {
   it.effect('scene: one row needs two presses — the confirmation names the exact argv, then runs that plan for that CLI', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HarnessesNoDeps, {})
-      s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ fleet: fleetOf(), fleetError: '', plan: planOf([claude, codex]) }))
+      const plan = planOf([claude, codex])
+      s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ fleet: fleetOf(), fleetError: '', plan }))
         .click(byId('harnesses-update-claude'))
-        // The first press only asks: the block names what would run, and nothing is pending.
-        .expect(byId('harnesses-confirm'))
-        .toExist()
-        .expect(Locator.text(claude.argv.join(' ')))
-        .toExist()
-        .expect(Locator.text(claude.rollback))
-        .toExist()
-        .expect(byRole('button', 'Update this CLI'))
-        .toExist()
-      s.expectNone()
-      s.click(byId('harnesses-confirm-yes'))
+        // The first press only asks, in the page dialog: the question names what would run, and nothing runs before a yes.
+        .expectExact(asked(plan, 'claude'))
+      const question = updateQuestion(plan, 'claude')
+      assert.include(question.body, claude.argv.join(' '))
+      assert.include(question.body, claude.rollback)
+      assert.strictEqual(question.confirmLabel, 'Update this CLI')
+      s.resolve(AskHarnesses, HarnessesMessage.ClickedConfirm())
         .expectExact(RunUpdate.make({ planId: 'plan-1', providers: ['claude'] }))
         .resolve(RunUpdate, HarnessesMessage.Updated({ report: updatedReport(), plan: afterUpdate, fleet: fleetOf() }))
         .emitted(HarnessesEvents.Changed())
@@ -210,13 +222,12 @@ describe('Harnesses on Effect UI', () => {
   it.effect('scene: Update all is one plan and one confirmation, and runs every ready row it printed', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(HarnessesNoDeps, {})
-      s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ fleet: fleetOf(), fleetError: '', plan: planOf([claude, codex, nix]) }))
+      const plan = planOf([claude, codex, nix])
+      s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ fleet: fleetOf(), fleetError: '', plan }))
         .click(byId('harnesses-update-all'))
-        .expect(byId('harnesses-confirm'))
-        .toExist()
-        .expect(byRole('button', 'Update 2 CLIs'))
-        .toExist()
-      s.click(byId('harnesses-confirm-yes'))
+        .expectExact(asked(plan, '*'))
+      assert.strictEqual(updateQuestion(plan, '*').confirmLabel, 'Update 2 CLIs')
+      s.resolve(AskHarnesses, HarnessesMessage.ClickedConfirm())
         // No provider list: the plan's ready rows are the approved set, so a row cannot be added after the fact.
         .expectExact(RunUpdate.make({ planId: 'plan-1', providers: null }))
         .resolve(RunUpdate, HarnessesMessage.Updated({ report: updatedReport(), plan: afterUpdate, fleet: fleetOf() }))
@@ -233,11 +244,10 @@ describe('Harnesses on Effect UI', () => {
       const s = yield* HtmlScene.make(HarnessesNoDeps, {})
       s.resolve(LoadHarnesses, HarnessesMessage.Loaded({ fleet: fleetOf(), fleetError: '', plan: planOf([claude]) }))
         .click(byId('harnesses-update-claude'))
-        .click(byId('harnesses-confirm-no'))
-        .expect(byId('harnesses-confirm'))
-        .toBeAbsent()
+        .resolve(AskHarnesses, HarnessesMessage.ClickedCancel())
+        .expectNone()
         .click(byId('harnesses-update-claude'))
-      s.click(byId('harnesses-confirm-yes'))
+        .resolve(AskHarnesses, HarnessesMessage.ClickedConfirm())
         .expectExact(RunUpdate.make({ planId: 'plan-1', providers: ['claude'] }))
         .resolve(RunUpdate, HarnessesMessage.Failed({ message: 'This machine changed since the preview: claude. Nothing was updated.' }))
         .expect(HtmlLocator.role('alert'))
@@ -287,13 +297,8 @@ describe('Harnesses on Effect UI', () => {
         .expect(byRole('button', 'Update all machines'))
         .toExist()
         .click(byId('harnesses-update-all-machines'))
-        // The first press only asks: one machine would run its own installer, and nothing is pending yet.
-        .expect(byId('harnesses-fleet-confirm'))
-        .toExist()
-        .expect(byRole('button', 'Update 1'))
-        .toExist()
-      s.expectNone()
-      s.click(byId('harnesses-fleet-confirm-yes'))
+        // The press only asks, in the page dialog: one machine would run its own installer, and nothing runs before a yes.
+        .resolve(AskHarnesses, HarnessesMessage.ConfirmedFleet())
         .expectExact(RunFleetUpdate.make({ planId: 'fleet-plan-1' }))
         .resolve(
           RunFleetUpdate,

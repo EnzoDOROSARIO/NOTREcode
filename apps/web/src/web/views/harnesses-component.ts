@@ -14,7 +14,9 @@ import {
   providerLabels,
   VersionProvider,
 } from '@maocode/ai-accounts/harness'
-import { Context, Effect, Schema } from 'effect'
+import { Context, Effect, Layer, Schema } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { inlineError, settingsPanel } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
@@ -87,40 +89,6 @@ const styles = {
     '&[data-state="current"]': { backgroundColor: 'success-subtle', color: 'success-ink' },
   }),
   hint: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  argv: css.class({
-    margin: 0,
-    paddingBlock: 1,
-    paddingInline: 1.5,
-    borderRadius: 'md',
-    backgroundColor: 'bg-muted',
-    fontFamily: 'mono',
-    fontSize: 'sm',
-    overflowWrap: 'anywhere',
-    whiteSpace: 'pre-wrap',
-  }),
-  confirm: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'lg',
-    paddingBlock: 1.5,
-    paddingInline: 2,
-    backgroundColor: 'bg-raised',
-  }),
-  planRow: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1,
-    borderColor: 'border',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderRadius: 'md',
-    paddingBlock: 1,
-    paddingInline: 1.5,
-  }),
   notice: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', whiteSpace: 'pre-wrap' }),
   machines: css.class({ display: 'flex', flexDirection: 'column', gap: 2, marginBlockStart: '2' }),
 }
@@ -154,6 +122,8 @@ export const HarnessesMessage = UiSchema.TaggedEnum({
   ClickedUpdateAll: {},
   ClickedFleetAll: {},
   ClickedConfirm: {},
+  /** The person said yes to updating every enrolled machine in the page dialog. */
+  ConfirmedFleet: {},
   ClickedCancel: {},
   Failed: { message: Schema.String },
 })
@@ -270,7 +240,7 @@ const machinesBlock = (h: H, model: typeof HarnessesModel.Type, scope: string) =
           : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedFleetAll() })
               .attr('id', id('update-all-machines'))
               .class(buttonClasses.primarySm)
-              .children(model.fleetConfirming ? `Confirm ${ready.length}` : 'Update all machines'),
+              .children('Update all machines'),
       ),
       fleet === null || fleet.machines.length === 0
         ? null
@@ -278,31 +248,31 @@ const machinesBlock = (h: H, model: typeof HarnessesModel.Type, scope: string) =
             .attr('id', id('machine-rows'))
             .class(styles.rows)
             .children(...fleet.machines.map(row)),
-      model.fleetConfirming && fleet !== null
-        ? h.div
-            .attr('id', id('fleet-confirm'))
-            .class(styles.confirm)
-            .children(
-              h.p
-                .class(styles.hint)
-                .children(
-                  `Update ${ready.length} machine${ready.length === 1 ? '' : 's'}? Each one runs its own installer after checking the grant its owner issued here; nothing is installed from this machine.`,
-                ),
-              ...ready.map(machine => h.span.class(styles.hint).children(`${machine.peerId}: ${machine.hint}`)),
-              h.div.class(styles.actions).children(
-                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedFleetAll() })
-                  .attr('id', id('fleet-confirm-yes'))
-                  .class(buttonClasses.primarySm)
-                  .children(`Update ${ready.length}`),
-                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedCancel() })
-                  .attr('id', id('fleet-confirm-no'))
-                  .class(buttonClasses.secondarySm)
-                  .children('Cancel'),
-              ),
-            )
-        : null,
       model.fleetDone === '' ? null : h.pre.attr('id', id('fleet-done')).class(styles.notice).children(model.fleetDone),
     )
+}
+
+/** An update runs installers, so a person is asked first, in the page dialog: a yes runs the plan they read. */
+export class AskHarnesses extends Command.Service<AskHarnesses>()('harnesses/AskHarnesses', {
+  args: { kind: Schema.Literals(['cli', 'fleet']), title: Schema.String, body: Schema.String, confirmLabel: Schema.String },
+  success: HarnessesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return (input: { readonly kind: 'cli' | 'fleet'; readonly title: string; readonly body: string; readonly confirmLabel: string }) =>
+        askPerson<HarnessesMessage>(dialogs, {
+          plugin: 'harnesses',
+          title: input.title,
+          body: input.body,
+          confirmLabel: input.confirmLabel,
+          tone: 'primary',
+          yes: input.kind === 'cli' ? HarnessesMessage.ClickedConfirm() : HarnessesMessage.ConfirmedFleet(),
+          no: HarnessesMessage.ClickedCancel(),
+          busy: message => HarnessesMessage.Failed({ message }),
+        })
+    }),
+  )
 }
 
 export class LoadHarnesses extends Command.Service<LoadHarnesses>()('harnesses/LoadHarnesses', {
@@ -373,75 +343,43 @@ type H = Html.Tags<HarnessesMessage>
 const confirmedTargets = (plan: HarnessUpdatePlan, confirming: string) =>
   plan.targets.filter(target => target.state === 'ready' && (confirming === '*' || target.provider === confirming))
 
-const confirmBlock = (h: H, model: typeof HarnessesModel.Type, plan: HarnessUpdatePlan) => {
-  const targets = confirmedTargets(plan, model.confirming)
-  if (targets.length === 0) return null
-  // The rows this confirmation leaves alone, listed beside the ones it changes: their own installer owns them, so the
-  // step a person runs is the whole of what this panel can offer.
+/**
+ * What an update asks a person, in the page dialog: every row the press would change (the move, who installs it, the
+ * exact argv, what it does and how to undo it), then the rows it leaves to their own installer. Plain text: the dialog
+ * body is never Markdown, and it is clamped to what the dialog takes.
+ */
+export const updateQuestion = (plan: HarnessUpdatePlan, confirming: string) => {
+  const targets = confirmedTargets(plan, confirming)
   const staying = plan.targets.filter(target => target.state === 'manual')
-  return h.div
-    .attr('id', 'harnesses-confirm')
-    .class(styles.confirm)
-    .children(
-      h.p
-        .class(styles.hint)
-        .children(
-          targets.length === 1
-            ? `Update ${providerLabels[targets[0]?.provider ?? 'claude']}? This runs one installer on this machine.`
-            : `Update ${targets.length} CLIs? This runs one installer per CLI, one at a time.`,
-        ),
-      // Every row this press would change: the move, who installs it, the exact argv, and how to undo it.
-      ...targets.map(target =>
-        h.div
-          .attr('id', `harnesses-confirm-row-${target.provider}`)
-          .class(styles.planRow)
-          .children(
-            h.div
-              .class(styles.rowHead)
-              .children(
-                h.span.attr('id', `harnesses-confirm-move-${target.provider}`).children(`${providerLabels[target.provider]} ${versionMove(target)}`),
-                h.span.attr('id', `harnesses-confirm-owner-${target.provider}`).class(styles.hint).children(`installed by ${ownerLabels[target.installOwner]}`),
-              ),
-            h.pre.attr('id', `harnesses-confirm-argv-${target.provider}`).class(styles.argv).children(target.argv.join(' ')),
-            h.span.class(styles.hint).children(target.effects),
-            h.span.class(styles.hint).children(target.rollback),
-          ),
-      ),
-      staying.length === 0
-        ? null
-        : h.div
-            .attr('id', 'harnesses-confirm-staying')
-            .class(styles.planRow)
-            .children(
-              h.p
-                .class(styles.hint)
-                .children(
-                  staying.length === 1
-                    ? `1 row stays manual: maocode does not drive its installer.`
-                    : `${staying.length} rows stay manual: maocode does not drive their installers.`,
-                ),
-              ...staying.map(target =>
-                h.div
-                  .attr('id', `harnesses-confirm-manual-${target.provider}`)
-                  .class(styles.facts)
-                  .children(
-                    h.span.children(`${providerLabels[target.provider]} · ${ownerLabels[target.installOwner]}`),
-                    h.span.class(styles.hint).children(target.hint),
-                  ),
-              ),
-            ),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedConfirm() })
-          .attr('id', 'harnesses-confirm-yes')
-          .class(buttonClasses.primarySm)
-          .children(targets.length === 1 ? 'Update this CLI' : `Update ${targets.length} CLIs`),
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedCancel() })
-          .attr('id', 'harnesses-confirm-no')
-          .class(buttonClasses.secondarySm)
-          .children('Cancel'),
-      ),
-    )
+  const lines = [
+    targets.length === 1 ? 'This runs one installer on this machine.' : 'This runs one installer per CLI, one at a time.',
+    ...targets.flatMap(target => [
+      '',
+      `${providerLabels[target.provider]} ${versionMove(target)} · installed by ${ownerLabels[target.installOwner]}`,
+      `$ ${target.argv.join(' ')}`,
+      target.effects,
+      target.rollback,
+    ]),
+    ...(staying.length === 0
+      ? []
+      : [
+          '',
+          staying.length === 1
+            ? '1 row stays manual: maocode does not drive its installer.'
+            : `${staying.length} rows stay manual: maocode does not drive their installers.`,
+          ...staying.map(target => `${providerLabels[target.provider]} · ${ownerLabels[target.installOwner]}: ${target.hint}`),
+        ]),
+  ]
+  return {
+    targets: targets.length,
+    title: targets.length === 1 ? `Update ${providerLabels[targets[0]?.provider ?? 'claude']}?` : `Update ${targets.length} CLIs?`,
+    body: clamp(lines.join('\n')),
+    confirmLabel: targets.length === 1 ? 'Update this CLI' : `Update ${targets.length} CLIs`,
+  }
 }
+
+/** The dialog takes 2000 characters of body: a longer plan keeps its head and says the rest is in the panel. */
+const clamp = (text: string) => (text.length <= 2000 ? text : `${text.slice(0, 1940).trimEnd()}\n… the rest of the plan is in Settings › Harnesses.`)
 
 export const HarnessesNoDeps = HarnessesDef.make({
   init: $ =>
@@ -456,16 +394,49 @@ export const HarnessesNoDeps = HarnessesDef.make({
     FleetUpdated: ($, { report, fleet }) =>
       $.evolve({ fleet, busy: false, fleetConfirming: false, fleetDone: fleetOutcomeLine(report), error: '' }).emit(HarnessesEvents.Changed()),
     // "Update all machines" asks first: one plan, one confirmation, every machine whose owner granted this installation.
-    ClickedFleetAll: $ =>
+    ClickedFleetAll: $ => {
+      const fleet = $.model.fleet
+      if (fleet === null) return $.evolve({})
+      const ready = fleet.machines.filter(machine => machine.state === 'ready')
+      return $.evolve({ fleetConfirming: true, done: '', fleetDone: '', error: '' }).run(
+        AskHarnesses.make({
+          kind: 'fleet',
+          title: `Update ${ready.length} machine${ready.length === 1 ? '' : 's'}?`,
+          body: clamp(
+            [
+              'Each one runs its own installer after checking the grant its owner issued here; nothing is installed from this machine.',
+              ...ready.map(machine => `${machine.peerId}: ${machine.hint}`),
+            ].join('\n'),
+          ),
+          confirmLabel: `Update ${ready.length}`,
+        }),
+      )
+    },
+    ConfirmedFleet: $ =>
       $.model.fleetConfirming && $.model.fleet !== null
         ? $.evolve({ busy: true }).run(RunFleetUpdate.make({ planId: $.model.fleet.planId }))
-        : $.evolve({ fleetConfirming: true, done: '', fleetDone: '', error: '' }),
-    ClickedUpdate: ($, { provider }) => $.evolve({ confirming: provider, done: '', error: '' }),
-    // "Update all" asks first, then confirms: one plan, one confirmation, every ready row it printed.
-    ClickedUpdateAll: $ =>
-      $.model.confirming === '*' && $.model.plan !== null
-        ? $.evolve({ busy: true }).run(RunUpdate.make({ planId: $.model.plan.planId, providers: null }))
-        : $.evolve({ confirming: '*', done: '', error: '' }),
+        : $.evolve({ fleetConfirming: false }),
+    // One row's Update, or "Update all": one plan, one question in the page dialog naming every row it would change.
+    ClickedUpdate: ($, { provider }) => {
+      const plan = $.model.plan
+      if (plan === null) return $.evolve({})
+      const question = updateQuestion(plan, provider)
+      return question.targets === 0
+        ? $.evolve({})
+        : $.evolve({ confirming: provider, done: '', error: '' }).run(
+            AskHarnesses.make({ kind: 'cli', title: question.title, body: question.body, confirmLabel: question.confirmLabel }),
+          )
+    },
+    ClickedUpdateAll: $ => {
+      const plan = $.model.plan
+      if (plan === null) return $.evolve({})
+      const question = updateQuestion(plan, '*')
+      return question.targets === 0
+        ? $.evolve({})
+        : $.evolve({ confirming: '*', done: '', error: '' }).run(
+            AskHarnesses.make({ kind: 'cli', title: question.title, body: question.body, confirmLabel: question.confirmLabel }),
+          )
+    },
     // The confirmation the person just read: that row, or every ready row when the plan lists several.
     ClickedConfirm: $ => {
       const plan = $.model.plan
@@ -520,7 +491,6 @@ export const HarnessesNoDeps = HarnessesDef.make({
                 .attr('id', id(`hint-${target.provider}`))
                 .class(styles.hint)
                 .children(target.hint),
-          model.confirming === target.provider && plan !== null ? confirmBlock(h, model, plan) : null,
         )
     }
     return h.section
@@ -542,7 +512,7 @@ export const HarnessesNoDeps = HarnessesDef.make({
               : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedUpdateAll() })
                   .attr('id', id('update-all'))
                   .class(buttonClasses.primarySm)
-                  .children(model.confirming === '*' ? `Confirm ${ready.length}` : 'Update all'),
+                  .children('Update all'),
           ),
         ),
         plan === null
@@ -551,7 +521,6 @@ export const HarnessesNoDeps = HarnessesDef.make({
               .attr('id', id('rows'))
               .class(styles.rows)
               .children(...plan.targets.map(row)),
-        model.confirming === '*' && plan !== null ? confirmBlock(h, model, plan) : null,
         machinesBlock(h, model, scope),
         model.done === '' ? null : h.pre.attr('id', id('done')).class(styles.notice).children(model.done),
         model.error === ''
@@ -565,4 +534,6 @@ export const HarnessesNoDeps = HarnessesDef.make({
 })
 
 /** Harnesses on Effect UI: its Commands read and write through the page's connection, provided by the island. */
-export const Harnesses = HarnessesNoDeps.pipe(Component.provide([LoadHarnesses.layer, RunUpdate.layer, RunFleetUpdate.layer]))
+export const Harnesses = HarnessesNoDeps.pipe(
+  Component.provide([LoadHarnesses.layer, RunUpdate.layer, RunFleetUpdate.layer, AskHarnesses.layer.pipe(Layer.provide(PageDialog.layer))]),
+)
