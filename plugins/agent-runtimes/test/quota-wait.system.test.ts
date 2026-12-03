@@ -24,8 +24,16 @@ interface Asked {
   readonly required: string | null
 }
 
-/** What one strict check answers: an account that proves headroom, a plan spent until a reset, or a final refusal. */
-type Admission = { readonly _tag: 'ready' } | { readonly _tag: 'spent'; readonly until: number } | { readonly _tag: 'refused' }
+/**
+ * What one strict check answers: an account that proves headroom, a plan spent until a reset, or a final refusal. A reset
+ * `after` milliseconds is read off the clock when the seam answers, not when the case began: on a loaded machine the boot
+ * alone can outlast a short margin, and a reset already due never parks the run.
+ */
+type Admission =
+  | { readonly _tag: 'ready' }
+  | { readonly _tag: 'spent'; readonly until: number }
+  | { readonly _tag: 'spent'; readonly after: number }
+  | { readonly _tag: 'refused' }
 
 interface Script {
   /** The account the seam leases when a check proves headroom. */
@@ -49,6 +57,8 @@ const quotaAccounts = (input: {
   readonly probes: Ref.Ref<ReadonlyArray<Admission>>
   readonly asked: Ref.Ref<ReadonlyArray<Asked>>
   readonly refused: Ref.Ref<ReadonlyArray<string>>
+  /** Every reset the seam named, in order. */
+  readonly resets: Ref.Ref<ReadonlyArray<number>>
 }) =>
   definePlugin({
     id: 'fixture-quota-accounts',
@@ -86,12 +96,17 @@ const quotaAccounts = (input: {
             const [next, ...rest] = scripted
             if (next === undefined) return yield* refuse('no account is configured', 'Add one with accounts.add, then retry the turn.', null)
             if (rest.length > 0) yield* Ref.set(input.probes, rest)
-            if (next._tag === 'spent')
+            if (next._tag === 'spent') {
+              const until = 'until' in next ? next.until : (yield* Clock.currentTimeMillis) + next.after
+              // The repeating last answer names the same instant every time, as a reading nobody refreshed does.
+              if (rest.length === 0) yield* Ref.set(input.probes, [{ _tag: 'spent', until }])
+              yield* Ref.update(input.resets, list => [...list, until])
               return yield* refuse(
-                `the ${script.account} plan is spent until ${new Date(next.until).toISOString()}`,
+                `the ${script.account} plan is spent until ${new Date(until).toISOString()}`,
                 'Wait for that reset, or add another account with accounts.add.',
-                next.until,
+                until,
               )
+            }
             if (next._tag === 'refused')
               return yield* refuse('the quota reading is unknown, so no headroom is proven', 'Read it once with accounts.quota, then retry the turn.', null)
             return lease(script.account, host)
@@ -149,6 +164,7 @@ interface Fixture {
   readonly probes: Ref.Ref<ReadonlyArray<Admission>>
   readonly asked: Ref.Ref<ReadonlyArray<Asked>>
   readonly refused: Ref.Ref<ReadonlyArray<string>>
+  readonly resets: Ref.Ref<ReadonlyArray<number>>
 }
 
 /**
@@ -165,10 +181,13 @@ const boot = (
     const probes = yield* Ref.make<ReadonlyArray<Admission>>([])
     const asked = yield* Ref.make<ReadonlyArray<Asked>>([])
     const refused = yield* Ref.make<ReadonlyArray<string>>([])
-    const accounts = quotaAccounts({ script: options.script, profiles: `${dirs.home}/profiles`, probes, asked, refused })
+    const resets = yield* Ref.make<ReadonlyArray<number>>([])
+    const accounts = quotaAccounts({ script: options.script, profiles: `${dirs.home}/profiles`, probes, asked, refused, resets })
     yield* session(
       { ...dirs, mode: 'claude', plugins: [accounts] },
-      use({ dirs, probes, asked, refused }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, installation(dirs.home, options.strict !== false))),
+      use({ dirs, probes, asked, refused, resets }).pipe(
+        Effect.provideService(ConfigProvider.ConfigProvider, installation(dirs.home, options.strict !== false)),
+      ),
     )
   })
 
@@ -177,10 +196,10 @@ describe.concurrent('a strict external turn waits for quota before it starts a C
     Effect.gen(function* () {
       yield* boot({ script: { account: 'claude-ok' } }, fixture =>
         Effect.gen(function* () {
-          // A reset four hundred milliseconds out: the turn parks on it, and the run's own timer ends the wait.
-          const until = (yield* Clock.currentTimeMillis) + 400
-          yield* Ref.set(fixture.probes, [{ _tag: 'spent', until }, { _tag: 'ready' }])
+          // A reset one second after the check: the turn parks on it, and the run's own timer ends the wait.
+          yield* Ref.set(fixture.probes, [{ _tag: 'spent', after: 1_000 }, { _tag: 'ready' }])
           const { threadId, started: run } = yield* startTurn('first')
+          const until = (yield* Ref.get(fixture.resets))[0] ?? null
           // Nothing is started while every account is spent: the run parks on the reset it was given.
           assert.strictEqual(run.state, 'waiting', (yield* detailOf(run.runId)).reason ?? '')
           const parked = yield* detailOf(run.runId)
@@ -245,8 +264,7 @@ describe.concurrent('a strict external turn waits for quota before it starts a C
       yield* boot({ script: { account: 'claude-ok' } }, fixture =>
         Effect.gen(function* () {
           // The reset the seam names does not refresh the reading: the same instant comes back, already due.
-          const until = (yield* Clock.currentTimeMillis) + 300
-          yield* Ref.set(fixture.probes, [{ _tag: 'spent', until }])
+          yield* Ref.set(fixture.probes, [{ _tag: 'spent', after: 1_000 }])
           const { threadId, started: run } = yield* startTurn('still spent')
           assert.strictEqual(run.state, 'waiting')
           const done = yield* settled(run.runId)
@@ -420,14 +438,14 @@ describe.concurrent('a wait recorded on disk', () => {
       const probes = yield* Ref.make<ReadonlyArray<Admission>>([])
       const asked = yield* Ref.make<ReadonlyArray<Asked>>([])
       const refused = yield* Ref.make<ReadonlyArray<string>>([])
-      const accounts = quotaAccounts({ script: { account: 'claude-ok' }, profiles: `${dirs.home}/profiles`, probes, asked, refused })
+      const resets = yield* Ref.make<ReadonlyArray<number>>([])
+      const accounts = quotaAccounts({ script: { account: 'claude-ok' }, profiles: `${dirs.home}/profiles`, probes, asked, refused, resets })
       const plugins = [accounts]
       const parked = yield* session(
         { ...dirs, mode: 'claude', plugins },
         Effect.gen(function* () {
-          // A reset one second out: the wait is journaled before this process ends and fires in the next one.
-          const until = (yield* Clock.currentTimeMillis) + 1_000
-          yield* Ref.set(probes, [{ _tag: 'spent', until }])
+          // A reset two seconds after the check: the wait is journaled before this process ends and fires in the next one.
+          yield* Ref.set(probes, [{ _tag: 'spent', after: 2_000 }])
           const kernel = yield* Kernel
           const thread = yield* kernel.invoke(threadsCreate, { title: 'restart' })
           yield* post(thread.id, 'after a restart')
