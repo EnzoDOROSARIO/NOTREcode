@@ -86,6 +86,8 @@ export interface PageUrlState {
   readonly sort: ThreadSort
   readonly filter: ThreadFilter
   readonly group: ThreadGroup
+  /** The thread list's project: its path, or `''` for every project. */
+  readonly project: string
   readonly board: boolean
   readonly boardFilter: BoardFilter
   readonly usageBy: UsageChartBy
@@ -121,6 +123,7 @@ const initial: PageUrlState = {
   sort: 'recent',
   filter: 'all',
   group: 'state',
+  project: '',
   board: false,
   boardFilter: 'all',
   usageBy: 'provider',
@@ -175,6 +178,7 @@ export class PageUrl {
       sort: decoded(ThreadSort, raw(params, 'sort'), initial.sort),
       filter: decoded(ThreadFilter, raw(params, 'filter'), initial.filter),
       group: decoded(ThreadGroup, raw(params, 'group'), initial.group),
+      project: raw(params, 'project'),
       board: params.get('board') === '1',
       boardFilter: decoded(BoardFilter, raw(params, 'boardFilter'), initial.boardFilter),
       usageBy: decoded(UsageChartBy, raw(params, 'usageBy'), initial.usageBy),

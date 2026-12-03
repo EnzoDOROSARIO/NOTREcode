@@ -71,7 +71,7 @@ describe('the thread list archived view', () => {
           const actions = rowOf(page, 'Archived thread').locator('[data-row-actions]')
           yield* Effect.promise(() => actions.click())
           yield* Effect.promise(() => menuItem(page, 'Restore').waitFor({ state: 'visible', timeout: 5_000 }))
-          assert.strictEqual(yield* count(page, '#threads [role="menuitem"]'), 5, 'Rename, Fork, Restore, Open to the side and Purge')
+          assert.strictEqual(yield* count(page, '#threads [role="menuitem"]'), 6, 'Copy link, Rename, Fork, Restore, Open to the side and Purge')
           yield* paths.shoot(page, 'thread-list-archived-desktop-02-menu.png')
 
           // The filter is in the URL, so a reload comes back to the Archived view rather than to All: the control reads

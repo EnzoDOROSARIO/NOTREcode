@@ -21,8 +21,8 @@ result that the owning plugin contributes, every action is a page command, every
 | TL1   | ✓     | `tl-1-facts` (`b7dc7b91c`) | `threads.facts` and the four plugins' finalizers; tests per plugin. |
 | TL2   | ✓     | `tl-2-marks` (`e02d04870`) | `threads.mark` / `threads.marks` (pin, done, snooze until). |
 | TL3   | ✓     | `tl-3-sections` (`db2224cf9`) | Sections (Pinned, Active, Idle, Done, Archived; Done and Archived folded; `?group=project` keeps the project groups, chosen in a "By state / By project" select), the two-line row (state glyph, title, "N notified", age; project avatar, activity or project, jobs, subagents), failed rows tinted with Review; facts read per page in a subscription. Missing: the workspace and host on line two (no fact carries them yet); counts are of the loaded page. |
-| TL4   | ◐     | `tl-4-row-menu` | Hover Done (↺ on a done row) and the `⋯` menu: Pin/Unpin, Mark done/Not done, Snooze an hour / until tomorrow / Wake, Mark unread, Copy link, then Rename, Fork, Archive, Open to the side. Missing: a right-click context menu and DSH's long tail (Open in, Mute, Notify when finished, Move to group, Export). |
-| TL5   | ○     | `tl-5-pickers` | The project picker with search; the filters popover (presets with counts). |
+| TL4   | ◐     | `tl-4-row-menu` (`a9591d3be`) | Hover Done (↺ on a done row) and the `⋯` menu: Pin/Unpin, Mark done/Not done, Snooze an hour / until tomorrow / Wake, Mark unread, Copy link, then Rename, Fork, Archive, Open to the side. Missing: a right-click context menu and DSH's long tail (Open in, Mute, Notify when finished, Move to group, Export). |
+| TL5   | ◐     | `tl-5-project-picker` | The project picker: "All projects ▾" over the list, a popover with a search and every project the list has shown (avatar and folder), the pick read server-side (`threads.list { project }`) and kept in the address bar (`?project=`). Next: the filters popover (presets with counts, sort and group inside). |
 | SB1…  | ○     | `sb-*` | The status bar (brief item 2), planned once TL5 lands. |
 
-Resume here: TL5 (project picker with search, filters popover).
+Resume here: TL5b, the filters popover.

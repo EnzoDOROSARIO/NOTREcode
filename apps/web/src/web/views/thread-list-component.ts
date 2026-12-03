@@ -94,8 +94,12 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ReceivedPage: { threads: Schema.Array(Thread), next: Schema.NullOr(Schema.String), append: Schema.Boolean },
   TypedQuery: { value: Schema.String },
   ClearedQuery: {},
-  UrlState: { q: Schema.String, sort: ThreadSort, filter: ThreadFilter, group: ThreadGroup },
+  UrlState: { q: Schema.String, sort: ThreadSort, filter: ThreadFilter, group: ThreadGroup, project: Schema.String },
   ChoseGroup: { group: ThreadGroup },
+  /** DSH's project picker: open or close it, type in its search, pick a project (`''` for every project). */
+  ToggledProjectMenu: {},
+  TypedProjectQuery: { value: Schema.String },
+  ChoseProject: { project: Schema.String },
   /** The row menu's marks (DSH's Pin, Done, Snooze, Mark unread): the reader's own, through `threads.mark`. */
   MarkThread: { threadId: Schema.String, mark: Schema.Literals(['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread']) },
   Marked: { threadId: Schema.String },
@@ -203,16 +207,22 @@ interface ListInput {
   readonly limit: number
   cursor?: string
   includeArchived?: boolean
+  project?: string
 }
 
 /**
  * One `threads.list` input: the page size, the cursor when there is one, and `includeArchived` only for the Archived
  * view. Built field by field so an absent field stays absent instead of arriving as an explicit `undefined`.
  */
-const listInput = (options: { readonly cursor?: string | undefined; readonly includeArchived?: boolean | undefined }): ListInput => {
+const listInput = (options: {
+  readonly cursor?: string | undefined
+  readonly includeArchived?: boolean | undefined
+  readonly project?: string | undefined
+}): ListInput => {
   const input: ListInput = { limit: pageSize }
   if (options.cursor !== undefined) input.cursor = options.cursor
   if (options.includeArchived === true) input.includeArchived = true
+  if (options.project !== undefined && options.project !== '') input.project = options.project
   return input
 }
 
@@ -222,14 +232,26 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
     append: Schema.Boolean,
     /** The Archived view is the only one that asks for them: `threads.list` hides archived threads by default. */
     includeArchived: Schema.optionalKey(Schema.Boolean),
+    /** The project picker's choice: `threads.list` reads that project's threads only. */
+    project: Schema.optionalKey(Schema.String),
   },
   success: ThreadListMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ cursor, append, includeArchived }: { readonly cursor?: string; readonly append: boolean; readonly includeArchived?: boolean }) =>
-        client.invoke(threadsList, listInput({ cursor, includeArchived })).pipe(
+      return ({
+        cursor,
+        append,
+        includeArchived,
+        project,
+      }: {
+        readonly cursor?: string
+        readonly append: boolean
+        readonly includeArchived?: boolean
+        readonly project?: string
+      }) =>
+        client.invoke(threadsList, listInput({ cursor, includeArchived, project })).pipe(
           Effect.map(page => ThreadListMessage.ReceivedPage({ threads: page.threads, next: page.next, append })),
           Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
         )
@@ -241,11 +263,28 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
  * The page read a filter draws: the Archived view asks `threads.list` for archived threads, every other view asks for
  * the plain page. Returning the same args an unfiltered reload always sent keeps the rest of the list unchanged.
  */
-const pageRequest = (filter: ThreadFilter) => (filter === 'archived' ? { append: false, includeArchived: true } : { append: false })
+/** `LoadThreadsPage`'s args, built field by field so an absent field stays absent. */
+interface PageRequest {
+  readonly append: boolean
+  cursor?: string
+  includeArchived?: boolean
+  project?: string
+}
+
+const pageRequest = (filter: ThreadFilter, project = '') => {
+  const request: PageRequest = { append: false }
+  if (filter === 'archived') request.includeArchived = true
+  if (project !== '') request.project = project
+  return request
+}
 
 /** The next page's request: the cursor, and the archived threads only in the view that draws them. */
-const moreRequest = (filter: ThreadFilter, cursor: string) =>
-  filter === 'archived' ? { cursor, append: true, includeArchived: true } : { cursor, append: true }
+const moreRequest = (filter: ThreadFilter, cursor: string, project = '') => {
+  const request: PageRequest = { cursor, append: true }
+  if (filter === 'archived') request.includeArchived = true
+  if (project !== '') request.project = project
+  return request
+}
 
 /** Whether two filters draw from different pages: only the Archived view asks `threads.list` for archived threads. */
 const crossesArchive = (from: ThreadFilter, to: ThreadFilter): boolean => (from === 'archived') !== (to === 'archived')
@@ -787,6 +826,45 @@ const styles = {
   avatarWarning: css.class({ backgroundColor: 'warning-subtle', color: 'warning-ink' }),
   /** A thread whose last turn failed: tinted, with Review where its project was. */
   rowFailed: css.class({ backgroundColor: 'danger-subtle' }),
+  // The picker's search has no icon beside it: its text starts where the rows' do.
+  pickerSearch: css.class({ paddingLeft: 1.25 }),
+  pickerBox: css.class({ position: 'relative', flex: 'none', marginBottom: 1 }),
+  picker: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    width: '100%',
+    height: '32px',
+    paddingInline: 1.25,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'bg-hover',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    phone: { height: '44px' },
+  }),
+  pickerMenu: css.class({
+    position: 'absolute',
+    zIndex: 5,
+    top: 'calc(100% + 4px)',
+    left: 0,
+    right: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.5,
+    maxHeight: '50vh',
+    overflowY: 'auto',
+    padding: 0.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+  }),
   quickDone: css.class({
     minWidth: '28px',
     minHeight: '28px',
@@ -995,6 +1073,11 @@ const ThreadListDef = Html.component({
     sort: ThreadSort,
     filter: ThreadFilter,
     group: ThreadGroup,
+    project: Schema.String,
+    projectMenu: Schema.Boolean,
+    projectQuery: Schema.String,
+    /** Every project a page of every project showed: what the picker offers once one project narrows the list. */
+    projects: Schema.Array(Schema.String),
     /** The rows' facts by thread id; a row without any is drawn from its thread alone. */
     facts: Schema.Record(Schema.String, Facts),
     /** Bumped when a turn moves: the facts are read again. */
@@ -1052,6 +1135,10 @@ export const ThreadListNoDeps = ThreadListDef.make({
       sort: PageUrl.read().sort,
       filter: PageUrl.read().filter,
       group: PageUrl.read().group,
+      project: PageUrl.read().project,
+      projectMenu: false,
+      projectQuery: '',
+      projects: PageUrl.read().project === '' ? [] : [PageUrl.read().project],
       facts: {},
       factsVersion: 0,
       hits: [],
@@ -1073,7 +1160,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
       selected: [],
       batch: null,
     }).run(
-      LoadThreadsPage.make(pageRequest(PageUrl.read().filter)),
+      LoadThreadsPage.make(pageRequest(PageUrl.read().filter, PageUrl.read().project)),
       ReadClock.make(),
       ...(PageUrl.read().q.trim() === '' ? [] : [SearchThreads.make({ query: PageUrl.read().q })]),
     ),
@@ -1181,7 +1268,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
     // Only this thread's own Undo goes with it, since it no longer has anything to undo: a toast about another
     // thread, or a plugin's `api.toast`, is not this restore's to dismiss and keeps its five seconds.
     Unarchived: ($, { threadId }) =>
-      $.evolve({ toast: $.model.toast?.unarchive === threadId ? null : $.model.toast }).run(LoadThreadsPage.make(pageRequest($.model.filter))),
+      $.evolve({ toast: $.model.toast?.unarchive === threadId ? null : $.model.toast }).run(LoadThreadsPage.make(pageRequest($.model.filter, $.model.project))),
     // The archived row's own Purge: it opens a question about that row, and closes the menu that asked it.
     BeganPurge: ($, { threadId, title }) => $.evolve({ menu: '', renaming: null }).run(AskPurge.make({ threadId, title })),
     CancelledPurge: ($, { threadId }) => $.evolve({}).run(returnFocus(threadId)),
@@ -1198,7 +1285,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
         hits: purged ? $.model.hits.filter(hit => hit.thread.id !== threadId) : $.model.hits,
         activity: purged ? withRunState($.model.activity, threadId, null) : $.model.activity,
       })
-      return next.run(ExpireToast.make({ id: toasted.toast.id }), LoadThreadsPage.make(pageRequest($.model.filter)))
+      return next.run(ExpireToast.make({ id: toasted.toast.id }), LoadThreadsPage.make(pageRequest($.model.filter, $.model.project)))
     },
     ToggledSelecting: $ => $.evolve({ selecting: !$.model.selecting, selected: [] }),
     ToggledSelection: ($, { threadId }) => {
@@ -1237,7 +1324,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
       })
       // The shell hears one `Archived` per affected row, so it closes exactly the tabs those rows owned.
       const withEvents = archived.length === 0 ? next : next.emit(...archived.map(threadId => ThreadListEvents.Archived({ threadId })))
-      return withEvents.run(LoadThreadsPage.make(pageRequest($.model.filter)))
+      return withEvents.run(LoadThreadsPage.make(pageRequest($.model.filter, $.model.project)))
     },
     UndoSelected: $ =>
       $.model.batch === null || $.model.batch.undo.length === 0
@@ -1260,13 +1347,26 @@ export const ThreadListNoDeps = ThreadListDef.make({
       // Nothing left to restore: the notice has said what it came to say and goes. A refusal keeps its ids, so the
       // person can press Undo again instead of hunting the row down in the Archived view.
       return $.evolve({ batch: remaining.length === 0 && refusedThreadId === null ? null : { message, undo: remaining } }).run(
-        LoadThreadsPage.make(pageRequest($.model.filter)),
+        LoadThreadsPage.make(pageRequest($.model.filter, $.model.project)),
       )
     },
     DismissedBatch: $ => $.evolve({ batch: null }),
-    Refresh: $ => $.evolve({}).run(LoadThreadsPage.make(pageRequest($.model.filter))),
+    Refresh: $ => $.evolve({}).run(LoadThreadsPage.make(pageRequest($.model.filter, $.model.project))),
     ReceivedPage: ($, { threads, next, append }) =>
-      $.evolve({ threads: append ? mergePage($.model.threads, threads) : threads, next, loadingMore: false, error: '' }).run(ReadClock.make()),
+      $.evolve({
+        threads: append ? mergePage($.model.threads, threads) : threads,
+        next,
+        loadingMore: false,
+        error: '',
+        projects: [...new Set([...$.model.projects, ...threads.flatMap(thread => (thread.project === null ? [] : [thread.project]))])].sort(),
+      }).run(ReadClock.make()),
+    ToggledProjectMenu: $ => $.evolve({ projectMenu: !$.model.projectMenu, projectQuery: '' }),
+    TypedProjectQuery: ($, { value }) => $.evolve({ projectQuery: value }),
+    ChoseProject: ($, { project }) => {
+      PageUrl.write({ project: project === '' ? null : project }, 'push')
+      const next = $.evolve({ project, projectMenu: false, projectQuery: '', selected: [] })
+      return project === $.model.project ? next : next.run(LoadThreadsPage.make(pageRequest($.model.filter, project)))
+    },
     TypedQuery: ($, { value }) => {
       searchWriter.schedule(value)
       return $.evolve({ query: value, hits: [], searching: value.trim() !== '', error: '', selected: [] }).run(
@@ -1278,20 +1378,22 @@ export const ThreadListNoDeps = ThreadListDef.make({
       PageUrl.write({ q: null })
       return $.evolve({ query: '', hits: [], searching: false, error: '', selected: [] })
     },
-    UrlState: ($, { q, sort, filter, group }) => {
+    UrlState: ($, { q, sort, filter, group, project }) => {
       searchWriter.cancel()
       const next = $.evolve({
         query: q,
         sort,
         filter,
         group,
+        project,
         hits: [],
         searching: q.trim() !== '',
         selected: [],
         selecting: filter === 'archived' ? false : $.model.selecting,
       })
       // Back and Forward cross the same boundary the filter's own control does.
-      const reloaded = crossesArchive($.model.filter, filter) ? next.run(LoadThreadsPage.make(pageRequest(filter))) : next
+      const reloaded =
+        crossesArchive($.model.filter, filter) || project !== $.model.project ? next.run(LoadThreadsPage.make(pageRequest(filter, project))) : next
       return q.trim() === '' ? reloaded : reloaded.run(SearchThreads.make({ query: q }))
     },
     ChoseGroup: ($, { group }) => {
@@ -1316,14 +1418,14 @@ export const ThreadListNoDeps = ThreadListDef.make({
       // Another scope draws other rows, so a pick taken in the old one would name a row nobody can see.
       const next = $.evolve({ filter, selected: [], selecting: filter === 'archived' ? false : $.model.selecting })
       // Only the Archived view asks for archived threads, so crossing that boundary needs a page of its own.
-      return crossesArchive($.model.filter, filter) ? next.run(LoadThreadsPage.make(pageRequest(filter))) : next
+      return crossesArchive($.model.filter, filter) ? next.run(LoadThreadsPage.make(pageRequest(filter, $.model.project))) : next
     },
     FoundHits: ($, { hits }) => $.evolve({ hits, searching: false, error: '' }),
     SearchFailed: ($, { message }) => $.evolve({ searching: false, error: message }),
     ReachedEnd: $ =>
       $.model.next === null || $.model.loadingMore || $.model.query.trim() !== ''
         ? $.evolve({})
-        : $.evolve({ loadingMore: true }).run(LoadThreadsPage.make(moreRequest($.model.filter, $.model.next))),
+        : $.evolve({ loadingMore: true }).run(LoadThreadsPage.make(moreRequest($.model.filter, $.model.next, $.model.project))),
     Ticked: ($, { now }) => $.evolve({ now }),
     TurnProgress: ($, { event }) => {
       const state = runStateOf(event)
@@ -1332,7 +1434,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
         activity: withRunState($.model.activity, event.threadId, state),
         factsVersion: changed ? $.model.factsVersion + 1 : $.model.factsVersion,
       })
-      return ThreadRow.refreshesOn(event) ? next.run(LoadThreadsPage.make(pageRequest($.model.filter))) : next
+      return ThreadRow.refreshesOn(event) ? next.run(LoadThreadsPage.make(pageRequest($.model.filter, $.model.project))) : next
     },
     Failed: ($, { message }) => $.evolve({ searching: false, loadingMore: false, menu: '', renaming: null, error: message }),
     ToggledRowMenu: ($, { threadId }) => $.evolve({ menu: $.model.menu === threadId ? '' : threadId, renaming: null }),
@@ -1477,6 +1579,74 @@ export const ThreadListNoDeps = ThreadListDef.make({
         .on('click', message)
         .on('keydown', ({ key }) => closesOnEscape(thread.id, key) ?? (key === 'Enter' || key === ' ' ? message : undefined), { preventDefault: true })
         .children(label)
+
+    const projectPicker = () => {
+      const label = model.project === '' ? 'All projects' : ThreadRow.projectLabel(model.project)
+      const query = model.projectQuery.trim().toLowerCase()
+      const offered = model.projects.filter(project => query === '' || project.toLowerCase().includes(query))
+      const option = (value: string, text: string) =>
+        h.button
+          .key(value === '' ? 'all' : value)
+          .attr('type', 'button')
+          .attr('role', 'option')
+          .attr('aria-selected', value === model.project ? 'true' : 'false')
+          .attr('data-project-option', value === '' ? 'all' : value)
+          .attr('title', value === '' ? undefined : value)
+          .class(classes(styles.menuItem, buttonClasses.ghost))
+          .on('click', ThreadListMessage.ChoseProject({ project: value }))
+          .children(
+            ...(value === ''
+              ? []
+              : [
+                  h.span
+                    .class(classes(styles.avatar, avatarTone(ThreadRow.projectLabel(value))))
+                    .attr('aria-hidden', 'true')
+                    .children(ThreadRow.projectLabel(value).slice(0, 2).toUpperCase()),
+                ]),
+            h.span.class(truncate).children(text),
+          )
+      return h.div.class(styles.pickerBox).children(
+        h.button
+          .attr('type', 'button')
+          .attr('id', 'thread-project')
+          .class(styles.picker)
+          .attr('aria-haspopup', 'listbox')
+          .attr('aria-expanded', model.projectMenu ? 'true' : 'false')
+          .attr('title', model.project === '' ? undefined : model.project)
+          .on('click', ThreadListMessage.ToggledProjectMenu())
+          .children(
+            h.span.class(classes(styles.groupLabel, truncate)).children(label),
+            h.span.class(classes(iconMasks.chevronDown)).attr('aria-hidden', 'true'),
+          ),
+        ...(model.projectMenu
+          ? [
+              h.div
+                .attr('id', 'thread-project-menu')
+                .class(styles.pickerMenu)
+                .on('keydown', ({ key }) => (key === 'Escape' ? ThreadListMessage.ToggledProjectMenu() : undefined))
+                .children(
+                  h.input
+                    .attr('id', 'thread-project-search')
+                    .attr('type', 'search')
+                    .attr('aria-label', 'Search projects')
+                    .attr('placeholder', 'Search projects')
+                    .attr('autofocus', '')
+                    .class(classes(styles.search, styles.pickerSearch))
+                    .value(model.projectQuery)
+                    .on('input', ({ value }) => ThreadListMessage.TypedProjectQuery({ value })),
+                  h.div
+                    .attr('role', 'listbox')
+                    .attr('aria-label', 'Projects')
+                    .children(
+                      ...(query === '' ? [option('', 'All projects')] : []),
+                      ...offered.map(project => option(project, ThreadRow.projectLabel(project))),
+                      ...(offered.length === 0 && query !== '' ? [h.p.class(styles.empty).children('No project matches.')] : []),
+                    ),
+                ),
+            ]
+          : []),
+      )
+    }
 
     /** DSH's marks, each the reader's own: Pin, Mark done, Snooze (an hour, until tomorrow, or Wake), Mark unread. */
     const markItems = (thread: Thread) => {
@@ -1912,6 +2082,8 @@ export const ThreadListNoDeps = ThreadListDef.make({
             .on('input', ({ value }) => ThreadListMessage.TypedQuery({ value }))
             .on('keydown', ({ key }) => (key === 'Escape' ? ThreadListMessage.ClearedQuery() : undefined), { preventDefault: true }),
         ),
+        // DSH's project picker: every project, or one, chosen from a list the person can search.
+        model.compact ? null : projectPicker(),
         // The compact landing leaves the sort and the filter to the dock's own list: the rows are what it is for.
         model.compact
           ? null
