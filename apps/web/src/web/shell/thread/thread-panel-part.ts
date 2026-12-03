@@ -619,6 +619,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         Reminders(h, {
                           key: `reminders:${inputs.panel}:${model.threadView.threadId}:${model.reminders}`,
                           props: { threadId: model.threadView.threadId, version: model.reminders },
+                          onEmit: event => inputs.wrap(ThreadPanelMessage.Remind({ after: event.after })),
                         }),
                       ),
                 'core:live': () =>

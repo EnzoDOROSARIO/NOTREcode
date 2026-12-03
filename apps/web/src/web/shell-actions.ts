@@ -575,7 +575,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'thread.remind',
     title: 'Remind me about this thread',
     description:
-      "Wakes the focused thread after 30 minutes, 2 hours or a day (`wake.me` on a timer); the reminder shows in the thread's reminders part above the composer. Run only when the user asked.",
+      "Wakes the focused thread after 30 minutes, 2 hours or a day (`wake.me` on a timer); the reminder shows in the thread's automations part above the composer. Run only when the user asked.",
     input: Schema.Struct({ after: Schema.Literals(['30m', '2h', '1d']) }),
     run: call => {
       const thread = currentThread(call.model)

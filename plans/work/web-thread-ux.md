@@ -117,4 +117,6 @@ Owner review 2026-12-03 (DSH screenshots): three more slices.
 
 | 17    | ◐     | `web-ux-20-minimap` | Rail/minimap at DSH parity: the turn in view is marked while the transcript scrolls (read per frame from the scroll box, column-reverse aware), hovering or focusing the rail opens the list of the person's messages with the one in view highlighted, and a press scrolls that message to the top, where it becomes the turn in view. A turn that called no tool draws no footer (no lone "4s"). |
 
-Resume here: the thread automations part; owner answer on Enter = queue or steer; the other plugins' tool views (goals, skills, delegation, questions, memory, artifacts); then queued messages, the `web.thread.toolCalls` setting, "since you left".
+| 18    | ◐     | `web-ux-21-automations` | The thread automations part (was "reminders"): every trigger armed for the thread, reminders and recurring prompts alike, with how often it fired, Run now (`triggers.fire`) and Cancel; "+ Remind" arms another wake-up (30 minutes, 2 hours, tomorrow) through the panel's `page.thread.remind` message. A thread with none sets its first from the palette or `mao wake` (the part draws nothing empty). |
+
+Resume here: parity review of the remaining feature-map rows; owner answer on Enter = queue or steer; the other plugins' tool views (goals, skills, delegation, questions, memory, artifacts); then queued messages, the `web.thread.toolCalls` setting, "since you left".
