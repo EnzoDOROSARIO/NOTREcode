@@ -66,57 +66,46 @@ const glyph = { completed: '✓', in_progress: '●', pending: '○' } as const
 const statusLabel = { completed: 'done', in_progress: 'in progress', pending: 'pending' } as const
 
 const styles = {
-  wrap: css.class({ position: 'relative', display: 'inline-flex', alignItems: 'center' }),
-  // A pill, not a filled button: the header row is quiet, and a phone still gets its 44 px target (DESIGN.md, Phone 2).
+  // A row of the composer's dock (DSH's todo panel), not a floating pill: the list opens in place and pushes the card down.
+  wrap: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0 }),
   chip: css.class({
-    display: 'inline-flex',
+    display: 'flex',
     alignItems: 'center',
+    gap: 1,
     boxSizing: 'border-box',
-    minHeight: '44px',
-    maxWidth: 'min(320px, 60vw)',
-    paddingInline: 2,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'full',
+    width: '100%',
+    minHeight: '32px',
+    paddingInline: 1.5,
+    border: 0,
+    borderRadius: 'md',
     backgroundColor: 'transparent',
-    color: 'fg',
+    color: 'fg-muted',
     fontFamily: 'sans',
     fontSize: 'sm',
     lineHeight: 'snug',
+    textAlign: 'left',
     whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
     cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    phone: { minHeight: '44px' },
+    // The disclosure mark, drawn rather than written: the button's text stays the plan's words.
+    '&::after': { content: '"▸"', marginLeft: 'auto', paddingLeft: 1, fontSize: 'xs', color: 'fg-subtle' },
+    '&[aria-expanded="true"]::after': { content: '"▾"' },
   }),
-  // The step's words and its time are what a narrow header row cannot hold, so a phone keeps the counter and the list
-  // carries the rest: the header never overflows the phone (DESIGN.md, Phone 4) and never truncates the pill to a stub.
-  detail: css.class({ phone: { display: 'none' } }),
-  // Below the chip: the thread header is at the top of the page, and the viewport edge bounds it.
+  label: css.class({ flex: 'none', color: 'fg' }),
+  detail: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }),
   list: css.class({
-    position: 'absolute',
-    zIndex: '10',
-    left: 0,
-    top: 'calc(100% + 4px)',
     boxSizing: 'border-box',
     margin: 0,
-    paddingBlock: 1,
-    paddingInline: 2,
-    width: 'min(340px, 88vw)',
-    maxHeight: '60vh',
-    phone: { width: 'calc(100vw - 24px)' },
+    paddingBlock: 0.5,
+    paddingLeft: 4,
+    paddingRight: 1.5,
+    maxHeight: '40vh',
     overflowY: 'auto',
     display: 'flex',
     flexDirection: 'column',
     listStyle: 'none',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
     color: 'fg',
-    boxShadow: 'popover',
   }),
   // A seat, not a control: a step is read, never clicked, and a phone still reads it at 44 px.
   row: css.class({
@@ -192,7 +181,7 @@ export const PlanStepNoDeps = PlanStepDef.make({
           .attr('title', chipText(model))
           .class(styles.chip)
           .children(
-            model.plan.label,
+            h.span.class(styles.label).children(model.plan.label),
             step === undefined
               ? []
               : h.span.class(styles.detail).children(` · ${step.content}${step.elapsedMs === null ? '' : ` · ${duration(step.elapsedMs)}`}`),

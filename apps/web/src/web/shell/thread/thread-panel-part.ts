@@ -455,7 +455,8 @@ const styles = {
   dock: css.class({
     display: 'flex',
     flexDirection: 'column',
-    alignItems: 'flex-start',
+    // Each item spans the column (the plan, the queue, reminders are rows); a pill inside keeps its own width.
+    alignItems: 'stretch',
     gap: 0.5,
     marginBottom: 1,
     '&:not(:has([data-ui-item] > *))': { display: 'none' },

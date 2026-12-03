@@ -98,7 +98,7 @@ describe('the plan’s pinned step', () => {
 
             // A chip that was never drawn names itself instead of waiting out the test's budget.
             yield* seeVisible(page, chip, 30_000)
-            // `innerText` breaks a flex pill at its parts, and a phone's `display: none` detail is not in it at all: the
+            // `innerText` breaks a flex row at its parts: the
             // words are what this asserts, so they are normalized the way a person reads the row.
             const label = yield* Effect.promise(() =>
               page
@@ -106,13 +106,9 @@ describe('the plan’s pinned step', () => {
                 .innerText()
                 .then(text => text.replace(/\s+/gu, ' ').trim()),
             )
-            assert.match(
-              label,
-              // A phone keeps the counter in the pill, because the header row holds no more at 390 px; its list still
-              // carries every step and every time, which is what the rest of this test reads.
-              viewport.touch === true ? /^Step 2 of 3$/u : /^Step 2 of 3 · Fix the rounding bug · \d+[smh]$/u,
-              `the chip names the step in flight, not the first (${label})`,
-            )
+            // The dock row spans the column on every width; a phone truncates the step's words with an ellipsis (CSS), so
+            // the row still says them.
+            assert.match(label, /^Step 2 of 3 · Fix the rounding bug · \d+[smh]$/u, `the chip names the step in flight, not the first (${label})`)
             assert.strictEqual(yield* Effect.promise(() => page.locator(chip).getAttribute('aria-expanded')), 'false')
             yield* paths.shoot(page, `plan-step/${viewport.name}-01-chip.png`)
 
