@@ -475,8 +475,24 @@ export const accountsDeclare = defineOperation({
   error: AccountsError,
 })
 
+/**
+ * Which threads each account is working for right now (DSH's "N threads working"): the thread runs still going, each
+ * under the account the thread was last routed to (`accounts.select` records it per thread and kind). An account with
+ * none is left out.
+ */
+export const accountsWorking = defineOperation({
+  id: 'accounts.working',
+  kind: 'query',
+  description:
+    'The threads each account works for now: every thread with a run still going (queued, running, waiting or parked), under the account its last turn was routed to. Read-only; spends nothing.',
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Struct({ account: AccountId, threads: Schema.Array(Schema.String) })),
+  error: AccountsError,
+})
+
 export const accountsOperations = [
   accountsList,
+  accountsWorking,
   accountsDeclare,
   accountsDetect,
   accountsAdopt,

@@ -4,7 +4,7 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { Clock, Effect, Schema, Stream } from 'effect'
-import { accountsList, QuotaWindow } from '../contracts.ts'
+import { accountsList, accountsWorking, QuotaWindow } from '../contracts.ts'
 
 /**
  * DSH's account chips in the status bar (`statusbar.items`): one per enabled account, its initials, a bar for the
@@ -18,6 +18,8 @@ const Chip = Schema.Struct({
   name: Schema.String,
   windows: Schema.Array(QuotaWindow),
   extra: Schema.NullOr(Schema.String),
+  /** How many threads it works for right now (`accounts.working`). */
+  working: Schema.Number,
 })
 type Chip = typeof Chip.Type
 
@@ -33,8 +35,13 @@ class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-status/L
     Effect.gen(function* () {
       const client = yield* KernelClient
       return () =>
-        Effect.all([client.invoke(accountsList, { enabled: true }), Clock.currentTimeMillis]).pipe(
-          Effect.map(([views, now]) =>
+        Effect.all([
+          client.invoke(accountsList, { enabled: true }),
+          // The count is a nicety: a server that cannot say leaves it out rather than hiding the quota.
+          client.invoke(accountsWorking, {}).pipe(Effect.orElseSucceed(() => [])),
+          Clock.currentTimeMillis,
+        ]).pipe(
+          Effect.map(([views, working, now]) =>
             Message.Loaded({
               now,
               chips: views.map(view => ({
@@ -45,6 +52,7 @@ class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-status/L
                   view.quota?.extraUsage?.enabled === true && view.quota.extraUsage.usedPercent !== null
                     ? `Extra usage ${Math.round(view.quota.extraUsage.usedPercent)}%`
                     : null,
+                working: working.find(entry => entry.account === view.account.id)?.threads.length ?? 0,
               })),
             }),
           ),
@@ -79,9 +87,13 @@ const until = (resetsAt: number | null, now: number) => {
 
 const percent = (window: typeof QuotaWindow.Type) => Math.round(window.usedPercent)
 
+/** "Working for 2 threads": what the chip's count stands for, said in full. */
+const workingWords = (count: number) => `Working for ${count} ${count === 1 ? 'thread' : 'threads'}`
+
 const describe = (chip: Chip, now: number) =>
   [
     chip.name,
+    ...(chip.working === 0 ? [] : [workingWords(chip.working)]),
     ...chip.windows.map(window => `${window.label}: ${percent(window)}%${window.resetsAt === null ? '' : ` · resets in ${until(window.resetsAt, now)}`}`),
   ].join('\n')
 
@@ -124,6 +136,15 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   name: css.class({ fontWeight: 'semibold', color: 'fg' }),
+  // The threads it works for now: a small count beside the quota, the words in its label.
+  working: css.class({
+    minWidth: '16px',
+    paddingInline: 0.5,
+    borderRadius: 'full',
+    backgroundColor: 'accent-subtle',
+    color: 'accent-ink',
+    textAlign: 'center',
+  }),
   limit: css.class({ color: 'danger-ink', fontWeight: 'medium' }),
   popover: css.class({
     position: 'absolute',
@@ -197,6 +218,9 @@ export const AccountStatusNoDeps = StatusDef.make({
                   ? h.span.class(styles.limit).children(`limit · ${until(window.resetsAt, model.now)}`)
                   : h.span.children(`${percent(window)}%${window.resetsAt === null ? '' : ` · ${until(window.resetsAt, model.now)}`}`),
               ]),
+          ...(each.working === 0
+            ? []
+            : [h.span.class(styles.working).attr('data-part', 'account-working').attr('aria-label', workingWords(each.working)).children(`${each.working}`)]),
         )
     }
     const card = (each: Chip) =>
@@ -206,6 +230,7 @@ export const AccountStatusNoDeps = StatusDef.make({
         .attr('data-account-card', each.id)
         .children(
           h.p.class(styles.cardName).children(each.name),
+          ...(each.working === 0 ? [] : [h.p.class(styles.note).children(workingWords(each.working))]),
           ...(each.windows.length === 0
             ? [h.p.class(styles.note).children('No quota reading yet: it appears after the account runs a turn.')]
             : each.windows.map(window =>

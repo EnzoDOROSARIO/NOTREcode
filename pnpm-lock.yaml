@@ -2549,6 +2549,9 @@ importers:
       '@maocode/models':
         specifier: workspace:*
         version: link:../models
+      '@maocode/runs':
+        specifier: workspace:*
+        version: link:../runs
       '@maocode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -2583,9 +2586,6 @@ importers:
       '@maocode/relay':
         specifier: workspace:*
         version: link:../relay
-      '@maocode/runs':
-        specifier: workspace:*
-        version: link:../runs
       '@maocode/secret-stores':
         specifier: workspace:*
         version: link:../secret-stores

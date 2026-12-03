@@ -1,3 +1,4 @@
+import { runsList } from '@maocode/runs/contracts'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { accountStatusChips } from './ui-metadata.ts'
 import {
@@ -47,6 +48,8 @@ import {
   localHost,
   NoAccountAvailable,
   type Skipped,
+  accountsWorking,
+  AccountStoreFailure,
 } from './contracts.ts'
 import { type CatalogReading, type CliKind, readCatalog } from './cli-catalog.ts'
 import { CliRunners } from './cli-runner.ts'
@@ -778,6 +781,29 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         unmapped,
         unmappedModels,
         contribute(accountsList).impl({ name: 'sqlite', run: input => reconciling.pipe(Effect.andThen(accounts.list(input))) }),
+        contribute(accountsWorking).impl({
+          name: 'sqlite',
+          run: () =>
+            Effect.gen(function* () {
+              const kernel = yield* Kernel
+              // A kernel without runs has nothing going: every account works for no thread.
+              if (Option.isNone(yield* Effect.option(kernel.operation(runsList.id)))) return []
+              const active = yield* kernel.invoke(runsList, { states: ['queued', 'running', 'waiting', 'parked'], limit: 500 })
+              const threads = [...new Set(active.flatMap(run => (run.threadId === null ? [] : [run.threadId])))]
+              const byAccount = new Map<string, Set<string>>()
+              for (const row of yield* store.routed(threads)) byAccount.set(row.account_id, (byAccount.get(row.account_id) ?? new Set()).add(row.thread_id))
+              return [...byAccount].map(([account, served]) => ({ account, threads: [...served] }))
+            }).pipe(
+              Effect.mapError(error =>
+                error._tag === 'AccountStoreFailure'
+                  ? error
+                  : new AccountStoreFailure({
+                      message: `read the running turns: ${error._tag}`,
+                      hint: 'Check `mao runs list`, then open the status bar again.',
+                    }),
+              ),
+            ),
+        }),
         contribute(accountsAdd).impl({ name: 'sqlite', run: input => accounts.add(input) }),
         contribute(accountsDetect).impl({ name: 'files', run: () => reconciling.pipe(Effect.andThen(accounts.detect())) }),
         contribute(accountsAdopt).impl({ name: 'sqlite', run: input => accounts.adopt(input) }),
