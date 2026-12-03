@@ -37,7 +37,11 @@ describe('the agent directory', () => {
               created: true,
               changed: ['name', 'glyph', 'tone', 'description', 'instructions', 'reasoningEffort'],
             })
-            const listed = (yield* kernel.invoke(agentsList, {})).find(agent => agent.id === 'reviewer')
+            const agents = yield* kernel.invoke(agentsList, {})
+            const listed = agents.find(agent => agent.id === 'reviewer')
+            const toolIds = (id: string) => agents.find(agent => agent.id === id)?.tools.map(tool => tool.operationId) ?? []
+            assert.isAbove(toolIds('default').length, 9, 'the default agent has the plugins’ optional tools besides tools-core')
+            assert.deepStrictEqual(toolIds('reviewer'), toolIds('default'), 'a new agent starts with @default’s tools')
             assert.deepInclude(listed, { name: 'Code reviewer', glyph: 'search', tone: 2, enabled: true, reasoningEffort: 'high', modelPinned: false })
             assert.include(listed?.systemPrompt ?? '', 'Role: review the change.', 'the brief follows the system prompt')
 
