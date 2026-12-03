@@ -14,8 +14,11 @@ const tokens = define.tokens({
   colors: colorTokens,
   /** An 8 px scale with quarter steps (a 4 px grid); `px` is the hairline, negative steps pull a row into its gutter. */
   spacing: spacingTokens,
-  /** DSH's scale (`--dsw-radius-*` in dshfiles ui-styles): 4 chips · 6 controls · 8 cards · 12 composer, menus, dialogs. */
-  radii: { px: '1px', xs: '4px', sm: '6px', md: '8px', lg: '12px', xl: '12px', full: '999px', round: '50%' },
+  /**
+   * DSH's visual scale, one step tighter than its `--dsw-radius-*` (owner round 11: 12 px read as AI-generated):
+   * 3 kbd and badges · 4 rows and chips · 6 buttons and inputs · 8 cards, popovers, the composer and dialogs, never more.
+   */
+  radii: { px: '1px', xs: '3px', sm: '4px', md: '6px', lg: '8px', xl: '8px', full: '999px', round: '50%' },
   fonts: {
     sans: "Geist, Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif",
     mono: "'Geist Mono', ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace",

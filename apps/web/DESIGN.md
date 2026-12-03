@@ -153,9 +153,10 @@ color literals out of the web app.
 
 ## Radius and elevation
 
-Radii, DSH's scale: `xs 4` (kbd, badges), `sm 6` (small buttons, chips), `md 8` (buttons, inputs, rows), `lg 12` (cards,
-popovers), `xl 12` (dialog, sheet, composer), `full` (pills only for the model chip and dots). Nested radius = outer −
-padding, never below 4.
+Radii, DSH's visual scale one step tighter (owner round 11: 12 px corners read as AI-generated): `xs 3` (kbd, badges),
+`sm 4` (rows, small buttons, chips), `md 6` (buttons, inputs), `lg 8` (cards, popovers, menus), `xl 8` (dialog, sheet,
+composer): nothing is rounder than 8. `full` is for dots, count badges and toggles only, never a chip or a button.
+Nested radius = outer − padding, never below 3.
 
 Elevation, DSH's steps: `raised` (s1: composer, raised cards), `popover` (s2: menus, picker), `palette` (s3: palette,
 dialog), `control` (none: a bordered control at rest has no shadow). On dark each step adds DSH's 1 px top highlight.
@@ -202,7 +203,7 @@ states; a view that needs another variant adds it there, not inline.
 | Tabs                    | `role=tablist` buttons; underline indicator in `fg`, labels `fg-muted` → `fg`                                                                                                                     | hover, selected, focus                                                                                                                                  |
 | Toast                   | bottom-right (bottom-center on a phone), `bg-inverse`                                                                                                                                             | enter/exit 200 ms, pause on hover                                                                                                                       |
 | Badge / chip            | neutral, accent, success, warning, danger; 20 tall, `xs` text                                                                                                                                     | —                                                                                                                                                       |
-| Kbd                     | mono `xs`, `bg-muted`, hairline, 4 radius                                                                                                                                                         | —                                                                                                                                                       |
+| Kbd                     | mono `xs`, `bg-muted`, hairline, 3 radius                                                                                                                                                         | —                                                                                                                                                       |
 | Card                    | `bg-raised`, hairline, `lg` radius, 16 padding (12 phone)                                                                                                                                         | tone stripe for approval/review (left border in status)                                                                                                 |
 | List row                | 32 / 36 / 44 rows; icon box, label, meta right                                                                                                                                                    | hover, selected (`bg-active` + `fg` + one non-colour cue: a 2 px `accent` edge or a leading mark, never the tint alone), focus ring inset, unread badge |
 | Code block              | `bg-code`, hairline, `md` radius, mono 13, horizontal scroll, copy button                                                                                                                         | —                                                                                                                                                       |
