@@ -34,6 +34,11 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/desktop-review-01-card.png",
           "phone": "apps/web/artifacts/phone-review-01-card.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/reviews/test/notification.test.ts",
+          "test": "a settled review closes its row as the reviews producer, by the same dedupe key"
         }
       ]
     },

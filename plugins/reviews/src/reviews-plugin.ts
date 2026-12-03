@@ -40,7 +40,7 @@ import {
 } from './contracts.ts'
 import { reviewsThreadComment, reviewsThreadDiff, threadDiffOperations, type ThreadComment, type ThreadDiff } from './thread-diff.ts'
 import { reviewExposures } from './exposures.ts'
-import { publishRequestedReview } from './notification.ts'
+import { ReviewNotices } from './notification.ts'
 import { anchorExists } from './diff.ts'
 import { resolveMode, type ReviewsSettings } from './settings.ts'
 import { makeReviewStore, type ReviewListFilter } from './store.ts'
@@ -211,6 +211,15 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
                 }),
             ),
           )
+          // A settled review waits on nobody: its inbox row closes, so the count a person sees drops with it.
+          if (updated.value.status === 'accepted' || updated.value.status === 'rejected')
+            yield* ReviewNotices.resolve({ reviewId, threadId: updated.value.threadId, round: updated.value.round }).pipe(
+              Effect.flatMap(receipt =>
+                receipt._tag === 'Failed'
+                  ? Effect.logWarning(`review ${reviewId}: its inbox row stays open until it is read`, { message: receipt.message })
+                  : Effect.void,
+              ),
+            )
           return updated.value
         })
 
@@ -340,7 +349,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
       const notify = (review: Review, recipient: { readonly id: string }) =>
         Effect.gen(function* () {
           // One neutral event: a center stores it if one is loaded, and nothing happens when it is not.
-          yield* publishRequestedReview({
+          yield* ReviewNotices.publish({
             participant: recipient.id,
             reviewId: review.id,
             threadId: review.threadId,

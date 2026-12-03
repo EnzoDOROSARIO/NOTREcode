@@ -1,5 +1,5 @@
-import { CallerGrant, type Kernel, type Participant, withInvocation } from '@maocode/kernel'
-import { type NotificationAction, NotificationKinds, type PublishReceipt } from '@maocode/runtime-contracts/notifications'
+import { CallerGrant, type Participant, withInvocation } from '@maocode/kernel'
+import { type NotificationAction, NotificationKinds } from '@maocode/runtime-contracts/notifications'
 import { Clock, Effect, Schema } from 'effect'
 import { reviewsAccept, reviewsReject, reviewsRequestChanges } from './contracts.ts'
 
@@ -57,11 +57,8 @@ export const reviewNotificationKinds: ReadonlyArray<{
 /** The offers a surface shows on a review row: the decisions above, in the order a person wants them. */
 export const reviewActions: ReadonlyArray<NotificationAction> = decisions.map(action => action.descriptor)
 
-/** One review is one row, and a new round is a new occurrence of it: the round keeps the two apart. */
-export const reviewRequestedDedupeKey = (reviewId: string): string => `reviews.requested:${reviewId}`.slice(0, 400)
-
 /** What one review request says, and the person whose decision it waits on. */
-export interface RequestedReview {
+interface RequestedReview {
   /** The human who started the reviewed run: the review waits on them. */
   readonly participant: string
   readonly reviewId: string
@@ -72,26 +69,14 @@ export interface RequestedReview {
   readonly body: string
 }
 
-/**
- * One neutral event, published as the reviews producer: a center stores it if one is loaded, and nothing happens when it
- * is not, so reviews never depends on the inbox. `reviews.list` stays the record either way.
- */
-export const publishRequestedReview = (review: RequestedReview): Effect.Effect<PublishReceipt, never, Kernel> =>
-  Effect.gen(function* () {
-    const dedupeKey = reviewRequestedDedupeKey(review.reviewId)
-    return yield* NotificationKinds.publish({
-      kind: reviewRequestedKind,
-      payload: { reviewId: review.reviewId, round: review.round, files: review.files },
-      audience: { _tag: 'Participant', participant: review.participant },
-      eventId: `${dedupeKey}:${review.round}`.slice(0, 200),
-      dedupeKey,
-      sourceRevision: review.round,
-      subject: { kind: 'review', id: review.reviewId, thread: review.threadId },
-      title: review.title.slice(0, 200),
-      body: review.body.slice(0, 2_000),
-      actions: reviewActions,
-      occurredAt: yield* Clock.currentTimeMillis,
-    }).pipe(
+/** One review is one row, and a new round is a new occurrence of it: the round keeps the two apart. */
+const dedupeKey = (reviewId: string): string => `reviews.requested:${reviewId}`.slice(0, 400)
+
+/** Who publishes and closes a review's row: the reviews producer, in the review's thread. */
+const asProducer =
+  (review: { readonly reviewId: string; readonly threadId: string }) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
       withInvocation({
         participant: reviewsProducer,
         scope: { thread: review.threadId },
@@ -99,4 +84,48 @@ export const publishRequestedReview = (review: RequestedReview): Effect.Effect<P
       }),
       Effect.provideService(CallerGrant, undefined),
     )
-  })
+
+/**
+ * One neutral event, published as the reviews producer: a center stores it if one is loaded, and nothing happens when it
+ * is not, so reviews never depends on the inbox. `reviews.list` stays the record either way.
+ */
+const publish = Effect.fn('review notice publish')(function* (review: RequestedReview) {
+  const key = dedupeKey(review.reviewId)
+  const occurredAt = yield* Clock.currentTimeMillis
+  return yield* NotificationKinds.publish({
+    kind: reviewRequestedKind,
+    payload: { reviewId: review.reviewId, round: review.round, files: review.files },
+    audience: { _tag: 'Participant', participant: review.participant },
+    eventId: `${key}:${review.round}`.slice(0, 200),
+    dedupeKey: key,
+    sourceRevision: review.round,
+    subject: { kind: 'review', id: review.reviewId, thread: review.threadId },
+    title: review.title.slice(0, 200),
+    body: review.body.slice(0, 2_000),
+    actions: reviewActions,
+    occurredAt,
+  }).pipe(asProducer(review))
+})
+
+/**
+ * Closes a review's inbox row once it is accepted or rejected, wherever that was decided (its card, `mao review`, the
+ * row itself), so the Notifications count drops with it. Like `publish`, nothing happens without a center.
+ */
+const resolve = Effect.fn('review notice resolve')(function* (review: { readonly reviewId: string; readonly threadId: string; readonly round: number }) {
+  const resolvedAt = yield* Clock.currentTimeMillis
+  return yield* NotificationKinds.resolve({
+    kind: reviewRequestedKind,
+    dedupeKey: dedupeKey(review.reviewId),
+    resolution: 'resolved',
+    resolvedAt,
+    // Published with its round as the revision, so only a resolve at that round (or later) closes it.
+    sourceRevision: review.round,
+  }).pipe(asProducer(review))
+})
+
+/** A review's inbox row: published when it waits on a person, closed once it is decided. */
+export class ReviewNotices {
+  static readonly dedupeKey = dedupeKey
+  static readonly publish = publish
+  static readonly resolve = resolve
+}

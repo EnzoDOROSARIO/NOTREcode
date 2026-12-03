@@ -440,24 +440,25 @@ export class NotificationKinds {
     readonly dedupeKey: string
     readonly resolution: NotificationResolution
     readonly resolvedAt: number
+    /** The revision decided: closes the rows published at it or before; required when they were published with one. */
+    readonly sourceRevision?: number
   }): Effect.Effect<PublishReceipt, never, Kernel> =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const known = yield* Effect.option(kernel.operation(notifyResolve.id))
       if (Option.isNone(known)) return NoAdapterReceipt
-      return yield* kernel
-        .invoke(notifyResolve, {
-          schemaVersion: 1,
-          producer: input.kind.producer,
-          kind: input.kind.id,
-          dedupeKey: input.dedupeKey,
-          resolution: input.resolution,
-          resolvedAt: input.resolvedAt,
-        })
-        .pipe(
-          reportsCause,
-          Effect.catchCause(cause => Effect.succeed(invokeFailed(causeMessage(cause)))),
-        )
+      const event: ResolveEvent = {
+        schemaVersion: 1,
+        producer: input.kind.producer,
+        kind: input.kind.id,
+        dedupeKey: input.dedupeKey,
+        resolution: input.resolution,
+        resolvedAt: input.resolvedAt,
+      }
+      return yield* kernel.invoke(notifyResolve, input.sourceRevision === undefined ? event : { ...event, sourceRevision: input.sourceRevision }).pipe(
+        reportsCause,
+        Effect.catchCause(cause => Effect.succeed(invokeFailed(causeMessage(cause)))),
+      )
     })
 }
 

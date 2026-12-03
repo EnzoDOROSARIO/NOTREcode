@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
-import { type NotificationEvent, notifyPublish, PublishReceipt } from '@maocode/runtime-contracts/notifications'
+import { type NotificationEvent, notifyPublish, notifyResolve, PublishReceipt } from '@maocode/runtime-contracts/notifications'
 import { Effect } from 'effect'
-import { publishRequestedReview, reviewActions, reviewRequestedDedupeKey, reviewRequestedKind } from '../src/notification.ts'
+import { ReviewNotices, reviewActions, reviewRequestedKind } from '../src/notification.ts'
 
 /** The human the reviewed run belongs to: the only one the row reaches. */
 const alice = 'alice'
@@ -40,7 +40,7 @@ describe('reviews.requested notification', () => {
     Effect.gen(function* () {
       const accepted: Array<NotificationEvent> = []
       const kernel = yield* makeKernel([receiver(accepted)])
-      const receipt = yield* publishRequestedReview(review).pipe(Effect.provideService(Kernel, kernel))
+      const receipt = yield* ReviewNotices.publish(review).pipe(Effect.provideService(Kernel, kernel))
       assert.deepStrictEqual(receipt, PublishReceipt.make({ _tag: 'Accepted' }))
       const [event] = accepted
       if (event === undefined) return yield* Effect.die('no event')
@@ -53,7 +53,7 @@ describe('reviews.requested notification', () => {
       assert.deepStrictEqual(event.payload, { reviewId: review.reviewId, round: 1, files: 3 })
       assert.strictEqual(event.title, review.title)
       assert.strictEqual(event.body, review.body)
-      assert.strictEqual(event.dedupeKey, reviewRequestedDedupeKey(review.reviewId))
+      assert.strictEqual(event.dedupeKey, ReviewNotices.dedupeKey(review.reviewId))
       assert.strictEqual(event.sourceRevision, review.round)
       // The decisions are descriptors: each names a review operation with the review's own id fixed.
       assert.deepStrictEqual(
@@ -71,14 +71,14 @@ describe('reviews.requested notification', () => {
     Effect.gen(function* () {
       const accepted: Array<NotificationEvent> = []
       const kernel = yield* makeKernel([receiver(accepted)])
-      const publish = (round: number) => publishRequestedReview({ ...review, round }).pipe(Effect.provideService(Kernel, kernel))
+      const publish = (round: number) => ReviewNotices.publish({ ...review, round }).pipe(Effect.provideService(Kernel, kernel))
       yield* publish(1)
       yield* publish(2)
       assert.deepStrictEqual(
         accepted.map(event => [event.eventId, event.dedupeKey, event.sourceRevision]),
         [
-          [`${reviewRequestedDedupeKey(review.reviewId)}:1`, reviewRequestedDedupeKey(review.reviewId), 1],
-          [`${reviewRequestedDedupeKey(review.reviewId)}:2`, reviewRequestedDedupeKey(review.reviewId), 2],
+          [`${ReviewNotices.dedupeKey(review.reviewId)}:1`, ReviewNotices.dedupeKey(review.reviewId), 1],
+          [`${ReviewNotices.dedupeKey(review.reviewId)}:2`, ReviewNotices.dedupeKey(review.reviewId), 2],
         ],
       )
     }),
@@ -87,7 +87,7 @@ describe('reviews.requested notification', () => {
   it.effect('with no center, publishing is a cheap no-op instead of a dependency', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([])
-      assert.deepStrictEqual(yield* publishRequestedReview(review).pipe(Effect.provideService(Kernel, kernel)), PublishReceipt.make({ _tag: 'NoAdapter' }))
+      assert.deepStrictEqual(yield* ReviewNotices.publish(review).pipe(Effect.provideService(Kernel, kernel)), PublishReceipt.make({ _tag: 'NoAdapter' }))
     }),
   )
 
@@ -98,5 +98,33 @@ describe('reviews.requested notification', () => {
         (reviewRequestedKind.definition.actions ?? []).map(action => action.descriptor.id),
       ),
     ),
+  )
+
+  it.effect('a settled review closes its row as the reviews producer, by the same dedupe key', () =>
+    Effect.gen(function* () {
+      const resolved: Array<typeof notifyResolve.input.Type> = []
+      const center = definePlugin({
+        id: 'notification-resolver-fixture',
+        version: '1.0.0',
+        operations: [notifyResolve],
+        setup: Effect.succeed([
+          contribute(notifyResolve).impl({
+            name: 'capture',
+            run: input =>
+              Effect.sync(() => {
+                resolved.push(input)
+                return PublishReceipt.make({ _tag: 'Accepted' })
+              }),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernel([center])
+      const receipt = yield* ReviewNotices.resolve(review).pipe(Effect.provideService(Kernel, kernel))
+      assert.deepStrictEqual(receipt, PublishReceipt.make({ _tag: 'Accepted' }))
+      assert.deepStrictEqual(
+        resolved.map(input => [input.producer, input.kind, input.dedupeKey, input.sourceRevision, input.resolution]),
+        [['reviews', 'reviews.requested', ReviewNotices.dedupeKey(review.reviewId), review.round, 'resolved']],
+      )
+    }),
   )
 })

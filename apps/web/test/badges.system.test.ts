@@ -38,7 +38,24 @@ describe('count badges', () => {
           const page = yield* open(desktop)
           for (const [index, note] of notes.entries()) {
             // G then N (outside a field): a New thread tab for the next turn.
-            if (index > 0) yield* Effect.andThen(pressKey(page, 'g'), pressKey(page, 'n'))
+            if (index > 0) {
+              const tabs = yield* Effect.promise(() => page.locator('[data-wb-center] [role="tab"]').count())
+              yield* Effect.andThen(pressKey(page, 'g'), pressKey(page, 'n'))
+              // The new tab is focused before the draft is typed, or the words land in the tab it leaves.
+              yield* Effect.promise(() =>
+                page.waitForFunction(
+                  count => {
+                    const center = document.querySelectorAll('[data-wb-center] [role="tab"]')
+                    return (
+                      center.length > count &&
+                      document.querySelector('[data-wb-center] [role="tab"][aria-selected="true"]')?.textContent?.trim() === 'New thread'
+                    )
+                  },
+                  tabs,
+                  { timeout: 30_000 },
+                ),
+              )
+            }
             yield* fill(page, '#message-draft:visible', `Write the ${note} notes`)
             yield* press(page, '#message-draft:visible', 'Enter')
             yield* Effect.promise(() => page.locator('#approve:visible').click())
@@ -52,6 +69,7 @@ describe('count badges', () => {
           yield* paletteRun(page, 'Open Reviews', 'action:panel.open:reviews')
           const reviewsTab = '[data-wb-tab]:has-text("Reviews") [data-wb-badge]'
           yield* pillText(page, reviewsTab, '3')
+          yield* Effect.promise(() => page.getByText('Loading…').waitFor({ state: 'detached', timeout: 30_000 }))
           yield* paths.shoot(page, 'badges/desktop-01-three-waiting.png')
 
           yield* paletteRun(page, 'Open New tab', 'action:panel.open:launcher')
