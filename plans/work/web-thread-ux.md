@@ -374,5 +374,15 @@ Resume here: F1 (lead); F2, F3 and the F4 audit delegated.
 | G5    | ○     | | DSH's Agent toolkit in its own plugin (helper). |
 | G6    | ○     | | DSH's Settings, plugin-rendered sections and shared parts, a tab by default (after W0's contracts land). |
 
-Resume here: G2 (lead); G1, G3, G4, G5 delegated; G6 after W0; F2, F3, W0, B4 still running.
+### Owner answers (2026-12-03, annotations)
+
+| Question | Answer | Where it goes |
+| --- | --- | --- |
+| The terminal's `@` list like the web one (skills, backlog, folders) | yes | B4: the TUI reads the same `MentionSource` contributions (helper b4-seams) |
+| The Vibe CLI quota, a query listing every project, plan mode on a new thread | ok | slice H (after round 7's helpers): Vibe quota through its runner, `projects.list`-backed project picker, plan mode kept on a new thread's draft |
+| Start the right side with a panel | no, the disabled toggle is fine | unchanged |
+| Version control in everyone's rail | yes, only while its plugin is on | already: offered only for registered kinds, pruned on load when the plugin is off. Follow-up: a pruned kind leaves the device's offered list, so turning the plugin back on offers the tab again |
+| WebMCP authority of the tab/thread commands, and every other open question | ask the lead thread | sent to `session-bec16f09` (10 questions: WebMCP authority, the macOS 27 config-watch test, budget trimming, top-bar chip refresh / ports / presence style, Preview, queue attachments and page state, the VCS tab title, the audit's built-in panels and plans/14, rail folders, the right panel) |
+
+Resume here: G2 landing; G1, G3, G4, G5, F2, F3, W0, B4 (+ TUI `@`) running; G6 after W0; then H; answers from the lead thread pending.
 
