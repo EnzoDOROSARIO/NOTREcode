@@ -384,5 +384,26 @@ Resume here: F1 (lead); F2, F3 and the F4 audit delegated.
 | Version control in everyone's rail | yes, only while its plugin is on | already: offered only for registered kinds, pruned on load when the plugin is off. Follow-up: a pruned kind leaves the device's offered list, so turning the plugin back on offers the tab again |
 | WebMCP authority of the tab/thread commands, and every other open question | ask the lead thread | sent to `session-bec16f09` (10 questions: WebMCP authority, the macOS 27 config-watch test, budget trimming, top-bar chip refresh / ports / presence style, Preview, queue attachments and page state, the VCS tab title, the audit's built-in panels and plans/14, rail folders, the right panel) |
 
-Resume here: G2 landing; G1, G3, G4, G5, F2, F3, W0, B4 (+ TUI `@`) running; G6 after W0; then H; answers from the lead thread pending.
+Lead-thread answers received 2026-12-03 (all 10 recorded in the round-7 annotations table's follow-ups below).
+
+## Owner round 8 (2026-12-03, screenshots r8-img1..5, the owner's text in `r8-brief.md`)
+
+| #   | Owner says | DSH | Slice |
+| --- | --- | --- | --- |
+| 1   | Drop the Version control panel's \"Jujutsu\" heading; DSH's header and chip row (repo picker, Fetch / Push / Undo / refresh / filter / ⋮, Current · main@origin · main · Default · Compare, Filter, search) | r8-img2 | H1 |
+| 2   | Hide empty revisions, on by default, except the current one | — | H1 |
+| 3   | DSH's interactions: drag a bookmark, tag or jj branch (a run of revisions) onto a revision, and the right-click menu (Compare with ›, Focus history leading here, Hide exclusive history, Show full diff, Select for review, Describe…, Edit this change, New change here, New workspace here…, Duplicate, Revert onto @, Rebase branch onto…, Set bookmark…, Copy revision ID, Abandon…) | r8-img3 | H2 |
+| 4   | A click expands a revision and loads its diff lazily (description, Describe / Full diff / Edit this change, changed files Flat / Tree, reviewed marks, Change evolution, Patch) | r8-img4 | H2 |
+| 5   | Load more on scroll to the bottom, smoothly | — | H1 |
+| 6   | A new tab opens a launcher of global panels with icons, a plugin others contribute to; without it a new tab is a new thread | r8-img5 (without its \"This thread\" group) | H3 |
+| 7   | The thread header names the account and model | — | H3 |
+| 8   | Helpers on Opus 5.5 at medium effort, never gpt-luna, for UI work | — | process |
+
+### Status 2026-12-03 17:00
+
+1. Landed this afternoon: r7-misc (config-watch test, toggle tip, plans/14 Wave 9), r6-f2-b4 (rail foot slot items; `usage.thread` meter; inbox row badge; top-bar chips re-read on answers; presence quiet chip), r6-f3 (process and subagent rows; a slot item draws nothing while loading).
+2. The `claude_work` helper account ran out of quota mid-round; helpers restarted on gpt-luna left partial work (G1, G3, G4, G5 and B4 items 2-3 unfinished, in their workspaces). No Opus route is configured for helpers, so the lead does the UI work in this thread until one is.
+3. Next, in order: W0 (finish lint and budget), the trimming slice (the review card into the reviews plugin), H1-H3, then G1, G3-G5, B4 items 2-3, queue attachments and page state.
+
+Resume here: W0 integration.
 
