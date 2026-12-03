@@ -14,7 +14,8 @@
     "./provision-contracts": "./src/provision-contracts.ts",
     "./tui/harnesses": "./src/tui/harnesses.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/status": "./src/ui/status.ts"
+    "./ui/status": "./src/ui/status.ts",
+    "./ui/route-chip": "./src/ui/route-chip.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -41,7 +42,8 @@
     "@maocode/inbox": "workspace:*",
     "@maocode/relay": "workspace:*",
     "@maocode/secret-stores": "workspace:*",
-    "@maocode/threads": "workspace:*"
+    "@maocode/threads": "workspace:*",
+    "happy-dom": "catalog:"
   },
   "maocode": {
     "id": "ai-accounts",

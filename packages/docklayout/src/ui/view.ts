@@ -1489,10 +1489,11 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const ordered = orderSlot(registry.slotItems(slot.name)).filter(item => item.command === undefined)
       const items = slot.item === undefined ? ordered : ordered.filter(item => item.id === slot.item)
       const status = slot.name === 'statusbar.items'
-      // The thread header and the status bar keep three items visible and fold the rest by rank (`⋯`); contextual slots
-      // have no budget.
-      const budget = status || slot.name === 'thread.header.actions'
-      const shown = budget ? items.slice(0, 3) : items
+      // The status bar keeps three items visible and the thread header five on a wide page (DSH's bar: account and model,
+      // presence, the diff, the workspace; three on a phone), folding the rest by rank (`⋯`); contextual slots have no budget.
+      const header = slot.name === 'thread.header.actions' ? (model.phone ? 3 : 5) : items.length
+      const budget = status ? 3 : header
+      const shown = items.slice(0, budget)
       const draw = (item: (typeof items)[number]) => {
         const key = slotItemKey(item)
         return h.div

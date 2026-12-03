@@ -123,7 +123,11 @@ const openThread = (page: Page, viewport: Viewport, thread: string) =>
     }
     yield* Effect.promise(() => page.reload())
     yield* seeAttached(page, '#connection[data-status="connected"]')
-    yield* Effect.promise(() => page.locator('[data-wb-rail="left"] [data-wb-rail-item]', { hasText: 'Threads' }).first().click())
+    // The rail's Threads tab shows the list; pressed while it is already shown, it would fold the sidebar instead.
+    const threadsTab = page.locator('[data-wb-rail="left"] [data-wb-rail-item]', { hasText: 'Threads' }).first()
+    yield* Effect.promise(async () => {
+      if ((await threadsTab.getAttribute('aria-selected')) !== 'true' || (await page.locator('#threads').count()) === 0) await threadsTab.click()
+    })
     yield* Effect.promise(() => page.locator('#threads li[data-thread] button', { hasText: title }).first().click())
     yield* seeAttached(page, `[data-thread-panel="${thread}"] #thread-title`)
   })

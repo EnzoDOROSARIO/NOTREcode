@@ -129,15 +129,21 @@ describe('web: contributed panel discovery and shell slot budgets', () => {
 
             const thread = page.getByRole('tab', { name: `Hello (${viewport.name})`, exact: false })
             yield* Effect.promise(() => thread.press('Enter'))
-            const header = yield* checkOverflow(page, 'thread.header.actions')
-            if (viewport.touch) {
+            // A wide header keeps five items inline (DSH's bar, owner round 8); a phone's keeps three behind its ⋯.
+            if (viewport.width > 390) {
+              yield* Effect.promise(() =>
+                expect(page.locator('[data-wb-slot="thread.header.actions"] [data-wb-slot-item^="palette-proof."] button:visible')).toHaveCount(5),
+              )
+              yield* shoot('02-header-inline')
+            } else {
+              const header = yield* checkOverflow(page, 'thread.header.actions')
               const bounds = yield* Effect.promise(() => header.toggle.boundingBox())
               assert.isAtLeast(bounds?.width ?? 0, 44)
               assert.isAtLeast(bounds?.height ?? 0, 44)
+              yield* shoot('02-header-overflow')
+              yield* Effect.promise(() => header.toggle.press('Escape'))
+              yield* Effect.promise(() => expect(page.locator(`[data-wb-slot="thread.header.actions"] ${overflow}`)).toHaveAttribute('aria-expanded', 'false'))
             }
-            yield* shoot('02-header-overflow')
-            yield* Effect.promise(() => header.toggle.press('Escape'))
-            yield* Effect.promise(() => expect(page.locator(`[data-wb-slot="thread.header.actions"] ${overflow}`)).toHaveAttribute('aria-expanded', 'false'))
             yield* openThreads(page, viewport)
             const status = yield* checkOverflow(page, 'statusbar.items')
             yield* shoot('03-status-overflow')

@@ -272,8 +272,11 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  *
  * Entry 53 650 → 53 700 for W0 (plugin panel params, instance keys and placement, contributed page commands, a panel's
  * own title): 53 685 B gz measured. Effect's JSON Schema conversion stays out of the page (`vite-config.ts` lazyOnly).
+ *
+ * Initial 346 150 → 346 300 for round 8's route chip (the island table's entry) and the header's five-item budget:
+ * 346 275 B gz measured.
  */
-export const webBudgets = { entryGzipBytes: 53_700, initialGzipBytes: 346_150 } as const
+export const webBudgets = { entryGzipBytes: 53_700, initialGzipBytes: 346_300 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

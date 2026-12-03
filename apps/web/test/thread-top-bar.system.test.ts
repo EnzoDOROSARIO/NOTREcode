@@ -35,6 +35,8 @@ describe("web: DSH's top bar over the thread", () => {
           yield* fill(page, '#message-draft', 'First')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'Hi.')
+          // The header names the model the thread runs on (owner round 8; ai-accounts' route chip), re-read once the answer landed.
+          yield* Effect.promise(() => page.locator('[data-route-chip="scripted/default"]').waitFor({ timeout: 15_000 }))
           // A thread with no workspace of its own (it works in the project): workspace-jj's chip draws nothing.
           yield* seeAttached(page, '[data-wb-slot-item="workspace-jj.chip"] [data-workspace-chip="none"]')
           yield* paths.shoot(page, 'web-thread-ux/top-bar-desktop.png')

@@ -2610,6 +2610,9 @@ importers:
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/artifacts:
     dependencies:
