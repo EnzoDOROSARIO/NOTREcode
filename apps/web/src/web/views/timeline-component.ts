@@ -950,7 +950,7 @@ export const Timeline = TimelineDef.make({
       // Plugin details beside the row's head (`timeline.tool.meta`), outside its button.
       const meta = slotItems(h, {
         slot: 'timeline.tool.meta',
-        params: { threadId: facts.threadId, callId: row.callId, at: String(row.at) },
+        params: { threadId: facts.threadId, callId: row.callId, at: String(row.at), status: row.status },
         key: `meta:${row.callId}`,
       })
       const card = slotItems(h, { slot: `timeline.card:${row.tool}`, params: { threadId: facts.threadId, callId: row.callId }, key: `card:${row.callId}` })
@@ -1021,7 +1021,7 @@ export const Timeline = TimelineDef.make({
         const label = view === undefined ? Format.toolLabel(call.tool) : view.label
         const meta = slotItems(h, {
           slot: 'timeline.tool.meta',
-          params: { threadId: facts.threadId, callId: call.callId, at: String(call.at) },
+          params: { threadId: facts.threadId, callId: call.callId, at: String(call.at), status: call.status },
           key: `meta:${call.callId}`,
         })
         return h.li.key(call.key).children(

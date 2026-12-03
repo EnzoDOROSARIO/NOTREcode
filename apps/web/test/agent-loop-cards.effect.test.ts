@@ -87,4 +87,27 @@ describe('the agent loop timeline bodies on Effect UI', () => {
       assert.strictEqual(done.getAttribute('title'), new Date(timing.startedAt).toISOString())
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
+
+  it.effect('a row the timeline says ended never shows the running read another row cached before it ended', () =>
+    Effect.gen(function* () {
+      // Every row of a thread shares one turns.timing read for a few seconds: the first row read it while the call ran.
+      let ended = false
+      const running = { ...timing, endedAt: null, durationMs: null }
+      const { mount } = yield* pluginSlots({
+        plugin: 'agent-loop',
+        folder: 'plugins/agent-loop',
+        modules: [meta],
+        fixtures: [],
+        invokeById: operation =>
+          operation === 'turns.timing' ? Effect.sync(() => ({ calls: [ended ? timing : running] })) : Effect.fail(new Error(operation)),
+      })
+      yield* appeared(yield* mount(meta, { threadId: 't-1', callId: 'c-1', status: 'running' }), '[data-tool-timing="running"]')
+      ended = true
+      // The turn ended: its rows draw again, in their group, now settled.
+      const settled = yield* mount(meta, { threadId: 't-1', callId: 'c-1', status: 'done' })
+      const first = yield* appeared(settled, '[data-tool-timing="running"], [data-tool-timing="done"]')
+      assert.strictEqual(first.getAttribute('data-tool-timing'), 'done')
+      assert.strictEqual(first.textContent, '1.2s')
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  )
 })
