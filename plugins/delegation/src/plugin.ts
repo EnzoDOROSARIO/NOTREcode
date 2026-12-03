@@ -10,9 +10,20 @@ import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { childSettled } from './child-settled.ts'
 import { HandbackAdvice, type HandbackAdviceMode } from './handback-advice.ts'
-import { agentChildren, agentDelegate, type Child, type ChildStatus, DelegationFailure, DelegationRefused, delegationReport, operations } from './contracts.ts'
+import {
+  agentChildren,
+  agentDelegate,
+  type Child,
+  type ChildActivity,
+  type ChildStatus,
+  delegationActivity,
+  DelegationFailure,
+  DelegationRefused,
+  delegationReport,
+  operations,
+} from './contracts.ts'
 import { firstModelResponse, makeStagger, type StaggerOptions } from './stagger.ts'
-import { subagentsPanel } from './ui-metadata.ts'
+import { subagentRowsItem, subagentsPanel } from './ui-metadata.ts'
 
 export interface DelegationOptions {
   /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
@@ -111,6 +122,24 @@ const describeFailure = (what: string, error: { readonly _tag: string; readonly 
   const hint = inner._tag === 'Some' && inner.value.hint !== undefined ? inner.value.hint : typeof error.hint === 'string' ? error.hint : fallbackHint
   return new DelegationFailure({ message: `${what} failed: ${detail}`, hint })
 }
+
+/**
+ * What this plugin adds to `ui.contributions`: everything when no slot is asked, else its items in that slot (the
+ * subagent rows of the composer stack).
+ */
+const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
+  if (input.slot === undefined) return [...input.entries, subagentsPanel, subagentRowsItem]
+  return subagentRowsItem.slot === input.slot ? [...input.entries, subagentRowsItem] : input.entries
+}
+
+/** The model a run names in its input (an agent turn's `model`). */
+const decodeRunModel = Schema.decodeUnknownOption(Schema.Struct({ model: Schema.String }))
+
+/** The run states a run never leaves: a child in one of them is done working. */
+const settledStates: ReadonlySet<string> = new Set(['completed', 'failed', 'cancelled'])
+
+/** Pages of a child thread `delegation.activity` reads for its tool calls: 20 × 500 messages, a bound on one read. */
+const activityPages = 20
 
 const textOf = (message: Message) =>
   message.parts
@@ -524,8 +553,66 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           )
         })
 
+      /** A child thread's tool calls so far and its latest message with text, read in pages from its start. */
+      const reading = (threadId: string) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          let toolCalls = 0
+          let lastMessage: string | null = null
+          let cursor: number | null = null
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- each page starts at the previous page's cursor
+          for (let page = 0; page < activityPages; page++) {
+            const answer: typeof messagesList.output.Type = yield* kernel.invoke(
+              messagesList,
+              cursor === null ? { thread: threadId, limit: 500 } : { thread: threadId, limit: 500, cursor },
+            )
+            for (const message of answer.messages) {
+              toolCalls += message.parts.filter(part => part._tag === 'ToolCall').length
+              const text = message.author.kind === 'agent' ? textOf(message) : ''
+              if (text !== '') lastMessage = text.slice(0, 2_000)
+            }
+            if (answer.next === null) break
+            cursor = answer.next
+          }
+          return { toolCalls, lastMessage }
+        }).pipe(Effect.orElseSucceed(() => ({ toolCalls: 0, lastMessage: null })))
+
+      const activity = (input: typeof delegationActivity.input.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const invocation = yield* CurrentInvocation
+          const parentId = input.threadId ?? invocation.scope.thread
+          if (parentId === undefined) return yield* new DelegationRefused({ message: 'delegation.activity needs a thread', hint: 'Pass threadId.' })
+          const rows = yield* byParent(parentId)
+          const working = yield* Effect.forEach(
+            rows,
+            row =>
+              Effect.gen(function* () {
+                const run = yield* Effect.option(kernel.invoke(runsGet, { runId: row.run_id }))
+                if (Option.isNone(run) || settledStates.has(run.value.state)) return []
+                const read = yield* reading(row.child_thread)
+                const child: ChildActivity = {
+                  threadId: row.child_thread,
+                  runId: row.run_id,
+                  title: row.title,
+                  task: row.task,
+                  agent: row.agent,
+                  model: Option.getOrNull(Option.map(decodeRunModel(run.value.input), turn => turn.model)),
+                  state: run.value.state,
+                  startedAt: run.value.createdAt,
+                  toolCalls: read.toolCalls,
+                  lastMessage: read.lastMessage,
+                }
+                return [child]
+              }),
+            { concurrency: 4 },
+          )
+          return working.flat()
+        }).pipe(Effect.withSpan('delegation activity', { attributes: { thread: input.threadId ?? null } }))
+
       return [
         contribute(agentDelegate).impl({ name: 'threads', run: delegate }),
+        contribute(delegationActivity).impl({ name: 'threads', run: activity }),
         contribute(delegationReport).impl({ name: 'threads', run: report }),
         contribute(agentChildren).impl({ name: 'threads', run: children }),
         threadFactsContribution,
@@ -548,7 +635,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         // Off by default: it adds prompt bytes where `delegation.report` already carries the same results.
         ...(injectSettled ? [childSettled({ sql, result: lastResult })] : []),
         // Its panel: one coordinator thread's children, with Open (that child's thread) and Stop (its run, behind a
-        // confirm). Selected by id rather than through `@maocode/docklayout/contracts`, which would close the
+        // confirm); and its rows of the composer stack, the children still working. Selected by id rather than through `@maocode/docklayout/contracts`, which would close the
         // docklayout → mcp → tools-core → … → delegation workspace cycle; a kernel without the layout plugin simply
         // keeps no entry.
         contributeEach({
@@ -556,8 +643,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           build: () => ({
             phase: 'finalize',
             name: 'ui-subagents',
-            map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
-              Effect.succeed(input.slot === undefined ? [...entries, subagentsPanel] : entries),
+            map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) => Effect.succeed(slotEntries({ entries, slot: input.slot })),
           }),
         }),
         ...[
@@ -566,6 +652,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             entries: [
               { _tag: 'Tool', operation: agentDelegate.id },
               { _tag: 'Tool', operation: agentChildren.id },
+              { _tag: 'Tool', operation: delegationActivity.id },
             ],
           }),
         ].map(whenLoaded),

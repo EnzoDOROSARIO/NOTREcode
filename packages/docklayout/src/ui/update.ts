@@ -789,7 +789,16 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         const body = registry.loaded(message.body)
         // A body's event may ask for layout navigation (an island opening a thread); every other event is its own.
         const request = body === undefined ? undefined : panelRequestOf(body, message.event)
-        return request === undefined ? step(model) : open(model, LayoutMessage.OpenedPanel({ kind: request.kind, params: request.params }))
+        if (request === undefined) return step(model)
+        // "Open beside": a split right of the group the body was pressed in (a press focuses its group); a phone shows
+        // one panel, so there it opens in place.
+        const beside = request.beside === true && !model.phone ? openTarget(model) : undefined
+        return open(
+          model,
+          beside === undefined
+            ? LayoutMessage.OpenedPanel({ kind: request.kind, params: request.params })
+            : LayoutMessage.OpenedPanel({ kind: request.kind, params: request.params, to: { _tag: 'Edge', group: beside, edge: 'right' }, move: true }),
+        )
       }
       case 'ResetLayout':
         return step(applied(model, defaultDocument()))

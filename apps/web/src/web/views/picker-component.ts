@@ -11,7 +11,7 @@ import { adoptDrawn } from './echoes.ts'
 import { overlayStyles } from './overlay-styles.ts'
 import { Picker, type PickerRow } from './picker.ts'
 import { PickerFacts, pickerChannel } from './picker-facts.ts'
-import { providerIcon } from './provider-icon.ts'
+import { providerIcon } from '@maocode/web-plugin/provider-icon'
 
 /**
  * The model picker as an Effect UI component (`plans/work/effect-ui-phase4.md`, 3b.5), opening above the composer card

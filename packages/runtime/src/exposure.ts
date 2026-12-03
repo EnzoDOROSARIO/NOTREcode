@@ -593,8 +593,9 @@ export const uiOperations: ReadonlyArray<string> = [
   'agent.context',
   'agent.mode',
   'agent.plan.approve',
-  // The composer dock's live-work line names the thread's running subagents (a read).
+  // The Subagents panel lists a thread's children; the composer stack's subagent rows read what each still does (reads).
   'agent.children',
+  'delegation.activity',
   // The reader's place in a thread: the "Since you left" line reads it, the open thread moves it forward.
   'threads.seen',
   'threads.see',

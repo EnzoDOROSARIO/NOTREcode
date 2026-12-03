@@ -65,6 +65,35 @@ export const agentChildren = defineOperation({
   error: DelegationError,
 })
 
+/** What one subagent still working is doing now: the composer stack's subagent row (owner round 6, r6-img4/5). */
+export const ChildActivity = Schema.Struct({
+  threadId: Schema.String,
+  runId: Schema.String,
+  title: Schema.String,
+  task: Schema.String,
+  agent: Schema.NullOr(Schema.String),
+  /** The model its run uses, as the agent loop resolved it; null when the run does not name one. */
+  model: Schema.NullOr(Schema.String),
+  state: Schema.String,
+  /** When its run was created, in epoch milliseconds: how long it has worked is measured from it. */
+  startedAt: Schema.Number,
+  /** Tool calls its thread holds so far. */
+  toolCalls: Schema.Int,
+  /** Its latest message with text, clipped. */
+  lastMessage: Schema.NullOr(Schema.String),
+})
+export type ChildActivity = typeof ChildActivity.Type
+
+export const delegationActivity = defineOperation({
+  id: 'delegation.activity',
+  kind: 'query',
+  description:
+    'What each subagent a thread delegated to and that still works is doing now: its title, model, when its run started, how many tool calls it made so far and its latest message. Settled children are left out (agent.children lists every child). Read-only.',
+  input: Schema.Struct({ threadId: Schema.optionalKey(Schema.String).annotate({ description: 'The coordinator thread; defaults to the calling thread.' }) }),
+  output: Schema.Array(ChildActivity),
+  error: DelegationError,
+})
+
 export const delegationReport = defineOperation({
   id: 'delegation.report',
   kind: 'mutation',
@@ -75,4 +104,4 @@ export const delegationReport = defineOperation({
   error: DelegationError,
 })
 
-export const operations = [agentDelegate, agentChildren, delegationReport]
+export const operations = [agentDelegate, agentChildren, delegationActivity, delegationReport]

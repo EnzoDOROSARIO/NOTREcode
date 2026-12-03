@@ -23,3 +23,18 @@ export const portsChip = {
   title: 'Ports',
   source: { _tag: 'Island', module: '@maocode/processes/ui/ports' },
 } satisfies UiContribution
+
+/**
+ * DSH's process rows in the stack above the composer (owner round 6, r6-img4/5): one card per process the thread started
+ * that still runs, with its command, how long it has run, its output and Stop. In `thread.composer.dock` right under the
+ * turn's Working row (`core:live`, 100) and above the subagents (120) and the goal (200).
+ */
+export const processRowsItem = {
+  _tag: 'SlotItem',
+  plugin: 'processes',
+  slot: 'thread.composer.dock',
+  id: 'processes.rows',
+  rank: 110,
+  title: 'Processes',
+  source: { _tag: 'Island', module: '@maocode/processes/ui/process-rows' },
+} satisfies UiContribution

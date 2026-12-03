@@ -1,5 +1,5 @@
 import type { Html } from '@effect/ui/html'
-import { css } from '../design/css.ts'
+import { css } from '@maocode/design/css'
 
 /**
  * A model's maker as DSH marks it beside the name (the composer's model chip, the picker's rows): Anthropic's starburst,

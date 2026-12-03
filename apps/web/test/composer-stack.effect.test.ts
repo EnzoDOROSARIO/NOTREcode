@@ -5,7 +5,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { EditGoal, GoalChipMessage, GoalChipNoDeps, type GoalRow, StopGoal } from '../src/web/views/goal-chip-component.ts'
-import { LiveWorkEvents, LiveWorkMessage, LiveWorkNoDeps, LoadLiveWork } from '../src/web/views/live-work-component.ts'
+import { LiveWork, LiveWorkEvents, LiveWorkMessage } from '../src/web/views/live-work-component.ts'
 import { DragQueued, Queue, QueueEvents, QueueMessage } from '../src/web/views/queue-component.ts'
 import { threadHeaderChannels } from '../src/web/views/thread-header-facts.ts'
 
@@ -100,8 +100,7 @@ describe('the queue in the composer stack', () => {
 describe('the Working row', () => {
   it.effect('names the running call with a duration that grows, unfolds into the steps, and opens Runs', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(LiveWorkNoDeps, { threadId: 't1', runId: 'r1', busy: true })
-      s.expectHas(LoadLiveWork.make({ threadId: 't1' })).resolve(LoadLiveWork, LiveWorkMessage.Loaded({ live: { jobs: [], subagents: [] }, now: 1_000 }))
+      const s = yield* HtmlScene.make(LiveWork, { threadId: 't1', runId: 'r1', busy: true })
       assert.includeMembers([...s.subscriptions], [Subscription.keyOf('calls', ['t1']), Subscription.keyOf('turn', ['r1']), 'tick'])
       const turn = Subscription.keyOf('calls', ['t1'])
       // The first call can arrive before the run's start is read: the start then fills in under it.
@@ -132,10 +131,9 @@ describe('the Working row', () => {
 
   it.effect('no turn running: no Working row, no turn watch, no tick', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(LiveWorkNoDeps, { threadId: 't1', runId: 'r1', busy: false })
-      s.expectHas(LoadLiveWork.make({ threadId: 't1' })).resolve(LoadLiveWork, LiveWorkMessage.Loaded({ live: { jobs: [], subagents: [] }, now: 0 }))
+      const s = yield* HtmlScene.make(LiveWork, { threadId: 't1', runId: 'r1', busy: false })
       s.expect(Locator.attr('data-part', 'working')).toBeAbsent()
-      assert.deepStrictEqual(s.subscriptions, [Subscription.keyOf('refresh', ['t1', false]), Subscription.keyOf('calls', ['t1'])])
+      assert.deepStrictEqual(s.subscriptions, [Subscription.keyOf('calls', ['t1'])])
     }),
   )
 })

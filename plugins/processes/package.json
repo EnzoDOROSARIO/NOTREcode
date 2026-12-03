@@ -10,6 +10,7 @@
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/processes": "./src/ui/processes.ts",
     "./ui/ports": "./src/ui/ports.ts",
+    "./ui/process-rows": "./src/ui/process-rows.ts",
     "./supervisor/daemon": "./src/supervisor/daemon.ts",
     "./cli/processes": "./src/cli/processes.ts"
   },

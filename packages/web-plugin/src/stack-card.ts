@@ -1,0 +1,194 @@
+import { css } from '@maocode/design/css'
+
+/**
+ * DSH's stack above the composer (owner rounds 5 and 6, r6-img4/5), as YumCSS class strings: the thin bordered card each
+ * row of the stack is, and the parts of a live row — the fold, a spinner, the word that says what it is, a mono line cut
+ * to one line, its duration, an open link — with what it unfolds into (an output tail, a foot of actions). The Working
+ * row of the turn (`apps/web`), the goal and the queue draw the card; the processes and delegation plugins draw their
+ * rows of the stack with the same parts, so the stack reads as one.
+ *
+ * Each row sets its own inset, so the stack narrows towards the composer as DSH's does.
+ */
+export const stackCard = css.class({
+  boxSizing: 'border-box',
+  minWidth: 0,
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderColor: 'border',
+  borderRadius: 'lg',
+  backgroundColor: 'bg-raised',
+})
+
+/** The page's 16 px mask glyph: these few load with the stack's lazy rows, not with the page. */
+const maskBase = {
+  display: 'inline-flex',
+  flex: 'none',
+  width: '16px',
+  height: '16px',
+  backgroundColor: 'currentColor',
+  maskRepeat: 'no-repeat',
+  maskPosition: 'center',
+  maskSize: 'contain',
+} as const
+
+/** The stack's own glyphs (DSH's queue, goal, Working, process and subagent rows). */
+export const stackIcons = {
+  chevron: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E")`,
+  }),
+  chevronUp: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 15l-6-6-6 6'/%3E%3C/svg%3E")`,
+  }),
+  trash: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18'/%3E%3Cpath d='M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6'/%3E%3Cpath d='M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'/%3E%3Cpath d='M10 11v6'/%3E%3Cpath d='M14 11v6'/%3E%3C/svg%3E")`,
+  }),
+  grip: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Ccircle cx='9' cy='5' r='1.5'/%3E%3Ccircle cx='9' cy='12' r='1.5'/%3E%3Ccircle cx='9' cy='19' r='1.5'/%3E%3Ccircle cx='15' cy='5' r='1.5'/%3E%3Ccircle cx='15' cy='12' r='1.5'/%3E%3Ccircle cx='15' cy='19' r='1.5'/%3E%3C/svg%3E")`,
+  }),
+  goal: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='5'/%3E%3Ccircle cx='12' cy='12' r='1'/%3E%3C/svg%3E")`,
+  }),
+  forward: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 17l5-5-5-5'/%3E%3Cpath d='M4 18v-2a4 4 0 0 1 4-4h12'/%3E%3C/svg%3E")`,
+  }),
+  external: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 7h10v10'/%3E%3Cpath d='M7 17L17 7'/%3E%3C/svg%3E")`,
+  }),
+  paperPlane: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.54 21.69a.5.5 0 0 0 .94-.03l6.5-19a.5.5 0 0 0-.64-.63l-19 6.5a.5.5 0 0 0-.02.93l7.93 3.18a2 2 0 0 1 1.11 1.11z'/%3E%3Cpath d='M21.85 2.15L10.91 13.09'/%3E%3C/svg%3E")`,
+  }),
+}
+
+/** A quiet text control of a live row: Open in …, Stop, Open beside. */
+const quietControl = {
+  display: 'inline-flex',
+  flex: 'none',
+  alignItems: 'center',
+  gap: 0.5,
+  minHeight: '28px',
+  paddingInline: 0.75,
+  borderRadius: 'sm',
+  backgroundColor: 'transparent',
+  color: 'fg-muted',
+  font: 'inherit',
+  fontSize: 'xs',
+  whiteSpace: 'nowrap',
+  cursor: 'pointer',
+  _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+  touch: { minHeight: '44px', minWidth: '44px', justifyContent: 'center' },
+  phone: { minHeight: '44px', minWidth: '44px', justifyContent: 'center' },
+} as const
+
+/** The parts of one live row of the stack (DSH's Working, process and subagent rows). */
+export const stackRow = {
+  /** A live row's card: a step stronger border than the goal's and the queue's, as DSH draws what is running. */
+  card: css.class({ display: 'flex', flexDirection: 'column', borderColor: 'border-strong' }),
+  /** The one line a row is folded: on a phone too, so the stack never pushes the composer off the screen. */
+  line: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minWidth: 0,
+    minHeight: '36px',
+    paddingInline: 0.5,
+    paddingRight: 1,
+    fontSize: 'sm',
+    color: 'fg',
+    whiteSpace: 'nowrap',
+    phone: { minHeight: '44px', gap: 0.75 },
+  }),
+  /** The fold: a chevron that turns down when the row is open. */
+  toggle: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '28px',
+    height: '28px',
+    padding: 0,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-expanded="true"] > span': { transform: 'rotate(90deg)' },
+    touch: { width: '44px', height: '44px' },
+    phone: { width: '44px', height: '44px' },
+  }),
+  spinner: css.class({
+    flex: 'none',
+    width: '12px',
+    height: '12px',
+    borderWidth: '1.5px',
+    borderStyle: 'solid',
+    borderColor: 'fg-subtle',
+    borderTopColor: 'transparent',
+    borderRadius: 'round',
+    animation: 'spin 0.9s linear infinite',
+  }),
+  /** The word that says what the row is: Working. */
+  word: css.class({ flex: 'none', fontWeight: 'semibold' }),
+  /** What it does, in the code face (join `truncate` to cut it to one line): a command line, a tool call. */
+  detail: css.class({ minWidth: 0, flex: 1, fontFamily: 'mono', fontSize: 'xs', color: 'fg-muted' }),
+  /** What it is, in the text face (join `truncate`): a subagent's task. */
+  title: css.class({ minWidth: 0, flex: 1, fontWeight: 'medium' }),
+  duration: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  /** A link-like control on the row's line, its words hidden on a phone where the arrow stays. */
+  open: css.class(quietControl, { border: 0 }),
+  /** A phone keeps the arrow: the words stay for screen readers. */
+  openWords: css.class({ phone: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)' } }),
+  /** What an open row shows under its line. */
+  body: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    paddingTop: 1,
+    paddingBottom: 1,
+    paddingInline: 1.5,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    fontSize: 'xs',
+    color: 'fg-muted',
+  }),
+  /** An output tail: a few lines in the code face, the newest last. */
+  tail: css.class({
+    margin: 0,
+    maxHeight: '160px',
+    overflow: 'auto',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    lineHeight: 'code',
+    color: 'fg',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+  }),
+  /** One line of prose in an open row: a latest message, a count. */
+  note: css.class({ margin: 0, minWidth: 0, color: 'fg', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  /** The row's foot: what it says on the left, its actions on the right. */
+  foot: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }),
+  footStart: css.class({ flex: 1, minWidth: 0 }),
+  /** An action of the foot: a quiet button, outlined. */
+  action: css.class(quietControl, { borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', color: 'fg' }),
+  /** The model a row runs on: its maker's mark and its id, quiet. */
+  badge: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 0.5,
+    maxWidth: '40%',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    phone: { display: 'none' },
+  }),
+}
+
+/** `12s`, `4m 05s`, `1h 03m`: how long something has run. */
+export const elapsed = (ms: number): string => {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`
+}

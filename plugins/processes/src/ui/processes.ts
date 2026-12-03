@@ -2,7 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
@@ -30,7 +30,8 @@ import { Process, processesList, processesLogs, processesRestart, processesStart
 const logTail = 200
 
 export const ProcessesMessage = UiSchema.TaggedEnum({
-  Loaded: { rows: Schema.Array(Process) },
+  /** `focus`: the process the panel was opened on (its `process` param, Open in Processes from a thread's stack). */
+  Loaded: { rows: Schema.Array(Process), focus: Schema.optionalKey(Schema.String) },
   LoadedLogs: { name: Schema.String, text: Schema.String, cursor: Schema.Int, truncated: Schema.Boolean },
   /** One log read that failed, named by its process: its own outcome, never the panel's `Failed`. */
   LogsRefused: { name: Schema.String, message: Schema.String },
@@ -47,7 +48,7 @@ export const ProcessesMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
 })
 
-/** The processes this installation records, running ones first. */
+/** The processes this installation records, running ones first, and the one the panel was opened on. */
 export class LoadProcesses extends Command.Service<LoadProcesses>()('processes-island/LoadProcesses', {
   args: {},
   success: ProcessesMessage,
@@ -56,10 +57,11 @@ export class LoadProcesses extends Command.Service<LoadProcesses>()('processes-i
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      const focus = (yield* IslandParams).process ?? ''
       return () =>
         client.invoke(processesList, {}).pipe(
           Effect.match({
-            onSuccess: rows => ProcessesMessage.Loaded({ rows }),
+            onSuccess: rows => ProcessesMessage.Loaded({ rows, focus }),
             onFailure: error => ProcessesMessage.Failed({ message: describeError(error) }),
           }),
         )
@@ -238,6 +240,8 @@ const ProcessesModel = Schema.Struct({
   notice: Schema.String,
   error: Schema.String,
   busy: Schema.Boolean,
+  /** Whether the process the panel was opened on had its output opened: a later read never opens it again. */
+  focused: Schema.Boolean,
 })
 
 type ProcessesModel = typeof ProcessesModel.Type
@@ -413,9 +417,25 @@ export const ProcessesNoDeps = ProcessesDef.make({
       notice: '',
       error: '',
       busy: false,
+      focused: false,
     }).run(LoadProcesses.make()),
   update: {
-    Loaded: ($, { rows }) => $.evolve({ rows, loaded: true, busy: false, error: '' }),
+    Loaded: ($, { rows, focus }) =>
+      // Opened on one process: its output opens once, as its Logs button would.
+      $.model.focused || focus === undefined || !rows.some(row => row.name === focus)
+        ? $.evolve({ rows, loaded: true, busy: false, error: '' })
+        : $.evolve({
+            rows,
+            loaded: true,
+            busy: false,
+            error: '',
+            focused: true,
+            logsOf: focus,
+            logs: '',
+            logsTruncated: false,
+            logsRead: false,
+            logsError: '',
+          }).run(LoadLogs.make({ name: focus })),
     // A poll answers for the process whose pane is open: a tail that arrives after the pane moved is not this pane's.
     // A read that answered clears only this pane's own refusal, and leaves an unrelated mutation's refusal alone.
     LoadedLogs: ($, { name, text, truncated }) =>
@@ -491,6 +511,6 @@ export const ProcessesNoDeps = ProcessesDef.make({
 export const ProcessesEvents = IslandEvents
 
 /** Processes on Effect UI: its Commands and the log poll read and write through the page's connection. */
-export const Processes = ProcessesNoDeps.pipe(Component.provide([LoadProcesses.layer, LoadLogs.layer, Start.layer, Stop.layer, Restart.layer]))
+export const Processes = ProcessesNoDeps.pipe(Component.provide([LoadProcesses.layer, LoadLogs.layer, Start.layer, Stop.layer, Restart.layer], { local: true }))
 
 export default { component: Processes, events: ProcessesEvents } satisfies IslandModule

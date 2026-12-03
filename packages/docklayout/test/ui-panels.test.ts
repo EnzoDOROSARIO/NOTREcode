@@ -64,6 +64,25 @@ describe('layout update', () => {
     expect(Object.values(current().layout.panels).map(panel => panel.params)).toEqual([{}, { threadId: 't9' }])
   })
 
+  it('opens the panel a body asks for beside it in a split, and in place on a phone', async () => {
+    const { send, current } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    const group = current().layout.active
+    send(LayoutMessage.BodyEmitted({ instance: 'p0', body: 'notes', event: { _tag: 'OpenPanel', kind: 'thread', params: { threadId: 't9' }, beside: true } }))
+    const opened = Object.values(current().layout.panels).find(panel => panel.params['threadId'] === 't9')
+    const into = opened === undefined ? undefined : Layouts.groupOf(current().layout, opened.id)
+    expect(into?.id, 'a group of its own, not a tab of the one it was pressed in').not.toBe(group)
+    expect(Object.keys(current().layout.groups)).toHaveLength(2)
+
+    const phone = await setup()
+    phone.send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    phone.send(LayoutMessage.ChangedViewport({ phone: true }))
+    phone.send(
+      LayoutMessage.BodyEmitted({ instance: 'p0', body: 'notes', event: { _tag: 'OpenPanel', kind: 'thread', params: { threadId: 't9' }, beside: true } }),
+    )
+    expect(Object.keys(phone.current().layout.groups)).toHaveLength(1)
+  })
+
   it('focuses the open instance for a single-instance kind or the same instance key', async () => {
     const { send, current } = await setup()
     send(LayoutMessage.OpenedPanel({ kind: 'counter', params: {} }))

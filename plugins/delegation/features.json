@@ -49,7 +49,10 @@
           "file": "plugins/delegation/test/stagger.test.ts",
           "test": "a cancelled parent cuts the wait: the sibling it was waiting to start never starts"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/delegation-chain.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/delegation-chain.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/desktop-timeline-delegation-chain.png",
@@ -69,6 +72,35 @@
           "kind": "unit",
           "file": "plugins/delegation/test/delegation.test.ts",
           "test": "delegation depth and fan-out are bounded"
+        }
+      ]
+    },
+    {
+      "id": "stack-rows",
+      "title": "See each working subagent above the composer",
+      "summary": "While a thread's subagents still work, each is a row in the stack above the composer: its task's title, the model it runs on, how long it has worked and ↗ to its thread; unfolded, its tool calls so far, its latest message, Open beside (its thread in a split) and Stop subagent, asked first. delegation.activity is the read the row draws, and an agent can call it too.",
+      "surfaces": ["web", "agent"],
+      "operations": ["delegation.activity"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/delegation.test.ts",
+          "test": "delegation.activity says what a working child is doing: its model, start, tool calls and latest message, and drops it once it settled"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/subagent-rows.effect.test.ts",
+          "test": "unfolded: its tool calls and latest message, and Open beside opens its thread in a split"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/subagent-rows.effect.test.ts",
+          "test": "Stop subagent asks first: a no stops nothing, a yes interrupts its run and the row leaves"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/stack-banners/desktop-02-open.png",
+          "phone": "apps/web/artifacts/stack-banners/phone-02-subagent-open.png"
         }
       ]
     }

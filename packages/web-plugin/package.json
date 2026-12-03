@@ -13,6 +13,8 @@
     "./design": "./src/design.ts",
     "./button-classes": "./src/button-classes.ts",
     "./header-chip": "./src/header-chip.ts",
+    "./stack-card": "./src/stack-card.ts",
+    "./provider-icon": "./src/provider-icon.ts",
     "./module": "./src/module.ts",
     "./errors": "./src/errors.ts",
     "./chunk-load": "./src/chunk-load.ts",

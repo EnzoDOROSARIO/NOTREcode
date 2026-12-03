@@ -41,6 +41,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "config.resolve",
   "context.compact",
   "decisions.recent",
+  "delegation.activity",
   "docklayout.get",
   "docklayout.presets.get",
   "docklayout.presets.list",
@@ -622,6 +623,7 @@ export interface ExposedOperations {
   readonly "config.resolve": { readonly kind: "query"; readonly input: { readonly key: string; readonly threadId?: string }; readonly output: { readonly key: string; readonly value: unknown; readonly source: "default" | "installation" | "profile" | "project" | "thread"; readonly apply: "live" | "reconnect" | "restart"; readonly threadScoped: boolean } }
   readonly "context.compact": { readonly kind: "mutation"; readonly input: { readonly threadId: string; readonly agent?: string; readonly model?: string; readonly force?: boolean; readonly idempotencyKey?: string }; readonly output: { readonly compacted: boolean; readonly pruned: ReadonlyArray<string>; readonly summarizedThrough: number | null; readonly tokensBefore: number; readonly tokensAfter: number; readonly markerSeq: number | null; readonly refusal?: string } }
   readonly "decisions.recent": { readonly kind: "query"; readonly input: { readonly limit?: number }; readonly output: { readonly entries: ReadonlyArray<{ readonly sequence: number; readonly at: number; readonly operationId: string; readonly contribution: string; readonly verdict: { readonly _tag: "Allow" } | { readonly _tag: "Defer" } | { readonly _tag: "Ask"; readonly reason: string } | { readonly _tag: "Deny"; readonly reason: string }; readonly correlationId: string; readonly approvedBy?: string }> } }
+  readonly "delegation.activity": { readonly kind: "query"; readonly input: { readonly threadId?: string }; readonly output: ReadonlyArray<{ readonly threadId: string; readonly runId: string; readonly title: string; readonly task: string; readonly agent: string | null; readonly model: string | null; readonly state: string; readonly startedAt: number | "Infinity" | "-Infinity" | "NaN"; readonly toolCalls: number; readonly lastMessage: string | null }> }
   readonly "docklayout.get": { readonly kind: "query"; readonly input: { readonly device: string }; readonly output: { readonly document: Document2 | null; readonly updatedAt: number | null } }
   readonly "docklayout.presets.get": { readonly kind: "query"; readonly input: { readonly name: string }; readonly output: { readonly name: string; readonly document: Document2; readonly updatedAt: number } }
   readonly "docklayout.presets.list": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly presets: ReadonlyArray<PresetsItem> } }

@@ -20,3 +20,18 @@ export const subagentsPanel = {
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/delegation/ui/children' },
 } satisfies UiContribution
+
+/**
+ * DSH's subagent rows in the stack above the composer (owner round 6, r6-img4/5): one card per child still working, with
+ * its task, its model, how long it has worked, its tool calls so far, its latest message, Open beside and Stop. In
+ * `thread.composer.dock` under the thread's processes (110) and above the goal (200).
+ */
+export const subagentRowsItem = {
+  _tag: 'SlotItem',
+  plugin: 'delegation',
+  slot: 'thread.composer.dock',
+  id: 'delegation.rows',
+  rank: 120,
+  title: 'Subagents',
+  source: { _tag: 'Island', module: '@maocode/delegation/ui/subagent-rows' },
+} satisfies UiContribution

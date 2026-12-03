@@ -8,7 +8,7 @@ import { describeError } from '../errors.ts'
 import { iconMasks } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { QueueChange } from './queue-change.ts'
-import { stackCard, stackIcons } from './stack-styles.ts'
+import { stackCard, stackIcons } from '@maocode/web-plugin/stack-card'
 
 /**
  * The thread's queued messages, the bottom card of DSH's stack above the composer: what a person queued while a turn

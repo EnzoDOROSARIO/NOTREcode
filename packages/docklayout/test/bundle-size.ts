@@ -65,8 +65,10 @@ const pureCalls = [
  *
  * 2026-12-03: the folded left area keeps its top bar at its open width over the stage, and the top-left group's strip
  * starts after it (owner round 6, DSH's folded head): about 22 600 → 22 844 B. Drawn with the dock on the first frame.
+ *
+ * 2026-12-03: an island's OpenPanel may ask for a split beside its group (DSH's "Open beside", round 6's F3): 22 932 B.
  */
-export const layoutBudgets = { eagerGzipBytes: 22_900 } as const
+export const layoutBudgets = { eagerGzipBytes: 22_950 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

@@ -16,6 +16,8 @@ export { Params, slotItemKey }
 export interface PanelRequest {
   readonly kind: string
   readonly params: Params
+  /** In a split beside the group the body is drawn in, instead of a tab of it. */
+  readonly beside?: boolean
 }
 
 /**
@@ -32,7 +34,8 @@ export const panelRequestOf = <R>(body: Body<R>, event: Schema.Json): PanelReque
   if (body.panelRequest !== undefined) return body.panelRequest(event)
   return Option.match(decodeIslandEvent(event), {
     onNone: () => undefined,
-    onSome: decoded => ({ kind: decoded.kind, params: decoded.params }),
+    onSome: decoded =>
+      decoded.beside === true ? { kind: decoded.kind, params: decoded.params, beside: true } : { kind: decoded.kind, params: decoded.params },
   })
 }
 

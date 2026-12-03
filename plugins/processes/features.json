@@ -102,6 +102,35 @@
           "test": "stops restarting at maxRestarts, and `never` reports the exit code"
         }
       ]
+    },
+    {
+      "id": "stack-rows",
+      "title": "See a thread's running processes above the composer",
+      "summary": "Each process a thread started that still runs is a row in the stack above the composer: Working, its command line and how long it has run, with Open in Processes; unfolded, the last lines of its output as it writes them, Started by this thread, and Stop. Open in Processes opens the panel on that process's output.",
+      "surfaces": ["web"],
+      "operations": ["processes.list", "processes.follow", "processes.stop"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/process-rows.effect.test.ts",
+          "test": "folded: Working, the command line and a duration that grows each tick"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/process-rows.effect.test.ts",
+          "test": "unfolded: the output it follows, Started by this thread, and Stop runs processes.stop"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/process-rows.effect.test.ts",
+          "test": "Open in Processes lands on that process: the panel opens its output once, and a later read leaves it be"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/stack-banners/desktop-02-open.png",
+          "phone": "apps/web/artifacts/stack-banners/phone-01-folded.png"
+        }
+      ]
     }
   ]
 }

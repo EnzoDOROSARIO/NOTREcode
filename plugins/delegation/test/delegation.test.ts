@@ -7,9 +7,10 @@ import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models
 import type { ModelRequest } from '@maocode/models/contracts'
 import { builtin, builtinPlugins, local } from '@maocode/runtime'
 import { messagesList, messagesSend, type Message, messagesWatch, ModelChanges, threadsCreate, threadsModel, threadsTree } from '@maocode/threads/contracts'
+import { runsWatch } from '@maocode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@maocode/triggers'
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
-import { agentChildren, agentDelegate, delegationPlugin } from '../src/index.ts'
+import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
+import { agentChildren, agentDelegate, delegationActivity, delegationPlugin } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 
@@ -26,6 +27,10 @@ const router = (request: ModelRequest) => {
   const text = contentOf(request)
   if (request.system?.includes('AUDITOR') === true)
     return request.messages.at(-1)?.role === 'tool' ? { text: ['checked'] } : { toolCalls: [{ name: 'fixture_whoami', params: {} }] }
+  if (request.system?.includes('HOLDER') === true)
+    return request.messages.at(-1)?.role === 'tool'
+      ? { text: ['released'] }
+      : { text: ['Now holding the line.'], toolCalls: [{ name: 'fixture_hold', params: {} }] }
   if (request.system?.includes('WORKER') === true) {
     if (text.includes('count apples')) return { text: ['apples: 3'] }
     if (text.includes('count pears')) return { text: ['pears: 5'] }
@@ -74,6 +79,7 @@ const session = <A, E>(home: string, use: Effect.Effect<A, E, Kernel | Scope.Sco
             { id: 'coordinator', systemPrompt: 'COORDINATOR: split the work, delegate, summarize.', tools: ['agent.delegate', 'agent.children'] },
             { id: 'worker', systemPrompt: 'WORKER: do the task and answer briefly.', tools: [] },
             { id: 'auditor', systemPrompt: 'AUDITOR: call the tool.', tools: ['fixture.whoami'] },
+            { id: 'holder', systemPrompt: 'HOLDER: call the tool and wait.', tools: ['fixture.hold'] },
           ],
         }),
       ],
@@ -116,6 +122,19 @@ const whoamiFixture = (seen: Queue.Queue<ReadonlyArray<string>>) =>
             return { chain }
           }),
       }),
+    ]),
+  })
+
+const hold = defineOperation({ id: 'fixture.hold', kind: 'query', input: Schema.Struct({}), output: Schema.Struct({ released: Schema.Boolean }) })
+
+/** A tool call that answers once the test releases it: the child that made it is still working until then. */
+const holdFixture = (released: Deferred.Deferred<void>) =>
+  definePlugin({
+    id: 'fixture.hold',
+    version: '1.0.0',
+    operations: [hold],
+    setup: Effect.succeed([
+      contribute(hold).impl({ name: 'fixture', strength: 'default', run: () => Deferred.await(released).pipe(Effect.as({ released: true })) }),
     ]),
   })
 
@@ -371,6 +390,60 @@ describe('coordinator and subagents', () => {
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Boots the local runtime (SQLite, every built-in) and runs the subagent turn that calls the fixture tool.
+    15_000,
+  )
+
+  it.live(
+    'delegation.activity says what a working child is doing: its model, start, tool calls and latest message, and drops it once it settled',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        const released = yield* Deferred.make<void>()
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'holding' })
+            const delegated = yield* kernel.invoke(agentDelegate, {
+              threadId: thread.id,
+              tasks: [{ task: 'Task: hold the line', agent: 'holder', title: 'Tab + button and tab menu' }],
+            })
+            const child = delegated.children[0]
+            if (child === undefined) return yield* Effect.die('one child')
+            // The child's call is out: its message with the call is in its thread, and its run has not settled.
+            yield* kernel.stream(messagesWatch, { thread: child.threadId }).pipe(
+              Stream.flatMap(event => Stream.fromIterable(event._tag === 'Snapshot' ? event.messages : [event.message])),
+              Stream.filter(message => message.parts.some(part => part._tag === 'ToolCall')),
+              Stream.runHead,
+            )
+            const [working, ...more] = yield* kernel.invoke(delegationActivity, { threadId: thread.id })
+            assert.lengthOf(more, 0)
+            assert.deepInclude(working, {
+              threadId: child.threadId,
+              runId: child.runId,
+              title: 'Tab + button and tab menu',
+              task: 'Task: hold the line',
+              agent: 'holder',
+              model: 'scripted/default',
+              toolCalls: 1,
+              lastMessage: 'Now holding the line.',
+            })
+            assert.isAbove(working?.startedAt ?? 0, 0, 'its run start, the clock its duration is measured from')
+
+            yield* Deferred.succeed(released, undefined)
+            // The child's run journal, from its start: it ends once the run settled.
+            yield* kernel.stream(runsWatch, { runId: child.runId }).pipe(
+              Stream.filter(event => event.event._tag === 'Lifecycle' && event.event.state === 'completed'),
+              Stream.runHead,
+            )
+            assert.deepStrictEqual(yield* kernel.invoke(delegationActivity, { threadId: thread.id }), [], 'a settled child leaves the stack')
+            assert.lengthOf(yield* kernel.invoke(agentChildren, { threadId: thread.id }), 1, 'agent.children still lists it')
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+          [holdFixture(released)],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and runs one held subagent turn.
     15_000,
   )
 })

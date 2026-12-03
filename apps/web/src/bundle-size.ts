@@ -264,8 +264,11 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Entry 53 500 → 53 550 and initial 345 750 → 346 100 for round 6's F2 (the rail foot's slot items and their command
  * source) and B4 (the thread row's badge slot, the meter reading `usage.thread`): 53 543 and 346 066 B gz measured.
  * The next change is the trimming slice the lead asked for (lazy page-command tables, built-in islands out of the app).
+ *
+ * Entry 53 550 → 53 600 and initial 346 100 → 346 150 for round 6's F3 (process and subagent rows; "Open beside" in the
+ * island event and the layout): 53 586 and 346 112 B gz measured.
  */
-export const webBudgets = { entryGzipBytes: 53_550, initialGzipBytes: 346_100 } as const
+export const webBudgets = { entryGzipBytes: 53_600, initialGzipBytes: 346_150 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

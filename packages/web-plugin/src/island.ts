@@ -6,7 +6,12 @@ import type { KernelClient } from './client.ts'
 export class IslandParams extends Context.Service<IslandParams, Readonly<Record<string, string>>>()('maocode/web/IslandParams') {}
 
 export const IslandEvents = UiSchema.TaggedEnum({
-  OpenPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json) },
+  OpenPanel: {
+    kind: Schema.String,
+    params: Schema.Record(Schema.String, Schema.Json),
+    /** Open it in a split beside the panel the island is drawn in (DSH's "Open beside"); a phone shows it in place. */
+    beside: Schema.optionalKey(Schema.Boolean),
+  },
 })
 export type IslandEvents = typeof IslandEvents.Type
 

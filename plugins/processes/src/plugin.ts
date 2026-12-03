@@ -7,9 +7,9 @@ import { processLeftovers } from './leftovers.ts'
 import { processContributions } from './processes.ts'
 import { makeSupervisorClient, type SupervisorClientOptions } from './supervisor/client.ts'
 import { makeOwners } from '@maocode/leftovers'
-import { portsChip, processesPanel } from './ui-metadata.ts'
+import { portsChip, processesPanel, processRowsItem } from './ui-metadata.ts'
 
-const processUi = contributeUi({ plugin: 'processes', entries: [processesPanel, portsChip] })
+const processUi = contributeUi({ plugin: 'processes', entries: [processesPanel, portsChip, processRowsItem] })
 
 export interface ProcessesOptions {
   /**
