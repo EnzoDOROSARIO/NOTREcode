@@ -51,6 +51,8 @@ import {
   AccountStoreFailure,
   accountsThread,
   AccountKind,
+  accountsUseForThread,
+  AccountNotFound,
 } from './contracts.ts'
 import { type CatalogReading, type CliKind, readCatalog } from './cli-catalog.ts'
 import { CliRunners } from './cli-runner.ts'
@@ -787,9 +789,22 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           run: input =>
             store.routedFor(input.thread).pipe(
               Effect.map(rows => ({
-                accounts: rows.flatMap(row => (Schema.is(AccountKind)(row.kind) ? [{ kind: row.kind, account: row.account_id }] : [])),
+                accounts: rows.flatMap(row =>
+                  Schema.is(AccountKind)(row.kind) ? [{ kind: row.kind, account: row.account_id, pinned: row.pinned === 1 }] : [],
+                ),
               })),
             ),
+        }),
+        contribute(accountsUseForThread).impl({
+          name: 'sqlite',
+          run: input =>
+            Effect.gen(function* () {
+              const found = yield* store.get(input.account)
+              if (Option.isNone(found)) return yield* new AccountNotFound({ account: input.account, hint: 'Pick an account `mao accounts list` prints.' })
+              const kind = found.value.account.kind
+              yield* store.pin(input.thread, kind, input.release === true ? null : input.account)
+              return { thread: input.thread, kind, account: input.account, pinned: input.release !== true }
+            }),
         }),
         contribute(accountsWorking).impl({
           name: 'sqlite',

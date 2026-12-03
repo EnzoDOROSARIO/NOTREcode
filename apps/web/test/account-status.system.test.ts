@@ -11,7 +11,7 @@ const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 describe('web: the account chips in the status bar', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws a chip per account with its fullest window and reset, and opens the account cards',
+      'draws a chip per account with what is left and its reset, opens the account cards, and runs the chip menu',
       () =>
         Effect.gen(function* () {
           // A turn that parks on its approval: a thread the account works for until someone answers.
@@ -75,6 +75,94 @@ describe('web: the account chips in the status bar', () => {
           assert.include(stored.replace(/\s+/gu, ''), '"enabled":false', 'the toggle wrote accounts.disable')
           yield* Effect.promise(() => page.locator('[data-account-enable="codex-team"]').click())
           yield* seeText(page, '[data-account-chip="codex-team"]', 'limit')
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
+
+          // DSH's chip menu, on a right click.
+          const chipMenu = (account: string) =>
+            Effect.promise(async () => {
+              await page.locator(`[data-account-chip="${account}"]`).click({ button: 'right' })
+              console.log(
+                'MENU',
+                await page.evaluate(() => {
+                  const m = document.getElementById('account-chip-menu')
+                  const row = document.querySelector('[data-part="account-status"]')
+                  return JSON.stringify({
+                    menu: m?.outerHTML.slice(0, 300) ?? null,
+                    open: m?.parentElement?.matches(':popover-open'),
+                    row: row?.outerHTML.slice(0, 300),
+                    ctx: document.querySelectorAll('[data-menu-context]').length,
+                  })
+                }),
+              )
+              await page.locator('#account-chip-menu [data-chip-action]').first().waitFor({ state: 'visible', timeout: 5_000 })
+              // Placed against the chip once the chip is measured, a frame after the menu opened.
+              await page.waitForFunction(
+                () => !['', '0px'].includes(document.getElementById('account-chip-menu')?.parentElement?.style.getPropertyValue('--anchor-width') ?? ''),
+                null,
+                { timeout: 5_000 },
+              )
+            })
+          const pick = (value: string) =>
+            Effect.promise(async () => {
+              await page.locator(`#account-chip-menu [data-chip-action="${value}"]`).click()
+              await page.locator('#account-chip-menu').waitFor({ state: 'hidden', timeout: 5_000 })
+            })
+          const order = Effect.promise(() =>
+            page.locator('[data-account-chip]').evaluateAll(chips => chips.map(chip => chip.getAttribute('data-account-chip'))),
+          )
+
+          // Use this account for this thread: the routing record says a person chose it.
+          yield* chipMenu('codex-team')
+          yield* paths.shoot(page, 'thread-list/account-chip-menu-desktop.png')
+          yield* pick('use')
+          const routed = yield* maoCli(home, ['ops', 'run', 'accounts.thread', JSON.stringify({ thread })])
+          assert.include(routed.replace(/\s+/gu, ''), '"account":"codex-team","pinned":true')
+          yield* chipMenu('codex-team')
+          yield* seeText(page, '#account-chip-menu', 'Stop using it for this thread')
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
+
+          // Pin puts it first; Move right puts it back; Hide takes it off the bar until Show all hidden.
+          assert.deepStrictEqual(yield* order, ['claude-alex', 'codex-team'])
+          yield* chipMenu('codex-team')
+          yield* pick('pin')
+          yield* Effect.promise(() =>
+            page.waitForFunction(() => document.querySelector('[data-account-chip]')?.getAttribute('data-account-chip') === 'codex-team', null, {
+              timeout: 5_000,
+            }),
+          )
+          yield* chipMenu('codex-team')
+          yield* pick('unpin')
+          yield* chipMenu('claude-alex')
+          yield* pick('right')
+          yield* Effect.promise(() =>
+            page.waitForFunction(() => document.querySelector('[data-account-chip]')?.getAttribute('data-account-chip') === 'codex-team', null, {
+              timeout: 5_000,
+            }),
+          )
+          yield* chipMenu('codex-team')
+          yield* pick('hide')
+          yield* Effect.promise(() => page.locator('[data-account-chip="codex-team"]').waitFor({ state: 'detached', timeout: 5_000 }))
+          yield* chipMenu('claude-alex')
+          yield* seeText(page, '#account-chip-menu [data-chip-action="show-hidden"]', 'Show all hidden (1)')
+          yield* pick('short-names')
+          yield* Effect.promise(() => page.locator('[data-account-chip="claude-alex"]', { hasText: 'CA' }).waitFor({ state: 'detached', timeout: 5_000 }))
+          yield* chipMenu('claude-alex')
+          yield* pick('show-hidden')
+          yield* seeText(page, '[data-account-chip="codex-team"]', 'limit')
+          // The preferences are the installation's setting, so a reload (or another page) draws the same bar.
+          const prefs = yield* maoCli(home, ['config', 'get', 'web.statusChips', '--json'])
+          assert.include(prefs.replace(/\s+/gu, ''), '"shortNames":false')
+          yield* Effect.promise(() => page.reload())
+          assert.deepStrictEqual(
+            yield* Effect.promise(() =>
+              page
+                .locator('[data-account-chip]')
+                .first()
+                .waitFor()
+                .then(() => page.locator('[data-account-chip]').evaluateAll(chips => chips.map(chip => chip.getAttribute('data-account-chip')))),
+            ),
+            ['codex-team', 'claude-alex'],
+          )
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process, two CLI runs and Chromium.

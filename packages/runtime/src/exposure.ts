@@ -357,6 +357,8 @@ export const adminOperations: ReadonlyArray<string> = [
   // The account cards' Enable toggle: an owner's choice of which subscriptions this installation spends.
   'accounts.enable',
   'accounts.disable',
+  // A chip's "Use this account for this thread": which subscription a thread spends is the owner's choice too.
+  'accounts.useForThread',
   // Reconciling the accounts an active profile declares creates or adopts accounts: an owner write like add.
   'accounts.declare',
   'plugins.allowNetwork',

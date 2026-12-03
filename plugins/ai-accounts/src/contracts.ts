@@ -496,7 +496,22 @@ export const accountsThread = defineOperation({
   kind: 'query',
   description: 'The account each kind of turn on `thread` was last routed to (accounts.select with that thread). Read-only; spends nothing.',
   input: Schema.Struct({ thread: Schema.String }),
-  output: Schema.Struct({ accounts: Schema.Array(Schema.Struct({ kind: AccountKind, account: AccountId })) }),
+  output: Schema.Struct({ accounts: Schema.Array(Schema.Struct({ kind: AccountKind, account: AccountId, pinned: Schema.Boolean })) }),
+  error: AccountsError,
+})
+
+/**
+ * DSH's "Use this account for this thread": the account's kind of turns on `thread` run as it under every routing
+ * strategy while it is enabled, signed in and unspent (another account stands in meanwhile, and the choice holds).
+ * `release` gives the choice back to routing.
+ */
+export const accountsUseForThread = defineOperation({
+  id: 'accounts.useForThread',
+  kind: 'mutation',
+  description:
+    'Makes `account` the one its kind of turns on `thread` run as, under every routing strategy while it is usable; `release: true` with the same account lets routing choose again. Runs only when the user asked.',
+  input: Schema.Struct({ thread: Schema.String, account: AccountId, release: Schema.optionalKey(Schema.Boolean) }),
+  output: Schema.Struct({ thread: Schema.String, kind: AccountKind, account: AccountId, pinned: Schema.Boolean }),
   error: AccountsError,
 })
 
@@ -504,6 +519,7 @@ export const accountsOperations = [
   accountsList,
   accountsWorking,
   accountsThread,
+  accountsUseForThread,
   accountsDeclare,
   accountsDetect,
   accountsAdopt,

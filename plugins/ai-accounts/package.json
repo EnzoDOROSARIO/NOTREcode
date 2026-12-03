@@ -19,6 +19,7 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/agent-runtime-contracts": "workspace:*",
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/design": "workspace:*",

@@ -1,10 +1,11 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
+import { Menu, MenuTrigger } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { Clock, Effect, Schema, Stream } from 'effect'
-import { accountsDisable, accountsEnable, accountsList, accountsThread, accountsWorking, QuotaWindow } from '../contracts.ts'
+import { accountsDisable, accountsEnable, accountsList, accountsThread, accountsUseForThread, accountsWorking, QuotaWindow } from '../contracts.ts'
 
 /**
  * DSH's account chips in the status bar (`statusbar.items`): one per enabled account, its initials, a bar of what is
@@ -29,16 +30,40 @@ const Chip = Schema.Struct({
   checkedAt: Schema.NullOr(Schema.Number),
   /** The focused thread's turns were last routed to it (`accounts.thread`). */
   inUse: Schema.Boolean,
+  /** A person chose it for the focused thread (`accounts.useForThread`). */
+  chosen: Schema.Boolean,
 })
+
+/**
+ * The status bar's chip preferences (`web.statusChips`), read and written by id: this plugin cannot depend on the
+ * config plugin's contracts (config reaches the runtime, which loads this plugin).
+ */
+const Prefs = Schema.Struct({
+  order: Schema.Array(Schema.String),
+  pinned: Schema.Array(Schema.String),
+  hidden: Schema.Array(Schema.String),
+  shortNames: Schema.Boolean,
+})
+type Prefs = typeof Prefs.Type
+const prefsKey = 'web.statusChips'
+const defaultPrefs: Prefs = { order: [], pinned: [], hidden: [], shortNames: true }
+const Configured = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
 type Chip = typeof Chip.Type
 
 const Message = UiSchema.TaggedEnum({
-  Loaded: { chips: Schema.Array(Chip), now: Schema.Number },
+  Loaded: { chips: Schema.Array(Chip), now: Schema.Number, thread: Schema.String, prefs: Prefs },
   Failed: {},
   Refreshed: {},
   Clicked: {},
   /** A card's Enable toggle: the owner turns an account on or off for routing. */
   ToggledEnabled: { account: Schema.String, enabled: Schema.Boolean },
+  /** A right click (or the Menu key) on a chip opens the chip menu for that account. */
+  OpenedChipMenu: { account: Schema.String },
+  ToggledChipMenu: { open: Schema.Boolean },
+  /** An entry of the chip menu (DSH's): use for this thread, pin, move, hide, show hidden, short names. */
+  PickedChipAction: { value: Schema.String },
+  /** The chip menu finished closing: a preference picked in it applies now, once the chip it hung from may leave. */
+  SettledChipMenu: { open: Schema.Boolean },
 })
 
 class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-status/LoadAccounts', { args: {}, success: Message, mode: 'switch' }) {
@@ -52,11 +77,18 @@ class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-status/L
           // The count and the thread's account are niceties: a server that cannot say leaves them out, not the quota.
           client.invoke(accountsWorking, {}).pipe(Effect.orElseSucceed(() => [])),
           thread === '' ? Effect.succeed({ accounts: [] }) : client.invoke(accountsThread, { thread }).pipe(Effect.orElseSucceed(() => ({ accounts: [] }))),
+          client.invokeById('config.get', { key: prefsKey }).pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(Configured)),
+            Effect.flatMap(found => Schema.decodeUnknownEffect(Prefs)(found.settings[0]?.value)),
+            Effect.orElseSucceed(() => defaultPrefs),
+          ),
           Clock.currentTimeMillis,
         ]).pipe(
-          Effect.map(([views, working, routed, now]) =>
+          Effect.map(([views, working, routed, prefs, now]) =>
             Message.Loaded({
               now,
+              thread,
+              prefs,
               chips: views.map(view => ({
                 id: view.account.id,
                 name: view.account.displayName,
@@ -67,6 +99,7 @@ class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-status/L
                 exhausted: view.quota?.exhausted === true,
                 checkedAt: view.quota?.checkedAt ?? null,
                 inUse: routed.accounts.some(entry => entry.account === view.account.id),
+                chosen: routed.accounts.some(entry => entry.account === view.account.id && entry.pinned),
               })),
             }),
           ),
@@ -93,6 +126,70 @@ class SetEnabled extends Command.Service<SetEnabled>()('ai-accounts-status/SetEn
         )
     }),
   )
+}
+
+/** Writes the chip preferences (`config.set`, the owner's page), then the chips read them back. */
+class SavePrefs extends Command.Service<SavePrefs>()('ai-accounts-status/SavePrefs', { args: { prefs: Prefs }, success: Message }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ prefs }) =>
+        client
+          .invokeById('config.set', {
+            key: prefsKey,
+            value: { order: [...prefs.order], pinned: [...prefs.pinned], hidden: [...prefs.hidden], shortNames: prefs.shortNames },
+          })
+          .pipe(
+            Effect.as(Message.Refreshed()),
+            Effect.orElseSucceed(() => Message.Refreshed()),
+          )
+    }),
+  )
+}
+
+/** \"Use this account for this thread\" and its way back (`accounts.useForThread`). */
+class UseForThread extends Command.Service<UseForThread>()('ai-accounts-status/UseForThread', {
+  args: { thread: Schema.String, account: Schema.String, release: Schema.Boolean },
+  success: Message,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ thread, account, release }) =>
+        client.invoke(accountsUseForThread, release ? { thread, account, release } : { thread, account }).pipe(
+          Effect.as(Message.Refreshed()),
+          Effect.orElseSucceed(() => Message.Refreshed()),
+        )
+    }),
+  )
+}
+
+/** A chip's element id: what the chip menu is placed against. */
+const chipId = (account: string) => `account-chip-${account}`
+
+/** The chips in the order the person set: pinned first, then their order, then the rest as the accounts list them. */
+const orderedChips = (chips: ReadonlyArray<Chip>, prefs: Prefs) => {
+  const rank = (chip: Chip) => {
+    const at = prefs.order.indexOf(chip.id)
+    return at === -1 ? prefs.order.length + chips.indexOf(chip) : at
+  }
+  return chips.toSorted((a, b) => Number(prefs.pinned.includes(b.id)) - Number(prefs.pinned.includes(a.id)) || rank(a) - rank(b))
+}
+
+/** The preferences once the chip menu's `value` ran on `account` (`shown`: the chips drawn, in order). */
+const nextPrefs = (prefs: Prefs, value: string, account: string, shown: ReadonlyArray<string>): Prefs => {
+  if (value === 'pin') return { ...prefs, pinned: [...prefs.pinned, account] }
+  if (value === 'unpin') return { ...prefs, pinned: prefs.pinned.filter(id => id !== account) }
+  if (value === 'hide') return { ...prefs, hidden: [...prefs.hidden, account] }
+  if (value === 'show-hidden') return { ...prefs, hidden: [] }
+  if (value === 'short-names') return { ...prefs, shortNames: !prefs.shortNames }
+  const at = shown.indexOf(account)
+  const to = value === 'left' ? at - 1 : value === 'right' ? at + 1 : -1
+  if (at === -1 || to < 0 || to >= shown.length) return prefs
+  const order = [...shown]
+  order[at] = shown[to] ?? account
+  order[to] = account
+  return { ...prefs, order }
 }
 
 /** DSH's \"0,00 € of 200,00 €\" line, or the percent when the provider reports no amounts. */
@@ -188,7 +285,39 @@ const fill = css.class({
 })
 
 const styles = {
-  row: css.class({ position: 'relative', display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5 }),
+  wrap: css.class({ position: 'relative', display: 'inline-flex' }),
+  row: css.class({ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.5, outline: 'none' }),
+  // The chip menu floats in the top layer: the positioner is a bare popover, the popup is the card.
+  menuPositioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible' }),
+  menuPopup: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'px',
+    minWidth: '240px',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+    outline: 'none',
+  }),
+  menuEntry: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    minHeight: '32px',
+    paddingInline: 1.25,
+    borderRadius: 'md',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    userSelect: 'none',
+    outline: 'none',
+    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
+    '&[data-disabled]': { color: 'fg-subtle', cursor: 'default' },
+    phone: { minHeight: '44px' },
+  }),
   chip: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -297,14 +426,42 @@ const styles = {
   note: css.class({ margin: 0, fontSize: 'xs', color: 'fg-muted' }),
 }
 
-const Model = Schema.Struct({ chips: Schema.Array(Chip), now: Schema.Number, open: Schema.Boolean })
+const Model = Schema.Struct({
+  chips: Schema.Array(Chip),
+  now: Schema.Number,
+  open: Schema.Boolean,
+  thread: Schema.String,
+  prefs: Prefs,
+  /** The chip the menu is for, `''` when it is closed. */
+  menuFor: Schema.String,
+  menuOpen: Schema.Boolean,
+  /** Preferences picked in the menu, applied when it has closed (Hide takes away the chip the menu is anchored to). */
+  pending: Schema.NullOr(Prefs),
+})
 
 const StatusDef = Html.component({ name: 'AccountStatus', model: Model, message: Message, events: IslandEvents })
 
 export const AccountStatusNoDeps = StatusDef.make({
-  init: $ => $.set({ chips: [], now: 0, open: false }).run(LoadAccounts.make()),
+  init: $ => $.set({ chips: [], now: 0, open: false, thread: '', prefs: defaultPrefs, menuFor: '', menuOpen: false, pending: null }).run(LoadAccounts.make()),
   update: {
-    Loaded: ($, { chips, now }) => $.evolve({ chips, now }),
+    Loaded: ($, { chips, now, thread, prefs }) => $.evolve({ chips, now, thread, prefs }),
+    OpenedChipMenu: ($, { account }) => $.evolve({ menuFor: account, menuOpen: true, open: false }),
+    ToggledChipMenu: ($, { open }) => $.evolve({ menuOpen: open && $.model.menuFor !== '' }),
+    PickedChipAction: ($, { value }) => {
+      const account = $.model.menuFor
+      const closed = $.evolve({ menuOpen: false })
+      if (account === '') return closed
+      if (value === 'use' || value === 'release')
+        return $.model.thread === '' ? closed : closed.run(UseForThread.make({ thread: $.model.thread, account, release: value === 'release' }))
+      const shown = orderedChips($.model.chips, $.model.prefs)
+        .filter(chip => chip.enabled && !$.model.prefs.hidden.includes(chip.id))
+        .map(chip => chip.id)
+      const prefs = nextPrefs($.model.prefs, value, account, shown)
+      return $.evolve({ menuOpen: false, pending: prefs })
+    },
+    // Drawn as the menu settles closed, then written: the read after the write answers with the same preferences.
+    SettledChipMenu: ($, { open }) =>
+      open || $.model.pending === null ? $.evolve({}) : $.evolve({ prefs: $.model.pending, pending: null }).run(SavePrefs.make({ prefs: $.model.pending })),
     Failed: $ => $.evolve({ chips: [], open: false }),
     Refreshed: $ => $.run(LoadAccounts.make()),
     Clicked: $ => $.evolve({ open: !$.model.open }).run(LoadAccounts.make()),
@@ -314,8 +471,10 @@ export const AccountStatusNoDeps = StatusDef.make({
   // A minute is the countdown's grain: the reading itself changes when a turn records it, so this costs one cheap read.
   subscriptions: () => [Subscription.make('tick', Stream.tick('60 seconds').pipe(Stream.map(() => Message.Refreshed())))],
   view: (h, model) => {
-    const shown = model.chips.filter(chip => chip.enabled)
-    if (shown.length === 0) return h.span([])
+    const enabled = orderedChips(model.chips, model.prefs).filter(chip => chip.enabled)
+    const shown = enabled.filter(chip => !model.prefs.hidden.includes(chip.id))
+    const hiddenCount = enabled.length - shown.length
+    if (enabled.length === 0) return h.span([])
     // The bar is what is left, as DSH draws it: a full bar is a fresh window, an empty one a spent window.
     const meter = (window: typeof QuotaWindow.Type | undefined, wide: boolean) =>
       h.span.class(wide ? styles.wideBar : bar).children(
@@ -327,29 +486,36 @@ export const AccountStatusNoDeps = StatusDef.make({
     const chip = (each: Chip) => {
       const window = binding(each)
       const full = each.exhausted || (window !== undefined && spent(window))
-      return h.button
-        .key(each.id)
-        .attr('type', 'button')
-        .attr('data-account-chip', each.id)
-        .attr('data-in-use', each.inUse ? '' : undefined)
-        .attr('title', describe(each, model.now))
-        .attr('aria-expanded', model.open ? 'true' : 'false')
-        .class(styles.chip)
-        .on('click', Message.Clicked())
-        .children(
-          h.span.class(styles.name).children(initials(each.name)),
-          ...(window === undefined
-            ? []
-            : [
-                meter(window, false),
-                full
-                  ? h.span.class(styles.limit).children(`limit${window.resetsAt === null ? '' : ` · ${until(window.resetsAt, model.now)}`}`)
-                  : h.span.children(`${left(window)}%${window.resetsAt === null ? '' : ` · ${until(window.resetsAt, model.now)}`}`),
-              ]),
-          ...(each.working === 0
-            ? []
-            : [h.span.class(styles.working).attr('data-part', 'account-working').attr('aria-label', workingWords(each.working)).children(`${each.working}`)]),
-        )
+      // The chip is the chip menu's trigger (ui-kit's `MenuTrigger`): a press still opens the cards, and the menu,
+      // opened by a right click (the Menu key and Shift+F10 send one too), hangs from the chip it was opened on.
+      return MenuTrigger(h, {
+        element: h.button
+          .key(each.id)
+          .attr('type', 'button')
+          .attr('id', chipId(each.id))
+          .attr('data-account-chip', each.id)
+          .attr('data-in-use', each.inUse ? '' : undefined)
+          .attr('data-pinned', model.prefs.pinned.includes(each.id) ? '' : undefined)
+          .attr('title', describe(each, model.now))
+          .attr('aria-label', each.name)
+          .class(styles.chip)
+          .on('contextmenu', Message.OpenedChipMenu({ account: each.id }), { preventDefault: true }),
+        props: { open: model.menuOpen && model.menuFor === each.id, popupId: 'account-chip-menu' },
+        onPress: Message.Clicked(),
+      }).children(
+        ...(model.prefs.shortNames ? [h.span.class(styles.name).children(initials(each.name))] : []),
+        ...(window === undefined
+          ? []
+          : [
+              meter(window, false),
+              full
+                ? h.span.class(styles.limit).children(`limit${window.resetsAt === null ? '' : ` · ${until(window.resetsAt, model.now)}`}`)
+                : h.span.children(`${left(window)}%${window.resetsAt === null ? '' : ` · ${until(window.resetsAt, model.now)}`}`),
+            ]),
+        ...(each.working === 0
+          ? []
+          : [h.span.class(styles.working).attr('data-part', 'account-working').attr('aria-label', workingWords(each.working)).children(`${each.working}`)]),
+      )
     }
     const card = (each: Chip) => {
       const full = each.exhausted || each.windows.some(spent)
@@ -397,27 +563,86 @@ export const AccountStatusNoDeps = StatusDef.make({
             .children(h.span.class(styles.track).attr('aria-hidden', 'true'), 'Enable account'),
         )
     }
-    return h.div
-      .class(styles.row)
-      .attr('data-part', 'account-status')
-      .children(
-        ...shown.map(chip),
-        ...(model.open
-          ? [
-              h.div
-                .attr('role', 'group')
-                .attr('aria-label', 'AI accounts')
-                .attr('data-part', 'account-cards')
-                .class(styles.popover)
-                .children(...model.chips.map(card)),
-            ]
-          : []),
-      )
+    const target = model.chips.find(chip => chip.id === model.menuFor)
+    const at = shown.findIndex(chip => chip.id === model.menuFor)
+    const entries = [
+      ...(target === undefined || model.thread === ''
+        ? []
+        : [target.chosen ? { value: 'release', label: 'Stop using it for this thread' } : { value: 'use', label: 'Use this account for this thread' }]),
+      model.prefs.pinned.includes(model.menuFor) ? { value: 'unpin', label: 'Unpin from the status bar' } : { value: 'pin', label: 'Pin to the status bar' },
+      { value: 'left', label: 'Move left', disabled: at <= 0 },
+      { value: 'right', label: 'Move right', disabled: at === -1 || at >= shown.length - 1 },
+      { value: 'hide', label: `Hide ${target?.name ?? 'this account'}` },
+      { value: 'show-hidden', label: `Show all hidden (${hiddenCount})`, disabled: hiddenCount === 0 },
+      { value: 'short-names', label: model.prefs.shortNames ? 'Hide short names' : 'Show short names' },
+    ]
+    const menu = Menu(h, {
+      key: 'chip-menu',
+      props: {
+        open: model.menuOpen,
+        id: 'account-chip-menu',
+        triggerId: model.menuFor === '' ? null : chipId(model.menuFor),
+        side: 'top',
+        align: 'start',
+        items: entries.map(entry => ({ value: entry.value, label: entry.label, disabled: entry.disabled === true })),
+      },
+      onEmit: {
+        Picked: ({ value }) => Message.PickedChipAction({ value }),
+        Highlighted: () => undefined,
+        RequestedQuery: () => undefined,
+        Settled: ({ open }) => Message.SettledChipMenu({ open }),
+        RequestedOpen: () => Message.ToggledChipMenu({ open: true }),
+        RequestedClose: () => Message.ToggledChipMenu({ open: false }),
+      },
+      view: parts =>
+        h.div
+          .class(styles.row)
+          .attr('data-part', 'account-status')
+          .children(
+            ...shown.map(chip),
+            // Every chip hidden: one quiet button brings them back, so the bar never loses its way to them.
+            ...(shown.length === 0
+              ? [
+                  h.button
+                    .attr('type', 'button')
+                    .class(styles.chip)
+                    .attr('data-part', 'account-hidden')
+                    .on('click', Message.PickedChipAction({ value: 'show-hidden' }))
+                    .children(`${hiddenCount} hidden`),
+                ]
+              : []),
+            parts.positioner(h.div.class(styles.menuPositioner)).children(
+              parts
+                .popup(h.div.class(styles.menuPopup))
+                .attr('aria-label', target === undefined ? 'Account chip' : `${target.name} chip`)
+                .children(
+                  ...entries.map(entry =>
+                    parts.item({ element: h.div, value: entry.value }).class(styles.menuEntry).attr('data-chip-action', entry.value).children(entry.label),
+                  ),
+                ),
+            ),
+          ),
+    })
+    return h.div.class(styles.wrap).children(
+      menu,
+      ...(model.open
+        ? [
+            h.div
+              .attr('role', 'group')
+              .attr('aria-label', 'AI accounts')
+              .attr('data-part', 'account-cards')
+              .class(styles.popover)
+              .children(...model.chips.map(card)),
+          ]
+        : []),
+    )
   },
 })
 
 /** The chips on Effect UI: the read goes through the page's connection. */
 // `local`: the reads take this instance's `IslandParams` (its focused thread), never a sibling island's.
-export const AccountStatus = AccountStatusNoDeps.pipe(Component.provide([LoadAccounts.layer, SetEnabled.layer], { local: true }))
+export const AccountStatus = AccountStatusNoDeps.pipe(
+  Component.provide([LoadAccounts.layer, SetEnabled.layer, SavePrefs.layer, UseForThread.layer], { local: true }),
+)
 
 export default { component: AccountStatus, events: IslandEvents } satisfies IslandModule

@@ -174,7 +174,7 @@ Lead's order (2026-12-03): thread items first (since you left, @ and / menus in 
 
 The lead's thread list is done: every row of the parity review is at DSH parity or deferred with its reason (plans/31), and the in-row confirms below ask the page dialog.
 
-Resume here: the owner's DSH thread list (brief.md, "Owner, 2026-12-03 00:30", item 1), then the bottom status bar (item 2).
+The owner's thread list and status bar follow below (Thread list section) and in plans/work/thread-list.md.
 
 ## In-row confirms → page dialog (confirms lane, 2026-12-03)
 
@@ -236,4 +236,8 @@ Calls made (DSH's, the owner asleep):
 | L3    | ◐     | `tl-l3-children` | A subagent's thread sits under its parent (the row's ⌄ opens it, one step in, `threads.facts.parent` from `threads.link`); one whose parent is not on the list (archived, or an older page) groups as \"Parent thread 6065bf1e\"; threads nothing was sent in group as \"Empty drafts\" (not a pinned or done one); both groups fold and have Archive all (the batch archive, its Undo). The row's second line names the fleet worker its last turn ran on (`facts.host`). The picker offers No project (`?project=none`; `threads.list` and `threads.counts` read `project: ''` as none). Idle counts only the rows it draws. Not done: the picker's projects come from the loaded pages, not a server list. |
 | L4    | ◐     | `tl-l4-style` | DSH's look: the search a bordered field, section counts in pills, the open thread outlined instead of filled (its glyph and a failed row's tint stay readable), a done thread's title muted. The dead select styles go. |
 
-Resume here: the status bar's open rows (chip tooltip with "In use by this thread", the account cards' enable toggle and limit state, the chip menu), `plans/work/thread-list.md` SB4.
+| SB5   | ◐     | `sb-5-chip-menu` | The status bar's chip menu (plans/work/thread-list.md SB5): use for this thread, pin, move, hide, show hidden, short names. |
+
+Parity review (2026-12-03, thread list and status bar): every row of the Thread list table above is landed (L1–L4, SB1–SB5) or deferred with its reason in plans/31. Left out on purpose: the filters popover's Board and Sidebar settings (the rail holds both), the row menu's Mute, Notify when finished, Mark done when idle, Move to group, Referenced by, @Mention and Export, the cards popover's provider tabs, usage history, refresh and add, the bar's total \"N threads working\", the project picker's server-side project list, and a row's workspace on its second line.
+
+Resume here: nothing open; waiting for the owner's feedback.

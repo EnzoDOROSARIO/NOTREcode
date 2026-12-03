@@ -24,6 +24,18 @@ const WebConfig = Schema.Struct({
       default: 'folded',
     }),
   ),
+  statusChips: Schema.optionalKey(
+    Schema.Struct({
+      order: Schema.Array(Schema.String),
+      pinned: Schema.Array(Schema.String),
+      hidden: Schema.Array(Schema.String),
+      shortNames: Schema.Boolean,
+    }).annotate({
+      description:
+        "The status bar's chips (an AI account's id for the account chips): their order, the pinned ones drawn first, the hidden ones, and whether a chip shows its short name. Set from a chip's menu; other open pages follow within a minute.",
+      default: { order: [], pinned: [], hidden: [], shortNames: true },
+    }),
+  ),
 })
 
 /**
@@ -35,7 +47,7 @@ const WebConfig = Schema.Struct({
 export const webBuiltin = (): BuiltinPlugin =>
   builtin({
     id: 'web',
-    description: 'Web UI preferences shared by every browser of the installation (theme, folded tool calls).',
+    description: "Web UI preferences shared by every browser of the installation (theme, folded tool calls, the status bar's chips).",
     enabledByDefault: true,
     config: WebConfig,
     plugins: () => [],

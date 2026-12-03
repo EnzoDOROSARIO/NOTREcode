@@ -42,6 +42,12 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // A person's choice of account for a thread ("Use this account for this thread"): routing takes it under every
+    // strategy while it is usable, and a fallback never overwrites it.
+    id: '008-ai-accounts-thread-pin',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => sql`ALTER TABLE ai_accounts_sticky ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0`),
+  },
 ]
 
 const AccountRow = Schema.Struct({
@@ -216,7 +222,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
 
   const stick = (thread: string, kind: string, account: string) =>
     sql`INSERT INTO ai_accounts_sticky (thread_id, kind, account_id) VALUES (${thread}, ${kind}, ${account})
-      ON CONFLICT (thread_id, kind) DO UPDATE SET account_id = excluded.account_id`.pipe(
+      ON CONFLICT (thread_id, kind) DO UPDATE SET account_id = excluded.account_id WHERE ai_accounts_sticky.pinned = 0`.pipe(
       Effect.asVoid,
       Effect.mapError(storeFailure('record the thread account')),
     )
@@ -232,13 +238,32 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
           Effect.mapError(storeFailure('read the thread accounts')),
         )
 
-  /** Every kind's account `thread` was last routed to. */
+  /** Every kind's account `thread` was last routed to, and whether a person chose it. */
   const routedFor = (thread: string) =>
-    sql<{ readonly kind: string; readonly account_id: string }>`SELECT kind, account_id FROM ai_accounts_sticky WHERE thread_id = ${thread} ORDER BY kind`.pipe(
+    sql<{
+      readonly kind: string
+      readonly account_id: string
+      readonly pinned: number
+    }>`SELECT kind, account_id, pinned FROM ai_accounts_sticky WHERE thread_id = ${thread} ORDER BY kind`.pipe(
       Effect.mapError(storeFailure('read the thread accounts')),
     )
 
-  return { list, get, insert, setEnabled, remove, states, state, saveAuth, saveQuota, markExhausted, touch, sticky, stick, routed, routedFor }
+  /** The account a person chose for `thread`'s turns of `kind`, or `null`. */
+  const pinnedFor = (thread: string, kind: string) =>
+    sql<{ readonly account_id: string }>`SELECT account_id FROM ai_accounts_sticky WHERE thread_id = ${thread} AND kind = ${kind} AND pinned = 1`.pipe(
+      Effect.map(rows => rows[0]?.account_id ?? null),
+      Effect.mapError(storeFailure('read the thread account')),
+    )
+
+  /** Pins `account` for `thread`'s turns of `kind`, or (`account: null`) lets routing choose again. */
+  const pin = (thread: string, kind: string, account: string | null) =>
+    (account === null
+      ? sql`UPDATE ai_accounts_sticky SET pinned = 0 WHERE thread_id = ${thread} AND kind = ${kind}`
+      : sql`INSERT INTO ai_accounts_sticky (thread_id, kind, account_id, pinned) VALUES (${thread}, ${kind}, ${account}, 1)
+          ON CONFLICT (thread_id, kind) DO UPDATE SET account_id = excluded.account_id, pinned = 1`
+    ).pipe(Effect.asVoid, Effect.mapError(storeFailure('record the thread account')))
+
+  return { list, get, insert, setEnabled, remove, states, state, saveAuth, saveQuota, markExhausted, touch, sticky, stick, routed, routedFor, pinnedFor, pin }
 }
 
 export type Store = ReturnType<typeof makeStore>
