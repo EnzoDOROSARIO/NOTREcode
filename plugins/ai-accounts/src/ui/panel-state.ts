@@ -34,8 +34,8 @@ import {
  * 0.1.0 (MIT): `use-accounts-panel-state.ts`, `account-page-model.ts`.
  */
 
-export const Tab = Schema.Literals(['models', 'settings', 'usage'])
-export type Tab = typeof Tab.Type
+const Tab = Schema.Literals(['models', 'settings', 'usage'])
+type Tab = typeof Tab.Type
 
 /** The ⋯ menu open now: whose (`account:<id>`, `header`, `model:<id>`, `bulk`, `list`) and where it was pressed. */
 const OpenMenu = Schema.Struct({ target: Schema.String, x: Schema.Number, y: Schema.Number })
@@ -169,7 +169,7 @@ export class ChangeSettings extends Command.Service<ChangeSettings>()('ai-accoun
 }
 
 /** The account writes a press asks for: each one operation, then the list reads again. */
-export const AccountWrite = Schema.Union([
+const AccountWrite = Schema.Union([
   Schema.TaggedStruct('Enable', { account: Schema.String, enabled: Schema.Boolean }),
   Schema.TaggedStruct('Rename', { account: Schema.String, displayName: Schema.String }),
   Schema.TaggedStruct('ExtraUsage', { account: Schema.String, enabled: Schema.Boolean }),
@@ -178,7 +178,7 @@ export const AccountWrite = Schema.Union([
   Schema.TaggedStruct('LiftHold', { account: Schema.String }),
   Schema.TaggedStruct('Add', { kind: AccountKind }),
 ])
-export type AccountWrite = typeof AccountWrite.Type
+type AccountWrite = typeof AccountWrite.Type
 
 export class WriteAccount extends Command.Service<WriteAccount>()('ai-accounts-panel/WriteAccount', {
   args: { write: AccountWrite },

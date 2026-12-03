@@ -3,16 +3,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import {
-  AddAccount,
-  AdoptLogins,
-  CheckAccount,
-  CopyShell,
-  LoadAccounts,
-  AccountsEvents,
-  AccountsMessage,
-  AccountsNoDeps,
-} from '../src/ui/settings-accounts.ts'
+import { AddAccount, AdoptLogins, CheckAccount, CopyShell, LoadAccounts, AccountsEvents, AccountsMessage, AccountsNoDeps } from '../src/ui/settings-accounts.ts'
 
 type View = import('@maocode/ai-accounts/contracts').AccountView
 const account = (id: string, kind: 'claude' | 'codex' | 'api', patch: Partial<Pick<View, 'auth' | 'quota'>> = {}) => ({

@@ -344,7 +344,19 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
     modelSettings,
     saveModelSettings,
     remove,
-    states, state, saveAuth, saveQuota, markExhausted, touch, sticky, stick, routed, routedFor, pinnedFor, pin }
+    states,
+    state,
+    saveAuth,
+    saveQuota,
+    markExhausted,
+    touch,
+    sticky,
+    stick,
+    routed,
+    routedFor,
+    pinnedFor,
+    pin,
+  }
 }
 
 export type Store = ReturnType<typeof makeStore>

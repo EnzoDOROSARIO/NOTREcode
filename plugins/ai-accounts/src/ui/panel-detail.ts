@@ -5,7 +5,7 @@ import { SelectField } from '@maocode/web-plugin/select-field'
 import type { AccountView, QuotaWindow } from '../contracts.ts'
 import { panelGlyphs, panelStyles as styles } from './panel-styles.ts'
 import { PanelDef, PanelMessage, type PanelModel } from './panel-state.ts'
-import { accountStatus, effortLabel, kindLabels, providerMark, statusDot, switchControl } from './parts.ts'
+import { AccountParts } from './parts.ts'
 
 /**
  * The detail pane of the AI accounts panel, DSH's `account-detail.tsx` and `detail-header.tsx`: the header (mark, name,
@@ -14,9 +14,6 @@ import { accountStatus, effortLabel, kindLabels, providerMark, statusDot, switch
  */
 
 type H = Html.Tags<PanelMessage>
-
-export const momentText = (millis: number): string =>
-  new Date(millis).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 const backButton = (h: H) =>
   h.span
@@ -31,17 +28,17 @@ const backButton = (h: H) =>
         .children(h.span.class(panelGlyphs.back).attr('aria-hidden', 'true')),
     )
 
-export const accountHeader = (h: H, model: PanelModel, view: AccountView) => {
+const accountHeader = (h: H, model: PanelModel, view: AccountView) => {
   const account = view.account
-  const status = accountStatus(view)
-  const checked = view.auth === null ? null : `Checked ${momentText(view.auth.checkedAt)}`
-  const meta = [kindLabels[account.kind], status.identity, checked].filter(part => part !== null).join(' · ')
+  const status = AccountParts.accountStatus(view)
+  const checked = view.auth === null ? null : `Checked ${AccountParts.momentText(view.auth.checkedAt)}`
+  const meta = [AccountParts.kindLabels[account.kind], status.identity, checked].filter(part => part !== null).join(' · ')
   return h.header
     .class(styles.detailHead)
     .attr('data-detail-head', account.id)
     .children(
       backButton(h),
-      providerMark(h, { kind: account.kind, provider: account.provider, size: 'tile', label: kindLabels[account.kind] }),
+      AccountParts.providerMark(h, { kind: account.kind, provider: account.provider, size: 'tile', label: AccountParts.kindLabels[account.kind] }),
       h.div.class(styles.detailText).children(
         model.renaming
           ? h.input
@@ -61,9 +58,9 @@ export const accountHeader = (h: H, model: PanelModel, view: AccountView) => {
         h.span.class(styles.detailMeta).children(meta),
       ),
       h.div.class(styles.headTools).children(
-        statusDot(h, status, { words: 'always' }),
+        AccountParts.statusDot(h, status, { words: 'always' }),
         h.span.class(styles.divider).attr('aria-hidden', 'true'),
-        switchControl(h, {
+        AccountParts.switchControl(h, {
           id: `show-${account.id}`,
           label: 'Show this account',
           checked: account.enabled,
@@ -83,13 +80,13 @@ export const accountHeader = (h: H, model: PanelModel, view: AccountView) => {
     )
 }
 
-export const providerHeader = (h: H, provider: { readonly id: string; readonly label: string; readonly models: number; readonly available: boolean }) =>
+const providerHeader = (h: H, provider: { readonly id: string; readonly label: string; readonly models: number; readonly available: boolean }) =>
   h.header
     .class(styles.detailHead)
     .attr('data-detail-head', `provider:${provider.id}`)
     .children(
       backButton(h),
-      providerMark(h, { provider: provider.id, size: 'tile', label: provider.label }),
+      AccountParts.providerMark(h, { provider: provider.id, size: 'tile', label: provider.label }),
       h.div
         .class(styles.detailText)
         .children(
@@ -100,7 +97,7 @@ export const providerHeader = (h: H, provider: { readonly id: string; readonly l
 
 const tabLabels = { models: 'Models', settings: 'Settings', usage: 'Usage' } as const
 
-export const tabStrip = (h: H, model: PanelModel) =>
+const tabStrip = (h: H, model: PanelModel) =>
   h.div
     .class(styles.tabs)
     .attr('role', 'tablist')
@@ -130,7 +127,7 @@ const fact = (h: H, name: string, value: View.Children<PanelMessage>[number]) =>
   h.dd.class(styles.factValue).children(value),
 ]
 
-export const settingsTab = PanelDef.fragment((h, model: PanelModel, view: AccountView) => {
+const settingsTab = PanelDef.fragment((h, model: PanelModel, view: AccountView) => {
   const account = view.account
   const peers = model.accounts.filter(each => each.account.kind === account.kind)
   const at = peers.findIndex(each => each.account.id === account.id)
@@ -156,14 +153,14 @@ export const settingsTab = PanelDef.fragment((h, model: PanelModel, view: Accoun
           ),
         ),
         ...fact(h, 'Account ID', h.code.class(styles.mono).children(account.id)),
-        ...fact(h, 'Account type', kindLabels[account.kind]),
+        ...fact(h, 'Account type', AccountParts.kindLabels[account.kind]),
         ...(account.provider === null ? [] : fact(h, 'Provider', account.provider)),
         ...fact(
           h,
           'Authentication',
-          view.auth === null ? 'Not verified' : `${accountStatus(view).label}${view.auth.method === null ? '' : ` · ${view.auth.method}`}`,
+          view.auth === null ? 'Not verified' : `${AccountParts.accountStatus(view).label}${view.auth.method === null ? '' : ` · ${view.auth.method}`}`,
         ),
-        ...fact(h, 'Last checked', view.auth === null ? 'Never' : momentText(view.auth.checkedAt)),
+        ...fact(h, 'Last checked', view.auth === null ? 'Never' : AccountParts.momentText(view.auth.checkedAt)),
       ),
       h.div.children(
         h.button
@@ -189,7 +186,10 @@ export const settingsTab = PanelDef.fragment((h, model: PanelModel, view: Accoun
                 id: 'default-effort',
                 label: 'Default reasoning effort',
                 value: settings.defaultEffort ?? 'auto',
-                options: [{ value: 'auto', label: 'Auto' }, ...settings.effortChoices.map(effort => ({ value: effort, label: effortLabel(effort) }))],
+                options: [
+                  { value: 'auto', label: 'Auto' },
+                  ...settings.effortChoices.map(effort => ({ value: effort, label: AccountParts.effortLabel(effort) })),
+                ],
               },
               onEmit: ({ value }) => PanelMessage.PickedDefaultEffort({ value }),
             }),
@@ -200,7 +200,9 @@ export const settingsTab = PanelDef.fragment((h, model: PanelModel, view: Accoun
       'Routing and priority',
       'How this account is used when several are available.',
       h.div.class(styles.row).children(
-        h.span.attr('data-priority', String(at + 1)).children(`Routing priority: ${at + 1} of ${peers.length} ${kindLabels[account.kind]} accounts`),
+        h.span
+          .attr('data-priority', String(at + 1))
+          .children(`Routing priority: ${at + 1} of ${peers.length} ${AccountParts.kindLabels[account.kind]} accounts`),
         h.span.children(
           h.button
             .attr('type', 'button')
@@ -218,7 +220,7 @@ export const settingsTab = PanelDef.fragment((h, model: PanelModel, view: Accoun
             .children('Move later'),
         ),
       ),
-      switchControl(h, {
+      AccountParts.switchControl(h, {
         id: `routing-${account.id}`,
         label: 'Enable for model routing',
         checked: account.enabled,
@@ -231,7 +233,7 @@ export const settingsTab = PanelDef.fragment((h, model: PanelModel, view: Accoun
       h,
       'Extra usage',
       "Paid overage past the plan limits, as this account's quota reports it.",
-      switchControl(h, {
+      AccountParts.switchControl(h, {
         id: `extra-${account.id}`,
         label: 'Use extra usage',
         checked: account.allowExtraUsage,
@@ -252,7 +254,9 @@ const windowBar = (h: H, window: QuotaWindow) =>
     .class(styles.window)
     .attr('data-quota-window', window.id)
     .children(
-      h.span.children(`${window.label} · ${Math.round(window.usedPercent)}% used${window.resetsAt === null ? '' : ` · resets ${momentText(window.resetsAt)}`}`),
+      h.span.children(
+        `${window.label} · ${Math.round(window.usedPercent)}% used${window.resetsAt === null ? '' : ` · resets ${AccountParts.momentText(window.resetsAt)}`}`,
+      ),
       h.div.class(styles.meter).children(
         h.div
           .class(styles.fill)
@@ -261,7 +265,7 @@ const windowBar = (h: H, window: QuotaWindow) =>
       ),
     )
 
-export const usageTab = (h: H, model: PanelModel, view: AccountView) => {
+const usageTab = (h: H, model: PanelModel, view: AccountView) => {
   const quota = view.quota
   const extra = quota?.extraUsage ?? null
   return h.div.attr('data-tab-panel', 'usage').children(
@@ -278,7 +282,9 @@ export const usageTab = (h: H, model: PanelModel, view: AccountView) => {
         ? h.p
             .class(styles.note)
             .attr('data-exhausted', '')
-            .children(`Quota spent, so routing skips this account${quota.exhaustedUntil === null ? '' : ` until ${momentText(quota.exhaustedUntil)}`}.`)
+            .children(
+              `Quota spent, so routing skips this account${quota.exhaustedUntil === null ? '' : ` until ${AccountParts.momentText(quota.exhaustedUntil)}`}.`,
+            )
         : null,
       extra === null
         ? null
@@ -299,4 +305,12 @@ export const usageTab = (h: H, model: PanelModel, view: AccountView) => {
       ),
     ),
   )
+}
+
+export class AccountDetail {
+  static readonly accountHeader = accountHeader
+  static readonly providerHeader = providerHeader
+  static readonly tabStrip = tabStrip
+  static readonly settingsTab = settingsTab
+  static readonly usageTab = usageTab
 }

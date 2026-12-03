@@ -7,11 +7,11 @@ import { PageDialog } from '@maocode/web-plugin/dialog'
 import { headerChip } from '@maocode/web-plugin/header-chip'
 import { Layer } from 'effect'
 import type { AccountKind, AccountModelSettingsChange, AccountView } from '../contracts.ts'
-import { accountHeader, providerHeader, settingsTab, tabStrip, usageTab } from './panel-detail.ts'
+import { AccountDetail } from './panel-detail.ts'
 import { modelsTab } from './panel-models.ts'
 import { ChangeSettings, LoadAccounts, LoadSettings, PanelDef, PanelMessage, type PanelModel, panelLayers, RemoveAccount, WriteAccount } from './panel-state.ts'
 import { panelGlyphs, panelStyles as styles } from './panel-styles.ts'
-import { accountCard, kindLabels, providerCard } from './parts.ts'
+import { AccountParts } from './parts.ts'
 
 /**
  * DSH's AI accounts page as a panel (owner round 7, r7-img3 / r7-img8), ported from `@dshfiles/ai-accounts` 0.1.0 (MIT,
@@ -103,7 +103,7 @@ const matches = (view: AccountView, query: string) => {
   const words = query.trim().toLowerCase()
   if (words === '') return true
   const account = view.account
-  return [account.displayName, account.id, kindLabels[account.kind], account.provider ?? ''].some(text => text.toLowerCase().includes(words))
+  return [account.displayName, account.id, AccountParts.kindLabels[account.kind], account.provider ?? ''].some(text => text.toLowerCase().includes(words))
 }
 
 export const AiAccountsPanelNoDeps = PanelDef.make({
@@ -242,7 +242,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
               )
           : h.ul.class(styles.cards).children(
               ...shownAccounts.map(view =>
-                accountCard(h, {
+                AccountParts.accountCard(h, {
                   view,
                   selected: model.selected === `account:${view.account.id}`,
                   onSelect: PanelMessage.Selected({ target: `account:${view.account.id}` }),
@@ -255,7 +255,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
           ? null
           : h.ul.class(styles.cards).children(
               ...shownProviders.map(provider =>
-                providerCard(h, {
+                AccountParts.providerCard(h, {
                   id: provider.id,
                   label: provider.label,
                   selected: model.selected === `provider:${provider.id}`,
@@ -271,13 +271,13 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
           model.tab === 'models'
             ? modelsTab(h, model, account)
             : model.tab === 'settings'
-              ? settingsTab(h, model, selectedAccount)
-              : usageTab(h, model, selectedAccount)
-        return [accountHeader(h, model, selectedAccount), tabStrip(h, model), body]
+              ? AccountDetail.settingsTab(h, model, selectedAccount)
+              : AccountDetail.usageTab(h, model, selectedAccount)
+        return [AccountDetail.accountHeader(h, model, selectedAccount), AccountDetail.tabStrip(h, model), body]
       }
       if (selectedProvider !== undefined)
         return [
-          providerHeader(h, selectedProvider),
+          AccountDetail.providerHeader(h, selectedProvider),
           h.p
             .class(styles.notice)
             .children(
@@ -361,7 +361,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
                       .attr('disabled', model.busy ? '' : undefined)
                       .class(buttonClasses.secondarySm)
                       .on('click', PanelMessage.PressedAddKind({ kind }))
-                      .children(kindLabels[kind]),
+                      .children(AccountParts.kindLabels[kind]),
                   ),
                 ),
               )

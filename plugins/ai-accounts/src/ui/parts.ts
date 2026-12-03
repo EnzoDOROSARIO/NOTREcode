@@ -90,19 +90,19 @@ type Brand = keyof typeof marks
 /** The mark an account or a provider shows: its CLI's, an API key's provider's, else a key (a provider with none: a cube). */
 const brandOf = (input: { readonly kind?: AccountKind; readonly provider?: string | null }): Brand => {
   const provider = input.provider ?? ''
-  const byProvider: Readonly<Record<string, Brand>> = {
-    anthropic: 'claude',
-    openai: 'codex',
-    mistral: 'mistral',
-    deepseek: 'deepseek',
-    'opencode-go': 'opencode',
-  }
-  if (input.kind === undefined) return byProvider[provider] ?? 'cube'
-  if (input.kind === 'api') return byProvider[provider] ?? 'key'
+  const byProvider = new Map<string, Brand>([
+    ['anthropic', 'claude'],
+    ['openai', 'codex'],
+    ['mistral', 'mistral'],
+    ['deepseek', 'deepseek'],
+    ['opencode-go', 'opencode'],
+  ])
+  if (input.kind === undefined) return byProvider.get(provider) ?? 'cube'
+  if (input.kind === 'api') return byProvider.get(provider) ?? 'key'
   return input.kind
 }
 
-export const kindLabels = {
+const kindLabels = {
   claude: 'Claude',
   codex: 'Codex',
   opencode: 'OpenCode Go',
@@ -112,7 +112,7 @@ export const kindLabels = {
 } satisfies Record<AccountKind, string>
 
 /** A provider's mark: the 12 px glyph beside a name, or DSH's 32 px tile at the head of a card. */
-export const providerMark = <M>(
+const providerMark = <M>(
   h: Html.Tags<M>,
   input: { readonly kind?: AccountKind; readonly provider?: string | null; readonly size: 'glyph' | 'tile'; readonly label: string },
 ) => {
@@ -127,9 +127,13 @@ export const providerMark = <M>(
 }
 
 /** DSH's health of an account: one dot, and words only when it is not healthy. */
-export type AccountHealth = 'healthy' | 'limited' | 'down' | 'unchecked'
+/** A month, day and time in the reader's locale: when an account was checked or a window resets. */
+const momentText = (millis: number): string =>
+  new Date(millis).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-export interface AccountStatus {
+type AccountHealth = 'healthy' | 'limited' | 'down' | 'unchecked'
+
+interface AccountStatus {
   readonly health: AccountHealth
   /** `Connected`, `Limit reached`, `Sign-in expired`, `Not checked`. */
   readonly label: string
@@ -138,7 +142,7 @@ export interface AccountStatus {
 }
 
 /** Port of DSH's `AccountConnection.status`, over the recorded readings `accounts.list` answers. */
-export const accountStatus = (view: AccountView): AccountStatus => {
+const accountStatus = (view: AccountView): AccountStatus => {
   const method = view.auth?.method ?? null
   if (view.auth?.state === 'unauthenticated') return { health: 'down', label: 'Sign-in expired', identity: method ?? 'Not signed in' }
   if (view.quota?.exhausted === true) return { health: 'limited', label: 'Limit reached', identity: method ?? 'Credentials available' }
@@ -172,7 +176,7 @@ const dotStyles = {
 }
 
 /** The status dot: alone while healthy (its words for assistive tech), with its words in its colour otherwise. */
-export const statusDot = <M>(h: Html.Tags<M>, status: AccountStatus, options: { readonly words: 'always' | 'unhealthy' }) => {
+const statusDot = <M>(h: Html.Tags<M>, status: AccountStatus, options: { readonly words: 'always' | 'unhealthy' }) => {
   const dot = h.span.class(dotStyles.dot).attr('data-health', status.health).attr('aria-hidden', 'true')
   if (options.words === 'unhealthy' && (status.health === 'healthy' || status.health === 'unchecked'))
     return h.span.class(dotStyles.words).attr('data-health', status.health).attr('data-status', status.label).attr('aria-label', status.label).children(dot)
@@ -225,7 +229,7 @@ const cardStyles = {
  * One account as DSH's rail draws it: the tile, the name, `provider · identity`, one status dot (words when it is not
  * healthy) and the page's own trailing control (`actions`, a ⋯ menu in the panel, a switch in Settings).
  */
-export const accountCard = <M>(
+const accountCard = <M>(
   h: Html.Tags<M>,
   input: {
     readonly view: AccountView
@@ -263,7 +267,7 @@ export const accountCard = <M>(
 }
 
 /** A built-in provider (DeepSeek, …) in the same list, never dressed as a saved account: "Built-in provider". */
-export const providerCard = <M>(
+const providerCard = <M>(
   h: Html.Tags<M>,
   input: { readonly id: string; readonly label: string; readonly selected: boolean; readonly onSelect: M; readonly actions?: View.Children<M> },
 ) =>
@@ -336,7 +340,7 @@ const switchStyles = {
 }
 
 /** The settings switch (a 32 × 18 track) with its words before it, as DSH's "Show this account" reads. */
-export const switchControl = <M>(
+const switchControl = <M>(
   h: Html.Tags<M>,
   input: {
     readonly id: string
@@ -359,10 +363,10 @@ export const switchControl = <M>(
     .children(...(input.showLabel ? [input.label] : []), h.span.class(switchStyles.track).attr('aria-hidden', 'true'))
 
 /** `272k`, `1M`: a token count the way DSH's context column writes it. */
-export const formatTokens = (tokens: number): string => (tokens >= 1_000_000 ? `${Number((tokens / 1_000_000).toFixed(1))}M` : `${Math.round(tokens / 1000)}k`)
+const formatTokens = (tokens: number): string => (tokens >= 1_000_000 ? `${Number((tokens / 1_000_000).toFixed(1))}M` : `${Math.round(tokens / 1000)}k`)
 
 /** `High`, `Medium`: an effort id with its capital, as DSH's selects list them. */
-export const effortLabel = (effort: string): string => `${effort.slice(0, 1).toUpperCase()}${effort.slice(1)}`
+const effortLabel = (effort: string): string => `${effort.slice(0, 1).toUpperCase()}${effort.slice(1)}`
 
 const rowStyles = {
   row: css.class({
@@ -393,10 +397,7 @@ const rowStyles = {
  * One model of an account as a page shows it to pick a model for a setting: the star, the provider's mark, the name and
  * its effort and window, one press to pick it. The data is `accounts.modelSettings`' row.
  */
-export const modelRow = <M>(
-  h: Html.Tags<M>,
-  input: { readonly row: AccountModelRow; readonly kind: AccountKind; readonly selected: boolean; readonly onPick: M },
-) => {
+const modelRow = <M>(h: Html.Tags<M>, input: { readonly row: AccountModelRow; readonly kind: AccountKind; readonly selected: boolean; readonly onPick: M }) => {
   const row = input.row
   const effort = row.effort ?? row.autoEffort
   const window = row.contextWindowOverride ?? row.contextWindow
@@ -418,4 +419,18 @@ export const modelRow = <M>(
       h.span.class(rowStyles.name).children(row.id),
       h.span.class(rowStyles.facts).children(facts),
     )
+}
+
+export class AccountParts {
+  static readonly kindLabels = kindLabels
+  static readonly providerMark = providerMark
+  static readonly momentText = momentText
+  static readonly accountStatus = accountStatus
+  static readonly statusDot = statusDot
+  static readonly accountCard = accountCard
+  static readonly providerCard = providerCard
+  static readonly switchControl = switchControl
+  static readonly formatTokens = formatTokens
+  static readonly effortLabel = effortLabel
+  static readonly modelRow = modelRow
 }

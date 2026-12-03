@@ -608,14 +608,14 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
        * The prefix the model catalog files a CLI's models under, so `models.limits` can name their windows (`gpt-6-luna`
        * → `openai/gpt-6-luna`); OpenCode's ids carry their own provider, Copilot's catalog names no single one.
        */
-      const catalogPrefix: Readonly<Record<AccountKind, string | null>> = {
+      const catalogPrefix = {
         codex: 'openai',
         claude: 'anthropic',
         vibe: 'mistral',
         opencode: '',
         copilot: null,
         api: '',
-      }
+      } satisfies Readonly<Record<AccountKind, string | null>>
       /** Whether `id` is an operation of this kernel: the models plugin is optional next to ai-accounts. */
       const hasOperation = (id: string) =>
         Effect.gen(function* () {

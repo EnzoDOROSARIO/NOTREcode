@@ -45,5 +45,4 @@ describe('AI accounts panel kind', () => {
       assert.isDefined(Island.component)
     }).pipe(Effect.scoped),
   )
-
 })

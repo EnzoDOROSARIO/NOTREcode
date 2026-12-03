@@ -72,16 +72,16 @@ const isFallback = (model: ModelInfo) => fallbackProviders.some(provider => prov
 const priceOf = (model: ModelInfo) => (model.price === null ? Number.POSITIVE_INFINITY : model.price.inputPerMillion + model.price.outputPerMillion)
 
 /** Names people know the bundled providers by; another provider shows its id with a capital. */
-const providerLabels: Readonly<Record<string, string>> = {
-  anthropic: 'Anthropic',
-  deepseek: 'DeepSeek',
-  mistral: 'Mistral',
-  offline: 'Offline demo',
-  openai: 'OpenAI',
-  'opencode-go': 'OpenCode Go',
-  openrouter: 'OpenRouter',
-  scripted: 'Scripted',
-}
+const providerLabels = new Map<string, string>([
+  ['anthropic', 'Anthropic'],
+  ['deepseek', 'DeepSeek'],
+  ['mistral', 'Mistral'],
+  ['offline', 'Offline demo'],
+  ['openai', 'OpenAI'],
+  ['opencode-go', 'OpenCode Go'],
+  ['openrouter', 'OpenRouter'],
+  ['scripted', 'Scripted'],
+])
 
 /** One row per provider `models.list` names, in the order it first appears. */
 const providersOf = (models: ReadonlyArray<ModelInfo>): ReadonlyArray<ModelProvider> => {
@@ -90,7 +90,7 @@ const providersOf = (models: ReadonlyArray<ModelInfo>): ReadonlyArray<ModelProvi
     const known = byId.get(model.provider)
     byId.set(model.provider, {
       id: model.provider,
-      label: providerLabels[model.provider] ?? `${model.provider.slice(0, 1).toUpperCase()}${model.provider.slice(1)}`,
+      label: providerLabels.get(model.provider) ?? `${model.provider.slice(0, 1).toUpperCase()}${model.provider.slice(1)}`,
       models: (known?.models ?? 0) + 1,
       available: (known?.available ?? false) || model.available,
     })

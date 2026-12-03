@@ -1019,5 +1019,12 @@ export const makeAccounts = (deps: AccountsDeps) => {
     move,
     recovery,
     clearRefusal,
-    remove, markRefused, observeRateLimits, refresh, login, select, environmentOf }
+    remove,
+    markRefused,
+    observeRateLimits,
+    refresh,
+    login,
+    select,
+    environmentOf,
+  }
 }

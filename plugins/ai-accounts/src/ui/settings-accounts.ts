@@ -18,6 +18,7 @@ import {
 } from '../contracts.ts'
 import { Context, Effect, Schema } from 'effect'
 import { copyText, CopyUnavailable } from '@maocode/web-plugin/clipboard'
+import { AccountParts } from './parts.ts'
 import { inlineError, settingsPanel } from '@maocode/web-plugin/design'
 import { css } from '@maocode/design/css'
 import { describeError } from '@maocode/web-plugin/errors'
@@ -60,10 +61,7 @@ const secretExport = (account: Account): string => `export MAOCODE_SECRET_${(acc
 const loginLine = (account: Account, instructions: LoginInstructions | undefined): string =>
   account.kind === 'api' ? secretExport(account) : (instructions?.shell ?? '')
 
-const momentText = (millis: number): string =>
-  new Date(millis).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-
-const resetText = (millis: number): string => `resets ${momentText(millis)}`
+const resetText = (millis: number): string => `resets ${AccountParts.momentText(millis)}`
 
 /** What is left of a money window, which is the number a cap is actually about; nothing without an amount. */
 const leftText = (used: number | undefined, limit: number | undefined, currency: string | undefined): string =>
@@ -71,7 +69,7 @@ const leftText = (used: number | undefined, limit: number | undefined, currency:
 
 /** Why routing skips the account and what lifts it: the reset, a top-up, or another account. */
 const exhaustedText = (until: number | null): string =>
-  `Quota spent, so routing skips this account${until === null ? '' : ` until ${momentText(until)}`}. Wait for the reset, top up, or add another account.`
+  `Quota spent, so routing skips this account${until === null ? '' : ` until ${AccountParts.momentText(until)}`}. Wait for the reset, top up, or add another account.`
 
 const styles = {
   kinds: css.class({ display: 'flex', flexDirection: 'column', gap: 2, margin: 0, padding: 0, listStyle: 'none' }),

@@ -101,7 +101,10 @@ describe('AI accounts panel operations', () => {
       // Inheriting pauses every choice but keeps it: back on, they are all there again.
       const paused = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', inherit: true })
       assert.isTrue(paused.models.every(model => model.shown && !model.favorite && model.effort === null))
-      assert.isUndefined(paused.models.find(model => model.id === 'gpt-5.3-codex-spark'), 'a custom model is paused too')
+      assert.isUndefined(
+        paused.models.find(model => model.id === 'gpt-5.3-codex-spark'),
+        'a custom model is paused too',
+      )
       const resumed = yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', inherit: false })
       assert.strictEqual(resumed.models.find(model => model.id === 'gpt-6-luna')?.effort, 'high')
       assert.isFalse(resumed.models.find(model => model.id === 'gpt-6.1-terra')?.shown)

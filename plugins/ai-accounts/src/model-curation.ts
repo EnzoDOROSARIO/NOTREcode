@@ -30,14 +30,16 @@ export interface AccountCatalog {
  * The efforts each kind's runtime takes, from `models`' ReasoningEffort (`low`, `medium`, `high`): Codex, Claude Code and
  * API-key models take it; OpenCode, Copilot and Vibe take no effort flag, so their rows say Not supported.
  */
-const effortsByKind: Readonly<Record<AccountKind, ReadonlyArray<string>>> = {
+const effortsByKind = {
   claude: ['low', 'medium', 'high'],
   codex: ['low', 'medium', 'high'],
   api: ['low', 'medium', 'high'],
   opencode: [],
   copilot: [],
   vibe: [],
-}
+} satisfies Readonly<Record<AccountKind, ReadonlyArray<string>>>
+
+const effortsOf = (kind: AccountKind): ReadonlyArray<string> => effortsByKind[kind]
 
 /** The caps offered below a model's own window, the steps DSH's context column lists. */
 const windowSteps = [32_000, 64_000, 128_000, 200_000, 272_000, 400_000, 500_000, 1_000_000]
@@ -64,9 +66,9 @@ const orderedIds = (catalog: AccountCatalog, stored: StoredModelSettings): Reado
 }
 
 /** The account's settings over its catalog, as `accounts.modelSettings` answers them. */
-export const settingsView = (account: Account, catalog: AccountCatalog, stored: StoredModelSettings): AccountModelSettings => {
+const settingsView = (account: Account, catalog: AccountCatalog, stored: StoredModelSettings): AccountModelSettings => {
   const settings = effective(stored)
-  const efforts = effortsByKind[account.kind]
+  const efforts = effortsOf(account.kind)
   const windows = new Map(catalog.models.map(model => [model.id, model.contextWindow]))
   const models = orderedIds(catalog, stored).map((id): AccountModelRow => {
     const own = settings.efforts[id]
@@ -123,7 +125,7 @@ const withEntry = <A>(record: Readonly<Record<string, A>>, id: string, value: A 
  * it lists, an effort is one the model takes, a cap is below the catalog's window. Anything but a window or an explicit
  * `inherit` switches the account to its own settings, as editing a row does in DSH.
  */
-export const applyChange = (
+const applyChange = (
   account: Account,
   catalog: AccountCatalog,
   stored: StoredModelSettings,
@@ -133,7 +135,7 @@ export const applyChange = (
     const view = settingsView(account, catalog, stored)
     let next: StoredModelSettings = stored
     let customizes = false
-    const efforts = effortsByKind[account.kind]
+    const efforts = effortsOf(account.kind)
     if (change.defaultEffort !== undefined) {
       if (change.defaultEffort !== null && !efforts.includes(change.defaultEffort))
         return yield* invalid(
@@ -218,10 +220,7 @@ export const applyChange = (
   })
 
 /** The two operations over the store, with the catalog read the plugin owns. */
-export const makeModelCuration = (deps: {
-  readonly store: Store
-  readonly catalogOf: (account: Account) => Effect.Effect<AccountCatalog, never, Kernel>
-}) => {
+export const makeModelCuration = (deps: { readonly store: Store; readonly catalogOf: (account: Account) => Effect.Effect<AccountCatalog, never, Kernel> }) => {
   const require = (id: string) =>
     deps.store
       .get(id)

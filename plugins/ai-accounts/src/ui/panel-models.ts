@@ -5,7 +5,7 @@ import { SelectField } from '@maocode/web-plugin/select-field'
 import type { AccountModelRow, AccountModelSettings, RecoveryEntry } from '../contracts.ts'
 import { panelGlyphs, panelStyles } from './panel-styles.ts'
 import { PanelDef, PanelMessage, type PanelModel } from './panel-state.ts'
-import { effortLabel, formatTokens } from './parts.ts'
+import { AccountParts } from './parts.ts'
 
 /**
  * The Models tab, DSH's `model-curation.tsx` on Effect UI: the mode, the search, the table (★, model, reasoning effort,
@@ -16,7 +16,7 @@ import { effortLabel, formatTokens } from './parts.ts'
 type H = Html.Tags<PanelMessage>
 
 /** DSH folds the table after its first five rows. */
-export const foldAfter = 5
+const foldAfter = 5
 
 const styles = {
   tools: css.class({ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }),
@@ -120,8 +120,8 @@ const effortCell = PanelDef.fragment((h, _model: PanelModel, row: AccountModelRo
       label: `Reasoning effort for ${row.id}`,
       value: row.effort ?? 'auto',
       options: [
-        { value: 'auto', label: row.autoEffort === null ? 'Auto' : `Auto (${effortLabel(row.autoEffort)})` },
-        ...row.efforts.map(effort => ({ value: effort, label: effortLabel(effort) })),
+        { value: 'auto', label: row.autoEffort === null ? 'Auto' : `Auto (${AccountParts.effortLabel(row.autoEffort)})` },
+        ...row.efforts.map(effort => ({ value: effort, label: AccountParts.effortLabel(effort) })),
       ],
     },
     onEmit: ({ value }) => PanelMessage.PickedEffort({ model: row.id, value }),
@@ -137,8 +137,8 @@ const windowCell = PanelDef.fragment((h, _model: PanelModel, row: AccountModelRo
       label: `Context window for ${row.id}`,
       value: row.contextWindowOverride === null ? 'default' : String(row.contextWindowOverride),
       options: [
-        { value: 'default', label: `Default (${formatTokens(row.contextWindow)})` },
-        ...row.contextWindowChoices.map(tokens => ({ value: String(tokens), label: formatTokens(tokens) })),
+        { value: 'default', label: `Default (${AccountParts.formatTokens(row.contextWindow)})` },
+        ...row.contextWindowChoices.map(tokens => ({ value: String(tokens), label: AccountParts.formatTokens(tokens) })),
       ],
     },
     onEmit: ({ value }) => PanelMessage.PickedWindow({ model: row.id, value }),
