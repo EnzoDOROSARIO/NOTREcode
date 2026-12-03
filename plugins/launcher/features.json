@@ -1,0 +1,40 @@
+{
+  "plugin": "launcher",
+  "features": [
+    {
+      "id": "new-tab-launcher",
+      "title": "A new tab opens a list of the views this page can open",
+      "summary": "A tab strip's + opens the launcher: the shell's views and every enabled plugin's panel kinds with their glyph, name and description, a search, and a pick (click or Enter) that opens the view in that tab's place. Views of one thread are left out; with the plugin off, + opens a new thread.",
+      "surfaces": ["web"],
+      "operations": [],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/launcher/test/launcher.effect.test.ts",
+          "test": "lists the views with their line, filters them by the search, and a pick opens the view in its place"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/launcher/test/launcher.effect.test.ts",
+          "test": "an Enter typed before the list arrives opens the first match once it does"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/docklayout/test/ui-panels.test.ts",
+          "test": "opens the panel a body asks for in its own place, and the body closes (a new tab launcher)"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/tabs/desktop-tabs-01b-launcher.png",
+          "phone": "apps/web/artifacts/tabs/phone-tabs-01b-launcher.png"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/launcher.system.test.ts",
+          "test": "opens from the palette on a phone, stacks its views in one column of 44 px rows, and a pick opens the view"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "name": "@maocode/launcher",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/launcher": "./src/ui/launcher.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@maocode/design": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "happy-dom": "catalog:"
+  },
+  "maocode": {
+    "id": "launcher"
+  }
+}

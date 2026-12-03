@@ -625,8 +625,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'GotPanelsMessage': {
         const drop = layout.helpers.droppedSource(model.panels, message.message)
         if (drop !== undefined && drop.source.kind === shellKinds.thread) return droppedThread(model, drop)
-        // A strip's `+` is New thread in that group: the command the shell's own New thread runs, with the group.
-        if (message.message._tag === 'RequestedNewTab') return runCommand(model, { id: pageCommandId('thread.new'), input: { group: message.message.group } })
+        // A strip's `+` is a new tab in that group: a plugin's launcher of views when one is on, else New thread.
+        if (message.message._tag === 'RequestedNewTab') return runCommand(model, { id: pageCommandId('tab.new'), input: { group: message.message.group } })
         const next = layout.layoutUpdate(model.panels, message.message)
         // The tab menu's submenu goes with the menu it was open in.
         const submenu = TabMenu.openFor(next.model.menu) === TabMenu.openFor(model.panels.menu) ? model.tabSubmenu : ''

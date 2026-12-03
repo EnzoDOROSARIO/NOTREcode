@@ -70,8 +70,10 @@ const pureCalls = [
  *
  * 2026-12-03: W0, a plugin's panel declares its params, instance key and placement, a body names its own title, and the
  * registry holds contributed page commands: 22 950 → 23 152 B, all read when a panel opens or the palette lists.
+ *
+ * 2026-12-03: a body's OpenPanel may replace its own panel (the new tab's launcher): 23 267 B.
  */
-export const layoutBudgets = { eagerGzipBytes: 23_200 } as const
+export const layoutBudgets = { eagerGzipBytes: 23_300 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

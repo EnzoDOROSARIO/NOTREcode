@@ -275,8 +275,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  *
  * Initial 346 150 → 346 300 for round 8's route chip (the island table's entry) and the header's five-item budget:
  * 346 275 B gz measured.
+ *
+ * Entry 53 700 → 53 800 and initial 346 300 → 346 900 for round 8's launcher (`page.tab.new`, `PanelKind.newTab` and
+ * `description`, the page's lazy list of views): 53 778 and 346 833 B gz measured, after moving the built-in views'
+ * descriptions to a table the list loads (347 054 before).
  */
-export const webBudgets = { entryGzipBytes: 53_700, initialGzipBytes: 346_300 } as const
+export const webBudgets = { entryGzipBytes: 53_800, initialGzipBytes: 346_900 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

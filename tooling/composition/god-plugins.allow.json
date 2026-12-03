@@ -311,6 +311,12 @@
       "verdict": "keep",
       "concerns": ["declared checks and their run", "test-report reading"],
       "reason": "Declared checks run in the workspace and their receipt is what a reviewer requires; the report reader that turns a check's output into failures, excerpts and diffs is the receipt's own format. Past the line threshold, not past a seam: a second reporter (Jest, `go test`) would make `report.ts` the interface, and today Vitest is the only one."
+    },
+    {
+      "plugin": "plugins/delegation",
+      "verdict": "keep",
+      "concerns": ["subagent runs", "their report"],
+      "reason": "A coordinator's children are one record: starting them (agent.delegate), what each does now (delegation.activity, the composer stack's rows), the list (agent.children) and the report back read the same runs and threads; the panels are views of that one record, not a second backend."
     }
   ]
 }

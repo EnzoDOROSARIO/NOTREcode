@@ -15,6 +15,8 @@ export const IslandEvents = UiSchema.TaggedEnum({
     params: Schema.Record(Schema.String, Schema.Json),
     /** Open it in a split beside the panel the island is drawn in (DSH's "Open beside"); a phone shows it in place. */
     beside: Schema.optionalKey(Schema.Boolean),
+    /** Open it in place of the panel the island is drawn in, which closes (a launcher's pick). */
+    replace: Schema.optionalKey(Schema.Boolean),
   },
   TitleChanged: { title: Schema.String },
 })

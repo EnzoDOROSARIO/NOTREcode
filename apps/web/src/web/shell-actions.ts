@@ -447,6 +447,27 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [{ label: 'New thread', keywords: 'create compose conversation', input: empty }],
   }),
   action({
+    name: 'tab.new',
+    webmcpLocal: true,
+    title: 'New tab',
+    description:
+      "Opens a new tab at the end of a group's strip (`group`, a group id from page.state), as its `+` does: the view a plugin offers for a new tab (the launcher of views), else the new-thread page.",
+    input: Schema.Struct({ group: Schema.String }),
+    run: call => {
+      const group = call.input.group
+      if (call.model.panels.layout.groups[group] === undefined) return `No group ${group}: page.state lists the groups (layout.groups).`
+      const launcher = registry.kinds().find(kind => kind.newTab === true)
+      return [
+        call.m.GotPanelsMessage({
+          message:
+            launcher === undefined
+              ? LayoutMessage.OpenedPanel({ kind: shellKinds.thread, params: { threadId: '' }, to: { _tag: 'Center', group } })
+              : LayoutMessage.OpenedPanel({ kind: launcher.id, params: {}, to: { _tag: 'Center', group } }),
+        }),
+      ]
+    },
+  }),
+  action({
     name: 'picker.open',
     webmcpLocal: true,
     title: 'Open the agent and model picker',
@@ -1206,6 +1227,7 @@ export type PageActions = typeof pageActions
  * the thread rows' own action. `test/shell-actions.test.ts` fails when an action is neither listed nor named here.
  */
 export const paletteless = {
+  'tab.new': "A strip's + names its group; the palette opens the launcher as Open New tab, and New thread as its own row.",
   'thread.open': 'the palette lists threads.search hits, each running page.thread.open',
   'tab.menu': 'the menu is the tab’s own: a right click, Shift+F10 or the Menu key on the tab opens it',
   'tab.layout': 'the layout’s own commands (split, move, maximize) are its keys and its group menu',

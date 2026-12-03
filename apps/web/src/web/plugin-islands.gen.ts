@@ -19,6 +19,7 @@ export const pluginIslands = {
   '@maocode/inbox/ui/row-badge': () => import('@maocode/inbox/ui/row-badge'),
   '@maocode/integration-queue/ui/queue': () => import('@maocode/integration-queue/ui/queue'),
   '@maocode/keep-awake/ui/chip': () => import('@maocode/keep-awake/ui/chip'),
+  '@maocode/launcher/ui/launcher': () => import('@maocode/launcher/ui/launcher'),
   '@maocode/leftovers/ui/leftovers': () => import('@maocode/leftovers/ui/leftovers'),
   '@maocode/plugin-manager/ui/packs': () => import('@maocode/plugin-manager/ui/packs'),
   '@maocode/plugin-manager/ui/whats-new': () => import('@maocode/plugin-manager/ui/whats-new'),

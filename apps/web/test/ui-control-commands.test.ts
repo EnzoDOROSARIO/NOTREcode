@@ -159,6 +159,7 @@ describe('the web command catalog', () => {
       'tab.closeright',
       'tab.layout',
       'tab.menu',
+      'tab.new',
       'tab.pin',
       'tab.rename',
       'thread.copy',

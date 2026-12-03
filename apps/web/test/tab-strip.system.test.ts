@@ -73,12 +73,25 @@ describe('tab strip', () => {
           yield* Effect.promise(() => page.locator(`${strip} [data-wb-new-tab]`).hover())
           yield* Effect.promise(() => page.getByRole('tooltip').filter({ hasText: 'New tab' }).waitFor({ timeout: 10_000 }))
           yield* paths.shoot(page, 'tabs/desktop-tabs-01-plus.png')
-          for (const expected of [2, 3]) {
-            yield* Effect.promise(() => page.locator(`${strip} [data-wb-new-tab]`).click())
-            yield* Effect.promise(() =>
-              page.waitForFunction(count => document.querySelectorAll('[data-wb-center] [data-wb-strip] [data-wb-tab]').length === count, expected),
+          // Owner round 8 (item 6): the + opens the launcher's view picker in a new tab; a pick replaces that tab.
+          const stripTabs = (count: number) =>
+            Effect.promise(() =>
+              page.waitForFunction(count => document.querySelectorAll('[data-wb-center] [data-wb-strip] [data-wb-tab]').length === count, count),
             )
-          }
+          yield* Effect.promise(() => page.locator(`${strip} [data-wb-new-tab]`).click())
+          yield* stripTabs(2)
+          yield* Effect.promise(() => page.locator('[data-launcher] [data-launcher-view="thread"]').waitFor({ timeout: 30_000 }))
+          // Views of one thread are left out: they open from that thread.
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-launcher] [data-launcher-view="review"]').count()), 0)
+          yield* paths.shoot(page, 'tabs/desktop-tabs-01b-launcher.png')
+          yield* Effect.promise(() => page.locator('[data-launcher] [data-launcher-view="thread"]').click())
+          yield* Effect.promise(() => page.locator('[data-launcher]').waitFor({ state: 'detached', timeout: 10_000 }))
+          yield* stripTabs(2)
+          yield* Effect.promise(() => page.locator(`${strip} [data-wb-new-tab]`).click())
+          yield* stripTabs(3)
+          yield* Effect.promise(() => page.locator('[data-launcher] [data-launcher-search]').fill('activity'))
+          yield* Effect.promise(() => page.locator('[data-launcher] [data-launcher-search]').press('Enter'))
+          yield* Effect.promise(() => page.locator('[data-launcher]').waitFor({ state: 'detached', timeout: 10_000 }))
           const opened = yield* tabIds(page)
           assert.strictEqual(opened[0], thread)
           assert.strictEqual(
@@ -86,7 +99,8 @@ describe('tab strip', () => {
             'true',
             'the new tab shows',
           )
-          assert.strictEqual(yield* Effect.promise(() => page.locator(`[data-wb-tab="${opened[2]}"]`).innerText()), 'New thread')
+          assert.strictEqual(yield* Effect.promise(() => page.locator(`[data-wb-tab="${opened[1]}"]`).innerText()), 'New thread')
+          assert.strictEqual(yield* Effect.promise(() => page.locator(`[data-wb-tab="${opened[2]}"]`).innerText()), 'Activity')
           // The + still ends the strip after it grew.
           const after = yield* Effect.promise(() => page.evaluate(measure))
           assert.isTrue(after !== null && after.gap >= 0 && after.gap <= 8, `the + follows the new last tab: ${JSON.stringify(after)}`)

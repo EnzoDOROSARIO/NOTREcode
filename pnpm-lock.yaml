@@ -944,6 +944,9 @@ importers:
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/launcher':
+        specifier: workspace:*
+        version: link:../../plugins/launcher
       '@maocode/leftovers':
         specifier: workspace:*
         version: link:../../plugins/leftovers
@@ -1740,6 +1743,9 @@ importers:
       '@maocode/language-host':
         specifier: workspace:*
         version: link:../language-host
+      '@maocode/launcher':
+        specifier: workspace:*
+        version: link:../../plugins/launcher
       '@maocode/leftovers':
         specifier: workspace:*
         version: link:../../plugins/leftovers
@@ -4438,6 +4444,31 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+
+  plugins/launcher:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+    devDependencies:
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/leftovers:
     dependencies:

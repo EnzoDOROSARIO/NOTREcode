@@ -64,6 +64,21 @@ describe('layout update', () => {
     expect(Object.values(current().layout.panels).map(panel => panel.params)).toEqual([{}, { threadId: 't9' }])
   })
 
+  it('opens the panel a body asks for in its own place, and the body closes (a new tab launcher)', async () => {
+    const { send, current } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: { topic: 'kept' } }))
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    const group = current().layout.active
+    const launcher = Object.values(current().layout.panels).find(panel => Object.keys(panel.params).length === 0)?.id ?? ''
+    send(
+      LayoutMessage.BodyEmitted({ instance: launcher, body: 'notes', event: { _tag: 'OpenPanel', kind: 'thread', params: { threadId: 't9' }, replace: true } }),
+    )
+    const panels = Object.values(current().layout.panels)
+    expect(panels.map(panel => panel.params)).toEqual([{ topic: 'kept' }, { threadId: 't9' }])
+    const opened = panels.find(panel => panel.params['threadId'] === 't9')
+    expect(opened === undefined ? undefined : Layouts.groupOf(current().layout, opened.id)?.id, 'the group the launcher was in').toBe(group)
+  })
+
   it('opens the panel a body asks for beside it in a split, and in place on a phone', async () => {
     const { send, current } = await setup()
     send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))

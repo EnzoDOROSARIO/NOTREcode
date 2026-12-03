@@ -44,10 +44,30 @@ export const shellSlots = {
 const registerShellKinds = (registry: ShellRegistry): void => {
   // The thread id is the tab's own, never the focused thread's: `instanceKey` without `params`, so opening it fills nothing.
   registry.registerKind({ id: shellKinds.thread, title: 'Thread', icon: iconMasks.chat, instanceKey: 'threadId' })
-  registry.registerKind({ id: shellKinds.usage, title: 'Usage', icon: iconMasks.clock, multiple: false })
-  registry.registerKind({ id: shellKinds.traces, title: 'Traces', icon: iconMasks.search, multiple: false })
-  registry.registerKind({ id: shellKinds.threads, title: 'Threads', icon: iconMasks.threads, multiple: false })
-  registry.registerKind({ id: shellKinds.settings, title: 'Settings', icon: iconMasks.settings, multiple: false })
+  registry.registerKind({
+    id: shellKinds.usage,
+    title: 'Usage',
+    icon: iconMasks.clock,
+    multiple: false,
+  })
+  registry.registerKind({
+    id: shellKinds.traces,
+    title: 'Traces',
+    icon: iconMasks.search,
+    multiple: false,
+  })
+  registry.registerKind({
+    id: shellKinds.threads,
+    title: 'Threads',
+    icon: iconMasks.threads,
+    multiple: false,
+  })
+  registry.registerKind({
+    id: shellKinds.settings,
+    title: 'Settings',
+    icon: iconMasks.settings,
+    multiple: false,
+  })
   for (const entry of islands) {
     if (entry.place !== 'panel') continue
     registry.registerKind({

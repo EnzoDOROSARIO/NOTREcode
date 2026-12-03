@@ -57,6 +57,15 @@ const contentBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
       ]
     },
   }),
+  // On by default: it reads nothing and runs nothing, it only adds the panel a tab strip's `+` opens.
+  builtin({
+    id: 'launcher',
+    description: "The new tab's launcher: a strip's + opens a list of the views this page can open, with a search; off, + opens a new thread.",
+    enabledByDefault: true,
+    config: Schema.Struct({}),
+    manifest: { name: 'New tab launcher', capabilities: { operations: [] } },
+    load: async () => [(await loadPlugin('@maocode/launcher')).launcherPlugin()],
+  }),
   builtin({
     id: 'prompt-stash',
     description: 'The prompt library: reusable prompt snippets (prompts.list, prompts.save, prompts.remove) over SQLite.',

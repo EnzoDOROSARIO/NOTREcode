@@ -1,0 +1,17 @@
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
+
+/**
+ * The new tab's view picker (owner round 8, item 6; DSH's "Choose a view" without its thread group): a tab strip's `+`
+ * opens it (`newTab`), and picking a view opens that view in its place. Several at once: each `+` is its own tab.
+ */
+export const launcherPanel = {
+  _tag: 'PanelKind',
+  plugin: 'launcher',
+  id: 'launcher',
+  title: 'New tab',
+  description: 'Choose a view to open here.',
+  icon: 'plus',
+  multiple: true,
+  newTab: true,
+  source: { _tag: 'Island', module: '@maocode/launcher/ui/launcher' },
+} satisfies UiContribution

@@ -44,6 +44,7 @@ interface WebCommandSpec {
  */
 const specs = {
   'thread.new': { affects: [Place, Tabs] },
+  'tab.new': { affects: [Place, Tabs] },
   'thread.open': { affects: [Place, Tabs] },
   // A tab's own menu and what it runs (`shell/tab-menu.ts`): each acts on a tab of the layout.
   'tab.menu': { affects: ['layout.menu'] },

@@ -1,0 +1,39 @@
+import { Context, Layer } from 'effect'
+
+/**
+ * The views this page can open in a tab, as the shell's layout registry knows them: its own and every enabled plugin's.
+ * A plugin's view reads it (the new tab's launcher lists them) without the shell knowing that plugin, as `PageDialog`
+ * gives it the page's dialog. The shell names the source once at boot; before that the list is empty.
+ */
+export interface OpenableView {
+  /** The panel kind `IslandEvents.OpenPanel` opens. */
+  readonly kind: string
+  readonly title: string
+  readonly description?: string | undefined
+  /** The glyph's mask class, as the layout draws it on the kind's tab. */
+  readonly icon?: string
+  /** The plugin whose view it is; omitted for the shell's own. */
+  readonly plugin?: string
+  /** It shows one thread (`threadId`): only a page with a thread focused can open it. */
+  readonly threadView: boolean
+}
+
+/** Where the list comes from: the shell's registry once it names it. */
+interface ViewSource {
+  views: () => Promise<ReadonlyArray<OpenableView>>
+}
+
+const source: ViewSource = { views: () => Promise.resolve([]) }
+
+/** The page's list, and the one place the shell names where it comes from. */
+export const pagePanels = {
+  views: (): Promise<ReadonlyArray<OpenableView>> => source.views(),
+  provide: (views: () => Promise<ReadonlyArray<OpenableView>>): void => {
+    source.views = views
+  },
+}
+
+export class PagePanels extends Context.Service<PagePanels, typeof pagePanels>()('maocode/web/PagePanels') {
+  /** The page's list, for a component that offers views: provided with its other Commands. */
+  static readonly layer = Layer.succeed(PagePanels, pagePanels)
+}

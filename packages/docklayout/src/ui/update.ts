@@ -803,6 +803,12 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         // A body's event may ask for layout navigation (an island opening a thread); every other event is its own.
         const request = body === undefined ? undefined : Bodies.panelRequestOf(body, message.event)
         if (request === undefined) return step(model)
+        // "In place": the pick opens in the body's own group and the body's panel closes (the new tab's launcher).
+        const group = request.replace === true ? Object.values(model.layout.groups).find(each => each.panels.includes(message.instance)) : undefined
+        if (group !== undefined) {
+          const opened = open(model, LayoutMessage.OpenedPanel({ kind: request.kind, params: request.params, to: { _tag: 'Center', group: group.id } }))
+          return commit(opened.model, Layouts.closePanel(opened.model.layout, { panel: message.instance }), opened.commands)
+        }
         // "Open beside": a split right of the group the body was pressed in (a press focuses its group); a phone shows
         // one panel, so there it opens in place.
         const beside = request.beside === true && !model.phone ? openTarget(model) : undefined

@@ -41,6 +41,7 @@ type PluginModules = {
   '@maocode/integration-queue': typeof import('@maocode/integration-queue')
   '@maocode/invites': typeof import('@maocode/invites')
   '@maocode/keep-awake': typeof import('@maocode/keep-awake')
+  '@maocode/launcher': typeof import('@maocode/launcher')
   '@maocode/leftovers': typeof import('@maocode/leftovers')
   '@maocode/mcp': typeof import('@maocode/mcp')
   '@maocode/members': typeof import('@maocode/members')
@@ -123,6 +124,7 @@ export const pluginLoaders: PluginLoaders = {
   '@maocode/integration-queue': () => import('@maocode/integration-queue'),
   '@maocode/invites': () => import('@maocode/invites'),
   '@maocode/keep-awake': () => import('@maocode/keep-awake'),
+  '@maocode/launcher': () => import('@maocode/launcher'),
   '@maocode/leftovers': () => import('@maocode/leftovers'),
   '@maocode/mcp': () => import('@maocode/mcp'),
   '@maocode/members': () => import('@maocode/members'),

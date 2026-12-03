@@ -61,6 +61,7 @@
     "@maocode/keep-awake": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/language-host": "workspace:*",
+    "@maocode/launcher": "workspace:*",
     "@maocode/leftovers": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/members": "workspace:*",

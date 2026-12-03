@@ -411,5 +411,7 @@ Landed: `r8-h2a` (lazy diffs: per-file counts, Flat / Tree, a file's patch read 
 
 `r8-h2c`: drag a bookmark, a tag or a mutable revision onto a row (`vcs.bookmark.set`, `vcs.tag.set`, `vcs.rebase` source).
 
-Resume here: H3 item 6 (the new-tab launcher plugin), then the trimming slice and G1-G6.
+`r8-h3`: the new tab's launcher, a plugin of its own (`plugins/launcher`, on by default): DECIDED a `PanelKind` may say `newTab: true` (the strip's `+`, now the page command `page.tab.new`, opens the first such kind, else a new thread) and `description` (the launcher's second line); the page's views reach a plugin view through `@maocode/web-plugin/page-panels` (like `PageDialog`), less thread views and views of a plugin that is off; a pick emits `OpenPanel { replace: true }`, which opens the view in the launcher's group and closes it. Follow-up: descriptions for the plugin views that lack one.
+
+Resume here: the trimming slice (the review card into the reviews plugin), then G1, G3-G6 and B4 items 2-3 (their partial work waits in their workspaces), queue attachments and page state.
 

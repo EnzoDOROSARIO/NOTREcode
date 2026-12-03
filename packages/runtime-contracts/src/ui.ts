@@ -108,6 +108,8 @@ export const UiContribution = Schema.Union([
     plugin: Schema.NonEmptyString,
     id: Schema.NonEmptyString,
     title: Schema.NonEmptyString,
+    /** One line saying what the view shows, where a list of views offers it (the new tab's launcher). */
+    description: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(160))),
     icon: Schema.optionalKey(Schema.String),
     /** `false`: one instance at most; opening it again focuses the open one. Default true. */
     multiple: Schema.optionalKey(Schema.Boolean),
@@ -130,6 +132,8 @@ export const UiContribution = Schema.Union([
     opensIn: Schema.optionalKey(PanelPlacement),
     /** The palette row's words, when they are not `Open <title>`. */
     paletteLabel: Schema.optionalKey(Schema.NonEmptyString),
+    /** `true`: a tab strip's `+` opens this view in the strip's group (a launcher of views); without one, `+` is New thread. */
+    newTab: Schema.optionalKey(Schema.Boolean),
     source: UiSource,
   }).check(
     Schema.makeFilter(kind =>
