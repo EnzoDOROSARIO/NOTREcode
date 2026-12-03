@@ -169,6 +169,7 @@ describe('the Memory and Skills islands put their search and their open item in 
           // Back closes the open skill and keeps the search; Forward opens it again.
           yield* Effect.promise(() => page.goBack())
           assert.isNull(yield* param(page, 'skill'), 'Back moved the address bar off the open skill')
+          yield* drawnAs(page, '[data-skill-detail]', 0)
           assert.strictEqual(yield* drawn(page, '[data-skill-detail]'), 0, 'Back closed the skill it named')
           assert.strictEqual(yield* param(page, 'skillsQ'), 'alpha', 'Back kept the search')
           yield* Effect.promise(() => page.goForward())
