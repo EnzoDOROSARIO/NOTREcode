@@ -195,8 +195,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  *
  * Initial 337 400 → 337 500 rebased on the phone picker sheet (landed alongside): 337 370 → 337 410 B gz, the sheet's
  * phone styles and its head in the eager picker.
+ *
+ * Initial 337 500 → 337 600 for DSH's thread list and status bar: measured 337 437 (row menu) → 337 448 (project
+ * picker) → 337 469 (account chips, an island) → 337 524 B gz (the shell's status bar region across the window's
+ * bottom). The list's facts contract and the chips load lazily; what remains is the list's own view and the region.
  */
-export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 337_500 } as const
+export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 337_600 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

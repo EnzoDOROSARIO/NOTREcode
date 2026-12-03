@@ -32,6 +32,8 @@ export const ShellRegions = {
   threads: 'shell.threads',
   phoneLanding: 'shell.phone-landing',
   overlays: 'shell.overlays',
+  /** DSH's status bar: plugins' status items across the window's bottom (accounts, keep-awake, portals…). */
+  statusbar: 'shell.statusbar',
 } as const
 export type ShellRegions = typeof ShellRegions
 
@@ -68,7 +70,7 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.phoneLead, 'core:drawer-button', 100),
   coreItem(ShellRegions.threads, 'core:thread-list', 100),
   coreItem(ShellRegions.threads, 'core:sidebar-sections', 200),
-  coreItem(ShellRegions.threads, 'core:status-row', 300),
+  coreItem(ShellRegions.statusbar, 'core:status-row', 100),
   coreItem(ShellRegions.phoneLanding, 'core:thread-list', 100),
   coreItem(ShellRegions.overlays, 'core:settings', 100),
   coreItem(ShellRegions.overlays, 'core:backlog', 200),

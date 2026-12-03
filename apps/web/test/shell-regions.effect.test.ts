@@ -32,9 +32,10 @@ const regions = {
   'shell.empty-main': ['core:new-thread'],
   'shell.rail-foot': ['core:app-controls'],
   'shell.phone-lead': ['core:drawer-button'],
-  'shell.threads': ['core:thread-list', 'core:sidebar-sections', 'core:status-row'],
+  'shell.threads': ['core:thread-list', 'core:sidebar-sections'],
   'shell.phone-landing': ['core:thread-list'],
   'shell.overlays': ['core:settings', 'core:backlog', 'core:palette', 'core:shortcuts', 'core:dialog'],
+  'shell.statusbar': ['core:status-row'],
 } as const
 
 const names = Object.keys(regions)

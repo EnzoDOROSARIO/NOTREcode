@@ -7,7 +7,6 @@ import {
   fill,
   openSession,
   openSettings,
-  openThreads,
   platform,
   press,
   pressKey,
@@ -127,11 +126,9 @@ describe('workbench: panels, plugin UI and slots in the real app', () => {
             yield* seeText(page, '#messages', 'Noted.')
             if (!isPhone(viewport)) yield* seeText(page, `${centerGroup} [data-wb-tab]`, `Alpha ${viewport.name}`)
 
-            // The plugin's statusbar item sits in the sidebar footer, with its own state.
-            yield* openThreads(page, viewport)
-            yield* Effect.promise(() => page.locator('[data-scratchpad-status]').click())
+            // The plugin's statusbar item sits in the status bar along the window's bottom, with its own state.
+            yield* Effect.promise(() => page.locator('[data-statusbar] [data-scratchpad-status]').click())
             yield* seeAttached(page, '[data-scratchpad-status="pinned"]')
-            if (isPhone(viewport)) yield* pressKey(page, 'Escape')
 
             // Two instances of the plugin's panel kind. Opening one goes through the page's tools, which exist once
             // this tab is paired: pair it here, as a person does from the app menu.

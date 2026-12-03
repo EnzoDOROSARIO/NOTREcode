@@ -185,20 +185,6 @@ export const makeShellView = (options: ShellViewOptions) => {
               filled(shellSlots.sidebar)
                 ? h.div.class(shellStyles.sidebarSlot).children(slot(h, model, { name: shellSlots.sidebar, input: {}, key: 'sidebar' }))
                 : null,
-            // Plugin status items: one quiet row under the list; the slot carries the focused thread (else the first open one).
-            'core:status-row': () =>
-              filled(shellSlots.statusbar)
-                ? h.div
-                    .class(shellStyles.statusRow)
-                    .attr('data-statusbar', '')
-                    .children(
-                      slot(h, model, {
-                        name: shellSlots.statusbar,
-                        input: { threadId: ShellRead.currentThreadId(model) || openThreadIds[0] || '' },
-                        key: 'statusbar',
-                      }),
-                    )
-                : null,
           },
         }),
       )
@@ -637,6 +623,27 @@ export const makeShellView = (options: ShellViewOptions) => {
               }),
             ),
           // The overlays last, in the order they stack: Settings' frame first, the `?` sheet on top of them all.
+          // DSH's status bar across the window's bottom: the plugins' status items; the slot carries the focused thread.
+          region(h, model, {
+            name: ShellRegions.statusbar,
+            input: {},
+            key: 'statusbar-region',
+            core: {
+              'core:status-row': () =>
+                filled(shellSlots.statusbar)
+                  ? h.div
+                      .class(shellStyles.statusRow)
+                      .attr('data-statusbar', '')
+                      .children(
+                        slot(h, model, {
+                          name: shellSlots.statusbar,
+                          input: { threadId: ShellRead.currentThreadId(model) || ShellRead.openThreadIdsOf(model)[0] || '' },
+                          key: 'statusbar',
+                        }),
+                      )
+                  : null,
+            },
+          }),
           region(h, model, {
             name: ShellRegions.overlays,
             input: {},

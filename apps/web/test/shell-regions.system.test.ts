@@ -53,7 +53,7 @@ const conform = (page: Page) =>
     assert.isTrue(state.main.every(Boolean), 'every child of the work area is a region')
     assert.isTrue(state.items, 'every child of a region is an item')
     // A phone draws the threads panel only when its layout holds one; a wide page always does.
-    if (state.drawn.includes('shell.threads')) assert.deepStrictEqual(state.threads, ['core:thread-list', 'core:sidebar-sections', 'core:status-row'])
+    if (state.drawn.includes('shell.threads')) assert.deepStrictEqual(state.threads, ['core:thread-list', 'core:sidebar-sections'])
   })
 
 describe('the shell’s regions on the real page', () => {
@@ -97,7 +97,9 @@ describe('the shell’s regions on the real page', () => {
             yield* conform(page)
             // The wrappers have no box: the dock still fills the work area and the phone's drawer is inside its region.
             const dock = yield* box(page, '[data-wb-root]')
-            assert.isAtLeast(Math.round(dock.height), look.phone ? 700 : 760, 'the dock fills the work area')
+            // The work area ends where the status bar starts (the window's bottom when no plugin fills the bar).
+            const barHeight = yield* Effect.promise(() => page.evaluate(() => document.querySelector('[data-statusbar]')?.getBoundingClientRect().height ?? 0))
+            assert.isAtLeast(Math.round(dock.height + barHeight), look.phone ? 700 : 760, 'the dock fills the work area above the status bar')
             if (look.phone)
               yield* waitStep({
                 page,

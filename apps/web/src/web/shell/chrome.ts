@@ -26,7 +26,8 @@ const connectionDot = (status: string): string =>
   status === 'connected' ? connectionDots.connected : status === 'closed' ? connectionDots.closed : connectionDots.connecting
 
 export const shellStyles = {
-  app: css.class({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', height: '100dvh' }),
+  // The main area, then the status bar under it when a plugin fills it.
+  app: css.class({ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'minmax(0, 1fr)', gridAutoRows: 'auto', height: '100dvh' }),
   drawerOnly: css.class({ display: 'none', phone: { display: 'inline-flex' } }),
   scrim: css.class({
     display: 'none',
@@ -74,18 +75,21 @@ export const shellStyles = {
     flexDirection: 'column',
     minWidth: 0,
     minHeight: 0,
-    height: '100dvh',
+    // Its grid row, not the viewport: the status bar takes the row under it.
+    height: '100%',
     // The layout fills the main area; the pairing strip takes its own row.
     '& > *': { flex: 1, width: '100%', minWidth: 0, minHeight: 0 },
     '& > [data-webmcp-pairing]': { flex: '0 0 auto' },
   }),
   statusRow: css.class({
     display: 'flex',
-    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 0.5,
     paddingInline: 1.5,
-    paddingBlock: 1,
+    paddingBlock: 0.25,
+    // Along the window's bottom; it wraps rather than scrolls, so a chip's popover is never clipped by the bar.
+    flexWrap: 'wrap',
+    backgroundColor: 'bg-sidebar',
     borderTopWidth: '1px',
     borderTopStyle: 'solid',
     borderTopColor: 'border',
