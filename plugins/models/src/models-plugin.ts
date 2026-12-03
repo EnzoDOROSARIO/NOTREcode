@@ -19,12 +19,11 @@ import {
   modelsInvoke,
   modelsLimits,
   modelsList,
-  type ModelProvider,
-  modelsProviders,
   modelsRecommend,
   providerOf,
   type RouteAttempt,
 } from './contracts.ts'
+import { type ModelProvider, modelsProviders } from './providers-contracts.ts'
 
 /** Set on the nested calls a fallback chain makes, so a later model's own chain does not expand again. */
 const InsideFallback = Context.Reference<boolean>('maocode/models/InsideFallback', { defaultValue: () => false })

@@ -1,19 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
 import { deepseekProvider, modelsPlugin } from '@maocode/models'
-import { modelsProviders } from '@maocode/models/contracts'
+import { modelsProviders } from '@maocode/models/providers-contracts'
 import { Effect } from 'effect'
+import { accountsAdd, accountsList, accountsMarkRefused, accountsSelect } from '../src/contracts.ts'
 import {
-  accountsAdd,
   accountsClearRefusal,
-  accountsList,
-  accountsMarkRefused,
   accountsModelSettings,
   accountsModelSettingsUpdate,
   accountsMove,
   accountsRecovery,
-  accountsSelect,
   accountsUpdate,
-} from '../src/contracts.ts'
+} from '../src/panel-contracts.ts'
 import { accountsKernel } from './harness.ts'
 
 /**

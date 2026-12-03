@@ -30,8 +30,8 @@ import {
   type SelectInput,
   type Selection,
   type Skipped,
-  type RecoveryEntry,
 } from './contracts.ts'
+import { type RecoveryEntry } from './panel-contracts.ts'
 import { type CliKind, type DefaultProfiles, Logins } from './detect.ts'
 import { type Driver, drivers, type ProfileEnvironment, quotaProbeFailure, ShellCommands, TurnWindows } from './drivers.ts'
 import { isMistralApi, readMistralBilling, unreadMistral } from './mistral-billing.ts'

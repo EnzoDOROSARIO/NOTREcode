@@ -5,7 +5,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import type { AccountModelRow } from '../src/contracts.ts'
+import type { AccountModelRow } from '../src/panel-contracts.ts'
 import { AccountParts } from '../src/ui/parts.ts'
 
 /**

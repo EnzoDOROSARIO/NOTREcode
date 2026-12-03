@@ -1,7 +1,8 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { css } from '@maocode/design/css'
-import type { AccountKind, AccountModelRow, AccountView } from '../contracts.ts'
+import type { AccountKind, AccountView } from '../contracts.ts'
+import type { AccountModelRow } from '../panel-contracts.ts'
 
 /**
  * The AI accounts panel's parts any page can draw (`@maocode/ai-accounts/ui-parts`; not under `./ui/`, which the shell loads as islands): the provider mark, an account's

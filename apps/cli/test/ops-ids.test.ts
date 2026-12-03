@@ -18,12 +18,16 @@ const Dependencies = Schema.fromJsonString(Schema.Struct({ dependencies: Schema.
  */
 const recordedIds = `accounts.add
 accounts.adopt
+accounts.clearRefusal
 accounts.declare
 accounts.detect
 accounts.disable
 accounts.enable
 accounts.list
 accounts.login
+accounts.modelSettings
+accounts.modelSettings.update
+accounts.move
 accounts.provision.approve
 accounts.provision.list
 accounts.provision.plan
@@ -31,9 +35,11 @@ accounts.provision.receive
 accounts.provision.revoke
 accounts.provision.send
 accounts.quota
+accounts.recovery
 accounts.refresh
 accounts.remove
 accounts.status
+accounts.update
 activity.list
 agent.children
 agent.context

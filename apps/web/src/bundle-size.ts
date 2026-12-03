@@ -286,6 +286,9 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * rail, tabs, rail foot and phone menu, and the counts in the shell's model): 54 531 and 348 082 B gz measured (main at
  * 53 838 and 346 900). The pills draw on the first frame; the count reading and its contracts load with the first count
  * (`panel-badge-counts.ts`), which took the entry from 54 704 to 54 531.
+ *
+ * DSH's AI accounts panel fits under those: 54 490 and 348 050 B gz measured with it (it alone added 29 and 21 B gz). The island table's row for the panel and Settings › Accounts' lazy import from its plugin; the
+ * panel's operations and `models.providers` moved out of the contracts the page loads at boot (346 900 → 347 051 before).
  */
 export const webBudgets = { entryGzipBytes: 54_600, initialGzipBytes: 348_150 } as const
 

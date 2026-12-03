@@ -1,6 +1,6 @@
 import { Command, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { ModelProvider, modelsProviders } from '@maocode/models/contracts'
+import { ModelProvider, modelsProviders } from '@maocode/models/providers-contracts'
 import { IslandEvents, IslandParams } from '@maocode/web-plugin'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { KernelClient } from '@maocode/web-plugin/client'
@@ -9,24 +9,26 @@ import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import {
   AccountKind,
-  AccountModelSettings,
-  AccountModelSettingsChange,
   accountsAdd,
-  accountsClearRefusal,
   accountsDisable,
   accountsEnable,
   accountsList,
+  accountsQuota,
+  accountsRemove,
+  accountsStatus,
+  AccountView,
+} from '../contracts.ts'
+import {
+  AccountModelSettings,
+  AccountModelSettingsChange,
+  accountsClearRefusal,
   accountsModelSettings,
   accountsModelSettingsUpdate,
   accountsMove,
-  accountsQuota,
   accountsRecovery,
-  accountsRemove,
-  accountsStatus,
   accountsUpdate,
-  AccountView,
   RecoveryEntry,
-} from '../contracts.ts'
+} from '../panel-contracts.ts'
 
 /**
  * The AI accounts panel's state and Commands: every press is one of the `accounts.*` operations (or `models.providers`

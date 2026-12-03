@@ -2,7 +2,7 @@
 import { defineOperation } from '@maocode/kernel'
 import { Context, Effect, Schema } from 'effect'
 
-const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+export const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
 
 /** `provider/model`, e.g. `anthropic/claude-opus-4`, `deepseek/deepseek-chat`, `openrouter/qwen/qwen3-coder`. */
@@ -380,27 +380,6 @@ export const modelsCatalogRefresh = defineOperation({
   input: Schema.Struct({}),
   output: CatalogRefresh,
   error: CatalogRefreshFailed,
-})
-
-export const ModelProvider = Schema.Struct({
-  /** The model id prefix the provider serves (`deepseek`). */
-  id: Schema.String,
-  /** Its name for people (`DeepSeek`). */
-  label: Schema.String,
-  /** How many models it lists. */
-  models: Count,
-  /** True when at least one of its models can be called now (an account is configured, or it needs none). */
-  available: Schema.Boolean,
-})
-export type ModelProvider = typeof ModelProvider.Type
-
-export const modelsProviders = defineOperation({
-  id: 'models.providers',
-  kind: 'query',
-  description:
-    "The built-in model providers this installation runs (DeepSeek, Anthropic, OpenAI, …): each one's name, how many models it lists and whether any can be called now. Reads models.list only.",
-  input: Schema.Struct({}),
-  output: Schema.Array(ModelProvider),
 })
 
 /** The model operations a CLI may call, in one list: what `mao ops list` shows for this plugin. */

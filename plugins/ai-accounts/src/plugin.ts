@@ -54,13 +54,16 @@ import {
   AccountKind,
   accountsUseForThread,
   AccountNotFound,
+} from './contracts.ts'
+import {
+  accountPanelOperations,
   accountsUpdate,
   accountsMove,
   accountsModelSettings,
   accountsModelSettingsUpdate,
   accountsRecovery,
   accountsClearRefusal,
-} from './contracts.ts'
+} from './panel-contracts.ts'
 import { type AccountCatalog, makeModelCuration } from './model-curation.ts'
 import { type CatalogReading, type CliKind, readCatalog } from './cli-catalog.ts'
 import { CliRunners } from './cli-runner.ts'
@@ -161,6 +164,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
     version: '0.1.0',
     operations: [
       ...accountsOperations,
+      ...accountPanelOperations,
       ...provisionOperations,
       agentExternalAccount,
       agentExternalAccountFailed,

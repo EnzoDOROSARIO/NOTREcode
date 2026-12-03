@@ -12,6 +12,7 @@
     "./options": "./src/options.ts",
     "./cli/provision": "./src/cli/provision.ts",
     "./provision-contracts": "./src/provision-contracts.ts",
+    "./panel-contracts": "./src/panel-contracts.ts",
     "./tui/harnesses": "./src/tui/harnesses.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/status": "./src/ui/status.ts",
