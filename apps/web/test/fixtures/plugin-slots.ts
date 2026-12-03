@@ -57,5 +57,5 @@ export const pluginSlots = (options: {
     const hosted = pluginModules({ entries, invoke: kernel.invoke, invokeById: options.invokeById ?? scene.client.invokeById })
     /** Loads the slot item as the page does, and mounts the island it answered with on `params`. */
     const mount = (module: SlotModule, params: Readonly<Record<string, string>>) => hosted.mount(module.id, params)
-    return { mount }
+    return { mount, events: hosted.events }
   })

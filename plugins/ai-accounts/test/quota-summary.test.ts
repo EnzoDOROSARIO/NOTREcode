@@ -1,0 +1,87 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { QuotaWindow } from '../src/contracts.ts'
+import { QuotaSummary } from '../src/quota-summary.ts'
+
+const now = Date.UTC(2100, 0, 1)
+const minute = 60_000
+const hour = 60 * minute
+const day = 24 * hour
+
+const window = (id: string, usedPercent: number, resetsAt: number | null, kind: QuotaWindow['kind'] = 'weekly'): QuotaWindow => ({
+  id,
+  label: id,
+  kind,
+  usedPercent,
+  resetsAt,
+  windowMinutes: null,
+})
+
+describe("the status bar's quota summary (DSH's UsageOverviewModel)", () => {
+  it('binds the window with the least left, the sooner reset breaking a tie', () => {
+    const session = window('session', 37, now + 2 * hour, 'session')
+    const weekly = window('weekly', 9, now + 6 * day)
+    assert.strictEqual(QuotaSummary.bindingWindow([weekly, session])?.id, 'session')
+    const sooner = window('sooner', 37, now + hour, 'session')
+    assert.strictEqual(QuotaSummary.bindingWindow([session, sooner])?.id, 'sooner')
+  })
+
+  it('binds the spent window that resets last: the account stays blocked until then', () => {
+    const spentSoon = window('five-hour', 100, now + hour, 'session')
+    const spentLate = window('monthly', 100, now + 9 * day, 'monthly')
+    const fresh = window('weekly', 0, now + 2 * day)
+    assert.strictEqual(QuotaSummary.bindingWindow([spentSoon, fresh, spentLate])?.id, 'monthly')
+  })
+
+  it("never binds a model's own allowance while a plan window exists, and falls back to it alone", () => {
+    const opus = window('opus', 100, now + day, 'model')
+    const weekly = window('weekly', 40, now + day)
+    assert.strictEqual(QuotaSummary.bindingWindow([opus, weekly])?.id, 'weekly')
+    assert.strictEqual(QuotaSummary.bindingWindow([opus])?.id, 'opus')
+    assert.strictEqual(QuotaSummary.bindingWindow([]), undefined)
+  })
+
+  it('says the reset in compact units', () => {
+    assert.strictEqual(QuotaSummary.formatResetShort(null, now), null)
+    assert.strictEqual(QuotaSummary.formatResetShort(now, now), 'now')
+    assert.strictEqual(QuotaSummary.formatResetShort(now + 30_000, now), '1m')
+    assert.strictEqual(QuotaSummary.formatResetShort(now + 9 * minute, now), '9m')
+    assert.strictEqual(QuotaSummary.formatResetShort(now + hour + 11 * minute, now), '1h 11m')
+    assert.strictEqual(QuotaSummary.formatResetShort(now + 4 * day + 12 * hour + 5 * minute, now), '4d 12h')
+  })
+
+  it('draws a segment: what is left, low at 15% or less, limit once spent, off and unread without numbers', () => {
+    const fresh = { enabled: true, exhausted: false, signedOut: false }
+    const healthy = QuotaSummary.segment({ ...fresh, windows: [window('weekly', 28, now + 6 * day + 9 * hour)] }, now)
+    assert.deepInclude(healthy, { words: '72%', reset: '6d 9h', tone: 'ok', fill: 72 })
+    assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [window('weekly', 85.4, now + hour)] }, now), { words: '15%', tone: 'low' })
+    assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [window('weekly', 100, now + day + 15 * hour)] }, now), {
+      words: 'limit',
+      reset: '1d 15h',
+      tone: 'critical',
+    })
+    // A runtime refusal marks the account exhausted before any window reads spent.
+    assert.deepInclude(QuotaSummary.segment({ ...fresh, exhausted: true, windows: [window('weekly', 50, now + hour)] }, now), {
+      words: 'limit',
+      tone: 'critical',
+    })
+    assert.deepInclude(QuotaSummary.segment({ ...fresh, enabled: false, windows: [window('weekly', 10, now + hour)] }, now), {
+      words: 'off',
+      reset: null,
+      tone: 'ok',
+      fill: 0,
+    })
+    assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [] }, now), { words: '–', reset: null })
+    assert.deepInclude(QuotaSummary.segment({ ...fresh, signedOut: true, windows: [] }, now), { words: 'sign in' })
+    // A reset already due is dropped: the next reading replaces it.
+    assert.deepInclude(QuotaSummary.segment({ ...fresh, windows: [window('weekly', 10, now - minute)] }, now), { reset: null })
+  })
+
+  it('lists one window as the hover card says it', () => {
+    assert.match(
+      QuotaSummary.windowLine(window('Weekly limit', 9, now + 6 * day + 7 * hour), now),
+      /^Weekly limit: 91% left · resets in 6d 7h · \S+ \d{2}:\d{2}$/u,
+    )
+    assert.strictEqual(QuotaSummary.windowLine(window('Monthly limit', 100, null, 'monthly'), now), 'Monthly limit: limit reached')
+    assert.strictEqual(QuotaSummary.windowLine(window('Session', 20, now), now), 'Session: 80% left · resetting now')
+  })
+})

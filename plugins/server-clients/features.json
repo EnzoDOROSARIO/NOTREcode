@@ -74,7 +74,7 @@
         {
           "kind": "unit",
           "file": "plugins/server-clients/test/clients-ui.test.ts",
-          "test": "the chip shows \"<remote> remote \u00b7 <turns> running\" with two remote sessions and one turn, and lists them on click"
+          "test": "the chip says \"2 remote clients \u00b7 1 turn running\", and its list names each session, opens the thread of a call and the Clients panel"
         },
         {
           "kind": "unit",

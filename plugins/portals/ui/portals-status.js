@@ -18,27 +18,32 @@ const detailOf = portal => [portal.port === undefined ? undefined : `127.0.0.1:$
 
 const countOf = portals => (portals.length === 1 ? '1 portal' : `${portals.length} portals`)
 
+// DSH's quiet status segment: 20 px, a hover fill only; the status row lifts it to 44 px wherever the pointer is a finger.
 const chipStyle = {
   display: 'inline-flex',
   alignItems: 'center',
-  gap: '6px',
-  minHeight: '44px',
-  minWidth: '44px',
-  padding: '0 10px',
-  border: '1px solid var(--mao-color-border)',
-  borderRadius: '999px',
-  background: 'var(--mao-color-bg)',
-  color: 'var(--mao-color-fg)',
+  gap: '4px',
+  height: '20px',
+  padding: '0 4px',
+  border: '0',
+  borderRadius: 'var(--mao-radius-sm, 4px)',
+  background: 'transparent',
+  color: 'var(--mao-color-fg-muted)',
   font: 'inherit',
+  fontSize: '12px',
   whiteSpace: 'nowrap',
   cursor: 'pointer',
 }
+// Above the chip, opaque: the status bar is the window's bottom edge, so a list below it would be off screen.
 const listStyle = {
   position: 'absolute',
-  zIndex: '10',
-  right: '0',
-  marginTop: '4px',
-  width: 'min(320px, 92vw)',
+  zIndex: '30',
+  left: '0',
+  bottom: 'calc(100% + 6px)',
+  margin: '0',
+  boxSizing: 'border-box',
+  boxShadow: 'var(--mao-elevation-popover)',
+  width: 'min(320px, calc(100vw - 16px))',
   maxHeight: '60vh',
   overflow: 'auto',
   padding: '8px 12px',

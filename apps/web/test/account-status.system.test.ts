@@ -1,17 +1,36 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
+import type { Page } from '@playwright/test'
 import { fill, maoCli, openSession, platform, press, seeText, type Viewport } from './dev-session.ts'
 
 /**
- * DSH's account chips in the status bar: each enabled account's initials, a bar for its fullest window, the percent and
- * the time to reset; a press opens the account cards, a full window reads as its limit.
+ * DSH's account chips in the status bar: each account's provider mark, short name, a meter for the window that limits
+ * it, the percent left and the time to that window's reset; a hover card lists every window; a press opens the account
+ * cards in the top layer, each with a real Enable switch; an account that is off stays in the bar, dimmed. The bar is
+ * DSH's one 25 px line on a desktop and keeps 44 px targets on a phone.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
+const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
+/** DSH's account cards open at 340 px wide (`usage-overview.tsx`, `DEFAULT_WIDTH`). */
+const dshCardsWidth = 340
+/** DSH's status bar: 20 px items, 2 px padding and its top rule. */
+const dshBarHeight = 25
+
+/** Whether an element's own background hides the page behind it: a colour with no alpha below 1. */
+const opaque = (page: Page, selector: string) =>
+  Effect.promise(() => page.locator(selector).evaluate(element => getComputedStyle(element).backgroundColor)).pipe(
+    Effect.map(color => {
+      const alpha = /\/\s*([\d.]+%?)\s*\)$|rgba\([^)]*,\s*([\d.]+)\)$/u.exec(color)
+      const value = alpha?.[1] ?? alpha?.[2]
+      return { color, opaque: color !== 'transparent' && (value === undefined || value === '1' || value === '100%') }
+    }),
+  )
+
 describe('web: the account chips in the status bar', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws a chip per account with what is left and its reset, opens the account cards, and runs the chip menu',
+      'draws a chip per account with its mark, what is left and its reset, a hover card, the account cards with a real switch, and runs the chip menu',
       () =>
         Effect.gen(function* () {
           // A turn that parks on its approval: a thread the account works for until someone answers.
@@ -50,50 +69,103 @@ describe('web: the account chips in the status bar', () => {
           yield* Effect.promise(() => page.reload())
           yield* seeText(page, '[data-account-chip="claude-alex"] [data-part="account-working"]', '1')
           yield* seeText(page, '[data-account-chip="claude-alex"]', 'CA')
-          // What is left, as DSH says it: 72 % used is 28 % left.
-          yield* seeText(page, '[data-account-chip="claude-alex"]', '28%')
-          const tooltip = (yield* Effect.promise(() => page.locator('[data-account-chip="claude-alex"]').getAttribute('title'))) ?? ''
-          assert.match(tooltip, /: 28% left · resets in \d+d \d+h · /u)
-          assert.include(tooltip, 'In use by this thread')
-          yield* seeText(page, '[data-account-chip="codex-team"]', 'limit')
+          // The provider's mark, as DSH draws it: the maker's drawn glyph in the maker's colour, not a letter.
+          const mark = yield* Effect.promise(() =>
+            page.locator('[data-account-chip="claude-alex"] [data-mark="claude"]').evaluate(element => {
+              const style = getComputedStyle(element)
+              return { mask: style.maskImage || style.getPropertyValue('-webkit-mask-image'), color: style.backgroundColor }
+            }),
+          )
+          assert.include(mark.mask, 'data:image/svg+xml', 'the chip draws the Claude mark')
+          assert.strictEqual(mark.color, 'rgb(217, 119, 87)', "the Claude mark is Anthropic's colour (maker-anthropic)")
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-account-chip="codex-team"] [data-mark="codex"]').count()), 1)
+          // What is left of the window that limits it, as DSH says it: 72 % of the session used is 28 % left, with that
+          // window's reset after it.
+          yield* seeText(page, '[data-account-chip="claude-alex"] [data-part="account-words"]', '28%')
+          assert.match(yield* Effect.promise(() => page.locator('[data-account-chip="claude-alex"] [data-part="account-reset"]').innerText()), /^· \d+d \d+h$/u)
+          yield* seeText(page, '[data-account-chip="codex-team"] [data-part="account-words"]', 'limit')
+          // DSH's bar: one line of 20 px items, 25 px tall.
+          const bar = yield* Effect.promise(() => page.locator('[data-statusbar]').evaluate(element => element.getBoundingClientRect().height))
+          assert.isAtMost(bar, dshBarHeight + 1, `the status bar is DSH's height (${bar} px)`)
+
           yield* paths.shoot(page, 'thread-list/account-chips-desktop.png')
+
+          // The hover card: every window with its reset day and time, and whether this thread uses it.
+          yield* Effect.promise(() => page.locator('[data-account-chip="claude-alex"]').hover())
+          yield* Effect.promise(() => page.locator('[data-account-tip="claude-alex"]').waitFor({ state: 'visible', timeout: 5_000 }))
+          const tip = yield* Effect.promise(() => page.locator('[data-account-tip="claude-alex"]').innerText())
+          assert.match(tip, /^Claude Alex$/mu)
+          assert.match(tip, /: 28% left · resets in \d+d \d+h · \S+ \d{2}:\d{2}$/mu)
+          assert.match(tip, /: 70% left · resets in /u)
+          assert.include(tip, 'In use by this thread')
+          assert.include(tip, 'Working for 1 thread')
+          assert.isFalse(
+            yield* Effect.promise(() =>
+              page
+                .locator('[data-account-chip="claude-alex"]')
+                .getAttribute('title')
+                .then(title => title !== null),
+            ),
+          )
+          const tipPaint = yield* opaque(page, '[data-account-tip="claude-alex"]')
+          assert.isTrue(tipPaint.opaque, `the hover card is opaque (${tipPaint.color})`)
+          yield* paths.shoot(page, 'thread-list/account-chip-hover-desktop.png')
+
+          // A press opens the account cards in the top layer, at least DSH's width, opaque.
           yield* Effect.promise(() => page.locator('[data-account-chip="claude-alex"]').click())
           yield* seeText(page, '[data-account-card="claude-alex"]', 'Claude Alex')
+          const cards = yield* Effect.promise(() =>
+            page.locator('[data-part="account-cards"]').evaluate(element => ({
+              width: element.getBoundingClientRect().width,
+              topLayer: element.closest('dialog')?.matches(':popover-open, :modal') === true,
+            })),
+          )
+          assert.isAtLeast(cards.width, dshCardsWidth, 'the cards are at least as wide as DSH opens them')
+          assert.isTrue(cards.topLayer, 'the cards sit in the top layer, above the page')
+          const cardsPaint = yield* opaque(page, '[data-part="account-cards"]')
+          assert.isTrue(cardsPaint.opaque, `the cards are opaque (${cardsPaint.color})`)
           const card = yield* Effect.promise(() => page.locator('[data-account-card="claude-alex"]').innerText())
+          assert.include(card, '28% left')
           assert.include(card, '70% left')
+          assert.match(card, /Resets in \d+d \d+h/u)
           assert.include(card, 'Working for 1 thread')
           assert.include(card, 'Updated just now')
           yield* seeText(page, '[data-account-card="codex-team"] [data-part="account-limit"]', 'Limit reached')
           yield* seeText(page, '[data-account-card="codex-team"]', '0% left · limit reached')
           yield* paths.shoot(page, 'thread-list/account-cards-desktop.png')
 
-          // Enable account off: the chip leaves the bar, the card stays to turn it back on.
+          // The Enable switch is a switch: its track paints on and off. Off keeps the chip in the bar, dimmed, "off".
+          const track = (account: string) =>
+            Effect.promise(() =>
+              page.locator(`[data-account-enable="${account}"] [data-part="switch-track"]`).evaluate(element => getComputedStyle(element).backgroundColor),
+            )
+          const on = yield* track('codex-team')
           yield* Effect.promise(() => page.locator('[data-account-enable="codex-team"]').click())
-          yield* Effect.promise(() => page.locator('[data-account-chip="codex-team"]').waitFor({ state: 'detached', timeout: 10_000 }))
-          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-account-enable="codex-team"]').getAttribute('aria-checked')), 'false')
+          yield* Effect.promise(() => page.locator('[data-account-enable="codex-team"][aria-checked="false"]').waitFor({ timeout: 10_000 }))
+          // The track eases to its off colour; wait for the paint, then compare with the account still on.
+          yield* Effect.promise(() =>
+            page.waitForFunction(
+              () =>
+                getComputedStyle(document.querySelector('[data-account-enable="codex-team"] [data-part="switch-track"]') ?? document.body).backgroundColor !==
+                getComputedStyle(document.querySelector('[data-account-enable="claude-alex"] [data-part="switch-track"]') ?? document.body).backgroundColor,
+              null,
+              { timeout: 5_000 },
+            ),
+          )
+          assert.notStrictEqual(yield* track('codex-team'), on, 'the track paints a different colour off than on')
+          yield* seeText(page, '[data-account-chip="codex-team"][data-off] [data-part="account-words"]', 'off')
           const stored = yield* maoCli(home, ['ops', 'run', 'accounts.list', JSON.stringify({ kind: 'codex' })])
-          assert.include(stored.replace(/\s+/gu, ''), '"enabled":false', 'the toggle wrote accounts.disable')
+          assert.include(stored.replace(/\s+/gu, ''), '"enabled":false', 'the switch wrote accounts.disable')
+          yield* paths.shoot(page, 'thread-list/account-cards-off-desktop.png')
           yield* Effect.promise(() => page.locator('[data-account-enable="codex-team"]').click())
-          yield* seeText(page, '[data-account-chip="codex-team"]', 'limit')
+          yield* seeText(page, '[data-account-chip="codex-team"] [data-part="account-words"]', 'limit')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
+          yield* Effect.promise(() => page.locator('[data-part="account-cards"]').waitFor({ state: 'hidden', timeout: 5_000 }))
 
           // DSH's chip menu, on a right click.
           const chipMenu = (account: string) =>
             Effect.promise(async () => {
               await page.locator(`[data-account-chip="${account}"]`).click({ button: 'right' })
-              console.log(
-                'MENU',
-                await page.evaluate(() => {
-                  const m = document.getElementById('account-chip-menu')
-                  const row = document.querySelector('[data-part="account-status"]')
-                  return JSON.stringify({
-                    menu: m?.outerHTML.slice(0, 300) ?? null,
-                    open: m?.parentElement?.matches(':popover-open'),
-                    row: row?.outerHTML.slice(0, 300),
-                    ctx: document.querySelectorAll('[data-menu-context]').length,
-                  })
-                }),
-              )
               await page.locator('#account-chip-menu [data-chip-action]').first().waitFor({ state: 'visible', timeout: 5_000 })
               // Placed against the chip once the chip is measured, a frame after the menu opened.
               await page.waitForFunction(
@@ -163,10 +235,30 @@ describe('web: the account chips in the status bar', () => {
             ),
             ['codex-team', 'claude-alex'],
           )
+
+          // A phone: the chips are 44 px targets, a tap opens the cards inside the 390 px screen.
+          const small = yield* open(phone)
+          yield* Effect.promise(() => small.goto(page.url()))
+          yield* seeText(small, '[data-account-chip="claude-alex"] [data-part="account-words"]', '28%')
+          const target = yield* Effect.promise(() =>
+            small.locator('[data-account-chip="claude-alex"]').evaluate(element => element.getBoundingClientRect().height),
+          )
+          assert.isAtLeast(target, 44, `a chip is a 44 px target on a phone (${target} px)`)
+          yield* paths.shoot(small, 'thread-list/account-chips-phone.png')
+          yield* Effect.promise(() => small.locator('[data-account-chip="claude-alex"]').tap())
+          yield* seeText(small, '[data-account-card="claude-alex"]', 'Claude Alex')
+          const box = yield* Effect.promise(() => small.locator('[data-part="account-cards"]').evaluate(element => element.getBoundingClientRect().toJSON()))
+          assert.isAtLeast(box.left, 0, 'the cards stay on screen')
+          assert.isAtMost(box.right, phone.width, 'the cards stay on screen')
+          const switchHeight = yield* Effect.promise(() =>
+            small.locator('[data-account-enable="claude-alex"]').evaluate(element => element.getBoundingClientRect().height),
+          )
+          assert.isAtLeast(switchHeight, 44, 'the Enable switch is a 44 px target on a phone')
+          yield* paths.shoot(small, 'thread-list/account-cards-phone.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process, two CLI runs and Chromium.
-      90_000,
+      // Justified: one dev process, three CLI runs and Chromium at two viewports.
+      120_000,
     )
   })
 })

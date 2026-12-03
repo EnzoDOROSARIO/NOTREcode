@@ -58,6 +58,12 @@ export const colorTokens = {
   '$red-700': '#c62828',
   '$red-400': '#ff6b6b',
   '$red-950': '#2e1213',
+  // The model makers' own brand colours (provider marks and dots), as DSH's account glyphs paint them.
+  '$brand-anthropic': '#d97757',
+  '$brand-openai': '#10a37f',
+  '$brand-mistral': '#fa520f',
+  '$brand-google': '#4285f4',
+  '$brand-deepseek': '#4d6bfe',
   '$red-800': '#a11d1d',
   '$red-300': '#ff9b9b',
   '$green-800': '#14532d',
@@ -102,13 +108,6 @@ export const colorTokens = {
   '$ink-900': '#1a1a1a',
   '$ink-950': '#0a0a0a',
   '$ink-1000': '#000000',
-  // A model maker's own mark colour (the composer's model chip and picker, the status bar's account dots): brand
-  // colours, the same in every theme and scheme.
-  '$brand-anthropic': '#d97757',
-  '$brand-openai': '#10a37f',
-  '$brand-mistral': '#fa520f',
-  '$brand-google': '#4285f4',
-  '$brand-deepseek': '#4d6bfe',
 } as const
 
 /** An 8 px scale with quarter steps (a 4 px grid); `px` is the hairline, negative steps pull a row into its gutter. */
@@ -177,6 +176,7 @@ const defaultColors = {
   'danger-subtle': ['colors.$red-50', 'colors.$red-950'],
   'danger-ink': ['colors.$red-700', 'colors.$red-400'],
   focus: ['colors.$cobalt-500', 'colors.$cobalt-300'],
+  // A model maker's brand colour, for its mark beside an account or a model; the same in every theme.
   'maker-anthropic': ['colors.$brand-anthropic', 'colors.$brand-anthropic'],
   'maker-openai': ['colors.$brand-openai', 'colors.$brand-openai'],
   'maker-mistral': ['colors.$brand-mistral', 'colors.$brand-mistral'],

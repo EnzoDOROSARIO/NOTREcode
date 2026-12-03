@@ -59,7 +59,7 @@ export const readMistralBilling = Effect.fn('mistral billing read')(function* (i
     if (api === null && vibe === null) return unavailable('billing returned no recognizable buckets')
     const windows = [
       ...(api === null ? [] : [windowOf('api-credit', 'API credit', 'monthly', api)]),
-      ...(vibe === null ? [] : [windowOf('vibe-studio', 'Vibe & Studio', 'other', vibe)]),
+      ...(vibe === null ? [] : [windowOf('vibe-studio', 'Vibe & Studio allowance', 'other', vibe)]),
     ]
     const extraUsage =
       api?.payg_enabled == null ? null : { enabled: api.payg_enabled, usedPercent: null, used: null, monthlyLimit: null, currency: api.currency ?? null }

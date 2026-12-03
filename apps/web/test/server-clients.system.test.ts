@@ -136,10 +136,13 @@ const pointAtServer = (page: Page, wsUrl: string) =>
     if (meta !== wsUrl) return yield* Effect.die(new Error(`the page still points at ${String(meta)}, not ${wsUrl}`))
   })
 
-/** The chip and the panel draw every control as a 44 px target, and neither scrolls sideways at 390 px. */
-const assertTargets = (page: Page) =>
+/**
+ * The panel draws every control as a 44 px target, and so does the chip on a touch screen (on a desktop it is one of the
+ * status bar's 20 px items, as DSH's are); neither scrolls sideways at 390 px.
+ */
+const assertTargets = (page: Page, viewport: Viewport) =>
   Effect.promise(async () => {
-    for (const control of await page.locator(`${chip} button, ${panel} button`).all()) {
+    for (const control of await page.locator(viewport.touch === true ? `${chip} button, ${panel} button` : `${panel} button`).all()) {
       const box = await control.boundingBox()
       assert.isNotNull(box)
       assert.isAtLeast(box.height, 44, 'a control is a 44 px target')
@@ -254,13 +257,13 @@ describe('web: server clients', () => {
 
             const watcher = yield* watchServer({ home: cliHome, url: remoteUrl, env: remoteEnv })
             yield* Effect.addFinalizer(() => watcher.kill().pipe(Effect.ignore))
-            yield* seeText(page, chip, '1 remote · 0 running')
-            yield* assertTargets(page)
+            yield* seeText(page, chip, '1 remote client')
+            yield* assertTargets(page, viewport)
 
             // Keyboard only: the chip opens its list of sessions.
-            yield* pressControl(page.locator(`${chip} button`))
+            yield* pressControl(page.locator(`${chip} > button`))
             yield* seeText(page, 'ul[aria-label="Connected clients"]', 'remote-cli')
-            yield* pressControl(page.locator(`${chip} button`))
+            yield* pressControl(page.locator(`${chip} > button`))
 
             yield* openClientsPanel(page, viewport)
             yield* seeAttached(page, panel)
@@ -269,7 +272,7 @@ describe('web: server clients', () => {
             yield* seeText(page, panel, host)
             yield* seeText(page, panel, address)
             yield* seeText(page, panel, 'server.activity')
-            yield* assertTargets(page)
+            yield* assertTargets(page, viewport)
             yield* shoot(page, `server-clients-${viewport.name}-01-live.png`)
 
             // Keyboard: History is a real tab, selected with Enter.
@@ -302,7 +305,7 @@ describe('web: server clients', () => {
             if (Option.isNone(seen)) return yield* Effect.die(new Error('the closed session never reached the history tab'))
             yield* seeText(page, panel, 'closed')
             yield* seeText(page, panel, 'remote-cli')
-            yield* assertTargets(page)
+            yield* assertTargets(page, viewport)
             yield* shoot(page, `server-clients-${viewport.name}-02-history.png`)
             yield* Effect.promise(() => page.close())
           }

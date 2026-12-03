@@ -1,7 +1,8 @@
-// "2 remote · 1 running" in the status bar: who else is on this installation's server right now and how many agent
-// turns run. A process that serves no server, or a caller whose token lacks @admin, renders nothing (a denial is not an
-// error in the status bar) and stops asking; otherwise it asks server.clients on a timer and lists the sessions on
-// click, so a phone reads the same answer the Clients panel shows.
+// "2 remote clients · 1 turn running" in the status bar: who else is connected to this installation's server right now
+// (another browser, a `mao` on another machine) and how many agent turns it runs. A process that serves no server, or a
+// caller whose token lacks @admin, renders nothing (a denial is not an error in the status bar) and stops asking;
+// otherwise it asks server.clients on a timer. A press opens, above the bar, who is connected, from where, and what each
+// one runs, with Open on a call that belongs to a thread and a way to the Clients panel and its history.
 export default api => effectUi(api)
 
 /** How often the chip asks while a session could connect: one in-memory query on the server, no per-call cost. */
@@ -77,13 +78,26 @@ const clientsOf = api => {
     const seconds = Math.max(0, Math.round((Date.now() - session.openedAt) / 1000))
     return seconds < 60 ? `${seconds}s ago` : seconds < 3_600 ? `${Math.floor(seconds / 60)}m ago` : `${Math.floor(seconds / 3_600)}h ago`
   }
-  const callsOf = session => session.inFlight.map(call => (call.thread === null ? call.operation : `${call.operation} · thread ${call.thread}`))
-  const countOf = view => `${view.remote} remote · ${view.activeTurns} running`
+  const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`
+  const countOf = view =>
+    [
+      view.remote > 0 ? plural(view.remote, 'remote client', 'remote clients') : '',
+      view.activeTurns > 0 ? `${plural(view.activeTurns, 'turn', 'turns')} running` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ')
   const namesOf = view => view.clients.map(session => `${whoOf(session)} on ${whereOf(session)}`).join(', ')
 
   const started = () => ({ view: null, blocked: false, open: false })
 
-  const messageFields = { Seen: { view: View }, Failed: { denied: Schema.Boolean }, Toggled: {} }
+  const messageFields = {
+    Seen: { view: View },
+    Failed: { denied: Schema.Boolean },
+    Toggled: {},
+    Closed: {},
+    /** Open a call's thread, or the Clients panel: the island's one upward event, the shell opens the panel. */
+    Opened: { kind: Schema.String, threadId: Schema.String },
+  }
 
   const transition = (state, message) => {
     switch (message._tag) {
@@ -102,60 +116,94 @@ const clientsOf = api => {
           : { state: { ...state, view: null, open: false }, run: [{ delayMillis: retryMillis }] }
       case 'Toggled':
         return { state: { ...state, open: !state.open }, run: [] }
+      case 'Closed':
+      case 'Opened':
+        return { state: { ...state, open: false }, run: [] }
     }
   }
 
-  return { State, ask, started, transition, messageFields, whoOf, whereOf, sinceOf, callsOf, countOf, namesOf }
+  return { State, ask, started, transition, messageFields, whoOf, whereOf, sinceOf, countOf, namesOf }
 }
 
+// DSH's quiet status segment: 20 px, a hover fill only; the status row lifts it to 44 px wherever the pointer is a finger.
 const chipStyle = {
   display: 'inline-flex',
   alignItems: 'center',
-  gap: '6px',
-  minHeight: '44px',
-  minWidth: '44px',
-  padding: '0 10px',
-  border: '1px solid var(--mao-color-border)',
-  borderRadius: '999px',
-  background: 'var(--mao-color-bg)',
-  color: 'var(--mao-color-fg)',
+  gap: '4px',
+  height: '20px',
+  padding: '0 4px',
+  border: '0',
+  borderRadius: 'var(--mao-radius-sm, 4px)',
+  background: 'transparent',
+  color: 'var(--mao-color-fg-muted)',
   font: 'inherit',
+  fontSize: '12px',
   whiteSpace: 'nowrap',
   cursor: 'pointer',
 }
+// Above the chip, opaque: the status bar is the window's bottom edge, so a list below it would be off screen.
 const listStyle = {
   position: 'absolute',
-  zIndex: '10',
-  right: '0',
-  marginTop: '4px',
-  width: 'min(360px, 92vw)',
-  maxHeight: '60vh',
+  zIndex: '30',
+  left: '0',
+  bottom: 'calc(100% + 6px)',
+  boxSizing: 'border-box',
+  width: 'min(360px, calc(100vw - 16px))',
+  maxHeight: 'min(480px, 60vh)',
   overflow: 'auto',
-  padding: '8px 12px',
-  listStyle: 'none',
+  margin: '0',
+  padding: '8px',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '4px',
   border: '1px solid var(--mao-color-border)',
-  borderRadius: '8px',
+  borderRadius: 'var(--mao-radius-lg, 10px)',
   background: 'var(--mao-color-bg-raised)',
   color: 'var(--mao-color-fg)',
+  boxShadow: 'var(--mao-elevation-popover)',
+  fontSize: '13px',
 }
-const rowStyle = { display: 'flex', flexDirection: 'column', gap: '2px', minHeight: '44px', justifyContent: 'center', paddingBlock: '4px' }
+const headStyle = { margin: '0', padding: '2px 4px', color: 'var(--mao-color-fg-muted)', fontSize: '12px', fontWeight: '600' }
+const rowsStyle = { listStyle: 'none', margin: '0', padding: '0', display: 'flex', flexDirection: 'column', gap: '4px' }
+const rowStyle = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '2px',
+  padding: '6px 8px',
+  border: '1px solid var(--mao-color-border)',
+  borderRadius: 'var(--mao-radius-md, 6px)',
+  background: 'var(--mao-color-bg)',
+}
 const metaStyle = { color: 'var(--mao-color-fg-muted)', fontSize: '12px', overflowWrap: 'anywhere' }
+const callStyle = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', fontSize: '12px', overflowWrap: 'anywhere' }
+const actionStyle = {
+  flex: 'none',
+  minHeight: '28px',
+  padding: '0 10px',
+  border: '1px solid var(--mao-color-border)',
+  borderRadius: 'var(--mao-radius-md, 6px)',
+  background: 'var(--mao-color-bg)',
+  color: 'var(--mao-color-fg)',
+  font: 'inherit',
+  fontSize: '12px',
+  cursor: 'pointer',
+}
 
 /** The three lines a session row shows: who it speaks for, where it comes from and what it runs. */
 const rowOf = (session, clients) => ({
   who: [
     [clients.whoOf(session), session.participant.id === '' ? '' : `as ${session.participant.id}`].filter(Boolean).join(' '),
-    session.self ? ' · this session' : '',
+    session.self ? ' · this page' : '',
   ].join(''),
-  where: [clients.whereOf(session), session.via, clients.sinceOf(session)].join(' · '),
-  calls: clients.callsOf(session),
+  where: [clients.whereOf(session), session.remote ? 'remote' : 'this machine', session.via, `connected ${clients.sinceOf(session)}`].join(' · '),
+  calls: session.inFlight,
 })
 
 const effectUi = api => {
   const { Schema, Effect } = api
   const clients = clientsOf(api)
   const Message = api.ui.UiSchema.TaggedEnum(clients.messageFields)
-  const Events = api.ui.UiSchema.TaggedEnum({})
+  const Events = api.ui.UiSchema.TaggedEnum({ OpenPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json) } })
 
   /** One timer, one ask: the status bar passes the chip no input, so it keeps its own period. */
   class Poll extends api.ui.Command.Service()('server-clients/Poll', { args: { delayMillis: Schema.Number }, success: Message }) {}
@@ -179,43 +227,84 @@ const effectUi = api => {
       const state = clients.started()
       return $.set(state).run(Poll.make({ delayMillis: 0 }))
     },
-    update: { Seen: step, Failed: step, Toggled: step },
+    update: {
+      Seen: step,
+      Failed: step,
+      Toggled: step,
+      Closed: step,
+      Opened: ($, message) =>
+        step($, message).emit(Events.OpenPanel({ kind: message.kind, params: message.threadId === '' ? {} : { threadId: message.threadId } })),
+    },
     view: (h, state) => {
       if (state.blocked) return h.span.attr('data-server-clients', 'hidden').attr('role', 'status')
       if (state.view === null) return h.span.attr('data-server-clients', 'hidden')
       const count = clients.countOf(state.view)
       const names = clients.namesOf(state.view)
+      const call = item =>
+        h.li
+          .key(item.requestId)
+          .attr('data-call', item.requestId)
+          .style(callStyle)
+          .children(
+            h.span.children(item.thread === null ? item.operation : `${item.operation} · thread ${item.thread}`),
+            ...(item.thread === null
+              ? []
+              : [
+                  h.button
+                    .attr('type', 'button')
+                    .attr('data-open-thread', item.thread)
+                    .attr('aria-label', `Open thread ${item.thread}`)
+                    .on('click', Message.Opened({ kind: 'thread', threadId: item.thread }))
+                    .style(actionStyle)
+                    .children('Open'),
+                ]),
+          )
       return h.div
         .attr('data-server-clients', 'chip')
-        .style({ position: 'relative', display: 'inline-block' })
+        .style({ position: 'relative', display: 'inline-flex' })
+        .on('keydown', ({ key }) => (key === 'Escape' && state.open ? Message.Closed() : undefined))
         .children(
           h.button
             .attr('type', 'button')
             .attr('aria-expanded', state.open ? 'true' : 'false')
-            .attr('aria-label', `Connected clients: ${count}`)
+            .attr('aria-label', `Connected to this server: ${count}`)
             .attr('title', names === '' ? count : names)
             .on('click', Message.Toggled())
             .style(chipStyle)
             .children(h.span.children(count)),
           ...(state.open
             ? [
-                h.ul
+                h.div
+                  .attr('role', 'dialog')
                   .attr('aria-label', 'Connected clients')
+                  .attr('data-server-clients-list', '')
                   .style(listStyle)
                   .children(
-                    ...state.view.clients.map(session => {
-                      const row = rowOf(session, clients)
-                      return h.li
-                        .key(session.id)
-                        .attr('data-server-client', session.id)
-                        .attr('data-kind', session.transport)
-                        .style(rowStyle)
-                        .children(
-                          h.span.children(row.who),
-                          h.span.style(metaStyle).children(row.where),
-                          ...row.calls.map(call => h.span.style(metaStyle).children(call)),
-                        )
-                    }),
+                    h.p.style(headStyle).children(`Connected to this server · ${count}`),
+                    h.ul
+                      .attr('aria-label', 'Connected clients')
+                      .style(rowsStyle)
+                      .children(
+                        ...state.view.clients.map(session => {
+                          const row = rowOf(session, clients)
+                          return h.li
+                            .key(session.id)
+                            .attr('data-server-client', session.id)
+                            .attr('data-kind', session.transport)
+                            .style(rowStyle)
+                            .children(
+                              h.span.children(row.who),
+                              h.span.style(metaStyle).children(row.where),
+                              ...(row.calls.length === 0 ? [] : [h.ul.style(rowsStyle).children(...row.calls.map(call))]),
+                            )
+                        }),
+                      ),
+                    h.button
+                      .attr('type', 'button')
+                      .attr('data-open-clients-panel', '')
+                      .on('click', Message.Opened({ kind: 'server-clients.clients', threadId: '' }))
+                      .style({ ...actionStyle, alignSelf: 'flex-start' })
+                      .children('Open the Clients panel and its history'),
                   ),
               ]
             : []),

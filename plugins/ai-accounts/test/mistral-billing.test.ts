@@ -49,7 +49,7 @@ describe('Mistral billing windows', () => {
         },
         {
           id: 'vibe-studio',
-          label: 'Vibe & Studio',
+          label: 'Vibe & Studio allowance',
           kind: 'other',
           usedPercent: 100,
           used: 255,

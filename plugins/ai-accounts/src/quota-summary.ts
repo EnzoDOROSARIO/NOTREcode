@@ -1,0 +1,103 @@
+import type { QuotaWindow } from './contracts.ts'
+
+/**
+ * What the status bar says about one account, ported from DSH's `UsageOverviewModel` (`@dshfiles/ai-accounts`,
+ * `usage-overview-model.ts`): the window that limits the account, what is left of it, when it resets and the tone.
+ */
+
+/** DSH's `LOW_QUOTA_PERCENT`: 15% left or less reads as low. */
+const lowPercent = 15
+
+/** What is left of a window, unrounded: the meter's width. */
+const percentLeft = (window: QuotaWindow) => Math.max(0, Math.min(100, 100 - window.usedPercent))
+
+/** A window whose rounded percent left is 0: requests fail until it resets. */
+const isSpent = (window: QuotaWindow) => Math.round(percentLeft(window)) <= 0
+
+const resetOrder = (resetsAt: number | null) => resetsAt ?? Number.POSITIVE_INFINITY
+
+/**
+ * The window that limits an account (DSH's `bindingWindow`). Among spent windows, the one that resets last, since the
+ * account stays blocked until then; otherwise the lowest percent left, the sooner reset breaking a tie. A model's own
+ * allowance (`kind: 'model'`, a weekly Opus window) never blocks the account, so it counts only when it is all there is.
+ */
+const bindingWindow = (windows: ReadonlyArray<QuotaWindow>): QuotaWindow | undefined => {
+  const plan = windows.filter(window => window.kind !== 'model')
+  const candidates = plan.length === 0 ? windows : plan
+  const spent = candidates.filter(isSpent)
+  if (spent.length > 0) return spent.toSorted((left, right) => resetOrder(right.resetsAt) - resetOrder(left.resetsAt))[0]
+  return candidates.toSorted((left, right) => percentLeft(left) - percentLeft(right) || resetOrder(left.resetsAt) - resetOrder(right.resetsAt))[0]
+}
+
+/** DSH's `formatResetShort`: "4d 12h", "1h 11m", "9m", "now", or null without a known reset. */
+const formatResetShort = (resetsAt: number | null, now: number): string | null => {
+  if (resetsAt === null) return null
+  const remaining = resetsAt - now
+  if (remaining <= 0) return 'now'
+  const minutes = Math.floor(remaining / 60_000)
+  const days = Math.floor(minutes / 1_440)
+  if (days > 0) return `${days}d ${Math.floor((minutes % 1_440) / 60)}h`
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+  return `${Math.max(1, minutes)}m`
+}
+
+/** The local weekday and 24-hour clock of a reset: "Thu 03:00". */
+const resetClock = (resetsAt: number) => {
+  const date = new Date(resetsAt)
+  const clock = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+  return `${date.toLocaleDateString(undefined, { weekday: 'short' })} ${clock}`
+}
+
+/** One window in the hover card (DSH's `windowTooltipLine`): "Weekly limit: 51% left · resets in 1d 21h · Thu 03:00". */
+const windowLine = (window: QuotaWindow, now: number) => {
+  const left = isSpent(window) ? 'limit reached' : `${Math.round(percentLeft(window))}% left`
+  const short = formatResetShort(window.resetsAt, now)
+  if (short === null || window.resetsAt === null) return `${window.label}: ${left}`
+  if (short === 'now') return `${window.label}: ${left} · resetting now`
+  return `${window.label}: ${left} · resets in ${short} · ${resetClock(window.resetsAt)}`
+}
+
+type QuotaTone = 'ok' | 'low' | 'critical'
+
+interface AccountQuota {
+  readonly windows: ReadonlyArray<QuotaWindow>
+  readonly enabled: boolean
+  /** The recorded quota says routing skips the account until a reset. */
+  readonly exhausted: boolean
+  /** The last status check says the account is signed out. */
+  readonly signedOut: boolean
+}
+
+interface QuotaSegment {
+  readonly window: QuotaWindow | undefined
+  /** DSH's `segmentWords`: "51%", "limit", "off", "sign in", or "–" without a reading. */
+  readonly words: string
+  /** DSH's `segmentReset`: the binding window's compact reset, null when off, unread, unknown or due now. */
+  readonly reset: string | null
+  /** Neutral while healthy, low at 15% left or less, critical once the limit is reached; an account that is off is neutral. */
+  readonly tone: QuotaTone
+  /** The meter's width in percent: what is left, 0 for an account that is off. */
+  readonly fill: number
+}
+
+/** One account's status-bar segment: the words, the reset, the tone and the meter, as DSH's strip draws them. */
+const quotaSegment = (account: AccountQuota, now: number): QuotaSegment => {
+  const window = bindingWindow(account.windows)
+  if (!account.enabled) return { window, words: 'off', reset: null, tone: 'ok', fill: 0 }
+  if (window === undefined) return { window, words: account.signedOut ? 'sign in' : '–', reset: null, tone: 'ok', fill: 0 }
+  const short = formatResetShort(window.resetsAt, now)
+  const reset = short === 'now' ? null : short
+  const left = percentLeft(window)
+  if (account.exhausted || isSpent(window)) return { window, words: 'limit', reset, tone: 'critical', fill: left }
+  return { window, words: `${Math.round(left)}%`, reset, tone: left <= lowPercent ? 'low' : 'ok', fill: left }
+}
+
+/** The status bar's quota words, one namespace for the chip, its hover card and the account cards. */
+export class QuotaSummary {
+  static readonly percentLeft = percentLeft
+  static readonly isSpent = isSpent
+  static readonly bindingWindow = bindingWindow
+  static readonly formatResetShort = formatResetShort
+  static readonly windowLine = windowLine
+  static readonly segment = quotaSegment
+}

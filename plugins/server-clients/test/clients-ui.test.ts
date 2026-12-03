@@ -75,6 +75,9 @@ const denied =
       }),
     )
 
+/** What the chip sends up: `IslandEvents.OpenPanel`. */
+const OpenedPanel = Schema.Struct({ _tag: Schema.Literal('OpenPanel'), kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) })
+
 const History = Schema.Struct({ sessions: Schema.Array(Schema.Struct({ id: Schema.String, closedAt: Schema.NullOr(Schema.Number) })) })
 const closedOf = (answer: unknown) =>
   Option.match(Schema.decodeUnknownOption(History)(answer), { onNone: () => [], onSome: history => history.sessions.filter(row => row.closedAt !== null) })
@@ -98,17 +101,33 @@ describe('server clients web surface on Effect UI', () => {
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
-  it.live('the chip shows "<remote> remote · <turns> running" with two remote sessions and one turn, and lists them on click', () =>
+  it.live('the chip says "2 remote clients · 1 turn running", and its list names each session, opens the thread of a call and the Clients panel', () =>
     Effect.gen(function* () {
       const registry = yield* makeConnectionRegistry()
       const kernel = yield* kernelOn(registry)
       openRemoteSessions(registry)
       const surface = yield* surfaceOf(asOwner(kernel))
       const shown = yield* surface.mount(chip, {})
-      const button = yield* appeared(shown, '[data-server-clients="chip"] button', '2 remote · 1 running')
+      // The host hears an island's event on the island's own fiber: wait for the count, not a timer.
+      const emitted = (count: number) =>
+        Effect.sync(() => surface.events.length).pipe(
+          Effect.repeat({ until: length => length >= count, schedule: Schedule.spaced(Duration.millis(10)) }),
+          Effect.timeout(Duration.seconds(5)),
+          Effect.map(() => Schema.decodeUnknownSync(OpenedPanel)(surface.events[count - 1])),
+        )
+      const button = yield* appeared(shown, '[data-server-clients="chip"] button', '2 remote clients · 1 turn running')
       click(button)
-      yield* appeared(shown, 'ul[aria-label="Connected clients"] [data-server-client="web"]')
+      yield* appeared(shown, '[data-server-clients-list] [data-server-client="web"]')
       assert.lengthOf(shown.querySelectorAll('[data-server-client]'), 3, 'two remote sessions and the page itself')
+      const relay = yield* appeared(shown, '[data-server-client="relay-a"]', / · remote · /u)
+      assert.include(relay.textContent, 'agent.run · thread t1')
+      // A call that belongs to a thread opens it; the list closes as the shell opens the panel.
+      click(yield* appeared(shown, '[data-open-thread="t1"]', 'Open'))
+      yield* appeared(shown, '[data-server-clients="chip"] button[aria-expanded="false"]')
+      assert.deepEqual(yield* emitted(1), { _tag: 'OpenPanel', kind: 'thread', params: { threadId: 't1' } })
+      click(button)
+      click(yield* appeared(shown, '[data-open-clients-panel]'))
+      assert.deepEqual(yield* emitted(2), { _tag: 'OpenPanel', kind: 'server-clients.clients', params: {} })
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 

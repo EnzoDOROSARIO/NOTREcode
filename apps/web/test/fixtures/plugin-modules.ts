@@ -30,6 +30,8 @@ export const pluginModules = (options: { readonly entries: ReadonlyArray<UiContr
     assert.isDefined(entry, `${id} is contributed`)
     return entry?._tag === 'SlotItem' ? slotItemKey(entry) : id
   }
+  /** Every event a mounted island emitted (`IslandEvents.OpenPanel`, …), oldest first, as the page's host receives them. */
+  const events: Array<unknown> = []
   /** Loads the entry's body as the page does, and mounts the island it answered with on `params`; resolves its element. */
   const mount = (id: string, params: Readonly<Record<string, string>>) =>
     Effect.gen(function* () {
@@ -45,9 +47,11 @@ export const pluginModules = (options: { readonly entries: ReadonlyArray<UiContr
         props: {},
         element,
         layer: Layer.succeed(IslandParams, IslandParams.of(params)),
-        onEvent: () => undefined,
+        onEvent: event => {
+          events.push(event)
+        },
       })
       return element
     })
-  return { mount }
+  return { mount, events }
 }

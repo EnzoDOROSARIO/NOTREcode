@@ -45,21 +45,19 @@ export class LoadNew extends Command.Service<LoadNew>()('watchtower-chip/LoadNew
 }
 
 const styles = {
-  // A pill, not a button face: the status row is quiet, and a phone still gets its 44 px target.
+  // DSH's quiet status segment: 20 px, a hover fill only; the status row gives a finger its 44 px target.
   chip: css.class({
     display: 'inline-flex',
     alignItems: 'center',
     boxSizing: 'border-box',
-    minHeight: '44px',
-    paddingInline: 1.75,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'full',
+    height: '20px',
+    paddingInline: 0.5,
+    borderWidth: 0,
+    borderRadius: 'sm',
     backgroundColor: 'transparent',
     color: 'fg-muted',
     fontFamily: 'sans',
-    fontSize: 'sm',
+    fontSize: 'xs',
     lineHeight: 'snug',
     whiteSpace: 'nowrap',
     cursor: 'pointer',
