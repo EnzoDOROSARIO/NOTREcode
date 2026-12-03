@@ -1,0 +1,31 @@
+# @maocode/annotations
+
+Annotations on a thread, ported from DSH's chat annotations (`@dshfiles/chat`, MIT: `AnnotateSelection.tsx`,
+`annotate-selection.ts`, `annotation-anchors.ts`): select a passage of the thread, press Annotate, say what you think of
+it. Each annotation waits as a draft attachment of your next message to that thread, which carries it to the agent as a
+quote and a comment.
+
+| Operation            | What it does                                                                                    |
+| -------------------- | ----------------------------------------------------------------------------------------------- |
+| `annotations.add`    | Quotes a passage with a comment as a draft of the caller's next message to the thread.          |
+| `annotations.update` | Changes one draft's comment.                                                                    |
+| `annotations.remove` | Deletes one draft (`id`) or all of them (`confirm: true`).                                      |
+| `annotations.list`   | The caller's drafts of a thread, numbered in the order they were made.                          |
+| `annotations.watch`  | The drafts, then every change, and each passage `annotations.reveal` asks to show.              |
+| `annotations.reveal` | Every view of the thread the caller has open scrolls to the passage and washes it for a moment. |
+
+Drafts are one person's on one thread, kept in this plugin's SQLite table: a reload or a second device keeps them,
+another participant never sees them. Sending is a `messages.send` contribution: `prepare` adds the sender's drafts as
+quote parts (`@maocode/threads` `quotePartKind`), `finalize` settles them once the message is written, so a failed send
+keeps them. The agent loop gives each quote to the model as a Markdown quote with its comment; the web timeline draws
+them as quote blocks in the sent message; `mao threads messages` prints them.
+
+The web UI is three islands: the timeline layer (`thread.body`: the Annotate button, the comment box, the drafts'
+underlines with a numbered margin pin and one popover each, the reveal), the composer chip (`thread.composer.attachments`,
+beside the images: "N annotations", its list, ×) and the Annotations panel (`page.annotations.list`). Every action is a
+page command: `page.annotations.add`, `.edit`, `.remove`, `.list`, `.reveal`.
+
+Delta from DSH: the underline marks the quoted words themselves (CSS Custom Highlights, no element wraps the text), one
+pin per draft in the margin at the passage's first line instead of a column of numbered markers, and one popover at a
+time instead of a stack; on a phone the underlined text is what a finger presses. Drafts survive a reload. DSH's
+"Quote text" action is left out.

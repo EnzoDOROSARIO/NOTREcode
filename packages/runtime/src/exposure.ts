@@ -146,6 +146,14 @@ export const clientOperations: ReadonlyArray<string> = [
   'goals.resume',
   'goals.update',
   'goals.block',
+  // Annotations: the caller's own draft quotes on a thread (the timeline's Annotate, the composer's chip and list) and the
+  // passage a quote shows. Each acts only on the caller's drafts; the next message they send carries them.
+  'annotations.list',
+  'annotations.watch',
+  'annotations.add',
+  'annotations.update',
+  'annotations.remove',
+  'annotations.reveal',
   // Review gates and approval envelopes: the review card decides, comments and reads; decisions are human-only by guard.
   'reviews.list',
   'reviews.get',

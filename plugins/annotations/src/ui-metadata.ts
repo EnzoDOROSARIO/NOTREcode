@@ -1,0 +1,118 @@
+import { PageCommands } from '@maocode/runtime-contracts/page-commands'
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { Schema } from 'effect'
+
+/**
+ * The annotations' UI as data, in the shape `ui.contributions` lists, so the palette, WebMCP, a replay and the TUI read
+ * what each part does without loading it.
+ */
+
+/**
+ * The selection layer of a thread's timeline (`thread.body`, after the timeline): the Annotate action beside a selected
+ * passage, the comment box, the drafts' highlights with their numbered margin pins, and the passage a reveal shows.
+ */
+export const selectionLayer = {
+  _tag: 'SlotItem',
+  plugin: 'annotations',
+  slot: 'thread.body',
+  id: 'annotations.layer',
+  after: ['core:timeline'],
+  title: 'Annotations',
+  source: { _tag: 'Island', module: '@maocode/annotations/ui/layer' },
+} satisfies UiContribution
+
+/** "3 annotations" in the composer's attachment row, beside the images: opens the numbered list. */
+export const composerChip = {
+  _tag: 'SlotItem',
+  plugin: 'annotations',
+  slot: 'thread.composer.attachments',
+  id: 'annotations.chip',
+  // The drafts' words lead the row, the images follow (DSH's order).
+  before: ['core:files'],
+  title: 'Annotations',
+  source: { _tag: 'Island', module: '@maocode/annotations/ui/chip' },
+} satisfies UiContribution
+
+/** The list on its own, beside the thread: the drafts numbered, each with its passage, its comment, edit and delete. */
+export const annotationsPanel = {
+  _tag: 'PanelKind',
+  plugin: 'annotations',
+  id: 'annotations',
+  title: 'Annotations',
+  description: 'The passages you quoted in this thread, with your comments, waiting for your next message.',
+  icon: 'chat',
+  params: ['threadId'],
+  opensIn: 'beside',
+  paletteLabel: 'Show annotations',
+  source: { _tag: 'Island', module: '@maocode/annotations/ui/panel' },
+} satisfies UiContribution
+
+const thread = { threadId: '{threadId}' }
+
+export const pageCommands = [
+  {
+    _tag: 'PageCommand',
+    plugin: 'annotations',
+    id: 'page.annotations.add',
+    title: 'Annotate a passage',
+    description:
+      'Quote a passage of the focused thread with a comment: it waits as a draft attachment of the next message, which gives it to the agent. Run only when the user asked.',
+    input: PageCommands.input(
+      Schema.Struct({ text: Schema.NonEmptyString, comment: Schema.optionalKey(Schema.String), messageId: Schema.optionalKey(Schema.String) }),
+    ),
+    authority: 'human',
+    needsThread: true,
+    run: {
+      _tag: 'Operation',
+      operation: 'annotations.add',
+      input: { ...thread, text: '{input.text}', comment: '{input.comment}', messageId: '{input.messageId}' },
+    },
+  },
+  {
+    _tag: 'PageCommand',
+    plugin: 'annotations',
+    id: 'page.annotations.edit',
+    title: 'Edit an annotation',
+    description: 'Change the comment of one draft annotation of the focused thread. Run only when the user asked.',
+    input: PageCommands.input(Schema.Struct({ id: Schema.NonEmptyString, comment: Schema.String })),
+    authority: 'human',
+    needsThread: true,
+    run: { _tag: 'Operation', operation: 'annotations.update', input: { ...thread, id: '{input.id}', comment: '{input.comment}' } },
+  },
+  {
+    _tag: 'PageCommand',
+    plugin: 'annotations',
+    id: 'page.annotations.remove',
+    title: 'Delete annotations',
+    description: 'Delete one draft annotation of the focused thread (`id`), or all of them. Run only when the user asked.',
+    input: PageCommands.input(Schema.Struct({ id: Schema.optionalKey(Schema.NonEmptyString) })),
+    authority: 'human',
+    destructive: true,
+    needsThread: true,
+    run: { _tag: 'Operation', operation: 'annotations.remove', input: { ...thread, id: '{input.id}', confirm: true } },
+    palette: [{ label: 'Delete all annotations', keywords: 'annotations quotes clear', input: {}, onQuery: true }],
+  },
+  {
+    _tag: 'PageCommand',
+    plugin: 'annotations',
+    id: 'page.annotations.list',
+    title: 'Show annotations',
+    description: 'Open the focused thread’s draft annotations beside it: numbered, with their passages and comments.',
+    input: PageCommands.input(Schema.Struct({})),
+    authority: 'any',
+    readOnly: true,
+    needsThread: true,
+    run: { _tag: 'OpenPanel', kind: 'annotations', params: thread },
+  },
+  {
+    _tag: 'PageCommand',
+    plugin: 'annotations',
+    id: 'page.annotations.reveal',
+    title: 'Show an annotated passage',
+    description: 'Scroll the focused thread to the passage one draft annotation quotes and highlight it for a moment.',
+    input: PageCommands.input(Schema.Struct({ id: Schema.NonEmptyString })),
+    authority: 'any',
+    needsThread: true,
+    run: { _tag: 'Operation', operation: 'annotations.reveal', input: { ...thread, id: '{input.id}' } },
+  },
+] as const satisfies ReadonlyArray<UiContribution>

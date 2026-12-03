@@ -1,0 +1,108 @@
+{
+  "plugin": "annotations",
+  "features": [
+    {
+      "id": "drafts",
+      "title": "Quote a passage of a thread with a comment, as a draft of your next message",
+      "summary": "annotations.add keeps a quoted passage and a comment as one person's draft on one thread (in this plugin's SQLite table, so a reload keeps it); annotations.update edits the comment, annotations.remove deletes one or all with confirm, annotations.list and annotations.watch read them. Another participant never sees or edits them, and a thread that does not exist takes none.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["annotations.add", "annotations.update", "annotations.remove", "annotations.list", "annotations.watch"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/annotations.test.ts",
+          "test": "keeps drafts per person and thread: add, edit, delete one, delete all, never on a thread that is not there"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/annotations.test.ts",
+          "test": "the watch sends the drafts, every change and each reveal, to their owner only"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/annotations/artifacts/annotations-cli.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/annotations/04-list-desktop.png",
+          "phone": "apps/web/artifacts/annotations/04-list-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "send",
+      "title": "The next message carries the annotations to the agent as quotes",
+      "summary": "A messages.send contribution adds the sender's drafts as quote parts and settles them once the message is written (a failed send keeps them); the agent's prompt reads each quote with its comment, the sent message draws them as quote blocks and a transcript prints them.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["messages.send"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/annotations/test/annotations.test.ts",
+          "test": "the next message carries the drafts as quotes, settles them, and the model reads quote and comment"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/annotations.system.test.ts",
+          "test": "select text, Annotate with a comment, the chip counts it, the sent message quotes it and its quote shows the passage"
+        },
+        {
+          "kind": "cli",
+          "recording": "plugins/annotations/artifacts/annotations-cli.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/annotations/05-sent-quote-desktop.png",
+          "phone": "apps/web/artifacts/annotations/05-sent-quote-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "annotate",
+      "title": "Select text in a thread and Annotate it; marks, pins and the composer's chip",
+      "summary": "Selecting text in any message shows an Annotate button above it (44 px once a touch selection settles); it opens a comment box (Enter saves). Each draft is underlined in the text with a numbered pin in the margin and one popover on hover or press (the text itself on a phone); the composer's attachment row shows \"N annotations\", whose list edits, deletes and reveals them. Pressing a quote in a sent message scrolls to the passage and washes it for a moment.",
+      "surfaces": ["web"],
+      "operations": ["annotations.add", "annotations.reveal"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "scene",
+          "file": "plugins/annotations/test/ui.effect.test.ts",
+          "test": "a selection offers Annotate; the comment box saves on Enter and closes once the draft is written"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/annotations/test/ui.effect.test.ts",
+          "test": "one numbered pin per visible draft; hovering shows its one popover, pressing keeps it, Delete removes"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/annotations/test/ui.effect.test.ts",
+          "test": "opens the numbered list; a passage reveals, Edit saves on Enter, Delete and × remove"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/annotations/test/ui.effect.test.ts",
+          "test": "two panels keep their own edits"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/annotations.system.test.ts",
+          "test": "select text, Annotate with a comment, the chip counts it, the sent message quotes it and its quote shows the passage"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/annotations/03-marked-desktop.png",
+          "phone": "apps/web/artifacts/annotations/03-marked-phone.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/annotations/05-sent-quote-desktop.png",
+          "phone": "apps/web/artifacts/annotations/05-sent-quote-phone.png"
+        }
+      ]
+    }
+  ]
+}

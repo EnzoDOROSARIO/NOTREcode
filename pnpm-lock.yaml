@@ -431,6 +431,9 @@ importers:
       '@maocode/ai-accounts':
         specifier: workspace:*
         version: link:../../plugins/ai-accounts
+      '@maocode/annotations':
+        specifier: workspace:*
+        version: link:../../plugins/annotations
       '@maocode/assist':
         specifier: workspace:*
         version: link:../../plugins/assist
@@ -887,6 +890,9 @@ importers:
       '@maocode/ai-accounts':
         specifier: workspace:*
         version: link:../../plugins/ai-accounts
+      '@maocode/annotations':
+        specifier: workspace:*
+        version: link:../../plugins/annotations
       '@maocode/artifacts':
         specifier: workspace:*
         version: link:../../plugins/artifacts
@@ -1659,6 +1665,9 @@ importers:
       '@maocode/ai-accounts':
         specifier: workspace:*
         version: link:../../plugins/ai-accounts
+      '@maocode/annotations':
+        specifier: workspace:*
+        version: link:../../plugins/annotations
       '@maocode/artifacts':
         specifier: workspace:*
         version: link:../../plugins/artifacts
@@ -2761,6 +2770,75 @@ importers:
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
+
+  plugins/annotations:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/annotations/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/agent-loop':
+        specifier: workspace:*
+        version: link:../../agent-loop
+      '@maocode/annotations':
+        specifier: workspace:*
+        version: link:..
+      '@maocode/config':
+        specifier: workspace:*
+        version: link:../../config
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../../models
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4

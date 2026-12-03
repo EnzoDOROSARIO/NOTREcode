@@ -1,0 +1,21 @@
+{
+  "name": "@maocode/annotations-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@maocode/agent-loop": "workspace:*",
+    "@maocode/annotations": "workspace:*",
+    "@maocode/config": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/models": "workspace:*",
+    "@maocode/runtime": "workspace:*",
+    "@maocode/threads": "workspace:*",
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
+  }
+}

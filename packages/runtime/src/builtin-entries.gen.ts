@@ -2,6 +2,7 @@
 
 import { agentToolkitBuiltin } from '@maocode/agent-toolkit/builtin'
 import { agentsBuiltin } from '@maocode/agents/builtin'
+import { annotationsBuiltin } from '@maocode/annotations/builtin'
 import { dropBuiltin } from '@maocode/drop/builtin'
 import { timestampsBuiltin } from '@maocode/timestamps/builtin'
 import { webmcpBuiltin } from '@maocode/webmcp/builtin'
@@ -21,6 +22,7 @@ import type { BuiltinPlugin } from './builtins.ts'
 export type CarriedPackages = {
   readonly '@maocode/agent-toolkit': typeof import('@maocode/agent-toolkit')
   readonly '@maocode/agents': typeof import('@maocode/agents')
+  readonly '@maocode/annotations': typeof import('@maocode/annotations')
   readonly '@maocode/drop': typeof import('@maocode/drop')
   readonly '@maocode/timestamps': typeof import('@maocode/timestamps')
   readonly '@maocode/webmcp': typeof import('@maocode/webmcp')
@@ -33,6 +35,7 @@ export type CarriedPackages = {
 export const pluginBuiltinEntries = {
   '@maocode/agent-toolkit': () => builtin(agentToolkitBuiltin),
   '@maocode/agents': () => builtin(agentsBuiltin),
+  '@maocode/annotations': () => builtin(annotationsBuiltin),
   '@maocode/drop': () => builtin(dropBuiltin),
   '@maocode/timestamps': () => builtin(timestampsBuiltin),
   '@maocode/webmcp': () => builtin(webmcpBuiltin),

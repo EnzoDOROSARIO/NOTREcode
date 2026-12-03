@@ -1,0 +1,139 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { agentRun } from '@maocode/agent-loop/contracts'
+import {
+  annotationsAdd,
+  annotationsList,
+  annotationsRemove,
+  annotationsReveal,
+  annotationsUpdate,
+  annotationsWatch,
+  type AnnotationEvent,
+} from '@maocode/annotations/contracts'
+import { Kernel, withInvocation } from '@maocode/kernel'
+import type { ModelRequest } from '@maocode/models/contracts'
+import { messagesList, messagesSend, Quotes, threadsCreate } from '@maocode/threads/contracts'
+import { Effect, Queue, Stream } from 'effect'
+import { scratch, session } from './harness.ts'
+
+/**
+ * Annotations end to end on the runtime a release boots: drafts are one person's on one thread, the next message that
+ * person sends carries them as quote parts and settles them, and the agent's prompt reads each quote with its comment.
+ */
+
+const as = (id: string) => withInvocation({ participant: { id, kind: 'human' }, scope: {}, correlationId: `test:${id}` })
+
+describe('annotations', () => {
+  it.live('keeps drafts per person and thread: add, edit, delete one, delete all, never on a thread that is not there', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, turns: [] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Review' })
+          yield* kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'Use a queue', comment: 'why not a lock?' }).pipe(as('alice'))
+          const added = yield* kernel.invoke(annotationsAdd, { threadId: thread.id, text: '  the retry loop  ', messageId: 'm1' }).pipe(as('alice'))
+          assert.deepStrictEqual(
+            added.annotations.map(annotation => [annotation.index, annotation.text, annotation.comment, annotation.messageId]),
+            [
+              [1, 'Use a queue', 'why not a lock?', ''],
+              [2, 'the retry loop', '', 'm1'],
+            ],
+            'numbered in the order they were made; the passage is trimmed',
+          )
+          assert.lengthOf((yield* kernel.invoke(annotationsList, { threadId: thread.id }).pipe(as('bob'))).annotations, 0, "bob never sees alice's drafts")
+
+          const second = added.annotations[1]?.id ?? ''
+          const edited = yield* kernel.invoke(annotationsUpdate, { threadId: thread.id, id: second, comment: 'retry forever?' }).pipe(as('alice'))
+          assert.strictEqual(edited.annotations[1]?.comment, 'retry forever?')
+          const bobs = yield* Effect.flip(kernel.invoke(annotationsUpdate, { threadId: thread.id, id: second, comment: 'mine' }).pipe(as('bob')))
+          assert.strictEqual(bobs._tag, 'AnnotationNotFound', "bob cannot edit alice's draft")
+
+          const left = yield* kernel.invoke(annotationsRemove, { threadId: thread.id, id: added.annotations[0]?.id ?? '', confirm: true }).pipe(as('alice'))
+          assert.deepStrictEqual(
+            left.annotations.map(annotation => [annotation.index, annotation.text]),
+            [[1, 'the retry loop']],
+            'the numbers close up',
+          )
+          assert.lengthOf((yield* kernel.invoke(annotationsRemove, { threadId: thread.id, confirm: true }).pipe(as('alice'))).annotations, 0)
+          const unknown = yield* Effect.flip(kernel.invoke(annotationsAdd, { threadId: 'no-such-thread', text: 'x' }))
+          assert.strictEqual(unknown._tag, 'AnnotationThreadUnknown', 'a draft needs a thread to ride with')
+        }),
+      )
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+
+  it.live('the next message carries the drafts as quotes, settles them, and the model reads quote and comment', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const requests: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          turns: [
+            request => {
+              requests.push(request)
+              return { text: ['Fair point.'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Plan' })
+          yield* kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'We retry three times.', comment: 'Make it configurable', messageId: 'm7' })
+          yield* kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'Ship on Friday' })
+
+          // Another participant's message carries none of this person's drafts.
+          const other = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'hi' }] }).pipe(as('bob'))
+          assert.lengthOf(Quotes.of(other.parts), 0)
+
+          const sent = yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'See my notes' }] })
+          assert.deepStrictEqual(Quotes.of(sent.parts), [
+            { text: 'We retry three times.', comment: 'Make it configurable', messageId: 'm7' },
+            { text: 'Ship on Friday', comment: '', messageId: '' },
+          ])
+          assert.lengthOf((yield* kernel.invoke(annotationsList, { threadId: thread.id })).annotations, 0, 'sent drafts are settled')
+          const stored = (yield* kernel.invoke(messagesList, { thread: thread.id })).messages.find(message => message.id === sent.id)
+          assert.lengthOf(Quotes.of(stored?.parts ?? []), 2, 'the quotes are stored with the message')
+
+          yield* kernel.invoke(agentRun, { threadId: thread.id, wait: true })
+          const prompt = JSON.stringify(requests[0]?.messages ?? [])
+          assert.include(prompt, 'See my notes')
+          assert.include(prompt, '> We retry three times.')
+          assert.include(prompt, 'Comment: Make it configurable')
+          assert.include(prompt, '> Ship on Friday')
+        }),
+      )
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+
+  it.live('the watch sends the drafts, every change and each reveal, to their owner only', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, turns: [] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Watch' })
+          const queue = yield* Queue.unbounded<AnnotationEvent>()
+          yield* kernel.stream(annotationsWatch, { threadId: thread.id }).pipe(
+            Stream.runForEach(event => Queue.offer(queue, event)),
+            Effect.forkScoped,
+          )
+          // The first answer is the drafts now: the watch is subscribed before it sends it.
+          const seen: Array<AnnotationEvent> = [yield* Queue.take(queue)]
+          // Bob's draft on the same thread is not alice's watch's business.
+          yield* kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'bob only' }).pipe(as('bob'))
+          const added = yield* kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'a passage' })
+          yield* kernel.invoke(annotationsReveal, { threadId: thread.id, id: added.annotations[0]?.id ?? '' })
+          seen.push(yield* Queue.take(queue), yield* Queue.take(queue))
+          assert.deepStrictEqual(
+            seen.map(event => (event._tag === 'Drafts' ? `drafts ${String(event.annotations.length)}` : `reveal ${event.annotation.text}`)),
+            ['drafts 0', 'drafts 1', 'reveal a passage'],
+          )
+        }).pipe(Effect.scoped),
+      )
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+})

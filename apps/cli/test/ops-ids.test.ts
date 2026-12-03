@@ -59,6 +59,12 @@ agents.list
 agents.remove
 agents.save
 agents.threads
+annotations.add
+annotations.list
+annotations.remove
+annotations.reveal
+annotations.update
+annotations.watch
 approvals.getMode
 approvals.setMode
 assist.deliver

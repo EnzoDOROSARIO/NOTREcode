@@ -17,6 +17,7 @@
     "@maocode/agent-loop": "workspace:*",
     "@maocode/agents": "workspace:*",
     "@maocode/ai-accounts": "workspace:*",
+    "@maocode/annotations": "workspace:*",
     "@maocode/assist": "workspace:*",
     "@maocode/budgets": "workspace:*",
     "@maocode/capability-builtins": "workspace:*",

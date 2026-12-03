@@ -1,0 +1,26 @@
+$ mao annotations add --text 'We retry three times.' --comment 'Make the count configurable'
+1	5dbf4763	We retry three times.	— Make the count configurable
+$ mao annotations add --text 'Ship on Friday'
+1	5dbf4763	We retry three times.	— Make the count configurable
+2	8d6c9579	Ship on Friday
+$ mao annotations list
+1	5dbf4763	We retry three times.	— Make the count configurable
+2	8d6c9579	Ship on Friday
+$ mao annotations update --id <id> --comment 'Which Friday?'
+1	5dbf4763	We retry three times.	— Make the count configurable
+2	8d6c9579	Ship on Friday	— Which Friday?
+$ mao annotations remove --id <id>
+error: mao annotations remove is destructive and needs a confirmation
+hint: Re-run with --yes once you are sure: `mao annotations remove … --yes`.
+$ mao annotations remove --id <id> --yes
+1	5dbf4763	We retry three times.	— Make the count configurable
+$ mao annotations add no-such-thread --text x
+error: no thread no-such-thread to annotate
+hint: Check the id: `mao threads list` prints the threads this installation holds.
+$ mao threads send <thread> 'See my notes'
+1	eef06fa1-a14e-4b67-9b39-04a8b5416a55
+posted; no turn started. `mao chat <thread> "<text>"` runs one, `mao threads steer` reaches a running one.
+$ mao threads messages <thread>
+1	astahmer (human:local)	See my notes [quote “We retry three times.”: Make the count configurable]
+$ mao annotations list
+no draft annotations on <thread>

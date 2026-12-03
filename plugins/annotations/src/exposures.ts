@@ -1,0 +1,39 @@
+import { whenLoaded } from '@maocode/kernel'
+import { exposeTools } from '@maocode/mcp/contracts'
+import { annotationsAdd, annotationsList, annotationsRemove, annotationsReveal, annotationsUpdate, annotationsWatch } from './contracts.ts'
+
+const drafts = {
+  _tag: 'Text',
+  lines: [
+    {
+      each: 'annotations',
+      lines: ['{index}\t{id|head:8}\t{text|firstLine|head:60}[[\t— {comment|firstLine|head:60}]]'],
+      empty: 'no draft annotations on {threadId}',
+    },
+  ],
+} as const
+
+const threadArgument = [{ field: 'threadId', env: 'MAO_THREAD_ID' }]
+
+/**
+ * The drafts on every channel: agent tools, MCP tools, `mao annotations list|add|update|remove|reveal` and the web
+ * palette. Deleting is destructive (it takes `confirm: true`); every write prints the drafts it leaves.
+ */
+export const exposures = whenLoaded(
+  exposeTools({
+    name: 'annotations',
+    entries: [
+      { _tag: 'Tool', operation: annotationsList.id, cli: { positional: threadArgument, capabilities: [] }, render: drafts },
+      { _tag: 'Tool', operation: annotationsAdd.id, cli: { positional: threadArgument }, render: drafts },
+      { _tag: 'Tool', operation: annotationsUpdate.id, cli: { positional: threadArgument }, render: drafts },
+      { _tag: 'Tool', operation: annotationsRemove.id, destructive: true, cli: { positional: threadArgument }, render: drafts },
+      {
+        _tag: 'Tool',
+        operation: annotationsReveal.id,
+        cli: { positional: threadArgument },
+        render: { _tag: 'Text', lines: ['showing {index}\t{text|firstLine|head:60}'] },
+      },
+      { _tag: 'Tool', operation: annotationsWatch.id },
+    ],
+  }),
+)

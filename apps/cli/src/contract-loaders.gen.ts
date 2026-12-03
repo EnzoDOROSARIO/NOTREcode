@@ -59,6 +59,7 @@ export const contractRows: ReadonlyArray<ContractRow> = [
   { package: '@maocode/code-intel', operations: () => import('@maocode/code-intel/contracts').then(module => module.codeIntelOperations) },
   { package: '@maocode/agent-loop', operations: () => import('@maocode/agent-loop/contracts').then(module => module.operations) },
   { package: '@maocode/agents', operations: () => import('@maocode/agents/contracts').then(module => module.operations) },
+  { package: '@maocode/annotations', operations: () => import('@maocode/annotations/contracts').then(module => module.operations) },
   { package: '@maocode/agent-loop', operations: () => import('@maocode/agent-loop/context').then(module => module.operations) },
   { package: '@maocode/agent-loop', operations: () => import('@maocode/agent-loop/modes').then(module => module.operations) },
   { package: '@maocode/federation', operations: () => import('@maocode/federation/contracts').then(module => module.operations) },
