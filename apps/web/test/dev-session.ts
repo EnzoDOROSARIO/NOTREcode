@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { chromium, firefox, type Locator, type Page, webkit } from '@playwright/test'
-import { Console, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Console, Effect, Fiber, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { writeScreenshotReported } from './screenshot-write.ts'
 
@@ -53,6 +53,8 @@ type Layout = Effect.Success<typeof layout>
  */
 const viteCacheDir = `node_modules/.vite-worker-${globalThis.process?.env.VITEST_POOL_ID ?? '0'}`
 
+const devTailLines = 40
+
 /** The real dev entry in a child process, so Vite and the runtime run exactly as `pnpm run dev` runs them. */
 const startDev = (options: {
   readonly paths: Layout
@@ -68,14 +70,32 @@ const startDev = (options: {
       env: { ...options.env, MAOCODE_SCRIPTED_MODEL: options.scriptFile, MAOCODE_OPEN: '0', MAOCODE_WEB_VITE_CACHE_DIR: viteCacheDir },
       extendEnv: true,
     })
-    yield* child.stderr.pipe(Stream.decodeText, Stream.runForEach(Console.error), Effect.forkScoped)
+    // The child's last output lines, so a server that dies before READY names its cause in the test's own error.
+    const tail: Array<string> = []
+    const remember = (stream: string) => (text: string) =>
+      Effect.sync(() => {
+        tail.push(`${stream}: ${text}`)
+        if (tail.length > devTailLines) tail.shift()
+      })
+    const stderr = yield* child.stderr.pipe(
+      Stream.decodeText,
+      Stream.splitLines,
+      Stream.runForEach(text => remember('stderr')(text).pipe(Effect.andThen(Console.error(text)))),
+      Effect.forkScoped,
+    )
     const line = yield* child.stdout.pipe(
       Stream.decodeText,
       Stream.splitLines,
+      Stream.tap(remember('stdout')),
       Stream.filter(candidate => candidate.startsWith('READY ')),
       Stream.runHead,
     )
-    if (Option.isNone(line)) return yield* Effect.die(new Error(`the dev server exited with ${yield* child.exitCode} before READY`))
+    if (Option.isNone(line)) {
+      const code = yield* child.exitCode
+      // The pipe closes with the process; a grandchild still holding it must not hang the report.
+      yield* Fiber.join(stderr).pipe(Effect.timeoutOption('5 seconds'))
+      return yield* Effect.die(new Error(`the dev server exited with ${code} before READY; its last output:\n${tail.join('\n')}`))
+    }
     return yield* Schema.decodeUnknownEffect(Ready)(line.value.slice('READY '.length))
   })
 
