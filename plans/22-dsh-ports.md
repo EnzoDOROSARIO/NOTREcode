@@ -50,6 +50,8 @@ Chosen as the top three by value ÷ cost among packages no maocode plugin covere
 | 2   | `references` | H     | S    | [references](../plugins/references/README.md) | Outside directories and git clones as read-only thread material, the way this repository itself uses `~/.references`; needed one seam fix in the agent loop.    |
 | 3   | `agent-plan` | H     | M    | [agent-plan](../plugins/agent-plan/README.md) | maocode agents had no plan tool at all; `todos.write` / `todos.get` plus the pinned step in the thread header (Foldkit module). Activity strip etc. not ported. |
 
+`DECIDED` 2026-12-03 (owner, round 11: "the dshfiles plugin that makes it easy to download a tweet … and the one that makes it easy to reverse engineer an animation"): `tweet-context` is ported on request as [tweet-context](../plugins/tweet-context/README.md), `tweets.context` and `animations.frames` on every channel, images through `artifacts.put`, a built-in off by default (its tools cost every agent prompt tokens and post ids go to FxEmbed). Its Backlog import API is not ported.
+
 ### 2. Port next (ranked)
 
 | #   | Package                          | Value | Cost | Target                                                     | Reason                                                                                                              |
@@ -113,7 +115,6 @@ few users to port:
 | `plugin-guide`                                | A static catalog of DSH extension surfaces; maocode's own docs site is plan 19.        |
 | `resource-packs`                              | Niche typed property packs; loads unmodified.                                          |
 | `opencode-compat`                             | Other ecosystems are `CANDIDATE` (02 §Compatibility 3); revisit with that decision.    |
-| `tweet-context`                               | Niche agent tool; waits for `llm`/`web` services under compat, port only on request.   |
 | `whiteboard`                                  | Until #8 lands: loads under compat with its tools.                                     |
 | `worktree-memory`                             | Process memory per workspace; the processes plugin could absorb it if a need shows up. |
 | `sidebar-terminal`, `editor`, `queue-reorder` | UI-heavy, disabled or rarely needed; `DEFERRED` until a workflow asks.                 |
