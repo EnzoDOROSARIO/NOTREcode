@@ -50,6 +50,26 @@ export const layoutProblem = (layout: LayoutType): string | undefined => {
   if (Object.keys(layout.panels).length !== seen.size) return 'every panel record is in a group'
   if (layout.active !== null && layout.groups[layout.active] === undefined) return 'the active group does not exist'
   if (layout.maximized !== null && !docked.includes(layout.maximized)) return 'only a docked group can be maximized'
+  return railProblem(layout)
+}
+
+/** A dock's folders and hidden tabs name tabs of its own group, a tab is in one folder at most, folder ids are unique. */
+const railProblem = (layout: LayoutType): string | undefined => {
+  const folderIds = new Set<string>()
+  for (const dock of layout.docks === undefined ? [] : [layout.docks.left, layout.docks.right]) {
+    const tabs: ReadonlyArray<string> = dock.group === null ? [] : (layout.groups[dock.group]?.panels ?? [])
+    const foldered = new Set<string>()
+    for (const folder of dock.folders ?? []) {
+      if (folderIds.has(folder.id)) return `folder ${folder.id} is listed twice`
+      folderIds.add(folder.id)
+      for (const panel of folder.panels) {
+        if (!tabs.includes(panel)) return `folder ${folder.id} holds ${panel}, which is not on its rail`
+        if (foldered.has(panel)) return `panel ${panel} is in two folders`
+        foldered.add(panel)
+      }
+    }
+    for (const panel of dock.hidden ?? []) if (!tabs.includes(panel)) return `hidden ${panel} is not on its rail`
+  }
   return undefined
 }
 

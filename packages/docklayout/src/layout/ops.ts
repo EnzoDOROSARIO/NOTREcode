@@ -18,6 +18,7 @@ import {
   type Rect,
   type SplitNode,
 } from './schema.ts'
+import { Rail } from './rail.ts'
 
 /**
  * Layout operations as pure functions: each takes a valid layout and returns a valid one. A request that names a
@@ -49,9 +50,26 @@ const dockGroup_ = (layout: Layout, side: DockSide): ReadonlyArray<GroupId> => {
 
 const withDock = (layout: Layout, side: DockSide, change: Partial<Dock>): Layout => {
   const docks = docksOf(layout)
-  const dock = { ...docks[side], ...change }
-  if (dock.group === docks[side].group && dock.collapsed === docks[side].collapsed && dock.width === docks[side].width) return layout
+  const before = docks[side]
+  const changed = { ...before, ...change }
+  // A dock that shows another group (or none) has another rail: the old one's folders and hidden tabs go with it.
+  const dock = changed.group === before.group ? changed : Rail.withRail(changed, { folders: [], hidden: [] })
+  if (
+    dock.group === before.group &&
+    dock.collapsed === before.collapsed &&
+    dock.width === before.width &&
+    dock.folders === before.folders &&
+    dock.hidden === before.hidden
+  )
+    return layout
   return { ...layout, docks: { ...docks, [side]: dock } }
+}
+
+/** Replaces a dock's rail (its folders and hidden tabs) with the result of `edit`. */
+const editRail = (layout: Layout, side: DockSide, edit: (dock: Dock) => Dock): Layout => {
+  const before = docksOf(layout)[side]
+  const after = edit(before)
+  return after === before ? layout : { ...layout, docks: { ...docksOf(layout), [side]: after } }
 }
 
 /**
@@ -150,7 +168,35 @@ const detach = (layout: Layout, panel: PanelId): Layout => {
   const [first, ...rest] = group.panels.filter(id => id !== panel)
   if (first === undefined) return removeGroup(layout, group.id)
   const active = group.active === panel ? (group.panels[index + 1] ?? group.panels[index - 1] ?? first) : group.active
-  return { ...layout, groups: { ...layout.groups, [group.id]: { id: group.id, panels: [first, ...rest], active } } }
+  const side = dockOf(layout, group.id)
+  const tidied = side === undefined ? layout : editRail(layout, side, dock => Rail.withoutPanel(dock, panel))
+  return { ...tidied, groups: { ...layout.groups, [group.id]: { id: group.id, panels: [first, ...rest], active } } }
+}
+
+/**
+ * Puts a panel (already detached) into the dock's rail as a folder with `onto`: a folder id, a tab in a folder (its
+ * folder), or a lone tab (a new folder of the two, named after its first view until it is renamed).
+ */
+const placeInFolder = (layout: Layout, panel: PanelId, to: Extract<DropTarget, { _tag: 'Folder' }>): Layout => {
+  const dock = docksOf(layout)[to.side]
+  const group = dock.group === null ? undefined : layout.groups[dock.group]
+  if (group === undefined) return placeAt(layout, panel, { _tag: 'Dock', side: to.side, index: 0 })
+  const folders = Rail.foldersOf(dock)
+  const folder = folders.find(each => each.id === to.onto) ?? Rail.folderOf(dock, to.onto)
+  if (folder === undefined) {
+    if (!group.panels.includes(to.onto)) return insertTab(layout, { group: group.id, panel, index: group.panels.length })
+    const placed = insertTab(layout, { group: group.id, panel, index: group.panels.indexOf(to.onto) + 1 })
+    const created = { id: `f${placed.seq}`, name: '', panels: [to.onto, panel] }
+    return editRail({ ...placed, seq: placed.seq + 1 }, to.side, current => Rail.withRail(current, { folders: [...folders, created], hidden: Rail.hiddenOf(current) }))
+  }
+  const last = group.panels.findLastIndex(id => folder.panels.includes(id))
+  const placed = insertTab(layout, { group: group.id, panel, index: last === -1 ? group.panels.length : last + 1 })
+  return editRail(placed, to.side, current =>
+    Rail.withRail(current, {
+      folders: folders.map(each => (each.id === folder.id ? { ...each, panels: [...each.panels, panel] } : each)),
+      hidden: Rail.hiddenOf(current),
+    }),
+  )
 }
 
 const insertTab = (layout: Layout, options: { readonly group: GroupId; readonly panel: PanelId; readonly index: number }): Layout => {
@@ -205,11 +251,25 @@ const placeAt = (layout: Layout, panel: PanelId, to: DropTarget): Layout => {
       if (group !== null) return insertTab(layout, { group, panel, index: to.index })
       return placeInNewGroup(layout, panel, (next, id) => withDock(next, to.side, { group: id, collapsed: false }))
     }
+    case 'Folder':
+      return placeInFolder(layout, panel, to)
   }
 }
 
-const targetExists = (layout: Layout, to: DropTarget) =>
-  to._tag === 'Root' || to._tag === 'Float' || to._tag === 'Dock' || layout.groups[to.group] !== undefined
+const targetExists = (layout: Layout, to: DropTarget) => {
+  if (to._tag === 'Root' || to._tag === 'Float' || to._tag === 'Dock') return true
+  if (to._tag !== 'Folder') return layout.groups[to.group] !== undefined
+  const dock = docksOf(layout)[to.side]
+  const group = dock.group === null ? undefined : layout.groups[dock.group]
+  return group !== undefined && (group.panels.includes(to.onto) || Rail.foldersOf(dock).some(folder => folder.id === to.onto))
+}
+
+/** A folder drop that would change nothing: the panel onto itself, or onto the folder it is already in. */
+const alreadyFolded = (layout: Layout, panel: PanelId, to: Extract<DropTarget, { _tag: 'Folder' }>): boolean => {
+  const dock = docksOf(layout)[to.side]
+  const folder = Rail.folderOf(dock, panel)
+  return to.onto === panel || (folder !== undefined && (folder.id === to.onto || folder.panels.includes(to.onto)))
+}
 
 /** A drop on a dock that already shows a group is a drop on that group's strip. */
 const resolveDock = (layout: Layout, to: DropTarget): DropTarget => {
@@ -295,10 +355,14 @@ const movePanel = (layout: Layout, options: { readonly panel: PanelId; readonly 
   const source = groupOf(layout, options.panel)
   const to = resolveDock(layout, options.to)
   if (source === undefined || !targetExists(layout, to)) return layout
-  if (to._tag !== 'Root' && to._tag !== 'Float' && to._tag !== 'Dock' && to.group === source.id) {
+  if (to._tag === 'Folder' && alreadyFolded(layout, options.panel, to)) return layout
+  const side = dockOf(layout, source.id)
+  const folded = side !== undefined && Rail.folderOf(docksOf(layout)[side], options.panel) !== undefined
+  if ((to._tag === 'Tab' || to._tag === 'Center' || to._tag === 'Edge') && to.group === source.id) {
     if (to._tag === 'Center') return activatePanel(layout, { panel: options.panel })
     if (to._tag === 'Edge' && source.panels.length === 1) return layout
-    if (to._tag === 'Tab') {
+    // A folder's view dropped back on the rail leaves its folder, even where it already was.
+    if (to._tag === 'Tab' && !folded) {
       const from = source.panels.indexOf(options.panel)
       const index = Math.min(to.index > from ? to.index - 1 : to.index, source.panels.length - 1)
       if (index === from) return activatePanel(layout, { panel: options.panel })

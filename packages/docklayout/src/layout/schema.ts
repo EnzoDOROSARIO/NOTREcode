@@ -96,12 +96,24 @@ export type DockSide = typeof DockSide.Type
 /** The narrowest and widest a dock's list draws, in pixels (a dock keeps pixels: a sidebar is not a share of the window). */
 export const dockWidthBounds = { minimum: 180, maximum: 640 } as const
 
+/**
+ * A folder of rail items (an iOS home-screen folder): its tile sits where its first member sits in the dock's tab order
+ * and opens a popover of its members. `panels` are tabs of the dock's group; a folder made empty on purpose (New
+ * folder) waits at the rail's end for views to be dropped in.
+ */
+export const RailFolder = Schema.Struct({ id: Schema.NonEmptyString, name: Schema.String, panels: Schema.Array(PanelId) })
+export type RailFolder = typeof RailFolder.Type
+
 export const Dock = Schema.Struct({
   /** The tab group the dock shows (its tabs are the rail); `null` while nothing is docked there. */
   group: Schema.NullOr(GroupId),
   /** The list is hidden and only the rail shows. */
   collapsed: Schema.Boolean,
   width: Schema.Number.check(Schema.isBetween(dockWidthBounds)),
+  /** The rail's folders; omitted means none. */
+  folders: Schema.optionalKey(Schema.Array(RailFolder)),
+  /** Tabs of the dock's group the rail does not draw (Organize rail's show / hide); omitted means none. */
+  hidden: Schema.optionalKey(Schema.Array(PanelId)),
 })
 export type Dock = typeof Dock.Type
 
@@ -122,6 +134,8 @@ export const DropTarget = Schema.Union([
   Schema.TaggedStruct('Float', { rect: Rect }),
   /** A dock's rail at `index` (created when the dock is empty). */
   Schema.TaggedStruct('Dock', { side: DockSide, index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+  /** The centre of a rail item (`onto`: a tab of the dock's group or a folder id): the dragged panel joins it in a folder. */
+  Schema.TaggedStruct('Folder', { side: DockSide, onto: Schema.NonEmptyString }),
 ])
 export type DropTarget = typeof DropTarget.Type
 
