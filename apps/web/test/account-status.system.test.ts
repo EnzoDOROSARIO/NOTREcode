@@ -1,7 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Stream } from 'effect'
-import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { fill, openSession, platform, press, seeText, type Viewport } from './dev-session.ts'
+import { Effect } from 'effect'
+import { fill, maoCli, openSession, platform, press, seeText, type Viewport } from './dev-session.ts'
 
 /**
  * DSH's account chips in the status bar: each enabled account's initials, a bar for its fullest window, the percent and
@@ -9,29 +8,6 @@ import { fill, openSession, platform, press, seeText, type Viewport } from './de
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
-const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
-
-/** `mao` on the session's own home, as the CLI beside a running server: anything but exit 0 is the environment. */
-const mao = (home: string, args: ReadonlyArray<string>) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    return yield* Effect.scoped(
-      Effect.gen(function* () {
-        const handle = yield* spawner.spawn(
-          ChildProcess.make(globalThis.process.execPath, [cliMain, ...args], {
-            cwd: home,
-            env: { HOME: home, MAOCODE_HOME: home },
-            extendEnv: false,
-            stdin: 'ignore',
-          }),
-        )
-        const [code, output] = yield* Effect.all([handle.exitCode, handle.all.pipe(Stream.decodeText, Stream.mkString)], { concurrency: 'unbounded' })
-        if (Number(code) !== 0) return yield* Effect.die(new Error(`mao ${args.join(' ')} exited ${code}: ${output}`))
-        return output
-      }),
-    )
-  })
-
 describe('web: the account chips in the status bar', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -43,8 +19,8 @@ describe('web: the account chips in the status bar', () => {
             JSON.stringify([{ text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'note' } }] }]),
           )
           const inTwoHours = Date.UTC(2100, 0, 1)
-          yield* mao(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-alex', kind: 'claude', displayName: 'Claude Alex' })])
-          yield* mao(home, [
+          yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'claude-alex', kind: 'claude', displayName: 'Claude Alex' })])
+          yield* maoCli(home, [
             'ops',
             'run',
             'accounts.observeRateLimits',
@@ -62,7 +38,7 @@ describe('web: the account chips in the status bar', () => {
           yield* seeText(page, '#approval', 'Demo write')
           const thread = new URL(page.url()).searchParams.get('thread') ?? ''
           // The routing a turn on that account records (an external CLI turn leases it the same way).
-          yield* mao(home, ['ops', 'run', 'accounts.select', JSON.stringify({ kind: 'claude', thread })])
+          yield* maoCli(home, ['ops', 'run', 'accounts.select', JSON.stringify({ kind: 'claude', thread })])
           yield* Effect.promise(() => page.reload())
           yield* seeText(page, '[data-account-chip="claude-alex"] [data-part="account-working"]', '1')
           yield* seeText(page, '[data-account-chip="claude-alex"]', 'CA')

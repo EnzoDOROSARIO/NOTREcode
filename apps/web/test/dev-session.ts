@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { chromium, firefox, type Locator, type Page, webkit } from '@playwright/test'
 import { Console, Effect, Fiber, FileSystem, Option, Path, Schema, Stream } from 'effect'
-import { ChildProcess } from 'effect/process'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { writeScreenshotReported } from './screenshot-write.ts'
 
 const Ready = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUrl: Schema.String, home: Schema.String }))
@@ -286,6 +286,32 @@ export const centerGroup = '[data-wb-center] [data-wb-group]'
 
 /** The layout's phone breakpoint (`phoneQuery` in packages/docklayout): one panel at a time behind the switcher. */
 const isPhone = (viewport: Viewport) => viewport.width < 768
+
+const cliMain = `${import.meta.dirname}/../../cli/src/main.ts`
+
+/**
+ * `mao` on a session's own home, as the CLI beside the running server: for the operations a page may not call (a
+ * plugin's own writes, `threads.link`). Anything but exit 0 is the environment, not the behaviour under test.
+ */
+export const maoCli = (home: string, args: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(
+          ChildProcess.make(globalThis.process.execPath, [cliMain, ...args], {
+            cwd: home,
+            env: { HOME: home, MAOCODE_HOME: home },
+            extendEnv: false,
+            stdin: 'ignore',
+          }),
+        )
+        const [code, output] = yield* Effect.all([handle.exitCode, handle.all.pipe(Stream.decodeText, Stream.mkString)], { concurrency: 'unbounded' })
+        if (Number(code) !== 0) return yield* Effect.die(new Error(`mao ${args.join(' ')} exited ${code}: ${output}`))
+        return output
+      }),
+    )
+  })
 
 /**
  * Picks an entry of the thread list's filters popover (DSH's "All threads ▾"), as a person does: `filter:archived`,

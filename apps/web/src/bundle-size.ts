@@ -202,8 +202,11 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  *
  * Initial 337 600 → 337 700 for DSH's row menu on ui-kit's Menu (L1): 337 518 → 337 659 B gz, the menu plan, its two
  * submenus and nine icon masks; ui-kit's Menu itself was already in the initial chunks.
+ *
+ * Initial 337 700 → 337 800 for the thread list's L2–L3: 337 682 → 337 690 B gz (the filters popover, after removing
+ * the three selects) → 337 716 (subagents under their parent, the orphan and draft groups, the host on a row).
  */
-export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 337_700 } as const
+export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 337_800 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

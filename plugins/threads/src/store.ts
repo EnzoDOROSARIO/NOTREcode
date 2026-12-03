@@ -361,7 +361,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
 
   const filter = (input: { readonly project?: string | undefined; readonly includeArchived?: boolean | undefined }) =>
     sql.and([
-      ...(input.project === undefined ? [] : [sql`threads.project = ${input.project}`]),
+      ...(input.project === undefined ? [] : [input.project === '' ? sql`threads.project IS NULL` : sql`threads.project = ${input.project}`]),
       ...(input.includeArchived === true ? [] : [sql`threads.archived_at IS NULL`]),
     ])
 
@@ -418,6 +418,13 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         Effect.mapError(storageFailure),
       ),
 
+    /** The thread `thread` was made from (`threads.link`), or `null` for a root. */
+    parentOf: (thread: string) =>
+      sql<{ readonly parent_thread: string }>`SELECT parent_thread FROM thread_links WHERE thread_id = ${thread}`.pipe(
+        Effect.map(rows => rows[0]?.parent_thread ?? null),
+        Effect.mapError(storageFailure),
+      ),
+
     /** The thread list's counts for `participant`, over every thread (or `project`'s): `working` is the agent loop's. */
     counts: (input: { readonly participant: string; readonly project: string | null }) =>
       sql<{
@@ -427,16 +434,16 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         readonly done: number
         readonly unread: number
       }>`SELECT
-          (SELECT count(*) FROM threads t WHERE t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project})) AS "all",
-          (SELECT count(*) FROM threads t WHERE t.archived_at IS NOT NULL AND (${input.project} IS NULL OR t.project = ${input.project})) AS archived,
+          (SELECT count(*) FROM threads t WHERE t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))) AS "all",
+          (SELECT count(*) FROM threads t WHERE t.archived_at IS NOT NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))) AS archived,
           (SELECT count(*) FROM thread_marks k JOIN threads t ON t.id = k.thread_id
-            WHERE k.participant = ${input.participant} AND k.pinned = 1 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project})) AS pinned,
+            WHERE k.participant = ${input.participant} AND k.pinned = 1 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))) AS pinned,
           (SELECT count(*) FROM thread_marks k JOIN threads t ON t.id = k.thread_id
             WHERE k.participant = ${input.participant} AND k.pinned = 0 AND k.done_seq IS NOT NULL AND t.archived_at IS NULL
-              AND (${input.project} IS NULL OR t.project = ${input.project})
+              AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))
               AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = k.thread_id AND m.seq > k.done_seq AND json_extract(m.author, '$.id') != ${input.participant})) AS done,
           (SELECT count(*) FROM thread_seen s JOIN threads t ON t.id = s.thread_id
-            WHERE s.participant = ${input.participant} AND s.seq > 0 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project})
+            WHERE s.participant = ${input.participant} AND s.seq > 0 AND t.archived_at IS NULL AND (${input.project} IS NULL OR t.project = ${input.project} OR (${input.project} = '' AND t.project IS NULL))
               AND EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = s.thread_id AND m.seq > s.seq AND json_extract(m.author, '$.id') != ${input.participant})) AS unread`.pipe(
         Effect.map(rows => ({
           all: rows[0]?.all ?? 0,

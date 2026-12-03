@@ -121,7 +121,8 @@ describe('the thread list archived view', () => {
           yield* Effect.promise(() => menuItem(page, 'Restore').focus())
           yield* Effect.promise(() => page.keyboard.press('Enter'))
           // The row leaves the Archived view because it is no longer archived, and is back under All.
-          yield* Effect.promise(() => rowOf(page, 'Archived thread').waitFor({ state: 'detached', timeout: 5_000 }))
+          // The restore, the page read it starts and the facts and counts it refreshes: a loaded landing machine took over 5 s.
+          yield* Effect.promise(() => rowOf(page, 'Archived thread').waitFor({ state: 'detached', timeout: 15_000 }))
           yield* filterTo(page, 'all')
           yield* seeText(page, '#threads [data-thread]', 'Archived thread')
           yield* seeText(page, '#threads [data-thread]', 'Kept thread')

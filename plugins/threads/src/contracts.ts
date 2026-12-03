@@ -176,7 +176,9 @@ export const threadsList = defineOperation({
   description:
     'One page of threads, most recently updated first (ties broken by id). Archived threads are left out unless `includeArchived` is true. `cursor` is the `next` of the previous page; `next` is null on the last page.',
   input: Schema.Struct({
-    project: Schema.optionalKey(Schema.String).annotate({ description: 'Only this project’s threads; omit for every project.' }),
+    project: Schema.optionalKey(Schema.String).annotate({
+      description: "Only this project’s threads; `''` for the threads with no project; omit for every project.",
+    }),
     includeArchived: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Include archived threads; omitted hides them.' }),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))),
     cursor: Schema.optionalKey(Schema.String).annotate({ description: 'The `next` of the previous page; omit for the first page.' }),

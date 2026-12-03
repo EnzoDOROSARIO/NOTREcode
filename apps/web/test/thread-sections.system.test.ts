@@ -47,8 +47,12 @@ describe('web: the thread list sections', () => {
           const server = (yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))) ?? ''
           const token = (yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))) ?? ''
           const invoke = (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
+          // A thread with its first message, as a person's threads are (one nothing was sent in is an empty draft).
           const thread = (title: string) =>
-            invoke('threads.create', { title }).pipe(Effect.flatMap(body => Schema.decodeUnknownEffect(Schema.fromJsonString(Created))(body)))
+            invoke('threads.create', { title }).pipe(
+              Effect.flatMap(body => Schema.decodeUnknownEffect(Schema.fromJsonString(Created))(body)),
+              Effect.tap(created => invoke('messages.send', { thread: created.id, parts: [{ _tag: 'Text', text: title }] })),
+            )
           const pinned = yield* thread('Pinned plan')
           const done = yield* thread('Finished chore')
           yield* thread('Idle idea')

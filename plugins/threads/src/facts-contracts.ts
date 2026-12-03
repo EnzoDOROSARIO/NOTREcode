@@ -31,6 +31,12 @@ export const ThreadFacts = Schema.Struct({
   done: Schema.Boolean,
   /** The caller snoozed it until then; `null` when not snoozed or the time has passed. */
   snoozedUntil: Schema.NullOr(Schema.Number),
+  /** The thread it was made from (`threads.link`: a subagent's, a handoff's), so the list nests it there. */
+  parent: Schema.NullOr(Schema.String),
+  /** No message yet: a draft the list groups apart. */
+  empty: Schema.Boolean,
+  /** The fleet worker its last turn was bound to; `''` when it ran here. */
+  host: Schema.String,
 })
 export type ThreadFacts = typeof ThreadFacts.Type
 
@@ -63,7 +69,7 @@ export const threadsCounts = defineOperation({
   kind: 'query',
   description:
     "How many threads the caller's thread list holds per preset and section: all unarchived, archived, pinned, done (and not pinned), unread and working (a turn queued, running, waiting or parked). `project` counts that project's threads only. Read-only.",
-  input: Schema.Struct({ project: Schema.optionalKey(Schema.String) }),
+  input: Schema.Struct({ project: Schema.optionalKey(Schema.String).annotate({ description: "A project's path; `''` counts the threads with no project." }) }),
   output: ThreadCounts,
   error: ReadError,
 })
@@ -80,6 +86,9 @@ export const emptyFacts = (thread: string): ThreadFacts => ({
   pinned: false,
   done: false,
   snoozedUntil: null,
+  parent: null,
+  empty: false,
+  host: '',
 })
 
 /**

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
-import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { messagesSend, threadsCreate, threadsLink } from '@maocode/threads/contracts'
 import { threadsCounts, threadsFacts, threadsMark } from '@maocode/threads/facts'
 import { threadsSee } from '@maocode/threads/seen'
 import { Deferred, Effect, type Scope } from 'effect'
@@ -51,6 +51,14 @@ describe('threads.facts', () => {
           yield* kernel.invoke(threadsMark, { thread: held.id, pinned: true })
           assert.deepInclude(yield* kernel.invoke(threadsCounts, {}), { pinned: 1, done: 1 })
           assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: '/no/such/project' }), { all: 0, working: 0 })
+          // A subagent's thread names its parent and, before its first message, reads as an empty draft.
+          const child = yield* kernel.invoke(threadsCreate, { title: 'child' })
+          yield* kernel.invoke(threadsLink, { threadId: child.id, parentId: quick.id, kind: 'delegation' })
+          const [childFacts, quickFacts] = (yield* kernel.invoke(threadsFacts, { threads: [child.id, quick.id] })).facts
+          assert.deepInclude(childFacts, { parent: quick.id, empty: true, host: '' })
+          assert.deepInclude(quickFacts, { parent: null, empty: false })
+          // `''` is the threads with no project: all three here.
+          assert.deepInclude(yield* kernel.invoke(threadsCounts, { project: '' }), { all: 3 })
           yield* Deferred.succeed(gates.release, undefined)
           yield* settled(held.run.runId)
         }),

@@ -1,8 +1,8 @@
 import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
-import { runsList } from '@maocode/runs/contracts'
+import { runsGet, runsList } from '@maocode/runs/contracts'
 import { messagesList, threadsGet } from '@maocode/threads/contracts'
 import { type ThreadFacts, threadsCounts, threadsFacts } from '@maocode/threads/facts'
-import { Effect } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { turnRunKind } from './contracts.ts'
 
 /** The thread list row's state and activity (`threads.facts`): what the thread's last turn is doing, in a few words. */
@@ -21,17 +21,25 @@ const activityOf = (threadId: string) =>
     return 'Thinking'
   }).pipe(Effect.orElseSucceed(() => 'Thinking'))
 
-const factsOf = (facts: ThreadFacts) =>
+/** The fleet worker a turn was bound to (`agent.run { execution }`), or `''` when it ran here. */
+const BoundTurn = Schema.Struct({ execution: Schema.optionalKey(Schema.Struct({ workerId: Schema.String })) })
+const workerOf = (input: typeof Schema.Json.Type) =>
+  Option.match(Schema.decodeUnknownOption(BoundTurn)(input), { onNone: () => '', onSome: bound => bound.execution?.workerId ?? '' })
+
+const factsOf = (base: ThreadFacts) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
-    const [last] = yield* kernel.invoke(runsList, { kind: turnRunKind, threadId: facts.thread, limit: 1 })
-    if (last === undefined) return facts
+    const [last] = yield* kernel.invoke(runsList, { kind: turnRunKind, threadId: base.thread, limit: 1 })
+    if (last === undefined) return base
+    // The binding is the turn's input, which the summary leaves out: one read of the last turn per row.
+    const detail = yield* kernel.invoke(runsGet, { runId: last.runId }).pipe(Effect.option)
+    const facts = { ...base, host: Option.match(detail, { onNone: () => '', onSome: found => workerOf(found.input) }) }
     if (working.includes(last.state)) return { ...facts, state: 'working' as const, activity: yield* activityOf(facts.thread) }
     if (waiting.includes(last.state))
       return { ...facts, state: 'waiting' as const, activity: last.pendingApproval === null ? 'Waiting' : 'Waiting for approval' }
     if (last.state === 'failed') return { ...facts, state: 'failed' as const }
     return facts
-  }).pipe(Effect.orElseSucceed(() => facts))
+  }).pipe(Effect.orElseSucceed(() => base))
 
 const threadFactsContribution = whenLoaded(
   contribute(threadsFacts).finalize({

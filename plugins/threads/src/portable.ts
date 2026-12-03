@@ -205,8 +205,11 @@ export const makePortableThreadsPlugin = (
                   const unseen = yield* store.latestMessages({ thread, after: seen.seq, limit: 20 })
                   // Done holds until someone else posts after it was marked.
                   const sinceDone = marks.doneSeq === null ? [] : yield* store.latestMessages({ thread, after: marks.doneSeq, limit: 20 })
+                  const [newest] = yield* store.latestMessages({ thread, after: 0, limit: 1 })
                   return {
                     ...emptyFacts(thread),
+                    parent: yield* store.parentOf(thread),
+                    empty: newest === undefined,
                     unread: seen.seq > 0 && unseen.some(message => message.author.id !== me),
                     pinned: marks.pinned,
                     done: marks.doneSeq !== null && !sinceDone.some(message => message.author.id !== me),
