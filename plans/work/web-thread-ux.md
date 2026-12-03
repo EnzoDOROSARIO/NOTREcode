@@ -314,5 +314,25 @@ The owner's text and screenshots are in `thread-410c9f/.tmp/owner-ux-2026-12-02/
 | D4    | ◐     | `r4-d4-vcs` | workspace-jj gains `vcs.log`, `vcs.show`, `vcs.fetch`, `vcs.push` (needs `confirm`), `vcs.undo` for jj (JSON-lines template) and git (`log --decorate=full`, worktrees), a colocated checkout read as jj; the server lays out the lanes (ported from dshfiles `jj-integration` revision-graph-layout). The Version control panel (rail and palette, `vcs-history`, lazy): repository picker, Fetch, Push (confirmed inline), Undo (git: disabled with `git reflog`), Refresh; chips Current, main@origin, main, Default; Filter (revset) and Search; rows with lanes, workspace pills, boxed and dashed bookmarks, muted "No changes", age; a row's details. Lane colours are `graph-1..6` tokens. Not done: Compare, the selected revision in the URL, a ui-scene. |
 | D5    | ◐     | `r4-d5-design` | The default theme takes dshfiles' `ui-styles` values (light and dark): warm tones for page, sidebar and surfaces, DSH's text, border, indigo accent, status colours, xl radius 12, UI text 13 / prose 14, DSH's three shadow levels, no resting shadow on controls. Kept off DSH where contrast would fail: the selected-row fill 8 % / 10 % (DSH 10 / 12), dark chips on tone 3. Not done: DSH's 32 px control height and 6 px control radius (view edits), the PWA PNG icons, the docs site theme. |
 
-Resume here: round 4 landed (D1-D5); left: Find in thread / Jump to a turn in the ⋯, DSH's control heights and radius in the views.
+Resume here: round 4 landed; round 5 below.
+
+## Owner round 5 (2026-12-03, screenshots r5-img1..8, the owner's text in `r5-brief.md`)
+
+| #   | Owner says | DSH | maocode now | Slice |
+| --- | --- | --- | --- | --- |
+| 1   | A revision ref in the chat opens a graph popover | `jj:<rev>` chip; hover: "Revision graph · <id>", commit and change id, the graph around it (r5-img1) | refs are plain code | E1 |
+| 2   | An image ref in a message previews on hover and opens the gallery on click | r5-img2, r5-img3 | plain links | E1 |
+| 3   | An arrow to jump to the newest messages | a round ↓ above the composer's right edge (r5-img4) | `#to-bottom`, not where DSH has it | E2 |
+| 4   | A drag-and-drop queue with quick actions on each row | Working row (command, duration, Open in Processes), Ongoing Goal (edit, delete, pause), "N queued · top runs first" rows with a handle, ↑ ↓, edit, send now, delete, send (r5-img5) | a queue component without DSH's rows | E2 |
+| 5   | DSH's top bar extras | todo progress "7 done ⌄", Preview, ports, diff stat "+386 −347", workspace "N to land" (r5-img6) | workspace chip, ⋯, toggle | E3 |
+| 6   | The composer's ⋯ menu beside the model, and the running tool with its duration | Point at UI, Ask a side question ⌘⌥/, Send later, Agent mode, Saved prompts, Reuse a message ↑, Prompt history, Undo / Redo last turn, Rewind (r5-img7); "bash 43s" (r5-img8) | none | E4 |
+
+| Slice | State | Branch | Notes |
+| ----- | ----- | ------ | ----- |
+| E1    | ○     | | Revision chips with a graph popover; image refs with a hover preview and the gallery (helper). |
+| E2    | ○     | | DSH's queue, working and goal rows above the composer, and the bottom arrow (helper). |
+| E3    | ○     | | DSH's top bar extras (helper). |
+| E4    | ○     | | The composer's ⋯ menu and the running tool with its duration (lead). |
+
+Resume here: E4 (lead); E1, E2, E3 delegated.
 
