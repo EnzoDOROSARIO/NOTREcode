@@ -5,7 +5,7 @@ import { IslandParams } from '@maocode/web-plugin'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { Layouts } from '../layout/ops.ts'
 import { type Branch, dockWidthBounds, type DropTarget, type Group, type Panel, type SplitNode } from '../layout/schema.ts'
-import { resolveSlot } from '../order.ts'
+import { orderSlot } from '../order.ts'
 import { type Body, type Params, type Registry, slotItemKey } from './body.ts'
 import { type GroupAction, LayoutMessage, type LayoutModel } from './model.ts'
 
@@ -1260,7 +1260,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
 
     const slotView = (slot: NonNullable<LayoutViewInputs<M, RV>['slot']>) => {
-      const ordered = resolveSlot(registry.slotItems(slot.name)).ordered
+      const ordered = orderSlot(registry.slotItems(slot.name))
       const items = slot.item === undefined ? ordered : ordered.filter(item => item.id === slot.item)
       const status = slot.name === 'statusbar.items'
       // The thread header and the status bar keep three items visible and fold the rest by rank (`⋯`); contextual slots

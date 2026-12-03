@@ -39,8 +39,14 @@ const pureCalls = [
  * Model (b77073f3c), which costs 4 B gz: measured 20 798 B before it and 20 804 B after with the script above on this Mac
  * and emi. A `phoneNow()` helper that shares the query with the media subscription measured 20 821 B, so the inline read
  * is the trim; the budget is the measurement plus ~0.2 %.
+ *
+ * 2026-12-03: slot `replace` claims (d8c4c8db55) settle on the first frame, so they cannot load lazily: 20 780 B before
+ * it, 21 324 B after (+544 B, `resolveSlot` with its diagnostics), and ba99ef1215 added 18 B (21 342 B), measured per
+ * commit with the script above on this Mac (Node 24.11). The view now draws through `orderSlot`, which settles the claims
+ * without the diagnostics, so `resolveSlot` drops out of the chunk: 21 059 B. A claim settler with no diagnostics at all
+ * measured 20 975 B, so the settling itself is the unavoidable ~180 B; the budget is the measurement plus ~0.2 %.
  */
-export const layoutBudgets = { eagerGzipBytes: 20_850 } as const
+export const layoutBudgets = { eagerGzipBytes: 21_100 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
