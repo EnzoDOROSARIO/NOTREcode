@@ -12,12 +12,16 @@
     "./options": "./src/options.ts",
     "./cli/provision": "./src/cli/provision.ts",
     "./provision-contracts": "./src/provision-contracts.ts",
-    "./tui/harnesses": "./src/tui/harnesses.ts"
+    "./tui/harnesses": "./src/tui/harnesses.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/status": "./src/ui/status.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
     "@maocode/agent-runtime-contracts": "workspace:*",
     "@maocode/cli-plugin": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/models": "workspace:*",
@@ -26,6 +30,7 @@
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/transport": "workspace:*",
     "@maocode/triggers": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "xstate": "catalog:"
   },
