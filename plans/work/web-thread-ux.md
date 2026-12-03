@@ -455,5 +455,7 @@ Answers: rail folders are wanted (DECIDED), made by dragging one rail item onto 
 | K5    | ○     | | Rail folders (drag onto another to group, rename, a view to organize), and a better rail `+` than the launcher squeezed into the sidebar; with G6 Settings. |
 | K6    | ○     | | Timeline: "Ran N commands" groups that expand and scroll to the command; "Subagent run completed" notices that expand. Not there today (checked). After A2. |
 
-Resume here: integrate a1-a3 and c1-c4 as they report; then K5 with G6, K6, G1.
+Owner answers (2026-12-04): DECIDED rail folders as proposed (drag a rail icon onto another to make a folder, iOS-style, renamed inline, dissolves at one; an \"Organize rail…\" panel to reorder, hide and group; the rail `+` a compact popover with search); DECIDED tweet-context on for mao-live (enabled 2026-12-04, ffmpeg present); DECIDED Send works with only annotations attached, and drafts survive a reload (J1b). DECIDED helpers stay on Opus medium; helpers run staggered (two or three at a time) to cut load-flake reruns.
+
+Resume here: integrate C1 (K1), K6 and J1b as they report; then K5 rail folders after C1, then G6 Settings and G1.
 
