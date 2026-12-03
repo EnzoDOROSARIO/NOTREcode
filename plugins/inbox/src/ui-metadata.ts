@@ -48,3 +48,16 @@ export const notificationsLauncher = {
   rank: 300,
   source: { _tag: 'Command', command: 'page.panel.open', input: { kind: 'notification-inbox' } },
 } satisfies UiContribution
+
+/**
+ * The thread list's unread pill (`./ui/row-badge.ts`): a `thread.row.badges` item, so the list knows nothing of the
+ * inbox and another plugin can badge a row the same way. Disabling the plugin removes the pill with it.
+ */
+export const rowBadge = {
+  _tag: 'SlotItem',
+  plugin: 'inbox',
+  slot: 'thread.row.badges',
+  id: 'inbox.row-badge',
+  title: 'Unread notices',
+  source: { _tag: 'Island', module: '@maocode/inbox/ui/row-badge' },
+} satisfies UiContribution

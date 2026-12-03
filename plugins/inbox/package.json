@@ -12,7 +12,8 @@
     "./lines": "./src/lines.ts",
     "./cli/inbox": "./src/cli/inbox.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/push": "./src/ui/push.ts"
+    "./ui/push": "./src/ui/push.ts",
+    "./ui/row-badge": "./src/ui/row-badge.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

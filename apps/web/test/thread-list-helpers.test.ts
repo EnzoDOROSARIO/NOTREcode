@@ -48,15 +48,6 @@ describe('thread row creator label', () => {
   })
 })
 
-describe('thread row unread badge', () => {
-  it('never badges a thread that is open in a panel', () => {
-    const unread = [{ thread: 'thread-1' }, { thread: 'thread-1' }, { thread: 'thread-2' }, { thread: null }]
-    expect(ThreadRow.unreadCount(unread, 'thread-1', ['thread-1']), 'an open thread reads as read').toBe(0)
-    expect(ThreadRow.unreadCount(unread, 'thread-2', ['thread-1'])).toBe(1)
-    expect(ThreadRow.unreadCount(unread, 'thread-3', [])).toBe(0)
-  })
-})
-
 it('a root project keeps a visible label', () => {
   expect(ThreadRow.projectGroups([{ ...threadBy('root', null), project: '/' }], [])[0]?.label).toBe('/')
 })

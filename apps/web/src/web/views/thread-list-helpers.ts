@@ -4,13 +4,6 @@ import type { ThreadFilter, ThreadSort } from '../url-state.ts'
 import { refreshesOn } from './thread-refresh.ts'
 
 /**
- * The unread badge a row shows. A thread open in any panel reads as read: opening a thread marks its inbox rows read,
- * and a thread created from the composer is open by definition, so it never wears a badge the user can see.
- */
-const unreadCount = (unread: ReadonlyArray<{ readonly thread: string | null }>, threadId: string, openIds: ReadonlyArray<string>): number =>
-  openIds.includes(threadId) ? 0 : unread.filter(row => row.thread === threadId).length
-
-/**
  * Who started a thread, when that is not the person looking at it. The viewer is the participant the page signed in as;
  * without one (the served page before its session loads, the dev transport) only another installation is labelled, so a
  * row never names the person reading it. Chunk F adds the client and host an origin row records.
@@ -88,7 +81,7 @@ const orderThreads = (threads: ReadonlyArray<Thread>, sort: ThreadSort): Readonl
   )
 
 /**
- * The threads the list draws for its `filter`: every unarchived one, the ones carrying unread rows, or the archived
+ * The threads the list draws for its `filter`: every unarchived one, the ones the caller has not read, or the archived
  * ones. An archived thread is read-only, so it is never in the others. Working and Done read the rows' facts, so the
  * list narrows those itself; here they are every unarchived thread.
  */
@@ -133,10 +126,9 @@ const renameTitle = (title: string): string | null => {
   return trimmed === '' ? null : trimmed.slice(0, 200)
 }
 
-/** What a thread row reads from its thread: when the list reloads, how many unread rows it wears, who started it. */
+/** What a thread row reads from its thread: when the list reloads, who started it, where it sits. */
 export class ThreadRow {
   static readonly refreshesOn = refreshesOn
-  static readonly unreadCount = unreadCount
   static readonly creator = creator
   static readonly orderThreads = orderThreads
   static readonly drawnThreads = drawnThreads

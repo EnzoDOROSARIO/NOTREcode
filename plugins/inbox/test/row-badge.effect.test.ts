@@ -1,0 +1,96 @@
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import { Subscription } from '@effect/ui'
+import type { AttentionItem } from '../src/contracts.ts'
+import { Configure, MarkRead, RowBadgeMessage, RowBadgeNoDeps } from '../src/ui/row-badge.ts'
+import { rowBadge } from '../src/ui-metadata.ts'
+
+/**
+ * The thread row's unread pill, owned by the inbox (audit finding 9): the thread list draws `thread.row.badges` and
+ * knows nothing of the inbox. The behaviours the list had, one assertion each:
+ *
+ * 1. the pill counts the reader's unread rows about the row's thread, live, and says how many are unread;
+ * 2. a thread open in a panel wears no pill;
+ * 3. the thread the person picked in the list reads its rows, and every row that arrives while it stays picked;
+ * 4. a row read anywhere else arrives as a removal and leaves the count.
+ */
+
+const item = (id: string): AttentionItem => ({
+  id,
+  participant: { id: 'local', kind: 'human', installation: null },
+  thread: 't1',
+  runId: null,
+  kind: 'notification',
+  needsYou: false,
+  title: 'Dev server',
+  body: 'ready',
+  url: null,
+  source: { kind: 'process', id: 'dev-server' },
+  status: 'unread',
+  createdAt: 1,
+  updatedAt: 1,
+})
+
+const pill = Locator.attr('data-part', 'unread')
+
+/** The row's `inbox.watch`, keyed by its thread. */
+const inbox = Subscription.keyOf('inbox', 't1')
+
+const configured = (over: { readonly inPanel?: boolean; readonly selected?: boolean } = {}) =>
+  RowBadgeMessage.Configured({ params: { threadId: 't1', inPanel: over.inPanel ?? false, selected: over.selected ?? false } })
+
+const snapshot = (...ids: ReadonlyArray<string>) => RowBadgeMessage.Received({ event: { _tag: 'Snapshot', items: ids.map(item), cursor: 1 } })
+
+describe('the inbox row badge', () => {
+  it('is a thread.row.badges item the page loads from the inbox package', () => {
+    assert.deepStrictEqual(rowBadge, {
+      _tag: 'SlotItem',
+      plugin: 'inbox',
+      slot: 'thread.row.badges',
+      id: 'inbox.row-badge',
+      title: 'Unread notices',
+      source: { _tag: 'Island', module: '@maocode/inbox/ui/row-badge' },
+    })
+  })
+
+  it.effect('counts the unread rows about its thread, and drops one read elsewhere', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RowBadgeNoDeps, {})
+      s.expectHas(Configure.make()).resolve(Configure, configured())
+      s.expect(pill).toBeAbsent()
+      s.subscription(inbox, snapshot('i1', 'i2'))
+      s.expect(pill).toHaveText('2 notified')
+      s.expect(pill).toHaveAttribute('aria-label', '2 unread')
+      s.subscription(inbox, RowBadgeMessage.Received({ event: { _tag: 'Removed', id: 'i1', cursor: 2 } }))
+      s.expect(pill).toHaveText('1 notified')
+      // An unpicked thread reads nothing itself.
+      s.expectNone()
+    }),
+  )
+
+  it.effect('a thread open in a panel wears no pill', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RowBadgeNoDeps, {})
+      s.resolve(Configure, configured({ inPanel: true }))
+      s.subscription(inbox, snapshot('i1'))
+      s.expect(pill).toBeAbsent()
+    }),
+  )
+
+  it.effect('the picked thread reads the rows it holds, then each one that arrives', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(RowBadgeNoDeps, {})
+      s.resolve(Configure, configured({ selected: true }))
+      s.subscription(inbox, snapshot('i1', 'i2'))
+        .expectExact(MarkRead.make({ ids: ['i1', 'i2'] }))
+        .resolve(MarkRead, RowBadgeMessage.MarkedRead())
+      // The read arrives as removals; a new row is read as it arrives, and only it.
+      s.subscription(inbox, RowBadgeMessage.Received({ event: { _tag: 'Removed', id: 'i1', cursor: 2 } })).expectNone()
+      s.subscription(inbox, RowBadgeMessage.Received({ event: { _tag: 'Upserted', item: item('i3'), cursor: 3 } }))
+        .expectExact(MarkRead.make({ ids: ['i3'] }))
+        .resolve(MarkRead, RowBadgeMessage.MarkedRead())
+    }),
+  )
+})

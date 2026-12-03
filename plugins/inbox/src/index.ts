@@ -50,4 +50,4 @@ export {
   pushUnsubscribe,
 } from './web-push/contracts.ts'
 export { type PushOutcome, type PushPayload, webPushPlugin, type WebPushOptions } from './web-push/plugin.ts'
-export { pushSettingsSection } from './ui-metadata.ts'
+export { pushSettingsSection, rowBadge } from './ui-metadata.ts'

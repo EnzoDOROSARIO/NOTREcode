@@ -12,7 +12,7 @@ import {
 import { reportHealth } from '@maocode/observability/health'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { threadFactsContribution } from './thread-facts.ts'
-import { notificationsLauncher } from './ui-metadata.ts'
+import { notificationsLauncher, rowBadge } from './ui-metadata.ts'
 import { migrate } from '@maocode/storage'
 import {
   type NotificationEvent,
@@ -801,6 +801,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           run: input => changeSelected(input.ids, { _tag: 'Snooze', snooze: input.snooze }),
         }),
         threadFactsContribution,
+        // The thread list's unread pill and the rail foot's Notifications: slot items, gone with the plugin.
+        contributeUi({ plugin: 'inbox', entries: [rowBadge, notificationsLauncher] }),
         contribute(inboxList).impl({
           name: 'sqlite',
           strength: 'default',
@@ -1023,8 +1025,6 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           name: 'mentions',
           tap: event => (event._tag === 'Succeeded' ? observeMessage(event.output) : Effect.void),
         }),
-        // The rail foot's Notifications: a command item the page draws, gone with the plugin.
-        contributeUi({ plugin: 'inbox', entries: [notificationsLauncher] }),
       ]
     }),
   })

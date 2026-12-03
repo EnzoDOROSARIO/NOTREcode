@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
-import type { AttentionItem } from '@maocode/inbox/contracts'
 import type { Thread } from '@maocode/threads/contracts'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
+import { Subscription } from '@effect/ui'
 import { Effect } from 'effect'
 import { shellChannel } from '../src/web/effect-ui/shell-channel.ts'
 import {
@@ -12,7 +12,6 @@ import {
   ExpireToast,
   LoadThreadsPage,
   CopyLink,
-  MarkRead,
   MarkThread,
   ReadClock,
   SearchThreads,
@@ -24,7 +23,7 @@ import {
 } from '../src/web/views/thread-list-component.ts'
 
 /**
- * The sidebar's thread list as an Effect UI component: its page, its paging cursor, its search, the unread badges and the
+ * The sidebar's thread list as an Effect UI component: its page, its paging cursor, its search, its presets and the
  * row actions. These replace the Foldkit body's cases now that the rows are an island (`plans/30-effect-ui.md`, phase 3).
  */
 
@@ -40,20 +39,21 @@ const thread = (id: string, updatedAt: number, archivedAt: number | null = null)
   importedFrom: null,
 })
 
-const item = (id: string, threadId: string | null): AttentionItem => ({
-  id,
-  participant: { id: 'web-dev', kind: 'human', installation: null },
-  thread: threadId,
-  runId: null,
-  kind: 'notification',
-  needsYou: false,
-  title: 'Dev server',
-  body: 'ready',
-  url: null,
-  source: { kind: 'process', id: 'dev-server' },
-  status: 'unread',
-  createdAt: 1,
-  updatedAt: 1,
+/** A row's facts (`threads.facts`): only `unread` differs between rows here. */
+const fact = (id: string, unread: boolean) => ({
+  thread: id,
+  unread,
+  state: 'idle' as const,
+  activity: '',
+  notified: 0,
+  jobs: 0,
+  subagents: 0,
+  pinned: false,
+  done: false,
+  snoozedUntil: null,
+  parent: null,
+  empty: false,
+  host: '',
 })
 
 /** A story whose first page is already loaded: the init's read resolved, so later commands assert exactly. */
@@ -186,39 +186,14 @@ describe('the thread list tells the shell what was picked', () => {
   )
 })
 
-describe('the thread list unread badges', () => {
-  it.effect('counts unread inbox rows per thread and reads them as the open thread receives more', () =>
+describe('the thread list Unread preset', () => {
+  it.effect("scene: draws the threads the caller has not read, as threads.facts says, with no inbox of its own", () =>
     Effect.gen(function* () {
-      const s = yield* loaded([thread('a', 2)])
-      s.send(ThreadListMessage.ReceivedInbox({ event: { _tag: 'Snapshot', items: [item('i1', 'a'), item('i2', 'a'), item('i3', null)], cursor: 3 } })).check(
-        current =>
-          assert.deepStrictEqual(current.model.unread, [
-            { id: 'i1', thread: 'a' },
-            { id: 'i2', thread: 'a' },
-          ]),
-      )
-      // Opening the thread marks its rows read, so every other client's badge clears too.
-      s.send(ThreadListMessage.Selected({ threadId: 'a', title: 'a', newTab: false }))
-        .emitted(ThreadListEvents.Selected({ threadId: 'a', title: 'a', newTab: false }))
-        .expectExact(MarkRead.make({ ids: ['i1', 'i2'] }))
-        .resolve(MarkRead, ThreadListMessage.MarkedRead())
-        .send(ThreadListMessage.ReceivedInbox({ event: { _tag: 'Removed', id: 'i1', cursor: 4 } }))
-        .check(current => assert.deepStrictEqual(current.model.unread, [{ id: 'i2', thread: 'a' }]))
-      // A row that arrives for the thread the person is looking at is read as it arrives; another thread keeps its badge.
-      s.send(ThreadListMessage.ReceivedInbox({ event: { _tag: 'Upserted', item: item('i4', 'a'), cursor: 5 } }))
-        .expectExact(MarkRead.make({ ids: ['i4'] }))
-        .resolve(MarkRead, ThreadListMessage.MarkedRead())
-        .send(ThreadListMessage.ReceivedInbox({ event: { _tag: 'Upserted', item: item('i5', 'b'), cursor: 6 } }))
-        .expectNone()
-        .check(current => assert.deepInclude(current.model.unread, { id: 'i5', thread: 'b' }))
-    }),
-  )
-
-  it.effect('an open thread never wears a badge, because the shell publishes which threads its panels show', () =>
-    Effect.gen(function* () {
-      const s = yield* loaded([thread('a', 2)])
-      s.send(ThreadListMessage.ReceivedShell({ snapshot: { activeThreadId: 'a', openThreadIds: ['a'] } }))
-      s.check(current => assert.strictEqual(current.model.activeThreadId, 'a'))
+      const s = yield* loadedScene([thread('a', 2), thread('b', 1)])
+      s.subscription(Subscription.keyOf('facts', ['a,b', 0]), ThreadListMessage.LoadedFacts({ facts: [fact('a', true), fact('b', false)] }))
+      listOption(s, 'filter:unread')
+      s.expect(Locator.attr('data-thread', 'a')).toExist()
+      s.expect(Locator.attr('data-thread', 'b')).toBeAbsent()
     }),
   )
 })

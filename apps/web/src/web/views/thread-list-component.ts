@@ -4,7 +4,6 @@ import { PageDialog } from '@maocode/web-plugin/dialog'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button, Combobox, Menu, MenuTrigger } from '@effect/ui-kit'
 import { AgentEvent, agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
-import { InboxEvent, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
 import {
   Thread,
   ThreadSearchHit,
@@ -21,6 +20,8 @@ import { Clock, Duration, Effect, Layer, Option, Queue, Schema, Stream } from 'e
 import { classes, inlineError, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { shellChannel, ShellSnapshot } from '../effect-ui/shell-channel.ts'
+import { slotItems } from '../effect-ui/slot-items.ts'
+import { pageRegistry } from '../shell/page-registry.ts'
 import { describeError } from '../errors.ts'
 import { Format } from '../format.ts'
 import { iconMasks } from '../icons.ts'
@@ -151,8 +152,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   Ticked: { now: Schema.Number },
   /** One step of a turn, from `agent.events`: it moves that row's chip and place, and the page when it ended. */
   TurnProgress: { event: AgentEvent },
-  ReceivedInbox: { event: InboxEvent },
-  MarkedRead: {},
+  /** The page registry changed: a plugin's row badge arrived or left. */
+  RegistryChanged: { version: Schema.Number },
   ArchiveThread: { threadId: Schema.String },
   Archived: { threadId: Schema.String },
   UndoArchive: { threadId: Schema.String },
@@ -201,21 +202,6 @@ export const ThreadListEvents = UiSchema.TaggedEnum({
   StartedNew: {},
   Archived: { threadId: Schema.String },
 })
-
-/** The unread inbox rows that belong to a thread: the row badges count them. */
-const threadRows = (items: ReadonlyArray<{ readonly id: string; readonly thread: string | null; readonly status: string }>) =>
-  items.flatMap(item => (item.thread === null || item.status !== 'unread' ? [] : [{ id: item.id, thread: item.thread }]))
-
-/** Applies one `inbox.watch` element to the unread rows: a snapshot replaces them, deltas add or drop one. */
-const applyInbox = (
-  unread: ReadonlyArray<{ readonly id: string; readonly thread: string }>,
-  event: InboxEvent,
-): ReadonlyArray<{ readonly id: string; readonly thread: string }> => {
-  if (event._tag === 'Snapshot') return threadRows(event.items)
-  const id = event._tag === 'Removed' ? event.id : event.item.id
-  const rest = unread.filter(row => row.id !== id)
-  return event._tag === 'Removed' ? rest : [...rest, ...threadRows([event.item])]
-}
 
 /**
  * What one `agent.events` delivery says a row is doing: a turn that ended is idle again, one parked on an approval waits
@@ -354,26 +340,6 @@ export class SearchThreads extends Command.Service<SearchThreads>()('thread-list
           Effect.map(result => ThreadListMessage.FoundHits({ hits: result.hits })),
           Effect.catch(error => Effect.succeed(ThreadListMessage.SearchFailed({ message: describeError(error) }))),
         )
-    }),
-  )
-}
-
-/** Viewing a thread reads its inbox rows: `inbox.markRead`, so every other client's badge clears too. */
-export class MarkRead extends Command.Service<MarkRead>()('thread-list-island/MarkRead', {
-  args: { ids: Schema.Array(Schema.String) },
-  success: ThreadListMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      return ({ ids }: { readonly ids: ReadonlyArray<string> }) => {
-        const [first, ...rest] = ids
-        if (first === undefined) return Effect.succeed(ThreadListMessage.MarkedRead())
-        return client.invoke(inboxMarkRead, { ids: [first, ...rest] }).pipe(
-          Effect.map(() => ThreadListMessage.MarkedRead()),
-          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
-        )
-      }
     }),
   )
 }
@@ -652,13 +618,16 @@ const mergePage = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Thread>):
 interface RenderedList {
   readonly threads: ReadonlyArray<Thread>
   readonly filter: ThreadFilter
-  readonly unread: ReadonlyArray<{ readonly thread: string | null }>
+  readonly facts: Readonly<Record<string, Facts>>
   readonly collapsed: ReadonlyArray<string>
 }
 
+/** The threads the caller has not read to the end (`threads.facts`): what the Unread preset draws and counts. */
+const unreadOf = (facts: Readonly<Record<string, Facts>>) => Object.values(facts).flatMap(fact => (fact.unread ? [{ thread: fact.thread }] : []))
+
 /** The rows the list draws right now, in the order it draws them. A row it does not draw cannot be picked. */
 const renderedThreads = (model: RenderedList): ReadonlyArray<Thread> =>
-  ThreadRow.projectGroups(ThreadRow.drawnThreads(model.threads, model.filter, model.unread), model.collapsed)
+  ThreadRow.projectGroups(ThreadRow.drawnThreads(model.threads, model.filter, unreadOf(model.facts)), model.collapsed)
     .filter(group => !group.collapsed)
     .flatMap(group => group.threads)
 
@@ -1020,18 +989,6 @@ const styles = {
     phone: { height: '44px' },
   }),
   sentinel: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '24px', color: 'fg-subtle', fontSize: 'xs' }),
-  /** DSH's "1 notified": a quiet pill, the thread's unread notices for this reader. */
-  unread: css.class({
-    flex: 'none',
-    paddingInline: 0.75,
-    borderRadius: 'full',
-    backgroundColor: 'bg-hover',
-    color: 'fg',
-    fontSize: 'xs',
-    fontWeight: 'medium',
-    lineHeight: 'snug',
-    whiteSpace: 'nowrap',
-  }),
   /**
    * In the list's flow, under the rows: the list is positioned, so the toast stays inside it and above the sidebar's
    * footer, where plugins keep their status items. Fixed to the window corner, it covered that footer's controls at
@@ -1275,7 +1232,8 @@ const ThreadListDef = Html.component({
     loadingMore: Schema.Boolean,
     now: Schema.Number,
     error: Schema.String,
-    unread: Schema.Array(Schema.Struct({ id: Schema.String, thread: Schema.String })),
+    /** The page registry's version: a plugin's row badge registers after the first frame, and the rows redraw with it. */
+    registry: Schema.Number,
     /**
      * The rows a run is working on right now, from `agent.events`: a live fact, so a thread whose turn began before this
      * page loaded wears no chip until its next event reaches the list.
@@ -1339,7 +1297,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
       loadingMore: false,
       now: 0,
       error: '',
-      unread: [],
+      registry: pageRegistry.version(),
       activity: [],
       opened: '',
       menu: '',
@@ -1394,12 +1352,17 @@ export const ThreadListNoDeps = ThreadListDef.make({
         Stream.catch(error => Stream.make(ThreadListMessage.Failed({ message: describeError(error) }))),
       ),
     ),
-    // Unread rows only: a row read anywhere (this page, another client, `mao inbox read`) arrives as a removal.
+    // Plugin UI loads after the first frame: a row badge that registers late redraws the rows with it.
     Subscription.make(
-      'inbox',
-      Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(inboxWatch, { status: 'unread' })))).pipe(
-        Stream.map(event => ThreadListMessage.ReceivedInbox({ event })),
-        Stream.catch(error => Stream.make(ThreadListMessage.Failed({ message: describeError(error) }))),
+      'registry',
+      Stream.callback<ThreadListMessage>(queue =>
+        Effect.gen(function* () {
+          yield* Effect.acquireRelease(
+            Effect.sync(() => pageRegistry.subscribe(() => Queue.offerUnsafe(queue, ThreadListMessage.RegistryChanged({ version: pageRegistry.version() })))),
+            unsubscribe => Effect.sync(unsubscribe),
+          )
+          return yield* Effect.never
+        }),
       ),
     ),
     Subscription.make(
@@ -1426,28 +1389,19 @@ export const ThreadListNoDeps = ThreadListDef.make({
   update: {
     ReceivedShell: ($, { snapshot }) => $.evolve({ activeThreadId: snapshot.activeThreadId, openThreadIds: snapshot.openThreadIds }),
     Selected: ($, { threadId, title, newTab }) => {
-      const ids = $.model.unread.filter(row => row.thread === threadId).map(row => row.id)
       searchWriter.cancel()
       PageUrl.write({ q: null })
-      const next = $.evolve({ query: '', hits: [], searching: false, opened: threadId, menu: '', renaming: null }).emit(
+      return $.evolve({ query: '', hits: [], searching: false, opened: threadId, menu: '', renaming: null }).emit(
         ThreadListEvents.Selected({ threadId, title, newTab }),
       )
-      return ids.length === 0 ? next : next.run(MarkRead.make({ ids }))
     },
+    RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
     PressedRow: ($, { threadId, title, x, y }) => $.emit(ThreadListEvents.Pressed({ threadId, title, x, y })),
     StartedNew: $ => {
       searchWriter.cancel()
       PageUrl.write({ q: null })
       return $.evolve({ query: '', hits: [], opened: '', menu: '', renaming: null }).emit(ThreadListEvents.StartedNew())
     },
-    ReceivedInbox: ($, { event }) => {
-      const unread = [...applyInbox($.model.unread, event)]
-      const before = new Set($.model.unread.map(row => row.id))
-      // Only rows new to this list: one already asked for is read once the removal arrives.
-      const seen = $.model.opened === '' ? [] : unread.filter(row => row.thread === $.model.opened && !before.has(row.id)).map(row => row.id)
-      return seen.length === 0 ? $.evolve({ unread }) : $.evolve({ unread }).run(MarkRead.make({ ids: seen }))
-    },
-    MarkedRead: $ => $.evolve({}),
     ArchiveThread: ($, { threadId }) => $.evolve({ menu: '' }).run(ArchiveThread.make({ threadId })),
     Archived: ($, { threadId }) => {
       const title = $.model.threads.find(thread => thread.id === threadId)?.title ?? threadId
@@ -1690,7 +1644,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
     ToggledProject: ($, { project }) => {
       const collapsed = $.model.collapsed.includes(project) ? $.model.collapsed.filter(key => key !== project) : [...$.model.collapsed, project]
       // A folded group's rows are not drawn, so they leave the batch with the screen.
-      const shown = new Set(renderedThreads({ threads: $.model.threads, filter: $.model.filter, unread: $.model.unread, collapsed }).map(thread => thread.id))
+      const shown = new Set(renderedThreads({ threads: $.model.threads, filter: $.model.filter, facts: $.model.facts, collapsed }).map(thread => thread.id))
       return $.evolve({ collapsed, selected: $.model.selected.filter(threadId => shown.has(threadId)) })
     },
   },
@@ -1787,18 +1741,21 @@ export const ThreadListNoDeps = ThreadListDef.make({
      */
     const closesOnEscape = (threadId: string, key: string) => (key === 'Escape' && model.menu === threadId ? ThreadListMessage.ClosedRowMenu() : undefined)
 
-    const unreadBadge = (threadId: string) => {
-      const count = ThreadRow.unreadCount(model.unread, threadId, model.openThreadIds)
-      return count === 0
-        ? []
-        : [
-            h.span
-              .attr('data-part', 'unread')
-              .attr('aria-label', `${count} unread`)
-              .class(styles.unread)
-              .children(`${count > 99 ? '99+' : count} notified`),
-          ]
-    }
+    /**
+     * What plugins put beside a row's title (`thread.row.badges`, the inbox's unread pill): each item gets the row's
+     * thread, whether a panel shows it and whether the person picked it here, so it can stay quiet on a thread being read.
+     */
+    const rowBadges = (threadId: string) =>
+      slotItems(h, {
+        slot: 'thread.row.badges',
+        params: {
+          threadId,
+          inPanel: String(model.openThreadIds.includes(threadId)),
+          selected: String(model.opened === threadId),
+        },
+        key: `badges:${threadId}`,
+        inline: true,
+      })
 
     /**
      * DSH's filters popover (\"All threads ▾\"): the presets with every thread's count, the list's order and grouping,
@@ -2175,7 +2132,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
                         .children('Remote'),
                     ]
                   : []),
-                ...unreadBadge(thread.id),
+                ...rowBadges(thread.id),
                 h.span.class(styles.age).children(Format.relativeTime({ now: model.now, at: thread.updatedAt })),
               ),
               metaLine(thread),
@@ -2463,7 +2420,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
               .class(styles.groups)
               .attr('aria-label', 'Search results')
               .children(...model.hits.map(hitRow))
-      const drawn = ThreadRow.drawnThreads(model.threads, model.filter, model.unread)
+      const drawn = ThreadRow.drawnThreads(model.threads, model.filter, unreadOf(model.facts))
       // Working and Done read the rows' facts: the presets DSH adds over the plain page.
       const threads =
         model.filter === 'working'
@@ -2648,7 +2605,6 @@ export const ThreadList = ThreadListNoDeps.pipe(
     MarkThread.layer,
     CopyLink.layer,
     SearchThreads.layer,
-    MarkRead.layer,
     ArchiveThread.layer,
     UnarchiveThread.layer,
     PurgeThread.layer,
