@@ -162,37 +162,95 @@ const sessionsOf = api => {
   }
 }
 
-const rootStyle = { display: 'flex', flexDirection: 'column', gap: '8px', minWidth: '0', padding: '8px 12px', color: 'var(--mao-color-fg)', font: 'inherit' }
-const headerStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }
-const tabStyle = selected => ({
-  minHeight: '44px',
-  minWidth: '44px',
-  padding: '0 12px',
-  border: '1px solid var(--mao-color-border)',
-  borderRadius: '999px',
-  background: selected ? 'var(--mao-color-bg-active)' : 'var(--mao-color-bg)',
-  color: 'var(--mao-color-fg)',
-  font: 'inherit',
-  cursor: 'pointer',
-})
-const listStyle = { display: 'flex', flexDirection: 'column', margin: '0', padding: '0', listStyle: 'none', minWidth: '0' }
-const rowStyle = {
+// The shared panel page (`@maocode/web-plugin/panel`) drawn with the page's tokens: this module styles inline.
+const rootStyle = {
   display: 'flex',
   flexDirection: 'column',
-  gap: '2px',
-  minHeight: '44px',
-  padding: '8px 0',
-  borderTopWidth: '1px',
-  borderTopStyle: 'solid',
-  borderTopColor: 'var(--mao-color-border)',
+  gap: '16px',
+  boxSizing: 'border-box',
+  width: '100%',
+  maxWidth: '880px',
   minWidth: '0',
+  margin: '0 auto',
+  padding: '24px',
+  color: 'var(--mao-color-fg)',
+  font: 'inherit',
 }
+const headerStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: '16px' }
+const headingStyle = { display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '0', flex: '1 1 320px' }
+const titleStyle = { margin: '0', fontSize: '20px', fontWeight: '600', lineHeight: '1.3', color: 'var(--mao-color-fg)' }
+const subtitleStyle = { margin: '0', color: 'var(--mao-color-fg-muted)', fontSize: '13px' }
+const toolbarStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }
+const segmentedStyle = { display: 'inline-flex', gap: '2px', padding: '2px', borderRadius: '6px', background: 'var(--mao-color-bg-muted)' }
+// An inline style has no phone rule: the segmented track stays 44 px tall everywhere, the touch target.
+const tabStyle = selected => ({
+  minHeight: '40px',
+  minWidth: '44px',
+  padding: '0 12px',
+  border: '0',
+  borderRadius: '6px',
+  background: selected ? 'var(--mao-color-bg-active)' : 'transparent',
+  color: selected ? 'var(--mao-color-fg)' : 'var(--mao-color-fg-muted)',
+  font: 'inherit',
+  fontSize: '13px',
+  fontWeight: '500',
+  cursor: 'pointer',
+})
+const refreshStyle = {
+  minHeight: '44px',
+  padding: '0 12px',
+  border: '1px solid var(--mao-color-border-strong)',
+  borderRadius: '6px',
+  background: 'var(--mao-color-bg-raised)',
+  color: 'var(--mao-color-fg)',
+  font: 'inherit',
+  fontSize: '13px',
+  fontWeight: '500',
+  cursor: 'pointer',
+}
+const listStyle = {
+  display: 'flex',
+  flexDirection: 'column',
+  margin: '0',
+  padding: '0',
+  listStyle: 'none',
+  minWidth: '0',
+  border: '1px solid var(--mao-color-border)',
+  borderRadius: '8px',
+  background: 'var(--mao-color-bg-raised)',
+  overflow: 'hidden',
+}
+const rowStyle = first => ({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '4px',
+  minHeight: '44px',
+  padding: '12px 16px',
+  borderTop: first ? '0' : '1px solid var(--mao-color-border)',
+  minWidth: '0',
+})
 const headStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: '2px 12px', minWidth: '0' }
-const mainStyle = { minWidth: '0', overflowWrap: 'anywhere' }
+const mainStyle = { minWidth: '0', fontWeight: '500', overflowWrap: 'anywhere' }
 const metaStyle = { color: 'var(--mao-color-fg-muted)', fontSize: '12px', overflowWrap: 'anywhere' }
 const callsStyle = { display: 'flex', flexWrap: 'wrap', gap: '4px', minWidth: '0' }
-const callStyle = { padding: '0 6px', borderRadius: '4px', background: 'var(--mao-color-bg-muted)', color: 'var(--mao-color-fg-muted)', fontSize: '12px' }
-const noticeStyle = { margin: '0', color: 'var(--mao-color-fg-muted)', overflowWrap: 'anywhere' }
+const callStyle = { padding: '2px 6px', borderRadius: '4px', background: 'var(--mao-color-bg-muted)', color: 'var(--mao-color-fg-muted)', fontSize: '12px' }
+const noticeStyle = {
+  margin: '0',
+  padding: '32px 24px',
+  border: '1px dashed var(--mao-color-border-strong)',
+  borderRadius: '8px',
+  color: 'var(--mao-color-fg-muted)',
+  textAlign: 'center',
+  overflowWrap: 'anywhere',
+}
+const errorStyle = {
+  margin: '0',
+  padding: '10px 12px',
+  borderRadius: '6px',
+  background: 'var(--mao-color-danger-subtle)',
+  color: 'var(--mao-color-danger-ink)',
+  overflowWrap: 'anywhere',
+}
 
 /**
  * What a session row says: who it speaks for, when it opened (and whether it closed), where from, and on the live tab
@@ -228,13 +286,13 @@ const effectUi = api => {
     return $.set(next.state).run(...next.run.map(commandOf))
   }
 
-  const sessionRow = (h, session, past) => {
+  const sessionRow = (h, session, past, index) => {
     const row = rowOf(session, sessions, past)
     return h.li
       .key(session.id)
       .attr('data-server-client', session.id)
       .attr('transport', session.transport)
-      .style(rowStyle)
+      .style(rowStyle(index === 0))
       .children(
         h.div.style(headStyle).children(h.span.style(mainStyle).children(row.who), h.span.style(metaStyle).children(row.opened)),
         h.span.style(metaStyle).children(row.where),
@@ -251,22 +309,39 @@ const effectUi = api => {
     update: { Seen: step, HistorySeen: step, Failed: step, TabSelected: step, Refreshed: step },
     view: (h, state) => {
       const children = [
-        h.header.style(headerStyle).children(
-          h.button
-            .attr('type', 'button')
-            .attr('role', 'tab')
-            .attr('aria-selected', state.tab === 'live' ? 'true' : 'false')
-            .on('click', Message.TabSelected({ tab: 'live' }))
-            .style(tabStyle(state.tab === 'live'))
-            .children('Live'),
-          h.button
-            .attr('type', 'button')
-            .attr('role', 'tab')
-            .attr('aria-selected', state.tab === 'history' ? 'true' : 'false')
-            .on('click', Message.TabSelected({ tab: 'history' }))
-            .style(tabStyle(state.tab === 'history'))
-            .children('History'),
-          h.button.attr('type', 'button').on('click', Message.Refreshed()).style(tabStyle(false)).children('Refresh'),
+        h.header
+          .attr('data-panel-header', '')
+          .style(headerStyle)
+          .children(
+            h.div
+              .style(headingStyle)
+              .children(
+                h.h1.style(titleStyle).children('Clients'),
+                h.p.style(subtitleStyle).children('Who is connected to this installation\u2019s server, and what each one runs.'),
+              ),
+            h.button.attr('type', 'button').on('click', Message.Refreshed()).style(refreshStyle).children('Refresh'),
+          ),
+        h.div.style(toolbarStyle).children(
+          h.div
+            .attr('role', 'tablist')
+            .attr('aria-label', 'Sessions')
+            .style(segmentedStyle)
+            .children(
+              h.button
+                .attr('type', 'button')
+                .attr('role', 'tab')
+                .attr('aria-selected', state.tab === 'live' ? 'true' : 'false')
+                .on('click', Message.TabSelected({ tab: 'live' }))
+                .style(tabStyle(state.tab === 'live'))
+                .children('Live'),
+              h.button
+                .attr('type', 'button')
+                .attr('role', 'tab')
+                .attr('aria-selected', state.tab === 'history' ? 'true' : 'false')
+                .on('click', Message.TabSelected({ tab: 'history' }))
+                .style(tabStyle(state.tab === 'history'))
+                .children('History'),
+            ),
         ),
       ]
       const root = () =>
@@ -275,7 +350,7 @@ const effectUi = api => {
           .style(rootStyle)
           .children(...children)
       if (state.error !== null) {
-        children.push(h.p.attr('role', 'status').attr('data-server-clients-state', 'error').style(noticeStyle).children(state.error))
+        children.push(h.p.attr('role', 'status').attr('data-server-clients-state', 'error').style(errorStyle).children(state.error))
         return root()
       }
       if (state.tab === 'history') {
@@ -288,7 +363,7 @@ const effectUi = api => {
             h.ul
               .attr('aria-label', 'Client history')
               .style(listStyle)
-              .children(...past.map(session => sessionRow(h, session, true))),
+              .children(...past.map((session, index) => sessionRow(h, session, true, index))),
           )
         return root()
       }
@@ -303,14 +378,14 @@ const effectUi = api => {
             .children(live.hint ?? 'No server runs in this process.'),
         )
       else {
-        children.push(h.p.attr('data-server-clients-state', 'count').style(metaStyle).children(sessions.countOf(live)))
+        children.push(h.p.attr('data-server-clients-state', 'count').style(subtitleStyle).children(sessions.countOf(live)))
         children.push(
           live.clients.length === 0
             ? h.p.attr('role', 'status').attr('data-server-clients-state', 'empty').style(noticeStyle).children('Nobody is connected.')
             : h.ul
                 .attr('aria-label', 'Connected clients')
                 .style(listStyle)
-                .children(...live.clients.map(session => sessionRow(h, session, false))),
+                .children(...live.clients.map((session, index) => sessionRow(h, session, false, index))),
         )
       }
       return root()

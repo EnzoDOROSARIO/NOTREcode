@@ -5,8 +5,9 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { classes, phoneTargets } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { Effect, Schema, Stream } from 'effect'
 import { Process, processesList, processesLogs, processesRestart, processesStart, processesStop } from '../contracts.ts'
 
@@ -147,14 +148,14 @@ export class Restart extends Command.Service<Restart>()('processes-island/Restar
 }
 
 const styles = {
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
     flexDirection: 'column',
     gap: 1,
     minWidth: 0,
-    paddingBlock: 1.25,
-    paddingInline: 1.75,
+    paddingBlock: 1.5,
+    paddingInline: 2,
+    _hover: { backgroundColor: 'bg-hover' },
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
   head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1.5, minWidth: 0, flexWrap: 'wrap' }),
@@ -183,20 +184,7 @@ const styles = {
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }),
   // Stop and Restart travel together, a tighter gap apart; Logs stands on its own as the quiet read.
   control: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5, alignItems: 'center' }),
-  form: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1.5,
-    minWidth: 0,
-    paddingBlock: 1.25,
-    paddingInline: 1.75,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-  }),
-  fields: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1.5, minWidth: 0 }),
-  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, flex: '1 1 200px', minWidth: 0, fontSize: 'sm', color: 'fg-muted' }),
+  fields: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1.5, minWidth: 0, '& > *': { flex: '1 1 200px' } }),
   logs: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
   log: css.class({
     margin: 0,
@@ -267,13 +255,13 @@ const logsView = ProcessesDef.fragment((h, model: ProcessesModel) =>
       : h.p
           .attr('data-logs-error', model.logsOf)
           .attr('role', 'alert')
-          .class(inlineError)
+          .class(panelClasses.error)
           .children(`Could not read the output of ${model.logsOf}. ${model.logsError}`),
     h.pre
       .attr('data-logs', model.logsOf)
       .class(styles.log)
       .children(model.logs !== '' ? model.logs : model.logsRead ? 'No output yet.' : ''),
-    model.logsTruncated ? h.p.class(settingsNote).children('Only the end of the log is shown: older output is not in this window.') : [],
+    model.logsTruncated ? h.p.class(panelClasses.note).children('Only the end of the log is shown: older output is not in this window.') : [],
     h.div.class(styles.actions).children(
       Button(h, { props: { type: 'button' }, onPress: ProcessesMessage.ClosedLogs() })
         .attr('data-action', 'close-logs')
@@ -356,12 +344,14 @@ const rowView = ProcessesDef.fragment((h, model: ProcessesModel, row: ProcessRow
 const startForm = ProcessesDef.fragment((h, model: ProcessesModel) =>
   h.div
     .attr('data-start-form', '')
-    .class(styles.form)
+    .class(panelClasses.card)
     .children(
+      h.h2.class(panelClasses.sectionTitle).children('Start a process'),
       h.div.class(styles.fields).children(
-        h.label.class(styles.field).children(
+        h.label.class(panelClasses.field).children(
           'Name',
           h.input
+            .class(panelClasses.input)
             .attr('id', 'process-name')
             .attr('type', 'text')
             .attr('aria-label', 'Name')
@@ -369,9 +359,10 @@ const startForm = ProcessesDef.fragment((h, model: ProcessesModel) =>
             .value(model.name)
             .on('input', ({ value }) => ProcessesMessage.TypedName({ value })),
         ),
-        h.label.class(styles.field).children(
+        h.label.class(panelClasses.field).children(
           'Command',
           h.input
+            .class(panelClasses.input)
             .attr('id', 'process-command')
             .attr('type', 'text')
             .attr('aria-label', 'Command')
@@ -380,7 +371,7 @@ const startForm = ProcessesDef.fragment((h, model: ProcessesModel) =>
             .on('input', ({ value }) => ProcessesMessage.TypedCommand({ value })),
         ),
       ),
-      h.p.class(settingsNote).children('Runs under this installation’s supervisor, so it outlives a page reload and a harness restart.'),
+      h.p.class(panelClasses.note).children('Runs under this installation’s supervisor, so it outlives a page reload and a harness restart.'),
       h.div.class(styles.actions).children(
         h.button
           .attr('type', 'button')
@@ -486,22 +477,28 @@ export const ProcessesNoDeps = ProcessesDef.make({
       .attr('id', 'processes-panel')
       .attr('aria-busy', String(model.busy || !model.loaded))
       // The Start form's two fields are bare `<input>`s a browser draws 32 px tall: the phone rule lifts them to 44.
-      .class(classes(settingsPanel, phoneTargets))
+      .attr('data-panel-page', '')
+      .class(classes(panelClasses.pageLane, phoneTargets))
       .children(
-        model.error === ''
-          ? h.p.attr('id', 'processes-error')
-          : h.p.attr('id', 'processes-error').attr('role', 'alert').class(inlineError).children(model.error),
-        model.notice === '' ? [] : h.p.attr('id', 'processes-notice').attr('role', 'status').class(settingsNote).children(model.notice),
+        PanelParts.header(h, {
+          title: 'Processes',
+          count: model.loaded && model.error === '' ? model.rows.length : undefined,
+          subtitle: 'Dev servers and watchers this installation supervises, with their output.',
+        }),
+        model.error === '' ? h.p.attr('id', 'processes-error') : PanelParts.error(h, { message: model.error, id: 'processes-error' }),
+        model.notice === '' ? [] : h.p.attr('id', 'processes-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
         !model.loaded && model.error === ''
           ? skeleton(h, model)
           : model.rows.length === 0
             ? model.error === ''
-              ? h.p.attr('id', 'processes-empty').class(settingsNote).children('No process started from here yet. Start one below.')
+              ? h.div
+                  .attr('id', 'processes-empty')
+                  .children(PanelParts.empty(h, { icon: panelIcons.bolt, title: 'No process started from here yet', text: 'Start one below.' }))
               : []
             : h.ul
                 .attr('id', 'processes-list')
-                .class(styles.list)
+                .class(panelClasses.list)
                 .children(...model.rows.map(row => rowView(h, model, row))),
         startForm(h, model),
       ),

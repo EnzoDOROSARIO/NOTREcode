@@ -7,14 +7,20 @@ const invoke = (operation, input) =>
     parent.postMessage({ type: 'mao.invoke', id, operation, input }, '*')
   })
 const list = document.getElementById('mail')
+/** The page's design tokens, sent with `mao.init` and again as `mao.theme`: the frame paints in the page's colours. */
+const paint = theme => {
+  if (theme === undefined || theme === null) return
+  for (const [name, value] of Object.entries(theme.tokens ?? {})) document.documentElement.style.setProperty(name, value)
+  document.documentElement.style.colorScheme = theme.scheme
+}
 const time = at => (at === null ? '' : new Date(at).toLocaleTimeString())
 const render = rows => {
   list.replaceChildren(
     ...(rows.length === 0
-      ? [Object.assign(document.createElement('li'), { textContent: 'No messages.' })]
+      ? [Object.assign(document.createElement('li'), { className: 'empty', textContent: 'No messages.' })]
       : rows.map(mail => {
           const item = document.createElement('li')
-          const head = document.createElement('header')
+          const head = Object.assign(document.createElement('div'), { className: 'meta' })
           const state = Object.assign(document.createElement('span'), { className: 'state', textContent: mail.state })
           const route = Object.assign(document.createElement('span'), { textContent: `${mail.from.id} → ${mail.to}` })
           const when = Object.assign(document.createElement('span'), {
@@ -38,6 +44,7 @@ for (const button of document.querySelectorAll('button[data-box]'))
   })
 addEventListener('message', event => {
   const data = event.data
+  if (data?.type === 'mao.init' || data?.type === 'mao.theme') paint(data.theme)
   if (data?.type === 'mao.init') load()
   if (data?.type !== 'mao.result') return
   const waiter = pending.get(data.id)

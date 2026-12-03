@@ -4,8 +4,8 @@ import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { Effect, Schema } from 'effect'
 import { Readiness, type ReadinessReason, backlogReady } from '../contracts.ts'
 
@@ -70,7 +70,6 @@ export const reasonText = (reason: ReadinessReason): string => {
 export const why = (entry: Readiness): string => (entry.ready ? 'ready' : entry.reasons.map(reasonText).join(' · '))
 
 const styles = {
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   item: css.class({ '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
   // The whole row is the button: a thumb reaches it, and the keyboard reaches it from the list's first stop.
   row: css.class({
@@ -111,7 +110,6 @@ const styles = {
   }),
   reasons: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 0.5 }),
   facts: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  empty: css.class({ margin: 0, paddingBlock: 2, paddingInline: 1.75, color: 'fg-muted', fontSize: 'sm' }),
 }
 
 const ReadyModel = Schema.Struct({
@@ -176,11 +174,17 @@ export const ReadyNoDeps = ReadyDef.make({
     h.section
       .attr('id', 'backlog-ready')
       .attr('data-ready-panel', '')
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.pageLane)
       .children(
+        PanelParts.header(h, {
+          title: 'Ready work',
+          count: model.loaded && model.error === '' ? model.entries.length : undefined,
+          subtitle: 'Open backlog items, and what each one still waits on.',
+        }),
         model.error === ''
           ? []
-          : h.p.attr('id', 'backlog-ready-error').attr('data-ready-error', '').attr('role', 'alert').class(inlineError).children(model.error),
+          : h.p.attr('id', 'backlog-ready-error').attr('data-ready-error', '').attr('role', 'alert').class(panelClasses.error).children(model.error),
         // A failed read knows nothing about the list: it offers the retry and draws neither rows nor an empty state.
         model.error === ''
           ? []
@@ -190,13 +194,16 @@ export const ReadyNoDeps = ReadyDef.make({
                 .children('Read readiness again'),
             ),
         model.loaded && model.error === '' && model.entries.length === 0
-          ? h.p.attr('id', 'backlog-ready-empty').attr('data-ready-empty', '').class(styles.empty).children('Nothing ready.')
+          ? h.div
+              .attr('id', 'backlog-ready-empty')
+              .attr('data-ready-empty', '')
+              .children(PanelParts.empty(h, { icon: panelIcons.check, title: 'Nothing ready.' }))
           : model.error === '' && !model.loaded
-            ? h.p.attr('data-ready-loading', '').class(settingsNote).children('Reading what can start…')
+            ? h.p.attr('data-ready-loading', '').class(panelClasses.note).children('Reading what can start…')
             : h.ol
                 .attr('id', 'backlog-ready-list')
                 .attr('aria-label', 'Open items and why each waits')
-                .class(styles.list)
+                .class(panelClasses.list)
                 .children(
                   ...model.entries.map(entry =>
                     h.li

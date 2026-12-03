@@ -57,7 +57,7 @@ describe('Processes on Effect UI', () => {
         .toBeAbsent()
         // One line, once: the Start form below is the one action it points at.
         .expect(Locator.attr('id', 'processes-empty'))
-        .toHaveText('No process started from here yet. Start one below.')
+        .toHaveText(/^No process started from here yet\s*Start one below\.$/u)
     }),
   )
 

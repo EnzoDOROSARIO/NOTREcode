@@ -10,6 +10,12 @@ const list = document.getElementById('operations')
 const detail = document.getElementById('detail')
 const count = document.getElementById('count')
 const filter = document.getElementById('filter')
+/** The page's design tokens, sent with `mao.init` and again as `mao.theme`: the frame paints in the page's colours. */
+const paint = theme => {
+  if (theme === undefined || theme === null) return
+  for (const [name, value] of Object.entries(theme.tokens ?? {})) document.documentElement.style.setProperty(name, value)
+  document.documentElement.style.colorScheme = theme.scheme
+}
 const text = (tag, content, className) => {
   const element = document.createElement(tag)
   element.textContent = content
@@ -21,7 +27,7 @@ const row = operation => {
   const button = document.createElement('button')
   button.type = 'button'
   const meta = document.createElement('div')
-  meta.className = 'row'
+  meta.className = 'meta'
   meta.append(
     text('span', operation.kind),
     text('span', operation.implementedBy ?? 'no implementation', operation.unresolved === null ? '' : 'unresolved'),
@@ -67,9 +73,9 @@ const renderPlan = plan => {
   detail.replaceChildren(heading)
   if (steps.children.length === 0) detail.append(text('p', 'This operation has no plan: nothing implements it.', 'unresolved'))
   else detail.append(steps)
-  detail.append(text('p', `winning implementation: ${plan.impl.winner}`, 'row'))
-  for (const lost of plan.impl.shadowed) detail.append(text('p', `shadowed ${lost.contribution}: ${lost.lostBecause}`, 'row'))
-  for (const skipped of plan.skipped) detail.append(text('p', `skipped ${skipped.contribution}: ${skipped.why}`, 'row'))
+  detail.append(text('p', `winning implementation: ${plan.impl.winner}`, 'meta'))
+  for (const lost of plan.impl.shadowed) detail.append(text('p', `shadowed ${lost.contribution}: ${lost.lostBecause}`, 'meta'))
+  for (const skipped of plan.skipped) detail.append(text('p', `skipped ${skipped.contribution}: ${skipped.why}`, 'meta'))
   detail.append(close)
   detail.hidden = false
 }
@@ -91,6 +97,7 @@ addEventListener('keydown', event => {
 })
 addEventListener('message', event => {
   const data = event.data
+  if (data?.type === 'mao.init' || data?.type === 'mao.theme') paint(data.theme)
   if (data?.type === 'mao.init') load()
   if (data?.type !== 'mao.result') return
   const waiter = pending.get(data.id)

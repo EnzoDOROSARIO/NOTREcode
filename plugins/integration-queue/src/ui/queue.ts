@@ -5,8 +5,8 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
@@ -106,7 +106,6 @@ export class CancelIntegration extends Command.Service<CancelIntegration>()('que
 const styles = {
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   target: css.class({ margin: 0, fontWeight: 'medium', fontSize: 'sm', fontFamily: 'mono', overflowWrap: 'anywhere' }),
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -224,7 +223,7 @@ const rowView = QueueDef.fragment((h, model: QueueModel, entry: QueueEntry, batc
         ? []
         : h.p
             .attr('data-queue-reason', String(parked(entry)))
-            .class(parked(entry) ? styles.reason : settingsNote)
+            .class(parked(entry) ? styles.reason : panelClasses.note)
             .children(entry.note),
       isCancellable(entry.status)
         ? h.div.class(styles.actions).children(
@@ -245,7 +244,7 @@ const groupView = QueueDef.fragment((h, model: QueueModel, target: string, entri
     .children(
       h.p.class(styles.target).children(`${target} · ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`),
       h.ul
-        .class(styles.list)
+        .class(panelClasses.list)
         .attr('data-queue-list', target)
         .children(...entries.map(entry => rowView(h, model, entry, batchOf(model.entries, target), now))),
     ),
@@ -289,36 +288,45 @@ export const QueueNoDeps = QueueDef.make({
     return h.section
       .attr('id', 'queue-panel')
       .attr('aria-busy', String(model.busy))
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.pageLane)
       .children(
-        model.error === '' ? h.p.attr('id', 'queue-error') : h.p.attr('id', 'queue-error').attr('role', 'alert').class(inlineError).children(model.error),
+        PanelParts.header(h, {
+          title: 'Landing queue',
+          count: model.loaded && model.error === '' ? model.entries.length : undefined,
+          subtitle: 'Thread workspaces waiting to land, grouped by the branch they land on.',
+          actions: [
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: QueueMessage.Refreshed() })
+              .attr('data-queue-refresh', '')
+              .class(buttonClasses.secondarySm)
+              .children('Refresh'),
+          ],
+        }),
+        model.error === '' ? h.p.attr('id', 'queue-error') : PanelParts.error(h, { message: model.error, id: 'queue-error' }),
         model.notice === ''
           ? []
-          : h.p.attr('id', 'queue-notice').attr('data-queue-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
+          : h.p.attr('id', 'queue-notice').attr('data-queue-notice', '').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         model.entries.length === 0
           ? model.error !== ''
             ? // A failed read knows nothing about the queue: the alert says why, and no slot claims there is none.
               []
             : // Before the first answer, the panel says it is reading; only a read that came back empty says "Nothing queued".
               model.loaded
-              ? h.p
+              ? h.div
                   .attr('id', 'queue-empty')
                   .attr('data-queue-empty', '')
-                  .class(settingsNote)
                   .children(
-                    'Nothing queued. The command palette’s “Integrations: Enqueue” adds a thread once its workspace is snapshotted (“Workspaces: Snapshot”); from the CLI, `mao integrations enqueue <thread>`.',
+                    PanelParts.empty(h, {
+                      icon: panelIcons.branch,
+                      title: 'Nothing queued',
+                      text: 'The command palette’s “Integrations: Enqueue” adds a thread once its workspace is snapshotted (“Workspaces: Snapshot”); from the CLI, `mao integrations enqueue <thread>`.',
+                    }),
                   )
-              : h.p.attr('id', 'queue-reading').attr('role', 'status').class(settingsNote).children('Reading the landing queue…')
+              : h.p.attr('id', 'queue-reading').attr('role', 'status').class(panelClasses.note).children('Reading the landing queue…')
           : h.div
               .attr('id', 'queue-groups')
               .class(styles.group)
               .children(...grouped.map(group => groupView(h, model, group.target, group.entries, now))),
-        h.div.class(styles.actions).children(
-          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: QueueMessage.Refreshed() })
-            .attr('data-queue-refresh', '')
-            .class(buttonClasses.secondarySm)
-            .children('Refresh'),
-        ),
       )
   },
 })

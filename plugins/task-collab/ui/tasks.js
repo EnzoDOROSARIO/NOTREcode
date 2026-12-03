@@ -7,6 +7,12 @@ const invoke = (operation, input) =>
     parent.postMessage({ type: 'mao.invoke', id, operation, input }, '*')
   })
 const list = document.getElementById('tasks')
+/** The page's design tokens, sent with `mao.init` and again as `mao.theme`: the frame paints in the page's colours. */
+const paint = theme => {
+  if (theme === undefined || theme === null) return
+  for (const [name, value] of Object.entries(theme.tokens ?? {})) document.documentElement.style.setProperty(name, value)
+  document.documentElement.style.colorScheme = theme.scheme
+}
 const text = (tag, content, className) => {
   const element = document.createElement(tag)
   element.textContent = content
@@ -25,28 +31,30 @@ const details = (item, task) =>
 const render = tasks => {
   list.replaceChildren(
     ...(tasks.length === 0
-      ? [text('li', 'No tasks published.')]
+      ? [text('li', 'No tasks published.', 'empty')]
       : tasks.map(task => {
           const item = document.createElement('li')
           const button = document.createElement('button')
           button.type = 'button'
-          const head = document.createElement('header')
+          const head = document.createElement('div')
+          head.className = 'meta'
           head.append(
             text('span', task.state, 'state'),
             text('span', `b:${task.id}`),
             text('span', `${task.activeContributors}/${task.maxContributors} contributors · ${task.contributions} contributions`),
             ...(task.lastVerification === null ? [] : [text('span', `verification ${task.lastVerification}`)]),
           )
-          button.append(head, text('div', task.title))
+          button.append(text('div', task.title, 'title'), head)
           button.addEventListener('click', () => details(item, task))
           item.append(button)
           return item
         })),
   )
 }
-const load = () => invoke('tasks.list', {}).then(render, error => render([]) ?? list.append(text('li', error.message)))
+const load = () => invoke('tasks.list', {}).then(render, error => render([]) ?? list.replaceChildren(text('li', error.message, 'empty')))
 addEventListener('message', event => {
   const data = event.data
+  if (data?.type === 'mao.init' || data?.type === 'mao.theme') paint(data.theme)
   if (data?.type === 'mao.init') load()
   if (data?.type !== 'mao.result') return
   const waiter = pending.get(data.id)
