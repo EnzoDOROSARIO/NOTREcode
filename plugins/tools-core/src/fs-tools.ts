@@ -1,5 +1,6 @@
-import { contribute } from '@maocode/kernel'
+import { contribute, CurrentInvocation, withInvocation } from '@maocode/kernel'
 import { Effect, FileSystem, Glob, Option, Path } from 'effect'
+import { Base64 } from 'effect/encoding'
 import {
   BinaryFile,
   EditFailed,
@@ -13,9 +14,12 @@ import {
   fsGrep,
   fsMentions,
   fsRead,
+  fsReadImage,
   fsWrite,
+  type ImageMediaType,
   InvalidPattern,
   NotAFile,
+  NotAnImage,
   type PatchChange,
   PatchFailed,
 } from './contracts.ts'
@@ -38,6 +42,15 @@ interface Plan {
 const writeStep = (target: Resolved, content: string): Step => ({ _tag: 'Write', target, content })
 const removeStep = (target: Resolved): Step => ({ _tag: 'Remove', target })
 const plan = (steps: ReadonlyArray<Step>, change: PatchChange): Plan => ({ steps, change })
+
+/** The image types `fs.readImage` serves, by extension; anything else is refused before it is read. */
+const imageTypes = new Map<string, typeof ImageMediaType.Type>([
+  ['.png', 'image/png'],
+  ['.jpg', 'image/jpeg'],
+  ['.jpeg', 'image/jpeg'],
+  ['.webp', 'image/webp'],
+  ['.gif', 'image/gif'],
+])
 
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
@@ -368,5 +381,28 @@ export const fsContributions = (options: { readonly resolve: Resolver; readonly 
         }),
     })
 
-    return [read, write, edit, applyPatch, glob, mentions, grep]
+    /**
+     * One image as base64, for a client to draw. A call that names `thread` and carries no thread of its own (the web page)
+     * resolves in that thread's workspace; an agent's call keeps its own, so `thread` never widens what it reaches.
+     */
+    const readImage = contribute(fsReadImage).impl({
+      name: 'read-image',
+      strength: 'default',
+      run: input =>
+        Effect.gen(function* () {
+          const invocation = yield* CurrentInvocation
+          const scoped = input.thread === undefined || invocation.scope.thread !== undefined
+          const target = yield* scoped
+            ? resolve(input.path)
+            : resolve(input.path).pipe(withInvocation({ ...invocation, scope: { ...invocation.scope, thread: input.thread } }))
+          const mediaType = imageTypes.get(path.extname(target.relative).toLowerCase())
+          if (mediaType === undefined)
+            return yield* new NotAnImage({ path: target.relative, hint: 'Only PNG, JPEG, WebP and GIF files are drawn; open other files with fs.read.' })
+          const info = yield* existingFile(target, 'and read it')
+          const bytes = yield* fs.readFile(target.absolute).pipe(Effect.mapError(toFsFailure(target.relative)))
+          return { path: target.relative, mediaType, bytes: Number(info.size), base64: Base64.encode(bytes) }
+        }),
+    })
+
+    return [read, readImage, write, edit, applyPatch, glob, mentions, grep]
   })

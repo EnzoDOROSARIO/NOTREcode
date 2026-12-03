@@ -137,6 +137,7 @@ fs.glob
 fs.grep
 fs.mentions
 fs.read
+fs.readImage
 fs.write
 handoff.brief
 handoff.list

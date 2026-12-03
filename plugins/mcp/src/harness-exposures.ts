@@ -1956,6 +1956,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   // Internal: agent tools scoped to a thread workspace (a person uses their own editor and shell).
   { _tag: 'Internal', operation: 'workspace.root', reason: 'agent tool: the thread workspace every file and shell tool resolves against' },
   { _tag: 'Internal', operation: 'fs.read', reason: 'agent tool scoped to a thread workspace; a person uses their editor' },
+  { _tag: 'Internal', operation: 'fs.readImage', reason: 'the timeline image preview (base64 a page draws); agents read files with fs.read' },
   { _tag: 'Internal', operation: 'fs.write', reason: 'agent tool scoped to a thread workspace; a person uses their editor' },
   { _tag: 'Internal', operation: 'fs.edit', reason: 'agent tool scoped to a thread workspace; a person uses their editor' },
   { _tag: 'Internal', operation: 'fs.applyPatch', reason: 'agent tool scoped to a thread workspace; a person uses their editor' },

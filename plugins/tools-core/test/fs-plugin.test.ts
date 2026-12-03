@@ -105,6 +105,8 @@ const browserSafe = new Set([
   'effect',
   // Contract fingerprints hash with `Digest.layerWebCrypto`: the global WebCrypto every supported runtime has.
   'effect/crypto',
+  // `fs.readImage` answers base64 with `Base64.encode`: plain JavaScript over a `Uint8Array`, no platform API.
+  'effect/encoding',
   '@maocode/kernel',
 ])
 

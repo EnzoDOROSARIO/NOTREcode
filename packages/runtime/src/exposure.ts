@@ -683,6 +683,8 @@ export const uiOperations: ReadonlyArray<string> = [
   // The thread composer's `@` completion: the workspace paths a mention offers, ranked. Not a tool (`fs.glob` is the
   // agent's read, and this one skips the ledger and the pattern), and nothing it returns is outside the workspace root.
   'fs.mentions',
+  // The timeline's image preview and gallery: an image a message names, read in the thread's workspace (never outside it).
+  'fs.readImage',
   // WebMCP: whether this page's origin registers tools (plugins/webmcp).
   'webmcp.page',
   // The thread header: the plan chip reads the thread's plan (`todos.get`; writing one stays an agent tool), the preset

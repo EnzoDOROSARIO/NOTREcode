@@ -28,6 +28,12 @@ export class BinaryFile extends Schema.TaggedError<BinaryFile>()('BinaryFile', {
   hint: Schema.String,
 }) {}
 
+/** The file is not one of the image types `fs.readImage` serves. */
+export class NotAnImage extends Schema.TaggedError<NotAnImage>()('NotAnImage', {
+  path: Schema.String,
+  hint: Schema.String,
+}) {}
+
 export class FileTooLarge extends Schema.TaggedError<FileTooLarge>()('FileTooLarge', {
   path: Schema.String,
   bytes: Count,
@@ -129,6 +135,22 @@ export const fsRead = defineOperation({
     note: Schema.NullOr(Schema.String),
   }),
   error: ReadError,
+})
+
+/** The image types `fs.readImage` serves, by extension. */
+export const ImageMediaType = Schema.Literals(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+
+export const fsReadImage = defineOperation({
+  id: 'fs.readImage',
+  kind: 'query',
+  description:
+    'Reads one image file (PNG, JPEG, WebP or GIF) of the workspace as base64 with its media type, for a client to draw: the web timeline previews an image a message names with it. `thread` reads in that thread’s workspace when the call carries no thread of its own. Refuses paths outside the workspace, other file types and files over the size limit. Read-only.',
+  input: Schema.Struct({
+    path: RelativePath,
+    thread: Schema.optionalKey(Schema.Trimmed.check(Schema.isNonEmpty()).annotate({ description: 'A thread whose workspace holds the path.' })),
+  }),
+  output: Schema.Struct({ path: Schema.String, mediaType: ImageMediaType, bytes: Count, base64: Schema.String }),
+  error: Schema.Union([PathOutsideWorkspace, FileNotFound, NotAFile, NotAnImage, FileTooLarge, FsFailure]),
 })
 
 export const Diagnostic = Schema.Struct({
@@ -354,6 +376,7 @@ export const shellMutations = [shellRun, shellKill] as const
 export const toolOperations = [
   workspaceRoot,
   fsRead,
+  fsReadImage,
   fsWrite,
   fsEdit,
   fsApplyPatch,
