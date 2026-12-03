@@ -1482,7 +1482,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
 
     const slotView = (slot: NonNullable<LayoutViewInputs<M, RV>['slot']>) => {
-      const ordered = orderSlot(registry.slotItems(slot.name))
+      // A command item is the host's own control (`SlotItem.command`): only the host's regions draw it.
+      const ordered = orderSlot(registry.slotItems(slot.name)).filter(item => item.command === undefined)
       const items = slot.item === undefined ? ordered : ordered.filter(item => item.id === slot.item)
       const status = slot.name === 'statusbar.items'
       // The thread header and the status bar keep three items visible and fold the rest by rank (`⋯`); contextual slots

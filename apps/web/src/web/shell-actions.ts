@@ -5,7 +5,7 @@ import { processesPanel } from '@maocode/processes/ui-metadata'
 import { Result, Schema } from 'effect'
 import type { IslandEntry } from './effect-ui/islands.ts'
 import { islands } from './effect-ui/islands.ts'
-import { ShortcutsMessage } from './shell/chrome-parts.ts'
+import { BacklogMessage, ShortcutsMessage } from './shell/chrome-parts.ts'
 import { pageRegistry as registry } from './shell/page-registry.ts'
 import { SettingsSectionsMessage } from './shell/settings-sections-part.ts'
 import { ShellLayout, shellKinds } from './shell/shell-layout.ts'
@@ -210,11 +210,11 @@ const islandParams = (entry: IslandEntry, model: ShellModel) =>
  * Whether the plugin a view calls is off: `plugins.list` answered, and it does not name it. A view the core answers has no
  * plugin, and nothing is off before `plugins.list` has answered — a slow one must not blank the palette.
  */
-const pluginOff = (entry: IslandEntry, state: { readonly enabledPlugins: ReadonlyArray<string>; readonly pluginsLoaded: boolean }): boolean =>
+const pluginOff = (entry: Pick<IslandEntry, 'plugin'>, state: { readonly enabledPlugins: ReadonlyArray<string>; readonly pluginsLoaded: boolean }): boolean =>
   entry.plugin !== undefined && state.pluginsLoaded && !state.enabledPlugins.includes(entry.plugin)
 
 /** Why a view whose plugin is off refuses, in the same string shape the Processes opener returns: the way back, named. */
-const refusal = (entry: IslandEntry): string =>
+const refusal = (entry: Pick<IslandEntry, 'label' | 'plugin'>): string =>
   `${entry.label} is off: turn on the ${entry.plugin} plugin in Settings › Plugins, or run mao plugins enable ${entry.plugin}.`
 
 /**
@@ -302,6 +302,10 @@ export const panelOpenAction = action({
   },
 })
 
+/** What the rail foot's plugin buttons open (each plugin contributes its button): off, the command names the way back. */
+const board = { label: 'The board', plugin: 'backlog' }
+const webmcp = { label: 'WebMCP pairing', plugin: 'webmcp' }
+
 export const shellActions: ReadonlyArray<ShellAction> = [
   action({
     name: 'thread.new',
@@ -354,6 +358,33 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     input: noInput,
     run: call => [call.m.OpenedSettings()],
     palette: () => [{ label: 'Open settings', keywords: 'plugins usage preferences', input: empty }],
+  }),
+  action({
+    name: 'board.open',
+    webmcpLocal: true,
+    title: 'Open the board',
+    description: "Opens the backlog's board over the page, as the rail's Board button does; it needs the backlog plugin on.",
+    input: noInput,
+    run: call => (pluginOff(board, call.model) ? refusal(board) : [call.m.GotBacklogMessage({ message: BacklogMessage.Opened() })]),
+    palette: query => (pluginOff(board, query) ? [] : [{ label: 'Open the board', keywords: 'backlog kanban tasks items', input: empty, onQuery: true }]),
+  }),
+  action({
+    name: 'app.install',
+    title: 'Install maocode as an app',
+    description:
+      "Asks the browser to install the page as an app, as the rail's Install button does; the person answers the browser's prompt. Run only when the user asked.",
+    input: noInput,
+    run: call =>
+      call.model.installable ? [call.m.PressedInstall()] : "This browser offers no install right now: use its own menu's Install app or Add to Home Screen.",
+  }),
+  action({
+    name: 'webmcp.pair',
+    title: 'Pair this tab with WebMCP',
+    description:
+      "Shows this tab's WebMCP pairing, as the rail's Pair WebMCP button does: an agent holding its pairing id drives the page through the page tools. Run only when the user asked.",
+    input: noInput,
+    run: call => (pluginOff(webmcp, call.model) ? refusal(webmcp) : [call.m.WebMcpPairRequested()]),
+    palette: query => (pluginOff(webmcp, query) ? [] : [{ label: 'Pair WebMCP', keywords: 'agent driver browser tools pairing', input: empty, onQuery: true }]),
   }),
   action({
     name: 'approval.approve',
@@ -1109,4 +1140,5 @@ export const paletteless = {
   'webmcp.show': 'the chip’s own Show the pairing button brings the row back',
   'webmcp.menu': 'the chip opens and closes its own menu',
   'webmcp.end': 'Revoke is the strip’s own button, one press behind the chip',
+  'app.install': 'the browser offers an install only now and then: the rail’s Install button shows while it does',
 }

@@ -10,7 +10,9 @@ import {
   withInvocation,
 } from '@maocode/kernel'
 import { reportHealth } from '@maocode/observability/health'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { threadFactsContribution } from './thread-facts.ts'
+import { notificationsLauncher } from './ui-metadata.ts'
 import { migrate } from '@maocode/storage'
 import {
   type NotificationEvent,
@@ -1021,6 +1023,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           name: 'mentions',
           tap: event => (event._tag === 'Succeeded' ? observeMessage(event.output) : Effect.void),
         }),
+        // The rail foot's Notifications: a command item the page draws, gone with the plugin.
+        contributeUi({ plugin: 'inbox', entries: [notificationsLauncher] }),
       ]
     }),
   })

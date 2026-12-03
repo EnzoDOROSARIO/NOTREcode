@@ -7,6 +7,7 @@ import type { SlotItem } from '@maocode/docklayout/ui/body'
 import { makeLayoutView } from '@maocode/docklayout/ui/view'
 import { css } from '../design/css.ts'
 import type { KernelClient } from '../kernel-client.ts'
+import type { CommandItem } from './chrome.ts'
 import type { ShellBodyRequirements, ShellRegistry } from './shell-layout.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { threadCoreItems, type ThreadRegionName } from './thread/thread-regions.ts'
@@ -66,7 +67,12 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.notices, 'core:connection', 100),
   coreItem(ShellRegions.notices, 'core:webmcp', 200),
   coreItem(ShellRegions.emptyMain, 'core:new-thread', 100),
-  coreItem(ShellRegions.railFoot, 'core:app-controls', 100),
+  // The left rail's foot, one item per control. The plugins' launchers take the ranks between: the backlog's Board 100,
+  // the inbox's Notifications 300, WebMCP's Pair 400 (each plugin's `ui-metadata.ts`).
+  coreItem(ShellRegions.railFoot, 'core:install', 200),
+  coreItem(ShellRegions.railFoot, 'core:theme', 500),
+  coreItem(ShellRegions.railFoot, 'core:settings', 600),
+  coreItem(ShellRegions.railFoot, 'core:connection', 700),
   coreItem(ShellRegions.phoneLead, 'core:drawer-button', 100),
   coreItem(ShellRegions.threads, 'core:thread-list', 100),
   coreItem(ShellRegions.threads, 'core:sidebar-sections', 200),
@@ -116,6 +122,11 @@ export interface RegionOptions {
    * place; a thunk whose own gate is shut (`filled`, a phone, an open overlay) returns null and draws nothing.
    */
   readonly core: Readonly<Record<string, () => Content | null>>
+  /**
+   * How this region draws a plugin's command item (`SlotItem.command`, a control with no code of its own): the rail
+   * foot's 30 px square, the phone menu's row. A region with none draws no command item.
+   */
+  readonly command?: (item: CommandItem) => Content
 }
 
 /**
@@ -134,15 +145,13 @@ export const makeRegion = (options: { readonly registry: ShellRegistry }) => {
       .children(
         ordered.map(item => {
           const content = input.core[item.id]
-          return h.div
-            .key(item.id)
-            .class(styles.contents)
-            .attr('data-ui-item', item.id)
-            .children(
-              content === undefined
-                ? itemView(h, model.panels, { wrap: toPanels, slot: { name: input.name, input: input.input, key: input.key, item: item.id } })
-                : content(),
-            )
+          const command = 'command' in item ? item.command : undefined
+          const drawn = () => {
+            if (content !== undefined) return content()
+            if (command !== undefined) return input.command?.({ id: item.id, title: item.title, icon: item.icon, command }) ?? null
+            return itemView(h, model.panels, { wrap: toPanels, slot: { name: input.name, input: input.input, key: input.key, item: item.id } })
+          }
+          return h.div.key(item.id).class(styles.contents).attr('data-ui-item', item.id).children(drawn())
         }),
       )
   }

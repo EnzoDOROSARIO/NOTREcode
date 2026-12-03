@@ -1,5 +1,7 @@
+import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { classes, phoneTargets, settingsNote, truncate } from '../design/common.ts'
+import type { KernelClient } from '../kernel-client.ts'
 import { ShellChrome, shellStyles } from './chrome.ts'
 import { ThreadListMessage } from './chrome-parts.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
@@ -11,7 +13,7 @@ import { ShellRead } from './shell-read.ts'
  * these rows carry their own, and picking one goes through the list's own message so the shell closes the drawer and
  * opens the thread.
  */
-const drawerThreads = <M>(h: Html.H<M>, model: ShellModel, wrap: (message: ShellMessage) => M) => {
+const drawerThreads = (h: Html.H<ShellMessage>, model: ShellModel) => {
   const active = ShellRead.currentThreadId(model)
   const threads = model.threadTitles.slice(0, 8)
   return h.div
@@ -31,22 +33,23 @@ const drawerThreads = <M>(h: Html.H<M>, model: ShellModel, wrap: (message: Shell
               .attr('title', thread.title)
               .on(
                 'click',
-                wrap(
-                  ShellMessage.GotThreadListMessage({ message: ThreadListMessage.Selected({ threadId: thread.threadId, title: thread.title, newTab: false }) }),
-                ),
+                ShellMessage.GotThreadListMessage({ message: ThreadListMessage.Selected({ threadId: thread.threadId, title: thread.title, newTab: false }) }),
               )
               .children(h.span.class(truncate).children(thread.title)),
           )),
     )
 }
 
-/** The phone's app menu: a drawer from the left, since a phone draws no rail. */
-export const sidebarView = <M>(h: Html.H<M>, model: ShellModel, wrap: (message: ShellMessage) => M) =>
+/**
+ * The phone's app menu: a drawer from the left, since a phone draws no rail. `foot` is the rail foot's slot drawn as
+ * rows (`shell.rail-foot`): the same items the left rail's foot shows on a wide screen.
+ */
+export const sidebarView = (h: Html.H<ShellMessage>, model: ShellModel, foot: View.Content<ShellMessage, KernelClient>) =>
   h.aside
     .attr('id', 'sidebar')
     .class(classes(shellStyles.sidebar, phoneTargets))
     .attr('aria-label', 'Menu')
-    .on('keydown', ({ key }) => (key === 'Escape' && model.sidebarOpen ? wrap(ShellMessage.ClosedSidebar()) : undefined), { preventDefault: true })
+    .on('keydown', ({ key }) => (key === 'Escape' && model.sidebarOpen ? ShellMessage.ClosedSidebar() : undefined), { preventDefault: true })
     .children(
       h.div.class(shellStyles.sidebarHead).children(
         h.span.class(shellStyles.brand).children('maocode'),
@@ -54,7 +57,7 @@ export const sidebarView = <M>(h: Html.H<M>, model: ShellModel, wrap: (message: 
           label: 'Close menu',
           icon: 'close',
           variant: 'icon',
-          onClick: wrap(ShellMessage.ClosedSidebar()),
+          onClick: ShellMessage.ClosedSidebar(),
           className: shellStyles.drawerOnly,
         }),
       ),
@@ -64,11 +67,11 @@ export const sidebarView = <M>(h: Html.H<M>, model: ShellModel, wrap: (message: 
           label: 'New thread',
           icon: 'plus',
           variant: 'ghost',
-          onClick: wrap(ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } })),
+          onClick: ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } }),
           id: 'drawer-new-thread',
           className: shellStyles.settingsButton,
         }).attr('data-drawer-row', 'new-thread'),
-        drawerThreads(h, model, wrap),
-        ...ShellChrome.appControls(h, model, { compact: false, wrap }),
+        drawerThreads(h, model),
+        foot,
       ),
     )

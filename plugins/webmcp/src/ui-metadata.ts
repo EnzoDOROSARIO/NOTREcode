@@ -15,3 +15,19 @@ export const settingsSection = {
   title: 'WebMCP',
   source: { _tag: 'Island', module: '@maocode/webmcp/ui/settings' },
 } satisfies UiContribution
+
+/**
+ * The left rail foot's Pair WebMCP (owner round 6, item 2): a command item the page draws as one of its own rail buttons
+ * (a row of the phone's menu); a press shows this tab's pairing (`page.webmcp.pair`), or brings its strip back once
+ * paired. Rank 400: after the inbox's Notifications (300), before the theme switch (500).
+ */
+export const pairLauncher = {
+  _tag: 'SlotItem',
+  plugin: 'webmcp',
+  slot: 'shell.rail-foot',
+  id: 'pair-webmcp',
+  title: 'Pair WebMCP',
+  icon: 'tab',
+  rank: 400,
+  source: { _tag: 'Command', command: 'page.webmcp.pair', input: {} },
+} satisfies UiContribution

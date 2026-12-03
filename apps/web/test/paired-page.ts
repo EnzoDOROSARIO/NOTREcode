@@ -27,10 +27,9 @@ export const pageCaller = (page: Page) =>
 const pairPage = (page: Page, viewport: Viewport) =>
   Effect.gen(function* () {
     yield* openMenu(page, viewport)
+    // The menu's row puts the phone's menu away as it pairs, as every rail-foot command does.
     yield* click(page, 'button', 'Pair WebMCP')
-    const pairing = yield* Effect.promise(() => page.locator('#webmcp-pairing-id').innerText())
-    if (viewport.width < 768) yield* click(page, 'button', 'Close menu')
-    return pairing
+    return yield* Effect.promise(() => page.locator('#webmcp-pairing-id').innerText())
   })
 
 const pairedWith = (page: Page, viewport: Viewport, caller: Effect.Effect<ReturnType<typeof callerAt>>) =>

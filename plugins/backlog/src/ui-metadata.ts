@@ -17,3 +17,19 @@ export const readyPanel = {
   multiple: false,
   source: { _tag: 'Island', module: '@maocode/backlog/ui/ready' },
 } satisfies UiContribution
+
+/**
+ * The left rail foot's Board (owner round 6, item 2): a command item, so the page draws it as one of its own 30 px rail
+ * buttons (a row of the phone's menu) on the first frame, and a press runs `page.board.open`. Only an enabled plugin
+ * contributes, so turning the backlog off takes the button with it. Rank 100: above the page's Install (200).
+ */
+export const boardLauncher = {
+  _tag: 'SlotItem',
+  plugin: 'backlog',
+  slot: 'shell.rail-foot',
+  id: 'open-board',
+  title: 'Board',
+  icon: 'panel',
+  rank: 100,
+  source: { _tag: 'Command', command: 'page.board.open', input: {} },
+} satisfies UiContribution

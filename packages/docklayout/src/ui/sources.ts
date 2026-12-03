@@ -7,7 +7,7 @@ import type { PluginModuleEffectUi } from '@maocode/web-plugin/module'
 import { PluginUrl } from '@maocode/web-plugin/url'
 import type { DialogBusy, DialogDecision, DialogHost, DialogRequest } from '@maocode/ui-control/dialog'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
-import { type UiContribution, uiModule, UiModuleUnavailable } from '@maocode/runtime-contracts/ui'
+import { type UiContribution, uiModule, UiModuleUnavailable, type UiSource } from '@maocode/runtime-contracts/ui'
 import type { Invoke } from '../store.ts'
 import type { Body, PanelKind, Registry, SlotItem } from './body.ts'
 import { decodeFrameRequest, encodeFrameReply, type FrameReply, type FrameTheme } from './frame-protocol.ts'
@@ -16,7 +16,7 @@ import { decodeFrameRequest, encodeFrameReply, type FrameReply, type FrameTheme 
  * How plugin UI reaches the layout (`plans/work/effect-ui-phase4.md` §6): a `Builtin`
  * resolves from the page's own lazy imports, a `Module` is read with `ui.module` and imported, an `Island` comes from
  * the page's generated loader, and a `Frame` is a sandboxed iframe that reaches the kernel only through `postMessage`.
- * Every one becomes a `Body` the layout draws as a child component.
+ * Every one becomes a `Body` the layout draws as a child component; a slot item's `Command` loads nothing and stays data.
  */
 
 /** What `api.toast` shows: one line the page keeps on screen for a few seconds (one toast at a time). */
@@ -377,8 +377,7 @@ const registerContributions = <R>(options: {
   const read = (plugin: string, path: string) =>
     // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- the registry's loaders are Promises: the kernel call leaves Effect here.
     Effect.runPromise(options.invoke(uiModule, { plugin, path }).pipe(Effect.map(file => file.source)))
-  const loader = (entry: Extract<UiContribution, { readonly _tag: 'PanelKind' | 'SlotItem' }>) => (): Promise<Body<R | IslandParams>> => {
-    const source = entry.source
+  const loader = (entry: Extract<UiContribution, { readonly _tag: 'PanelKind' | 'SlotItem' }>, source: UiSource) => (): Promise<Body<R | IslandParams>> => {
     switch (source._tag) {
       case 'Builtin': {
         const builtin = options.builtins[source.id]
@@ -427,13 +426,15 @@ const registerContributions = <R>(options: {
    */
   const kindOf = (entry: Extract<UiContribution, { readonly _tag: 'PanelKind' }>): PanelKind<R | IslandParams> => {
     const { _tag, source: _source, icon, ...carried } = entry
-    const kind: PanelKind<R | IslandParams> = { ...carried, body: loader(entry) }
+    const kind: PanelKind<R | IslandParams> = { ...carried, body: loader(entry, entry.source) }
     const mask = iconOf(icon)
     return mask === undefined ? kind : { ...kind, icon: mask }
   }
   const itemOf = (entry: Extract<UiContribution, { readonly _tag: 'SlotItem' }>): SlotItem<R | IslandParams> => {
-    const { _tag, source: _source, icon, ...carried } = entry
-    const item: SlotItem<R | IslandParams> = { ...carried, body: loader(entry) }
+    const { _tag, source, icon, ...carried } = entry
+    // A command item loads nothing: the host draws its control and runs the command it names.
+    const item: SlotItem<R | IslandParams> =
+      source._tag === 'Command' ? { ...carried, command: { command: source.command, input: source.input } } : { ...carried, body: loader(entry, source) }
     const mask = iconOf(icon)
     return mask === undefined ? item : { ...item, icon: mask }
   }

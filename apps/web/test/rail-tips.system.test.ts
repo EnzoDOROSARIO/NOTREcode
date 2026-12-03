@@ -1,14 +1,36 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { openSession, platform, seeAttached, type Viewport } from './dev-session.ts'
+import type { Page } from '@playwright/test'
+import { maoCli, openMenu, openSession, platform, seeAttached, seeGone, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * DSH's rail foot (owner round 4, r4-img3/4): 30 px icon controls, each named by a dark tip beside the rail on hover and
- * on keyboard focus, drawn in the top layer (`shell/tips.ts`).
+ * on keyboard focus, drawn in the top layer (`shell/tips.ts`). Since owner round 6 (item 2, r6-img3) the foot is the
+ * `shell.rail-foot` slot under a hairline: the shell's own items (Install, theme, Settings, connection) and the plugins'
+ * command items between them by rank (the backlog's Board, the inbox's Notifications), each gone with its plugin.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
+const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 const tip = '[data-shell-tip]'
+
+/** The foot's items in the order they draw, with the ids their wrappers carry (`data-ui-item`). */
+const footItems = (page: Page) =>
+  Effect.promise(() =>
+    page
+      .locator('[data-rail-foot] [data-ui-region="shell.rail-foot"] > [data-ui-item]')
+      .evaluateAll(nodes => nodes.map(node => node.getAttribute('data-ui-item'))),
+  )
+
+/** Hovers a foot control and reads the tip it shows. */
+const tipOf = (page: Page, selector: string) =>
+  Effect.promise(async () => {
+    await page.mouse.move(640, 400)
+    await page.locator(tip).waitFor({ state: 'hidden', timeout: 5_000 })
+    await page.locator(selector).hover()
+    await page.locator(tip).waitFor({ state: 'visible', timeout: 5_000 })
+    return page.locator(tip).textContent()
+  })
 
 describe('web: the rail foot tips', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -38,6 +60,72 @@ describe('web: the rail foot tips', () => {
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium.
       60_000,
+    )
+
+    it.effect(
+      'is a slot: the backlog and inbox launchers draw by rank under a hairline while their plugins are on, and none while off',
+      () =>
+        Effect.gen(function* () {
+          const { open, home, paths, pageErrors } = yield* openSession('[]')
+          // Off: the backlog is off on a fresh home, and the inbox is turned off here. Neither contributes a button.
+          yield* maoCli(home, ['plugins', 'disable', 'inbox'])
+          const off = yield* open(desktop)
+          yield* seeAttached(off, '[data-plugins="loaded"] [data-rail-foot] #open-settings')
+          assert.strictEqual(yield* Effect.promise(() => off.locator('#open-board, #open-notifications').count()), 0, 'no launcher while its plugin is off')
+          yield* Effect.promise(() => off.close())
+
+          yield* maoCli(home, ['plugins', 'enable', 'backlog'])
+          yield* maoCli(home, ['plugins', 'enable', 'inbox'])
+          const page = yield* open(desktop)
+          yield* seeAttached(page, '[data-rail-foot] #open-board')
+          yield* seeAttached(page, '[data-rail-foot] #open-notifications')
+          const order = (yield* footItems(page)).filter(
+            id => id === 'open-board' || id === 'open-notifications' || id === 'core:theme' || id === 'core:settings',
+          )
+          assert.deepStrictEqual(order, ['open-board', 'open-notifications', 'core:theme', 'core:settings'], 'the launchers by rank, before the shell’s own')
+          // DSH's hairline over the foot, and every control the same 30 px square.
+          const foot = yield* Effect.promise(() => page.locator('[data-rail-foot]').evaluate(node => getComputedStyle(node).borderTopWidth))
+          assert.strictEqual(foot, '1px', 'a hairline above the foot')
+          for (const id of ['#open-board', '#open-notifications', '#open-settings']) {
+            const box = yield* Effect.promise(() => page.locator(id).boundingBox())
+            assert.strictEqual(Math.round(box?.width ?? 0), 30, `${id} is a 30 px control`)
+          }
+          assert.strictEqual(yield* tipOf(page, '#open-board'), 'Board')
+          assert.strictEqual(yield* tipOf(page, '#open-notifications'), 'Notifications')
+          yield* paths.shoot(page, 'rail-foot/rail-foot-desktop.png')
+          // A press runs the plugin's command: the board opens over the page.
+          yield* Effect.promise(() => page.locator('#open-board').click())
+          yield* seeVisible(page, '#backlog')
+          yield* Effect.promise(() => page.close())
+
+          // A phone draws no rail: the same items are the menu drawer's rows, in words.
+          const small = yield* open(phone)
+          yield* openMenu(small, phone)
+          yield* seeVisible(small, '#sidebar #open-board')
+          yield* seeVisible(small, '#sidebar #open-notifications')
+          const rows = yield* Effect.promise(() =>
+            small
+              .locator('#sidebar #open-board, #sidebar #open-notifications, #sidebar #open-settings')
+              .evaluateAll(nodes => nodes.map(node => ({ id: node.id, words: node.textContent, height: node.getBoundingClientRect().height }))),
+          )
+          assert.deepStrictEqual(
+            rows.map(row => [row.id, row.words]),
+            [
+              ['open-board', 'Board'],
+              ['open-notifications', 'Notifications'],
+              ['open-settings', 'Settings'],
+            ],
+          )
+          for (const row of rows) assert.isAtLeast(row.height, 44, `${row.id} is a 44 px row under a finger`)
+          yield* paths.shoot(small, 'rail-foot/rail-foot-phone.png')
+          // The row puts the menu away for what it opened.
+          yield* Effect.promise(() => small.locator('#sidebar #open-notifications').click())
+          yield* seeAttached(small, '[data-sidebar="closed"]')
+          yield* seeGone(small, '[data-sidebar="open"]')
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: one dev process, three CLI calls and three Chromium pages.
+      120_000,
     )
   })
 })

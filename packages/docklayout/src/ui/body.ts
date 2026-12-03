@@ -1,6 +1,6 @@
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { Option, Schema } from 'effect'
-import type { UiContribution, ToolView } from '@maocode/runtime-contracts/ui'
+import type { SlotCommand, UiContribution, ToolView } from '@maocode/runtime-contracts/ui'
 import { Params, slotItemKey } from './params.ts'
 
 /**
@@ -59,10 +59,13 @@ export interface PanelKind<R = never> extends Contributing<'PanelKind'> {
   readonly body?: () => Promise<Body<R>>
 }
 
-/** An item in a named slot: the contribution's own fields (`slot`, `id`, `title`, its icon and `before`/`after`/`rank`) plus its body. */
-export interface SlotItem<R = never> extends Contributing<'SlotItem'> {
-  readonly body: () => Promise<Body<R>>
-}
+/**
+ * An item in a named slot: the contribution's own fields (`slot`, `id`, `title`, its icon and `before`/`after`/`rank`)
+ * plus its body, or the page command it runs (a `Command` source): the host draws a command item as its own control, so
+ * the layout's own slots leave it out.
+ */
+export type SlotItem<R = never> = Contributing<'SlotItem'> &
+  ({ readonly body: () => Promise<Body<R>>; readonly command?: undefined } | { readonly command: Omit<SlotCommand, '_tag'>; readonly body?: undefined })
 
 export interface Registry<R = never> {
   readonly registerKind: (kind: PanelKind<R>) => () => void

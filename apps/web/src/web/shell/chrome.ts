@@ -1,13 +1,14 @@
 import { Component } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import type { BudgetMetric } from '@maocode/budgets/contracts'
+import { identity, type Schema } from 'effect'
 import { classes } from '../design/common.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { css } from '../design/css.ts'
 import { scopedId } from '../id-scope.ts'
 import { iconMasks } from '../icons.ts'
 import { themeFacts } from '../views/theme-facts.ts'
-import { BacklogMessage, type BudgetsModel } from './chrome-parts.ts'
+import type { BudgetsModel } from './chrome-parts.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { ThemeMessage } from './theme-part.ts'
 
@@ -33,7 +34,7 @@ export const shellStyles = {
     display: 'none',
     phone: { '[data-sidebar="open"] &': { position: 'fixed', inset: 0, zIndex: 10, display: 'block', backgroundColor: 'scrim' } },
   }),
-  // The phone's app menu (Settings, Board, Install, theme, connection), a drawer from the left; the sidebars are docks.
+  // The phone's app menu (New thread, threads, then the rail foot's items as rows), a drawer from the left; the sidebars are docks.
   sidebar: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -67,6 +68,17 @@ export const shellStyles = {
   settingsButton: css.class({ flex: 1, minWidth: 0, justifyContent: 'flex-start' }),
   menuList: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 0.5, padding: 1 }),
   railButton: css.class({ justifyContent: 'center' }),
+  // DSH's rail foot (owner round 6, r6-img3): a hairline over the column of controls.
+  railFoot: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 0.5,
+    padding: 1,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+  }),
   threadsPanel: css.class({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }),
   settingsActions: css.class({ display: 'flex', alignItems: 'center', gap: 0.5 }),
   settingsTab: css.class({ boxSizing: 'border-box', height: '100%', overflowY: 'auto', padding: 3, phone: { padding: 2 } }),
@@ -175,20 +187,24 @@ const shellButton = <M>(
   h: Html.H<M>,
   options: {
     readonly label: string
-    readonly icon?: keyof typeof iconMasks
+    readonly icon?: keyof typeof iconMasks | undefined
+    /** A glyph already resolved to its mask class (a plugin item's `icon`), in place of `icon`. */
+    readonly mask?: string | undefined
     readonly variant: ButtonVariant
     readonly onClick: M
     readonly id?: string
     readonly className?: string
   },
-) =>
-  (options.id === undefined ? h.button : h.button.key(options.id))
+) => {
+  const mask = options.mask ?? (options.icon === undefined ? undefined : iconMasks[options.icon])
+  return (options.id === undefined ? h.button : h.button.key(options.id))
     .attr('type', 'button')
     .attr('id', options.id)
     .attr('aria-label', options.variant === 'icon' || options.variant === 'iconHeader' ? options.label : undefined)
     .class(classes(buttonClasses[options.variant], options.className ?? ''))
     .on('click', options.onClick)
-    .children(...(options.icon === undefined ? [] : [h.span.attr('aria-hidden', 'true').children(h.span.class(iconMasks[options.icon]))]), options.label)
+    .children(...(mask === undefined ? [] : [h.span.attr('aria-hidden', 'true').children(h.span.class(mask))]), options.label)
+}
 
 const ThemeSwitchChild = Component.lazy('ThemeSwitch', () => import('../views/theme-component.ts').then(module => module.ThemeSwitch))
 
@@ -214,93 +230,70 @@ const themeSwitch = <M>(h: Html.H<M>, model: ShellModel, options: { readonly com
     )
 }
 
+/** A plugin's command item, as the registry holds it (`SlotItem.command`): its words, its glyph and the command it runs. */
+export interface CommandItem {
+  readonly id: string
+  readonly title?: string | undefined
+  /** The glyph's mask class, resolved from the contribution's `icon`. */
+  readonly icon?: string | undefined
+  readonly command: { readonly command: string; readonly input: Readonly<Record<string, Schema.Json>> }
+}
+
+type FootH = Html.H<ShellMessage>
+
 /**
- * The app's own controls: the Board (while the backlog plugin is on), Install, the theme switch, Settings and the
- * connection dot. The left rail's foot on a wide screen (`compact`), the phone's menu otherwise.
+ * One control of the rail's foot, the shell's or a plugin's command item: DSH's 30 px square (owner round 4) with its
+ * tip beside the rail (`compact`), or a worded row of the phone's menu (`title` names it there). A finger still gets
+ * 44 px. Its `title` is its words and its tip, unless `tip` says more. The press runs the control's page command (golden
+ * rule 12), so a click, a palette row and an agent's `page.*` tool take one path.
  */
-const appControls = <M>(h: Html.H<M>, model: ShellModel, options: { readonly compact: boolean; readonly wrap: (message: ShellMessage) => M }) => {
-  // DSH's rail foot is a column of 30 px squares (owner round 4); a finger still gets 44 px.
-  const variant = options.compact ? 'iconHeader' : 'ghost'
-  const width = options.compact ? shellStyles.railButton : shellStyles.settingsButton
-  // An icon-only control names itself in DSH's tip beside the rail (`tips.ts`); a menu row already says it in words.
-  const named = <B extends { attr: (name: string, value: string | undefined) => B }>(button: B, words: string) =>
-    options.compact ? button.attr('data-tip', words).attr('data-tip-side', 'right') : button.attr('title', words)
-  return [
-    // The Board only while the backlog plugin is on: turning it on is a Settings › Plugins switch.
-    model.enabledPlugins.includes('backlog')
-      ? named(
-          shellButton(h, {
-            label: 'Board',
-            icon: 'panel',
-            variant,
-            onClick: options.wrap(ShellMessage.GotBacklogMessage({ message: BacklogMessage.Opened() })),
-            id: 'open-board',
-            className: width,
-          }).attr('aria-controls', 'backlog'),
-          'Board',
-        )
-      : null,
+const commandButton = (h: FootH, item: CommandItem, options: { readonly compact: boolean; readonly tip?: string }) => {
+  const label = item.title ?? item.id
+  const tip = options.tip ?? label
+  const button = shellButton(h, {
+    label,
+    mask: item.icon,
+    variant: options.compact ? 'iconHeader' : 'ghost',
+    onClick: ShellMessage.PressedCommand({ command: { id: item.command.command, input: item.command.input } }),
+    id: item.id,
+    className: options.compact ? shellStyles.railButton : shellStyles.settingsButton,
+  })
+  return options.compact ? button.attr('data-tip', tip).attr('data-tip-side', 'right') : button.attr('title', tip)
+}
+
+const noInput = {}
+
+/**
+ * The shell's own items of the rail's foot (`shell.rail-foot`, `regions.ts`), by core id: Install while the browser offers
+ * it, the theme switch, Settings and the connection dot. The plugins' launchers (Board, Notifications, Pair WebMCP) are
+ * their own command items between them. The left rail's foot on a wide screen (`compact`), the phone's menu otherwise.
+ */
+const footControls = (h: FootH, model: ShellModel, options: { readonly compact: boolean }) => ({
+  'core:install': () =>
     model.installable
-      ? named(
-          shellButton(h, {
-            label: 'Install',
-            icon: 'install',
-            variant,
-            onClick: options.wrap(ShellMessage.PressedInstall()),
-            id: 'install-app',
-            className: width,
-          }),
-          'Install maocode as an app',
+      ? commandButton(
+          h,
+          { id: 'install-app', title: 'Install', icon: iconMasks.install, command: { command: 'page.app.install', input: noInput } },
+          { ...options, tip: 'Install maocode as an app' },
         )
       : null,
-    model.enabledPlugins.includes('inbox')
-      ? named(
-          shellButton(h, {
-            label: 'Notifications',
-            icon: 'bell',
-            variant,
-            onClick: options.wrap(ShellMessage.OpenedNotificationInbox()),
-            id: 'open-notifications',
-            className: width,
-          }),
-          'Notifications',
-        )
-      : null,
-    model.enabledPlugins.includes('webmcp') && !model.webmcpRequested
-      ? named(
-          shellButton(h, {
-            label: 'Pair WebMCP',
-            icon: 'tab',
-            variant,
-            onClick: options.wrap(ShellMessage.WebMcpPairRequested()),
-            id: 'pair-webmcp',
-            className: width,
-          }).attr('data-drawer-row', 'pair-webmcp'),
-          'Pair WebMCP',
-        )
-      : null,
-    themeSwitch(h, model, options),
-    named(
-      shellButton(h, {
-        label: 'Settings',
-        icon: 'settings',
-        variant,
-        onClick: options.wrap(ShellMessage.OpenedSettings()),
-        id: 'open-settings',
-        className: width,
-      }).attr('aria-haspopup', 'dialog'),
-      'Settings',
-    ),
-    // The dot is the readiness hook (`#connection[data-status]`) and a glance, not an announcement: the status strip
-    // under the panel header is the one place that says it in words (WW6).
+  'core:theme': () => themeSwitch(h, model, { compact: options.compact, wrap: identity }),
+  'core:settings': () =>
+    commandButton(
+      h,
+      { id: 'open-settings', title: 'Settings', icon: iconMasks.settings, command: { command: 'page.settings.open', input: noInput } },
+      options,
+    ).attr('aria-haspopup', 'dialog'),
+  // The dot is the readiness hook (`#connection[data-status]`) and a glance, not an announcement: the status strip
+  // under the panel header is the one place that says it in words (WW6).
+  'core:connection': () =>
     h.span
       .attr('id', 'connection')
       .class(connectionDot(model.status))
       .attr('data-status', model.status)
       .attr('title', `Connection ${model.status}`)
       .attr('aria-hidden', 'true'),
-  ]
-}
+})
 
 /** The phone's way to the app menu drawer; hidden on a wide screen, where the sidebar is a column. */
 const drawerButton = <M>(h: Html.H<M>, model: ShellModel, options: { readonly id: string; readonly wrap: (message: ShellMessage) => M }) =>
@@ -460,7 +453,8 @@ export class ShellChrome {
   static readonly panelToggle = panelToggle
   static readonly sidebarTop = sidebarTop
   static readonly button = shellButton
-  static readonly appControls = appControls
+  static readonly footControls = footControls
+  static readonly commandButton = commandButton
   static readonly drawerButton = drawerButton
   static readonly budgetIndicator = budgetIndicator
 }

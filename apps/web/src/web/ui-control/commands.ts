@@ -62,6 +62,10 @@ const specs = {
   'picker.open': { affects: [Overlays], when: focused },
   'picker.effort': { affects: [`items.${WebItems.effort}`], when: focused },
   'settings.open': { affects: [Overlays] },
+  // The rail foot's launchers (`shell.rail-foot`): the board sheet, the browser's install prompt, the WebMCP strip.
+  'board.open': { affects: [Overlays] },
+  'app.install': { affects: ['install'] },
+  'webmcp.pair': { affects: [`items.${WebItems.webmcp}`] },
   'settings.tab': { affects: [Overlays, Tabs] },
   'settings.profiles': { affects: [Overlays] },
   'settings.section': { affects: [Overlays] },

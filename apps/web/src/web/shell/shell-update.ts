@@ -472,8 +472,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, installable: false }, [PromptInstall.make({})])
       case 'AnsweredInstall':
         return step({ ...model, installable: message.outcome === 'unavailable' ? false : model.installable })
-      case 'OpenedNotificationInbox':
-        return step({ ...model, sidebarOpen: false }, [OpenedIslandPanel.make({ kind: 'notification-inbox', params: {} })])
       case 'OpenedSettings':
         return openSettings({ ...model, sidebarOpen: false })
       case 'OpenedSettingsTab':
@@ -562,6 +560,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const ran = runCommand({ ...model, palette: { ...paletteInitial, revision: model.palette.revision }, picker: pickerInitial }, message.command)
         return ran.model.palette.open ? ran : step(ran.model, [...ran.commands, focusComposer(model)])
       }
+      // A control's press keeps the focus where it was (a dialog it opens gives it back there); the phone's menu holding the
+      // control makes way for what it opened.
+      case 'PressedCommand':
+        return runCommand({ ...model, sidebarOpen: false }, message.command)
       case 'GotThreadsMessage': {
         const item = model.threads[message.key]
         if (item === undefined) return step(model)

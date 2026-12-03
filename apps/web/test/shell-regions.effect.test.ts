@@ -2,11 +2,17 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
+import { boardLauncher } from '@maocode/backlog/ui-metadata'
 import { LayoutMessage } from '@maocode/docklayout'
+import { PluginUi } from '@maocode/docklayout/sources'
+import { notificationsLauncher } from '@maocode/inbox/ui-metadata'
 import { UiContribution } from '@maocode/runtime-contracts/ui'
+import { pairLauncher } from '@maocode/webmcp/ui-metadata'
 import type { Body } from '@maocode/docklayout/ui/body'
 import { IslandEvents } from '@maocode/web-plugin'
 import { Effect, Schema } from 'effect'
+import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
+import { iconMasks, isMask } from '../src/web/icons.ts'
 import { coreRegionItems, ShellRegions } from '../src/web/shell/regions.ts'
 import { ThreadRegions } from '../src/web/shell/thread/thread-regions.ts'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
@@ -30,7 +36,7 @@ const regions = {
   'shell.scrim': ['core:scrim'],
   'shell.notices': ['core:connection', 'core:webmcp'],
   'shell.empty-main': ['core:new-thread'],
-  'shell.rail-foot': ['core:app-controls'],
+  'shell.rail-foot': ['core:install', 'core:theme', 'core:settings', 'core:connection'],
   'shell.phone-lead': ['core:drawer-button'],
   'shell.threads': ['core:thread-list', 'core:sidebar-sections'],
   'shell.phone-landing': ['core:thread-list'],
@@ -39,6 +45,9 @@ const regions = {
 } as const
 
 const names = Object.keys(regions)
+
+/** The rail foot's core items leave ranks free for the plugins' launchers between them (Board 100, Notifications 300, Pair 400). */
+const railFootRanks = [200, 500, 600, 700]
 
 /** Every region the page names: the shell's, then the thread tab's own (the panel's three, `thread-regions.ts`). */
 const pageNames = [...names, ...Object.values(ThreadRegions)]
@@ -165,6 +174,51 @@ describe('the shell’s regions as slots', () => {
     }).pipe(Effect.scoped),
   )
 
+  it.effect('draws the plugins’ rail foot launchers between the shell’s own items, by rank, on the rail and in the phone’s menu', () =>
+    Effect.gen(function* () {
+      const registry = shellRegistry()
+      // The three plugins' own entries, registered the way the page registers what `ui.contributions` lists.
+      const scene = yield* SceneKernel.make({ scene: 'rail-foot', fixtures: [] })
+      PluginUi.registerContributions({
+        registry,
+        entries: [pairLauncher, notificationsLauncher, boardLauncher],
+        builtins: {},
+        invoke: scene.client.invoke,
+        icons: name => (isMask(name) ? iconMasks[name] : undefined),
+      })
+      const page = yield* bootShell({ registry })
+      yield* appeared(page.element, '#thread-title')
+      const foot = ['open-board', 'core:install', 'open-notifications', 'pair-webmcp', 'core:theme', 'core:settings', 'core:connection']
+      yield* appeared(page.element, '[data-rail-foot] #open-board')
+      assert.deepStrictEqual(items(page.element, 'shell.rail-foot'), foot, 'Board, Install, Notifications, Pair WebMCP, theme, Settings, connection')
+      conform(page.element)
+      const board = page.element.querySelector('[data-rail-foot] #open-board')
+      assert.strictEqual(board?.getAttribute('data-tip'), 'Board', 'its title is its tip')
+      assert.strictEqual(board?.getAttribute('data-tip-side'), 'right', 'the tip sits beside the rail')
+      assert.strictEqual(board?.getAttribute('aria-label'), 'Board')
+      assert.strictEqual(board?.querySelector('[aria-hidden="true"] > span')?.className, iconMasks.panel, 'its icon is the mask its contribution names')
+      // A press runs the command the item names, as the palette's row does.
+      if (board instanceof HTMLElement) board.click()
+      yield* until(page.element, () => page.model().backlog.open)
+
+      // A phone draws no rail: the same items are its menu's rows, in the same order.
+      page.root.send(ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))
+      page.root.send(ShellMessage.ToggledSidebar())
+      yield* appeared(page.element, '#sidebar #open-notifications')
+      const menu = [...page.element.querySelectorAll('#sidebar [data-ui-region="shell.rail-foot"] > [data-ui-item]')].map(item =>
+        item.getAttribute('data-ui-item'),
+      )
+      assert.deepStrictEqual(menu, foot)
+      const row = page.element.querySelector('#sidebar #open-notifications')
+      assert.isNull(row?.getAttribute('data-tip'), 'a menu row says its words instead of a tip')
+      assert.strictEqual(row?.getAttribute('title'), 'Notifications')
+      assert.include(row?.textContent ?? '', 'Notifications', 'a row says its words')
+      if (row instanceof HTMLElement) row.click()
+      yield* until(page.element, () => Object.values(page.model().panels.layout.panels).some(panel => panel.kind === 'notification-inbox'))
+      assert.isFalse(page.model().sidebarOpen, 'the menu makes way for what its row opened')
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('draws a phone’s drawer, scrim, lead control and landing list through their slots', () =>
     Effect.gen(function* () {
       const page = yield* bootShell()
@@ -207,8 +261,10 @@ describe('the shell’s region items as data', () => {
     })
     const summary = (items: ReadonlyArray<{ readonly slot: string; readonly id: string; readonly rank?: number | undefined }>) =>
       items.map(item => `${item.slot} ${item.id} ${String(item.rank)}`).sort()
-    // The rank is the order the shell drew them in: lowest first, one core item per step.
-    const expected = Object.entries(regions).flatMap(([slot, ids]) => ids.map((id, index) => ({ slot, id, rank: 100 * (index + 1) })))
+    // The rank is the order the shell drew them in: lowest first, one core item per step, or the gaps a region leaves.
+    const expected = Object.entries(regions).flatMap(([slot, ids]) =>
+      ids.map((id, index) => ({ slot, id, rank: slot === ShellRegions.railFoot ? railFootRanks[index] : 100 * (index + 1) })),
+    )
     assert.deepStrictEqual(summary(slots), summary(expected))
   })
 })

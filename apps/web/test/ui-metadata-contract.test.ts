@@ -1,12 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
+import { boardLauncher } from '@maocode/backlog/ui-metadata'
 import { bestOfPanel } from '@maocode/best-of/ui-metadata'
 import { subagentsPanel } from '@maocode/delegation/ui-metadata'
 import { UiContribution } from '@maocode/runtime-contracts/ui'
 import { dropsPanel } from '@maocode/drop/ui-metadata'
-import { pushSettingsSection } from '@maocode/inbox/ui-metadata'
+import { notificationsLauncher, pushSettingsSection } from '@maocode/inbox/ui-metadata'
 import { leftoversSettingsSection } from '@maocode/leftovers/ui-metadata'
 import { poolsPanel } from '@maocode/pools/ui-metadata'
 import { promptsPanel } from '@maocode/prompt-stash/ui-metadata'
+import { pairLauncher } from '@maocode/webmcp/ui-metadata'
 import { pullRequestPanel } from '@maocode/workspace-jj/ui-metadata'
 import { Schema } from 'effect'
 
@@ -40,6 +42,13 @@ const entries = [
   ['workspace-jj', pullRequestPanel],
 ] as const
 
+/** The left rail foot's plugin launchers (owner round 6, item 2): command items the page draws, with no view to load. */
+const launchers = [
+  ['backlog', boardLauncher],
+  ['inbox', notificationsLauncher],
+  ['webmcp', pairLauncher],
+] as const
+
 describe('ui-metadata entries', () => {
   it('are every ui-metadata entry the hand-written plugins ship, decoded by the contract', () => {
     for (const [plugin, entry] of entries) {
@@ -56,5 +65,23 @@ describe('ui-metadata entries', () => {
       assert.strictEqual(entry.plugin.length > 0, true, plugin)
       assert.strictEqual(entry.source._tag, 'Island', `${plugin} loads its view as an island`)
     }
+  })
+
+  it('decode the rail foot launchers as command items, each running a page command', () => {
+    for (const [plugin, entry] of launchers) {
+      const decoded = Schema.decodeUnknownSync(UiContribution)(JSON.parse(JSON.stringify(entry)))
+      assert.deepStrictEqual(decoded, entry, `${plugin}: ${entry.id} is not what the contract encodes`)
+      assert.strictEqual(entry.plugin, plugin)
+      assert.strictEqual(entry.slot, 'shell.rail-foot')
+      assert.match(entry.source.command, /^page\./u, `${plugin}'s launcher runs a page command`)
+    }
+  })
+
+  it('refuse a command on a panel kind and a command that is not a page command', () => {
+    const command = { _tag: 'Command', command: 'page.board.open', input: {} }
+    const panel = { _tag: 'PanelKind', plugin: 'demo', id: 'demo', title: 'Demo', source: command }
+    assert.isTrue(Schema.is(UiContribution)({ ...boardLauncher, source: command }), 'a slot item may be a command')
+    assert.isFalse(Schema.is(UiContribution)(panel), 'a panel has a view to load, never a command')
+    assert.isFalse(Schema.is(UiContribution)({ ...boardLauncher, source: { ...command, command: 'backlog.add' } }), 'an operation is not a page command')
   })
 })

@@ -155,7 +155,6 @@ export const ShellMessage = UiSchema.TaggedEnum({
   WebMcpPairEnded: { error: Schema.String },
   ToggledSidebar: {},
   ClosedSidebar: {},
-  OpenedNotificationInbox: {},
   OpenedSettings: {},
   /** Settings leaves its dialog and becomes a panel (a tab that splits, moves and docks). */
   OpenedSettingsTab: {},
@@ -183,6 +182,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PaletteRan: { action: PaletteAction },
   /** A palette row: the controller command it names (`ui-control/commands.ts`). */
   PaletteCommandRan: { command: PaletteCommand },
+  /** A control bound to a page command (the rail foot's buttons, a plugin's command item): it runs as a row's does. */
+  PressedCommand: { command: PaletteCommand },
   PaletteAnswered: { state: Schema.String },
   PaletteFailed: { message: Schema.String },
   LoadedShellActions: {},

@@ -38,13 +38,26 @@ export const knownSlots = [
  * that talks only through `postMessage` kernel calls filtered by the plugin's grants (isolated plugins). `Island`: a
  * bundled plugin's Effect UI component, loaded from its `./ui/*` package export when drawn.
  */
-export const UiSource = Schema.Union([
+const sources = [
   Schema.TaggedStruct('Builtin', { id: Schema.NonEmptyString }),
   Schema.TaggedStruct('Module', { path: Schema.NonEmptyString }),
   Schema.TaggedStruct('Island', { module: Schema.NonEmptyString }),
   Schema.TaggedStruct('Frame', { path: Schema.NonEmptyString }),
-])
+] as const
+export const UiSource = Schema.Union(sources)
 export type UiSource = typeof UiSource.Type
+
+/**
+ * A slot item with no code of its own: the page draws it as one of its own controls (a 30 px rail button, a row of the
+ * phone's menu) from the item's `title` and `icon`, and a press runs the page command (`page.*`, as a palette row runs
+ * one). It loads nothing, so it draws on the first frame, and the TUI, the palette and an agent read what it does from
+ * the data. Its `id` is the control's element id (`open-board`), so pick one that is unique on the page.
+ */
+const CommandSource = Schema.TaggedStruct('Command', {
+  command: Schema.String.check(Schema.isPattern(/^page\.[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)*$/)),
+  input: Schema.Record(Schema.String, Schema.Json),
+})
+export type SlotCommand = typeof CommandSource.Type
 
 const Ordering = {
   before: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -77,7 +90,7 @@ export const UiContribution = Schema.Union([
     title: Schema.optionalKey(Schema.String),
     icon: Schema.optionalKey(Schema.String),
     ...Ordering,
-    source: UiSource,
+    source: Schema.Union([...sources, CommandSource]),
   }),
   /**
    * How the timeline draws one tool's row, as data so the row draws with no chunk: its label and icon, the one line

@@ -1,3 +1,5 @@
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
+
 /**
  * Settings › Notifications as data, in the shape `ui.contributions` lists (`packages/docklayout/src/contracts.ts`, the
  * `SlotItem` variant of `UiContribution`).
@@ -30,3 +32,19 @@ export const pushSettingsSection = {
   title: 'Notifications',
   source: { _tag: 'Island', module: '@maocode/inbox/ui/push' },
 } satisfies PushSettingsSectionKind
+
+/**
+ * The left rail foot's Notifications (owner round 6, item 2): a command item the page draws as one of its own rail buttons
+ * (a row of the phone's menu); a press opens the Notifications panel (`page.panel.open`). Only an enabled inbox
+ * contributes it. Rank 300: after the page's Install (200), before WebMCP's Pair (400) and the theme switch (500).
+ */
+export const notificationsLauncher = {
+  _tag: 'SlotItem',
+  plugin: 'inbox',
+  slot: 'shell.rail-foot',
+  id: 'open-notifications',
+  title: 'Notifications',
+  icon: 'bell',
+  rank: 300,
+  source: { _tag: 'Command', command: 'page.panel.open', input: { kind: 'notification-inbox' } },
+} satisfies UiContribution

@@ -9,8 +9,8 @@ import type { ShellBodyRequirements, ShellRegistry } from './shell-layout.ts'
 
 /**
  * The plugins' UI on the shell's registry: what `ui.contributions` lists is registered through docklayout's `sources`,
- * replacing what an earlier connection registered. The enabled plugin ids come back too: the shell offers a plugin's
- * launcher (the backlog's Board) only while that plugin is on.
+ * replacing what an earlier connection registered; a plugin's launchers (the backlog's Board) are its own command items
+ * here, so a plugin that is off draws none. The enabled plugin ids come back too, for the palette's plugin views.
  */
 
 /**

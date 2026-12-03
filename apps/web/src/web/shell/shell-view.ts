@@ -127,6 +127,19 @@ export const makeShellView = (options: ShellViewOptions) => {
   const { region } = makeRegion({ registry })
 
   /**
+   * The rail foot's slot (`shell.rail-foot`): one item per control, the shell's and the plugins' in rank order. The left
+   * rail's foot draws them as 30 px squares (`compact`); a phone, which draws no rail, lists the same items as its menu's rows.
+   */
+  const railFoot = (h: H, model: ShellModel, options: { readonly compact: boolean }) =>
+    region(h, model, {
+      name: ShellRegions.railFoot,
+      input: {},
+      key: options.compact ? 'rail-foot' : 'menu-foot',
+      core: ShellChrome.footControls(h, model, options),
+      command: item => ShellChrome.commandButton(h, item, options),
+    })
+
+  /**
    * The thread list, its host publishing the shell's facts (the thread shown, the threads open in any panel). `compact`
    * is the phone's landing: the rows and the search, without the dock's sort and filter. The child reads its props at
    * mount, so the key names the variant.
@@ -582,7 +595,7 @@ export const makeShellView = (options: ShellViewOptions) => {
             name: ShellRegions.drawer,
             input: {},
             key: 'drawer',
-            core: { 'core:drawer': () => (model.panels.phone ? sidebarView(h, model, identity) : null) },
+            core: { 'core:drawer': () => (model.panels.phone ? sidebarView(h, model, railFoot(h, model, { compact: false })) : null) },
           }),
           region(h, model, {
             name: ShellRegions.scrim,
@@ -636,21 +649,14 @@ export const makeShellView = (options: ShellViewOptions) => {
                   side === 'left'
                     ? ShellChrome.sidebarTop(h, { collapsed: state.collapsed, toggle: toPanels(LayoutMessage.ToggledDock({ side: 'left' })), wrap: identity })
                     : null,
-                // The left rail's foot: the app's own controls (Settings, theme, Install, Board, connection).
+                // The left rail's foot: a hairline, then its slot's items (Install, the plugins' launchers, theme, Settings,
+                // connection).
                 railFoot: side =>
                   side === 'left'
-                    ? region(h, model, {
-                        name: ShellRegions.railFoot,
-                        input: {},
-                        key: 'rail-foot',
-                        core: {
-                          'core:app-controls': () =>
-                            h.div
-                              .class(shellStyles.menuList)
-                              .attr('data-rail-foot', '')
-                              .children(...ShellChrome.appControls(h, model, { compact: true, wrap: identity })),
-                        },
-                      })
+                    ? h.div
+                        .class(shellStyles.railFoot)
+                        .attr('data-rail-foot', '')
+                        .children(railFoot(h, model, { compact: true }))
                     : null,
                 // A thread panel draws its own drawer button; every other panel gets it before the phone's switcher.
                 phoneLead: panel =>

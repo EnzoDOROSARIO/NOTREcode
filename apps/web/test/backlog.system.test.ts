@@ -112,7 +112,7 @@ describe('web: backlog board', () => {
               yield* Effect.promise(() => page.locator('#open-board').waitFor({ state: 'visible', timeout: 5_000 }))
               const sizes = yield* Effect.promise(async () => ({
                 board: await page.locator('#open-board').boundingBox(),
-                sibling: await page.locator('[data-rail-foot] button[title="Notifications"]').boundingBox(),
+                sibling: await page.locator('[data-rail-foot] #open-notifications').boundingBox(),
                 rail: await page.locator('[data-rail-foot]').boundingBox(),
               }))
               if (sizes.board === null || sizes.sibling === null || sizes.rail === null)

@@ -6,7 +6,7 @@ import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
 import { Effect, Option, Schema } from 'effect'
 import { defaultOrigins, operations, pageCallOp, pageToolsOp, webmcpPage, webmcpTab, WebMcpOptions } from './contracts.ts'
 import { originAllowed } from './origins.ts'
-import { settingsSection } from './ui-metadata.ts'
+import { pairLauncher, settingsSection } from './ui-metadata.ts'
 import { makePageChannel } from './pages.ts'
 import { isWildcardHost, servedOriginPatterns } from './served.ts'
 
@@ -109,7 +109,8 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
         contribute(pageToolsOp).impl({ name: 'pairing', run: channel.tools }),
         contribute(pageCallOp).impl({ name: 'pairing', run: channel.call }),
         whenLoaded(exposures),
-        contributeUi({ plugin: 'webmcp', entries: [settingsSection] }),
+        // Settings › WebMCP and the rail foot's Pair WebMCP, a command item the page draws.
+        contributeUi({ plugin: 'webmcp', entries: [settingsSection, pairLauncher] }),
       ]
     }),
   })
