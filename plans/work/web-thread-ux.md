@@ -60,6 +60,7 @@ Each slice lands as `web-ux-<n>-<slug>`, with desktop + phone screenshots in `ap
 | 2   | Effort is a per-thread client choice sent as `agent.run { reasoningEffort }`, beside the model choice; unset sends none.       | `DECIDED` |
 | 3   | Branches popover and per-thread wake popover leave the header; branching returns as a per-message Fork (deferred, plans/31). | `DECIDED` |
 | 4   | The search icon in the header goes: ⌘K and `/` in the composer open the palette.                                              | `DECIDED` |
+| 5   | The page dialog is an alert dialog only for a destructive question (a danger choice): a press outside asks nothing. Any other question is a plain dialog that a press outside or Escape dismisses as Cancel (lead, 2026-12-03, as DSH). | `DECIDED` |
 
 ## Progress
 

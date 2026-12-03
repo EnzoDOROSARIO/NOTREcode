@@ -1,6 +1,6 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { AlertDialog } from '@effect/ui-kit'
+import { AlertDialog, type AlertDialogParts, Dialog } from '@effect/ui-kit'
 import { DialogChoice } from '@maocode/ui-control/dialog'
 import { Schema } from 'effect'
 import { classes, phoneTargets } from '../design/common.ts'
@@ -9,9 +9,9 @@ import { buttonClasses } from '../ui/button-classes.ts'
 
 /**
  * The page dialog's frame (DSH's confirm): the question a plugin or a view asked through `PageDialog`, its words, and
- * Cancel then the request's choices. A question has to be answered before going on, so it is an alert dialog: a press
- * outside asks nothing, Escape and Cancel answer `cancel`, and the caret starts on Cancel, never on a control that
- * deletes. A phone draws it as a bottom sheet with 44 px answers.
+ * Cancel then the request's choices, the caret on Cancel. As DSH: a question with a destructive choice is an alert dialog
+ * (a press outside asks nothing; Cancel or Escape answers `cancel`); any other is a plain dialog, which a press outside
+ * or Escape dismisses as `cancel`. A phone draws either as a bottom sheet with 44 px answers.
  *
  * A child of the shell root and a chunk of its own: it draws with the first question, so `@effect/ui-kit`'s dialog
  * machinery stays out of the entry (`test/bundle-budget.test.ts`). It stays mounted after it settles, so the closing
@@ -81,15 +81,15 @@ const PageDialogDef = Html.component({
 export const PageDialogView = PageDialogDef.make({
   init: () => ({}),
   update: { Answered: ($, { choice }) => $.emit(PageDialogEvents.Answered({ choice })) },
-  view: h =>
-    AlertDialog(h, {
+  view: h => {
+    const options = {
       props: { open: h.props.open, id: 'page-dialog-frame' },
       onEmit: {
         RequestedOpen: () => undefined,
         RequestedClose: () => PageDialogMessage.Answered({ choice: 'cancel' }),
         Settled: () => undefined,
       },
-      view: dialog =>
+      view: (dialog: AlertDialogParts) =>
         h.div.attr('data-page-dialog', '').children(
           dialog.portal(h.dialog)?.children(
             dialog.backdrop(h.div.class(styles.backdrop)),
@@ -126,5 +126,7 @@ export const PageDialogView = PageDialogDef.make({
             ),
           ),
         ),
-    }),
+    }
+    return h.props.choices.some(choice => choice.tone === 'danger') ? AlertDialog(h, options) : Dialog(h, options)
+  },
 })

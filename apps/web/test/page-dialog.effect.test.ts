@@ -92,4 +92,26 @@ describe('the page dialog', () => {
       yield* until(page.element, () => page.model().dialog === null)
     }).pipe(Effect.scoped),
   )
+
+  it.live('a destructive question is an alert dialog, any other a plain one', () =>
+    Effect.gen(function* () {
+      const page = yield* bootShell()
+      yield* booted(page)
+      const danger = yield* Effect.forkChild(pageDialogs.confirm(purgeQuestion))
+      const alert = yield* appeared(page.element, '#page-dialog-frame')
+      assert.strictEqual(alert.getAttribute('role'), 'alertdialog', 'a Purge for good asks as an alert dialog')
+      yield* pageDialogs.close()
+      yield* Fiber.join(danger)
+      const plain = yield* Effect.forkChild(
+        pageDialogs.confirm({ ...purgeQuestion, title: 'Revert to the previous version?', confirmLabel: 'Revert', tone: 'primary' }),
+      )
+      // A plain dialog is the native `<dialog>`'s own role: no alertdialog on it.
+      yield* until(page.element, () => {
+        const frame = page.element.querySelector('#page-dialog-frame')
+        return frame !== null && pageDialogs.pending() !== undefined && frame.getAttribute('role') !== 'alertdialog'
+      })
+      yield* pageDialogs.close()
+      assert.isFalse(yield* Fiber.join(plain))
+    }).pipe(Effect.scoped),
+  )
 })
