@@ -437,8 +437,8 @@ Answers: a new agent starts with `@default`'s tools (DECIDED); Notifications cou
 | Slice | State | Branch | Notes |
 | ----- | ----- | ------ | ----- |
 | J1    | ○     | | Annotations plugin: an Annotate button beside selected text (phone too), comment box, `N annotations` chip in a composer attachment slot plugins share, quotes in the sent message that jump back to the text; margin pins with one popover each instead of DSH's stacked ones (helper a1). |
-| J2    | ○     | | Show all N lines on long user messages; a timestamps plugin for messages, tool calls and the rail's hover card; older messages load as the person scrolls up (helper a2). |
-| J3    | ○     | | The goal banner above the composer (edit, pause, delete); every dock row shows its full text on hover or tap; rail-foot + and link; new agents inherit `@default`'s tools (helper a3). |
+| J2    | ◐     | `r11-a2` | A person's message over 12 lines folds with Show all N lines / Show less (`page.timeline.message.lines`); older messages load as the reader nears the top (sentinel 600 px, anchored, the row stays as the keyboard path); timeline slots `timeline.message.meta`, `timeline.tool.meta`, `timeline.rail.meta`; the `timestamps` plugin (on, `show`: absolute / relative / off) fills them; tool timing shows only the duration. Open: a long message with no line breaks does not fold. |
+| J3    | ◐     | `r11-a3` | The goal row moved from the shell into the goals plugin (`goals.row` dock item, live on `goals.watch`; edit, pause / resume, stop through the page dialog: goals have no delete); `stackReadable` shows a dock row's full text on hover (tip), tap or focus (unfolds); rail-foot link copies the server URL (`page.webapp.copyurl`, new `Copy` page-command kind); new agents get the optional plugin tools `@default` gets. DSH's `+` waits for rail folders (K5). |
 
 Resume here: integrate G5 (running), then a1-a3; then G1 and G6.
 
