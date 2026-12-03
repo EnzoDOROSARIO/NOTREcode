@@ -5,6 +5,10 @@ import type { KernelClient } from './client.ts'
 /** The parameters the host supplies to this instance, as text. */
 export class IslandParams extends Context.Service<IslandParams, Readonly<Record<string, string>>>()('maocode/web/IslandParams') {}
 
+/**
+ * What an island asks of the page that hosts it: open a panel (`OpenPanel`), or name its own tab (`TitleChanged`: the
+ * panel's title, kept with the layout and shown on its tab and its rail entry; `''` gives the kind's title back).
+ */
 export const IslandEvents = UiSchema.TaggedEnum({
   OpenPanel: {
     kind: Schema.String,
@@ -12,6 +16,7 @@ export const IslandEvents = UiSchema.TaggedEnum({
     /** Open it in a split beside the panel the island is drawn in (DSH's "Open beside"); a phone shows it in place. */
     beside: Schema.optionalKey(Schema.Boolean),
   },
+  TitleChanged: { title: Schema.String },
 })
 export type IslandEvents = typeof IslandEvents.Type
 

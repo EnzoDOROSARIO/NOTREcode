@@ -110,6 +110,11 @@ const lazyOnly = [
   '/lib0/',
   // The transcript's Mermaid fence owns the split Pele renderer.
   '/pele/',
+  // Effect's JSON Schema conversion: only a plugin's page command decodes its input with it, in the lazy action table.
+  '/effect/dist/JsonSchema.js',
+  '/effect/dist/SchemaRepresentation.js',
+  '/effect/dist/internal/schema/fromJsonSchemaDocument.js',
+  '/effect/dist/internal/schema/toJsonSchemaDocument.js',
   // The invite sheet's QR code (`plugins/invites`' `uqr`, a browser island): its own lazy chunk, never vendor.
   '/uqr/',
 ]

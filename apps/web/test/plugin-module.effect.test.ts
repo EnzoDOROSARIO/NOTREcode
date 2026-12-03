@@ -2,7 +2,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { createRegistry } from '@maocode/docklayout'
-import { panelRequestOf } from '@maocode/docklayout/ui/body'
+import { Bodies } from '@maocode/docklayout/ui/body'
 import { contributeUi, uiContributions } from '@maocode/runtime-contracts/ui'
 import { layoutPlugin } from '@maocode/docklayout/plugin'
 import { PluginUi } from '@maocode/docklayout/sources'
@@ -71,7 +71,7 @@ describe('plugin UI API', () => {
       assert.isDefined(island, 'the module loads as a body the layout keeps')
       if (island === undefined) return
       // What the component emits reaches the layout as the panel request the page's own islands send.
-      assert.deepStrictEqual(panelRequestOf(island, { _tag: 'OpenPanel', kind: 'thread', params: { threadId: 't1' } }), {
+      assert.deepStrictEqual(Bodies.panelRequestOf(island, { _tag: 'OpenPanel', kind: 'thread', params: { threadId: 't1' } }), {
         kind: 'thread',
         params: { threadId: 't1' },
       })

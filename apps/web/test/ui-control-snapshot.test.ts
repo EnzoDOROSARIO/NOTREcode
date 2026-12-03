@@ -118,7 +118,7 @@ describe('the web surface as a snapshot', () => {
   it('reads the Effect UI shell root’s Model unchanged: its first Model, and one thread tab on it', async () => {
     const shell = makeShellUpdate({
       registry: createRegistry<ShellBodyRequirements>(),
-      shellActions: makeShellActions(Effect.succeed([])),
+      shellActions: makeShellActions(Effect.succeed(() => [])),
       dialogs: makeDialogHost(),
     }).init('').model
     const empty = webUiSnapshot(shell, place, 0)

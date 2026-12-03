@@ -123,6 +123,7 @@ const opened = (vcs: VcsKind = 'jj') =>
     s.expectExact(LoadLog.make({ root: null, revset: '' }), LoadRoots.make(), ReadFocus.make())
     return s
       .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf(vcs), now }))
+      .emitted(VcsHistoryEvents.TitleChanged({ title: vcs === 'jj' ? 'Jujutsu' : 'Git' }))
       .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [{ root: '/work/app-threads/thread-1', label: 'thread-1' }] }))
       .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
   })
@@ -258,8 +259,20 @@ describe('History panel on Effect UI', () => {
       s.expect(Locator.attr('data-vcs-hint')).toHaveText(/--root <path>/)
       s.click(Locator.attr('data-vcs-action', 'refresh'))
       s.expectHas(LoadLog.make({ root: null, revset: '' }))
-      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now })).emitted(VcsHistoryEvents.TitleChanged({ title: 'Jujutsu' }))
       s.expect(Locator.attr('data-vcs-problem')).toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: the tab is named after the repository tool: Jujutsu, then Git when the picker names a git checkout', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('jj')
+      // Reading the same kind again names nothing new: the tab keeps its title.
+      s.click(Locator.attr('data-vcs-action', 'refresh'))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.expectNone()
+      s.click(Locator.attr('data-vcs-action', 'refresh'))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('git'), now })).emitted(VcsHistoryEvents.TitleChanged({ title: 'Git' }))
     }),
   )
 
@@ -301,7 +314,7 @@ describe('History panel on Effect UI', () => {
       // The focus can arrive before the log: the row is selected once the log holds it.
       s.resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: 'aaaa' }))
       s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
-      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now })).emitted(VcsHistoryEvents.TitleChanged({ title: 'Jujutsu' }))
       s.expectHas(ShowRevision.make({ root, changeId: 'aaaaaaaa' }))
       s.resolve(HtmlCommand.ScrollIntoView, { found: true })
       s.expect(Locator.inside(row('aaaaaaaa'), Locator.attr('role', 'option'))).toHaveAttribute('aria-selected', 'true')
@@ -314,7 +327,7 @@ describe('History panel on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(VcsHistoryNoDeps, {})
       s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
-      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now })).emitted(VcsHistoryEvents.TitleChanged({ title: 'Jujutsu' }))
       s.resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: 'zzzz' }))
       const around = 'ancestors(zzzz, 8) | descendants(zzzz, 8)'
       s.expectExact(LoadLog.make({ root: null, revset: around }))

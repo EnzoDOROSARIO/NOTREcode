@@ -44,7 +44,7 @@ export const makePluginContributions = (registry: ShellRegistry) => {
         title: 'Draft',
         plugin: 'drafts',
         icon: iconMasks.plan,
-        instanceKey: params => (typeof params['draftId'] === 'string' ? params['draftId'] : undefined),
+        params: ['draftId'],
       })
     if (!on && unregisterDraft !== undefined) {
       unregisterDraft()

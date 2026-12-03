@@ -58,7 +58,6 @@ const context: PaletteContext = {
   composerOpen: true,
   canSend: true,
   canAttach: true,
-  pluginPanels: ['processes'],
   enabledPlugins: [],
   pluginsLoaded: false,
 }
@@ -76,18 +75,18 @@ const tool: PaletteTool = {
 
 /** Every shape of row the palette can list: at rest, with a query, with an operation, and with a thread hit. */
 const scenarios: ReadonlyArray<{ readonly label: string; readonly rows: ReadonlyArray<BoundPaletteRow> }> = [
-  { label: 'at rest', rows: WebCommands.rows(Palette.rows({ query: '', hits: [], context, actions: pageActions })) },
-  { label: 'with a query', rows: WebCommands.rows(Palette.rows({ query: 'theme dark', hits: [], context, actions: pageActions })) },
-  { label: 'with an operation', rows: WebCommands.rows(Palette.rows({ query: 'archive', hits: [], context, tools: [tool], actions: pageActions })) },
+  { label: 'at rest', rows: WebCommands.rows(Palette.rows({ query: '', hits: [], context, actions: pageActions() })) },
+  { label: 'with a query', rows: WebCommands.rows(Palette.rows({ query: 'theme dark', hits: [], context, actions: pageActions() })) },
+  { label: 'with an operation', rows: WebCommands.rows(Palette.rows({ query: 'archive', hits: [], context, tools: [tool], actions: pageActions() })) },
   {
     label: 'with a thread hit',
-    rows: WebCommands.rows(Palette.rows({ query: 'release', hits: [hit('th-9', 'Release notes')], context, actions: pageActions })),
+    rows: WebCommands.rows(Palette.rows({ query: 'release', hits: [hit('th-9', 'Release notes')], context, actions: pageActions() })),
   },
 ]
 
 describe('the palette and the keys through the page’s controller', () => {
   it('names a controller command for every row it lists', () => {
-    const declared = new Set(WebCommands.of(pageActions).map(command => command.id))
+    const declared = new Set(WebCommands.of(pageActions()).map(command => command.id))
     const unnamed = scenarios.flatMap(({ label, rows }) =>
       rows.filter(row => !declared.has(row.command.id)).map(row => `${label}: ${row.key} names ${row.command.id}, which is not a command`),
     )
@@ -106,7 +105,7 @@ describe('the palette and the keys through the page’s controller', () => {
   })
 
   it('answers each key with the command the catalog binds it to, and ⌘K closes the palette it opened', () => {
-    const declared = new Set(WebCommands.of(pageActions).map(command => command.id))
+    const declared = new Set(WebCommands.of(pageActions()).map(command => command.id))
     const closed = initial()
     const opened = { ...closed, palette: { ...closed.palette, open: true } }
     for (const binding of WebCommands.keys) assert.isTrue(declared.has(binding.command), `${binding.keys} runs ${binding.command}`)
@@ -174,8 +173,8 @@ const controller = (): Effect.Effect<UiController> =>
       makeWebUiController({
         model: shell.model,
         url: () => 'http://127.0.0.1:7340/',
-        commands: () => WebCommands.of(pageActions),
-        action: name => pageActions.find(action => action.name === name),
+        commands: () => WebCommands.of(pageActions()),
+        action: name => pageActions().find(action => action.name === name),
         messages: ShellMessage,
         dispatch: messages => Effect.sync(() => messages.forEach(shell.dispatch)),
       }),

@@ -1,6 +1,7 @@
 import type { IslandParams } from '@maocode/web-plugin'
 import type { Registry } from '@maocode/docklayout/ui/body'
 import { documentVersion, type Layout, type LayoutDocument, type Panel } from '@maocode/docklayout/tree'
+import { Struct } from 'effect'
 import { islands } from '../effect-ui/islands.ts'
 import { iconMasks } from '../icons.ts'
 import type { KernelClient } from '../kernel-client.ts'
@@ -36,26 +37,26 @@ export const shellSlots = {
 } as const
 
 /**
- * Registers the shell's kinds and one kind per island that opens as a panel: a parameterized view opens one tab per
- * param set, a view without params one. Every New thread tab is its own draft; a thread has one tab.
+ * Registers the shell's kinds and one kind per island that opens as a panel, with the same fields a plugin's `PanelKind`
+ * declares: a view with params opens one tab per value of its first param, a view without params one. Every New thread
+ * tab is its own draft (its thread id is empty, so it has no instance key); a thread has one tab.
  */
 const registerShellKinds = (registry: ShellRegistry): void => {
-  registry.registerKind({
-    id: shellKinds.thread,
-    title: 'Thread',
-    icon: iconMasks.chat,
-    instanceKey: params => {
-      const threadId = threadOf({ params })
-      return threadId === '' ? undefined : threadId
-    },
-  })
+  // The thread id is the tab's own, never the focused thread's: `instanceKey` without `params`, so opening it fills nothing.
+  registry.registerKind({ id: shellKinds.thread, title: 'Thread', icon: iconMasks.chat, instanceKey: 'threadId' })
   registry.registerKind({ id: shellKinds.usage, title: 'Usage', icon: iconMasks.clock, multiple: false })
   registry.registerKind({ id: shellKinds.traces, title: 'Traces', icon: iconMasks.search, multiple: false })
   registry.registerKind({ id: shellKinds.threads, title: 'Threads', icon: iconMasks.threads, multiple: false })
   registry.registerKind({ id: shellKinds.settings, title: 'Settings', icon: iconMasks.settings, multiple: false })
   for (const entry of islands) {
     if (entry.place !== 'panel') continue
-    registry.registerKind({ id: entry.id, title: entry.label, icon: entry.icon, multiple: entry.params !== undefined })
+    registry.registerKind({
+      id: entry.id,
+      title: entry.label,
+      icon: entry.icon,
+      multiple: entry.params !== undefined,
+      ...Struct.pick(entry, ['params', 'opensIn', 'paletteLabel']),
+    })
   }
 }
 

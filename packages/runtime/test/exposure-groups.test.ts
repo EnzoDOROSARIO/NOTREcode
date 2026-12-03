@@ -184,7 +184,9 @@ const runtimeDispatch = (file: string, argument: string) =>
   // The composer's `/` menu: a plugin's `ComposerCommand` (`ui.contributions`) names the operation its row runs.
   (file === 'apps/web/src/web/views/mention-composer.ts' && argument === 'run.operation') ||
   // The composer's ⋯ menu: the same `ComposerCommand` runs, from the entries `ui.contributions` lists.
-  (file === 'apps/web/src/web/views/composer-more-component.ts' && argument === 'payload.operation')
+  (file === 'apps/web/src/web/views/composer-more-component.ts' && argument === 'payload.operation') ||
+  // A plugin's page command (`PageCommand.run`): the operation its contribution names, checked on the server as any call.
+  (file === 'apps/web/src/web/views/palette-tools-body.ts' && argument === 'request.operation')
 
 const workspaceSources = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem

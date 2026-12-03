@@ -18,7 +18,7 @@ import { bootShell, until } from './fixtures/shell-root.ts'
 const place = webPlaceOf('http://127.0.0.1:7340/')
 
 const run = (name: string, model: ShellModel, input: { readonly id: string; readonly choice: string }) => {
-  const action = pageActions.find(candidate => candidate.name === name)
+  const action = pageActions().find(candidate => candidate.name === name)
   if (action === undefined) throw new Error(`${name} is not a page command`)
   return action.run({ m: ShellMessage, model, correlationId: '', input })
 }

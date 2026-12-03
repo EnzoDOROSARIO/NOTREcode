@@ -6,7 +6,7 @@ import { layoutCommands, makeLayoutPart, type SourceDrop } from '@maocode/dockla
 import { Effect, Layer, Schema } from 'effect'
 import { EmptyActions } from '../empty-actions.ts'
 import { promptInstall } from '../install.ts'
-import type { ShellAction } from '../shell-actions.ts'
+import type { PageActions } from '../shell-actions.ts'
 import { type PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
 import type * as PageCommands from '../ui-control/run-command.ts'
 import { PageUrl, type PageUrlState } from '../url-state.ts'
@@ -44,17 +44,18 @@ export interface ShellStep {
 
 /** The shell actions and the controller that runs them by command id (`ui-control/run-command.ts`), as one chunk. */
 interface LoadedShellActions {
-  readonly actions: ReadonlyArray<ShellAction>
+  /** The actions as they stand when asked: a plugin's page commands come and go with the plugin. */
+  readonly actions: PageActions
   readonly commands: typeof PageCommands
 }
 
 /** The shell actions' chunk, loaded once and read synchronously by the update after the first load. */
 export interface ShellActions {
-  readonly load: Effect.Effect<ReadonlyArray<ShellAction>>
+  readonly load: Effect.Effect<PageActions>
   readonly loaded: () => LoadedShellActions | undefined
 }
 
-export const makeShellActions = (load: Effect.Effect<ReadonlyArray<ShellAction>>): ShellActions => {
+export const makeShellActions = (load: Effect.Effect<PageActions>): ShellActions => {
   let cached: LoadedShellActions | undefined
   return {
     load: Effect.suspend(() =>
@@ -373,7 +374,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     let done = step(model)
     const error = loaded.commands.runPageCommand({
       command,
-      actions: loaded.actions,
+      actions: loaded.actions(),
       messages: ShellMessage,
       model: () => done.model,
       dispatch: messages => {
@@ -723,6 +724,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'Interrupt':
       case 'ResumeBudget':
       case 'ResumeRun':
+      case 'Operation':
         return step({ ...model, paletteRequest: action, palette: paletteInitial })
       // The drawer's own row opens it: the page it opens is behind the drawer, so the drawer closes here too.
       case 'NewThread':

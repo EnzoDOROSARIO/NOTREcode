@@ -43,8 +43,25 @@ describe('web: the rail foot tips', () => {
           yield* seeAttached(page, '#open-settings')
           const button = yield* Effect.promise(() => page.locator('#open-settings').boundingBox())
           assert.strictEqual(Math.round(button?.width ?? 0), 30, 'DSH-sized: a 30 px control, not the 36 px icon button')
-          yield* Effect.promise(() => page.locator('#open-settings').hover())
-          yield* Effect.promise(() => page.locator(tip).waitFor({ state: 'visible', timeout: 5_000 }))
+          // A booting page redraws the rail under a resting pointer, and each redraw restarts the tip's hover delay: the
+          // pointer leaves and comes back until the page has settled, as a person's would.
+          yield* Effect.promise(async () => {
+            for (let attempt = 0; attempt < 5; attempt += 1) {
+              await page.mouse.move(640, 400)
+              await page.locator('#open-settings').hover()
+              if (
+                await page
+                  .locator(tip)
+                  .waitFor({ state: 'visible', timeout: 2_000 })
+                  .then(
+                    () => true,
+                    () => false,
+                  )
+              )
+                return
+            }
+            await page.locator(tip).waitFor({ state: 'visible', timeout: 2_000 })
+          })
           assert.strictEqual(yield* Effect.promise(() => page.locator(tip).textContent()), 'Settings')
           const box = yield* Effect.promise(() => page.locator(tip).boundingBox())
           assert.isAtLeast(box?.x ?? 0, (button?.x ?? 0) + (button?.width ?? 0), 'the tip sits right of the rail')

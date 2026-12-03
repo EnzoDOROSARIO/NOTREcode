@@ -37,8 +37,8 @@ const driver = (start: ShellModel) =>
     const controller = yield* makeWebUiController({
       model: () => model,
       url: () => 'http://127.0.0.1:7340/threads?thread=t1',
-      commands: () => WebCommands.of(pageActions),
-      action: name => pageActions.find(action => action.name === name),
+      commands: () => WebCommands.of(pageActions()),
+      action: name => pageActions().find(action => action.name === name),
       messages: ShellMessage,
       dispatch: messages =>
         Effect.sync(() => {
@@ -50,7 +50,7 @@ const driver = (start: ShellModel) =>
 
 describe('the WebMCP strip’s own controls as commands', () => {
   it('declares Hide, Show and the chip’s menu for a driver, and Revoke for a person only', () => {
-    const byId = new Map(WebCommands.of(pageActions).map(command => [command.id, command]))
+    const byId = new Map(WebCommands.of(pageActions()).map(command => [command.id, command]))
     for (const name of ['webmcp.hide', 'webmcp.show', 'webmcp.menu']) assert.equal(byId.get(WebCommands.id(name))?.authority, 'any', `${name} is a page tool`)
     // Revoke ends the pairing a person made: an agent never answers that.
     assert.equal(byId.get(WebCommands.id('webmcp.end'))?.authority, 'human')

@@ -1,8 +1,8 @@
 import { DropTarget, type Panel } from '@maocode/docklayout/tree'
 import { GroupAction, LayoutMessage } from '@maocode/docklayout/ui/model'
 import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
-import { processesPanel } from '@maocode/processes/ui-metadata'
-import { Result, Schema } from 'effect'
+import type { PageCommand, PanelPlacement } from '@maocode/runtime-contracts/ui'
+import { JsonSchema, Result, Schema, SchemaRepresentation } from 'effect'
 import type { IslandEntry } from './effect-ui/islands.ts'
 import { islands } from './effect-ui/islands.ts'
 import { BacklogMessage, ShortcutsMessage } from './shell/chrome-parts.ts'
@@ -66,6 +66,11 @@ export interface ShellAction {
   /** Decodes `input`, then returns the Messages to dispatch, or why the input or the page refuses the action. */
   readonly run: (call: ActionCall & { readonly input: unknown }) => ReadonlyArray<ShellMessage> | string
   readonly palette: (query: PaletteQuery) => ReadonlyArray<PaletteEntry<Schema.Json>>
+  /**
+   * A plugin's `PageCommand` carries its command spec with it (the state it changes, whether it needs a focused thread);
+   * the shell's own actions have theirs in `ui-control/commands.ts`.
+   */
+  readonly contributed?: { readonly affects: ReadonlyArray<string>; readonly needsThread: boolean }
 }
 
 const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(options: {
@@ -92,6 +97,10 @@ const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(option
     palette: options.palette ?? (() => []),
   }
 }
+
+const JsonObject = Schema.Record(Schema.String, Schema.Json)
+type JsonObject = typeof JsonObject.Type
+const isJsonObject = Schema.is(JsonObject)
 
 const noInput = Schema.Struct({})
 const empty = {}
@@ -202,9 +211,39 @@ const ThreadId = Schema.String.check(Schema.isNonEmpty()).annotate({ description
 /** The thread the chrome acts on, as an island's `threadId` param: `''` when no thread tab is open. */
 const focusedThreadId = (model: ShellModel): string => model.threads[model.currentPanel]?.threadView.threadId ?? ''
 
-/** The params a palette row opens an island's panel with: the focused thread for a `threadId` param, nothing else. */
-const islandParams = (entry: IslandEntry, model: ShellModel) =>
-  Object.fromEntries((entry.params ?? []).flatMap(name => (name === 'threadId' && focusedThreadId(model) !== '' ? [[name, focusedThreadId(model)]] : [])))
+/** What opening a panel reads off its kind (`PanelKind`, or a built-in island's entry): the params it declares and where it opens. */
+interface PanelOpening {
+  readonly id: string
+  readonly title: string
+  readonly params?: ReadonlyArray<string> | undefined
+  readonly opensIn?: PanelPlacement | undefined
+}
+
+/** A kind that shows one thread: it opens on the focused thread, so its palette row waits for one. */
+const showsThread = (kind: Pick<PanelOpening, 'params'>): boolean => kind.params?.includes('threadId') === true
+
+/** Where a kind opens (`PanelKind.opensIn`): the focused main group, a side area's first tab, or a split beside the focused thread. */
+const placement = (opensIn: PanelPlacement | undefined, model: ShellModel): DropTarget | undefined => {
+  if (opensIn === 'left' || opensIn === 'right') return { _tag: 'Dock', side: opensIn, index: 0 }
+  if (opensIn !== 'beside') return undefined
+  const group = Object.values(model.panels.layout.groups).find(candidate => candidate.panels.includes(model.currentPanel))
+  return group === undefined ? undefined : { _tag: 'Edge', group: group.id, edge: 'right' }
+}
+
+/**
+ * Opens a kind the way it declares: a `threadId` it reads and the caller left out is the focused thread's, and it opens
+ * where `opensIn` says. The one path for the built-in islands, a plugin's `PanelKind` and a `PageCommand` that opens one.
+ */
+const openPanel = (call: ActionCall, kind: PanelOpening, given: JsonObject): ReadonlyArray<ShellMessage> | string => {
+  const fill = showsThread(kind) && !Object.hasOwn(given, 'threadId')
+  const threadId = focusedThreadId(call.model)
+  if (fill && threadId === '') return `${kind.title} shows one thread: focus a thread tab first (page.thread.open), or pass params.threadId.`
+  const params = fill ? { ...given, threadId } : given
+  const to = placement(kind.opensIn, call.model)
+  return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel(to === undefined ? { kind: kind.id, params } : { kind: kind.id, params, to }) })]
+}
+
+const islandOpening = (entry: IslandEntry): PanelOpening => ({ id: entry.id, title: entry.label, params: entry.params, opensIn: entry.opensIn })
 
 /**
  * Whether the plugin a view calls is off: `plugins.list` answered, and it does not name it. A view the core answers has no
@@ -229,17 +268,15 @@ export const islandActions = (entries: ReadonlyArray<IslandEntry>): ReadonlyArra
           name: `island.${entry.id}`,
           title: `Open ${entry.label}`,
           description:
-            entry.to === undefined
+            entry.opensIn === undefined
               ? `Opens the ${entry.label} panel: its own view, which splits, moves and docks like any other tab.`
               : `Opens the ${entry.label} panel where it belongs (the side chat opens in the right dock), leaving the current panel in place.`,
           input: noInput,
-          run: call => {
-            if (pluginOff(entry, call.model)) return refusal(entry)
-            const opened = { kind: entry.id, params: islandParams(entry, call.model) }
-            return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel(entry.to === undefined ? opened : { ...opened, to: entry.to }) })]
-          },
+          run: call => (pluginOff(entry, call.model) ? refusal(entry) : openPanel(call, islandOpening(entry), {})),
           palette: query =>
-            pluginOff(entry, query) ? [] : [{ label: entry.paletteLabel ?? `Open ${entry.label}`, keywords: `${entry.id} panel view`, input: empty }],
+            pluginOff(entry, query) || (showsThread(entry) && query.threadId === '')
+              ? []
+              : [{ label: entry.paletteLabel ?? `Open ${entry.label}`, keywords: `${entry.id} panel view`, input: empty }],
         })
       : action({
           name: `island.${entry.id}`,
@@ -260,51 +297,134 @@ export const islandActions = (entries: ReadonlyArray<IslandEntry>): ReadonlyArra
         }),
   )
 
-const canonicalIslandKinds = new Set(islands.flatMap(entry => (entry.place === 'panel' && entry.paletteLabel === undefined ? [entry.id] : [])))
+/**
+ * The kinds a built-in action already lists: the generic opener would add a second row for them. Each panel island has
+ * its own row, and Settings its dialog (`settings.open`) and tab (`settings.tab`); `panel.open` still opens them, so
+ * WebMCP and the layout keep one callable action.
+ */
+const supersededKinds: ReadonlySet<string> = new Set([...islands.flatMap(entry => (entry.place === 'panel' ? [entry.id] : [])), shellKinds.settings])
 
 /**
- * The kinds a built-in action already lists: the generic opener would add a second, bare row for them. Processes keeps
- * its curated opener (`island.processes`) while the plugin owns the kind, and Settings its dialog (`settings.open`) and
- * tab (`settings.tab`); `panel.open` still opens both, so WebMCP and the layout keep one callable action.
+ * Read the registry when listing, not when this chunk loads: plug-ins can register or unregister kinds later. A plugin's
+ * kind opens as its `PanelKind` says (its params, `opensIn`, `paletteLabel`), as a built-in island does.
  */
-const supersededKinds = (): ReadonlySet<string> => {
-  const kinds = new Set(canonicalIslandKinds)
-  if (registry.kind(processesPanel.id)?.plugin === processesPanel.plugin) kinds.add(processesPanel.id)
-  kinds.add(shellKinds.settings)
-  return kinds
-}
-
-/** Read the registry when listing, not when this chunk loads: plug-ins can register or unregister kinds later. */
 export const panelOpenAction = action({
   name: 'panel.open',
   webmcpLocal: true,
   title: 'Open a panel',
-  description: 'Opens a registered panel in the dock layout.',
-  input: Schema.Struct({ kind: Schema.String }),
+  description:
+    'Opens a registered panel kind (`kind`, page.state lists `kinds`) in the dock layout, with `params` when given. A kind that shows one thread opens on the focused thread unless `params.threadId` names another; a kind that is open for the same thread (or a single-instance kind) is focused instead.',
+  input: Schema.Struct({ kind: Schema.String, params: Schema.optionalKey(JsonObject) }),
   run: call => {
-    const kind = call.input.kind
-    if (registry.kind(kind) === undefined) return 'This panel is no longer available. Reopen the palette to choose an installed view.'
-    const island = islands.find(entry => entry.id === kind && entry.place === 'panel')
-    if (island === undefined) return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind, params: {} }) })]
-    // An island's palette row runs this command (`ui-control/commands.ts`), so it opens where the island belongs.
-    const opened = { kind, params: islandParams(island, call.model) }
-    return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel(island.to === undefined ? opened : { ...opened, to: island.to }) })]
+    const kind = registry.kind(call.input.kind)
+    if (kind === undefined) return 'This panel is no longer available. Reopen the palette to choose an installed view.'
+    return openPanel(call, kind, call.input.params ?? {})
   },
-  palette: () => {
-    const superseded = supersededKinds()
-    return registry
-      .kinds()
-      .flatMap(kind =>
-        superseded.has(kind.id)
-          ? []
-          : [{ key: kind.id, label: `Open ${kind.title}`, keywords: `${kind.id} ${kind.plugin ?? ''} panel view`, input: { kind: kind.id } }],
-      )
-  },
+  palette: query =>
+    registry.kinds().flatMap(kind =>
+      supersededKinds.has(kind.id) || (showsThread(kind) && query.threadId === '')
+        ? []
+        : [
+            {
+              key: kind.id,
+              label: kind.paletteLabel ?? `Open ${kind.title}`,
+              keywords: `${kind.id} ${kind.plugin ?? ''} panel view`,
+              input: { kind: kind.id },
+            },
+          ],
+    ),
 })
 
 /** What the rail foot's plugin buttons open (each plugin contributes its button): off, the command names the way back. */
 const board = { label: 'The board', plugin: 'backlog' }
 const webmcp = { label: 'WebMCP pairing', plugin: 'webmcp' }
+
+/**
+ * A `PageCommand`'s input Schema, from the JSON Schema its plugin declared. Patterns are not applied: a regular
+ * expression from plugin data could block the page; the operation behind the command validates its own input.
+ */
+const inputSchemaOf = (document: JsonObject) =>
+  Schema.make<Schema.Codec<unknown, unknown>>(
+    SchemaRepresentation.fromJsonSchemaDocument(JsonSchema.fromSchemaDraft2020_12(document), { patterns: 'ignore' }).ast,
+  )
+
+const inputField = /^\{input\.([A-Za-z_][A-Za-z0-9_]*)\}$/u
+
+/** One template value: `{threadId}`, `{input.<field>}` (absent when the input has no such field), or itself. */
+const filledValue = (value: Schema.Json, values: { readonly threadId: string; readonly input: JsonObject }): ReadonlyArray<Schema.Json> => {
+  if (value === '{threadId}') return [values.threadId]
+  const field = typeof value === 'string' ? inputField.exec(value)?.[1] : undefined
+  if (field === undefined) return [value]
+  const given = values.input[field]
+  return Object.hasOwn(values.input, field) && given !== undefined ? [given] : []
+}
+
+/** A run's input or params with its placeholders filled: what `ComposerCommand.run` does for `{threadId}`, plus the command's own input. */
+const filled = (template: JsonObject, values: { readonly threadId: string; readonly input: JsonObject }): JsonObject =>
+  Object.fromEntries(Object.entries(template).flatMap(([key, value]) => filledValue(value, values).map(filledWith => [key, filledWith])))
+
+/** Whether a command acts on the focused thread: it says so, or its run names `{threadId}`. */
+const actsOnThread = (command: PageCommand): boolean =>
+  command.needsThread === true || Object.values(command.run._tag === 'Operation' ? command.run.input : (command.run.params ?? {})).includes('{threadId}')
+
+const runContributed = (call: ActionCall, command: PageCommand, input: JsonObject): ReadonlyArray<ShellMessage> | string => {
+  const threadId = focusedThreadId(call.model)
+  if (actsOnThread(command) && threadId === '') return `${command.title} acts on a thread: focus a thread tab first (page.thread.open).`
+  const values = { threadId, input }
+  const run = command.run
+  if (run._tag === 'Operation')
+    return [call.m.PaletteRan({ action: { _tag: 'Operation', operation: run.operation, input: filled(run.input, values), ...correlation(call) } })]
+  const kind = registry.kind(run.kind)
+  if (kind === undefined) return `${command.title} opens the ${run.kind} panel, which no plugin registers now: turn its plugin on in Settings › Plugins.`
+  return openPanel(call, kind, filled(run.params ?? {}, values))
+}
+
+/**
+ * A plugin's `PageCommand` as a shell action: `page.<plugin>.<name>` with its own input Schema, authority, palette rows
+ * and run, so the palette lists it, a WebMCP tool exists for an `any` command, and the controller runs it as it runs the
+ * shell's own. A command whose JSON Schema the page cannot read is left out rather than offered with no contract.
+ */
+const contributedAction = (command: PageCommand): ShellAction | undefined =>
+  Result.match(
+    Result.try(() => inputSchemaOf(command.input)),
+    {
+      onFailure: () => undefined,
+      onSuccess: (input): ShellAction => ({
+        ...action({
+          name: command.id.slice('page.'.length),
+          title: command.title,
+          description: command.description,
+          input,
+          readOnly: command.readOnly ?? false,
+          destructive: command.destructive ?? false,
+          webmcpLocal: command.authority === 'any',
+          run: call => (isJsonObject(call.input) ? runContributed(call, command, call.input) : `${command.title} takes an object as its input.`),
+          palette: query =>
+            actsOnThread(command) && query.threadId === ''
+              ? []
+              : (command.palette ?? []).map((row, index) => ({
+                  key: String(index),
+                  label: row.label,
+                  keywords: row.keywords ?? '',
+                  input: row.input,
+                  onQuery: row.onQuery ?? false,
+                })),
+        }),
+        contributed: { affects: command.run._tag === 'OpenPanel' ? ['layout.panels'] : ['kernel'], needsThread: actsOnThread(command) },
+      }),
+    },
+  )
+
+/** One action per contributed command entry, built once: listing the page's actions reads the registry every time. */
+const contributedActions = new WeakMap<PageCommand, { readonly action: ShellAction | undefined }>()
+
+const contributedOf = (command: PageCommand): ShellAction | undefined => {
+  const known = contributedActions.get(command)
+  if (known !== undefined) return known.action
+  const built = { action: contributedAction(command) }
+  contributedActions.set(command, built)
+  return built.action
+}
 
 export const shellActions: ReadonlyArray<ShellAction> = [
   action({
@@ -715,27 +835,6 @@ export const shellActions: ReadonlyArray<ShellAction> = [
           ],
   }),
   action({
-    name: 'thread.remind',
-    title: 'Remind me about this thread',
-    description:
-      "Wakes the focused thread after 30 minutes, 2 hours or a day (`wake.me` on a timer); the reminder shows in the thread's automations part above the composer. Run only when the user asked.",
-    input: Schema.Struct({ after: Schema.Literals(['30m', '2h', '1d']) }),
-    run: call => {
-      const thread = currentThread(call.model)
-      if (typeof thread === 'string') return thread
-      if (thread.threadView.threadId === '') return 'The new-thread page has no thread to remind you about yet: send a message first.'
-      return [call.m.GotThreadsMessage({ key: call.model.currentPanel, message: ThreadPanelMessage.Remind({ after: call.input.after }) })]
-    },
-    palette: query =>
-      query.threadId === ''
-        ? []
-        : [
-            { label: 'Remind me in 30 minutes', keywords: 'wake reminder timer later', input: { after: '30m' as const }, onQuery: true },
-            { label: 'Remind me in 2 hours', keywords: 'wake reminder timer later', input: { after: '2h' as const }, onQuery: true },
-            { label: 'Remind me tomorrow', keywords: 'wake reminder timer later day', input: { after: '1d' as const }, onQuery: true },
-          ],
-  }),
-  action({
     name: 'thread.queue',
     title: 'Change a queued message',
     description:
@@ -1079,29 +1178,28 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     input: noInput,
     run: call => pairedOnly(call, call.m.WebMcpPairEnded({ error: '' })),
   }),
-  ...islandActions(islands.slice(0, 1)),
-  action({
-    name: `island.${processesPanel.id}`,
-    title: `Open ${processesPanel.title}`,
-    description: `Opens the ${processesPanel.title} panel.`,
-    input: noInput,
-    run: call =>
-      registry.kind(processesPanel.id)?.plugin === processesPanel.plugin
-        ? [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: processesPanel.id, params: {} }) })]
-        : 'Processes is unavailable; enable the processes plugin and try again.',
-    palette: query =>
-      query.pluginPanels.includes(processesPanel.id)
-        ? [{ label: `Open ${processesPanel.title}`, keywords: `${processesPanel.id} panel view`, input: empty }]
-        : [],
-  }),
-  ...islandActions(islands.slice(1)),
+  ...islandActions(islands),
 ]
 
+/** The page's own actions: a contributed command never takes one of their names. */
+const ownActions: ReadonlyArray<ShellAction> = [...shellActions, panelOpenAction]
+const ownNames: ReadonlySet<string> = new Set(ownActions.map(each => each.name))
+
 /**
- * Every action the page declares: the list above, plus the panel opener, which reads the layout's registry when it lists
- * rather than when this chunk loads. The palette lists them and the WebMCP bridge registers them, so both start here.
+ * Every action the page offers now: the list above, the panel opener, and the page commands the enabled plugins
+ * contribute (`PageCommand` in `ui.contributions`, read from the registry each call, so a plugin turned on or off adds or
+ * drops its commands without a reload). The palette lists them and the WebMCP bridge registers them, so both start here.
  */
-export const pageActions: ReadonlyArray<ShellAction> = [...shellActions, panelOpenAction]
+export const pageActions = (): ReadonlyArray<ShellAction> => [
+  ...ownActions,
+  ...registry.pageCommands().flatMap(command => {
+    const built = contributedOf(command)
+    return built === undefined || ownNames.has(built.name) ? [] : [built]
+  }),
+]
+
+/** What the actions' chunk hands the palette, the shell and the WebMCP glue: the actions as they stand when asked. */
+export type PageActions = typeof pageActions
 
 /**
  * The actions the palette does not list, and why: each is the palette itself, the drop or × the user does in place, or

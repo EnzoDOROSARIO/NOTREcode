@@ -1,5 +1,6 @@
 import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, KernelHandle, type KernelShape, raiseNotice, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { migrate } from '@maocode/storage'
 import { threadsGet } from '@maocode/threads/contracts'
 import { Clock, Duration, Effect, Fiber, FileSystem, Option, Path, PubSub, Schema, type Scope, Semaphore, Stream } from 'effect'
@@ -41,6 +42,7 @@ import { eventSource, pluginSource, processSource, runSource, threadSource } fro
 import { cronSource, timerSource } from './sources/time.ts'
 import { makeStore, migrations, type StoredTrigger } from './store.ts'
 import { type Json, Template } from './template.ts'
+import { remindCommand } from './ui-metadata.ts'
 import { expandWake } from './wake.ts'
 import { macLayer, verifyDelivery, WebhookConfig } from './webhook.ts'
 
@@ -693,6 +695,8 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         }),
         // The activity kind: contributed only when the activity plugin is in the generation too.
         ...triggerActivity,
+        // The page's "Remind me" rows and command: the shell lists them only while this plugin is on.
+        contributeUi({ plugin: 'triggers', entries: [remindCommand] }),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[
           exposeTools({

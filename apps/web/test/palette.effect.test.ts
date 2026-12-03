@@ -37,7 +37,6 @@ const context: PaletteContext = {
   composerOpen: true,
   canSend: false,
   canAttach: true,
-  pluginPanels: [],
   enabledPlugins: [],
   pluginsLoaded: false,
 }

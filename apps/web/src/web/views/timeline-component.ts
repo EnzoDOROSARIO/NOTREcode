@@ -508,12 +508,14 @@ export const Timeline = TimelineDef.make({
             key: `${itemKey}:ref-${index}`,
             inline: true,
             onEmit: event =>
-              TimelineMessage.OpenedPanel({
-                kind: event.kind,
-                params: Object.fromEntries(
-                  Object.entries(event.params).map(([name, value]) => [name, typeof value === 'string' ? value : JSON.stringify(value)]),
-                ),
-              }),
+              event._tag === 'OpenPanel'
+                ? TimelineMessage.OpenedPanel({
+                    kind: event.kind,
+                    params: Object.fromEntries(
+                      Object.entries(event.params).map(([name, value]) => [name, typeof value === 'string' ? value : JSON.stringify(value)]),
+                    ),
+                  })
+                : undefined,
           })
           return items.length === 0 ? null : items
         },

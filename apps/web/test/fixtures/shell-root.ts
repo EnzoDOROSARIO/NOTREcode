@@ -2,7 +2,7 @@ import { BrowserHost } from '@effect/ui/html'
 import { makeDialogHost } from '@maocode/ui-control/dialog'
 import { LayoutStore } from '@maocode/docklayout'
 import { createRegistry } from '@maocode/docklayout/ui/body'
-import { Effect, Layer } from 'effect'
+import { Effect, Layer, type Schema } from 'effect'
 import { SceneKernel } from '../../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../../src/web/kernel-client.ts'
 import { pageActions } from '../../src/web/shell-actions.ts'
@@ -90,8 +90,8 @@ export const shellUpdate = () =>
 export const bootModel = (search = ''): ShellModel => shellUpdate().init(search).model
 
 /** A page command (`shell-actions.ts`) as the palette or WebMCP runs it: its messages, or why it refused. */
-export const commandMessages = (name: string, model: ShellModel = bootModel(), input: unknown = {}): ReadonlyArray<ShellMessage> => {
-  const action = pageActions.find(candidate => candidate.name === name)
+export const commandMessages = (name: string, model: ShellModel = bootModel(), input: Schema.Json = {}): ReadonlyArray<ShellMessage> => {
+  const action = pageActions().find(candidate => candidate.name === name)
   if (action === undefined) throw new Error(`${name} is not a page command`)
   const ran = action.run({ m: ShellMessage, model, correlationId: '', input })
   if (typeof ran === 'string') throw new Error(ran)

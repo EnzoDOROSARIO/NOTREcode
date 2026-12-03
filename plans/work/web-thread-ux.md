@@ -405,5 +405,5 @@ Lead-thread answers received 2026-12-03 (all 10 recorded in the round-7 annotati
 2. The `claude_work` helper account ran out of quota mid-round; helpers restarted on gpt-luna left partial work (G1, G3, G4, G5 and B4 items 2-3 unfinished, in their workspaces). No Opus route is configured for helpers, so the lead does the UI work in this thread until one is.
 3. Next, in order: W0 (finish lint and budget), the trimming slice (the review card into the reviews plugin), H1-H3, then G1, G3-G5, B4 items 2-3, queue attachments and page state.
 
-Resume here: W0 integration.
+W0 landed as `r6-w0`: `PanelKind` declares `params`, `instanceKey`, `opensIn` and a palette label; a `PageCommand` contribution (id `page.<plugin>.<name>`, JSON-Schema input decoded on the page, authority, palette rows, an operation or a panel to run; triggers' remind moved there as the proof); an island names its own tab (`IslandEvents.TitleChanged`: Version control reads Jujutsu or Git). The server-side encoder lives in `@maocode/runtime-contracts/page-commands` and Effect's JSON Schema modules stay out of the page's vendor chunk (6.5 KB gz kept off the first load).\n\nResume here: the trimming slice (the review card into the reviews plugin), then H1-H3.
 

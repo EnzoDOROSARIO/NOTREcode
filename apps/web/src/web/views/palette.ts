@@ -2,15 +2,16 @@ import type { ThreadSearchHit } from '@maocode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { fuzzyRank } from '../fuzzy.ts'
 import type { PaletteTool } from './palette-tools.ts'
-import type { PaletteQuery, ShellAction } from '../shell-actions.ts'
+import type { PageActions, PaletteQuery, ShellAction } from '../shell-actions.ts'
 
-let loadedActions: ReadonlyArray<ShellAction> | undefined
+let loadedActions: PageActions | undefined
 
 /**
  * Fetches the shell actions once (`shell-actions.ts`, a lazy chunk shared with the WebMCP glue): the shell asks right
- * after boot, so the palette's rows are here before the first ⌘K without their Schemas and texts in the entry.
+ * after boot, so the palette's rows are here before the first ⌘K without their Schemas and texts in the entry. What
+ * arrives reads the actions when asked, so a plugin's page commands come and go with the plugin.
  */
-export const loadShellActions: Effect.Effect<ReadonlyArray<ShellAction>> = Effect.suspend(() =>
+export const loadShellActions: Effect.Effect<PageActions> = Effect.suspend(() =>
   loadedActions === undefined
     ? Effect.promise(() => import('../shell-actions.ts')).pipe(
         Effect.map(chunk => chunk.pageActions),
@@ -19,8 +20,8 @@ export const loadShellActions: Effect.Effect<ReadonlyArray<ShellAction>> = Effec
     : Effect.succeed(loadedActions),
 )
 
-/** The shell actions if they arrived already. */
-export const loadedShellActions = (): ReadonlyArray<ShellAction> | undefined => loadedActions
+/** The shell actions as they stand now, if their chunk arrived already. */
+export const loadedShellActions = (): ReadonlyArray<ShellAction> | undefined => loadedActions?.()
 
 /** Every action a palette row or a page action runs: shell transitions, the picker, and the kernel writes the shell answers. */
 export const PaletteAction = Schema.Union([
@@ -45,6 +46,12 @@ export const PaletteAction = Schema.Union([
   Schema.TaggedStruct('OpenTool', { operation: Schema.String }),
   /** Calls the exposed operation with the input its form stands for. */
   Schema.TaggedStruct('RunTool', { operation: Schema.String, input: Schema.Json }),
+  /** Calls the operation a plugin's page command runs (`PageCommand.run`), with its placeholders filled. */
+  Schema.TaggedStruct('Operation', {
+    operation: Schema.String,
+    input: Schema.Record(Schema.String, Schema.Json),
+    correlationId: Schema.optionalKey(Schema.String),
+  }),
   /** A shell action (`shell-actions.ts`, the same declaration WebMCP registers as `page.<name>`) with its input. */
   Schema.TaggedStruct('Page', { name: Schema.String, input: Schema.Json }),
 ])
@@ -82,8 +89,6 @@ export const PaletteContext = Schema.Struct({
   canSend: Schema.Boolean,
   /** It takes another file now (no turn running, under the file limit). */
   canAttach: Schema.Boolean,
-  /** Panel kinds currently contributed by plugins. */
-  pluginPanels: Schema.Array(Schema.String),
   /** Plugin ids `plugins.list` reports enabled. */
   enabledPlugins: Schema.Array(Schema.String),
   /** Whether `plugins.list` has answered; before it has, no row is hidden. */

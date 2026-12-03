@@ -114,7 +114,12 @@ describe('Version control panel', () => {
             const phone = viewport.width < 768
             if (!phone) {
               // The kind asked for a place in the left rail: the first load offers it a tab there.
-              yield* seeVisible(page, '[data-wb-rail="left"] [data-wb-rail-item]:has-text("Version control")', 60_000)
+              // Its tab reads the kind's title until the panel names itself after the repository (Jujutsu here).
+              yield* seeVisible(
+                page,
+                '[data-wb-rail="left"] [data-wb-rail-item]:has-text("Version control"), [data-wb-rail="left"] [data-wb-rail-item]:has-text("Jujutsu")',
+                60_000,
+              )
             }
 
             const selector = yield* paletteWith(page, { query: 'Open Version control', value: 'action:panel.open:vcs-history' })
@@ -124,6 +129,17 @@ describe('Version control panel', () => {
             const panel = page.locator(panelIn(scope)).first()
 
             assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-vcs-title]').innerText()), 'Jujutsu')
+            // The panel names its own tab (`IslandEvents.TitleChanged`, lead decision 2026-12-03): a jj repository reads Jujutsu.
+            if (!phone)
+              yield* Effect.promise(() =>
+                page.waitForFunction(
+                  () => [...document.querySelectorAll('[data-wb-center] [data-wb-tab]')].some(tab => tab.textContent?.includes('Jujutsu')),
+                  undefined,
+                  {
+                    timeout: 10_000,
+                  },
+                ),
+              )
             // Every revision of the view is a row: the trunk, the merge and its side, the open branch, three working copies.
             const rows = yield* Effect.promise(() => panel.locator('[data-vcs-revision]').count())
             assert.isAtLeast(rows, 9)

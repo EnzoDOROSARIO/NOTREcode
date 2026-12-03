@@ -359,7 +359,10 @@ export const makeShellView = (options: ShellViewOptions) => {
       .children(
         islandChild(entry, params)(h, {
           key,
-          onEmit: event => ShellMessage.GotIslandHostMessage({ message: IslandHostMessage.OpenPanel({ kind: event.kind, params: event.params }) }),
+          onEmit: event =>
+            event._tag === 'OpenPanel'
+              ? ShellMessage.GotIslandHostMessage({ message: IslandHostMessage.OpenPanel({ kind: event.kind, params: event.params }) })
+              : undefined,
         }),
       )
 
@@ -485,10 +488,6 @@ export const makeShellView = (options: ShellViewOptions) => {
       composerOpen: item !== undefined,
       canSend: item !== undefined && (item.threadView.draft.trim() !== '' || (!item.threadView.busy && item.threadView.pending.length > 0)),
       canAttach: item !== undefined && !item.threadView.busy && item.threadView.pending.length < maxPending,
-      pluginPanels: registry
-        .kinds()
-        .filter(kind => kind.plugin !== undefined)
-        .map(kind => kind.id),
       enabledPlugins: model.enabledPlugins,
       pluginsLoaded: model.pluginsLoaded,
     }

@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { processesPanel } from '@maocode/processes/ui-metadata'
 import { WebMcpBridge } from '@maocode/webmcp/bridge'
 import { Effect } from 'effect'
 import { pageRegistry as registry } from '../src/web/shell/page-registry.ts'
@@ -22,7 +21,6 @@ const everything: PaletteQuery = {
   composerOpen: true,
   canSend: true,
   canAttach: true,
-  pluginPanels: ['processes'],
   enabledPlugins: [],
   pluginsLoaded: false,
 }
@@ -43,7 +41,7 @@ const tools = (model: () => ReturnType<typeof withThread>) => {
 
 describe('shell actions: one list for the palette and WebMCP', () => {
   it('lists panel kinds registered after the palette loads, without loading their bodies, and removes them when unregistered', async () => {
-    const actions = await Effect.runPromise(loadShellActions)
+    const actions = (await Effect.runPromise(loadShellActions))()
     const remove = registry.registerKind({
       id: 'test.tasks',
       title: 'Tasks',
@@ -71,14 +69,13 @@ describe('shell actions: one list for the palette and WebMCP', () => {
   })
 
   it('lists one opener per built-in: Processes once while its plugin owns the kind, Settings with its tab row', async () => {
-    const actions = await Effect.runPromise(loadShellActions)
-    const labels = (query: string, pluginPanels: ReadonlyArray<string>) =>
-      Palette.rows({ query, hits: [], context: { ...everything, pluginPanels }, actions }).map(row => row.label)
-    // The generic opener is registered as a contribution when the processes plugin loads its UI metadata.
-    const remove = registry.registerKind({ id: processesPanel.id, title: processesPanel.title, plugin: 'processes' })
+    const actions = (await Effect.runPromise(loadShellActions))()
+    const labels = (query: string) => Palette.rows({ query, hits: [], context: everything, actions }).map(row => row.label)
+    // The generic opener lists the kind once the processes plugin registers it; no curated row duplicates it.
+    const remove = registry.registerKind({ id: 'processes', title: 'Processes', plugin: 'processes', multiple: false })
     try {
       assert.deepStrictEqual(
-        labels('processes', [processesPanel.id]).filter(label => label === `Open ${processesPanel.title}`),
+        labels('processes').filter(label => label === 'Open Processes'),
         ['Open Processes'],
       )
       // The generic opener stays a declared, callable action: only its duplicate row goes.
@@ -89,9 +86,9 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     } finally {
       remove()
     }
-    // Plugin disabled: neither opener offers Processes.
-    assert.deepStrictEqual(labels('processes', []), [])
-    const settings = labels('settings', [])
+    // Plugin disabled: its kind is gone, and so is its row.
+    assert.deepStrictEqual(labels('processes'), [])
+    const settings = labels('settings')
     assert.deepStrictEqual(
       settings.filter(label => label.toLowerCase() === 'open settings'),
       ['Open settings'],
@@ -100,7 +97,7 @@ describe('shell actions: one list for the palette and WebMCP', () => {
   })
 
   it('refuses a view whose plugin is off, and opens it again once plugins.list names it', async () => {
-    const actions = await Effect.runPromise(loadShellActions)
+    const actions = (await Effect.runPromise(loadShellActions))()
     const portals = actions.find(action => action.name === 'island.portals')
     assert.isDefined(portals)
     if (portals === undefined) return

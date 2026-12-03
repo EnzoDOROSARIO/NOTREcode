@@ -6,7 +6,7 @@ import { documentVersion, LayoutDocument } from '../layout/document.ts'
 import { Layouts } from '../layout/ops.ts'
 import { type DockSide, type DropTarget, emptyLayout, type Layout, minimumFraction, type Panel, type SplitNode } from '../layout/schema.ts'
 import { describe, LayoutStore, type LayoutStoreFailure } from '../store.ts'
-import { panelRequestOf, type Registry } from './body.ts'
+import { Bodies, type Registry } from './body.ts'
 import { type GroupAction, type KeyCommand, LayoutMessage, type LayoutModel } from './model.ts'
 
 /** The preset's `phone` condition: below it the layout shows one panel at a time with a switcher. */
@@ -431,7 +431,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
   const identity = (panel: Pick<Panel, 'kind' | 'params'>): string | undefined => {
     const kind = registry.kind(panel.kind)
     if (kind?.multiple === false) return panel.kind
-    const key = kind?.instanceKey?.(panel.params)
+    const key = Bodies.instanceKeyOf(kind, panel.params)
     return key === undefined ? undefined : `${panel.kind}/${key}`
   }
 
@@ -786,9 +786,22 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       case 'FailedBody':
         return step({ ...model, failed: { ...model.failed, [message.key]: message.message } })
       case 'BodyEmitted': {
+        // A body naming its own tab: the panel keeps the title with the layout, and the kind's comes back with `''`.
+        const title = Bodies.panelTitleOf(message.event)
+        const panel = model.layout.panels[message.instance]
+        if (title !== undefined)
+          return panel === undefined || (panel.title ?? '') === title
+            ? step(model)
+            : commit(
+                model,
+                Layouts.retargetPanel(
+                  model.layout,
+                  title === '' ? { panel: panel.id, params: panel.params } : { panel: panel.id, params: panel.params, title },
+                ),
+              )
         const body = registry.loaded(message.body)
         // A body's event may ask for layout navigation (an island opening a thread); every other event is its own.
-        const request = body === undefined ? undefined : panelRequestOf(body, message.event)
+        const request = body === undefined ? undefined : Bodies.panelRequestOf(body, message.event)
         if (request === undefined) return step(model)
         // "Open beside": a split right of the group the body was pressed in (a press focuses its group); a phone shows
         // one panel, so there it opens in place.

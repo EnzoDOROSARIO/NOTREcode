@@ -15,7 +15,7 @@ import { bindingOf, type Shortcut, type ShortcutGroup, shortcutClashes, shortcut
  * clashes with its neighbour fails here instead of shipping a key that does nothing.
  */
 
-const registered = new Set(WebCommands.of(await Effect.runPromise(loadShellActions)).map(command => command.id))
+const registered = new Set(WebCommands.of((await Effect.runPromise(loadShellActions))()).map(command => command.id))
 
 /** The sheet's own list with one more row in a group: the clash a copy of the list can carry, which the real one cannot. */
 const plusRow = (title: string, shortcut: Shortcut): ReadonlyArray<ShortcutGroup> =>

@@ -67,8 +67,11 @@ const pureCalls = [
  * starts after it (owner round 6, DSH's folded head): about 22 600 → 22 844 B. Drawn with the dock on the first frame.
  *
  * 2026-12-03: an island's OpenPanel may ask for a split beside its group (DSH's "Open beside", round 6's F3): 22 932 B.
+ *
+ * 2026-12-03: W0, a plugin's panel declares its params, instance key and placement, a body names its own title, and the
+ * registry holds contributed page commands: 22 950 → 23 152 B, all read when a panel opens or the palette lists.
  */
-export const layoutBudgets = { eagerGzipBytes: 22_950 } as const
+export const layoutBudgets = { eagerGzipBytes: 23_200 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

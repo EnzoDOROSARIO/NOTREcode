@@ -214,6 +214,14 @@ const answer = (client: TransportClient, request: PaletteAction) =>
           : client.invoke(runsRetry, { runId: request.runId }, correlated(request))
         return answered(resumedRunNote(resumed))
       }
+      // A plugin's page command (`PageCommand.run`): the operation by id, decoded and checked on the server as any call.
+      case 'Operation': {
+        const result: PaletteAnswer = yield* client.invokeById(request.operation, request.input, correlated(request)).pipe(
+          Effect.as(answered('')),
+          Effect.catch(error => Effect.succeed(failed(failureOf(error)))),
+        )
+        return result
+      }
       case 'RunTool': {
         const tool = (yield* list(client, [request.operation]))[0]
         if (tool === undefined) return failed(`${request.operation} is no longer exposed; reopen the palette`)

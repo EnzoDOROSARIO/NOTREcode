@@ -30,7 +30,10 @@ export interface WebUiControllerOptions {
   readonly model: () => ShellModel
   /** The URL the page shows, as `window.location` spells it. */
   readonly url: () => string
-  /** The commands the page declares (`WebCommands.of`), once the actions' chunk has loaded. */
+  /**
+   * The commands the page declares (`WebCommands.of`), once the actions' chunk has loaded. Read at every call: a plugin
+   * turned on or off adds or drops its page commands while the controller lives.
+   */
   readonly commands: () => ReadonlyArray<UiCommand>
   /** The action behind a command id, so `run` sends the Messages a click sends. */
   readonly action: (name: string) => ShellAction | undefined
@@ -48,14 +51,17 @@ class WebUiControllerDefect extends Error {
 /** The command id of an action name: `page.<name>`. */
 const commandPrefix = 'page.'
 
+/** The commands by id, or the defect of two sharing one: a controller looks a command up by id alone. */
+const catalog = (commands: ReadonlyArray<UiCommand>): Effect.Effect<ReadonlyMap<string, UiCommand>> => {
+  const byId = new Map(commands.map(command => [command.id, command]))
+  return byId.size === commands.length
+    ? Effect.succeed(byId)
+    : Effect.die(new WebUiControllerDefect('two commands share one id, and a controller looks a command up by id alone. Give every action its own name.'))
+}
+
 export const makeWebUiController = (options: WebUiControllerOptions): Effect.Effect<UiController> =>
   Effect.gen(function* () {
-    const commands = options.commands()
-    const byId = new Map(commands.map(command => [command.id, command]))
-    if (byId.size !== commands.length)
-      return yield* Effect.die(
-        new WebUiControllerDefect('two commands share one id, and a controller looks a command up by id alone. Give every action its own name.'),
-      )
+    yield* catalog(options.commands())
     let frame: UiSnapshot = webUiSnapshot(options.model(), webPlaceOf(options.url()), 0)
     const log: Array<UiCommandRecord> = []
     // Calls in flight, from the moment `run` starts until the shell has drawn what it asked for.
@@ -81,6 +87,7 @@ export const makeWebUiController = (options: WebUiControllerOptions): Effect.Eff
     const body = (id: string, input: Schema.Json, caller: UiCaller): Effect.Effect<UiRunResult, UiCommandRefused> =>
       Effect.gen(function* () {
         const revisionBefore = frame.revision
+        const byId = yield* catalog(options.commands())
         const command = byId.get(id)
         if (command === undefined)
           return yield* refuse(
@@ -155,7 +162,7 @@ export const makeWebUiController = (options: WebUiControllerOptions): Effect.Eff
       })
 
     return {
-      commands: () => commands,
+      commands: () => options.commands(),
       snapshot: () => Effect.sync(() => frame),
       run: (id, input, caller) => Effect.andThen(begin, body(id, input, caller)).pipe(Effect.ensuring(end)),
       settled: () => Deferred.await(idle),

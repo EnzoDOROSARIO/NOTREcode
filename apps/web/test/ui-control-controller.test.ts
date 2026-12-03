@@ -43,8 +43,8 @@ const controller = (signals: UiControllerSignals): Effect.Effect<UiController> =
       makeWebUiController({
         model: shell.model,
         url: () => 'http://127.0.0.1:7340/threads',
-        commands: () => WebCommands.of(pageActions),
-        action: name => pageActions.find(action => action.name === name),
+        commands: () => WebCommands.of(pageActions()),
+        action: name => pageActions().find(action => action.name === name),
         messages: ShellMessage,
         dispatch: messages =>
           Effect.gen(function* () {

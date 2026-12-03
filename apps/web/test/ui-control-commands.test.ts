@@ -36,7 +36,7 @@ const frame = (options: { readonly draft?: string; readonly busy?: boolean; read
   return webUiSnapshot({ ...shell, currentPanel: 'p1', threads: { p1: tab } }, place, 1)
 }
 
-const commands = await Effect.runPromise(loadShellActions)
+const commands = (await Effect.runPromise(loadShellActions))()
 const declared = WebCommands.of(commands)
 const byId = new Map(declared.map(command => [command.id, command]))
 
@@ -208,8 +208,9 @@ describe('the web command catalog', () => {
   })
 
   it('refuses to load an action no command covers, with the edit that resolves it', () => {
+    const actions = pageActions()
     // SAFETY: the catalog only reads `name`; a real action's other fields stand in so the declaration shape matches.
-    const stranger = [...pageActions, { ...pageActions[0], name: 'a.stranger' } as (typeof pageActions)[number]]
+    const stranger = [...actions, { ...actions[0], name: 'a.stranger' } as (typeof actions)[number]]
     assert.throws(() => WebCommands.of(stranger), /the web action `a.stranger` has no command spec/u)
   })
 })

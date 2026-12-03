@@ -1,4 +1,4 @@
-import type { DropTarget } from '@maocode/docklayout/tree'
+import type { PanelPlacement } from '@maocode/runtime-contracts/ui'
 import { iconMasks } from '../icons.ts'
 import type { IslandEvents, IslandModule, IslandParams } from './island.ts'
 import type { IslandId } from './island-loaders.ts'
@@ -33,13 +33,14 @@ export interface IslandEntry {
   /** `settings` opens as its own Settings tab; `panel` opens in the layout, from the palette or `layout.open`. */
   readonly place: 'settings' | 'panel'
   /**
-   * Where the panel opens when the palette row or the shell action opens it, when a plain tab in the focused group is not
-   * the place: the side chat opens in the right dock, so the thread it is about keeps its own panel.
+   * Where the panel opens (`PanelKind.opensIn`), when a plain tab in the focused group is not the place: the side chat
+   * opens in the right dock, so the thread it is about keeps its own panel.
    */
-  readonly to?: DropTarget | undefined
+  readonly opensIn?: PanelPlacement
   /**
-   * The panel params the view reads (`IslandParams`): `['threadId']` for a view of one thread, `undefined` for a view
-   * that needs none. A parameterized kind allows several instances, one per param set; an unparameterized one allows one.
+   * The panel params the view reads (`IslandParams`, `PanelKind.params`): `['threadId']` for a view of one thread,
+   * `undefined` for a view that needs none. A parameterized kind allows one instance per thread; an unparameterized one
+   * allows one.
    */
   readonly params?: ReadonlyArray<string>
   readonly load: () => Promise<IslandModule<IslandEvents, KernelClient | IslandParams>>
@@ -68,7 +69,7 @@ export const islands: ReadonlyArray<IslandEntry> = [
     place: 'panel',
     // One side chat per thread, in the right dock: the thread's own panel stays visible next to it.
     params: ['threadId'],
-    to: { _tag: 'Dock', side: 'right', index: 0 },
+    opensIn: 'right',
     load: islandLoader('side-chat'),
   },
   {

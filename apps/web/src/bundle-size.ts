@@ -269,8 +269,11 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * island event and the layout): 53 586 and 346 112 B gz measured.
  *
  * Entry 53 600 → 53 650: a slot item's empty placeholder while its code loads (53 609 B gz measured).
+ *
+ * Entry 53 650 → 53 700 for W0 (plugin panel params, instance keys and placement, contributed page commands, a panel's
+ * own title): 53 685 B gz measured. Effect's JSON Schema conversion stays out of the page (`vite-config.ts` lazyOnly).
  */
-export const webBudgets = { entryGzipBytes: 53_650, initialGzipBytes: 346_150 } as const
+export const webBudgets = { entryGzipBytes: 53_700, initialGzipBytes: 346_150 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

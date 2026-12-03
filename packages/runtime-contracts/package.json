@@ -25,7 +25,8 @@
     "./tokens": "./src/tokens.ts",
     "./tool-view": "./src/tool-view.ts",
     "./ui": "./src/ui.ts",
-    "./usage": "./src/usage.ts"
+    "./usage": "./src/usage.ts",
+    "./page-commands": "./src/page-commands.ts"
   },
   "dependencies": {
     "@maocode/kernel": "workspace:*",

@@ -578,7 +578,9 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
   update: {
     Loaded: ($, { log, now }) => {
       const selected = log.revisions.some(revision => revision.changeId === $.model.selected) ? $.model.selected : null
-      const next = $.evolve({ log, now, loading: false, problem: null, selected, detail: selected === null ? null : $.model.detail })
+      const evolved = $.evolve({ log, now, loading: false, problem: null, selected, detail: selected === null ? null : $.model.detail })
+      // The tab says which tool the repository uses (Jujutsu or Git), once per change of repository kind.
+      const next = $.model.log?.vcs === log.vcs ? evolved : evolved.emit(IslandEvents.TitleChanged({ title: vcsTitle[log.vcs] }))
       return $.model.focus === '' ? next : focusOn(next, $.model.focus)
     },
     FocusAsked: ($, { revision }) => {

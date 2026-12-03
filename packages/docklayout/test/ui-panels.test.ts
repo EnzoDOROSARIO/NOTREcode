@@ -83,6 +83,44 @@ describe('layout update', () => {
     expect(Object.keys(phone.current().layout.groups)).toHaveLength(1)
   })
 
+  it('lets a body name its own tab: the title is kept and saved with the layout, and an empty one gives the kind its own back', async () => {
+    const { send, current, issued } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    const named = (title: string) => LayoutMessage.BodyEmitted({ instance: 'p0', body: 'notes', event: { _tag: 'TitleChanged', title } })
+    send(named('Jujutsu'))
+    expect(current().layout.panels.p0?.title).toBe('Jujutsu')
+    const before = current()
+    send(named('Jujutsu'))
+    expect(current(), 'the same title changes nothing').toBe(before)
+    send(LayoutMessage.SaveDue({ revision: current().revision }))
+    const save = issued().find(command => 'name' in command && command.name === SaveLayout.key)
+    expect(save).toMatchObject({ args: { document: { layout: { panels: { p0: { title: 'Jujutsu' } } } } } })
+    send(named(''))
+    expect(current().layout.panels.p0?.title).toBeUndefined()
+    // A panel that closed meanwhile has nothing to rename.
+    send(LayoutMessage.BodyEmitted({ instance: 'p9', body: 'notes', event: { _tag: 'TitleChanged', title: 'Git' } }))
+    expect(current().layout.panels.p9).toBeUndefined()
+  })
+
+  it('keys a kind that declares params by its first param, or the param its instanceKey names', async () => {
+    const { registry, send, current } = await setup()
+    registry.registerKind({ id: 'per-thread', title: 'Per thread', params: ['threadId'] })
+    registry.registerKind({ id: 'per-draft', title: 'Draft', params: ['threadId', 'draftId'], instanceKey: 'draftId' })
+    send(LayoutMessage.OpenedPanel({ kind: 'per-thread', params: { threadId: 't1' } }))
+    send(LayoutMessage.OpenedPanel({ kind: 'per-thread', params: { threadId: 't2' } }))
+    send(LayoutMessage.OpenedPanel({ kind: 'per-thread', params: { threadId: 't1' } }))
+    expect(Object.values(current().layout.panels).map(panel => panel.params)).toEqual([{ threadId: 't1' }, { threadId: 't2' }])
+    expect(current().layout.groups.g1?.active, 'the open instance is focused').toBe('p0')
+    send(LayoutMessage.OpenedPanel({ kind: 'per-draft', params: { threadId: 't1', draftId: 'd1' } }))
+    send(LayoutMessage.OpenedPanel({ kind: 'per-draft', params: { threadId: 't2', draftId: 'd1' } }))
+    send(LayoutMessage.OpenedPanel({ kind: 'per-draft', params: { threadId: 't1' } }))
+    send(LayoutMessage.OpenedPanel({ kind: 'per-draft', params: { threadId: 't1' } }))
+    expect(
+      Object.values(current().layout.panels).filter(panel => panel.kind === 'per-draft').length,
+      'one panel per draft id; a panel without one is always new',
+    ).toBe(3)
+  })
+
   it('focuses the open instance for a single-instance kind or the same instance key', async () => {
     const { send, current } = await setup()
     send(LayoutMessage.OpenedPanel({ kind: 'counter', params: {} }))

@@ -109,5 +109,5 @@ export const labelBody = (text: string): Body<IslandParams> => ({
 export const registerDemoKinds = (registry: Registry<IslandParams>) => {
   registry.registerKind({ id: 'notes', title: 'Notes', body: () => Promise.resolve(notesBody) })
   registry.registerKind({ id: 'counter', title: 'Counter', multiple: false, body: () => Promise.resolve(labelBody('0')) })
-  registry.registerKind({ id: 'thread', title: 'Thread', instanceKey: params => String(params.threadId) })
+  registry.registerKind({ id: 'thread', title: 'Thread', instanceKey: 'threadId' })
 }

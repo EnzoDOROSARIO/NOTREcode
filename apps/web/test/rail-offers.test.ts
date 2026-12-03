@@ -49,7 +49,7 @@ describe('a panel kind asking for the rail', () => {
     const registry = createRegistry<ShellBodyRequirements>()
     ShellLayout.registerKinds(registry)
     const dispose = registry.registerKind({ id: 'graph.rail', title: 'Rail', rail: true })
-    const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed([])), dialogs: makeDialogHost() })
+    const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed(() => [])), dialogs: makeDialogHost() })
     const booted = shell.init('')
     const left = booted.model.panels.layout.docks?.left.group ?? ''
 
@@ -76,7 +76,7 @@ describe('a panel kind asking for the rail', () => {
     const registry = createRegistry<ShellBodyRequirements>()
     ShellLayout.registerKinds(registry)
     const dispose = registry.registerKind({ id: 'graph.plain', title: 'Plain' })
-    const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed([])), dialogs: makeDialogHost() })
+    const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed(() => [])), dialogs: makeDialogHost() })
     const booted = shell.init('')
     const loaded = shell.update(booted.model, ShellMessage.LoadedPluginUi({ entries: 1, enabled: ['graph'] }))
     const left = booted.model.panels.layout.docks?.left.group ?? ''

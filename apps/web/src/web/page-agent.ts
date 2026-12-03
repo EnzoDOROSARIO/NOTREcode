@@ -165,8 +165,8 @@ export const pageAgent = (options: {
       const controller = yield* makeWebUiController({
         model: options.model,
         url: () => globalThis.location.href,
-        commands: () => WebCommands.of(pageActions),
-        action: name => pageActions.find(candidate => candidate.name === name),
+        commands: () => WebCommands.of(pageActions()),
+        action: name => pageActions().find(candidate => candidate.name === name),
         messages: options.messages,
         dispatch,
       })
@@ -186,9 +186,12 @@ export const pageAgent = (options: {
           ),
       }
       const reads = { document: () => globalThis.document, state, renderRevision: () => renderRevision, wait }
-      const actionTools = [
+      /**
+       * The page's tools as they stand now: `page.state`, then every shell action and plugin page command an agent may run
+       * (a typed command, called through the controller), then the layout's own actions, which run their Messages.
+       */
+      const actionTools = () => [
         WebMcpBridge.stateTool(page.state),
-        // A shell action is a typed command and calls the controller; the layout's own actions run their Messages.
         ...shellPageActions(options.messages, options.model).map(action => {
           const command = action.command
           return WebMcpBridge.pageTool(command === undefined ? { action, page } : { action, page, command })
@@ -197,7 +200,7 @@ export const pageAgent = (options: {
       const pageReads = PageReads.readTools(reads)
       /** What the tab registers now: page actions and `page.state` under the page actions policy, the reads under their own. */
       const registered = (access: { readonly pageActions: boolean; readonly reads: boolean }) => [
-        ...(access.pageActions ? actionTools : []),
+        ...(access.pageActions ? actionTools() : []),
         ...(access.reads ? pageReads : []),
       ]
       const refusal = (message: string): TabResult => ({ _tag: 'Refused', message })

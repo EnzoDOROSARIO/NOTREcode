@@ -19,7 +19,7 @@ import { bootModel, commandMessages, shellUpdate } from './fixtures/shell-root.t
 
 const place = webPlaceOf('http://127.0.0.1:7340/threads?thread=t1')
 
-const commands = WebCommands.of(pageActions)
+const commands = WebCommands.of(pageActions())
 const byId = new Map(commands.map(command => [command.id, command]))
 
 /** The shell with one thread tab focused on `t1`, its gates as the options name them. */
@@ -56,8 +56,8 @@ const driver = (start: ShellModel) =>
     const controller = yield* makeWebUiController({
       model: () => model,
       url: () => 'http://127.0.0.1:7340/threads?thread=t1',
-      commands: () => WebCommands.of(pageActions),
-      action: name => pageActions.find(action => action.name === name),
+      commands: () => WebCommands.of(pageActions()),
+      action: name => pageActions().find(action => action.name === name),
       messages: ShellMessage,
       dispatch: messages =>
         Effect.sync(() => {

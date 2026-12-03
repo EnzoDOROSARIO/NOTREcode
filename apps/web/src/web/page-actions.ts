@@ -19,11 +19,13 @@ export type ShellPageTool = PageAction<ShellMessage> & { readonly command?: stri
  */
 export const shellPageActions = (m: ShellMessages, model: () => ShellModel): ReadonlyArray<ShellPageTool> => {
   let calls = 0
+  // The actions now, a plugin's page commands included: an `any` command is a tool, a `human` one is not.
+  const actions = pageActions()
   return [
-    ...WebCommands.of(pageActions)
+    ...WebCommands.of(actions)
       .filter(command => command.authority === 'any')
       .flatMap(command => {
-        const action = pageActions.find(candidate => `page.${candidate.name}` === command.id)
+        const action = actions.find(candidate => `page.${candidate.name}` === command.id)
         return action === undefined ? [] : [action]
       })
       .map((action): ShellPageTool => ({

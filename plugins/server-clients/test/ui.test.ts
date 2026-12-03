@@ -20,7 +20,7 @@ describe('server clients web surface', () => {
       const kernel = yield* makeKernel([layoutPlugin(), makeServerClientsPlugin()])
       const entries = yield* kernel.invoke(uiContributions, {})
       const summary = entries.flatMap(entry =>
-        entry._tag === 'ToolView' || entry._tag === 'ComposerCommand'
+        entry._tag === 'ToolView' || entry._tag === 'ComposerCommand' || entry._tag === 'PageCommand'
           ? []
           : entry._tag === 'SlotItem'
             ? { _tag: entry._tag, plugin: entry.plugin, slot: entry.slot, id: entry.id }

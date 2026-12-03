@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { ThreadSearchHit } from '@maocode/threads/contracts'
-import { shellActions } from '../src/web/shell-actions.ts'
+import { pageActions, shellActions } from '../src/web/shell-actions.ts'
+import { pageRegistry } from '../src/web/shell/page-registry.ts'
 import { Palette, type PaletteContext } from '../src/web/views/palette.ts'
 import { type PaletteTool, toolFormFor } from '../src/web/views/palette-tools.ts'
 import { PaletteTools } from '../src/web/views/palette-tools-body.ts'
@@ -31,7 +32,6 @@ const context: PaletteContext = {
   composerOpen: true,
   canSend: false,
   canAttach: false,
-  pluginPanels: ['processes'],
   enabledPlugins: [],
   pluginsLoaded: false,
 }
@@ -54,7 +54,6 @@ describe('command palette rows', () => {
         'action:thread.holds',
         'action:shortcuts.open',
         'action:island.workspaces',
-        'action:island.processes',
         'action:island.side-chat',
         'action:island.activity',
         'action:island.invite',
@@ -71,12 +70,16 @@ describe('command palette rows', () => {
     assert.deepStrictEqual(rows[0]?.action, { _tag: 'Page', name: 'thread.new', input: {} })
   })
 
-  it('only offers Processes while its contributed panel is registered', () => {
-    const labels = (pluginPanels: ReadonlyArray<string>) =>
-      rowsOf({ query: 'Open Processes', hits: [], context: { ...context, pluginPanels } }).map(row => row.label)
-    assert.include(labels(['processes']), 'Open Processes')
-    assert.notInclude(labels([]), 'Open Processes')
-    assert.include(labels(['processes']), 'Open Processes')
+  it('only offers Processes while its contributed panel is registered, from the generic opener', () => {
+    const labels = () => Palette.rows({ query: 'Open Processes', hits: [], context, actions: pageActions() }).map(row => row.label)
+    assert.notInclude(labels(), 'Open Processes')
+    const remove = pageRegistry.registerKind({ id: 'processes', title: 'Processes', plugin: 'processes', multiple: false })
+    try {
+      assert.include(labels(), 'Open Processes')
+    } finally {
+      remove()
+    }
+    assert.notInclude(labels(), 'Open Processes')
   })
 
   it('leaves out a built-in view whose plugin plugins.list reports off, and lists it before plugins.list answers', () => {
@@ -126,7 +129,6 @@ describe('command palette rows', () => {
         ['action:thread.holds', 'Archive holds', { _tag: 'Page', name: 'thread.holds', input: {} }],
         ['action:shortcuts.open', 'Keyboard shortcuts', { _tag: 'Page', name: 'shortcuts.open', input: {} }],
         ['action:island.workspaces', 'Open Workspaces', { _tag: 'Page', name: 'island.workspaces', input: {} }],
-        ['action:island.processes', 'Open Processes', { _tag: 'Page', name: 'island.processes', input: {} }],
         ['action:island.side-chat', 'Ask in a side chat', { _tag: 'Page', name: 'island.side-chat', input: {} }],
         ['action:island.activity', 'Open Activity', { _tag: 'Page', name: 'island.activity', input: {} }],
         ['action:island.invite', 'Invite people to this thread', { _tag: 'Page', name: 'island.invite', input: {} }],
@@ -216,8 +218,7 @@ describe('command palette rows', () => {
     assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', 1), 'action:picker.open')
     assert.strictEqual(Palette.nextKey(rows, 'action:thread.holds', 1), 'action:shortcuts.open')
     assert.strictEqual(Palette.nextKey(rows, 'action:shortcuts.open', 1), 'action:island.workspaces')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.workspaces', 1), 'action:island.processes')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.processes', 1), 'action:island.side-chat')
+    assert.strictEqual(Palette.nextKey(rows, 'action:island.workspaces', 1), 'action:island.side-chat')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.side-chat', 1), 'action:island.activity')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.activity', 1), 'action:island.invite')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.invite', 1), 'action:island.checkpoints')

@@ -1,6 +1,6 @@
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { Option, Schema } from 'effect'
-import type { SlotCommand, UiContribution, ToolView } from '@maocode/runtime-contracts/ui'
+import type { PageCommand, SlotCommand, UiContribution, ToolView } from '@maocode/runtime-contracts/ui'
 import { Params, slotItemKey } from './params.ts'
 
 /**
@@ -30,13 +30,17 @@ export interface Body<R> extends IslandModule<unknown, R> {
 
 const decodeIslandEvent = Schema.decodeUnknownOption(IslandEvents)
 
-export const panelRequestOf = <R>(body: Body<R>, event: Schema.Json): PanelRequest | undefined => {
+const panelRequestOf = <R>(body: Body<R>, event: Schema.Json): PanelRequest | undefined => {
   if (body.panelRequest !== undefined) return body.panelRequest(event)
-  return Option.match(decodeIslandEvent(event), {
-    onNone: () => undefined,
-    onSome: decoded =>
-      decoded.beside === true ? { kind: decoded.kind, params: decoded.params, beside: true } : { kind: decoded.kind, params: decoded.params },
-  })
+  const decoded = Option.getOrUndefined(decodeIslandEvent(event))
+  if (decoded?._tag !== 'OpenPanel') return undefined
+  return decoded.beside === true ? { kind: decoded.kind, params: decoded.params, beside: true } : { kind: decoded.kind, params: decoded.params }
+}
+
+/** The title a body names its own panel with (`IslandEvents.TitleChanged`), or `undefined` for any other event. */
+const panelTitleOf = (event: Schema.Json): string | undefined => {
+  const decoded = Option.getOrUndefined(decodeIslandEvent(event))
+  return decoded?._tag === 'TitleChanged' ? decoded.title : undefined
 }
 
 /**
@@ -50,16 +54,21 @@ type Contributing<Tag extends UiContribution['_tag']> = Omit<Extract<UiContribut
 
 /**
  * A kind the layout draws: the contribution's own fields (`id`, `title`, its icon as a mask class the shell resolves,
- * `multiple`, `rail`) plus an instance key and the lazy body.
+ * `multiple`, `rail`, the `params` it opens on, its `instanceKey`, where it `opensIn`) plus the lazy body.
  */
 export interface PanelKind<R = never> extends Contributing<'PanelKind'> {
-  /**
-   * Instances with the same key are the same panel (a thread by its id): opening it again focuses the open one.
-   * `undefined`: this instance has no key, so opening it always makes a new panel.
-   */
-  readonly instanceKey?: (params: Params) => string | undefined
   /** Opt-in: the layout draws the body as a child component; without it the shell's `panelView` draws it. */
   readonly body?: () => Promise<Body<R>>
+}
+
+/**
+ * The key that makes a panel of `kind` the same panel as another (a thread tab by its thread id): the value of the kind's
+ * `instanceKey` param, else of its first declared param. `undefined`: no key, so opening it always makes a new panel (a
+ * New thread tab, whose thread id is still empty).
+ */
+const instanceKeyOf = (kind: Pick<PanelKind, 'instanceKey' | 'params'> | undefined, params: Params): string | undefined => {
+  const value = params[kind?.instanceKey ?? kind?.params?.[0] ?? '']
+  return typeof value === 'string' && value !== '' ? value : undefined
 }
 
 /**
@@ -80,6 +89,9 @@ export interface Registry<R = never> {
   /** How the timeline draws a tool's row (`ToolView`), registered by the plugin that owns the tool. */
   readonly registerToolView: (view: ToolView) => () => void
   readonly toolView: (tool: string) => ToolView | undefined
+  /** A plugin's typed page command (`PageCommand`): data the shell's palette and page tools list beside its own. */
+  readonly registerPageCommand: (command: PageCommand) => () => void
+  readonly pageCommands: () => ReadonlyArray<PageCommand>
   /** Loads a kind's or a slot item's body once; concurrent calls share one load, a failed load is retried next time. */
   readonly load: (key: string) => Promise<Body<R> | undefined>
   /** The last body that loaded for the key: after a registration change, the previous one until its replacement loaded. */
@@ -91,10 +103,18 @@ export interface Registry<R = never> {
   readonly subscribe: (listener: () => void) => () => void
 }
 
+/** What a body's events and a kind's params mean to the layout: navigation, a title, an instance key. */
+export class Bodies {
+  static readonly panelRequestOf = panelRequestOf
+  static readonly panelTitleOf = panelTitleOf
+  static readonly instanceKeyOf = instanceKeyOf
+}
+
 export const createRegistry = <R = never>(): Registry<R> => {
   const kinds = new Map<string, PanelKind<R>>()
   const items = new Map<string, SlotItem<R>>()
   const toolViews = new Map<string, ToolView>()
+  const pageCommands = new Map<string, PageCommand>()
   const bodies = new Map<string, Body<R>>()
   const stale = new Set<string>()
   const pending = new Map<string, { readonly loader: () => Promise<Body<R>>; readonly loading: Promise<Body<R> | undefined> }>()
@@ -150,6 +170,9 @@ export const createRegistry = <R = never>(): Registry<R> => {
     // A view has no body to load: registering it again replaces the data, and the rows draw it on their next pass.
     registerToolView: view => register(toolViews, view.tool, view),
     toolView: tool => toolViews.get(tool),
+    // A command has no body either: the shell builds its action from the data each time it lists the page's commands.
+    registerPageCommand: command => register(pageCommands, command.id, command),
+    pageCommands: () => [...pageCommands.values()],
     load,
     loaded: key => bodies.get(key),
     stale: key => stale.has(key),

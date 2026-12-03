@@ -66,7 +66,6 @@ const everything = {
   composerOpen: false,
   canSend: false,
   canAttach: false,
-  pluginPanels: [],
   enabledPlugins: [],
   pluginsLoaded: false,
 }

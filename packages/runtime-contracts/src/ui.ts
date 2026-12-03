@@ -67,6 +67,41 @@ const Ordering = {
   replace: Schema.optional(Schema.NonEmptyString),
 }
 
+/** A panel param's name, as its body reads it from `IslandParams` and a link or `page.panel.open` passes it: `threadId`. */
+export const PanelParam = Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]{0,39}$/))
+
+/**
+ * Where a panel opens when the palette or `page.panel.open` opens it: `main`, a tab in the focused main group (the
+ * default); `left` / `right`, the first tab of that side area; `beside`, a split to the right of the focused thread's
+ * group, so the thread stays in view.
+ */
+export const PanelPlacement = Schema.Literals(['main', 'left', 'right', 'beside'])
+export type PanelPlacement = typeof PanelPlacement.Type
+
+const JsonObject = Schema.Record(Schema.String, Schema.Json)
+
+/** The command id segment a plugin owns: its id with the characters a command id cannot hold dropped (`side-chat` → `sidechat`). */
+const pageCommandSegment = (plugin: string) => plugin.toLowerCase().replace(/[^a-z0-9]/gu, '')
+
+/**
+ * What a page command does: call an operation, or open a panel. A string value `{threadId}` in `input` or `params` is the
+ * focused thread's id and `{input.<field>}` is that field of the command's own input (left out when the input has none),
+ * as `ComposerCommand.run` substitutes `{threadId}`.
+ */
+const PageCommandRun = Schema.Union([
+  Schema.TaggedStruct('Operation', { operation: Schema.NonEmptyString, input: JsonObject }),
+  Schema.TaggedStruct('OpenPanel', { kind: Schema.NonEmptyString, params: Schema.optionalKey(JsonObject) }),
+])
+
+/** One palette row a page command offers: its words and the input it runs the command with. */
+const PageCommandRow = Schema.Struct({
+  label: Schema.NonEmptyString,
+  keywords: Schema.optionalKey(Schema.String),
+  input: JsonObject,
+  /** `true`: listed only while the query's words start the row's, so the resting palette stays short. */
+  onQuery: Schema.optionalKey(Schema.Boolean),
+})
+
 /** A UI contribution as data: what `ui.contributions` lists, so the TUI and the palette can reflect it too. */
 export const UiContribution = Schema.Union([
   Schema.TaggedStruct('PanelKind', {
@@ -81,8 +116,28 @@ export const UiContribution = Schema.Union([
      * it like any tab. Default false.
      */
     rail: Schema.optionalKey(Schema.Boolean),
+    /**
+     * The params the body reads (`IslandParams`): `['threadId']` for a view of one thread. Opening the kind from the
+     * palette or `page.panel.open` fills a declared `threadId` the caller left out from the focused thread (its palette
+     * row is listed only while a thread is focused); other params are the caller's (`page.panel.open { kind, params }`).
+     */
+    params: Schema.optionalKey(Schema.Array(PanelParam)),
+    /**
+     * The param that makes two panels of this kind distinct: opening one whose value is open focuses it. Default: the
+     * first of `params`. A panel whose value is empty or missing always opens a new tab.
+     */
+    instanceKey: Schema.optionalKey(PanelParam),
+    opensIn: Schema.optionalKey(PanelPlacement),
+    /** The palette row's words, when they are not `Open <title>`. */
+    paletteLabel: Schema.optionalKey(Schema.NonEmptyString),
     source: UiSource,
-  }),
+  }).check(
+    Schema.makeFilter(kind =>
+      kind.instanceKey === undefined || (kind.params ?? []).includes(kind.instanceKey)
+        ? undefined
+        : `instanceKey ${kind.instanceKey} is not one of the panel's params; declare it in params`,
+    ),
+  ),
   Schema.TaggedStruct('SlotItem', {
     plugin: Schema.NonEmptyString,
     slot: SlotName,
@@ -132,16 +187,44 @@ export const UiContribution = Schema.Union([
     /** `true`: also offered in the composer's ⋯ menu beside the model (DSH's more actions), under its `title`. */
     more: Schema.optionalKey(Schema.Boolean),
   }),
+  /**
+   * A typed page command a plugin adds beside the shell's own (golden rule 12): `page.<plugin>.<name>`, with the input
+   * it takes as JSON Schema (`pageCommandInput`), who may run it, its palette rows and what it does. The palette lists
+   * its rows, a WebMCP tool of the same name exists when `authority` is `any`, and a replay or a test runs it by id;
+   * none of them knows the plugin. `human`: a person decides it (an agent is refused), as for the shell's own sends.
+   */
+  Schema.TaggedStruct('PageCommand', {
+    plugin: Schema.NonEmptyString,
+    id: Schema.String.check(Schema.isPattern(/^page(\.[a-z][a-z0-9]*){2,}$/)),
+    title: Schema.NonEmptyString,
+    description: Schema.NonEmptyString,
+    /** The JSON Schema (draft 2020-12) of the command's input object. */
+    input: JsonObject,
+    authority: Schema.Literals(['human', 'any']),
+    readOnly: Schema.optionalKey(Schema.Boolean),
+    destructive: Schema.optionalKey(Schema.Boolean),
+    /** `true`: it acts on the focused thread; its rows are listed and it runs only while a thread tab is focused. */
+    needsThread: Schema.optionalKey(Schema.Boolean),
+    run: PageCommandRun,
+    palette: Schema.optionalKey(Schema.Array(PageCommandRow)),
+  }).check(
+    Schema.makeFilter(command =>
+      command.id.startsWith(`page.${pageCommandSegment(command.plugin)}.`)
+        ? undefined
+        : `a page command of ${command.plugin} is named page.${pageCommandSegment(command.plugin)}.<name>`,
+    ),
+  ),
 ])
 export type UiContribution = typeof UiContribution.Type
 export type ToolView = Extract<UiContribution, { readonly _tag: 'ToolView' }>
 export type ComposerCommand = Extract<UiContribution, { readonly _tag: 'ComposerCommand' }>
+export type PageCommand = Extract<UiContribution, { readonly _tag: 'PageCommand' }>
 
 export const uiContributions = defineOperation({
   id: 'ui.contributions',
   kind: 'query',
   description:
-    "The UI plugins contribute: panel kinds (dockable views), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, and the composer's `/` commands. Plugins add entries with `contributeUi`. Read-only.",
+    "The UI plugins contribute: panel kinds (dockable views, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, the composer's `/` commands and typed page commands (`page.<plugin>.<name>`). Plugins add entries with `contributeUi`. Read-only.",
   input: Schema.Struct({ slot: Schema.optionalKey(SlotName) }),
   output: Schema.Array(UiContribution),
 })

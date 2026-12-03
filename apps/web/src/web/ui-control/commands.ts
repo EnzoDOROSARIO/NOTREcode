@@ -101,7 +101,6 @@ const specs = {
   'budget.resume': { affects: [`items.${WebItems.runs}`] },
   // One held run, and the confirm the island's own Resume or Retry button puts before it: the button is this command's binding.
   'budget.resumerun': { affects: [`items.${WebItems.runs}`] },
-  'thread.remind': { affects: ['thread.reminders'], when: focused },
   'thread.width': { affects: [`items.${WebItems.column}`], when: focused },
   // A queued message's row: the dock's queue part reads the queue again, and an edit fills the message box.
   'thread.queue': { affects: ['thread.queue', Composer], when: focused },
@@ -134,6 +133,10 @@ class WebCommandCatalogError extends Error {
 /** The generated rows: one per island, bound by id to the two commands that open a panel or a Settings section. */
 const generated = /^island\.[^.]+$/u
 
+/** A plugin's page command brings its spec: the state it changes, and a focused thread when it acts on one. */
+const contributedSpec = (contributed: NonNullable<ShellAction['contributed']>): WebCommandSpec =>
+  contributed.needsThread ? { affects: contributed.affects, when: focused } : { affects: contributed.affects }
+
 /**
  * The commands the page offers, from the actions it declares. The generated `island.*` rows are not commands: they bind
  * to `panel.open` and `settings.section` with the island's id as input (`islandBindings`), so a driver sees one command
@@ -141,11 +144,11 @@ const generated = /^island\.[^.]+$/u
  */
 const commandsOf = (actions: ReadonlyArray<ShellAction>): ReadonlyArray<UiCommand> =>
   actions
-    .filter(action => !generated.test(action.name))
+    .filter(action => action.contributed !== undefined || !generated.test(action.name))
     .map(action => {
       // SAFETY: `specs` is `satisfies Record<string, WebCommandSpec>`, so any key it holds is a spec; an action it does
       // not hold is the missing-spec error below, which names the row to add.
-      const spec: WebCommandSpec | undefined = specs[action.name as keyof typeof specs]
+      const spec: WebCommandSpec | undefined = action.contributed === undefined ? specs[action.name as keyof typeof specs] : contributedSpec(action.contributed)
       if (spec === undefined)
         throw new WebCommandCatalogError(
           `the web action \`${action.name}\` has no command spec. Add it to \`specs\` in apps/web/src/web/ui-control/commands.ts with the state paths it changes.`,
@@ -207,6 +210,7 @@ const rowBindings = {
   }),
   OpenTool: (action: Extract<PaletteAction, { _tag: 'OpenTool' }>) => ({ id: WebCommands.id('palette.tool'), input: { operation: action.operation } }),
   RunTool: () => 'A tool form runs its operation itself; `page.palette.tool` is what opens that form, from its operation id.',
+  Operation: () => 'A plugin page command runs its operation itself; its palette row names that command (`page.<plugin>.<name>`).',
 } satisfies { readonly [Tag in PaletteAction['_tag']]: (action: Extract<PaletteAction, { _tag: Tag }>) => PaletteCommand | string }
 
 /** The command a palette row runs, or why this row has none: the row is one the controller cannot be asked to run. */

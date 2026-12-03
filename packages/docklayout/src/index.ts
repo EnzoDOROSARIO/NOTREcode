@@ -1,4 +1,4 @@
-export { createRegistry, slotItemKey, type Body, type PanelRequest, type Registry } from './ui/body.ts'
+export { createRegistry, slotItemKey, type Body, type Registry } from './ui/body.ts'
 export { LayoutMessage } from './ui/model.ts'
 export { kernelStore, LayoutStore, type Invoke, type LayoutStoreShape } from './store.ts'
 export { browserStore } from './browser-store.ts'

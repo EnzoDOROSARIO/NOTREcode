@@ -29,7 +29,7 @@ const store = Layer.succeed(LayoutStore, browserStore({ key: layoutKey, storage:
 
 const registry = createRegistry<ShellBodyRequirements>()
 ShellLayout.registerKinds(registry)
-const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed([])), dialogs: makeDialogHost() })
+const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed(() => [])), dialogs: makeDialogHost() })
 
 const search = (): string => globalThis.location.search
 const entries = (): number => globalThis.history.length

@@ -54,7 +54,7 @@ const outcome = {
   failed: [{ runId: 'run-stuck', error: 'the budget refused it again' }],
 } as const
 
-const actions = await Effect.runPromise(loadShellActions)
+const actions = (await Effect.runPromise(loadShellActions))()
 const declared = WebCommands.of(actions)
 const byId = new Map(declared.map(command => [command.id, command]))
 
