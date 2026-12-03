@@ -430,3 +430,15 @@ Answers: helpers may run on Opus (DECIDED: agent `opus`, route claude_work_9388/
 
 Resume here: integrate p1-p4 and g3 as they report; then G1, G4, G5, G6 and B4 items 2-3 on Opus.
 
+## Owner round 10 (2026-12-03 21:58, screenshots r10-img1..10, the owner's text in `r10-brief.md`)
+
+Answers: a new agent starts with `@default`'s tools (DECIDED); Notifications counts unread items (DECIDED by the lead, as the owner left it to judgement: the bell is the inbox's own unread count, and items that need you already wear their own badges on their panels); DSH's rail-foot + and link items are wanted (DECIDED); one-click undo of a turn is dropped (REJECTED by the owner: not wanted); rail folders wait for the owner's answer after an explanation (OPEN).
+
+| Slice | State | Branch | Notes |
+| ----- | ----- | ------ | ----- |
+| J1    | ○     | | Annotations plugin: an Annotate button beside selected text (phone too), comment box, `N annotations` chip in a composer attachment slot plugins share, quotes in the sent message that jump back to the text; margin pins with one popover each instead of DSH's stacked ones (helper a1). |
+| J2    | ○     | | Show all N lines on long user messages; a timestamps plugin for messages, tool calls and the rail's hover card; older messages load as the person scrolls up (helper a2). |
+| J3    | ○     | | The goal banner above the composer (edit, pause, delete); every dock row shows its full text on hover or tap; rail-foot + and link; new agents inherit `@default`'s tools (helper a3). |
+
+Resume here: integrate G5 (running), then a1-a3; then G1 and G6.
+

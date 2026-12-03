@@ -344,6 +344,9 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 88. ○ Every panel opens and draws something useful, proven by a test that opens them all, and every panel shares one look: header, toolbar, rows and empty states. missing: all of it.
 89. ○ A rail item shows a count when something waits there, and a wait that needs a person is also a notification. missing: all of it.
 90. ○ The status bar offers the update with the number of new revisions, opening what changed and how to update. missing: all of it.
+91. ○ Selected text in a thread can be annotated from a button beside the selection, on a phone too; the annotations ride with the next message and each quote leads back to its text. missing: all of it.
+92. ○ A thread with a goal shows it above the composer with edit, pause and delete, and any banner there shows its full text without editing. missing: all of it.
+93. ○ Long user messages fold to a few lines with Show all, every message and tool call can show its time, and a long thread loads older messages as the person scrolls up. missing: all of it.
 
 ## 11. Distribution: federation, fleet, relay and pools
 
