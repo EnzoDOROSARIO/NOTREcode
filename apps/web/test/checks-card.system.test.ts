@@ -228,19 +228,19 @@ describe('web: the checks card', () => {
             )
             yield* paths.shoot(page, `checks-card/${viewport.name}-01-card.png`)
 
-            // Run again asks first: the confirm states what it would run, and Cancel leaves nothing run.
+            // Run again asks first, in the page dialog: it states what it would run, and Cancel leaves nothing run.
             yield* Effect.promise(() => page.locator('[data-checks-action="rerun"]').click())
-            yield* seeVisible(page, '[data-checks-confirm]', 5_000)
+            yield* seeVisible(page, '#page-dialog', 5_000)
             const confirm = yield* Effect.promise(() =>
               page
-                .locator('[data-checks-confirm]')
+                .locator('#page-dialog')
                 .innerText()
                 .then(text => text.replace(/\s+/gu, ' ').trim()),
             )
             assert.include(confirm, 'this project’s own commands')
             yield* paths.shoot(page, `checks-card/${viewport.name}-02-confirm.png`)
-            yield* Effect.promise(() => page.locator('[data-checks-action="cancel-rerun"]').click())
-            yield* Effect.promise(() => page.locator('[data-checks-confirm]').waitFor({ state: 'detached', timeout: 5_000 }))
+            yield* Effect.promise(() => page.locator('#page-dialog-cancel').click())
+            yield* Effect.promise(() => page.locator('#page-dialog').waitFor({ state: 'detached', timeout: 5_000 }))
 
             // A phone reaches every row: a check row, and the two actions on it.
             if (viewport.touch === true) {

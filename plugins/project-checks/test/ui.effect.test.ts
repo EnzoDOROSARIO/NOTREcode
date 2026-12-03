@@ -4,6 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { CheckResult, CheckRun, TestFailure } from '../src/contracts.ts'
 import resultsCardIsland, {
+  AskRerun,
   AskToFix,
   ChecksCardCopy,
   ChecksCardEvents,
@@ -211,16 +212,12 @@ describe('the checks card on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(Locator.attr('data-checks-action', 'rerun'))
-        .expect(Locator.attr('data-checks-confirm', ''))
-        .toExist()
-        .expect(Locator.attr('data-checks-confirm', ''))
-        .toHaveText(/Run again runs this project’s own commands, the ones it declares as its checks\./u)
-        // Nothing has run yet: a confirm is a question, not a queue.
-        .click(Locator.attr('data-checks-action', 'cancel-rerun'))
-        .expect(Locator.attr('data-checks-confirm', ''))
-        .toBeAbsent()
+        // Nothing has run yet: the page dialog asks, a question, not a queue, and a no runs nothing.
+        .expectExact(AskRerun.make({}))
+        .resolve(AskRerun, ChecksCardMessage.RerunCancelled())
+        .expectNone()
         .click(Locator.attr('data-checks-action', 'rerun'))
-        .click(Locator.attr('data-checks-action', 'confirm-rerun'))
+        .resolve(AskRerun, ChecksCardMessage.RerunConfirmed())
         .expectExact(RerunChecks.make({}))
         .expect(Locator.attr('data-checks-action', 'rerun'))
         .toHaveText('Running…')
@@ -229,8 +226,6 @@ describe('the checks card on Effect UI', () => {
         .toHaveText('✓ 2/2 passed · 4.2s')
         .expect(Locator.attr('data-checks-action', 'rerun'))
         .toHaveText('Run again')
-        .expect(Locator.attr('data-checks-confirm', ''))
-        .toBeAbsent()
     }),
   )
 
@@ -238,7 +233,7 @@ describe('the checks card on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(Locator.attr('data-checks-action', 'rerun'))
-        .click(Locator.attr('data-checks-action', 'confirm-rerun'))
+        .resolve(AskRerun, ChecksCardMessage.RerunConfirmed())
         .resolve(RerunChecks, ChecksCardMessage.Failed({ message: 'NoChecksDeclared: this project declares no checks — declare them.' }))
         .expect(Locator.attr('data-checks-error', ''))
         .toHaveText('NoChecksDeclared: this project declares no checks — declare them.')

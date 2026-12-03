@@ -7,7 +7,9 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { inlineError } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
-import { Effect, Schema } from 'effect'
+import { Effect, Layer, Schema } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { type CheckResult, CheckRun, type TestFailure, type TestFileResult, checksGet, checksRun } from '../contracts.ts'
 
 /**
@@ -96,8 +98,6 @@ const styles = {
   actual: css.class({ color: 'danger-ink' }),
   context: css.class({ color: 'fg-muted' }),
   excerptFailing: css.class({ fontWeight: 'medium' }),
-  confirm: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5, marginBlock: 0.5 }),
-  confirmText: css.class({ flex: '1 1 14rem', margin: 0, fontSize: 'sm', color: 'fg-muted' }),
   recovery: css.class({ margin: 0, fontSize: '2xs', color: 'fg-muted', overflowWrap: 'anywhere' }),
   recoveryCommand: css.class({ fontFamily: 'mono', color: 'fg' }),
 }
@@ -179,6 +179,26 @@ export class LoadCard extends Command.Service<LoadCard>()('checks-card/Load', { 
 }
 
 /** The project's own checks, run again: a person's second press on the confirm, so nothing runs on a stray click. */
+/** Run again runs the project's own commands, so a person is asked first, in the page dialog. */
+export class AskRerun extends Command.Service<AskRerun>()('checks-card/AskRerun', { args: {}, success: ChecksCardMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return () =>
+        askPerson<typeof ChecksCardMessage.Type>(dialogs, {
+          plugin: 'project-checks',
+          title: 'Run the checks again?',
+          body: 'Run again runs this project’s own commands, the ones it declares as its checks.',
+          confirmLabel: 'Run the checks',
+          tone: 'primary',
+          yes: ChecksCardMessage.RerunConfirmed(),
+          no: ChecksCardMessage.RerunCancelled(),
+          busy: message => ChecksCardMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
 export class RerunChecks extends Command.Service<RerunChecks>()('checks-card/Rerun', { args: {}, success: ChecksCardMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -386,7 +406,8 @@ export const ChecksCardNoDeps = ChecksCardDef.make({
       }),
     Failed: ($, { message }) => $.evolve({ busy: false, loading: false, confirming: false, error: message }),
     Toggled: ($, { checkId }) => $.evolve({ open: $.model.open === checkId ? null : checkId }),
-    RerunAsked: $ => $.evolve({ confirming: true }),
+    // A question, not a queue: the press states what a run means in the page dialog, and only a yes runs it.
+    RerunAsked: $ => $.evolve({ confirming: true }).run(AskRerun.make()),
     RerunCancelled: $ => $.evolve({ confirming: false }),
     RerunConfirmed: $ => $.evolve({ confirming: false, busy: true, error: '' }).run(RerunChecks.make()),
     FixAsked: ($, { checkId, index }) => {
@@ -425,23 +446,6 @@ export const ChecksCardNoDeps = ChecksCardDef.make({
             .class(buttonClasses.secondarySm)
             .children(model.busy ? 'Running…' : 'Run again'),
         ),
-        // A confirm, not a queue: the first press states what a run means, and only the second one runs it.
-        model.confirming
-          ? h.div.class(styles.confirm).children(
-              h.p
-                .attr('data-checks-confirm', '')
-                .class(styles.confirmText)
-                .children('Run again runs this project’s own commands, the ones it declares as its checks.'),
-              Button(h, { props: { type: 'button' }, onPress: ChecksCardMessage.RerunConfirmed() })
-                .attr('data-checks-action', 'confirm-rerun')
-                .class(buttonClasses.primarySm)
-                .children('Run the checks'),
-              Button(h, { props: { type: 'button' }, onPress: ChecksCardMessage.RerunCancelled() })
-                .attr('data-checks-action', 'cancel-rerun')
-                .class(buttonClasses.ghostSm)
-                .children('Cancel'),
-            )
-          : [],
         model.error === '' ? [] : h.p.attr('data-checks-error', '').attr('role', 'alert').class(inlineError).children(model.error),
         receipt === null ? [] : h.ul.class(styles.list).children(...receipt.results.map(result => checkView(h, model, receipt, result))),
       )
@@ -453,6 +457,8 @@ export const ChecksCardEvents = IslandEvents
 
 /** The card on Effect UI: its one read and its two writes run through the page's own connection. */
 // Per instance: each card reads its own tool call's params (a shared layer would read the first card's for all).
-export const ChecksCard = ChecksCardNoDeps.pipe(Component.provide([LoadCard.layer, RerunChecks.layer, AskToFix.layer], { local: true }))
+export const ChecksCard = ChecksCardNoDeps.pipe(
+  Component.provide([LoadCard.layer, RerunChecks.layer, AskToFix.layer, AskRerun.layer.pipe(Layer.provide(PageDialog.layer))], { local: true }),
+)
 
 export default { component: ChecksCard, events: ChecksCardEvents } satisfies IslandModule

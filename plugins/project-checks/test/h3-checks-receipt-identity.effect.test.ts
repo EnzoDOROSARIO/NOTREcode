@@ -3,7 +3,7 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { CheckResult, CheckRun, TestFailure } from '../src/contracts.ts'
-import { AskToFix, ChecksCardCopy, ChecksCardMessage, ChecksCardNoDeps, LoadCard, RerunChecks } from '../src/ui/results-card.ts'
+import { AskRerun, AskToFix, ChecksCardCopy, ChecksCardMessage, ChecksCardNoDeps, LoadCard, RerunChecks } from '../src/ui/results-card.ts'
 
 /**
  * Ask to fix is a press about one failure of one receipt, so its identity is the receipt's own `id`, not the check and
@@ -96,7 +96,7 @@ describe('Ask to fix belongs to one receipt', () => {
         .keepPending(sent)
         // Run again while A's ask is still in flight: the new receipt replaces the one on screen.
         .click(Locator.attr('data-checks-action', 'rerun'))
-        .click(Locator.attr('data-checks-action', 'confirm-rerun'))
+        .resolve(AskRerun, ChecksCardMessage.RerunConfirmed())
         .expectExact(sent, RerunChecks.make({}))
         .resolve(RerunChecks, loaded({ id: 'rc-2' }))
         // B's own failure has never been asked about: it is a question, not a sent one inherited from A.
