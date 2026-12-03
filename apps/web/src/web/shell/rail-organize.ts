@@ -1,0 +1,40 @@
+import { Component } from '@effect/ui'
+import type { Html } from '@effect/ui/html'
+import { type Panel, Rails } from '@maocode/docklayout/tree'
+import { iconMasks } from '../icons.ts'
+import type { ShellRegistry } from './shell-layout.ts'
+import { ShellMessage, type ShellModel } from './shell-model.ts'
+import type { RailRow } from './rail-organize-view.ts'
+
+/** The Organize rail panel's list and its edits load with the panel: the page's entry carries only this. */
+const RailOrganizeChild = Component.lazy('RailOrganize', () => import('./rail-organize-view.ts').then(module => module.RailOrganizeView))
+
+/** The left rail as Organize rail lists it: each item in rail order, hidden ones included, a folder's views under it. */
+const rowsOf = (model: ShellModel, registry: ShellRegistry, title: (panel: Panel) => string): ReadonlyArray<RailRow> => {
+  const layout = model.panels.layout
+  const hidden = layout.docks?.left.hidden ?? []
+  const view = (id: string, folder: string, index: number): ReadonlyArray<RailRow> => {
+    const panel = layout.panels[id]
+    if (panel === undefined) return []
+    return [{ key: id, kind: 'view', title: title(panel), icon: registry.kind(panel.kind)?.icon ?? '', hidden: hidden.includes(id), folder, index }]
+  }
+  return Rails.entries(layout, { side: 'left', hidden: 'keep' }).flatMap((entry, index): ReadonlyArray<RailRow> => {
+    if (entry._tag === 'Panel') return view(entry.panel, '', index)
+    const members = entry.folder.panels.flatMap(id => view(id, entry.folder.id, index))
+    const first = members[0]
+    const name = entry.folder.name !== '' ? entry.folder.name : (first?.title ?? 'Folder')
+    return [{ key: entry.folder.id, kind: 'folder', title: name, icon: iconMasks.panel, hidden: false, folder: '', index }, ...members]
+  })
+}
+
+const view = (h: Html.H<ShellMessage>, model: ShellModel, options: { readonly registry: ShellRegistry; readonly title: (panel: Panel) => string }) =>
+  RailOrganizeChild(h, {
+    key: 'rail-organize',
+    props: { side: 'left', rows: rowsOf(model, options.registry, options.title) },
+    onEmit: event => ShellMessage.PressedCommand({ command: event.command }),
+  })
+
+/** The Organize rail panel: its rows, read from the layout, and the lazily loaded list that edits them. */
+export class RailOrganize {
+  static readonly view = view
+}

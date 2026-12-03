@@ -75,6 +75,61 @@
           "phone": "apps/web/artifacts/badges/phone-01-menu.png"
         }
       ]
+    },
+    {
+      "id": "rail-folders",
+      "title": "Rail icons fold into folders, the rail is organized in one place, and the rail + is a compact list",
+      "summary": "A rail icon dropped on another's centre makes a folder (iOS): named after its first view, renamed in place (double click, F2, its popover's name field), drawn as a small stack of its views' icons with their counts summed; a click opens it in place, a view dragged out leaves it and a folder of one dissolves. Organize rail (the palette, a folder, the + list) lists every view with a show / hide switch, a folder picker and drag or Alt+arrows to reorder, New folder and Reset to default. The rail + opens a search and the views it can add, recent first, with New folder and Organize rail; a phone opens it from the switcher as a bottom sheet. Folders and hidden views live in the layout document, so they save and sync with it; every edit is a page.rail.* command.",
+      "surfaces": ["web"],
+      "operations": [],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "packages/docklayout/test/rail.test.ts",
+          "test": "drops a view on another view to make a folder there, named after its first view until renamed"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/docklayout/test/rail.test.ts",
+          "test": "takes a view out of its folder; a folder left with one view dissolves into it"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/docklayout/test/rail.test.ts",
+          "test": "keeps folders and hidden views through a saved document"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/docklayout/test/rail-folders.test.ts",
+          "test": "draws a folder tile named after its first view with its views’ counts summed, and opens it in place"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/docklayout/test/rail-folders.test.ts",
+          "test": "the rail + lists the views it can add and opens one as the rail’s last item; New folder waits at the end"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/rail-folders/desktop-02-open.png",
+          "phone": "apps/web/artifacts/rail-folders/phone-01-add.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/rail-folders/desktop-03-organize.png",
+          "phone": "apps/web/artifacts/rail-folders/phone-02-organize.png"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/rail-folders.system.test.ts",
+          "test": "folds an icon dropped on another into a folder, renames and opens it, dissolves it when a view is dragged out; Organize hides a view; + adds one"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/rail-folders.system.test.ts",
+          "test": "on a phone the + is a bottom sheet of 44 px rows, and Organize rail keeps 44 px rows"
+        }
+      ]
     }
   ]
 }

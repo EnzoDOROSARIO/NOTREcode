@@ -1,4 +1,4 @@
-import { DropTarget, type Panel } from '@maocode/docklayout/tree'
+import { DockSide, DropTarget, type Panel, type RailEdit, Rails } from '@maocode/docklayout/tree'
 import { GroupAction, LayoutMessage } from '@maocode/docklayout/ui/model'
 import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
 import type { PageCommand, PanelPlacement } from '@maocode/runtime-contracts/ui'
@@ -206,6 +206,22 @@ const onTab = (call: ActionCall, panel: string | undefined, messages: (tab: Pane
   const sent = messages(tab)
   return typeof sent === 'string' ? sent : sent.map(message => call.m.GotPanelsMessage({ message }))
 }
+
+const folderInput = Schema.Struct({
+  folder: Schema.String.annotate({ description: 'A rail folder id from page.state (`layout.docks.left.folders`, `f<n>`).' }),
+})
+
+/** The rail edit a `page.rail.*` command sends, or why it would change nothing. */
+const railEdit = (call: ActionCall, edit: RailEdit): ReadonlyArray<ShellMessage> | string =>
+  Rails.apply(call.model.panels.layout, edit) === call.model.panels.layout
+    ? `Nothing to change: page.state lists the rail's views (layout.docks.left.group) and folders (layout.docks.left.folders).`
+    : [call.m.GotPanelsMessage({ message: LayoutMessage.EditedRail({ edit }) })]
+
+/** A `page.rail.folder.*` command on a folder the rail holds, or why there is none. */
+const onRail = (call: ActionCall & { readonly input: { readonly folder: string } }, run: () => ReadonlyArray<ShellMessage> | string) =>
+  Rails.sideOf(call.model.panels.layout, call.input.folder) === undefined
+    ? `No rail folder ${call.input.folder}: page.state lists them (layout.docks.left.folders).`
+    : run()
 
 const ThreadId = Schema.String.check(Schema.isNonEmpty()).annotate({ description: 'A thread id (`threads.list`, or a thread tab in page.state).' })
 
@@ -1103,6 +1119,118 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       }),
   }),
   action({
+    name: 'rail.organize',
+    webmcpLocal: true,
+    title: 'Organize the rail',
+    description:
+      "Opens Organize rail in the main area: every view of the left sidebar's rail and its folders, to reorder, show or hide, group into folders, rename and reset (each edit is its own page.rail.* command).",
+    input: Schema.Struct({ side: Schema.optionalKey(DockSide) }),
+    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: shellKinds.railOrganize, params: {} }) })],
+    palette: () => [{ label: 'Organize rail…', keywords: 'sidebar rail folders reorder hide show icons customize', input: empty, onQuery: true }],
+  }),
+  action({
+    name: 'rail.add',
+    webmcpLocal: true,
+    title: "Open the rail's add list",
+    description:
+      "Opens (or closes) the rail +'s list of views, as its + does: a search, the views it can add (recent first), New folder and Organize rail. page.state reports it as `layout.menu` `add:<side>`.",
+    input: Schema.Struct({ side: Schema.optionalKey(DockSide) }),
+    run: call => [call.m.GotPanelsMessage({ message: LayoutMessage.ToggledMenu({ menu: `add:${call.input.side ?? 'left'}` }) })],
+  }),
+  action({
+    name: 'rail.folder.open',
+    webmcpLocal: true,
+    title: 'Open a rail folder',
+    description:
+      'Opens (or closes) a rail folder in place, as a click on its tile does: its name, its views, Ungroup. `folder` is a folder id from page.state (`layout.docks.left.folders`).',
+    input: folderInput,
+    run: call => onRail(call, () => [call.m.GotPanelsMessage({ message: LayoutMessage.ToggledMenu({ menu: `folder:${call.input.folder}` }) })]),
+  }),
+  action({
+    name: 'rail.folder.create',
+    webmcpLocal: true,
+    title: 'Create a rail folder',
+    description:
+      "Creates a rail folder (DSH's New sidebar folder): empty at the rail's end until views are dropped in, or holding `panels` (panel ids of rail views) where the first of them was. An empty `name` names it after its first view. Run only when the user asked.",
+    input: Schema.Struct({
+      side: Schema.optionalKey(DockSide),
+      name: Schema.optionalKey(Schema.String),
+      panels: Schema.optionalKey(Schema.Array(Schema.String)),
+    }),
+    run: call => {
+      const side = call.input.side ?? 'left'
+      const name = call.input.name ?? ''
+      const panels = call.input.panels
+      return railEdit(call, panels === undefined ? { _tag: 'CreateFolder', side, name } : { _tag: 'CreateFolder', side, name, panels })
+    },
+    palette: () => [{ label: 'New sidebar folder', keywords: 'rail folder group create new', input: empty, onQuery: true }],
+  }),
+  action({
+    name: 'rail.folder.rename',
+    webmcpLocal: true,
+    title: 'Rename a rail folder',
+    description: "Renames a rail folder, as its name field does; an empty name goes back to its first view's. Run only when the user asked.",
+    input: Schema.Struct({ ...folderInput.fields, name: Schema.String.check(Schema.isMaxLength(80)) }),
+    run: call => onRail(call, () => railEdit(call, { _tag: 'RenameFolder', folder: call.input.folder, name: call.input.name })),
+  }),
+  action({
+    name: 'rail.folder.delete',
+    webmcpLocal: true,
+    title: 'Ungroup a rail folder',
+    description: 'Removes a rail folder, as its Ungroup does; its views stay on the rail where the folder was. Run only when the user asked.',
+    input: folderInput,
+    run: call => onRail(call, () => railEdit(call, { _tag: 'DeleteFolder', folder: call.input.folder })),
+  }),
+  action({
+    name: 'rail.folder.add',
+    webmcpLocal: true,
+    title: 'Put a view in a rail folder',
+    description:
+      'Puts a rail view (`panel`) into a folder, as dropping its icon on another does: `onto` a folder id, or another view (a folder of the two forms, named after that view). Run only when the user asked.',
+    input: Schema.Struct({ panel: Schema.String, onto: Schema.String }),
+    run: call => railEdit(call, { _tag: 'Fold', panel: call.input.panel, onto: call.input.onto }),
+  }),
+  action({
+    name: 'rail.folder.remove',
+    webmcpLocal: true,
+    title: 'Take a view out of its rail folder',
+    description:
+      'Takes a view out of its rail folder, as dragging it out does: it stands beside the folder, and a folder left with one view dissolves. Run only when the user asked.',
+    input: Schema.Struct({ panel: Schema.String }),
+    run: call => railEdit(call, { _tag: 'RemoveFromFolder', panel: call.input.panel }),
+  }),
+  action({
+    name: 'rail.reorder',
+    webmcpLocal: true,
+    title: 'Move a rail item',
+    description:
+      "Moves a rail view or folder (`item`: a panel or folder id) to `index` among the rail's items, hidden ones counted, as a drag does; a view in a folder leaves it. Run only when the user asked.",
+    input: Schema.Struct({ item: Schema.String, index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+    run: call => railEdit(call, { _tag: 'Reorder', item: call.input.item, index: call.input.index }),
+  }),
+  action({
+    name: 'rail.hide',
+    webmcpLocal: true,
+    title: 'Hide or show a rail view',
+    description:
+      "Hides a view from the rail (`hidden: true`) or shows it again (`false`; left out, it flips), as Organize rail's switch does. The view stays open: the phone's switcher and the palette still reach it. Run only when the user asked.",
+    input: Schema.Struct({ panel: Schema.String, hidden: Schema.optionalKey(Schema.Boolean) }),
+    run: call => {
+      const hidden = call.model.panels.layout.docks?.left.hidden?.includes(call.input.panel) ?? false
+      return railEdit(call, { _tag: 'SetHidden', panel: call.input.panel, hidden: call.input.hidden ?? !hidden })
+    },
+  }),
+  action({
+    name: 'rail.reset',
+    webmcpLocal: true,
+    title: 'Reset the rail',
+    description:
+      "Removes every rail folder and shows every hidden view again, as Organize rail's Reset to default does; open views stay open. Run only when the user asked.",
+    input: Schema.Struct({ side: Schema.optionalKey(DockSide) }),
+    run: call => railEdit(call, { _tag: 'Reset', side: call.input.side ?? 'left' }),
+    palette: () => [{ label: 'Reset rail', keywords: 'rail folders hidden default reset sidebar', input: empty, onQuery: true }],
+  }),
+  action({
     name: 'thread.rename',
     webmcpLocal: true,
     title: 'Rename a thread',
@@ -1285,6 +1413,14 @@ export const paletteless = {
   'thread.open': 'the palette lists threads.search hits, each running page.thread.open',
   'tab.menu': 'the menu is the tab’s own: a right click, Shift+F10 or the Menu key on the tab opens it',
   'tab.layout': 'the layout’s own commands (split, move, maximize) are its keys and its group menu',
+  'rail.add': "the rail's own + opens it; the palette lists Organize rail… and New sidebar folder",
+  'rail.folder.open': "it needs a folder id: a click on the folder's tile opens it",
+  'rail.folder.rename': "it needs a folder id: the folder's name field (its popover, Organize rail) renames it",
+  'rail.folder.delete': "it needs a folder id: the folder's Ungroup (its popover, Organize rail) runs it",
+  'rail.folder.add': 'it needs a view and a folder: a drop on a rail icon, or the folder picker in Organize rail, runs it',
+  'rail.folder.remove': "it needs a view: dragging it out of its folder, or Organize rail's folder picker, runs it",
+  'rail.reorder': 'it needs an item and a place: a drag on the rail or in Organize rail, or Alt+↑/↓ on a row, runs it',
+  'rail.hide': "it needs a view: Organize rail's switch per view runs it",
   'thread.rename': 'a thread tab’s Edit title (page.tab.rename, listed) and the thread list’s Rename run it',
   'thread.mark': 'it needs a thread id: a thread tab’s Change status › and the thread list’s row menu run it',
   'thread.copy': 'it needs a thread id: a thread tab’s Copy › runs it',

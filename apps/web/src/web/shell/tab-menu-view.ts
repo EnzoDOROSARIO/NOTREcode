@@ -11,7 +11,8 @@ import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
  * A tab's menu as drawn (DSH's, owner round 4): Pin tab and Edit title, a thread's @Mention thread, Change status › and
  * Copy ›, then Close tab, Close other tabs, Close tabs to the right, and Layout ›, each with its icon. Every entry runs a
  * typed page command (`page.tab.*`, `page.thread.*`): the palette, WebMCP and a test run the same ones without a mouse.
- * A tab that is not a thread offers what applies to any tab: Pin, Close… and Layout.
+ * A tab that is not a thread offers what applies to any tab: Pin, Close… and Layout; a sidebar's rail item adds Hide from
+ * rail and Organize rail…
  *
  * DSH's "Show plugin in thread panel" and "Show in thread panel" are not here: maocode has no thread side panel to show
  * a plugin or a thread in (a thread tab is the thread panel); Layout › moves a tab into a sidebar instead.
@@ -111,6 +112,15 @@ const sectionsOf = (facts: TabFacts): ReadonlyArray<ReadonlyArray<Entry>> => [
     { value: 'close-right', label: 'Close tabs to the right', icon: 'close', disabled: !facts.rightClosable },
   ],
   [{ value: 'layout', label: 'Layout', icon: 'panel', entries: layoutEntries(facts) }],
+  // A rail item's own (VS Code's activity bar menu): hide it from the rail, or arrange the whole rail.
+  ...(facts.place === 'left' || facts.place === 'right'
+    ? [
+        [
+          { value: 'rail:hide', label: 'Hide from rail', icon: 'collapse' },
+          { value: 'rail:organize', label: 'Organize rail…', icon: 'sidebar' },
+        ] satisfies ReadonlyArray<Entry>,
+      ]
+    : []),
 ]
 
 /** The page command an entry runs for the tab; a submenu's own row (`status`, `copy`, `layout`, no option) runs none. */
@@ -139,6 +149,10 @@ const commandOf = (facts: TabFacts, value: string): PaletteCommand | undefined =
       return option === '' ? undefined : run('thread.copy', { ...thread, what: option })
     case 'layout':
       return option === '' ? undefined : run('tab.layout', { ...tab, action: option })
+    case 'rail':
+      return option === 'hide'
+        ? run('rail.hide', { panel: facts.panel, hidden: true })
+        : run('rail.organize', { side: facts.place === 'right' ? 'right' : 'left' })
     default:
       return undefined
   }

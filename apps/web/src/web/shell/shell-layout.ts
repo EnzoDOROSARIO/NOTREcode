@@ -17,7 +17,14 @@ export type ShellBodyRequirements = KernelClient | IslandParams
 export type ShellRegistry = Registry<ShellBodyRequirements>
 
 /** The panel kinds the shell draws itself. */
-export const shellKinds = { thread: 'thread', threads: 'threads', usage: 'usage', traces: 'traces', settings: 'settings' } as const
+export const shellKinds = {
+  thread: 'thread',
+  threads: 'threads',
+  usage: 'usage',
+  traces: 'traces',
+  settings: 'settings',
+  railOrganize: 'rail-organize',
+} as const
 
 /** The thread a thread tab shows; `''` is the new-thread page. */
 const threadOf = (panel: Pick<Panel, 'params'>): string => {
@@ -76,6 +83,14 @@ const registerShellKinds = (registry: ShellRegistry): void => {
     title: 'Settings',
     icon: iconMasks.settings,
     multiple: false,
+  })
+  registry.registerKind({
+    id: shellKinds.railOrganize,
+    title: 'Organize rail',
+    icon: iconMasks.sidebar,
+    multiple: false,
+    paletteLabel: 'Organize rail…',
+    opensIn: 'main',
   })
   for (const entry of islands) {
     if (entry.place !== 'panel') continue

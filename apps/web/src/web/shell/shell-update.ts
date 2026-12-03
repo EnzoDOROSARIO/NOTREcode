@@ -643,6 +643,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         if (drop !== undefined && drop.source.kind === shellKinds.thread) return droppedThread(model, drop)
         // A strip's `+` is a new tab in that group: a plugin's launcher of views when one is on, else New thread.
         if (message.message._tag === 'RequestedNewTab') return runCommand(model, { id: pageCommandId('tab.new'), input: { group: message.message.group } })
+        if (message.message._tag === 'RequestedRailOrganize') {
+          const closed = layout.layoutUpdate(model.panels, message.message)
+          return runCommand({ ...model, panels: closed.model }, { id: pageCommandId('rail.organize'), input: { side: message.message.side } })
+        }
         const next = layout.layoutUpdate(model.panels, message.message)
         // The tab menu's submenu goes with the menu it was open in.
         const submenu = TabMenu.openFor(next.model.menu) === TabMenu.openFor(model.panels.menu) ? model.tabSubmenu : ''

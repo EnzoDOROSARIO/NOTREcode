@@ -330,8 +330,16 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Entry 54 700 → 54 800 and initial 349 600 → 349 700 for round 11's chrome (C1): the WebMCP bar's countdown and
  * copy, the rail-foot bell as the inbox plugin's island with its rail / menu placement, the narrower sidebar's splitter
  * class: 54 767 and 349 636 B gz measured (the bar's icon and the popovers load lazily).
+ *
+ * Entry 54 800 → 55 100 and initial 349 700 → 354 200 for round 11's rail folders (K5): 54 767 → 55 059 and
+ * 349 636 → 354 120 B gz measured with `node apps/web/src/bundle-size.ts` on this Mac (Node 24.11). Nearly all of it is
+ * the layout's own first frame (see `packages/docklayout/test/bundle-size.ts`, +3 898 B): a folder tile draws with the
+ * rail, a drop folds on release, and the layout document's folders decode with it. Tried first, measured: the folder and
+ * `+` popovers' contents as a lazy chunk (1 832 B gz, fetched on first open), Organize rail as a lazy child, and the
+ * popovers taking the layout's Message constructors from the view, so the lazy chunk shares no module with the first
+ * load (the shared `model` chunk had folded 22 kB of the thread view's chunks into the entry).
  */
-export const webBudgets = { entryGzipBytes: 54_800, initialGzipBytes: 349_700 } as const
+export const webBudgets = { entryGzipBytes: 55_100, initialGzipBytes: 354_200 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

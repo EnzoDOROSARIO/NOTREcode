@@ -57,6 +57,7 @@ import {
   UsageMessage,
 } from './chrome-parts.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
+import { RailOrganize } from './rail-organize.ts'
 import { paletteFrame } from './palette-frame.ts'
 import { draftKind } from './plugin-contributions.ts'
 import { makeRegion, ShellRegions } from './regions.ts'
@@ -461,6 +462,11 @@ export const makeShellView = (options: ShellViewOptions) => {
     if (panel.kind === shellKinds.usage) return h.div.class(shellStyles.panelPadding).children(usage(h, 'usage-panel'))
     if (panel.kind === shellKinds.traces) return h.div.class(shellStyles.panelPadding).children(traces(h, 'traces-panel'))
     if (panel.kind === shellKinds.threads) return threadsPanelView(h, model)
+    if (panel.kind === shellKinds.railOrganize)
+      return RailOrganize.view(h, model, {
+        registry,
+        title: shown => ShellRead.panelTitle(model, shown) ?? shown.title ?? registry.kind(shown.kind)?.title ?? shown.kind,
+      })
     // The dialog is closed while Settings is a tab (`OpenedSettingsTab`), so its sections are drawn once.
     if (panel.kind === shellKinds.settings)
       return h.div.class(classes(shellStyles.settingsTab, phoneTargets)).attr('data-settings-panel', '').children(settingsSections(h, model))
