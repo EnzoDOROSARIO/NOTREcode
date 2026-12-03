@@ -158,7 +158,10 @@ inbox.readCommitted
 inbox.snooze
 inbox.unarchive
 inbox.watch
+installation.fetchUpdates
 installation.info
+installation.update
+installation.updates
 instructions.list
 instructions.resolve
 integrations.cancel

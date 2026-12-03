@@ -1,0 +1,268 @@
+import { Duration, Effect, FileSystem, Option, Path, type PlatformError, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import type { IncomingRevision, UpdateApplied, UpdateCheckout, UpdateStatus } from './contracts.ts'
+import { Store } from './store.ts'
+
+/**
+ * Updating the maocode checkout an installation runs from (owner round 9, ported from dshfiles' Settings › Update DSH):
+ * read how far the checkout is behind its remote branch as last fetched, fetch on a person's request, and fast-forward
+ * onto it. Nothing here pushes, restarts or rewrites local history: a jj checkout, a diverged branch or local edits get
+ * the commands to update by hand instead.
+ */
+
+const decoder = new TextDecoder()
+const field = '\u001f'
+const record = '\u001e'
+/** The panel lists the newest revisions; `behind` still counts every one. */
+const listed = 50
+const buildScript = 'apps/cli/build.ts'
+
+interface Output {
+  readonly exitCode: number
+  readonly stdout: string
+  readonly stderr: string
+}
+
+const collect = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) =>
+  Stream.runFold(
+    stream,
+    () => '',
+    (text, chunk) => text + decoder.decode(chunk),
+  )
+
+const gitHint = 'Check that git is installed and that the checkout is a git repository (`git status` in it), then try again.'
+
+/** Runs a program in the checkout, never a shell, and never on a terminal prompt: a credential ask fails instead of hanging. */
+const run = (options: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string; readonly timeout?: Duration.Input }) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const result = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(
+          ChildProcess.make(options.command, options.args, {
+            cwd: options.cwd,
+            env: { GIT_TERMINAL_PROMPT: '0' },
+            extendEnv: true,
+            stdin: 'ignore',
+            forceKillAfter: '1 second',
+          }),
+        )
+        return yield* Effect.all([handle.exitCode, collect(handle.stdout), collect(handle.stderr)], { concurrency: 'unbounded' })
+      }),
+    ).pipe(
+      Effect.mapError(error => Store.failed(`${options.command} could not run: ${error.message}`, gitHint)),
+      Effect.timeoutOption(options.timeout ?? '30 seconds'),
+      Effect.flatMap(
+        Option.match({
+          onNone: () => Effect.fail(Store.failed(`${options.command} ${options.args[0] ?? ''} did not finish in time`, gitHint)),
+          onSome: Effect.succeed,
+        }),
+      ),
+    )
+    const [exitCode, stdout, stderr] = result
+    const output: Output = { exitCode: Number(exitCode), stdout: stdout.trim(), stderr: stderr.trim() }
+    return output
+  }).pipe(Effect.withSpan(`${options.command} run`, { attributes: { subcommand: options.args[0] ?? '' } }))
+
+/** stdout of a command that must succeed. */
+const text = (options: { readonly command: string; readonly args: ReadonlyArray<string>; readonly cwd: string; readonly timeout?: Duration.Input }) =>
+  Effect.flatMap(run(options), output =>
+    output.exitCode === 0
+      ? Effect.succeed(output.stdout)
+      : Effect.fail(Store.failed(`${options.command} ${options.args.join(' ')} exited with ${output.exitCode}: ${output.stderr || output.stdout}`, gitHint)),
+  )
+
+/** The nearest directory at or above `start` that holds the CLI's build script: a maocode checkout. */
+const checkoutAbove: (start: string) => Effect.Effect<Option.Option<string>, never, FileSystem.FileSystem | Path.Path> = Effect.fn('checkout find')(function* (
+  start: string,
+) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  if (yield* fs.exists(path.join(start, buildScript)).pipe(Effect.orElseSucceed(() => false))) return Option.some(start)
+  const parent = path.dirname(start)
+  return parent === start ? Option.none() : yield* checkoutAbove(parent)
+})
+
+const parseLog = (output: string): ReadonlyArray<IncomingRevision> =>
+  output
+    .split(record)
+    .map(entry => entry.trim())
+    .filter(entry => entry.length > 0)
+    .flatMap(entry => {
+      const [commit, at, author, subject] = entry.split(field)
+      return commit === undefined || at === undefined || author === undefined || subject === undefined
+        ? []
+        : [{ commit, short: commit.slice(0, 8), subject, author, at: Number(at) * 1000 }]
+    })
+
+const unavailableStatus = (unavailable: string): UpdateStatus => ({
+  checkout: null,
+  behind: 0,
+  ahead: 0,
+  incoming: [],
+  files: 0,
+  installs: false,
+  fetchedAt: null,
+  canApply: false,
+  blocked: null,
+  commands: [],
+  unavailable,
+})
+
+const notCheckout =
+  'This maocode does not run from a checkout, so there is nothing to fetch here: `mao upgrade` names the command that updates this kind of install.'
+
+const restart = 'mao serve restart   # when no agent is working: the server keeps running the code it started with'
+
+/**
+ * The checkout reader and updater. `checkout` is the directory maocode runs from (`null`: not a checkout); `remote` and
+ * `branch` are what it follows (`origin`, `main`).
+ */
+const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options: {
+  readonly checkout: string | null
+  readonly remote: string
+  readonly branch: string
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const provide = <A, E>(effect: Effect.Effect<A, E, ChildProcessSpawner.ChildProcessSpawner>) =>
+    Effect.provideService(effect, ChildProcessSpawner.ChildProcessSpawner, spawner)
+  const tracking = `${options.remote}/${options.branch}`
+
+  const git = (cwd: string, args: ReadonlyArray<string>) => provide(text({ command: 'git', args, cwd }))
+
+  /** jj keeps its own view of the history: a fast-forward through git would leave it to reconcile. */
+  const vcsOf = (directory: string) =>
+    Effect.map(fs.exists(path.join(directory, '.jj')).pipe(Effect.orElseSucceed(() => false)), (jj): UpdateCheckout['vcs'] => (jj ? 'jj' : 'git'))
+
+  const handCommands = (vcs: UpdateCheckout['vcs'], directory: string) =>
+    vcs === 'jj'
+      ? [`cd ${directory}`, `jj git fetch --remote ${options.remote}`, `jj new ${options.branch}@${options.remote}`, 'pnpm install', restart]
+      : [`cd ${directory}`, `git fetch ${options.remote} ${options.branch}`, `git merge --ff-only ${tracking}`, 'pnpm install', restart]
+
+  /** When the remote was last fetched: git touches `FETCH_HEAD` on each fetch; jj records nothing comparable. */
+  const fetchedAtOf = (directory: string) =>
+    Effect.gen(function* () {
+      const gitDir = yield* git(directory, ['rev-parse', '--absolute-git-dir'])
+      const info = yield* fs.stat(path.join(gitDir, 'FETCH_HEAD'))
+      return Option.match(info.mtime, { onNone: () => null, onSome: date => date.getTime() })
+    }).pipe(Effect.orElseSucceed(() => null))
+
+  /** Why the update cannot fast-forward the checkout itself, in the order a person would fix it. */
+  const blockerOf = (state: { readonly vcs: UpdateCheckout['vcs']; readonly ahead: number; readonly dirty: boolean }) => {
+    if (state.vcs === 'jj') return 'This checkout is a jj repository: update it by hand with the commands below, so jj keeps its own history.'
+    if (state.ahead > 0)
+      return `The checkout has ${state.ahead} revision${state.ahead === 1 ? '' : 's'} ${tracking} does not: rebase or merge them by hand with the commands below.`
+    if (state.dirty) return 'The checkout has uncommitted edits: commit or stash them (`git stash`), then Update.'
+    return null
+  }
+
+  const statusIn = (directory: string): Effect.Effect<UpdateStatus, ReturnType<typeof Store.failed>> =>
+    Effect.gen(function* () {
+      const vcs = yield* vcsOf(directory)
+      const head = yield* git(directory, ['rev-parse', '--short=8', 'HEAD'])
+      const known = yield* provide(run({ command: 'git', args: ['rev-parse', '--verify', '--quiet', `refs/remotes/${tracking}`], cwd: directory }))
+      const checkout: UpdateCheckout = { directory, vcs, remote: options.remote, branch: options.branch, head }
+      const commands = handCommands(vcs, directory)
+      const fetchedAt = yield* fetchedAtOf(directory)
+      if (known.exitCode !== 0)
+        return {
+          ...unavailableStatus(`${tracking} is not fetched yet: Check for updates fetches it.`),
+          checkout,
+          commands,
+          fetchedAt,
+        } satisfies UpdateStatus
+      const counts = yield* git(directory, ['rev-list', '--left-right', '--count', `HEAD...${tracking}`])
+      const [ahead = 0, behind = 0] = counts.split(/\s+/u).map(Number)
+      const incoming =
+        behind === 0
+          ? []
+          : parseLog(yield* git(directory, ['log', `--max-count=${listed}`, `--format=%H${field}%ct${field}%an${field}%s${record}`, `HEAD..${tracking}`]))
+      const changed = behind === 0 ? [] : (yield* git(directory, ['diff', '--name-only', `HEAD...${tracking}`])).split('\n').filter(line => line.length > 0)
+      const dirty = (yield* git(directory, ['status', '--porcelain', '--untracked-files=no'])).length > 0
+      const blocked = behind === 0 ? null : blockerOf({ vcs, ahead, dirty })
+      return {
+        checkout,
+        behind,
+        ahead,
+        incoming,
+        files: changed.length,
+        installs: changed.includes('pnpm-lock.yaml'),
+        fetchedAt,
+        canApply: behind > 0 && blocked === null,
+        blocked,
+        commands,
+        unavailable: null,
+      } satisfies UpdateStatus
+    })
+
+  /** Why the configured checkout cannot be read at all, with the setting that names it; `null` when it can. */
+  const missingOf = (directory: string) =>
+    Effect.map(fs.exists(directory).pipe(Effect.orElseSucceed(() => false)), exists =>
+      exists
+        ? null
+        : `${directory} does not exist: point Update maocode at the checkout with \`mao config set plugin-manager.updates '{"checkout":"<directory>"}'\`.`,
+    )
+
+  const status = Effect.fn('checkout updates read')(function* () {
+    if (options.checkout === null) return unavailableStatus(notCheckout)
+    const missing = yield* missingOf(options.checkout)
+    if (missing !== null) return unavailableStatus(missing)
+    return yield* statusIn(options.checkout)
+  })
+
+  const fetch = Effect.fn('checkout updates fetch')(function* () {
+    if (options.checkout === null) return unavailableStatus(notCheckout)
+    const missing = yield* missingOf(options.checkout)
+    if (missing !== null) return unavailableStatus(missing)
+    const vcs = yield* vcsOf(options.checkout)
+    // `jj git fetch` updates jj's view and the colocated git refs together; a bare `git fetch` would leave jj to import them.
+    yield* vcs === 'jj'
+      ? provide(
+          text({
+            command: 'jj',
+            args: ['git', 'fetch', '--remote', options.remote, '--branch', options.branch],
+            cwd: options.checkout,
+            timeout: '2 minutes',
+          }),
+        )
+      : provide(text({ command: 'git', args: ['fetch', '--quiet', options.remote, options.branch], cwd: options.checkout, timeout: '2 minutes' }))
+    return yield* statusIn(options.checkout)
+  })
+
+  const apply = Effect.fn('checkout update apply')(function* () {
+    if (options.checkout === null) return yield* Store.failed(notCheckout, 'Run `mao upgrade` for this kind of install.')
+    const directory = options.checkout
+    const missing = yield* missingOf(directory)
+    if (missing !== null) return yield* Store.failed(missing, 'Set plugin-manager.updates.checkout to the maocode checkout, then Check for updates.')
+    const before = yield* statusIn(directory)
+    if (before.behind === 0) return yield* Store.failed(`The checkout is already at ${tracking}.`, 'Check for updates first: there is nothing to apply.')
+    if (before.blocked !== null) return yield* Store.failed(before.blocked, before.commands.join(' && '))
+    yield* git(directory, ['merge', '--ff-only', '--quiet', tracking])
+    const after = yield* statusIn(directory)
+    const applied: UpdateApplied = {
+      from: before.checkout?.head ?? '',
+      to: after.checkout?.head ?? '',
+      count: before.behind,
+      next: [...(before.installs ? [`cd ${directory} && pnpm install`] : []), restart],
+      status: after,
+    }
+    return applied
+  })
+
+  return { status, fetch, apply }
+})
+
+/** The checkout this code runs from: the nearest directory above this module that holds the CLI's build script. */
+const runningCheckout = Effect.gen(function* () {
+  const path = yield* Path.Path
+  const here = yield* path.fromFileUrl(new URL('.', import.meta.url)).pipe(Effect.option)
+  if (Option.isNone(here)) return null
+  return Option.getOrNull(yield* checkoutAbove(here.value))
+})
+
+export class CheckoutUpdate {
+  static readonly make = makeCheckoutUpdate
+  static readonly running = runningCheckout
+}

@@ -29,6 +29,9 @@ import {
   pluginsCreate,
   pluginsWhatsNew,
   pluginsWhatsNewAck,
+  installationFetchUpdates,
+  installationUpdate,
+  installationUpdates,
   pluginsInstall,
   pluginsIsolation,
   pluginsList,
@@ -39,11 +42,12 @@ import {
   PluginManagerError,
   PluginOperationFailed,
 } from './contracts.ts'
+import { CheckoutUpdate } from './checkout-update.ts'
 import { makeManager, managerId } from './manager.ts'
 import { scaffold } from './create.ts'
 import { Grants } from './grants.ts'
 import { Sources } from './sources.ts'
-import { packsPanel, whatsNewPanel } from './ui-metadata.ts'
+import { packsPanel, updateChip, updatePanel, whatsNewPanel } from './ui-metadata.ts'
 import { makeWhatsNew } from './whats-new.ts'
 
 const isManagerError = Schema.is(PluginManagerError)
@@ -207,6 +211,29 @@ const exposures = exposeTools({
         ],
       },
     },
+    ...[installationUpdates, installationFetchUpdates].map(operation => ({
+      _tag: 'Tool' as const,
+      operation: operation.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          { when: '{checkout|present:x}', lines: ['{checkout.directory} ({checkout.vcs}) at {checkout.head}, following {checkout.remote}/{checkout.branch}'] },
+          { when: '{unavailable|present:x}', lines: ['{unavailable}'] },
+          { when: '{checkout|present:x}', lines: ['{behind} new revision(s)[[ · {files} files changed]][[ · fetched {fetchedAt|time}]]'] },
+          { each: 'incoming', lines: ['  {short} {subject|brief:72} — {author}'] },
+          { when: '{blocked|present:x}', lines: ['{blocked}'] },
+          { when: '{canApply|yes:x}', lines: ['`mao installation update --confirm` brings the checkout onto them.'] },
+        ],
+      },
+    })),
+    {
+      _tag: 'Tool' as const,
+      operation: installationUpdate.id,
+      render: {
+        _tag: 'Text' as const,
+        lines: ['updated {from} → {to} ({count} revisions)', 'next:', { each: 'next', lines: ['  {.}'] }],
+      },
+    },
     {
       _tag: 'Tool' as const,
       operation: pluginsWhatsNewAck.id,
@@ -231,80 +258,92 @@ const exposures = exposeTools({
  * generation through the runtime's `PluginControl`, so the CLI, the web UI, agents and MCP callers all change plugins
  * the same way, and a rejected change leaves the files as they were.
  */
-export const pluginManagerPlugin = definePlugin({
-  id: managerId,
-  version: '0.1.0',
-  operations,
-  setup: Effect.gen(function* () {
-    const control = yield* PluginControl
-    const path = yield* Path.Path
-    const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | PluginControl>()
-    const digest = yield* Layer.build(Digest.layerWebCrypto)
-    const manager = yield* makeManager({ cwd: control.project ?? path.resolve('.') })
-    const active = yield* control.active
-    const run = <A, E extends { readonly message: string }, R>(effect: Effect.Effect<A, E, R>) =>
-      effect.pipe(Effect.mapError(normalize), Effect.provideContext(digest), Effect.provideContext(services))
-    // The read cursor of a fresh installation starts where its lockfile left it: written once, and only when a plugin
-    // has no cursor yet, so a plugin that appears later still shows its note. A failure here costs a repeated note, never
-    // the manager: the first `plugins.whatsNew` that cannot read the cursor says so with its fix.
-    const whatsNew = yield* makeWhatsNew({ home: control.home, plugins: () => run(manager.list({})) }).pipe(Effect.provideContext(services))
-    yield* Effect.ignore(whatsNew.baseline().pipe(Effect.provideContext(services)))
-    const contributions: ReadonlyArray<Contribution> = [
-      contribute(pluginsList).impl({ name: 'manager', run: input => run(manager.list(input)) }),
-      contribute(pluginsInfo).impl({ name: 'manager', run: input => run(manager.info(input)) }),
-      contribute(pluginsPermissions).impl({ name: 'manager', run: input => run(manager.permissions(input)) }),
-      contribute(pluginsInstall).impl({ name: 'manager', run: input => run(manager.install(input)) }),
-      contribute(pluginsUpdate).impl({ name: 'manager', run: input => run(manager.update(input)) }),
-      contribute(pluginsSync).impl({ name: 'manager', run: () => run(manager.sync) }),
-      contribute(pluginsRemove).impl({ name: 'manager', run: input => run(manager.remove(input)) }),
-      contribute(pluginsEnable).impl({ name: 'manager', run: input => run(manager.enable(input)) }),
-      contribute(pluginsDisable).impl({ name: 'manager', run: input => run(manager.disable(input)) }),
-      contribute(pluginsConfigure).impl({ name: 'manager', run: input => run(manager.configure(input)) }),
-      contribute(pluginsWhatsNew).impl({ name: 'manager', run: input => run(whatsNew.read(input)) }),
-      contribute(pluginsWhatsNewAck).impl({ name: 'manager', run: input => run(whatsNew.ack(input)) }),
-      contribute(packsList).impl({ name: 'manager', run: () => run(manager.packsList) }),
-      contribute(packsPreview).impl({ name: 'manager', run: input => run(manager.packsPreview(input)) }),
-      contribute(packsInstall).impl({ name: 'manager', run: input => run(manager.packsInstall(input)) }),
-      contribute(packsRemove).impl({ name: 'manager', run: input => run(manager.packsRemove(input)) }),
-      contribute(packsUpdate).impl({ name: 'manager', run: input => run(manager.packsUpdate(input)) }),
-      contribute(packsExport).impl({ name: 'manager', run: input => run(manager.packsExport(input)) }),
-      contribute(presetsList).impl({ name: 'manager', run: () => run(manager.presetsList) }),
-      contribute(presetsPreview).impl({ name: 'manager', run: input => run(manager.presetsPreview(input)) }),
-      contribute(presetsApply).impl({ name: 'manager', run: input => run(manager.presetsApply(input)) }),
-      contribute(presetsInstallPreview).impl({ name: 'manager', run: input => run(manager.presetsInstallPreview(input)) }),
-      contribute(presetsInstall).impl({ name: 'manager', run: input => run(manager.presetsInstall(input)) }),
-      contribute(onboardingStatus).impl({ name: 'manager', run: input => run(manager.onboarding(input)) }),
-      contribute(onboardingSkip).impl({ name: 'manager', run: input => run(manager.skipStep(input)) }),
-      contribute(pluginsIsolation).impl({ name: 'manager', run: () => run(manager.isolation) }),
-      contribute(pluginsAllowNetwork).impl({ name: 'manager', run: input => run(manager.allowNetwork(input)) }),
-      contribute(pluginsConformance).impl({ name: 'manager', run: input => run(manager.conformance(input)) }),
-      contribute(pluginsCreate).impl({
-        name: 'manager',
-        run: input =>
-          run(
-            Effect.gen(function* () {
-              const directory =
-                input.directory ??
-                (control.project === null ? path.join(control.home, 'plugin-src', input.id) : path.join(control.project, '.maocode', 'plugins', input.id))
-              const created = yield* scaffold({ input, directory, testTimeout: '120 seconds' })
-              // Isolated with what the manifest declares unless the caller explicitly passes `trusted`.
-              const grant = input.grant ?? Grants.requestedOf(yield* Sources.readManifest(created.directory))
-              const install = ['mao plugins install', created.directory, ...grant.map(token => `--grant ${token}`)].join(' ')
-              const testsPassed = created.tests?.passed === true || input.test === false
-              const activated = input.activate === true && testsPassed ? yield* manager.install({ source: created.directory, grant }) : null
-              const next =
-                activated !== null
-                  ? `Live: try \`mao ops run ${created.operation} '{"name":"Ada"}'\`; after editing, \`mao plugins update ${input.id}\`.`
-                  : created.tests !== null && !created.tests.passed
-                    ? `Tests failed: fix the files under ${created.directory}, re-run them (\`${created.tests.command.join(' ')}\`), then activate with \`${install}\`.`
-                    : `Edit the files, then activate with \`${install}\` (or call plugins.create again with activate: true for a new plugin).`
-              return { ...created, id: input.id, activated, next }
-            }),
-          ),
-      }),
-    ]
-    // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
-    const ui = contributeUi({ plugin: managerId, entries: [packsPanel, whatsNewPanel] })
-    return active.builtin.includes('mcp') ? [...contributions, exposures, ui] : [...contributions, ui]
-  }),
-})
+export const makePluginManagerPlugin = (options: {
+  readonly updates: { readonly checkout?: string | undefined; readonly remote?: string | undefined; readonly branch?: string | undefined }
+}) =>
+  definePlugin({
+    id: managerId,
+    version: '0.1.0',
+    operations,
+    setup: Effect.gen(function* () {
+      const control = yield* PluginControl
+      const path = yield* Path.Path
+      const services = yield* Effect.context<FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | PluginControl>()
+      const digest = yield* Layer.build(Digest.layerWebCrypto)
+      const manager = yield* makeManager({ cwd: control.project ?? path.resolve('.') })
+      const active = yield* control.active
+      const run = <A, E extends { readonly message: string }, R>(effect: Effect.Effect<A, E, R>) =>
+        effect.pipe(Effect.mapError(normalize), Effect.provideContext(digest), Effect.provideContext(services))
+      // The read cursor of a fresh installation starts where its lockfile left it: written once, and only when a plugin
+      // has no cursor yet, so a plugin that appears later still shows its note. A failure here costs a repeated note, never
+      // the manager: the first `plugins.whatsNew` that cannot read the cursor says so with its fix.
+      const whatsNew = yield* makeWhatsNew({ home: control.home, plugins: () => run(manager.list({})) }).pipe(Effect.provideContext(services))
+      yield* Effect.ignore(whatsNew.baseline().pipe(Effect.provideContext(services)))
+      // The checkout maocode runs from, found once: a release binary or an npm install has none, and says so.
+      const checkoutUpdate = yield* CheckoutUpdate.make({
+        checkout: options.updates.checkout ?? (yield* CheckoutUpdate.running),
+        remote: options.updates.remote ?? 'origin',
+        branch: options.updates.branch ?? 'main',
+      }).pipe(Effect.provideContext(services))
+      const contributions: ReadonlyArray<Contribution> = [
+        contribute(pluginsList).impl({ name: 'manager', run: input => run(manager.list(input)) }),
+        contribute(pluginsInfo).impl({ name: 'manager', run: input => run(manager.info(input)) }),
+        contribute(pluginsPermissions).impl({ name: 'manager', run: input => run(manager.permissions(input)) }),
+        contribute(pluginsInstall).impl({ name: 'manager', run: input => run(manager.install(input)) }),
+        contribute(pluginsUpdate).impl({ name: 'manager', run: input => run(manager.update(input)) }),
+        contribute(pluginsSync).impl({ name: 'manager', run: () => run(manager.sync) }),
+        contribute(pluginsRemove).impl({ name: 'manager', run: input => run(manager.remove(input)) }),
+        contribute(pluginsEnable).impl({ name: 'manager', run: input => run(manager.enable(input)) }),
+        contribute(pluginsDisable).impl({ name: 'manager', run: input => run(manager.disable(input)) }),
+        contribute(pluginsConfigure).impl({ name: 'manager', run: input => run(manager.configure(input)) }),
+        contribute(pluginsWhatsNew).impl({ name: 'manager', run: input => run(whatsNew.read(input)) }),
+        contribute(pluginsWhatsNewAck).impl({ name: 'manager', run: input => run(whatsNew.ack(input)) }),
+        contribute(installationUpdates).impl({ name: 'manager', run: () => run(checkoutUpdate.status()) }),
+        contribute(installationFetchUpdates).impl({ name: 'manager', run: () => run(checkoutUpdate.fetch()) }),
+        contribute(installationUpdate).impl({ name: 'manager', run: () => run(checkoutUpdate.apply()) }),
+        contribute(packsList).impl({ name: 'manager', run: () => run(manager.packsList) }),
+        contribute(packsPreview).impl({ name: 'manager', run: input => run(manager.packsPreview(input)) }),
+        contribute(packsInstall).impl({ name: 'manager', run: input => run(manager.packsInstall(input)) }),
+        contribute(packsRemove).impl({ name: 'manager', run: input => run(manager.packsRemove(input)) }),
+        contribute(packsUpdate).impl({ name: 'manager', run: input => run(manager.packsUpdate(input)) }),
+        contribute(packsExport).impl({ name: 'manager', run: input => run(manager.packsExport(input)) }),
+        contribute(presetsList).impl({ name: 'manager', run: () => run(manager.presetsList) }),
+        contribute(presetsPreview).impl({ name: 'manager', run: input => run(manager.presetsPreview(input)) }),
+        contribute(presetsApply).impl({ name: 'manager', run: input => run(manager.presetsApply(input)) }),
+        contribute(presetsInstallPreview).impl({ name: 'manager', run: input => run(manager.presetsInstallPreview(input)) }),
+        contribute(presetsInstall).impl({ name: 'manager', run: input => run(manager.presetsInstall(input)) }),
+        contribute(onboardingStatus).impl({ name: 'manager', run: input => run(manager.onboarding(input)) }),
+        contribute(onboardingSkip).impl({ name: 'manager', run: input => run(manager.skipStep(input)) }),
+        contribute(pluginsIsolation).impl({ name: 'manager', run: () => run(manager.isolation) }),
+        contribute(pluginsAllowNetwork).impl({ name: 'manager', run: input => run(manager.allowNetwork(input)) }),
+        contribute(pluginsConformance).impl({ name: 'manager', run: input => run(manager.conformance(input)) }),
+        contribute(pluginsCreate).impl({
+          name: 'manager',
+          run: input =>
+            run(
+              Effect.gen(function* () {
+                const directory =
+                  input.directory ??
+                  (control.project === null ? path.join(control.home, 'plugin-src', input.id) : path.join(control.project, '.maocode', 'plugins', input.id))
+                const created = yield* scaffold({ input, directory, testTimeout: '120 seconds' })
+                // Isolated with what the manifest declares unless the caller explicitly passes `trusted`.
+                const grant = input.grant ?? Grants.requestedOf(yield* Sources.readManifest(created.directory))
+                const install = ['mao plugins install', created.directory, ...grant.map(token => `--grant ${token}`)].join(' ')
+                const testsPassed = created.tests?.passed === true || input.test === false
+                const activated = input.activate === true && testsPassed ? yield* manager.install({ source: created.directory, grant }) : null
+                const next =
+                  activated !== null
+                    ? `Live: try \`mao ops run ${created.operation} '{"name":"Ada"}'\`; after editing, \`mao plugins update ${input.id}\`.`
+                    : created.tests !== null && !created.tests.passed
+                      ? `Tests failed: fix the files under ${created.directory}, re-run them (\`${created.tests.command.join(' ')}\`), then activate with \`${install}\`.`
+                      : `Edit the files, then activate with \`${install}\` (or call plugins.create again with activate: true for a new plugin).`
+                return { ...created, id: input.id, activated, next }
+              }),
+            ),
+        }),
+      ]
+      // `tools.exposed` belongs to the mcp built-in; marking without it would target an operation this generation lacks.
+      const ui = contributeUi({ plugin: managerId, entries: [packsPanel, whatsNewPanel, updatePanel, updateChip] })
+      return active.builtin.includes('mcp') ? [...contributions, exposures, ui] : [...contributions, ui]
+    }),
+  })

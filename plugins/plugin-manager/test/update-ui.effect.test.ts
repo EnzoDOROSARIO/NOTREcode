@@ -1,0 +1,185 @@
+import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { uiContributions } from '@maocode/runtime-contracts/ui'
+import { Kernel } from '@maocode/kernel'
+import { IslandEvents } from '@maocode/web-plugin'
+import { Effect } from 'effect'
+import type { IncomingRevision, UpdateStatus } from '../src/contracts.ts'
+import { LoadBehind, UpdateChipMessage, UpdateChipNoDeps } from '../src/ui/update-chip.ts'
+import { ApplyUpdate, AskUpdate, FetchUpdates, LoadStatus, UpdateMaocodeNoDeps, UpdateMessage } from '../src/ui/update.ts'
+import { scratch, session } from './harness.ts'
+
+/**
+ * Update maocode (owner round 9, dshfiles' Update DSH): the status bar's `Update · N` while the checkout is behind, and
+ * the panel it opens — the revisions, Check for updates and Update… behind the page dialog.
+ */
+
+/** Booting the runtime loads every built-in and writes a fresh home; the default 10 s is for a unit of code, not a boot. */
+const boots = 30_000
+
+const revision = (short: string, subject: string, author: string): IncomingRevision => ({
+  commit: `${short}${'0'.repeat(32)}`,
+  short,
+  subject,
+  author,
+  at: 1_764_000_000_000,
+})
+
+const now = 1_764_800_000_000
+
+const status = (over: Partial<UpdateStatus> = {}): UpdateStatus => ({
+  checkout: { directory: '/srv/maocode', vcs: 'git', remote: 'origin', branch: 'main', head: 'a1b2c3d4' },
+  behind: 0,
+  ahead: 0,
+  incoming: [],
+  files: 0,
+  installs: false,
+  fetchedAt: now - 3 * 60 * 60_000,
+  canApply: false,
+  blocked: null,
+  commands: ['cd /srv/maocode', 'git fetch origin main', 'git merge --ff-only origin/main', 'pnpm install', 'mao serve restart'],
+  unavailable: null,
+  ...over,
+})
+
+const behind = status({
+  behind: 2,
+  incoming: [revision('yxvllqnt', 'fix(ui): align the backdrop fade', 'neolectron'), revision('tnwrytty', 'feat(ui): add the Koi Pond theme', 'Josselin')],
+  files: 14,
+  installs: true,
+  canApply: true,
+})
+
+const chip = Locator.attr('data-maocode-update', 'chip')
+
+describe('Update maocode', () => {
+  it.effect(
+    'ui.contributions lists the Update maocode panel and its status chip for plugin-manager',
+    () =>
+      Effect.gen(function* () {
+        const { home } = yield* scratch
+        const entries = yield* session({
+          home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            return yield* kernel.invoke(uiContributions, {})
+          }),
+        })
+        const panel = entries.find(entry => entry._tag === 'PanelKind' && entry.id === 'maocode-update')
+        assert.deepInclude(panel, {
+          plugin: 'plugin-manager',
+          title: 'Update maocode',
+          source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/update' },
+        })
+        const item = entries.find(entry => entry._tag === 'SlotItem' && entry.id === 'maocode-update.chip')
+        assert.deepInclude(item, { slot: 'statusbar.items', source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/update-chip' } })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.effect('chip: draws nothing while the checkout is up to date, and "Update · N" that opens the panel while behind', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(UpdateChipNoDeps, {})
+      s.expectHas(LoadBehind.make())
+      s.resolve(LoadBehind, UpdateChipMessage.Loaded({ behind: 0 }))
+        .expect(chip)
+        .toBeAbsent()
+      const waiting = yield* HtmlScene.make(UpdateChipNoDeps, {})
+      waiting
+        .resolve(LoadBehind, UpdateChipMessage.Loaded({ behind: 14 }))
+        .expect(chip)
+        .toHaveText('Update · 14')
+        .click(chip)
+        .emitted(IslandEvents.OpenPanel({ kind: 'maocode-update', params: {} }))
+    }),
+  )
+
+  it.effect('panel: lists the waiting revisions with what they change, and Update asks the page dialog before it runs', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(UpdateMaocodeNoDeps, {})
+      s.resolve(LoadStatus, UpdateMessage.Loaded({ status: behind, now }))
+        .expect(Locator.attr('id', 'update-headline'))
+        .toHaveText('2 new revisions for maocode: review them, then Update')
+        .expect(Locator.attr('id', 'update-facts'))
+        .toHaveText('/srv/maocode· origin/main · at a1b2c3d4· fetched 3 h ago')
+        .expect(Locator.attr('data-revision', 'yxvllqnt'))
+        .toHaveText('yxvllqntfix(ui): align the backdrop fadeneolectron')
+        .expect(Locator.text('dependencies changed: pnpm install'))
+        .toExist()
+        .expect(Locator.attr('id', 'update-by-hand'))
+        .toExist()
+        .click(HtmlLocator.role('button', { name: 'Update…' }))
+        .expectExact(AskUpdate.make({ behind: 2, branch: 'origin/main' }))
+        .resolve(AskUpdate, UpdateMessage.ConfirmedUpdate())
+        .expectExact(ApplyUpdate.make())
+        .resolve(
+          ApplyUpdate,
+          UpdateMessage.Applied({
+            applied: { from: 'a1b2c3d4', to: 'yxvllqnt', count: 2, next: ['pnpm install', 'mao serve restart'], status: status() },
+            now,
+          }),
+        )
+        .expect(Locator.attr('id', 'update-applied'))
+        .toExist()
+        .expect(Locator.text('Updated a1b2c3d4 → yxvllqnt: 2 revisions'))
+        .toExist()
+        .expect(Locator.attr('id', 'update-headline'))
+        .toHaveText('maocode is up to date with origin/main')
+    }),
+  )
+
+  it.effect('panel: Check for updates fetches on the press; a cancelled Update and a blocked checkout change nothing', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(UpdateMaocodeNoDeps, {})
+      s.resolve(LoadStatus, UpdateMessage.Loaded({ status: status({ fetchedAt: null }), now }))
+        .expect(Locator.attr('id', 'update-facts'))
+        .toHaveText('/srv/maocode· origin/main · at a1b2c3d4· never fetched here')
+        .click(HtmlLocator.role('button', { name: 'Check for updates' }))
+        .expectExact(FetchUpdates.make())
+        .resolve(FetchUpdates, UpdateMessage.Loaded({ status: behind, now }))
+        .click(HtmlLocator.role('button', { name: 'Update…' }))
+        .resolve(AskUpdate, UpdateMessage.CancelledUpdate())
+        .expect(Locator.attr('id', 'update-applied'))
+        .toBeAbsent()
+        .click(HtmlLocator.role('button', { name: 'Check for updates' }))
+        .resolve(
+          FetchUpdates,
+          UpdateMessage.Loaded({
+            status: { ...behind, canApply: false, blocked: 'The checkout has uncommitted edits: commit or stash them (`git stash`), then Update.' },
+            now,
+          }),
+        )
+        .expect(Locator.attr('id', 'update-blocked'))
+        .toHaveText('The checkout has uncommitted edits: commit or stash them (`git stash`), then Update.')
+        .expect(HtmlLocator.role('button', { name: 'Update…' }))
+        .toHaveAttribute('disabled')
+    }),
+  )
+
+  it.effect('panel: an installation that runs from no checkout says what updates it, and offers nothing to press', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(UpdateMaocodeNoDeps, {})
+      s.resolve(
+        LoadStatus,
+        UpdateMessage.Loaded({
+          status: {
+            ...status(),
+            checkout: null,
+            commands: [],
+            fetchedAt: null,
+            unavailable: 'This maocode does not run from a checkout: `mao upgrade` updates it.',
+          },
+          now,
+        }),
+      )
+        .expect(Locator.attr('id', 'update-headline'))
+        .toHaveText('No checkout to update')
+        .expect(Locator.attr('id', 'update-unavailable'))
+        .toExist()
+        .expect(Locator.attr('id', 'update-facts'))
+        .toBeAbsent()
+    }),
+  )
+})

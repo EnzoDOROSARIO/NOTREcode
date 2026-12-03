@@ -99,8 +99,11 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "inbox.unarchive",
   "installation.backup",
   "installation.doctor",
+  "installation.fetchUpdates",
   "installation.restore",
   "installation.restorePreview",
+  "installation.update",
+  "installation.updates",
   "instructions.list",
   "instructions.resolve",
   "invites.audit",
@@ -408,6 +411,9 @@ export type ActionsItem = { readonly id: string; readonly label: string; readonl
 export type Notification = { readonly producer: string; readonly kind: string; readonly kindVersion: number; readonly eventId: string; readonly severity: "blocking" | "failed" | "ready" | "info"; readonly subject: Subject; readonly actions: ReadonlyArray<ActionsItem>; readonly groupKey: string }
 export type InboxGetOutput = { readonly id: string; readonly participant: Participant; readonly thread: string | null; readonly runId: string | null; readonly kind: "needsApproval" | "failed" | "mentioned" | "finished" | "notification"; readonly needsYou: boolean; readonly title: string; readonly body: string; readonly url: string | null; readonly source: { readonly kind: string; readonly id: string } | null; readonly status: "unread" | "read"; readonly createdAt: number; readonly updatedAt: number; readonly notification: Notification | null; readonly seenAt: number | null; readonly archivedAt: number | null; readonly snooze: { readonly _tag: "Until"; readonly at: number } | { readonly _tag: "UntilChange" } | null; readonly expiresAt: number | null; readonly resolvedAt: number | null; readonly resolution: "resolved" | "expired" | null }
 export type SkippedItem2 = { readonly path: string; readonly reason: string }
+export type Checkout = { readonly directory: string; readonly vcs: "git" | "jj"; readonly remote: string; readonly branch: string; readonly head: string }
+export type IncomingItem = { readonly commit: string; readonly short: string; readonly subject: string; readonly author: string; readonly at: number }
+export type InstallationFetchUpdatesOutput = { readonly checkout: Checkout | null; readonly behind: number; readonly ahead: number; readonly incoming: ReadonlyArray<IncomingItem>; readonly files: number; readonly installs: boolean; readonly fetchedAt: number | null; readonly canApply: boolean; readonly blocked: string | null; readonly commands: ReadonlyArray<string>; readonly unavailable: string | null }
 export type Database = { readonly target: string; readonly action: "add" | "change" | "unchanged"; readonly migrations: number; readonly atRestart: boolean }
 export type FilesItem = { readonly path: string; readonly action: "add" | "change" | "unchanged" }
 export type InstallationRestoreOutput = { readonly archive: string; readonly home: string; readonly fresh: boolean; readonly createdAt: number; readonly sourceHome: string; readonly verified: boolean; readonly database: Database; readonly files: ReadonlyArray<FilesItem>; readonly skipped: ReadonlyArray<SkippedItem2>; readonly excluded: ReadonlyArray<string>; readonly applied: boolean; readonly next: string }
@@ -682,8 +688,11 @@ export interface ExposedOperations {
   readonly "inbox.unarchive": { readonly kind: "mutation"; readonly input: InboxArchiveInput; readonly output: { readonly marked: number } }
   readonly "installation.backup": { readonly kind: "mutation"; readonly input: { readonly out?: string; readonly artifacts?: boolean }; readonly output: { readonly archive: string; readonly bytes: number; readonly sha256: string; readonly createdAt: number; readonly files: number; readonly database: { readonly bytes: number; readonly migrations: number }; readonly artifacts: boolean; readonly skipped: ReadonlyArray<SkippedItem2>; readonly excluded: ReadonlyArray<string> } }
   readonly "installation.doctor": { readonly kind: "query"; readonly input: { readonly diskWarnMegabytes?: number }; readonly output: { readonly worst: "ok" | "warn" | "fail"; readonly findings: ReadonlyArray<{ readonly check: string; readonly status: "ok" | "warn" | "fail" | "skipped"; readonly summary: string; readonly hint: string | null }> } }
+  readonly "installation.fetchUpdates": { readonly kind: "mutation"; readonly input: unknown; readonly output: InstallationFetchUpdatesOutput }
   readonly "installation.restore": { readonly kind: "mutation"; readonly input: { readonly archive: string; readonly home?: string; readonly confirm: true }; readonly output: InstallationRestoreOutput }
   readonly "installation.restorePreview": { readonly kind: "query"; readonly input: { readonly archive: string; readonly home?: string }; readonly output: InstallationRestoreOutput }
+  readonly "installation.update": { readonly kind: "mutation"; readonly input: { readonly confirm: true }; readonly output: { readonly from: string; readonly to: string; readonly count: number; readonly next: ReadonlyArray<string>; readonly status: InstallationFetchUpdatesOutput } }
+  readonly "installation.updates": { readonly kind: "query"; readonly input: unknown; readonly output: InstallationFetchUpdatesOutput }
   readonly "instructions.list": { readonly kind: "query"; readonly input: InstructionsListInput; readonly output: { readonly workspaceRoot: string; readonly entries: ReadonlyArray<{ readonly path: string; readonly scope: "global" | "project" | "directory"; readonly reason: GlobalRoot | Ancestor | Nested | Imported; readonly status: { readonly _tag: "Loaded" } | { readonly _tag: "NotApplicable" } | { readonly _tag: "Skipped"; readonly problem: string; readonly recovery: string }; readonly applyTo?: ReadonlyArray<string>; readonly alwaysApply?: boolean; readonly description?: string; readonly matched?: Matched; readonly hash?: string; readonly bytes?: number; readonly fromCache?: boolean }>; readonly diagnostics: ReadonlyArray<string> } }
   readonly "instructions.resolve": { readonly kind: "query"; readonly input: InstructionsListInput; readonly output: { readonly workspaceRoot: string; readonly documents: ReadonlyArray<{ readonly path: string; readonly scope: "global" | "project" | "directory"; readonly content: string; readonly reason: GlobalRoot | Ancestor | Nested | Imported; readonly applyTo?: ReadonlyArray<string>; readonly matched?: Matched; readonly hash: string }> } }
   readonly "invites.audit": { readonly kind: "query"; readonly input: { readonly thread: string }; readonly output: { readonly thread: string; readonly events: ReadonlyArray<{ readonly invite: string | null; readonly thread: string; readonly kind: "created" | "joined" | "revoked" | "refused"; readonly participant: string | null; readonly reason: string | null; readonly at: number }> } }

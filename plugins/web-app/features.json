@@ -125,7 +125,7 @@
         {
           "kind": "unit",
           "file": "packages/runtime/test/web-serve.test.ts",
-          "test": "the pending list never carries the browser\u2019s request id"
+          "test": "the pending list never carries the browser’s request id"
         },
         {
           "kind": "unit",
@@ -225,7 +225,7 @@
     {
       "id": "session-extend",
       "title": "Extend a browser session's lifetime",
-      "summary": "A browser session's lifetime is visible and extendable: Settings \u203a Session says when this browser signs out and pushes it out by a day or a week, `mao web extend <id> --days N` does the same for any session, and an agent may ask for a longer one, but past the server's sessionMaxDays a person approves it and a session that already ended cannot be extended.",
+      "summary": "A browser session's lifetime is visible and extendable: Settings › Session says when this browser signs out and pushes it out by a day or a week, `mao web extend <id> --days N` does the same for any session, and an agent may ask for a longer one, but past the server's sessionMaxDays a person approves it and a session that already ended cannot be extended.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["web.extend"],
       "settings": ["plugins.builtin.web-app.config.sessionMaxDays"],
@@ -288,6 +288,35 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/triggers-settings-desktop-01-list.png",
           "phone": "apps/web/artifacts/triggers-settings-phone-01-list.png"
+        }
+      ]
+    },
+    {
+      "id": "pair-phone",
+      "title": "Pair a phone from the rail",
+      "summary": "The rail foot's QR, right before Settings, opens Pair a phone: a press mints a one-time sign-in link (web.login) drawn as a QR code with its expiry and the operation's warnings; nothing is minted before the press.",
+      "surfaces": ["web"],
+      "operations": ["web.login"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/pair-phone-ui.effect.test.ts",
+          "test": "the rail foot item opens the pair-phone panel the plugin contributes, right before Settings"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/web-app/test/pair-phone-ui.effect.test.ts",
+          "test": "scene: mints nothing until the press, then draws the QR code, the link and its expiry"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/statusbar.system.test.ts",
+          "test": "draws \"Update · 3\" while the checkout is behind, opens Update maocode, updates after the page dialog, and pairs a phone from the rail foot"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/statusbar/desktop-05-pair-phone.png",
+          "phone": "apps/web/artifacts/statusbar/phone-05-pair-phone.png"
         }
       ]
     }

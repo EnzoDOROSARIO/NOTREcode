@@ -27,3 +27,28 @@ export const whatsNewPanel = {
   icon: 'bell',
   source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/whats-new' },
 } satisfies UiContribution
+
+/**
+ * Update maocode (owner round 9, dshfiles' Settings › Update DSH): the revisions the checkout maocode runs from is
+ * behind, Check for updates and Update…, read through `installation.updates`.
+ */
+export const updatePanel = {
+  _tag: 'PanelKind',
+  plugin: 'plugin-manager',
+  id: 'maocode-update',
+  title: 'Update maocode',
+  icon: 'download',
+  multiple: false,
+  description: 'The revisions the maocode checkout is behind its remote branch, Check for updates and Update.',
+  source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/update' },
+} satisfies UiContribution
+
+/** The status bar's `Update · N` (DSH's chip): drawn only while the checkout is behind, it opens the panel above. */
+export const updateChip = {
+  _tag: 'SlotItem',
+  plugin: 'plugin-manager',
+  slot: 'statusbar.items',
+  id: 'maocode-update.chip',
+  title: 'Update maocode',
+  source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/update-chip' },
+} satisfies UiContribution

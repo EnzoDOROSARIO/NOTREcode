@@ -416,6 +416,95 @@ export const pluginsWhatsNewAck = defineOperation({
   error: PluginManagerError,
 })
 
+/** One revision the checkout maocode runs from does not have yet: newest first in `UpdateStatus.incoming`. */
+export const IncomingRevision = Schema.Struct({
+  commit: Schema.String,
+  /** The first 8 characters of `commit`, as the panel lists it. */
+  short: Schema.String,
+  subject: Schema.String,
+  author: Schema.String,
+  /** Commit time, epoch milliseconds. */
+  at: Schema.Int,
+})
+export type IncomingRevision = typeof IncomingRevision.Type
+
+/** The checkout maocode runs from: where it is, which VCS drives it, and the remote branch it follows. */
+export const UpdateCheckout = Schema.Struct({
+  directory: Schema.String,
+  vcs: Schema.Literals(['git', 'jj']),
+  remote: Schema.String,
+  branch: Schema.String,
+  /** The revision it runs, short. */
+  head: Schema.String,
+})
+export type UpdateCheckout = typeof UpdateCheckout.Type
+
+export const UpdateStatus = Schema.Struct({
+  /** `null` when this maocode does not run from a checkout (a release binary, npm, nix): `unavailable` says what updates it. */
+  checkout: Schema.NullOr(UpdateCheckout),
+  /** Revisions on the remote branch, as last fetched, that the checkout does not have. */
+  behind: Schema.Int,
+  /** Local revisions the remote branch does not have: with `behind`, the history diverged. */
+  ahead: Schema.Int,
+  /** The newest incoming revisions, at most 50; `behind` counts them all. */
+  incoming: Schema.Array(IncomingRevision),
+  /** Files the update changes, and whether it changes the dependencies (`pnpm-lock.yaml`), so `pnpm install` must run. */
+  files: Schema.Int,
+  installs: Schema.Boolean,
+  /** When the remote was last fetched (epoch milliseconds), as far as the checkout records it. */
+  fetchedAt: Schema.NullOr(Schema.Int),
+  /** Whether `installation.update` can bring the checkout forward itself. */
+  canApply: Schema.Boolean,
+  /** Why it cannot, with the next step, while revisions wait. */
+  blocked: Schema.NullOr(Schema.String),
+  /** The commands that update the checkout by hand. */
+  commands: Schema.Array(Schema.String),
+  /** Why there is nothing to check, with what updates this installation instead. */
+  unavailable: Schema.NullOr(Schema.String),
+})
+export type UpdateStatus = typeof UpdateStatus.Type
+
+export const installationUpdates = defineOperation({
+  id: 'installation.updates',
+  kind: 'query',
+  description:
+    'The revisions the maocode checkout this installation runs from is behind its remote branch, as last fetched: how many, the newest 50 (id, subject, author), the files they change, whether the update can apply itself and the commands to update by hand. Never fetches (`installation.fetchUpdates` does). Changes nothing.',
+  input: Schema.Struct({}),
+  output: UpdateStatus,
+  error: PluginManagerError,
+})
+
+export const installationFetchUpdates = defineOperation({
+  id: 'installation.fetchUpdates',
+  kind: 'mutation',
+  description:
+    'Fetch the remote branch of the maocode checkout this installation runs from, then answer what `installation.updates` answers. Touches only the remote-tracking refs, never the checkout. Runs only when the user asked.',
+  input: Schema.Struct({}),
+  output: UpdateStatus,
+  error: PluginManagerError,
+})
+
+export const UpdateApplied = Schema.Struct({
+  /** The revisions the checkout moved from and to, short, and how many it took in. */
+  from: Schema.String,
+  to: Schema.String,
+  count: Schema.Int,
+  /** What finishes the update: install the dependencies when they changed, then restart the server. */
+  next: Schema.Array(Schema.String),
+  status: UpdateStatus,
+})
+export type UpdateApplied = typeof UpdateApplied.Type
+
+export const installationUpdate = defineOperation({
+  id: 'installation.update',
+  kind: 'mutation',
+  description:
+    'Fast-forward the maocode checkout this installation runs from onto its fetched remote branch. Refuses a jj checkout, a diverged history or local edits the update would overwrite, with the commands to update by hand. Pushes nothing and restarts nothing: `next` names the install and restart that finish it. Requires confirm: true. Runs only when the user asked.',
+  input: Schema.Struct({ confirm: Schema.Literal(true) }),
+  output: UpdateApplied,
+  error: PluginManagerError,
+})
+
 export const PackPlugin = Schema.Struct({
   id: Schema.String,
   /** Install from here when the plugin is not installed (and not a built-in). */
@@ -1015,6 +1104,9 @@ export const operations = [
   pluginsConfigure,
   pluginsWhatsNew,
   pluginsWhatsNewAck,
+  installationUpdates,
+  installationFetchUpdates,
+  installationUpdate,
   packsList,
   packsPreview,
   packsInstall,

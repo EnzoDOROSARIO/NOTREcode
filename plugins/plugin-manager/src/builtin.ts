@@ -10,10 +10,20 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
   id: 'plugin-manager',
   description: 'Install, update, remove, enable, disable and configure plugins and packs, with a lockfile and guided onboarding.',
   enabledByDefault: true,
-  config: Schema.Struct({}),
+  config: Schema.Struct({
+    updates: Schema.optionalKey(
+      Schema.Struct({
+        checkout: Schema.optionalKey(Schema.NonEmptyString).annotate({
+          description: 'The maocode checkout Update maocode reads and moves. Default: the checkout this maocode runs from, if any.',
+        }),
+        remote: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The remote it follows. Default origin.' }),
+        branch: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The branch of that remote it follows. Default main.' }),
+      }),
+    ).annotate({ description: "Update maocode: the checkout, remote and branch the status bar's Update chip and its panel follow." }),
+  }),
   manifest: {
     name: 'Plugin manager',
     capabilities: { operations: ['plugins.*', 'packs.*', 'onboarding.status'], permissions: ['fs', 'net', 'process'] },
   },
-  load: async () => [(await import('./plugin.ts')).pluginManagerPlugin],
+  load: async config => [(await import('./plugin.ts')).makePluginManagerPlugin({ updates: config.updates ?? {} })],
 })

@@ -34,8 +34,14 @@
           "file": "plugins/plugin-manager/test/npm.system.test.ts",
           "test": "installs a package directory through `npm pack` and `tar`, serves it live, and records the version it packed"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/plugins-install.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/plugins-list.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/plugins-install.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/plugins-list.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/plugins-desktop-02-plugins.png",
@@ -65,7 +71,10 @@
           "file": "plugins/plugin-manager/test/manager.test.ts",
           "test": "enable and disable apply live, per scope, with requirement checks that say how to fix them"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/plugins-configure-invalid.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/plugins-configure-invalid.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/plugins-desktop-04-config-refused.png",
@@ -100,7 +109,10 @@
           "file": "plugins/plugin-manager/test/manager.test.ts",
           "test": "network sandbox step: without a sandbox an installed plugin lacking net is refused; grant it net or allow unenforced"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/plugins-permissions.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/plugins-permissions.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/plugin-grants-desktop-01-permissions.png",
@@ -135,8 +147,14 @@
           "file": "plugins/plugin-manager/test/packs.test.ts",
           "test": "an unknown pack schema fails as a whole; a failed item puts back what the install already applied"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/packs-preview.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/packs-install.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/packs-preview.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/packs-install.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/packs-desktop-02-preview.png",
@@ -176,8 +194,14 @@
           "file": "plugins/plugin-manager/test/provider-template.test.ts",
           "test": "plugins.create with template: 'provider' scaffolds an adapter whose own test passes in a temporary home"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/plugins-create.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/plugins-conformance.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/plugins-create.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/plugins-conformance.txt"
+        }
       ]
     },
     {
@@ -192,8 +216,14 @@
           "file": "plugins/plugin-manager/test/manager.test.ts",
           "test": "onboarding.status: the harness steps around the plugins' own, each with its check and fix; skip and offer again"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/setup.txt" },
-        { "kind": "cli", "recording": "apps/cli/artifacts/setup-first-run.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/setup.txt"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/setup-first-run.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/plugins-desktop-01-onboarding.png",
@@ -237,6 +267,55 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/plugins-island-desktop-01-versions.png",
           "phone": "apps/web/artifacts/plugins-island-phone-01-versions.png"
+        }
+      ]
+    },
+    {
+      "id": "update-maocode",
+      "title": "Update maocode from the status bar",
+      "summary": "The status bar's Update · N counts the revisions the maocode checkout is behind its fetched remote branch and opens Update maocode: the incoming revisions (id, subject, author), the files and installs they change, Check for updates (a fetch on the person's press) and Update… (a fast-forward after the page dialog, refused for a jj checkout, local edits or a diverged history, with the commands to update by hand).",
+      "surfaces": ["web", "agent", "mcp"],
+      "operations": ["installation.updates", "installation.fetchUpdates", "installation.update"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/checkout-update.system.test.ts",
+          "test": "reads nothing new until fetched, lists the fetched revisions newest first, then fast-forwards onto them"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/checkout-update.system.test.ts",
+          "test": "refuses to update over uncommitted edits or a diverged history, and says how to update by hand"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/plugin-manager/test/checkout-update.system.test.ts",
+          "test": "says what updates an installation that runs from no checkout or a missing one, and that a jj checkout updates by hand"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/update-ui.effect.test.ts",
+          "test": "chip: draws nothing while the checkout is up to date, and \"Update · N\" that opens the panel while behind"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/update-ui.effect.test.ts",
+          "test": "panel: lists the waiting revisions with what they change, and Update asks the page dialog before it runs"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/update-ui.effect.test.ts",
+          "test": "panel: Check for updates fetches on the press; a cancelled Update and a blocked checkout change nothing"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/statusbar.system.test.ts",
+          "test": "draws \"Update · 3\" while the checkout is behind, opens Update maocode, updates after the page dialog, and pairs a phone from the rail foot"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/statusbar/desktop-02-update-panel.png",
+          "phone": "apps/web/artifacts/statusbar/phone-02-update-panel.png"
         }
       ]
     }

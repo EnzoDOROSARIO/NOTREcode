@@ -329,6 +329,10 @@ export const adminOperations: ReadonlyArray<string> = [
   'accounts.adopt',
   // Local executable paths and opt-in public registry requests belong to the installation owner.
   'harness.versions',
+  // Fetching the maocode checkout's remote and fast-forwarding the checkout the server runs from (Update maocode): the
+  // owner's decision, like replacing a CLI; the update itself still needs `confirm: true`.
+  'installation.fetchUpdates',
+  'installation.update',
   // Previewing and then replacing a CLI on this machine rewrites an executable every turn runs: owner only, and the
   // update itself still needs `confirm: true` plus the planId the person approved.
   'harness.updatePlan',
@@ -640,6 +644,8 @@ export const uiOperations: ReadonlyArray<string> = [
   'models.list',
   // What this installation is: a full client names it, a `@default`-only token does not.
   'installation.info',
+  // The status bar's `Update · N` and the Update maocode panel: how far the checkout is behind, as last fetched (a read).
+  'installation.updates',
   'tools.list',
   'tools.search',
   // What one channel lists as tools now (the WebMCP page registers its panel actions from it): a read of the same list.
