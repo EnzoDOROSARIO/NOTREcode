@@ -16,8 +16,8 @@ const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 /** The views the owner's round-9 screenshots showed, kept as phone screenshots too. */
 const phoneKinds = ['access-requests', 'activity', 'server-clients.clients', 'compositions', 'processes', 'prompts']
 
-/** Views that draw a whole surface of their own instead of a list page (AI accounts: DSH's list and detail). */
-const ownSurface = new Set(['thread', 'draft', 'settings', 'threads', 'side-chat', 'browser', 'launcher', 'ai-accounts'])
+/** Views that draw a whole surface of their own instead of a list page (AI accounts and Agents: DSH's list and detail). */
+const ownSurface = new Set(['thread', 'draft', 'settings', 'threads', 'side-chat', 'browser', 'launcher', 'ai-accounts', 'agents'])
 
 const Plugins = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String }))
 
