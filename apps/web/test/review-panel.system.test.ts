@@ -100,6 +100,8 @@ const fixture = (options: { readonly page: Page; readonly project: string; reado
     const call = yield* door(options.page)
     const decode = <A>(schema: Schema.Codec<A, unknown>, body: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(body)
     const thread = (yield* decode(Created, yield* call('threads.create', { title: options.title, project: options.project }))).id
+    // Its first message: a thread nothing was sent in is an empty draft, folded away from the list's sections.
+    yield* call('messages.send', { thread, parts: [{ _tag: 'Text', text: options.title }] })
     const workspace = (yield* decode(CreatedWorkspace, yield* call('workspaces.create', { thread, project: options.project }))).path
     yield* fs.writeFileString(path.join(workspace, 'app.ts'), appEdited)
     yield* fs.writeFileString(path.join(workspace, 'src', 'lib', 'util.ts'), utilEdited)

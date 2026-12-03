@@ -72,10 +72,13 @@ const runMao = (options: {
       cwd: repoRoot,
       env: { ...options.env, HOME: options.home, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0' },
     })
-    yield* child.stdout.pipe(Stream.decodeText, Stream.runDrain, Effect.forkScoped)
-    const stderr = yield* child.stderr.pipe(Stream.decodeText, Stream.mkString)
-    const code = Number(yield* child.exitCode)
+    const [stdout, stderr, exit] = yield* Effect.all(
+      [child.stdout.pipe(Stream.decodeText, Stream.mkString), child.stderr.pipe(Stream.decodeText, Stream.mkString), child.exitCode],
+      { concurrency: 'unbounded' },
+    )
+    const code = Number(exit)
     if (code !== 0) return yield* Effect.die(new Error(`mao ${options.args.join(' ')} exited ${code}: ${stderr}`))
+    return stdout
   })
 
 /**
@@ -164,7 +167,10 @@ describe('web: the owner’s browser on `mao serve`', () => {
             child.kill().pipe(Effect.ignore),
           )
           const title = 'the owner’s thread'
-          yield* runMao({ bundle: path.join(bundle, 'mao.mjs'), home, env, args: ['threads', 'new', title] })
+          const created = yield* runMao({ bundle: path.join(bundle, 'mao.mjs'), home, env, args: ['threads', 'new', title] })
+          // Its first message: a thread nothing was sent in is an empty draft, folded away from the list's sections.
+          const threadId = created.split('\n')[0]?.trim() ?? ''
+          yield* runMao({ bundle: path.join(bundle, 'mao.mjs'), home, env, args: ['threads', 'send', threadId, 'Plan the release.'] })
 
           const browser = yield* Effect.acquireRelease(
             Effect.promise(() => chromium.launch()),

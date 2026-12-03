@@ -34,6 +34,8 @@ const fixture = (page: Page) =>
     const body = yield* invokeOperation({ server, token, operation: 'threads.create', input: { title } })
     const Created = Schema.Struct({ id: Schema.String })
     const created = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Created))(body)
+    // Its first message: a thread nothing was sent in is an empty draft, folded away from the list's sections.
+    yield* invokeOperation({ server, token, operation: 'messages.send', input: { thread: created.id, parts: [{ _tag: 'Text', text: title }] } })
     return { thread: created.id, server, token }
   })
 
