@@ -737,9 +737,10 @@ const styles = {
     paddingLeft: 4,
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: 'transparent',
+    // DSH's search: a bordered field on the sidebar, not a filled one.
+    borderColor: 'border',
     borderRadius: 'md',
-    backgroundColor: 'bg-hover',
+    backgroundColor: 'bg',
     color: 'fg',
     font: 'inherit',
     fontSize: 'md',
@@ -747,26 +748,6 @@ const styles = {
     _placeholder: { color: 'fg-subtle' },
     _focus: { borderColor: 'accent', backgroundColor: 'bg-raised' },
     '&::-webkit-search-cancel-button': { appearance: 'none' },
-    phone: { height: '44px' },
-  }),
-  /** The sort and the filter side by side, each half the head: two rows of a native select ate the list on a phone. */
-  controls: css.class({ display: 'flex', flex: 'none', gap: 1, marginBottom: 1 }),
-  /** The app's own select: browser chrome is a different height, border and font on every platform. */
-  control: css.class({
-    flex: '1 1 0',
-    minWidth: 0,
-    height: '32px',
-    paddingBlock: 0,
-    paddingInline: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'md',
-    backgroundColor: 'bg',
-    color: 'fg',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
     phone: { height: '44px' },
   }),
   empty: css.class({ marginBlock: 1, marginInline: 1.25, color: 'fg-subtle', fontSize: 'sm' }),
@@ -795,7 +776,17 @@ const styles = {
   groupChevron: css.class({ flex: 'none', transitionProperty: 'transform', transitionDuration: 'fast', transitionTimingFunction: 'out' }),
   groupChevronOpen: css.class({ transform: 'rotate(90deg)' }),
   groupLabel: css.class({ flex: 1, minWidth: 0 }),
-  groupCount: css.class({ flex: 'none', fontVariantNumeric: 'tabular-nums' }),
+  // A section's count in a pill, as DSH draws it.
+  groupCount: css.class({
+    flex: 'none',
+    minWidth: '18px',
+    paddingInline: 0.75,
+    borderRadius: 'full',
+    backgroundColor: 'bg-hover',
+    color: 'fg-muted',
+    textAlign: 'center',
+    fontVariantNumeric: 'tabular-nums',
+  }),
   threads: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0, listStyle: 'none' }),
   row: css.class({
     position: 'relative',
@@ -804,7 +795,8 @@ const styles = {
     borderRadius: 'md',
     _hover: { '&:not([data-active="true"]):not([data-open="true"])': { backgroundColor: 'bg-hover' } },
     '&:not([data-active="true"]):not([data-open="true"]):focus-within': { backgroundColor: 'bg-hover' },
-    '&[data-active="true"]': { backgroundColor: 'bg-active' },
+    // The open thread is outlined, not filled (DSH): its glyph and tint stay readable on it.
+    '&[data-active="true"]': { outlineWidth: '1px', outlineStyle: 'solid', outlineColor: 'border-strong', outlineOffset: '-1px' },
   }),
   rowMain: css.class({ display: 'flex', alignItems: 'center', minWidth: 0 }),
   select: css.class(selectBase, { paddingBlock: 0.75, paddingRight: 0.5 }),
@@ -816,6 +808,8 @@ const styles = {
     $raw: { paddingBlock: '7px', paddingRight: '44px' },
   }),
   title: css.class({ flex: 1, minWidth: 0 }),
+  // A done thread's title steps back, as DSH's does; its check says why.
+  titleDone: css.class({ color: 'fg-muted' }),
   snippet: css.class({ display: 'block', width: '100%', color: 'fg-subtle', fontSize: 'xs' }),
   age: css.class(ageBase),
   creator: css.class({ flex: 'none', maxWidth: '7rem', color: 'fg-subtle', fontSize: 'xs' }),
@@ -2136,7 +2130,10 @@ export const ThreadListNoDeps = ThreadListDef.make({
             h.span.class(styles.lines).children(
               h.span.class(styles.line).children(
                 ...glyphOf(thread),
-                h.span.class(classes(styles.title, truncate)).children(thread.title),
+                h.span
+                  .class(classes(styles.title, truncate, model.facts[thread.id]?.done === true ? styles.titleDone : false))
+                  .attr('data-part', 'row-title')
+                  .children(thread.title),
                 ...Option.match(creator, {
                   onNone: () => [],
                   onSome: (id: string) => [
