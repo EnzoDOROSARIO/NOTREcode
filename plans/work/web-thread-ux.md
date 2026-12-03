@@ -369,7 +369,7 @@ Resume here: F1 (lead); F2, F3 and the F4 audit delegated.
 | ----- | ----- | ------ | ----- |
 | G1    | ○     | | Side areas hold two stacked groups; a drop on a side area's top or bottom half splits it (helper). |
 | G2    | ◐     | `r7-g2` | The thread list's New thread row draws only on a phone (no sidebar head there); a wide page starts a thread from the head. |
-| G3    | ○     | | DSH's AI accounts panel in the ai-accounts plugin (helper). |
+| G3    | ◐     | `r9-g3` | See I6. |
 | G4    | ○     | | DSH's Agent directory in its own plugin (helper). |
 | G5    | ○     | | DSH's Agent toolkit in its own plugin (helper). |
 | G6    | ○     | | DSH's Settings, plugin-rendered sections and shared parts, a tab by default (after W0's contracts land). |
@@ -424,9 +424,9 @@ Answers: helpers may run on Opus (DECIDED: agent `opus`, route claude_work_9388/
 | I1    | ◐     | `r9-nav` | New thread opens its own tab (reuses a blank one); Back resets a tab to the new-thread page; the composer + menu closes on an outside press; archiving several threads closes all their tabs; a dragged revision rebases its branch (lead). |
 | I2    | ◐     | `r9-p1` | `every-panel.system.test.ts` opens all 47 kinds on desktop and phone with every plugin on, screenshots in `apps/web/artifacts/panels/`. Fixed: the dev server now proxies plugin frame pages (Agent messages, Tasks, Compositions drew blank there), thread views declare `threadId` so the palette opens them on the focused thread, Workspaces says it is reading. The live server served `ui/messages.html` with 200 after the restart. |
 | I3    | ○     | | One panel look (header, toolbar, rows, empty states) applied to every panel; the launcher redesigned (helper p2). |
-| I4    | ○     | | Count badges on rail items from a `PanelKind` count source; waits that need a person become notifications (helper p3). |
+| I4    | ◐     | `r9-p3` | `PanelKind.badge` (query, input, field, watch, tone): a pill on the rail item, tab, launcher row, rail-foot bell and phone menu, read on the plugin's stream (30 s while visible without one). Badges: Notifications (unread), Access requests, Reviews (pending), Landing queue, Processes (`processes.count`, new). Access requests and approvals already publish inbox rows; deciding a review now closes its row (it stayed counted). Open: unread vs needs-you for Notifications. |
 | I5    | ◐     | `r9-p4` | The status row draws every item and wraps (no `…` there; the header keeps its fold, its duplicate items fixed); DSH's gear and a Pair a phone QR item (web-app, `web.login` link made on press); plugin-manager's `installation.updates` (read) / `installation.fetchUpdates` / `installation.update` (owner-only, confirm) behind `Update · N` and its panel. Open: DSH's + and link rail items. |
-| I6    | ○     | | The header's account and model chip opens the AI accounts panel on that account, with DSH's AI accounts panel (helper g3, resumed on Opus). |
+| I6    | ◐     | `r9-g3` | DSH's AI accounts panel in the ai-accounts plugin (list, detail with Models / Settings / Usage, model table, folds, quota recovery), seven new operations, Settings › Accounts moved into the plugin, reusable parts at `@maocode/ai-accounts/ui-parts`; the header chip opens it on the thread's account. Open: model display names, a ⌘K hint, the Models table scrolls sideways on a phone. |
 
 Resume here: integrate p1-p4 and g3 as they report; then G1, G4, G5, G6 and B4 items 2-3 on Opus.
 
