@@ -9,7 +9,7 @@ import { classes, inlineError, phoneTargets, truncate } from '@maocode/web-plugi
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { describeError } from '@maocode/web-plugin/errors'
 import { providerIcon } from '@maocode/web-plugin/provider-icon'
-import { elapsed, stackCard, stackIcons, stackRow } from '@maocode/web-plugin/stack-card'
+import { elapsed, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@maocode/web-plugin/stack-card'
 import { Clock, Effect, Layer, Schema, Stream } from 'effect'
 import { ChildActivity, delegationActivity } from '../contracts.ts'
 
@@ -162,9 +162,11 @@ const rowView = Def.fragment((h, model: Model, row: ChildActivity) => {
           .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
         h.span.class(stackRow.spinner).attr('aria-hidden', 'true'),
         h.span
-          .class(classes(stackRow.title, truncate))
+          .class(classes(stackRow.title, stackText))
           .attr('role', 'status')
           .attr('data-subagent-row-part', 'title')
+          // The tip is the whole task, not the title: it shows even when the title fits.
+          .attr('tabindex', '0')
           .attr('data-tip', row.task)
           .children(row.title),
         row.model === null
@@ -192,7 +194,11 @@ const rowView = Def.fragment((h, model: Model, row: ChildActivity) => {
             h.p.class(stackRow.note).attr('data-subagent-row-part', 'tool-calls').children(`Tool calls so far: ${row.toolCalls}`),
             row.lastMessage === null
               ? null
-              : h.p.class(stackRow.note).attr('data-subagent-row-part', 'message').attr('data-tip', row.lastMessage).children(oneLine(row.lastMessage)),
+              : h.p
+                  .class(classes(stackRow.note, stackText))
+                  .attr('data-subagent-row-part', 'message')
+                  .attrs(stackReadable(row.lastMessage))
+                  .children(oneLine(row.lastMessage)),
             h.div.class(stackRow.foot).children(
               h.span.class(stackRow.footStart).children(
                 h.button

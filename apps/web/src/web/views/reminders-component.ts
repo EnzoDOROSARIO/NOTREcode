@@ -1,7 +1,8 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
-import { classes, inlineError, phoneTargets, truncate } from '../design/common.ts'
+import { classes, inlineError, phoneTargets } from '../design/common.ts'
+import { stackReadable, stackText } from '@maocode/web-plugin/stack-card'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { iconMasks } from '../icons.ts'
@@ -169,7 +170,7 @@ export const RemindersNoDeps = RemindersDef.make({
                 .attr('data-reminder', reminder.id)
                 .children(
                   h.span.class(iconMasks.clock).attr('aria-hidden', 'true'),
-                  h.span.class(classes(styles.summary, truncate)).attr('title', reminder.summary).children(reminder.summary),
+                  h.span.class(classes(styles.summary, stackText)).attrs(stackReadable(reminder.summary)).children(reminder.summary),
                   ...(reminder.fires === 0 ? [] : [h.span.class(styles.fires).children(`fired ${reminder.fires}×`)]),
                   h.button
                     .attr('type', 'button')

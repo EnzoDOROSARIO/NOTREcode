@@ -17,6 +17,8 @@ export const stackCard = css.class({
   borderColor: 'border',
   borderRadius: 'lg',
   backgroundColor: 'bg-raised',
+  // A row unfolding its cut text (`stackText`) wraps, so the text takes a whole line under the row's controls.
+  '&:has(> [data-tip-when]:focus)': { flexWrap: 'wrap', paddingBlock: 0.5 },
 })
 
 /** The page's 16 px mask glyph: these few load with the stack's lazy rows, not with the page. */
@@ -54,10 +56,42 @@ export const stackIcons = {
   external: css.class(maskBase, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 7h10v10'/%3E%3Cpath d='M7 17L17 7'/%3E%3C/svg%3E")`,
   }),
+  pencil: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z'/%3E%3C/svg%3E")`,
+  }),
+  check: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5L20 7'/%3E%3C/svg%3E")`,
+  }),
+  pause: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 6v12'/%3E%3Cpath d='M15 6v12'/%3E%3C/svg%3E")`,
+  }),
+  play: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 5l11 7-11 7z'/%3E%3C/svg%3E")`,
+  }),
   paperPlane: css.class(maskBase, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.54 21.69a.5.5 0 0 0 .94-.03l6.5-19a.5.5 0 0 0-.64-.63l-19 6.5a.5.5 0 0 0-.02.93l7.93 3.18a2 2 0 0 1 1.11 1.11z'/%3E%3Cpath d='M21.85 2.15L10.91 13.09'/%3E%3C/svg%3E")`,
   }),
 }
+
+/**
+ * A row's text cut to one line that still reads in full without editing (owner round 10): a pointer resting on it gets
+ * the page's tip with the whole text, but only while the line is cut (`data-tip-when="cut"`); a tap on a phone or a
+ * keyboard's focus unfolds the row in place, until focus leaves. Join it with the face the row draws the text in
+ * (`stackRow.detail`, `stackRow.title`, the goal's objective) and spread `stackReadable(text)` on the same element.
+ */
+export const stackText = css.class({
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+  borderRadius: 'sm',
+  cursor: 'default',
+  _focus: { order: 1, flexBasis: '100%', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', paddingBlock: 0.5, outline: 'none' },
+  _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+})
+
+/** The attributes that make a `stackText` element readable in full: focusable, with the whole text as its tip. */
+export const stackReadable = (text: string) => ({ tabindex: '0', 'data-tip': text, 'data-tip-when': 'cut' })
 
 /** A quiet text control of a live row: Open in …, Stop, Open beside. */
 const quietControl = {
@@ -96,6 +130,7 @@ export const stackRow = {
     color: 'fg',
     whiteSpace: 'nowrap',
     phone: { minHeight: '44px', gap: 0.75 },
+    '&:has(> [data-tip-when]:focus)': { flexWrap: 'wrap', paddingBlock: 0.5 },
   }),
   /** The fold: a chevron that turns down when the row is open. */
   toggle: css.class({

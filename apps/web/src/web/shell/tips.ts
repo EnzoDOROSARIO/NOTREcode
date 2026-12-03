@@ -7,7 +7,8 @@ import { css } from '../design/css.ts'
  * or on keyboard focus. One for the whole page: any element with `data-tip="<words>"` gets it, beside it on the side
  * `data-tip-side` names (`right`, `left`, `top`, `bottom`; `top` by default). The bubble is a manual popover, so it sits
  * in the top layer above every pane and is never clipped by a scroll box. The control keeps its own `aria-label`; the
- * bubble only shows it to a pointer.
+ * bubble only shows it to a pointer. A long text wraps, so a cut line's tip reads whole; `data-tip-when="cut"` shows it
+ * only while its element's text is cut (`stackText`, `@maocode/web-plugin/stack-card`).
  */
 
 /** DSH's delay before a hover tip shows; focus shows it at once. */
@@ -20,7 +21,7 @@ const bubble = css.class({
   position: 'fixed',
   inset: 'auto',
   margin: 0,
-  maxWidth: '280px',
+  maxWidth: 'min(420px, calc(100vw - 12px))',
   paddingBlock: 0.5,
   paddingInline: 1,
   border: 0,
@@ -30,10 +31,12 @@ const bubble = css.class({
   fontSize: 'sm',
   lineHeight: 'tight',
   pointerEvents: 'none',
-  whiteSpace: 'nowrap',
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
+  whiteSpace: 'pre-wrap',
+  overflowWrap: 'anywhere',
 })
+
+/** A `data-tip-when="cut"` element whose text fits: its tip would repeat what it already shows. */
+const fits = (target: HTMLElement) => target.dataset['tipWhen'] === 'cut' && target.scrollWidth <= target.clientWidth
 
 type Side = 'right' | 'left' | 'top' | 'bottom'
 const sideOf = (value: string | undefined): Side => (value === 'right' || value === 'left' || value === 'bottom' ? value : 'top')
@@ -73,7 +76,7 @@ export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) 
         }
         const show = (target: HTMLElement) => {
           const words = target.dataset['tip'] ?? ''
-          if (words === '' || !target.isConnected) return
+          if (words === '' || !target.isConnected || fits(target)) return
           shownFor = target
           tip.textContent = words
           if (!tip.matches(':popover-open')) tip.showPopover()

@@ -2,9 +2,9 @@ import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { runsGet } from '@maocode/runs/contracts'
-import { elapsed, stackCard, stackIcons, stackRow } from '@maocode/web-plugin/stack-card'
+import { elapsed, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@maocode/web-plugin/stack-card'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
-import { classes, phoneTargets, srOnly, truncate } from '../design/common.ts'
+import { classes, phoneTargets, srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { Format } from '../format.ts'
 import { KernelClient } from '../kernel-client.ts'
@@ -221,9 +221,9 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: typeof LiveW
         h.span.class(stackRow.spinner).attr('aria-hidden', 'true'),
         h.span.class(stackRow.word).attr('role', 'status').children('Working'),
         h.span
-          .class(classes(stackRow.detail, truncate))
+          .class(classes(stackRow.detail, stackText))
           .attr('data-part', 'working-detail')
-          .attr('data-tip', current?.detail ?? '')
+          .attrs(stackReadable(current?.detail ?? ''))
           .children(current?.detail ?? ''),
         h.span.class(stackRow.duration).attr('data-part', 'working-duration').children(duration),
         h.button
@@ -251,7 +251,7 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: typeof LiveW
                         h.span.class(stepMarks[step.status]).attr('aria-hidden', 'true'),
                         h.span.class(srOnly).children(step.status),
                         h.span.class(working.stepTool).children(Format.toolLabel(step.tool)),
-                        h.span.class(classes(stackRow.detail, truncate)).attr('data-tip', step.detail).children(step.detail),
+                        h.span.class(classes(stackRow.detail, stackText)).attrs(stackReadable(step.detail)).children(step.detail),
                         h.span.class(stackRow.duration).children(stepTime(step, model.now)),
                       ),
                   )),

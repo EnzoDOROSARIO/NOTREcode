@@ -2,13 +2,13 @@ import { Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { agentQueueList, QueuedMessage } from '@maocode/agent-loop/queue'
 import { Effect, Queue as Mailbox, Schema, Stream } from 'effect'
-import { classes, inlineError, phoneTargets, srOnly, truncate } from '../design/common.ts'
+import { classes, inlineError, phoneTargets, srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { iconMasks } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { QueueChange } from './queue-change.ts'
-import { stackCard, stackIcons } from '@maocode/web-plugin/stack-card'
+import { stackCard, stackIcons, stackReadable, stackText } from '@maocode/web-plugin/stack-card'
 
 /**
  * The thread's queued messages, the bottom card of DSH's stack above the composer: what a person queued while a turn
@@ -305,7 +305,7 @@ export const Queue = QueueDef.make({
             .attr('data-tip', 'Drag to reorder')
             .attr('aria-hidden', 'true')
             .children(h.span.class(stackIcons.grip)),
-          h.span.class(classes(styles.text, truncate)).attr('data-tip', queued.text).children(queued.text),
+          h.span.class(classes(styles.text, stackText)).attrs(stackReadable(queued.text)).children(queued.text),
           h.span.class(classes(styles.actions, phoneTargets)).children(
             iconButton(h, {
               part: 'up',

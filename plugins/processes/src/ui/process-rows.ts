@@ -4,9 +4,9 @@ import { css } from '@maocode/design/css'
 import { messagesWatch } from '@maocode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { classes, inlineError, phoneTargets, truncate } from '@maocode/web-plugin/design'
+import { classes, inlineError, phoneTargets } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
-import { elapsed, stackCard, stackIcons, stackRow } from '@maocode/web-plugin/stack-card'
+import { elapsed, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@maocode/web-plugin/stack-card'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { processesFollow, processesList, processesStop } from '../contracts.ts'
 
@@ -159,11 +159,7 @@ const rowView = Def.fragment((h, model: Model, row: Row) => {
           .children(h.span.class(stackIcons.chevron).attr('aria-hidden', 'true')),
         h.span.class(stackRow.spinner).attr('aria-hidden', 'true'),
         h.span.class(stackRow.word).attr('role', 'status').children('Working'),
-        h.span
-          .class(classes(stackRow.detail, truncate))
-          .attr('data-process-row-part', 'command')
-          .attr('data-tip', `${row.name}: ${row.command}`)
-          .children(row.command),
+        h.span.class(classes(stackRow.detail, stackText)).attr('data-process-row-part', 'command').attrs(stackReadable(row.command)).children(row.command),
         h.span
           .class(stackRow.duration)
           .attr('data-process-row-part', 'duration')

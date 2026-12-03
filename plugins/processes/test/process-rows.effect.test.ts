@@ -49,7 +49,10 @@ describe('the process rows of the composer stack', () => {
     Effect.gen(function* () {
       const s = yield* loaded
       s.expect(part('plan-edit', 'command')).toHaveText(command)
-      s.expect(part('plan-edit', 'command')).toHaveAttribute('data-tip', `plan-edit: ${command}`)
+      // Cut to one line, the command reads whole: the page's tip while it is cut, a tap or a keyboard's focus unfolds it.
+      s.expect(part('plan-edit', 'command')).toHaveAttribute('data-tip', command)
+      s.expect(part('plan-edit', 'command')).toHaveAttribute('data-tip-when', 'cut')
+      s.expect(part('plan-edit', 'command')).toHaveAttribute('tabindex', '0')
       s.expect(row('plan-edit')).toHaveText(/Working/u)
       s.expect(part('plan-edit', 'duration')).toHaveText('1m 00s')
       assert.includeMembers([...s.subscriptions], [Subscription.keyOf('thread', 't1'), 'tick', 'poll'])
