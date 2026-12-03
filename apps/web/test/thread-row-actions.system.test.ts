@@ -159,6 +159,8 @@ describe('thread list project groups and search', () => {
           const desktop = viewports[0]
           if (desktop === undefined) return
           const page = yield* open(desktop)
+          // The project headers are the list's other grouping (DSH's state sections are the default).
+          yield* Effect.promise(() => page.selectOption('#thread-group', 'project'))
           yield* Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
           yield* send(page, 'Grouped alpha')
           yield* seeText(page, '#messages', 'First answer.')

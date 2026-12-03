@@ -41,7 +41,8 @@ describe('maocode web app: terminal notifications', () => {
             yield* seeAttached(page, '#thread-view[data-empty="true"]')
             yield* openThreads(page, viewport)
             // Two unread rows on the thread: the dev-server notification and the finished turn.
-            yield* seeAttached(page, '#threads li [data-part="unread"][aria-label="2 unread"]')
+            // This viewport's thread: another one's notices may still be on their way to read when this page opens.
+            yield* seeAttached(page, `#threads li[data-thread]:has-text("${title}") [data-part="unread"][aria-label="2 unread"]`)
             yield* shoot('01-badge')
 
             yield* Effect.promise(() => page.locator('#threads li button', { hasText: title }).first().click())

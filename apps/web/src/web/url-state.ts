@@ -22,6 +22,10 @@ export type ThreadSort = typeof ThreadSort.Type
 export const ThreadFilter = Schema.Literals(['all', 'unread', 'archived'])
 export type ThreadFilter = typeof ThreadFilter.Type
 
+/** How the list groups its rows: DSH's state sections (the default), or one group per project. */
+export const ThreadGroup = Schema.Literals(['state', 'project'])
+export type ThreadGroup = typeof ThreadGroup.Type
+
 /** The board's filter: every card (the default), or only the ones a person has to answer. */
 export const BoardFilter = Schema.Literals(['all', 'attention'])
 export type BoardFilter = typeof BoardFilter.Type
@@ -81,6 +85,7 @@ export interface PageUrlState {
   readonly q: string
   readonly sort: ThreadSort
   readonly filter: ThreadFilter
+  readonly group: ThreadGroup
   readonly board: boolean
   readonly boardFilter: BoardFilter
   readonly usageBy: UsageChartBy
@@ -115,6 +120,7 @@ const initial: PageUrlState = {
   q: '',
   sort: 'recent',
   filter: 'all',
+  group: 'state',
   board: false,
   boardFilter: 'all',
   usageBy: 'provider',
@@ -168,6 +174,7 @@ export class PageUrl {
       q: raw(params, 'q'),
       sort: decoded(ThreadSort, raw(params, 'sort'), initial.sort),
       filter: decoded(ThreadFilter, raw(params, 'filter'), initial.filter),
+      group: decoded(ThreadGroup, raw(params, 'group'), initial.group),
       board: params.get('board') === '1',
       boardFilter: decoded(BoardFilter, raw(params, 'boardFilter'), initial.boardFilter),
       usageBy: decoded(UsageChartBy, raw(params, 'usageBy'), initial.usageBy),

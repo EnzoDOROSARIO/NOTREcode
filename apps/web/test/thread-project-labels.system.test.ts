@@ -129,6 +129,8 @@ describe('two project folders with the same name in the thread list', () => {
           yield* evidenceDirectory(paths)
 
           const page = yield* open(desktop)
+          // The project headers are the list's other grouping (DSH's state sections are the default).
+          yield* Effect.promise(() => page.selectOption('#thread-group', 'project'))
           yield* ready(page)
           // Two threads, one per `/web` folder, recorded through the app's own `threads.create`.
           const create = yield* door(page)

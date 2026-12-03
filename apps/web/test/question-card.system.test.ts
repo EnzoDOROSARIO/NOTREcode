@@ -90,6 +90,8 @@ describe('web: the question card after leaving the thread and coming back', () =
           // Another thread, then back: the timeline unmounts, and the card is mounted again on the parked call.
           yield* rowOf(page, 'Other thread')
           yield* Effect.promise(() => page.locator(card).first().waitFor({ state: 'detached', timeout: 0 }))
+          // The address bar follows the panel's thread once it drew: wait for it rather than reading it mid-switch.
+          yield* Effect.promise(() => page.waitForURL(url => url.toString() !== asking, { timeout: 10_000 }))
           assert.notStrictEqual(page.url(), asking, 'the sidebar row moved the panel to the other thread')
           yield* rowOf(page, prompt)
           yield* seeVisible(page, `${card}[data-question="pending"]`, 30_000)

@@ -17,11 +17,11 @@ result that the owning plugin contributes, every action is a page command, every
 
 | Slice | State | Branch | Notes |
 | ----- | ----- | ------ | ----- |
-| TL1   | ○     | `tl-1-facts` | `threads.facts` and the four plugins' finalizers; tests per plugin. |
-| TL2   | ○     | `tl-2-marks` | `threads.mark` / `threads.marks` (pin, done, snooze until). |
-| TL3   | ○     | `tl-3-sections` | The list's sections with counts and the two-line row (glyph, title, notified, age; project avatar, activity, workspace, host, jobs, subagents); failed rows tinted with Review. |
+| TL1   | ✓     | `tl-1-facts` (`b7dc7b91c`) | `threads.facts` and the four plugins' finalizers; tests per plugin. |
+| TL2   | ✓     | `tl-2-marks` (`e02d04870`) | `threads.mark` / `threads.marks` (pin, done, snooze until). |
+| TL3   | ◐     | `tl-3-sections` | Sections (Pinned, Active, Idle, Done, Archived; Done and Archived folded; `?group=project` keeps the project groups, chosen in a "By state / By project" select), the two-line row (state glyph, title, "N notified", age; project avatar, activity or project, jobs, subagents), failed rows tinted with Review; facts read per page in a subscription. Missing: the workspace and host on line two (no fact carries them yet); counts are of the loaded page. |
 | TL4   | ○     | `tl-4-row-menu` | Hover Done and `…`; the context menu (Pin, Done, Snooze, Rename, Copy link, Mark unread, Archive); page commands for each. |
 | TL5   | ○     | `tl-5-pickers` | The project picker with search; the filters popover (presets with counts). |
 | SB1…  | ○     | `sb-*` | The status bar (brief item 2), planned once TL5 lands. |
 
-Resume here: TL1.
+Resume here: TL4 (hover Done and the row menu).

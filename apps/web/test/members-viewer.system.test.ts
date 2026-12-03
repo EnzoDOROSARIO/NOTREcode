@@ -440,7 +440,8 @@ describe('web: a viewer session', () => {
 
             // Send: the page's own line names the missing right, with the recovery path the server sent.
             yield* fill(page, '#message-draft', 'let me speak')
-            yield* Effect.promise(() => page.press('#message-draft', 'Enter'))
+            // Alt+Enter steers the running turn (Enter would queue it): the steer is what a viewer has no grant for.
+            yield* Effect.promise(() => page.press('#message-draft', 'Alt+Enter'))
             const sendRefusal = yield* errorText(page, '#thread-error')
             assert.include(sendRefusal, 'has no steer grant', `a viewer's Send is refused on the page: ${sendRefusal}`)
             assert.include(sendRefusal, 'invitation', `the refusal names its recovery path: ${sendRefusal}`)

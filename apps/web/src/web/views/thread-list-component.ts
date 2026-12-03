@@ -27,7 +27,7 @@ import { iconMasks } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { toasts } from '../ui/toast.ts'
-import { PageUrl, ThreadSort, ThreadFilter } from '../url-state.ts'
+import { PageUrl, ThreadSort, ThreadFilter, ThreadGroup } from '../url-state.ts'
 import { UrlSearch } from '../url-search.ts'
 import { viewer } from '../viewer.ts'
 import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
@@ -42,6 +42,38 @@ import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
 
 /** One page of the sidebar: small enough to page, large enough that most lists never ask for a second. */
 const pageSize = 30
+
+/**
+ * A row's facts (`@maocode/threads/facts`), mirrored here so the model can hold them while the contract itself loads with
+ * the first read.
+ */
+const Facts = Schema.Struct({
+  thread: Schema.String,
+  unread: Schema.Boolean,
+  state: Schema.Literals(['idle', 'working', 'waiting', 'failed']),
+  activity: Schema.String,
+  notified: Schema.Number,
+  jobs: Schema.Number,
+  subagents: Schema.Number,
+  pinned: Schema.Boolean,
+  done: Schema.Boolean,
+  snoozedUntil: Schema.NullOr(Schema.Number),
+})
+type Facts = typeof Facts.Type
+
+/**
+ * The facts of the rows on the page, read again when the page or a turn changes (`version`). A subscription rather than
+ * a Command: a read the page did not ask a person for, so a scene that resolves pages never has to answer it.
+ */
+const readFacts = (input: readonly [string, number]) =>
+  Stream.fromEffect(
+    Effect.gen(function* () {
+      if (input[0] === '') return ThreadListMessage.LoadedFacts({ facts: [] })
+      const contracts = yield* Effect.promise(() => import('@maocode/threads/facts'))
+      const found = yield* KernelClient.use(client => client.invoke(contracts.threadsFacts, { threads: input[0].split(',') }))
+      return ThreadListMessage.LoadedFacts({ facts: found.facts })
+    }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedFacts({ facts: [] })))),
+  )
 
 /** What a row can be doing right now: a turn works on it, or a turn parked on an approval waits for the person. */
 const ThreadRunState = Schema.Literals(['running', 'waiting'])
@@ -61,7 +93,10 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   ReceivedPage: { threads: Schema.Array(Thread), next: Schema.NullOr(Schema.String), append: Schema.Boolean },
   TypedQuery: { value: Schema.String },
   ClearedQuery: {},
-  UrlState: { q: Schema.String, sort: ThreadSort, filter: ThreadFilter },
+  UrlState: { q: Schema.String, sort: ThreadSort, filter: ThreadFilter, group: ThreadGroup },
+  ChoseGroup: { group: ThreadGroup },
+  /** `threads.facts` answered for the rows on the page: their state, activity, notices, jobs, subagents and marks. */
+  LoadedFacts: { facts: Schema.Array(Facts) },
   ChoseSort: { sort: ThreadSort },
   ChoseFilter: { filter: ThreadFilter },
   FoundHits: { hits: Schema.Array(ThreadSearchHit) },
@@ -662,18 +697,47 @@ const styles = {
     fontSize: 'xs',
     lineHeight: 'tight',
   }),
-  /** The chip a row wears while a run works on it: a word, not a colour, so the row reads without colour too. */
-  runState: css.class({
+  /**
+   * The row's state glyph (DSH's): a ring that pulses while a turn works, a half ring while it waits, a cross when it
+   * failed, a check when done, an empty ring when idle. Its words stay for a screen reader.
+   */
+  glyph: css.class({
     flex: 'none',
-    paddingInline: 0.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'full',
+    display: 'grid',
+    placeItems: 'center',
+    width: '14px',
+    height: '14px',
     color: 'fg-subtle',
-    fontSize: 'xs',
-    lineHeight: 'tight',
+    lineHeight: 'none',
+    // The mark is drawn, the words are the element's text: a screen reader reads them, the eye reads the mark.
+    fontSize: 0,
+    '&::before': { content: 'attr(data-mark)', fontSize: 'sm' },
+    '&[data-state="running"], &[data-state="working"]': { color: 'accent', animation: 'pulse 1.4s ease-in-out infinite' },
+    '&[data-state="failed"]': { color: 'danger-ink' },
   }),
+  /** The row's two lines: what the thread is, then where and what it does. */
+  lines: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', flex: 1, minWidth: 0 }),
+  line: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  meta: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, color: 'fg-subtle', fontSize: 'xs' }),
+  metaText: css.class({ flex: 1, minWidth: 0 }),
+  metaCount: css.class({ flex: 'none', fontVariantNumeric: 'tabular-nums' }),
+  avatar: css.class({
+    flex: 'none',
+    display: 'grid',
+    placeItems: 'center',
+    width: '18px',
+    height: '16px',
+    borderRadius: 'sm',
+    fontSize: '2xs',
+    fontWeight: 'semibold',
+  }),
+  avatarAccent: css.class({ backgroundColor: 'accent-subtle', color: 'accent-ink' }),
+  avatarSuccess: css.class({ backgroundColor: 'success-subtle', color: 'success-ink' }),
+  avatarWarning: css.class({ backgroundColor: 'warning-subtle', color: 'warning-ink' }),
+  /** A thread whose last turn failed: tinted, with Review where its project was. */
+  rowFailed: css.class({ backgroundColor: 'danger-subtle' }),
+  review: css.class({ flex: 'none', color: 'danger-ink', fontWeight: 'medium' }),
+  sectionHeader: css.class({ marginTop: 1 }),
   hitTitleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, width: '100%', minWidth: 0 }),
   rowActions: css.class({
     flex: 'none',
@@ -724,17 +788,17 @@ const styles = {
     phone: { height: '44px' },
   }),
   sentinel: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '24px', color: 'fg-subtle', fontSize: 'xs' }),
+  /** DSH's "1 notified": a quiet pill, the thread's unread notices for this reader. */
   unread: css.class({
     flex: 'none',
-    minWidth: '18px',
-    paddingInline: 0.5,
+    paddingInline: 0.75,
     borderRadius: 'full',
-    backgroundColor: 'accent',
-    color: 'bg',
+    backgroundColor: 'bg-hover',
+    color: 'fg',
     fontSize: 'xs',
     fontWeight: 'medium',
-    lineHeight: 'tight',
-    textAlign: 'center',
+    lineHeight: 'snug',
+    whiteSpace: 'nowrap',
   }),
   /**
    * In the list's flow, under the rows: the list is positioned, so the toast stays inside it and above the sidebar's
@@ -832,6 +896,29 @@ const rowClass = classes('group')
 /** A thread another installation hosts carries its owner key in its id, as an owner-keyed `mao://…` resource. */
 const isRemoteThread = (threadId: string): boolean => threadId.startsWith('mao://')
 
+/** DSH's sections, in the order the list draws them; Done and Archived start folded. */
+type Section = 'pinned' | 'active' | 'idle' | 'done' | 'archived'
+const sectionOrder: ReadonlyArray<Section> = ['pinned', 'active', 'idle', 'done', 'archived']
+const foldedSections: ReadonlyArray<Section> = ['done', 'archived']
+const sectionTitles = { pinned: 'Pinned', active: 'Active', idle: 'Idle', done: 'Done', archived: 'Archived' } satisfies Record<Section, string>
+
+/** Each row state's mark and the words a screen reader says for it. */
+const glyphs = {
+  failed: ['✕', 'The last turn failed'],
+  working: ['◌', 'A turn is running'],
+  waiting: ['◔', 'Waiting for you'],
+  done: ['✓', 'Done'],
+  idle: ['○', 'Idle'],
+} as const
+
+/** A project's avatar colour, the same for a project on every row: a hash of its label over three quiet tones. */
+const avatarTone = (label: string) => {
+  const tones = [styles.avatarAccent, styles.avatarSuccess, styles.avatarWarning]
+  let hash = 0
+  for (const char of label) hash = (hash * 31 + char.charCodeAt(0)) % 997
+  return tones[hash % tones.length] ?? styles.avatarAccent
+}
+
 const ThreadListDef = Html.component({
   name: 'ThreadList',
   /**
@@ -846,6 +933,11 @@ const ThreadListDef = Html.component({
     query: Schema.String,
     sort: ThreadSort,
     filter: ThreadFilter,
+    group: ThreadGroup,
+    /** The rows' facts by thread id; a row without any is drawn from its thread alone. */
+    facts: Schema.Record(Schema.String, Facts),
+    /** Bumped when a turn moves: the facts are read again. */
+    factsVersion: Schema.Number,
     hits: Schema.Array(ThreadSearchHit),
     searching: Schema.Boolean,
     loadingMore: Schema.Boolean,
@@ -898,6 +990,9 @@ export const ThreadListNoDeps = ThreadListDef.make({
       query: PageUrl.read().q,
       sort: PageUrl.read().sort,
       filter: PageUrl.read().filter,
+      group: PageUrl.read().group,
+      facts: {},
+      factsVersion: 0,
       hits: [],
       searching: PageUrl.read().q !== '',
       loadingMore: false,
@@ -921,8 +1016,19 @@ export const ThreadListNoDeps = ThreadListDef.make({
       ReadClock.make(),
       ...(PageUrl.read().q.trim() === '' ? [] : [SearchThreads.make({ query: PageUrl.read().q })]),
     ),
-  subscriptions: () => [
+  subscriptions: $ => [
     Subscription.make('url', PageUrl.changes.pipe(Stream.map(() => ThreadListMessage.UrlState(PageUrl.read())))),
+    Subscription.make(
+      'facts',
+      [
+        $.model.threads
+          .slice(0, 100)
+          .map(thread => thread.id)
+          .join(','),
+        $.model.factsVersion,
+      ] as const,
+      readFacts,
+    ),
     // The server's own feed: a thread created anywhere (another client, a phone) is `Upserted` as it is made.
     Subscription.make(
       'threads',
@@ -1111,12 +1217,13 @@ export const ThreadListNoDeps = ThreadListDef.make({
       PageUrl.write({ q: null })
       return $.evolve({ query: '', hits: [], searching: false, error: '', selected: [] })
     },
-    UrlState: ($, { q, sort, filter }) => {
+    UrlState: ($, { q, sort, filter, group }) => {
       searchWriter.cancel()
       const next = $.evolve({
         query: q,
         sort,
         filter,
+        group,
         hits: [],
         searching: q.trim() !== '',
         selected: [],
@@ -1126,6 +1233,11 @@ export const ThreadListNoDeps = ThreadListDef.make({
       const reloaded = crossesArchive($.model.filter, filter) ? next.run(LoadThreadsPage.make(pageRequest(filter))) : next
       return q.trim() === '' ? reloaded : reloaded.run(SearchThreads.make({ query: q }))
     },
+    ChoseGroup: ($, { group }) => {
+      PageUrl.write({ group: group === 'state' ? null : group }, 'push')
+      return $.evolve({ group })
+    },
+    LoadedFacts: ($, { facts }) => $.evolve({ facts: { ...$.model.facts, ...Object.fromEntries(facts.map(fact => [fact.thread, fact])) } }),
     ChoseSort: ($, { sort }) => {
       PageUrl.write({ sort: sort === 'recent' ? null : sort }, 'push')
       return $.evolve({ sort, selected: [] })
@@ -1145,7 +1257,12 @@ export const ThreadListNoDeps = ThreadListDef.make({
         : $.evolve({ loadingMore: true }).run(LoadThreadsPage.make(moreRequest($.model.filter, $.model.next))),
     Ticked: ($, { now }) => $.evolve({ now }),
     TurnProgress: ($, { event }) => {
-      const next = $.evolve({ activity: withRunState($.model.activity, event.threadId, runStateOf(event)) })
+      const state = runStateOf(event)
+      const changed = (state ?? '') !== ($.model.activity.find(each => each.threadId === event.threadId)?.state ?? '')
+      const next = $.evolve({
+        activity: withRunState($.model.activity, event.threadId, state),
+        factsVersion: changed ? $.model.factsVersion + 1 : $.model.factsVersion,
+      })
       return ThreadRow.refreshesOn(event) ? next.run(LoadThreadsPage.make(pageRequest($.model.filter))) : next
     },
     Failed: ($, { message }) => $.evolve({ searching: false, loadingMore: false, menu: '', renaming: null, error: message }),
@@ -1190,6 +1307,59 @@ export const ThreadListNoDeps = ThreadListDef.make({
     /** What the run on `threadId` is doing right now, if one is: the chip beside the title and the row's place. */
     const runState = (threadId: string): ThreadRunState | undefined => model.activity.find(entry => entry.threadId === threadId)?.state
 
+    /** The row's state: the live chip's while a turn moves, else the facts the list read for it. */
+    const stateOf = (threadId: string): Facts['state'] => {
+      const live = runState(threadId)
+      if (live === 'running') return 'working'
+      if (live === 'waiting') return 'waiting'
+      return model.facts[threadId]?.state ?? 'idle'
+    }
+
+    /** The glyph before the title: the live run's chip while a turn moves, else the state the facts or the marks say. */
+    const glyphOf = (thread: Thread) => {
+      if (runState(thread.id) !== undefined) return stateChip(thread.id)
+      const facts = model.facts[thread.id]
+      const state = stateOf(thread.id)
+      const done = facts?.done === true
+      const [mark, words] = state === 'idle' && done ? glyphs.done : glyphs[state]
+      return [
+        h.span
+          .attr('data-part', 'row-glyph')
+          .attr('data-state', done && state === 'idle' ? 'done' : state)
+          .attr('title', words)
+          .class(styles.glyph)
+          .attr('data-mark', mark)
+          .children(words),
+      ]
+    }
+
+    /** The row's second line: the project's avatar, then what the turn does or the project, its jobs and subagents. */
+    const metaLine = (thread: Thread) => {
+      const facts = model.facts[thread.id]
+      const state = stateOf(thread.id)
+      const project = thread.project === null ? '' : ThreadRow.projectLabel(thread.project)
+      const what = state === 'failed' ? project : (facts?.activity ?? '') !== '' ? (facts?.activity ?? '') : project
+      return h.span
+        .class(styles.meta)
+        .attr('data-part', 'row-meta')
+        .children(
+          ...(project === ''
+            ? []
+            : [
+                h.span
+                  .class(classes(styles.avatar, avatarTone(project)))
+                  .attr('aria-hidden', 'true')
+                  .children(project.slice(0, 2).toUpperCase()),
+              ]),
+          h.span.class(classes(styles.metaText, truncate)).attr('data-part', 'row-activity').children(what),
+          ...(state === 'failed' ? [h.span.class(styles.review).attr('data-part', 'row-review').children('Review')] : []),
+          ...((facts?.jobs ?? 0) === 0 ? [] : [h.span.class(styles.metaCount).children(`${facts?.jobs} ${facts?.jobs === 1 ? 'job' : 'jobs'}`)]),
+          ...((facts?.subagents ?? 0) === 0
+            ? []
+            : [h.span.class(styles.metaCount).children(`${facts?.subagents} ${facts?.subagents === 1 ? 'subagent' : 'subagents'}`)]),
+        )
+    }
+
     const stateChip = (threadId: string) => {
       const state = runState(threadId)
       return state === undefined
@@ -1200,7 +1370,8 @@ export const ThreadListNoDeps = ThreadListDef.make({
               .attr('data-state', state)
               .attr('aria-label', state === 'running' ? 'A turn is running' : 'Waiting for you')
               .attr('title', state === 'running' ? 'A turn is running' : 'Waiting for you')
-              .class(styles.runState)
+              .class(styles.glyph)
+              .attr('data-mark', state === 'running' ? '◌' : '◔')
               .children(state),
           ]
     }
@@ -1221,7 +1392,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
               .attr('data-part', 'unread')
               .attr('aria-label', `${count} unread`)
               .class(styles.unread)
-              .children(count > 99 ? '99+' : String(count)),
+              .children(`${count > 99 ? '99+' : count} notified`),
           ]
     }
 
@@ -1303,25 +1474,32 @@ export const ThreadListNoDeps = ThreadListDef.make({
             { preventDefault: true },
           )
           .children(
-            h.span.class(classes(styles.title, truncate)).children(thread.title),
-            ...Option.match(creator, {
-              onNone: () => [],
-              onSome: (id: string) => [h.span.attr('data-creator', id).attr('title', `started by ${id}`).class(classes(styles.creator, truncate)).children(id)],
-            }),
-            // A thread another installation hosts says so beside its title: the word carries it, the colour does not.
-            ...(isRemoteThread(thread.id)
-              ? [
-                  h.span
-                    .attr('data-part', 'remote')
-                    .attr('aria-label', 'On another installation')
-                    .attr('title', 'On another installation')
-                    .class(styles.remote)
-                    .children('Remote'),
-                ]
-              : []),
-            ...stateChip(thread.id),
-            ...unreadBadge(thread.id),
-            h.span.class(styles.age).children(Format.relativeTime({ now: model.now, at: thread.updatedAt })),
+            h.span.class(styles.lines).children(
+              h.span.class(styles.line).children(
+                ...glyphOf(thread),
+                h.span.class(classes(styles.title, truncate)).children(thread.title),
+                ...Option.match(creator, {
+                  onNone: () => [],
+                  onSome: (id: string) => [
+                    h.span.attr('data-creator', id).attr('title', `started by ${id}`).class(classes(styles.creator, truncate)).children(id),
+                  ],
+                }),
+                // A thread another installation hosts says so beside its title: the word carries it, the colour does not.
+                ...(isRemoteThread(thread.id)
+                  ? [
+                      h.span
+                        .attr('data-part', 'remote')
+                        .attr('aria-label', 'On another installation')
+                        .attr('title', 'On another installation')
+                        .class(styles.remote)
+                        .children('Remote'),
+                    ]
+                  : []),
+                ...unreadBadge(thread.id),
+                h.span.class(styles.age).children(Format.relativeTime({ now: model.now, at: thread.updatedAt })),
+              ),
+              metaLine(thread),
+            ),
           ),
       ]
     }
@@ -1329,7 +1507,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
     const row = (thread: Thread) =>
       h.li
         .key(thread.id)
-        .class(classes(rowClass, styles.row))
+        .class(classes(rowClass, styles.row, stateOf(thread.id) === 'failed' ? styles.rowFailed : false))
         .attr('data-active', thread.id === model.activeThreadId ? 'true' : 'false')
         .attr('data-open', model.menu === thread.id ? 'true' : 'false')
         .attr('data-thread', thread.id)
@@ -1402,6 +1580,50 @@ export const ThreadListNoDeps = ThreadListDef.make({
             ),
         )
 
+    /** The section a row sits in (DSH's): archived, pinned, a turn working or waiting, done or snoozed, else idle. */
+    const sectionOf = (thread: Thread): Section => {
+      const facts = model.facts[thread.id]
+      if (thread.archivedAt !== null) return 'archived'
+      if (facts?.pinned === true) return 'pinned'
+      const state = stateOf(thread.id)
+      if (state === 'working' || state === 'waiting') return 'active'
+      if (facts?.done === true || (facts?.snoozedUntil ?? null) !== null) return 'done'
+      return 'idle'
+    }
+
+    const stateSection = (section: Section, threads: ReadonlyArray<Thread>) => {
+      const key = `section:${section}`
+      // The Archived view holds archived rows only: its section starts open there.
+      const folded = foldedSections.includes(section) && !(section === 'archived' && model.filter === 'archived')
+      const collapsed = folded !== model.collapsed.includes(key)
+      return h.li
+        .key(key)
+        .class(styles.group)
+        .attr('data-section', section)
+        .children(
+          h.button
+            .attr('type', 'button')
+            .attr('id', `section-${section}`)
+            .class(classes(styles.groupHeader, styles.sectionHeader))
+            .attr('aria-expanded', collapsed ? 'false' : 'true')
+            .attr('aria-controls', `section-rows-${section}`)
+            .on('click', ThreadListMessage.ToggledProject({ project: key }))
+            .children(
+              h.span.class(classes(styles.groupLabel, truncate)).children(sectionTitles[section]),
+              h.span.class(styles.groupCount).children(String(threads.length)),
+              h.span.class(classes(iconMasks.chevron, collapsed ? false : styles.groupChevronOpen)).attr('aria-hidden', 'true'),
+            ),
+          ...(collapsed
+            ? []
+            : [
+                h.ul
+                  .attr('id', `section-rows-${section}`)
+                  .class(styles.threads)
+                  .children(...activeFirst(threads, model.activity).map(row)),
+              ]),
+        )
+    }
+
     const projectSection = (group: ThreadProjectGroup) => {
       const key = group.key === '' ? 'none' : group.key
       return h.li
@@ -1460,13 +1682,17 @@ export const ThreadListNoDeps = ThreadListDef.make({
               .attr('aria-label', 'Search results')
               .children(...model.hits.map(hitRow))
       const threads = ThreadRow.drawnThreads(model.threads, model.filter, model.unread)
-      const groups = ThreadRow.projectGroups(threads, model.collapsed, model.sort)
+      const ordered = ThreadRow.orderThreads(threads, model.sort)
+      const sections = sectionOrder.flatMap(section => {
+        const inside = ordered.filter(thread => sectionOf(thread) === section)
+        return inside.length === 0 ? [] : [stateSection(section, inside)]
+      })
       return h.ul
         .attr('id', 'threads')
         .class(styles.groups)
         .attr('aria-label', 'Threads')
         .children(
-          ...groups.map(projectSection),
+          ...(model.group === 'state' ? sections : ThreadRow.projectGroups(threads, model.collapsed, model.sort).map(projectSection)),
           ...(model.next === null
             ? []
             : [
@@ -1603,6 +1829,13 @@ export const ThreadListNoDeps = ThreadListDef.make({
                   h.option.attr('value', 'oldest').children('Oldest'),
                   h.option.attr('value', 'title').children('Title'),
                 ),
+              h.select
+                .attr('id', 'thread-group')
+                .attr('aria-label', 'Group threads')
+                .class(styles.control)
+                .value(model.group)
+                .on('change', ({ value }) => ThreadListMessage.ChoseGroup({ group: value === 'project' ? 'project' : 'state' }))
+                .children(h.option.attr('value', 'state').children('By state'), h.option.attr('value', 'project').children('By project')),
               h.select
                 .attr('id', 'thread-filter')
                 .attr('aria-label', 'Show threads')

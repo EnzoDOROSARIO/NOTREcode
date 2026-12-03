@@ -1,0 +1,81 @@
+import { assert, describe, it } from '@effect/vitest'
+import { invokeOperation } from '@maocode/kernel-test/child'
+import type { Page } from '@playwright/test'
+import { Effect, Schema } from 'effect'
+import { fill, openSession, openThreads, platform, press, seeText, type Viewport } from './dev-session.ts'
+
+/**
+ * DSH's thread list: Pinned, Active, Idle and Done sections with their counts (the reader's own marks and the run's
+ * state from `threads.facts`), each row a state glyph, its title and age, then its project line. Done starts folded.
+ */
+
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+const script = JSON.stringify([{ text: ['Writing.'], toolCalls: [{ name: 'demo_write', params: { text: 'note' } }] }])
+
+const Created = Schema.Struct({ id: Schema.String })
+
+const section = (page: Page, name: string) =>
+  Effect.promise(() =>
+    page
+      .locator(`[data-section="${name}"] > button`)
+      .innerText()
+      .then(text => text.replace(/\s+/gu, ' ').trim()),
+  )
+
+describe('web: the thread list sections', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    it.effect(
+      'sorts threads into Pinned, Active, Idle and Done with counts, and draws each row’s state',
+      () =>
+        Effect.gen(function* () {
+          const { open, paths, pageErrors } = yield* openSession(script)
+          const page = yield* open(viewports[0] ?? { name: 'desktop', width: 1280, height: 800 })
+          const server = (yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))) ?? ''
+          const token = (yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))) ?? ''
+          const invoke = (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
+          const thread = (title: string) =>
+            invoke('threads.create', { title }).pipe(Effect.flatMap(body => Schema.decodeUnknownEffect(Schema.fromJsonString(Created))(body)))
+          const pinned = yield* thread('Pinned plan')
+          const done = yield* thread('Finished chore')
+          yield* thread('Idle idea')
+          yield* invoke('threads.mark', { thread: pinned.id, pinned: true })
+          yield* invoke('threads.mark', { thread: done.id, done: true })
+          // A turn parked on its approval: the Active section's waiting row.
+          yield* fill(page, '#message-draft', 'Write a note')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* seeText(page, '#approval', 'Demo write')
+
+          for (const viewport of viewports) {
+            yield* Effect.promise(() => page.setViewportSize({ width: viewport.width, height: viewport.height }))
+            yield* openThreads(page, viewport)
+            yield* seeText(page, '[data-section="active"]', 'Write a note')
+            assert.strictEqual(yield* section(page, 'pinned'), 'Pinned 1')
+            assert.strictEqual(yield* section(page, 'active'), 'Active 1')
+            assert.strictEqual(yield* section(page, 'idle'), 'Idle 1')
+            assert.strictEqual(yield* section(page, 'done'), 'Done 1')
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator('[data-section="done"] > button').getAttribute('aria-expanded')),
+              'false',
+              'Done starts folded',
+            )
+            // The live chip (agent.events) or the facts' glyph: either way the row says a turn is under way.
+            const state = yield* Effect.promise(() =>
+              page
+                .locator('[data-section="active"] [data-part="run-state"], [data-section="active"] [data-part="row-glyph"]')
+                .first()
+                .getAttribute('data-state'),
+            )
+            assert.include(['running', 'waiting', 'working'], state)
+            yield* paths.shoot(page, `thread-list/sections-${viewport.name}.png`)
+          }
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: one dev process and Chromium, a parked turn, two viewports.
+      90_000,
+    )
+  })
+})
