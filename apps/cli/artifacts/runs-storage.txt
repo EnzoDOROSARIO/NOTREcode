@@ -14,12 +14,12 @@ Recorded.
 run <run>: completed
 
 $ mao runs storage
-runs 1 (1 settled, prunable) · held artifacts 1 (244 bytes)
+runs 1 (1 settled, prunable) · held artifacts 1 (345 bytes)
 
 $ mao runs storage --json
 {
   "runs": 1,
   "settled": 1,
   "heldArtifacts": 1,
-  "heldBytes": 244
+  "heldBytes": 345
 }

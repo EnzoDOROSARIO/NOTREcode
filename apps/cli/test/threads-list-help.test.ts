@@ -26,7 +26,7 @@ describe('mao threads list --help', () => {
       assert.isTrue(help.success, help.output)
       assert.include(help.stdout, '--all')
       assert.include(help.stdout, 'Include archived threads; omitted hides them.')
-      assert.include(help.stdout, 'Only this project’s threads; omit for every project.')
+      assert.include(help.stdout, 'Only this project’s threads; `\'\'` for the threads with no project; omit for every project.')
       assert.include(help.stdout, 'The `next` of the previous page; omit for the first page.')
     }),
   )
