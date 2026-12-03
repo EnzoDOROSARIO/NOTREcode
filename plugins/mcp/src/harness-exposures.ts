@@ -629,6 +629,21 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       lines: ['[[{turns} turn(s) · ]]{steps} step(s) · {tokens} tok[[ · cache hit {cacheHit}%]] · {costMicros|dollars}'],
     },
   },
+  // What each working subagent of a thread does now (`mao delegation activity`): the rows the composer stack draws.
+  {
+    _tag: 'Tool',
+    operation: 'delegation.activity',
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'SUBAGENT', value: '{title|brief:40}' },
+        { label: 'MODEL', value: '{model}' },
+        { label: 'TOOLS', value: '{toolCalls}' },
+        { label: 'LATEST', value: '{lastMessage|brief:60}' },
+      ],
+      empty: 'no subagent of this thread is working',
+    },
+  },
   {
     _tag: 'Tool',
     operation: 'decisions.recent',

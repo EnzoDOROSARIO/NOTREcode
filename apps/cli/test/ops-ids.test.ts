@@ -93,6 +93,7 @@ config.unset
 config.write
 context.compact
 decisions.recent
+delegation.activity
 delegation.report
 devices.confirm
 devices.list
@@ -387,6 +388,7 @@ trust.revoke
 trust.status
 usage.record
 usage.report
+usage.thread
 vcs.fetch
 vcs.log
 vcs.push
