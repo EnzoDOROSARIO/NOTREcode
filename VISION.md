@@ -322,6 +322,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 66. ◐ A finished turn folds everything between the person's message and the answer (tool calls, thoughts, interim text) into one "Worked for" line, and each tool row inside still opens on its own. missing: an expand-all and collapse-all for the whole thread.
 67. ◐ The thread's column has a handle on its edge to make the conversation wider or narrower, kept per panel. missing: a drag preview on touch screens (a phone has no room to resize, so it draws none).
 68. ◐ Every tool row in the timeline is drawn by the plugin that owns the tool, core tools included: its label, icon, a one-line summary of its input, a result line, and its own body when opened (file lines, a diff, command output, matches, an image). missing: icons, image thumbnails, and the views of the less used plugin tools.
+69. ○ The thread list looks and works like DSH's: Pinned, Active, Idle, Done and Archived sections with counts; each row says its state, title, notifications and age, then its project, what it is doing now, its workspace, host, jobs and subagents; a failed thread is tinted with Review; a row has a quick Done and a menu (pin, done, snooze, rename, copy link, mark unread, archive); a project picker with search and a filters popover. missing: all of it.
+70. ○ A bottom status bar holds one chip per AI account: its quota bar, percent and reset countdown, how many threads it works for, a tooltip with every window, a click that opens the account cards, and a menu to use it for the thread, pin, move or hide it. missing: all of it.
 
 ## 11. Distribution: federation, fleet, relay and pools
 
