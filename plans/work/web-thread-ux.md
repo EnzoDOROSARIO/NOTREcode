@@ -334,5 +334,23 @@ Resume here: round 4 landed; round 5 below.
 | E3    | ◐     | `r5-e123` | A `thread.header.lead` slot (left group) and a shared quiet chip (`@maocode/web-plugin/header-chip`): agent-plan's "1/3 done ⌄" (its steps), processes' "N ports" (named ports of the thread's processes, Open), reviews' "+6 −1" (opens Review), workspace-jj's "Own workspace · N to land". The header wraps on a narrow pane. Not done: Preview (no read says a thread runs an app), confirming a port listens, refreshing the diff stat after a turn. |
 | E4    | ◐     | `r5-e4-composer-more` | A ⋯ beside the model lists every `ComposerCommand` with `more: true` (side-chat's Ask a side question, agent-loop's Plan mode, prompt-stash's Saved prompts…, checkpoints' Rewind to an earlier turn…), then the page's Reuse your last message (`page.composer.reuse`). While a call runs (or waits on approval), its name (a shell call's first word) and a live clock sit beside the model. Not done: DSH's Point at UI, Send later, Prompt history, Undo / Redo last turn (no operation behind them yet). |
 
-Resume here: round 5 landed (E1-E4); open: Preview chip, queued attachments, DSH's other ⋯ entries (Point at UI, Send later, Prompt history, Undo / Redo).
+Resume here: round 5 built and queued for landing (`r5-e123`, the lander host m1-perso offline); round 6 below.
+
+## Owner round 6 (2026-12-03, screenshots r6-img1..5, the owner's text in `r6-brief.md`)
+
+| #   | Owner says | DSH | maocode now | Slice |
+| --- | --- | --- | --- | --- |
+| 1   | Folded, the sidebar still shows toggle, ← →, new thread and ⌘K | the head row keeps its width over the stage's top edge; the tab strip starts after it (r6-img1/2) | folded, only Show | F1 |
+| 2   | The rail's foot is a slot | + , link, QR, settings, each its own item (r6-img3) | one `core:app-controls` item the shell draws (Board, Install, Notifications, WebMCP, theme, Settings) | F2 |
+| 3   | Proper subagent and process banners above the composer | a process row (command, duration, Open in Processes, output, Stop) and a subagent row (name, model, time, tool calls so far, last line, Open beside, Stop subagent) (r6-img4/5) | Working row only | F3 |
+| 4   | Every UI piece lives in the plugin that owns it, configurable and extensible through operations | — | to audit | F4 |
+
+| Slice | State | Branch | Notes |
+| ----- | ----- | ------ | ----- |
+| F1    | ○     | | The folded sidebar head over the stage (lead). |
+| F2    | ○     | | The rail foot as a slot, each control contributed by its owner (helper). |
+| F3    | ○     | | Process and subagent rows in the composer stack, contributed by processes and delegation (helper). |
+| F4    | ○     | | A read-only audit of the web UI's ownership, then fixes (helper audit, then executors). |
+
+Resume here: F1 (lead); F2, F3 and the F4 audit delegated.
 

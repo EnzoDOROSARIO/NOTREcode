@@ -332,6 +332,9 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 76. ✓ A revision named in a thread is a chip that shows the revision graph around it on hover, and an image named in a message previews on hover and opens the gallery. missing: nothing known.
 77. ◐ Above the composer, the running work, the ongoing goal and the queued messages sit as DSH's rows: drag to reorder, quick actions on each; a round arrow jumps to the newest message. missing: attachments on queued messages.
 78. ◐ The composer has DSH's more-actions menu beside the model, and the tool running now with its duration. missing: Point at UI, Send later, Prompt history, Undo and Redo last turn.
+79. ○ Folded, the sidebar keeps its head row (toggle, back, forward, new thread, palette) over the stage, and the rail's foot is a slot each plugin fills with its own control. missing: all of it.
+80. ○ Above the composer, each running process and each subagent of the thread has its own row: what it runs, how long, its last output or step, and ways to open it and stop it. missing: all of it.
+81. ○ Every web UI piece is drawn by the plugin that owns its data, through slots and operations, never hard-wired into the shell. missing: an audit and its fixes.
 
 ## 11. Distribution: federation, fleet, relay and pools
 
