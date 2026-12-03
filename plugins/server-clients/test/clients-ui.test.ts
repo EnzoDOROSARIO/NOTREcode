@@ -120,7 +120,9 @@ describe('server clients web surface on Effect UI', () => {
       yield* appeared(shown, '[data-server-clients-list] [data-server-client="web"]')
       assert.lengthOf(shown.querySelectorAll('[data-server-client]'), 3, 'two remote sessions and the page itself')
       const relay = yield* appeared(shown, '[data-server-client="relay-a"]', / · remote · /u)
-      assert.include(relay.textContent, 'agent.run · thread t1')
+      // What a session does, in words: the turn it runs in a thread, not the operation names its streams carry.
+      assert.include(relay.textContent, 'Running a turn · thread t1')
+      assert.notInclude(relay.textContent, 'agent.run')
       // A call that belongs to a thread opens it; the list closes as the shell opens the panel.
       click(yield* appeared(shown, '[data-open-thread="t1"]', 'Open'))
       yield* appeared(shown, '[data-server-clients="chip"] button[aria-expanded="false"]')

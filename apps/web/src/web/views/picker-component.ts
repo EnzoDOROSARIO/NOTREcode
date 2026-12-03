@@ -406,6 +406,13 @@ const listed = (model: PickerModel) => {
   return { rows, active }
 }
 
+/** What an empty list says: still loading, nothing matching the search, or no account that can run a model yet. */
+const emptyText = (input: { readonly loading: boolean; readonly query: string }) => {
+  if (input.loading) return 'Loading…'
+  if (input.query.trim() !== '') return 'No models or accounts match.'
+  return 'No model can run yet: add an AI account with `mao accounts add`, or sign one in from the status bar.'
+}
+
 /** Whether a model row is what the thread runs. */
 const modelSelected = (row: PickerRow, facts: PickerFacts) =>
   row.kind === 'model' && row.model === facts.selectedModel && (row.agentId === '' || row.agentId === facts.selectedAgent)
@@ -700,7 +707,7 @@ const PickerNoDeps = PickerDef.make({
                       h.p
                         .attr('id', 'picker-empty')
                         .class(overlayStyles.empty)
-                        .children(picker.loading ? 'Loading…' : 'No models or accounts match.'),
+                        .children(emptyText({ loading: picker.loading, query: model.query })),
                     ]
                   : []),
               ),

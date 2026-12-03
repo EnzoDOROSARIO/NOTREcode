@@ -308,7 +308,7 @@ The owner's text and screenshots are in `thread-410c9f/.tmp/owner-ux-2026-12-02/
 
 | Slice | State | Branch | Notes |
 | ----- | ----- | ------ | ----- |
-| D1    | ○     | | Picker filters, clients popover, rail icon size and tooltips (lead). |
+| D1    | ◐     | `r4-d1-picker-clients-tips` | The picker lists an agent only with a model configured for it and only rows an account can run (no "default model", no signed-out or account-less model); an empty list says how to add an account. The clients popover names each session (This page badge, age, address), says what it does per thread (Running a turn / Watching, with Open) and counts its other live updates instead of listing stream names. The rail foot's icons are 30 px squares (`iconHeader`, 44 on touch) named by DSH's dark tip: one page-level bubble (`shell/tips.ts`, lazy) for any `data-tip` element, in the top layer, on hover after 400 ms or on keyboard focus. |
 | D2    | ○     | | Shell chrome: sidebar top bar and widths, tab +, tab menu, main top bar, column edge (lead). |
 | D3    | ○     | | Thread rows dragged into the dock (helper). |
 | D4    | ○     | | VCS history panel, jj and git (helper). |

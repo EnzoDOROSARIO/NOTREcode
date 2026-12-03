@@ -66,7 +66,7 @@ export const shellStyles = {
   brand: css.class({ fontSize: 'md', fontWeight: 'semibold', letterSpacing: 'normal' }),
   settingsButton: css.class({ flex: 1, minWidth: 0, justifyContent: 'flex-start' }),
   menuList: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 0.5, padding: 1 }),
-  railButton: css.class({ width: '40px', minWidth: '40px', height: '40px', minHeight: '40px', padding: 0, justifyContent: 'center' }),
+  railButton: css.class({ justifyContent: 'center' }),
   threadsPanel: css.class({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }),
   settingsActions: css.class({ display: 'flex', alignItems: 'center', gap: 0.5 }),
   settingsTab: css.class({ boxSizing: 'border-box', height: '100%', overflowY: 'auto', padding: 3, phone: { padding: 2 } }),
@@ -219,63 +219,78 @@ const themeSwitch = <M>(h: Html.H<M>, model: ShellModel, options: { readonly com
  * connection dot. The left rail's foot on a wide screen (`compact`), the phone's menu otherwise.
  */
 const appControls = <M>(h: Html.H<M>, model: ShellModel, options: { readonly compact: boolean; readonly wrap: (message: ShellMessage) => M }) => {
-  const variant = options.compact ? 'icon' : 'ghost'
+  // DSH's rail foot is a column of 30 px squares (owner round 4); a finger still gets 44 px.
+  const variant = options.compact ? 'iconHeader' : 'ghost'
   const width = options.compact ? shellStyles.railButton : shellStyles.settingsButton
+  // An icon-only control names itself in DSH's tip beside the rail (`tips.ts`); a menu row already says it in words.
+  const named = <B extends { attr: (name: string, value: string | undefined) => B }>(button: B, words: string) =>
+    options.compact ? button.attr('data-tip', words).attr('data-tip-side', 'right') : button.attr('title', words)
   return [
     // The Board only while the backlog plugin is on: turning it on is a Settings › Plugins switch.
     model.enabledPlugins.includes('backlog')
-      ? shellButton(h, {
-          label: 'Board',
-          icon: 'panel',
-          variant,
-          onClick: options.wrap(ShellMessage.GotBacklogMessage({ message: BacklogMessage.Opened() })),
-          id: 'open-board',
-          className: width,
-        })
-          .attr('title', 'Board')
-          .attr('aria-controls', 'backlog')
+      ? named(
+          shellButton(h, {
+            label: 'Board',
+            icon: 'panel',
+            variant,
+            onClick: options.wrap(ShellMessage.GotBacklogMessage({ message: BacklogMessage.Opened() })),
+            id: 'open-board',
+            className: width,
+          }).attr('aria-controls', 'backlog'),
+          'Board',
+        )
       : null,
     model.installable
-      ? shellButton(h, {
-          label: 'Install',
-          icon: 'install',
-          variant,
-          onClick: options.wrap(ShellMessage.PressedInstall()),
-          id: 'install-app',
-          className: width,
-        }).attr('title', 'Install maocode as an app')
+      ? named(
+          shellButton(h, {
+            label: 'Install',
+            icon: 'install',
+            variant,
+            onClick: options.wrap(ShellMessage.PressedInstall()),
+            id: 'install-app',
+            className: width,
+          }),
+          'Install maocode as an app',
+        )
       : null,
     model.enabledPlugins.includes('inbox')
-      ? shellButton(h, {
-          label: 'Notifications',
-          icon: 'bell',
-          variant,
-          onClick: options.wrap(ShellMessage.OpenedNotificationInbox()),
-          id: 'open-notifications',
-          className: width,
-        }).attr('title', 'Notifications')
+      ? named(
+          shellButton(h, {
+            label: 'Notifications',
+            icon: 'bell',
+            variant,
+            onClick: options.wrap(ShellMessage.OpenedNotificationInbox()),
+            id: 'open-notifications',
+            className: width,
+          }),
+          'Notifications',
+        )
       : null,
     model.enabledPlugins.includes('webmcp') && !model.webmcpRequested
-      ? shellButton(h, {
-          label: 'Pair WebMCP',
-          icon: 'tab',
-          variant,
-          onClick: options.wrap(ShellMessage.WebMcpPairRequested()),
-          id: 'pair-webmcp',
-          className: width,
-        }).attr('data-drawer-row', 'pair-webmcp')
+      ? named(
+          shellButton(h, {
+            label: 'Pair WebMCP',
+            icon: 'tab',
+            variant,
+            onClick: options.wrap(ShellMessage.WebMcpPairRequested()),
+            id: 'pair-webmcp',
+            className: width,
+          }).attr('data-drawer-row', 'pair-webmcp'),
+          'Pair WebMCP',
+        )
       : null,
     themeSwitch(h, model, options),
-    shellButton(h, {
-      label: 'Settings',
-      icon: 'settings',
-      variant,
-      onClick: options.wrap(ShellMessage.OpenedSettings()),
-      id: 'open-settings',
-      className: width,
-    })
-      .attr('title', 'Settings')
-      .attr('aria-haspopup', 'dialog'),
+    named(
+      shellButton(h, {
+        label: 'Settings',
+        icon: 'settings',
+        variant,
+        onClick: options.wrap(ShellMessage.OpenedSettings()),
+        id: 'open-settings',
+        className: width,
+      }).attr('aria-haspopup', 'dialog'),
+      'Settings',
+    ),
     // The dot is the readiness hook (`#connection[data-status]`) and a glance, not an announcement: the status strip
     // under the panel header is the one place that says it in words (WW6).
     h.span

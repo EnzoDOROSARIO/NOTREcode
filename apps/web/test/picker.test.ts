@@ -36,40 +36,39 @@ const withCli = {
 }
 
 describe('model picker rows', () => {
-  it('lists agents before models, and filters both fuzzily', () => {
+  it('lists configured agents before models, leaves out what cannot run, and filters fuzzily', () => {
     const all = Picker.rows({ ...catalog, query: '' })
+    // Owner round 4: an agent with no model of its own ("default model") and a model with no account are no choices.
     assert.deepStrictEqual(
       all.map(row => row.key),
-      ['agent:default', 'agent:reviewer', 'model:scripted/default', 'model:scripted/alt', 'model:anthropic/claude'],
+      ['agent:default', 'model:scripted/default', 'model:scripted/alt'],
     )
     const filtered = Picker.rows({ ...catalog, query: 'alt' })
     assert.deepStrictEqual(
       filtered.map(row => row.key),
       ['model:scripted/alt'],
     )
-    const fuzzy = Picker.rows({ ...catalog, query: 'review' })
+    const fuzzy = Picker.rows({ ...catalog, query: 'default' })
     assert.deepStrictEqual(
       fuzzy.map(row => row.key),
-      ['agent:reviewer'],
+      ['agent:default', 'model:scripted/default'],
     )
   })
 
   it('wraps the highlight through available rows only', () => {
     const rows = Picker.rows({ ...catalog, query: '' })
     assert.strictEqual(Picker.nextKey(rows, '', 1), 'agent:default')
-    assert.strictEqual(Picker.nextKey(rows, 'agent:default', 1), 'agent:reviewer')
-    assert.strictEqual(Picker.nextKey(rows, 'agent:reviewer', 1), 'model:scripted/default')
+    assert.strictEqual(Picker.nextKey(rows, 'agent:default', 1), 'model:scripted/default')
     assert.strictEqual(Picker.nextKey(rows, 'model:scripted/alt', 1), 'agent:default')
-    assert.strictEqual(Picker.nextKey(rows, 'model:scripted/default', -1), 'agent:reviewer')
-    assert.notStrictEqual(Picker.nextKey(rows, 'model:scripted/alt', 1), 'model:anthropic/claude')
+    assert.strictEqual(Picker.nextKey(rows, 'model:scripted/default', -1), 'agent:default')
   })
 
   it('an agent row keeps the agent model, a model row keeps the agent', () => {
     const rows = Picker.rows({ ...catalog, query: '' })
-    const agentRow = rows.find(row => row.key === 'agent:reviewer')
+    const agentRow = rows.find(row => row.key === 'agent:default')
     const modelRow = rows.find(row => row.key === 'model:scripted/alt')
     assert(agentRow !== undefined && modelRow !== undefined)
-    assert.deepStrictEqual(Picker.choiceOfRow(agentRow, 'default'), { agentId: 'reviewer', model: '' })
+    assert.deepStrictEqual(Picker.choiceOfRow(agentRow, 'reviewer'), { agentId: 'default', model: 'scripted/default' })
     assert.deepStrictEqual(Picker.choiceOfRow(modelRow, 'reviewer'), { agentId: 'reviewer', model: 'scripted/alt' })
   })
 
@@ -77,28 +76,14 @@ describe('model picker rows', () => {
     const rows = Picker.rows({ ...withCli, query: '' })
     assert.deepStrictEqual(
       rows.map(row => row.key),
-      [
-        'agent:default',
-        'agent:reviewer',
-        'agent:claude-code',
-        'choice:claude-code:claude-opus-4-1',
-        'choice:claude-code:claude-sonnet-4-5',
-        'model:scripted/default',
-        'model:scripted/alt',
-        'model:anthropic/claude',
-      ],
+      // The CLI agent has no model of its own (no row), and its signed-out Sonnet is left out.
+      ['agent:default', 'choice:claude-code:claude-opus-4-1', 'model:scripted/default', 'model:scripted/alt'],
     )
     const opus = rows.find(row => row.key === 'choice:claude-code:claude-opus-4-1')
     assert(opus !== undefined)
     assert.match(opus.description, /claude-code · from the CLI/)
-    // The same id under a different agent is another row: a model id alone never names a runtime.
-    const sonnet = rows.find(row => row.key === 'choice:claude-code:claude-sonnet-4-5')
-    assert(sonnet !== undefined)
-    assert.match(sonnet.description, /configured · no account/)
-    assert.isFalse(sonnet.available, 'a model no usable account lists cannot be picked')
     // The pair travels together, whatever agent the thread runs.
     assert.deepStrictEqual(Picker.choiceOfRow(opus, 'default'), { agentId: 'claude-code', model: 'claude-opus-4-1' })
-    assert.deepStrictEqual(Picker.choiceOfRow(sonnet, 'reviewer'), { agentId: 'claude-code', model: 'claude-sonnet-4-5' })
     // A native model row still keeps the agent the thread runs with.
     const native = rows.find(row => row.key === 'model:scripted/alt')
     assert(native !== undefined)

@@ -25,7 +25,7 @@ export const ThemeSwitchEvents = UiSchema.TaggedEnum({ Chose: { mode: Schema.Lit
 
 const styles = {
   row: css.class({ flex: 1, minWidth: 0, justifyContent: 'flex-start', gap: 1 }),
-  rail: css.class({ width: '40px', minWidth: '40px', height: '40px', minHeight: '40px', padding: 0, justifyContent: 'center' }),
+  rail: css.class({ justifyContent: 'center' }),
 }
 
 const icons = { system: iconMasks.monitor, light: iconMasks.sun, dark: iconMasks.moon }
@@ -49,13 +49,17 @@ export const ThemeSwitch = ThemeSwitchDef.make({
     const facts = model.facts
     const label = `Theme: ${modeLabels[facts.mode]}`
     const next = modeLabels[PageTheme.nextMode(facts.mode)].toLowerCase()
-    return Button(h, { props: { type: 'button' }, onPress: ThemeSwitchMessage.Pressed() })
-      .attr('id', 'theme-switch')
-      .class(model.compact ? classes(buttonClasses.icon, styles.rail) : classes(buttonClasses.ghost, styles.row))
-      .attr('data-theme-mode', facts.mode)
-      .attr('data-theme-saved', String(!facts.saving))
-      .attr('data-theme-notice', facts.notice === '' ? undefined : facts.notice)
-      .attr('title', facts.notice === '' ? `${label} (switch to ${next})` : facts.notice)
-      .children(h.span.class(icons[facts.mode]).attr('aria-hidden', 'true'), model.compact ? h.span.class(srOnly).children(label) : label)
+    return (
+      Button(h, { props: { type: 'button' }, onPress: ThemeSwitchMessage.Pressed() })
+        .attr('id', 'theme-switch')
+        .class(model.compact ? classes(buttonClasses.iconHeader, styles.rail) : classes(buttonClasses.ghost, styles.row))
+        .attr('data-theme-mode', facts.mode)
+        .attr('data-theme-saved', String(!facts.saving))
+        .attr('data-theme-notice', facts.notice === '' ? undefined : facts.notice)
+        // The rail's icon names itself in DSH's tip (`shell/tips.ts`); the menu row says it in words.
+        .attr(model.compact ? 'data-tip' : 'title', facts.notice === '' ? `${label} (switch to ${next})` : facts.notice)
+        .attr('data-tip-side', model.compact ? 'right' : undefined)
+        .children(h.span.class(icons[facts.mode]).attr('aria-hidden', 'true'), model.compact ? h.span.class(srOnly).children(label) : label)
+    )
   },
 })

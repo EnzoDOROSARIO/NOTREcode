@@ -1,0 +1,120 @@
+import { Mount } from '@effect/ui'
+import { Effect, Stream } from 'effect'
+import { css } from '../design/css.ts'
+
+/**
+ * DSH's tooltip on an icon button (owner round 4, r4-img4): a small dark bubble beside the control, after a short hover
+ * or on keyboard focus. One for the whole page: any element with `data-tip="<words>"` gets it, beside it on the side
+ * `data-tip-side` names (`right`, `left`, `top`, `bottom`; `top` by default). The bubble is a manual popover, so it sits
+ * in the top layer above every pane and is never clipped by a scroll box. The control keeps its own `aria-label`; the
+ * bubble only shows it to a pointer.
+ */
+
+/** DSH's delay before a hover tip shows; focus shows it at once. */
+const hoverDelay = 400
+
+/** The gap between the control and the bubble, and to the window's edge. */
+const gap = 6
+
+const bubble = css.class({
+  position: 'fixed',
+  inset: 'auto',
+  margin: 0,
+  maxWidth: '280px',
+  paddingBlock: 0.5,
+  paddingInline: 1,
+  border: 0,
+  borderRadius: 'md',
+  backgroundColor: 'bg-inverse',
+  color: 'fg-inverse',
+  fontSize: 'sm',
+  lineHeight: 'tight',
+  pointerEvents: 'none',
+  whiteSpace: 'nowrap',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+})
+
+type Side = 'right' | 'left' | 'top' | 'bottom'
+const sideOf = (value: string | undefined): Side => (value === 'right' || value === 'left' || value === 'bottom' ? value : 'top')
+
+/** Where the bubble goes beside `anchor`, kept inside the window. */
+const place = (input: { readonly anchor: DOMRect; readonly tip: DOMRect; readonly side: Side }) => {
+  const { anchor, tip } = input
+  const byside = {
+    right: { left: anchor.right + gap, top: anchor.top + anchor.height / 2 - tip.height / 2 },
+    left: { left: anchor.left - gap - tip.width, top: anchor.top + anchor.height / 2 - tip.height / 2 },
+    top: { left: anchor.left + anchor.width / 2 - tip.width / 2, top: anchor.top - gap - tip.height },
+    bottom: { left: anchor.left + anchor.width / 2 - tip.width / 2, top: anchor.bottom + gap },
+  } satisfies Readonly<Record<Side, { readonly left: number; readonly top: number }>>
+  const at = byside[input.side]
+  return {
+    left: Math.min(Math.max(gap, at.left), globalThis.innerWidth - tip.width - gap),
+    top: Math.min(Math.max(gap, at.top), globalThis.innerHeight - tip.height - gap),
+  }
+}
+
+export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) =>
+  Stream.callback<never>(() =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const tip = document.createElement('div')
+        tip.className = bubble
+        tip.setAttribute('popover', 'manual')
+        tip.setAttribute('role', 'tooltip')
+        tip.dataset['shellTip'] = ''
+        host.append(tip)
+        let timer: ReturnType<typeof globalThis.setTimeout> | undefined
+        let shownFor: Element | null = null
+        const hide = () => {
+          globalThis.clearTimeout(timer)
+          shownFor = null
+          if (tip.matches(':popover-open')) tip.hidePopover()
+        }
+        const show = (target: HTMLElement) => {
+          const words = target.dataset['tip'] ?? ''
+          if (words === '' || !target.isConnected) return
+          shownFor = target
+          tip.textContent = words
+          if (!tip.matches(':popover-open')) tip.showPopover()
+          const at = place({ anchor: target.getBoundingClientRect(), tip: tip.getBoundingClientRect(), side: sideOf(target.dataset['tipSide']) })
+          tip.style.left = `${at.left}px`
+          tip.style.top = `${at.top}px`
+        }
+        const targetOf = (event: Event) => (event.target instanceof Element ? event.target.closest<HTMLElement>('[data-tip]') : null)
+        const onOver = (event: Event) => {
+          const target = targetOf(event)
+          if (target === shownFor) return
+          hide()
+          if (target === null) return
+          timer = globalThis.setTimeout(() => show(target), hoverDelay)
+        }
+        const onFocus = (event: Event) => {
+          const target = targetOf(event)
+          // A keyboard's focus shows the tip at once; a click's focus does not (the pointer already saw it).
+          if (target === null || !target.matches(':focus-visible')) return
+          hide()
+          show(target)
+        }
+        const onKey = (event: KeyboardEvent) => (event.key === 'Escape' ? hide() : undefined)
+        document.addEventListener('pointerover', onOver, { passive: true })
+        document.addEventListener('pointerdown', hide, { passive: true, capture: true })
+        document.addEventListener('focusin', onFocus)
+        document.addEventListener('focusout', hide)
+        document.addEventListener('scroll', hide, { passive: true, capture: true })
+        document.addEventListener('keydown', onKey)
+        return () => {
+          hide()
+          document.removeEventListener('pointerover', onOver)
+          document.removeEventListener('pointerdown', hide, { capture: true })
+          document.removeEventListener('focusin', onFocus)
+          document.removeEventListener('focusout', hide)
+          document.removeEventListener('scroll', hide, { capture: true })
+          document.removeEventListener('keydown', onKey)
+          tip.remove()
+        }
+      }),
+      remove => Effect.sync(remove),
+    ).pipe(Effect.andThen(Effect.never)),
+  ),
+)

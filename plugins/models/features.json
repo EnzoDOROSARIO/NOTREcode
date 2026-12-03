@@ -61,7 +61,7 @@
         {
           "kind": "unit",
           "file": "apps/web/test/picker.test.ts",
-          "test": "lists agents before models, and filters both fuzzily"
+          "test": "lists configured agents before models, leaves out what cannot run, and filters fuzzily"
         },
         {
           "kind": "unit",

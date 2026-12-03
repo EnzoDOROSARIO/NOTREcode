@@ -227,8 +227,11 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Entry 49 300 → 49 400 and initial 339 400 → 339 500 for round 3's C8 (no native select): 49 291 → 49 392 and
  * 339 395 → 339 495 B gz. No code moved into the initial chunks: the entry's preload map names the lazy `select-field`
  * chunk (and ui-kit's `Toolbar` and `range`) that fifteen lazy views now share.
+ *
+ * Entry 49 400 → 49 500 and initial 339 500 → 339 600 for round 4's D1: 49 392 → 49 486 and 339 495 → 339 581 B gz,
+ * the rail's tip attributes and the lazy tip host's import; the tip itself (`shell/tips.ts`) loads after the first frame.
  */
-export const webBudgets = { entryGzipBytes: 49_400, initialGzipBytes: 339_500 } as const
+export const webBudgets = { entryGzipBytes: 49_500, initialGzipBytes: 339_600 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

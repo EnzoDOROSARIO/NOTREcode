@@ -39,7 +39,11 @@ export interface PickedChoice {
 
 /** Agent and model rows, their keyboard order, and what a picked row means for a thread. */
 export class Picker {
-  /** One agent or model row: agents first, then models, each filtered by the query. */
+  /**
+   * The rows a person can pick, as DSH lists them (owner round 4): an agent only with a model configured for it (its
+   * \"default model\" is not a choice), then the models an account can run; a model no signed-in, enabled account
+   * serves is left out. Each is filtered by the query.
+   */
   static rows(input: {
     readonly agents: ReadonlyArray<AgentInfo>
     readonly models: ReadonlyArray<ModelInfo>
@@ -51,22 +55,28 @@ export class Picker {
       .split(/\s+/)
       .filter(term => term !== '')
     // The search reads the words a row draws (`picker-component.ts`: its label, then its description), so a query can
-    // name an agent and its model, or a model and the "no account" next to it. Every term must land somewhere.
+    // name an agent and its model. Every term must land somewhere.
     const matches = (row: PickerRow) => {
       const shown = `${row.label} ${row.description}`.toLowerCase()
       return terms.every(term => shown.includes(term))
     }
-    const agents = input.agents.map((agent): PickerRow => ({
-      key: `agent:${agent.id}`,
-      kind: 'agent',
-      label: agent.id,
-      description: agent.model ?? 'Default model',
-      agentId: agent.id,
-      model: agent.model ?? '',
-      available: true,
-      provider: '',
-      accounts: [...new Set((agent.modelChoices ?? []).flatMap(choice => choice.accounts))],
-    }))
+    const agents = input.agents.flatMap((agent): ReadonlyArray<PickerRow> =>
+      agent.model === null
+        ? []
+        : [
+            {
+              key: `agent:${agent.id}`,
+              kind: 'agent',
+              label: agent.id,
+              description: agent.model,
+              agentId: agent.id,
+              model: agent.model,
+              available: true,
+              provider: '',
+              accounts: [...new Set((agent.modelChoices ?? []).flatMap(choice => choice.accounts))],
+            },
+          ],
+    )
     // An external agent's own catalog: each id is a pair with the runtime that serves it, so the row keeps that agent
     // (`choiceOfRow`) instead of landing a CLI's model on whatever agent the thread happens to run.
     const choices = input.agents.flatMap(agent =>
@@ -74,7 +84,7 @@ export class Picker {
         key: `choice:${agent.id}:${choice.id}`,
         kind: 'model',
         label: choice.id,
-        description: `${agent.id} · ${choice.source === 'discovered' ? 'from the CLI' : 'configured'}${choice.available ? '' : ' · no account'}`,
+        description: `${agent.id} · ${choice.source === 'discovered' ? 'from the CLI' : 'configured'}`,
         agentId: agent.id,
         model: choice.id,
         available: choice.available,
@@ -86,14 +96,15 @@ export class Picker {
       key: `model:${model.id}`,
       kind: 'model',
       label: model.id,
-      description: model.available ? model.provider : `${model.provider} · no account`,
+      description: model.provider,
       agentId: '',
       model: model.id,
       available: model.available,
       provider: model.provider,
       accounts: [],
     }))
-    return [...agents.filter(matches), ...choices.filter(matches), ...models.filter(matches)]
+    const runnable = (row: PickerRow) => row.available && matches(row)
+    return [...agents.filter(runnable), ...choices.filter(runnable), ...models.filter(runnable)]
   }
 
   /** The key the next arrow press lands on, wrapping through the available rows. */

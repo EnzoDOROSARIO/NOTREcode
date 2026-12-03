@@ -51,7 +51,9 @@ describe('the picker draws the shell’s picker state', () => {
       s.resolve(LoadDetails, PickerMessage.LoadedDetails({ accounts: [], chains: [] }))
       s.expect(Locator.attr('data-value', 'agent:default')).toHaveAttribute('data-selected', 'true')
       s.expect(Locator.attr('data-value', 'agent:default')).toHaveAttribute('data-active', 'true')
-      s.expect(Locator.attr('data-value', 'model:anthropic/claude')).toHaveAttribute('disabled', '')
+      // Owner round 4: a model no account runs, and an agent with no model of its own, are not offered.
+      s.expect(Locator.attr('data-value', 'model:anthropic/claude')).toBeAbsent()
+      s.expect(Locator.attr('data-value', 'agent:reviewer')).toBeAbsent()
       s.click(Locator.attr('data-value', 'model:scripted/alt')).emitted(PickerEvents.Ran({ key: 'model:scripted/alt' }))
     }),
   )
@@ -62,9 +64,9 @@ describe('the picker draws the shell’s picker state', () => {
       const s = yield* HtmlScene.make(PickerPanel, {})
       s.resolve(HtmlCommand.Focus, { found: true })
       s.resolve(LoadDetails, PickerMessage.LoadedDetails({ accounts: [], chains: [] }))
-      s.keydown(Locator.attr('id', 'picker-search'), 'ArrowDown').emitted(PickerEvents.Moved({ key: 'agent:reviewer' }))
-      s.subscription('facts', PickerMessage.Received({ facts: facts({ active: 'agent:reviewer' }) }))
-      s.keydown(Locator.attr('id', 'picker-search'), 'Enter').emitted(PickerEvents.Ran({ key: 'agent:reviewer' }))
+      s.keydown(Locator.attr('id', 'picker-search'), 'ArrowDown').emitted(PickerEvents.Moved({ key: 'model:scripted/alt' }))
+      s.subscription('facts', PickerMessage.Received({ facts: facts({ active: 'model:scripted/alt' }) }))
+      s.keydown(Locator.attr('id', 'picker-search'), 'Enter').emitted(PickerEvents.Ran({ key: 'model:scripted/alt' }))
       s.keydown(Locator.attr('id', 'model-picker'), 'Escape').emitted(PickerEvents.Closed())
     }),
   )

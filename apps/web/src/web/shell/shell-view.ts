@@ -82,6 +82,7 @@ const WebMcpStripChild = Component.lazy('WebMcpStrip', () => import('./webmcp-st
  * shell's content (the `sections` slot), so the frame can move out of the page without them.
  */
 const PageDialogChild = Component.lazy('PageDialog', () => import('./page-dialog-view.ts').then(module => module.PageDialogView))
+const TipsHostChild = Component.lazy('TipsHost', () => import('./tips-host.ts').then(module => module.TipsHost))
 const SettingsDialogChild = Component.lazy('SettingsDialog', () => import('./settings-dialog.ts').then(module => module.SettingsDialog))
 
 const identity = (message: ShellMessage) => message
@@ -652,6 +653,8 @@ export const makeShellView = (options: ShellViewOptions) => {
             input: {},
             key: 'overlays',
             core: {
+              // DSH's tooltips for icon-only controls: one bubble for the page (`tips.ts`).
+              'core:tips': () => TipsHostChild(h, { key: 'tips' }),
               // Settings' dialog frame draws with its first open, then stays mounted so its focus trap gives the focus back
               // to the control that opened it when it closes (the sections arrive as the frame's slot).
               'core:settings': () =>

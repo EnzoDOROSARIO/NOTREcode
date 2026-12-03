@@ -122,7 +122,7 @@ const clientsOf = api => {
     }
   }
 
-  return { State, ask, started, transition, messageFields, whoOf, whereOf, sinceOf, countOf, namesOf }
+  return { State, ask, started, transition, messageFields, whoOf, whereOf, sinceOf, countOf, namesOf, plural }
 }
 
 // DSH's quiet status segment: 20 px, a hover fill only; the status row lifts it to 44 px wherever the pointer is a finger.
@@ -152,10 +152,10 @@ const listStyle = {
   maxHeight: 'min(480px, 60vh)',
   overflow: 'auto',
   margin: '0',
-  padding: '8px',
+  padding: '6px',
   display: 'flex',
   flexDirection: 'column',
-  gap: '4px',
+  gap: '0',
   border: '1px solid var(--mao-color-border)',
   borderRadius: 'var(--mao-radius-lg, 10px)',
   background: 'var(--mao-color-bg-raised)',
@@ -163,41 +163,69 @@ const listStyle = {
   boxShadow: 'var(--mao-elevation-popover)',
   fontSize: '13px',
 }
-const headStyle = { margin: '0', padding: '2px 4px', color: 'var(--mao-color-fg-muted)', fontSize: '12px', fontWeight: '600' }
-const rowsStyle = { listStyle: 'none', margin: '0', padding: '0', display: 'flex', flexDirection: 'column', gap: '4px' }
-const rowStyle = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '2px',
-  padding: '6px 8px',
-  border: '1px solid var(--mao-color-border)',
-  borderRadius: 'var(--mao-radius-md, 6px)',
-  background: 'var(--mao-color-bg)',
+const headStyle = { margin: '0', padding: '4px 6px 6px', color: 'var(--mao-color-fg-muted)', fontSize: '12px', fontWeight: '500' }
+const rowsStyle = { listStyle: 'none', margin: '0', padding: '0', display: 'flex', flexDirection: 'column' }
+// One session per block, divided by a hairline rather than boxed: DSH's popovers keep one surface.
+const rowStyle = { display: 'flex', flexDirection: 'column', gap: '2px', padding: '8px 6px', borderTop: '1px solid var(--mao-color-border)' }
+const nameStyle = { display: 'flex', alignItems: 'center', gap: '6px', minWidth: '0', fontWeight: '500' }
+const badgeStyle = {
+  flex: 'none',
+  padding: '0 6px',
+  borderRadius: 'var(--mao-radius-full, 999px)',
+  background: 'var(--mao-color-bg-active)',
+  color: 'var(--mao-color-fg-muted)',
+  fontSize: '11px',
+  fontWeight: '500',
 }
-const metaStyle = { color: 'var(--mao-color-fg-muted)', fontSize: '12px', overflowWrap: 'anywhere' }
-const callStyle = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', fontSize: '12px', overflowWrap: 'anywhere' }
+const ageStyle = { marginLeft: 'auto', flex: 'none', color: 'var(--mao-color-fg-subtle)', fontSize: '12px', fontWeight: '400' }
+const metaStyle = { color: 'var(--mao-color-fg-muted)', fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+const threadStyle = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', minHeight: '28px', fontSize: '12px' }
 const actionStyle = {
   flex: 'none',
-  minHeight: '28px',
-  padding: '0 10px',
-  border: '1px solid var(--mao-color-border)',
+  minHeight: '24px',
+  padding: '0 8px',
+  border: '0',
   borderRadius: 'var(--mao-radius-md, 6px)',
-  background: 'var(--mao-color-bg)',
-  color: 'var(--mao-color-fg)',
+  background: 'transparent',
+  color: 'var(--mao-color-accent-ink)',
   font: 'inherit',
   fontSize: '12px',
   cursor: 'pointer',
 }
+const footStyle = {
+  ...actionStyle,
+  alignSelf: 'stretch',
+  textAlign: 'left',
+  minHeight: '32px',
+  padding: '0 6px',
+  borderTop: '1px solid var(--mao-color-border)',
+  borderRadius: '0',
+}
 
-/** The three lines a session row shows: who it speaks for, where it comes from and what it runs. */
-const rowOf = (session, clients) => ({
-  who: [
-    [clients.whoOf(session), session.participant.id === '' ? '' : `as ${session.participant.id}`].filter(Boolean).join(' '),
-    session.self ? ' · this page' : '',
-  ].join(''),
-  where: [clients.whereOf(session), session.remote ? 'remote' : 'this machine', session.via, `connected ${clients.sinceOf(session)}`].join(' · '),
-  calls: session.inFlight,
-})
+/** `6d23cd3a-9ff9-…` → `6d23cd3a`: a thread named the way the CLI and the rows' refs name it. */
+const shortId = id => id.slice(0, 8)
+
+/**
+ * What a session shows: who it is, where it comes from, the threads it has open (each with Open), and how many other
+ * live updates it holds — counted, not listed: a page keeps a dozen streams (`runs.watch`, `agent.events`…) that say
+ * nothing to the person reading the popover.
+ */
+const rowOf = (session, clients) => {
+  const ids = [...new Set(session.inFlight.flatMap(call => (call.thread === null ? [] : [call.thread])))]
+  // A thread is running a turn while one of its calls is `agent.run`; otherwise the session only watches it.
+  const threads = ids.map(id => ({ id, running: session.inFlight.some(call => call.thread === id && call.operation === 'agent.run') }))
+  const others = session.inFlight.filter(call => call.thread === null).length
+  return {
+    who: clients.whoOf(session),
+    self: session.self,
+    age: clients.sinceOf(session).replace(/ ago$/u, ''),
+    where: [clients.whereOf(session), session.remote ? 'remote' : 'this machine', session.participant.id === '' ? '' : `as ${session.participant.id}`]
+      .filter(Boolean)
+      .join(' · '),
+    threads,
+    others,
+  }
+}
 
 const effectUi = api => {
   const { Schema, Effect } = api
@@ -240,24 +268,20 @@ const effectUi = api => {
       if (state.view === null) return h.span.attr('data-server-clients', 'hidden')
       const count = clients.countOf(state.view)
       const names = clients.namesOf(state.view)
-      const call = item =>
+      const thread = ({ id: threadId, running }) =>
         h.li
-          .key(item.requestId)
-          .attr('data-call', item.requestId)
-          .style(callStyle)
+          .key(threadId)
+          .attr('data-call-thread', threadId)
+          .style(threadStyle)
           .children(
-            h.span.children(item.thread === null ? item.operation : `${item.operation} · thread ${item.thread}`),
-            ...(item.thread === null
-              ? []
-              : [
-                  h.button
-                    .attr('type', 'button')
-                    .attr('data-open-thread', item.thread)
-                    .attr('aria-label', `Open thread ${item.thread}`)
-                    .on('click', Message.Opened({ kind: 'thread', threadId: item.thread }))
-                    .style(actionStyle)
-                    .children('Open'),
-                ]),
+            h.span.style(metaStyle).children(`${running ? 'Running a turn' : 'Watching'} · thread ${shortId(threadId)}`),
+            h.button
+              .attr('type', 'button')
+              .attr('data-open-thread', threadId)
+              .attr('aria-label', `Open thread ${threadId}`)
+              .on('click', Message.Opened({ kind: 'thread', threadId }))
+              .style(actionStyle)
+              .children('Open'),
           )
       return h.div
         .attr('data-server-clients', 'chip')
@@ -280,7 +304,7 @@ const effectUi = api => {
                   .attr('data-server-clients-list', '')
                   .style(listStyle)
                   .children(
-                    h.p.style(headStyle).children(`Connected to this server · ${count}`),
+                    h.p.style(headStyle).children(`Connected · ${count}`),
                     h.ul
                       .attr('aria-label', 'Connected clients')
                       .style(rowsStyle)
@@ -293,9 +317,31 @@ const effectUi = api => {
                             .attr('data-kind', session.transport)
                             .style(rowStyle)
                             .children(
-                              h.span.children(row.who),
-                              h.span.style(metaStyle).children(row.where),
-                              ...(row.calls.length === 0 ? [] : [h.ul.style(rowsStyle).children(...row.calls.map(call))]),
+                              h.span.style(nameStyle).children(
+                                h.span.style({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }).children(row.who),
+                                ...(row.self ? [h.span.style(badgeStyle).children('This page')] : []),
+                                h.span
+                                  .style(ageStyle)
+                                  .attr('title', `Connected ${clients.sinceOf(session)}`)
+                                  .children(row.age),
+                              ),
+                              h.span.style(metaStyle).attr('title', row.where).children(row.where),
+                              ...(row.threads.length === 0
+                                ? []
+                                : [
+                                    h.ul
+                                      .style(rowsStyle)
+                                      .attr('aria-label', 'Open threads')
+                                      .children(...row.threads.map(thread)),
+                                  ]),
+                              ...(row.others === 0
+                                ? []
+                                : [
+                                    h.span
+                                      .style(metaStyle)
+                                      .attr('data-live-updates', String(row.others))
+                                      .children(clients.plural(row.others, 'live update', 'live updates')),
+                                  ]),
                             )
                         }),
                       ),
@@ -303,8 +349,8 @@ const effectUi = api => {
                       .attr('type', 'button')
                       .attr('data-open-clients-panel', '')
                       .on('click', Message.Opened({ kind: 'server-clients.clients', threadId: '' }))
-                      .style({ ...actionStyle, alignSelf: 'flex-start' })
-                      .children('Open the Clients panel and its history'),
+                      .style(footStyle)
+                      .children('Clients panel and history'),
                   ),
               ]
             : []),

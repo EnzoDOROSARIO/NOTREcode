@@ -4,7 +4,7 @@ import { Picker } from '../src/web/views/picker.ts'
 /**
  * The picker's search reads what a row shows: its label and its description, as the panel draws them
  * (`picker-component.ts`: `row.label` then `row.description`). A person who reads "reviewer / scripted/alt" on one
- * row types both words; a person who reads "no account" next to a model types that too.
+ * row types both words.
  */
 
 const agent = (id: string, model: string | null = 'scripted/default') => ({
@@ -32,10 +32,6 @@ describe('picker search over the words a row shows', () => {
     assert.deepStrictEqual(keys('reviewer scripted/alt'), ['agent:reviewer'])
   })
 
-  it('matches an unavailable model by its id and the "no account" it displays', () => {
-    assert.deepStrictEqual(keys('anthropic/claude no account'), ['model:anthropic/claude'])
-  })
-
   it('keeps list order and stable keys when several rows match, agents first', () => {
     const matched = keys('scripted/alt')
     assert.deepStrictEqual(matched, ['agent:reviewer', 'model:scripted/alt'])
@@ -47,21 +43,10 @@ describe('picker search over the words a row shows', () => {
 
   it('ignores case and extra whitespace, and needs every term somewhere on the row', () => {
     assert.deepStrictEqual(keys('  REVIEWER \t Scripted/Alt  '), ['agent:reviewer'])
-    assert.deepStrictEqual(keys('reviewer no account'), [])
-    assert.deepStrictEqual(keys('no account'), ['model:anthropic/claude'])
   })
 
-  it('skips an unavailable row the query found when the arrows move', () => {
-    const rows = Picker.rows({ ...catalog, query: 'no account' })
-    assert.deepStrictEqual(
-      rows.map(row => row.key),
-      ['model:anthropic/claude'],
-    )
-    assert.strictEqual(
-      rows.every(row => !row.available),
-      true,
-    )
-    assert.strictEqual(Picker.nextKey(rows, '', 1), '')
+  it('never offers a model no account runs, even when the query names it', () => {
+    assert.deepStrictEqual(keys('anthropic/claude'), [])
     const all = Picker.rows({ ...catalog, query: '' })
     assert.strictEqual(Picker.nextKey(all, 'model:scripted/alt', 1), 'agent:default')
   })

@@ -78,6 +78,8 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.overlays, 'core:shortcuts', 400),
   // The page dialog last: a question stacks over every other overlay until it is answered.
   coreItem(ShellRegions.overlays, 'core:dialog', 500),
+  // DSH's tooltips: one bubble for the page's icon-only controls (`tips.ts`).
+  coreItem(ShellRegions.overlays, 'core:tips', 600),
 ]
 
 const styles = {
