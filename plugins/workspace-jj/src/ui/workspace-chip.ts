@@ -1,11 +1,12 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { headerChip } from '@maocode/web-plugin/header-chip'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { Effect, Schema } from 'effect'
+import { messagesWatch } from '@maocode/threads/contracts'
+import { Effect, Schema, Stream } from 'effect'
 import { workspacesStatus } from '../contracts.ts'
 
 /**
@@ -19,6 +20,7 @@ const Where = Schema.Struct({ name: Schema.String, base: Schema.String, ahead: S
 type Where = typeof Where.Type
 
 export const Message = UiSchema.TaggedEnum({
+  Refreshed: {},
   Loaded: { thread: Schema.String, where: Schema.NullOr(Where) },
   Toggled: { open: Schema.Boolean },
   Picked: { value: Schema.String },
@@ -62,7 +64,20 @@ const Def = Html.component({ name: 'WorkspaceChip', model: Model, message: Messa
 
 export const WorkspaceChipNoDeps = Def.make({
   init: $ => $.set({ thread: '', where: null, loaded: false, open: false }).run(Load.make()),
+  // Lead decision (2026-12-03): re-read when an answer lands in the thread (a turn wrote it), never on a timer.
+  subscriptions: ({ model }) => [
+    model.thread === ''
+      ? false
+      : Subscription.make('answers', model.thread, (threadId: string) =>
+          Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1 })))).pipe(
+            Stream.filter(event => event._tag === 'Delta' && event.message.author.kind !== 'human'),
+            Stream.map(() => Message.Refreshed()),
+            Stream.catchCause(() => Stream.empty),
+          ),
+        ),
+  ],
   update: {
+    Refreshed: $ => $.run(Load.make()),
     Loaded: ($, { thread, where }) => $.evolve({ thread, where, loaded: true }),
     Toggled: ($, { open }) => $.evolve({ open }),
     Picked: ($, { value }) => {

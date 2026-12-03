@@ -26,19 +26,22 @@ const age = ms => {
 const othersOf = view => view.watchers.filter(watcher => watcher.participant !== view.self.participant)
 const distinct = watchers => [...new Map(watchers.map(watcher => [watcher.participant, watcher])).values()]
 
+// DSH's quiet header chip (`@maocode/web-plugin/header-chip`, lead decision 2026-12-03): 28 px, muted words, a hover
+// fill; the thread header's phone targets lift it to 44 px on a phone.
 const chipStyle = {
   display: 'inline-flex',
   alignItems: 'center',
   gap: '6px',
-  minHeight: '44px',
-  minWidth: '44px',
+  boxSizing: 'border-box',
+  height: '28px',
   maxWidth: 'min(280px, 60vw)',
-  padding: '0 10px',
-  border: '1px solid var(--mao-color-border)',
-  borderRadius: '999px',
-  background: 'var(--mao-color-bg)',
-  color: 'var(--mao-color-fg)',
+  padding: '0 8px',
+  border: '1px solid transparent',
+  borderRadius: 'var(--mao-radius-md, 6px)',
+  background: 'transparent',
+  color: 'var(--mao-color-fg-muted)',
   font: 'inherit',
+  fontSize: '13px',
   whiteSpace: 'nowrap',
   cursor: 'pointer',
 }
@@ -46,13 +49,13 @@ const avatarStyle = stale => ({
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
-  width: '24px',
-  height: '24px',
-  marginLeft: '-6px',
+  width: '18px',
+  height: '18px',
+  marginLeft: '-5px',
   borderRadius: '999px',
   border: '2px solid var(--mao-color-bg)',
   background: 'var(--mao-color-bg-muted, var(--mao-color-border))',
-  fontSize: '11px',
+  fontSize: '9px',
   fontWeight: '600',
   opacity: stale ? '0.5' : '1',
 })
@@ -227,7 +230,8 @@ const effectUi = api => {
             .attr('type', 'button')
             .attr('aria-expanded', state.open ? 'true' : 'false')
             .attr('aria-label', `${count}: ${names}`)
-            .attr('title', names)
+            .attr('data-tip', names)
+            .attr('data-tip-side', 'bottom')
             .on('click', Message.Toggled())
             .style(chipStyle)
             .children(

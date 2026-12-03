@@ -1,11 +1,12 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { describeError } from '@maocode/web-plugin/errors'
 import { headerChip } from '@maocode/web-plugin/header-chip'
-import { Effect, Schema } from 'effect'
+import { messagesWatch } from '@maocode/threads/contracts'
+import { Effect, Schema, Stream } from 'effect'
 import { reviewsThreadDiff } from '../thread-diff.ts'
 
 /**
@@ -79,6 +80,18 @@ const Def = Html.component({ name: 'DiffStat', model: Model, message: Message, e
 
 export const DiffStatNoDeps = Def.make({
   init: $ => $.set({ thread: '', stat: null, error: '', loaded: false }).run(Load.make()),
+  // Lead decision (2026-12-03): re-read when an answer lands in the thread (a turn wrote it), never on a timer.
+  subscriptions: ({ model }) => [
+    model.thread === ''
+      ? false
+      : Subscription.make('answers', model.thread, (threadId: string) =>
+          Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1 })))).pipe(
+            Stream.filter(event => event._tag === 'Delta' && event.message.author.kind !== 'human'),
+            Stream.map(() => Message.Retried()),
+            Stream.catchCause(() => Stream.empty),
+          ),
+        ),
+  ],
   update: {
     Loaded: ($, { thread, stat }) => $.evolve({ thread, stat, error: '', loaded: true }),
     Failed: ($, { message }) => $.evolve({ error: message, loaded: true }),
