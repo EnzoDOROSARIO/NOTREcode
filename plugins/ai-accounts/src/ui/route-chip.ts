@@ -1,8 +1,11 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
+import { Html, HtmlSubscription } from '@effect/ui/html'
+import { Menu } from '@effect/ui-kit'
+import { usageThreadRoutes } from '@maocode/observability/contracts'
 import { messagesWatch, threadsModel } from '@maocode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { KernelClient } from '@maocode/web-plugin/client'
+import { describeError } from '@maocode/web-plugin/errors'
 import { headerChip } from '@maocode/web-plugin/header-chip'
 import { providerIcon } from '@maocode/web-plugin/provider-icon'
 import { css } from '@maocode/design/css'
@@ -10,9 +13,14 @@ import { Effect, Schema, Stream } from 'effect'
 import { accountsList, accountsThread } from '../contracts.ts'
 
 /**
- * The thread header names the account and the model the thread runs on (owner round 8): the model `threads.model` says
- * the last answer ran on, and the account `accounts.thread` says its turns were last routed to. Nothing before the first
- * answer. It reads again when an answer lands, never on a timer.
+ * The thread header names the account, the model and the reasoning effort the thread runs on (owner rounds 8 and 11):
+ * the model `threads.model` says the last answer ran on, and the account `accounts.thread` says its turns were last
+ * routed to. Nothing before the first answer. It reads again when an answer lands, never on a timer.
+ *
+ * A press lists every account, model and effort the thread used (`usage.threadRoutes`), the one in use first, each with
+ * its first and last call and its turns; a row opens the AI accounts panel on its account. The list is a menu on a wide
+ * screen (Linear's and VS Code's header pickers: keyboard rows, Escape and an outside press close it) and a sheet from
+ * the bottom edge on a phone, where the header keeps only the provider's mark.
  */
 
 const Route = Schema.Struct({
@@ -24,7 +32,35 @@ const Route = Schema.Struct({
   accountId: Schema.NullOr(Schema.String),
 })
 
-export const Message = UiSchema.TaggedEnum({ Loaded: { thread: Schema.String, route: Schema.NullOr(Route) }, Refreshed: {}, Pressed: {} })
+/** One row of the list: a route the thread ran on, with the account's name resolved. */
+const RouteRow = Schema.Struct({
+  accountId: Schema.NullOr(Schema.String),
+  account: Schema.NullOr(Schema.String),
+  provider: Schema.String,
+  model: Schema.String,
+  effort: Schema.NullOr(Schema.String),
+  firstAt: Schema.Number,
+  lastAt: Schema.Number,
+  turns: Schema.NullOr(Schema.Number),
+  calls: Schema.Number,
+})
+type RouteRow = typeof RouteRow.Type
+
+export const Message = UiSchema.TaggedEnum({
+  Loaded: { thread: Schema.String, route: Schema.NullOr(Route) },
+  Refreshed: {},
+  Toggled: { open: Schema.Boolean },
+  SheetToggled: { open: Schema.Boolean },
+  RoutesLoaded: { rows: Schema.Array(RouteRow) },
+  RoutesFailed: { message: Schema.String },
+  Picked: { index: Schema.Number },
+})
+
+const accountNames = (client: KernelClient['Service']) =>
+  client.invoke(accountsList, {}).pipe(
+    Effect.map(views => new Map(views.map(view => [view.account.id, view.account.displayName] as const))),
+    Effect.orElseSucceed(() => new Map<string, string>()),
+  )
 
 export class Load extends Command.Service<Load>()('ai-accounts-route/Load', { args: {}, success: Message, mode: 'switch' }) {
   static readonly layer = this.toLayer(
@@ -63,59 +99,311 @@ export class Load extends Command.Service<Load>()('ai-accounts-route/Load', { ar
   )
 }
 
-/** A phone names the model in the composer's own chip: the header's narrow row keeps the title. */
-const wideOnly = css.class({ display: 'contents', phone: { display: 'none' } })
+/** The routes the thread ran on, each account named; read when the list opens, so it shows the turns just taken. */
+export class LoadRoutes extends Command.Service<LoadRoutes>()('ai-accounts-route/LoadRoutes', { args: {}, success: Message, mode: 'switch' }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const threadId = (yield* IslandParams).threadId ?? ''
+      return () =>
+        Effect.all([client.invoke(usageThreadRoutes, { threadId }), accountNames(client)]).pipe(
+          Effect.match({
+            onSuccess: ([read, names]) =>
+              Message.RoutesLoaded({
+                rows: read.routes.map(route => ({
+                  accountId: route.account,
+                  account: route.account === null ? null : (names.get(route.account) ?? route.account),
+                  provider: route.provider,
+                  model: route.model,
+                  effort: route.effort,
+                  firstAt: route.firstAt,
+                  lastAt: route.lastAt,
+                  turns: route.turns,
+                  calls: route.calls,
+                })),
+              }),
+            onFailure: error =>
+              Message.RoutesFailed({ message: `The thread's routes could not be read (${describeError(error)}). Open the list again to retry.` }),
+          }),
+        )
+    }),
+  )
+}
 
-const Model = Schema.Struct({ thread: Schema.String, route: Schema.NullOr(Route) })
+const styles = {
+  /** The wide chip: a phone shows the mark-only trigger and the sheet instead. */
+  wide: css.class({ display: 'contents', phone: { display: 'none' } }),
+  phone: css.class({ display: 'none', phone: { display: 'contents' } }),
+  /** headerChip's card, a little wider: a row names an account, a model and an effort. */
+  popup: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    width: 'min(400px, calc(100vw - 16px))',
+    maxHeight: '60vh',
+    overflowY: 'auto',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+    outline: 'none',
+  }),
+  /** headerChip's entry with two lines: the route, then its turns and its time span. */
+  row: css.class({
+    boxSizing: 'border-box',
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: 1,
+    width: '100%',
+    paddingInline: 1.25,
+    paddingBlock: 0.75,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    fontFamily: 'sans',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    outline: 'none',
+    '&[data-highlighted], &:focus-visible': { backgroundColor: 'bg-hover' },
+    _hover: { backgroundColor: 'bg-hover' },
+    phone: { minHeight: '56px', alignItems: 'center' },
+  }),
+  rowMark: css.class({ display: 'inline-flex', flex: 'none', paddingTop: 0.25 }),
+  rowText: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, flex: '1 1 auto', minWidth: 0 }),
+  rowTitle: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  rowMeta: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  now: css.class({
+    flex: 'none',
+    paddingInline: 0.75,
+    borderRadius: 'xs',
+    backgroundColor: 'accent-subtle',
+    color: 'accent-ink',
+    fontSize: '2xs',
+    fontWeight: 'medium',
+  }),
+  note: css.class({ paddingInline: 1.25, paddingBlock: 0.75, color: 'fg-muted', fontSize: 'sm' }),
+  backdrop: css.class({ position: 'fixed', inset: 0, zIndex: 40, backgroundColor: 'scrim' }),
+  sheet: css.class({
+    position: 'fixed',
+    insetInline: 0,
+    bottom: 0,
+    zIndex: 41,
+    display: 'flex',
+    flexDirection: 'column',
+    maxHeight: '70vh',
+    overflowY: 'auto',
+    paddingBottom: 1,
+    $raw: { paddingBottom: 'max(8px, env(safe-area-inset-bottom))' },
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    borderTopLeftRadius: 'lg',
+    borderTopRightRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'palette',
+    animation: 'enter 200ms',
+    animationTimingFunction: 'drawer',
+  }),
+  grabber: css.class({ alignSelf: 'center', width: '36px', height: '4px', marginBlock: 1, borderRadius: 'full', backgroundColor: 'border-strong' }),
+}
+
+const Model = Schema.Struct({
+  thread: Schema.String,
+  route: Schema.NullOr(Route),
+  open: Schema.Boolean,
+  sheetOpen: Schema.Boolean,
+  rows: Schema.NullOr(Schema.Array(RouteRow)),
+  error: Schema.String,
+})
 
 const Def = Html.component({ name: 'RouteChip', model: Model, message: Message, events: IslandEvents })
+type ChipH = Html.H<typeof Message.Type>
 
 /** `anthropic/claude-opus-5-5` → `claude-opus-5-5`: the provider is the mark before it. */
 const shortModel = (model: string) => model.slice(model.indexOf('/') + 1)
 
+/** DSH's words: the account, the model and the effort, the parts the thread knows. */
+const routeWords = (route: { readonly account: string | null; readonly model: string; readonly effort: string | null }) =>
+  [route.account, shortModel(route.model), route.effort].filter(word => word !== null).join(' · ')
+
+const timeOf = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
+const dayOf = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' })
+
+/** `14:02–15:40` within one day, `2 Dec 14:02 – 3 Dec 09:10` across days. */
+const spanWords = (row: RouteRow) => {
+  const first = new Date(row.firstAt)
+  const last = new Date(row.lastAt)
+  if (first.toDateString() !== last.toDateString()) return `${dayOf.format(first)} ${timeOf.format(first)} – ${dayOf.format(last)} ${timeOf.format(last)}`
+  const day = first.toDateString() === new Date().toDateString() ? '' : `${dayOf.format(first)} `
+  const [from, to] = [timeOf.format(first), timeOf.format(last)]
+  return from === to ? `${day}${from}` : `${day}${from}–${to}`
+}
+
+const countWords = (row: RouteRow) => (row.turns === null ? `${row.calls} call${row.calls === 1 ? '' : 's'}` : `${row.turns} turn${row.turns === 1 ? '' : 's'}`)
+
+const rowContent = (h: ChipH, row: RouteRow, index: number) => [
+  h.span.class(styles.rowMark).children(providerIcon(h, { agent: '', provider: row.provider, model: row.model })),
+  h.span
+    .class(styles.rowText)
+    .children(h.span.class(styles.rowTitle).children(routeWords(row)), h.span.class(styles.rowMeta).children(`${countWords(row)} · ${spanWords(row)}`)),
+  index === 0 ? h.span.class(styles.now).children('Now') : null,
+]
+
+/** What the list holds once read: its rows, the failure that stopped the read, or the read in flight. */
+const listBody = <A>(h: ChipH, model: typeof Model.Type, row: (row: RouteRow, index: number) => A) => {
+  if (model.error !== '') return [h.div.class(styles.note).attr('role', 'alert').children(model.error)]
+  if (model.rows === null) return [h.div.class(styles.note).attr('aria-busy', 'true').children('Reading the thread’s routes…')]
+  if (model.rows.length === 0) return [h.div.class(styles.note).children('No recorded calls yet.')]
+  return model.rows.map(row)
+}
+
+const listHead = (h: ChipH) => h.div.class(headerChip.head).children(h.span.class(headerChip.title).children('Models this thread used'))
+
 export const RouteChipNoDeps = Def.make({
-  init: $ => $.set({ thread: '', route: null }).run(Load.make()),
+  init: $ => $.set({ thread: '', route: null, open: false, sheetOpen: false, rows: null, error: '' }).run(Load.make()),
   subscriptions: ({ model }) => [
     model.thread === ''
       ? false
       : Subscription.make('answers', model.thread, (threadId: string) =>
           Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread: threadId, tail: 1 })))).pipe(
-            Stream.filter(event => event._tag === 'Delta' && event.message.author.kind !== 'human'),
+            // The snapshot counts too: an answer that landed before the watch opened would otherwise never be read.
+            Stream.filter(event =>
+              event._tag === 'Delta' ? event.message.author.kind !== 'human' : event.messages.some(message => message.author.kind !== 'human'),
+            ),
             Stream.map(() => Message.Refreshed()),
             Stream.catchCause(() => Stream.empty),
           ),
         ),
+    // The sheet is a dialog: Escape closes it wherever the focus is, as an outside press does.
+    model.sheetOpen && HtmlSubscription.onDocument('keydown', ({ key }) => (key === 'Escape' ? Message.SheetToggled({ open: false }) : undefined)),
   ],
   update: {
-    Loaded: ($, { thread, route }) => $.set({ thread, route }),
+    Loaded: ($, { thread, route }) => $.evolve({ thread, route }),
     Refreshed: $ => $.run(Load.make()),
-    // The AI accounts panel on the routed account; without one it opens on its first account.
-    Pressed: $ => {
-      const account = $.model.route?.accountId ?? null
-      return $.emit(IslandEvents.OpenPanel({ kind: 'ai-accounts', params: account === null ? {} : { account } }))
+    // Opening reads the routes again, because a turn may have moved to another account since the last look.
+    Toggled: ($, { open }) => (open ? $.evolve({ open, error: '' }).run(LoadRoutes.make()) : $.evolve({ open })),
+    SheetToggled: ($, { open }) => (open ? $.evolve({ sheetOpen: open, error: '' }).run(LoadRoutes.make()) : $.evolve({ sheetOpen: open })),
+    // A call recorded without an account (a scripted or local model) still ran on the thread's routed account, if any.
+    RoutesLoaded: ($, { rows }) => {
+      const route = $.model.route
+      const [first, ...rest] = rows
+      const named =
+        first === undefined || first.accountId !== null || route === null ? rows : [{ ...first, accountId: route.accountId, account: route.account }, ...rest]
+      return $.evolve({ rows: named, error: '' })
+    },
+    RoutesFailed: ($, { message }) => $.evolve({ error: message }),
+    // The AI accounts panel on the row's account; a route without one opens the panel on its first account.
+    Picked: ($, { index }) => {
+      const account = $.model.rows?.[index]?.accountId ?? null
+      return $.evolve({ open: false, sheetOpen: false }).emit(IslandEvents.OpenPanel({ kind: 'ai-accounts', params: account === null ? {} : { account } }))
     },
   },
   view: (h, model) => {
     const route = model.route
     if (route === null) return h.span.attr('data-route-chip', 'none').attr('hidden', '')
-    const words = [route.account, shortModel(route.model)].filter(word => word !== null).join(' · ')
-    const effort = route.effort === null ? '' : ` · ${route.effort} effort`
-    return h.span.class(wideOnly).children(
+    const words = routeWords(route)
+    const label = `Runs on ${route.model}${route.account === null ? '' : ` with ${route.account}`}${route.effort === null ? '' : ` at ${route.effort} effort`}`
+    const mark = providerIcon(h, { agent: '', provider: route.provider, model: route.model })
+    const rows = model.rows ?? []
+    const wide = Menu(h, {
+      key: 'route-menu',
+      props: {
+        open: model.open,
+        id: 'route-menu',
+        items: rows.map((row, index) => ({ value: String(index), label: routeWords(row) })),
+        side: 'bottom',
+        align: 'end',
+      },
+      onEmit: {
+        Picked: picked => Message.Picked({ index: Number(picked.value) }),
+        Highlighted: () => undefined,
+        RequestedQuery: () => undefined,
+        Settled: () => undefined,
+        RequestedOpen: () => Message.Toggled({ open: true }),
+        RequestedClose: () => Message.Toggled({ open: false }),
+      },
+      view: menu =>
+        h.span.children(
+          menu
+            .trigger({ element: h.button })
+            .attr('type', 'button')
+            .attr('data-route-chip', route.model)
+            .attr('data-route-account', route.accountId ?? '')
+            .attr('data-route-effort', route.effort ?? '')
+            .attr('aria-label', label)
+            .attr('data-tip', 'Models this thread used')
+            .attr('data-tip-side', 'bottom')
+            .class(headerChip.chip)
+            .children(mark, h.span.children(words), h.span.class(headerChip.chevron).attr('aria-hidden', 'true')),
+          menu.positioner(h.div.class(headerChip.positioner)).children(
+            menu
+              .popup(h.div.class(styles.popup))
+              .attr('aria-label', 'Models this thread used')
+              .attr('data-route-list', '')
+              .children(
+                listHead(h),
+                h.div.class(headerChip.separator),
+                ...listBody(h, model, (row, index) =>
+                  menu
+                    .item({ element: h.div.key(String(index)), value: String(index) })
+                    .attr('data-route-row', String(index))
+                    .attr('data-current', String(index === 0))
+                    .class(styles.row)
+                    .children(...rowContent(h, row, index)),
+                ),
+              ),
+          ),
+        ),
+    })
+    const phone = h.span.class(styles.phone).children(
       h.button
         .attr('type', 'button')
-        .attr('data-route-chip', route.model)
-        .attr('data-route-account', route.accountId ?? '')
-        .attr('aria-label', `Runs on ${route.model}${route.account === null ? '' : ` with ${route.account}`}${effort}`)
-        .attr('data-tip', `${route.model}${effort}${route.account === null ? '' : ` · account ${route.account}`}`)
-        .attr('data-tip-side', 'bottom')
+        .attr('data-route-sheet-trigger', '')
+        .attr('aria-label', `${label}. Models this thread used`)
+        .attr('aria-expanded', String(model.sheetOpen))
         .class(headerChip.chip)
-        .on('click', Message.Pressed())
-        .children(providerIcon(h, { agent: '', provider: route.provider, model: route.model }), h.span.children(words)),
+        .on('click', Message.SheetToggled({ open: !model.sheetOpen }))
+        .children(mark),
+      model.sheetOpen
+        ? h.div.children(
+            h.div
+              .class(styles.backdrop)
+              .attr('aria-hidden', 'true')
+              .on('click', Message.SheetToggled({ open: false })),
+            h.div
+              .class(styles.sheet)
+              .attr('role', 'dialog')
+              .attr('aria-modal', 'true')
+              .attr('aria-label', 'Models this thread used')
+              .attr('data-route-sheet', '')
+              .children(
+                h.span.class(styles.grabber).attr('aria-hidden', 'true'),
+                listHead(h),
+                h.div.class(headerChip.separator),
+                ...listBody(h, model, (row, index) =>
+                  h.button
+                    .key(String(index))
+                    .attr('type', 'button')
+                    .attr('data-route-sheet-row', String(index))
+                    .attr('data-current', String(index === 0))
+                    .class(styles.row)
+                    .on('click', Message.Picked({ index }))
+                    .children(...rowContent(h, row, index)),
+                ),
+              ),
+          )
+        : null,
     )
+    return h.span.children(h.span.class(styles.wide).children(wide), phone)
   },
 })
 
 /** The chip on Effect UI: its reads take this instance's thread (`local`), never a sibling island's. */
-export const RouteChip = RouteChipNoDeps.pipe(Component.provide([Load.layer], { local: true }))
+export const RouteChip = RouteChipNoDeps.pipe(Component.provide([Load.layer, LoadRoutes.layer], { local: true }))
 
 export default { component: RouteChip, events: IslandEvents } satisfies IslandModule

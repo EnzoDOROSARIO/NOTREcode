@@ -68,6 +68,8 @@ describe("web: DSH's AI accounts panel", () => {
           yield* Effect.promise(() => page.reload())
           yield* Effect.promise(() => page.locator('[data-route-account="claude-work"]').waitFor({ timeout: 20_000 }))
           yield* Effect.promise(() => page.locator('[data-route-account="claude-work"]').click())
+          // The chip lists the thread's routes (owner round 11); the current one opens the panel on its account.
+          yield* Effect.promise(() => page.locator('[data-route-list] [data-route-row="0"]').click())
 
           yield* seeVisible(page, '[data-ai-accounts-panel]', 30_000)
           yield* seeAttached(page, '[data-account-card="claude-work"][aria-current="true"]')

@@ -468,7 +468,7 @@
         {
           "kind": "unit",
           "file": "plugins/ai-accounts/test/route-chip.effect.test.ts",
-          "test": "a press opens the AI accounts panel on the routed account (owner round 9)"
+          "test": "a press lists every route the thread used, the current one first, and a row opens the AI accounts panel on its account"
         },
         {
           "kind": "system",
@@ -484,6 +484,40 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/ai-accounts/ai-accounts-desktop-01-models.png",
           "phone": "apps/web/artifacts/ai-accounts/ai-accounts-phone-02-detail.png"
+        }
+      ]
+    },
+    {
+      "id": "thread-routes",
+      "title": "The models a thread used, from its header",
+      "summary": "The thread header's chip names the account, the model and the reasoning effort the thread runs on. A press lists every account, model and effort the thread used (usage.threadRoutes), the current one first, each with its turns and its first and last call; a row opens the AI accounts panel on its account. The list is a keyboard menu on a wide screen and a bottom sheet on a phone.",
+      "surfaces": ["web", "agent", "mcp"],
+      "operations": ["usage.threadRoutes", "accounts.thread", "threads.model"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/observability/test/usage-thread.test.ts",
+          "test": "lists each account, model and effort a thread ran on, the newest first, with its span, calls and turns"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/route-chip.effect.test.ts",
+          "test": "names the account, the model and the effort the thread runs on"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/route-chip.effect.test.ts",
+          "test": "a phone opens the routes as a sheet from the mark-only chip, and Escape closes it"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/route-chip.system.test.ts",
+          "test": "lists the routes the thread ran on, the current one first, and a row opens the AI accounts panel; a phone gets a sheet"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/chrome/route-chip-01-list-desktop.png",
+          "phone": "apps/web/artifacts/chrome/route-chip-01-list-phone.png"
         }
       ]
     }

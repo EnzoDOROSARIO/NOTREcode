@@ -2730,6 +2730,9 @@ importers:
       '@maocode/models':
         specifier: workspace:*
         version: link:../models
+      '@maocode/observability':
+        specifier: workspace:*
+        version: link:../observability
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs
