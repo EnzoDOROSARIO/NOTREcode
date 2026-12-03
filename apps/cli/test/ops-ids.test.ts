@@ -389,6 +389,7 @@ trust.status
 usage.record
 usage.report
 usage.thread
+vcs.diff
 vcs.fetch
 vcs.log
 vcs.push

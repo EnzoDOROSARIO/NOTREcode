@@ -140,13 +140,17 @@ export const vcsLog = defineOperation({
 export const VcsFileChange = Schema.Struct({
   path: Schema.String,
   status: Schema.Literals(['added', 'modified', 'deleted', 'renamed', 'copied']),
+  /** Lines the revision added and removed in this file; null when the revision's patch was too large to count. */
+  additions: Schema.NullOr(Schema.Int),
+  deletions: Schema.NullOr(Schema.Int),
 })
 export type VcsFileChange = typeof VcsFileChange.Type
 
 export const vcsShow = defineOperation({
   id: 'vcs.show',
   kind: 'query',
-  description: "One revision of a jj or git repository: its whole description and the files it changed, with each file's status. Read-only.",
+  description:
+    "One revision of a jj or git repository: its whole description and the files it changed, with each file's status and its added and removed line counts. Read-only.",
   input: Schema.Struct({ root: Root, thread: Thread, revision: RevisionRef }),
   output: Schema.Struct({ ...Located, changeId: Schema.String, commitId: Schema.String, description: Schema.String, files: Schema.Array(VcsFileChange) }),
   error: VcsError,
@@ -198,4 +202,22 @@ export const vcsUndo = defineOperation({
   error: VcsError,
 })
 
-export const vcsOperations = [vcsLog, vcsShow, vcsFetch, vcsPush, vcsUndo] as const
+/** DSH's lazy patch: one revision's unified diff, or one file's, read when a person opens it. */
+export const vcsDiff = defineOperation({
+  id: 'vcs.diff',
+  kind: 'query',
+  description:
+    'The unified (git-format) patch of one revision of a jj or git repository, or of one file of it (`path`, relative to the root). Bounded: `truncated` says the patch was cut at its first 512 KB. Read-only.',
+  input: Schema.Struct({
+    root: Root,
+    thread: Thread,
+    revision: RevisionRef,
+    path: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(4_096))).annotate({
+      description: 'One file, relative to the repository root.',
+    }),
+  }),
+  output: Schema.Struct({ ...Located, patch: Schema.String, truncated: Schema.Boolean }),
+  error: VcsError,
+})
+
+export const vcsOperations = [vcsLog, vcsShow, vcsDiff, vcsFetch, vcsPush, vcsUndo] as const

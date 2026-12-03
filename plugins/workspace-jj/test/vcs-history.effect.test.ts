@@ -8,6 +8,7 @@ import VcsHistoryIsland, {
   LoadLog,
   LoadRoots,
   ReachEnd,
+  ReadPatch,
   ReadFocus,
   RunWrite,
   ShowRevision,
@@ -194,8 +195,8 @@ describe('History panel on Effect UI', () => {
             changeId: 'kkkkkkkk',
             description: 'base\n\nThe first revision.',
             files: [
-              { path: 'src/a.ts', status: 'added' },
-              { path: 'README.md', status: 'modified' },
+              { path: 'src/a.ts', status: 'added', additions: 12, deletions: 0 },
+              { path: 'README.md', status: 'modified', additions: 3, deletions: 1 },
             ],
           },
         }),
@@ -203,7 +204,29 @@ describe('History panel on Effect UI', () => {
       s.expect(Locator.attr('data-vcs-detail', 'kkkkkkkk')).toExist()
       s.expect(Locator.attr('data-vcs-description')).toHaveText(/The first revision/)
       s.expect(Locator.attr('data-vcs-files', '2')).toExist()
-      s.expect(Locator.attr('data-vcs-file', 'src/a.ts')).toHaveText('Asrc/a.ts')
+      s.expect(Locator.attr('data-vcs-file', 'src/a.ts')).toHaveText('Aa.tssrc+12 -0')
+      // DSH's lazy diff: a file row reads its own patch only once opened, and draws its lines.
+      s.expect(Locator.attr('data-vcs-patch')).toBeAbsent()
+      s.click(Locator.inside(Locator.attr('data-vcs-file', 'src/a.ts'), Locator.attr('aria-expanded', 'false')))
+      s.expectExact(ReadPatch.make({ root, changeId: 'kkkkkkkk', path: 'src/a.ts' }))
+      s.resolve(
+        ReadPatch,
+        VcsHistoryMessage.Patched({
+          changeId: 'kkkkkkkk',
+          path: 'src/a.ts',
+          patch: 'diff --git a/src/a.ts b/src/a.ts\n@@ -0,0 +1 @@\n+export const a = 1',
+          truncated: false,
+        }),
+      )
+      s.expect(Locator.attr('data-vcs-patch', 'Patch of src/a.ts')).toHaveText(/export const a = 1/)
+      s.expect(Locator.attr('data-line', 'add')).toHaveCount(1)
+      // The tree view puts each file under its folder; Full diff reads the whole revision.
+      s.click(Locator.attr('data-vcs-files-view', 'tree'))
+      s.expect(Locator.attr('data-vcs-folder', 'src')).toExist()
+      s.click(Locator.attr('data-vcs-action', 'full-diff'))
+      s.expectExact(ReadPatch.make({ root, changeId: 'kkkkkkkk', path: '' }))
+      s.resolve(ReadPatch, VcsHistoryMessage.PatchFailed({ changeId: 'kkkkkkkk', path: '', problem: { message: 'jj exited 1', hint: '' } }))
+      s.expect(Locator.inside(Locator.attr('data-vcs-patch-fold'), Locator.attr('role', 'alert'))).toHaveText('jj exited 1')
       // A second click on the selected row closes its details.
       s.click(Locator.inside(row('kkkkkkkk'), Locator.attr('role', 'option')))
       s.expect(Locator.attr('data-vcs-detail')).toBeAbsent()

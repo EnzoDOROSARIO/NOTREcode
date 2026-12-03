@@ -10,7 +10,8 @@ import { describeError } from '@maocode/web-plugin/errors'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { Clock, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { workspacesList } from '../contracts.ts'
-import { VcsFileChange, VcsKind, VcsLandmark, VcsRevision, vcsFetch, vcsLog, vcsPush, vcsShow, vcsUndo } from '../vcs-contracts.ts'
+import { VcsFileChange, VcsKind, VcsLandmark, VcsRevision, vcsDiff, vcsFetch, vcsLog, vcsPush, vcsShow, vcsUndo } from '../vcs-contracts.ts'
+import { patchView } from './patch-view.ts'
 import { RevisionRow } from './revision-rows.ts'
 
 /**
@@ -80,7 +81,22 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   ToggledEmpty: {},
   /** The list's end came into view: read more revisions when the view was cut short. */
   ReachedEnd: {},
+  /** DSH's lazy diff: a file row opens its patch (`path`), the Patch fold the revision's (`''`), read when opened. */
+  ToggledPatch: { path: Schema.String },
+  Patched: { changeId: Schema.String, path: Schema.String, patch: Schema.String, truncated: Schema.Boolean },
+  PatchFailed: { changeId: Schema.String, path: Schema.String, problem: Problem },
+  ToggledTree: {},
 })
+
+/** A patch the panel read: which revision and file (`''` for the whole revision), and its text once it answered. */
+const Patch = Schema.Struct({
+  changeId: Schema.String,
+  path: Schema.String,
+  patch: Schema.NullOr(Schema.String),
+  truncated: Schema.Boolean,
+  problem: Schema.NullOr(Problem),
+})
+type Patch = typeof Patch.Type
 
 /** How many more revisions each scroll to the end reads, and the most one view lists (`vcs.log`'s own cap). */
 const pageSize = 200
@@ -150,6 +166,23 @@ export class ShowRevision extends Command.Service<ShowRevision>()('vcs-history/S
         client.invoke(vcsShow, { root, revision: changeId }).pipe(
           Effect.map(shown => VcsHistoryMessage.Shown({ detail: { changeId, description: shown.description, files: shown.files } })),
           Effect.catch(error => Effect.succeed(VcsHistoryMessage.ShowFailed({ changeId, problem: problemOf(error) }))),
+        )
+    }),
+  )
+}
+
+/** One revision's patch, or one file's (`path`), as `vcs.diff` reads it: only when a person opens it. */
+export class ReadPatch extends Command.Service<ReadPatch>()('vcs-history/ReadPatch', {
+  args: { root: Schema.String, changeId: Schema.String, path: Schema.String },
+  success: VcsHistoryMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ root, changeId, path }: { readonly root: string; readonly changeId: string; readonly path: string }) =>
+        client.invoke(vcsDiff, path === '' ? { root, revision: changeId } : { root, revision: changeId, path }).pipe(
+          Effect.map(diff => VcsHistoryMessage.Patched({ changeId, path, patch: diff.patch, truncated: diff.truncated })),
+          Effect.catch(error => Effect.succeed(VcsHistoryMessage.PatchFailed({ changeId, path, problem: problemOf(error) }))),
         )
     }),
   )
@@ -315,7 +348,39 @@ const styles = {
   description: css.class({ margin: 0, fontFamily: 'mono', fontSize: 'sm', lineHeight: 'code', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
   meta: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', fontFamily: 'mono', overflowWrap: 'anywhere' }),
   files: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 0.25 }),
-  file: css.class({ display: 'flex', gap: 1, fontFamily: 'mono', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  fileItem: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
+  file: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    width: '100%',
+    minHeight: '26px',
+    paddingInline: 0.5,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+    phone: { minHeight: '44px' },
+    touch: { minHeight: '44px' },
+  }),
+  fileName: css.class({ fontWeight: 'medium', overflowWrap: 'anywhere' }),
+  fileFolder: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
+  folder: css.class({ paddingInline: 0.5, paddingTop: 0.5, color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs' }),
+  counts: css.class({ marginLeft: 'auto', flex: 'none', fontFamily: 'mono', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  added: css.class({ color: 'success-ink' }),
+  removed: css.class({ color: 'danger-ink' }),
+  detailActions: css.class({ display: 'flex', gap: 0.5, flexWrap: 'wrap' }),
+  filesHead: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, fontSize: 'sm' }),
+  filesTitle: css.class({ fontWeight: 'medium' }),
+  segmented: css.class({ display: 'inline-flex', gap: 0.25, '& > [aria-pressed="true"]': { backgroundColor: 'bg-active' } }),
+  fold: css.class({ fontSize: 'sm' }),
+  foldSummary: css.class({ cursor: 'pointer', color: 'fg-muted', paddingBlock: 0.5, phone: { minHeight: '44px', display: 'flex', alignItems: 'center' } }),
   fileStatus: css.class({
     flex: 'none',
     width: '1.5ch',
@@ -377,6 +442,10 @@ const VcsHistoryModel = Schema.Struct({
   hideEmpty: Schema.Boolean,
   /** How many revisions the view reads: grows a page at a time as the list's end comes into view. */
   limit: Schema.Number,
+  /** The patches open under the selected revision, each read once when opened. */
+  patches: Schema.Array(Patch),
+  /** Changed files as a folder tree instead of a flat list. */
+  tree: Schema.Boolean,
 })
 type VcsHistoryModel = typeof VcsHistoryModel.Type
 
@@ -408,15 +477,80 @@ const aroundRevset = (vcs: VcsKind, revision: string) => (vcs === 'jj' ? `ancest
 
 const focusedOn = (revision: VcsRevision, focus: string) => revision.changeId.startsWith(focus) || revision.commitId.startsWith(focus)
 
+/** `now` reads as "just now", any other age as "4m ago". */
+const changedAgo = (age: string) => (age === 'now' ? 'just now' : `${age} ago`)
+
+/** A file's place in the tree view: its folder, and the name the row shows. */
+const splitPath = (path: string) => {
+  const shown = path.split(' => ').at(-1) ?? path
+  const slash = shown.lastIndexOf('/')
+  return { folder: slash === -1 ? '' : shown.slice(0, slash), name: shown.slice(slash + 1) }
+}
+
+const patchOf = (model: VcsHistoryModel, changeId: string, path: string) => model.patches.find(patch => patch.changeId === changeId && patch.path === path)
+
+const openPatch = VcsHistoryDef.fragment((h, _model: VcsHistoryModel, patch: Patch, label: string) => {
+  if (patch.problem !== null) return h.p.attr('role', 'alert').class(inlineError).children(patch.problem.message)
+  if (patch.patch === null) return h.p.attr('aria-busy', 'true').class(settingsNote).children('Reading the patch…')
+  return patchView(h, { patch: patch.patch, truncated: patch.truncated, label })
+})
+
+const fileRow = VcsHistoryDef.fragment((h, model: VcsHistoryModel, changeId: string, file: VcsFileChange) => {
+  const where = splitPath(file.path)
+  const open = patchOf(model, changeId, file.path)
+  return h.li
+    .key(file.path)
+    .attr('data-vcs-file', file.path)
+    .class(styles.fileItem)
+    .children(
+      h.button
+        .attr('type', 'button')
+        .attr('aria-expanded', String(open !== undefined))
+        .attr('data-tip', file.path)
+        .attr('data-tip-side', 'bottom')
+        .class(styles.file)
+        .on('click', () => VcsHistoryMessage.ToggledPatch({ path: file.path }))
+        .children(
+          h.span.attr('data-status', file.status).class(styles.fileStatus).children(statusLetter[file.status]),
+          h.span.class(styles.fileName).children(where.name),
+          model.tree || where.folder === '' ? null : h.span.class(styles.fileFolder).children(where.folder),
+          file.additions === null
+            ? null
+            : h.span
+                .attr('data-vcs-counts', `+${file.additions} -${file.deletions ?? 0}`)
+                .class(styles.counts)
+                .children(h.span.class(styles.added).children(`+${file.additions}`), ' ', h.span.class(styles.removed).children(`-${file.deletions ?? 0}`)),
+        ),
+      open === undefined ? null : openPatch(h, model, open, `Patch of ${file.path}`),
+    )
+})
+
+/** The tree view: each folder once, then its files, in the order the revision lists them. */
+const treeRows = VcsHistoryDef.fragment((h, model: VcsHistoryModel, changeId: string, files: ReadonlyArray<VcsFileChange>) => {
+  const folders = [...new Set(files.map(file => splitPath(file.path).folder))].toSorted()
+  return folders.flatMap(folder => [
+    h.li
+      .key(`folder:${folder}`)
+      .attr('data-vcs-folder', folder)
+      .class(styles.folder)
+      .children(folder === '' ? '(root)' : `${folder}/`),
+    ...files.filter(file => splitPath(file.path).folder === folder).map(file => fileRow(h, model, changeId, file)),
+  ])
+})
+
 const detailView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: VcsRevision) => {
   const detail = model.detail?.changeId === revision.changeId ? model.detail : null
   const problem = model.detailProblem
+  const whole = patchOf(model, revision.changeId, '')
+  const files = detail?.files ?? []
+  const totals = files.every(file => file.additions !== null)
+    ? { additions: files.reduce((sum, file) => sum + (file.additions ?? 0), 0), deletions: files.reduce((sum, file) => sum + (file.deletions ?? 0), 0) }
+    : null
   return h.div
     .attr('data-vcs-detail', revision.changeId)
     .attr('aria-busy', String(detail === null && problem === null))
     .class(styles.detail)
     .children(
-      h.p.class(styles.meta).children(`${revision.shortId} · ${revision.commitId.slice(0, 12)} · ${revision.author === '' ? 'no author' : revision.author}`),
       problem === null ? [] : h.p.attr('role', 'alert').class(inlineError).children(problem.message),
       detail === null
         ? h.p.class(settingsNote).children(problem === null ? 'Reading the revision…' : problem.hint)
@@ -425,23 +559,60 @@ const detailView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: 
               .attr('data-vcs-description', '')
               .class(styles.description)
               .children(detail.description === '' ? 'No description' : detail.description),
-            detail.files.length === 0
+            h.p
+              .class(styles.meta)
+              .children(
+                `${revision.author === '' ? 'no author' : revision.author} · Changed ${changedAgo(relativeAge(model.now, revision.timestamp))} · ${revision.commitId.slice(0, 12)}`,
+              ),
+            h.div.class(styles.detailActions).children(
+              Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ToggledPatch({ path: '' }) })
+                .attr('data-vcs-action', 'full-diff')
+                .attr('aria-pressed', String(whole !== undefined))
+                .class(buttonClasses.secondarySm)
+                .children('Full diff'),
+            ),
+            h.div.class(styles.filesHead).children(
+              h.span.class(styles.filesTitle).children('Changed files'),
+              h.span.attr('data-vcs-file-count', String(files.length)).class(styles.fileFolder).children(String(files.length)),
+              h.span
+                .attr('role', 'group')
+                .attr('aria-label', 'File view')
+                .class(styles.segmented)
+                .children(
+                  Button(h, { props: { type: 'button' }, onPress: model.tree ? VcsHistoryMessage.ToggledTree() : undefined })
+                    .attr('data-vcs-files-view', 'flat')
+                    .attr('aria-pressed', String(!model.tree))
+                    .class(buttonClasses.ghostSm)
+                    .children('Flat'),
+                  Button(h, { props: { type: 'button' }, onPress: model.tree ? undefined : VcsHistoryMessage.ToggledTree() })
+                    .attr('data-vcs-files-view', 'tree')
+                    .attr('aria-pressed', String(model.tree))
+                    .class(buttonClasses.ghostSm)
+                    .children('Tree'),
+                ),
+              totals === null
+                ? null
+                : h.span
+                    .class(styles.counts)
+                    .children(h.span.class(styles.added).children(`+${totals.additions}`), ' ', h.span.class(styles.removed).children(`-${totals.deletions}`)),
+            ),
+            files.length === 0
               ? h.p.attr('data-vcs-files', '0').class(settingsNote).children('No files changed')
               : h.ul
-                  .attr('data-vcs-files', String(detail.files.length))
+                  .attr('data-vcs-files', String(files.length))
                   .class(styles.files)
-                  .children(
-                    ...detail.files.map(file =>
-                      h.li
-                        .key(file.path)
-                        .attr('data-vcs-file', file.path)
-                        .class(styles.file)
-                        .children(
-                          h.span.attr('data-status', file.status).class(styles.fileStatus).children(statusLetter[file.status]),
-                          h.span.children(file.path),
-                        ),
-                    ),
-                  ),
+                  .children(...(model.tree ? treeRows(h, model, revision.changeId, files) : files.map(file => fileRow(h, model, revision.changeId, file)))),
+            h.details
+              .attr('data-vcs-patch-fold', '')
+              .attr('open', whole === undefined ? undefined : '')
+              .class(styles.fold)
+              .children(
+                h.summary
+                  .class(styles.foldSummary)
+                  .on('click', () => VcsHistoryMessage.ToggledPatch({ path: '' }), { preventDefault: true })
+                  .children('Patch'),
+                whole === undefined ? null : openPatch(h, model, whole, `Patch of ${revision.shortId}`),
+              ),
           ],
     )
 })
@@ -664,6 +835,8 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       focus: '',
       hideEmpty: true,
       limit: pageSize,
+      patches: [],
+      tree: false,
     }).run(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: pageSize }), LoadRoots.make(), ReadFocus.make()),
   update: {
     Loaded: ($, { log, now }) => {
@@ -688,8 +861,8 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       ),
     ClickedRow: ($, { changeId }) => {
       const root = $.model.log?.root
-      if ($.model.selected === changeId || root === undefined) return $.evolve({ selected: null, detail: null, detailProblem: null })
-      return $.evolve({ selected: changeId, detail: null, detailProblem: null }).run(ShowRevision.make({ root, changeId }))
+      if ($.model.selected === changeId || root === undefined) return $.evolve({ selected: null, detail: null, detailProblem: null, patches: [] })
+      return $.evolve({ selected: changeId, detail: null, detailProblem: null, patches: [] }).run(ShowRevision.make({ root, changeId }))
     },
     ClickedLandmark: ($, { changeId }) => {
       const root = $.model.log?.root
@@ -719,6 +892,21 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
     TypedSearch: ($, { query }) => $.evolve({ query }),
     ToggledFilter: $ => $.evolve({ filtering: !$.model.filtering }),
     TypedRevset: ($, { revset }) => $.evolve({ revset }),
+    ToggledPatch: ($, { path }) => {
+      const root = $.model.log?.root
+      const changeId = $.model.selected
+      if (root === undefined || changeId === null) return $.evolve({})
+      const open = $.model.patches.some(patch => patch.changeId === changeId && patch.path === path)
+      if (open) return $.evolve({ patches: $.model.patches.filter(patch => !(patch.changeId === changeId && patch.path === path)) })
+      return $.evolve({ patches: [...$.model.patches, { changeId, path, patch: null, truncated: false, problem: null }] }).run(
+        ReadPatch.make({ root, changeId, path }),
+      )
+    },
+    Patched: ($, { changeId, path, patch, truncated }) =>
+      $.evolve({ patches: $.model.patches.map(open => (open.changeId === changeId && open.path === path ? { ...open, patch, truncated } : open)) }),
+    PatchFailed: ($, { changeId, path, problem }) =>
+      $.evolve({ patches: $.model.patches.map(open => (open.changeId === changeId && open.path === path ? { ...open, problem } : open)) }),
+    ToggledTree: $ => $.evolve({ tree: !$.model.tree }),
     ToggledEmpty: $ => {
       const hideEmpty = !$.model.hideEmpty
       return $.evolve({ hideEmpty, loading: true }).run(LoadLog.make({ root: $.model.root, revset: $.model.revset, hideEmpty, limit: $.model.limit }))
@@ -811,7 +999,7 @@ export const VcsHistoryEvents = IslandEvents
 
 /** The History panel on Effect UI: its Commands read and write through the page's own connection. */
 export const VcsHistory = VcsHistoryNoDeps.pipe(
-  Component.provide([LoadLog.layer, LoadRoots.layer, ReadFocus.layer, ShowRevision.layer, RunWrite.layer], { local: true }),
+  Component.provide([LoadLog.layer, LoadRoots.layer, ReadFocus.layer, ShowRevision.layer, ReadPatch.layer, RunWrite.layer], { local: true }),
 )
 
 export default {

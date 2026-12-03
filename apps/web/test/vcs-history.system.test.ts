@@ -172,6 +172,11 @@ describe('Version control panel', () => {
             yield* seeVisible(page, `${panelIn(scope)} [data-vcs-file="src/graph.ts"]`, 30_000)
             assert.include(yield* Effect.promise(() => panel.locator('[data-vcs-description]').innerText()), 'feat(graph): lanes that turn once')
             yield* paths.shoot(page, `vcs-history/${viewport.name}-02-details.png`)
+            // Owner round 8 (item 4): a file's counts come with the details, its patch only once its row is opened.
+            assert.match(yield* Effect.promise(() => panel.locator('[data-vcs-file="src/graph.ts"] [data-vcs-counts]').innerText()), /^\+\d+ -\d+$/u)
+            yield* Effect.promise(() => panel.locator('[data-vcs-file="src/graph.ts"] > button').click())
+            yield* seeVisible(page, `${panelIn(scope)} [data-vcs-patch="Patch of src/graph.ts"] [data-line="add"]`, 30_000)
+            yield* paths.shoot(page, `vcs-history/${viewport.name}-03-patch.png`)
 
             if (phone) {
               // A phone keeps every row a 44 px target and never pans sideways.

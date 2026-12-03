@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Exit, FileSystem, Path } from 'effect'
-import { vcsFetch, vcsLog, vcsPush, vcsShow, vcsUndo, type VcsRevision } from '../src/vcs-contracts.ts'
+import { vcsDiff, vcsFetch, vcsLog, vcsPush, vcsShow, vcsUndo, type VcsRevision } from '../src/vcs-contracts.ts'
 import { initGitRepo, initRepo, services, testGit, workspaceKernel } from './harness.ts'
 
 /**
@@ -139,7 +139,12 @@ describe('vcs history', () => {
         const shown = yield* kernel.invoke(vcsShow, { root, revision: a.changeId })
         assert.strictEqual(shown.commitId, a.commitId)
         assert.strictEqual(shown.description.trim(), 'a')
-        assert.deepStrictEqual(shown.files, [{ path: 'a.txt', status: 'added' }])
+        assert.deepStrictEqual(shown.files, [{ path: 'a.txt', status: 'added', additions: 1, deletions: 0 }])
+        // DSH's lazy patch: one file's diff, read when a person opens it.
+        const patched = yield* kernel.invoke(vcsDiff, { root, revision: a.changeId, path: 'a.txt' })
+        assert.include(patched.patch, '+++ b/a.txt')
+        assert.include(patched.patch, '+a')
+        assert.isFalse(patched.truncated)
 
         // A folder inside the repository finds it too.
         yield* fs.makeDirectory(path.join(root, 'nested', 'deeper'), { recursive: true })
@@ -271,7 +276,8 @@ describe('vcs history', () => {
 
         const shown = yield* kernel.invoke(vcsShow, { root, revision: feature.commitId })
         assert.strictEqual(shown.description, 'feature work')
-        assert.deepStrictEqual(shown.files, [{ path: 'feature.txt', status: 'added' }])
+        assert.deepStrictEqual(shown.files, [{ path: 'feature.txt', status: 'added', additions: 1, deletions: 0 }])
+        assert.include((yield* kernel.invoke(vcsDiff, { root, revision: feature.commitId })).patch, '+++ b/feature.txt')
 
         const refused = yield* kernel.invoke(vcsUndo, { root }).pipe(Effect.exit)
         assert.isTrue(Exit.isFailure(refused))

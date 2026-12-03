@@ -651,6 +651,7 @@ export const uiOperations: ReadonlyArray<string> = [
   // `workspaces.diff` reads. Fetching, pushing and undoing write the repository (or its remote), so they are @admin.
   'vcs.log',
   'vcs.show',
+  'vcs.diff',
   'checkpoints.list',
   'checkpoints.diff',
   // The Review panel: a thread's whole change set against its base, with the line comments on it (a read of the same

@@ -16,6 +16,7 @@ import {
   vcsFetch,
   vcsLog,
   vcsPush,
+  vcsDiff,
   vcsShow,
   vcsUndo,
 } from './vcs-contracts.ts'
@@ -90,6 +91,41 @@ const remoteRef = (text: string): VcsRef => {
 type Unplaced = Omit<VcsRevision, 'graph'>
 
 const lines = (output: string) => output.split('\n').filter(line => line.trim().length > 0)
+
+/** The most patch `vcs.diff` returns, and the most `vcs.show` reads to count lines. */
+const patchBytes = 512 * 1024
+
+/**
+ * Added and removed lines per file of a git-format patch, by its `+++ b/<path>` (or `--- a/<path>` for a deletion).
+ * Null for every file when the patch was cut: a count over part of it would mislead.
+ */
+const countLines = (patch: string): ReadonlyMap<string, { readonly additions: number; readonly deletions: number }> => {
+  const counts = new Map<string, { additions: number; deletions: number }>()
+  let file: { additions: number; deletions: number } | undefined
+  let removedPath = ''
+  for (const line of patch.split('\n')) {
+    if (line.startsWith('diff --git ')) {
+      file = undefined
+      removedPath = ''
+    } else if (line.startsWith('--- ')) removedPath = line.startsWith('--- a/') ? line.slice(6) : ''
+    else if (line.startsWith('+++ ')) {
+      const path = line.startsWith('+++ b/') ? line.slice(6) : removedPath
+      file = { additions: 0, deletions: 0 }
+      counts.set(path, file)
+    } else if (file !== undefined && line.startsWith('+')) file.additions += 1
+    else if (file !== undefined && line.startsWith('-')) file.deletions += 1
+  }
+  return counts
+}
+
+/** A file's counts in its change summary line: a renamed file's summary names both paths, its patch the new one. */
+const withCounts = (files: ReadonlyArray<Omit<VcsFileChange, 'additions' | 'deletions'>>, patch: string): Array<VcsFileChange> => {
+  const counts = patch.length >= patchBytes ? new Map() : countLines(patch)
+  return files.map(file => {
+    const counted = counts.get(file.path) ?? counts.get(file.path.split(' => ').at(-1) ?? file.path)
+    return { ...file, additions: counted?.additions ?? null, deletions: counted?.deletions ?? null }
+  })
+}
 
 /** Lays the revisions out and attaches each one's row; the layout's order is the display order. */
 const placed = (revisions: ReadonlyArray<Unplaced>): Array<VcsRevision> => {
@@ -297,12 +333,28 @@ export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencie
     return { revisions: unplaced, defaultWorkspace: worktrees[0]?.name ?? current }
   })
 
+  /** One revision's git-format patch, or one file's, cut at `patchBytes` (the bound keeps the end, so it reads one byte more). */
+  const jjPatch = (root: string, revision: string, path?: string) =>
+    jj.text(['diff', '--git', '--color=never', '-r', revision, ...(path === undefined ? [] : ['--', `root-file:${JSON.stringify(path)}`])], {
+      cwd: root,
+      maxOutputBytes: logOutputBytes,
+    })
+  const gitPatch = (root: string, revision: string, path?: string) =>
+    git.text(['show', '--format=', '--patch', '--no-color', '-M', '--end-of-options', revision, ...(path === undefined ? [] : ['--', path])], {
+      cwd: root,
+      maxOutputBytes: logOutputBytes,
+    })
+
   const jjShow = Effect.fn('vcs show jj')(function* (root: string, revision: string) {
     const head = yield* jj.text(['log', '--no-graph', '--color=never', '-r', revision, '--limit', '1', '-T', jjShowTemplate], { cwd: root })
     const decoded = decodeJjShow(head)
     if (Option.isNone(decoded)) return yield* notFound(root, `jj printed no revision for ${revision}.`)
     const summary = yield* jj.text(['diff', '--summary', '--color=never', '-r', decoded.value.commitId], { cwd: root, maxOutputBytes: logOutputBytes })
-    const files = lines(summary).map((line): VcsFileChange => ({ path: line.slice(2), status: statusOf(line.slice(0, 1)) }))
+    const patch = yield* jjPatch(root, decoded.value.commitId)
+    const files = withCounts(
+      lines(summary).map(line => ({ path: line.slice(2), status: statusOf(line.slice(0, 1)) })),
+      patch,
+    )
     return { ...decoded.value, files }
   })
 
@@ -313,10 +365,14 @@ export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencie
       cwd: root,
       maxOutputBytes: logOutputBytes,
     })
-    const files = lines(changes).map((line): VcsFileChange => {
-      const [status = 'M', ...paths] = line.split('\t')
-      return { path: paths.join(' => '), status: statusOf(status.slice(0, 1)) }
-    })
+    const patch = yield* gitPatch(root, commitId)
+    const files = withCounts(
+      lines(changes).map(line => {
+        const [status = 'M', ...paths] = line.split('\t')
+        return { path: paths.join(' => '), status: statusOf(status.slice(0, 1)) }
+      }),
+      patch,
+    )
     return { changeId: commitId, commitId, description: body.join('\u001f').trim(), files }
   })
 
@@ -375,6 +431,16 @@ export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencie
           const located = yield* locate(input)
           const shown = located.vcs === 'jj' ? yield* jjShow(located.root, input.revision) : yield* gitShow(located.root, input.revision)
           return { root: located.root, vcs: located.vcs, ...shown }
+        }),
+    }),
+    contribute(vcsDiff).impl({
+      name: 'vcs-diff',
+      run: input =>
+        Effect.gen(function* () {
+          const located = yield* locate(input)
+          const patch =
+            located.vcs === 'jj' ? yield* jjPatch(located.root, input.revision, input.path) : yield* gitPatch(located.root, input.revision, input.path)
+          return { root: located.root, vcs: located.vcs, patch: patch.slice(0, patchBytes), truncated: patch.length > patchBytes }
         }),
     }),
     contribute(vcsFetch).impl({

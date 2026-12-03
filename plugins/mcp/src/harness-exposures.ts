@@ -1342,8 +1342,21 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       lines: [
         '{changeId}  {commitId}',
         '{description|chomp|default:(no description)}',
-        { each: 'files', lines: ['{status|map:added=A,modified=M,deleted=D,renamed=R,copied=C}  {path}'], empty: 'no file changed.' },
+        {
+          each: 'files',
+          lines: ['{status|map:added=A,modified=M,deleted=D,renamed=R,copied=C}  {path}[[  +{additions} -{deletions}]]'],
+          empty: 'no file changed.',
+        },
       ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'vcs.diff',
+    cli: { capabilities: ['tools', 'workspace'], positional: ['revision'] },
+    render: {
+      _tag: 'Text',
+      lines: ['{patch|chomp|default:no change.}', { when: '{truncated|yes:1}', lines: [{ status: 'cut at 512 KB; pass --path to read one file.' }] }],
     },
   },
   { _tag: 'Tool', operation: 'vcs.fetch', cli: { capabilities: ['tools', 'workspace'] }, render: { _tag: 'Text', lines: ['{output|chomp|default:fetched.}'] } },
