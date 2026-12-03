@@ -6,7 +6,7 @@ import { CountBadge } from '@maocode/web-plugin/count-badge'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { Layouts } from '../layout/ops.ts'
 import { Rail } from '../layout/rail.ts'
-import { type Branch, dockWidthBounds, type DropTarget, type Group, type Panel, type RailFolder, type SplitNode } from '../layout/schema.ts'
+import { type Branch, dockSplitBounds, dockWidthBounds, type DropTarget, type Group, type Panel, type RailFolder, type SplitNode } from '../layout/schema.ts'
 import { orderSlot } from '../order.ts'
 import { type Body, type Params, type Registry, slotItemKey } from './body.ts'
 import { type GroupAction, LayoutMessage, type LayoutModel } from './model.ts'
@@ -505,6 +505,22 @@ const styles = {
     '& [data-panel-page]': { padding: 1.5 },
     '& [data-panel-header]': { display: 'none' },
   }),
+  // One group of a dock's list; a stacked dock's two share its height by their stack's split.
+  dockPane: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, backgroundColor: 'bg-sidebar' }),
+  // The handle between a stacked dock's two groups: the width handle turned on its side.
+  dockStackSplitter: css.class({
+    position: 'relative',
+    flex: '0 0 1px',
+    zIndex: 2,
+    cursor: 'row-resize',
+    outlineOffset: '0px',
+    backgroundColor: 'border',
+    '&::after': { content: '""', position: 'absolute', inset: '-4px 0', touch: { inset: '-12px 0' } },
+    _hover: { backgroundColor: 'accent' },
+    '&:focus-visible, &[data-active="true"]': { backgroundColor: 'accent' },
+  }),
+  // The hairline between a stacked dock's two groups on its rail.
+  railDivider: css.class({ flex: '0 0 1px', marginBlock: 0.5, marginInline: 1.5, backgroundColor: 'border' }),
   dockSplitter: css.class(dockSplitterBase, { backgroundColor: 'border' }),
   // The left sidebar's edge is its fill, as DSH's (owner round 11): the grip shows only under the pointer or the keyboard.
   dockSplitterLeft: css.class(dockSplitterBase, { backgroundColor: 'bg-sidebar' }),
@@ -938,8 +954,11 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       )
     }
 
-    const overlayFor = (group: Group): Out => {
+    /** Where a drop on `group` would land; `dockSide` names the dock whose top or bottom half (`DockEdge`) it shows. */
+    const overlayFor = (group: Group, dockSide?: 'left' | 'right'): Out => {
       const target = model.gesture.value === 'dragging' ? model.gesture.context.target : null
+      if (target?._tag === 'DockEdge' && target.side === dockSide)
+        return h.div.class(styles.overlay).attr('data-wb-overlay', target.edge).style({ inset: overlayInsets[target.edge] })
       if (target === null || (target._tag !== 'Center' && target._tag !== 'Edge') || target.group !== group.id) return null
       return h.div
         .class(styles.overlay)
@@ -1248,6 +1267,13 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
 
     const dragTarget = () => (model.gesture.value === 'dragging' ? model.gesture.context.target : null)
 
+    /** Where a dragged tab would enter `group`'s rail list: its dock's rail drop (the dock's own group) or its strip. */
+    const railInsertAt = (side: 'left' | 'right', group: Group): number | undefined => {
+      const target = dragTarget()
+      if (target?._tag === 'Dock' && target.side === side && Layouts.docksOf(model.layout)[side].group === group.id) return target.index
+      return target?._tag === 'Tab' && target.group === group.id ? target.index : undefined
+    }
+
     /** One rail item: the dock's tab, drawn as an icon over a short label; a press starts a drag, a click shows or collapses. */
     const railItem = (side: 'left' | 'right', group: Group, panel: Panel): Out => {
       const title = titleOf(panel)
@@ -1256,14 +1282,9 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const position = group.panels.indexOf(panel.id)
       const target = dragTarget()
       const foldTarget = target?._tag === 'Folder' && target.side === side && target.onto === panel.id
-      const insert =
-        target?._tag === 'Dock' && target.side === side
-          ? target.index === position
-            ? 'before'
-            : target.index === group.panels.length && position === group.panels.length - 1
-              ? 'after'
-              : undefined
-          : undefined
+      const at = railInsertAt(side, group)
+      const last = at === group.panels.length && position === group.panels.length - 1 ? 'after' : undefined
+      const insert = at === position ? 'before' : last
       return h.div
         .key(panel.id)
         .attr('role', 'tab')
@@ -1467,87 +1488,45 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       )
     }
 
-    /** A side area: the rail (its group's tabs, vertical) and, unless collapsed, the shown panel with a resize handle. */
-    const dockView = (side: 'left' | 'right'): Out => {
-      const dock = Layouts.docksOf(model.layout)[side]
-      const group = dock.group === null ? undefined : model.layout.groups[dock.group]
-      const foot = inputs.railFoot?.(side) ?? null
-      const target = dragTarget()
-      // An empty dock with nothing at its foot draws no rail; while a tab is dragged it is a thin drop strip at the edge.
-      if (group === undefined && foot === null)
-        return model.gesture.value === 'dragging'
-          ? h.div
-              .class(styles.dockDrop)
-              .attr('data-side', side)
-              .attr('data-wb-dock-side', side)
-              .attr('data-target', String(target?._tag === 'Dock' && target.side === side))
-              .attr('aria-hidden', 'true')
-          : null
-      const rail = h.div
-        .class(styles.rail)
-        .attr('data-side', side)
-        .attr('data-wb-dock-side', side)
-        .attr('data-wb-rail', side)
+    /** A stacked dock's second group on the rail: its tabs after a hairline, without folders (they are the dock's group's). */
+    const stackedRail = (side: 'left' | 'right', group: Group, shown: Panel): ReadonlyArray<Out> => [
+      h.div.class(styles.railDivider).attr('data-wb-rail-divider', '').attr('role', 'presentation'),
+      h.div
+        .attr('role', 'tablist')
+        .class(styles.railItems)
+        .attr('aria-orientation', 'vertical')
+        .attr('aria-label', `${side === 'left' ? 'Left sidebar' : 'Right sidebar'}, ${titleOf(shown)}`)
+        .attr('data-wb-rail-stacked', group.id)
         .children(
-          h.div
-            .attr('role', 'tablist')
-            .class(styles.railItems)
-            .attr('aria-orientation', 'vertical')
-            .attr('aria-label', side === 'left' ? 'Left sidebar' : 'Right sidebar')
-            .attr('data-wb-rail-group', group?.id)
-            .attr('data-wb-rail-end', group === undefined ? undefined : String(group.panels.length))
-            .children(
-              group === undefined
-                ? []
-                : Rail.entries(Layouts.docksOf(model.layout)[side], group.panels, { hidden: 'skip' }).flatMap(entry => {
-                    if (entry._tag === 'Folder') return [folderTile(side, group, entry.folder)]
-                    const panel = model.layout.panels[entry.panel]
-                    return panel === undefined ? [] : [railItem(side, group, panel)]
-                  }),
-            ),
-          group === undefined ? null : railAddButton(side),
-          foot === null ? null : h.div.class(styles.railFoot).children(foot),
-        )
-      const shown = group === undefined ? undefined : model.layout.panels[group.active]
-      const top = inputs.dockTop?.(side, { collapsed: group === undefined || shown === undefined || dock.collapsed }) ?? null
-      /** The rail and the list under the area's top bar, when the shell gives one. */
-      const folded = side === 'left' && top !== null && (group === undefined || dock.collapsed || model.layout.panels[group.active] === undefined)
-      const topped = (row: ReadonlyArray<Out>) =>
-        top === null
-          ? row
-          : [
-              h.div
-                .class(folded ? `${styles.dockColumn} ${styles.dockColumnFolded}` : styles.dockColumn)
-                .attr('data-wb-dock-column', side)
-                .children(
-                  h.div
-                    .class(styles.dockTop)
-                    .attr('data-wb-dock-top', side)
-                    .attr('data-folded', folded ? '' : undefined)
-                    .children(
-                      folded
-                        ? h.div
-                            .class(`${styles.dockTop} ${styles.dockTopFolded}`)
-                            .style({ width: `${railWidth + dock.width}px` })
-                            .children(top)
-                        : top,
-                    ),
-                  h.div.class(styles.dockRow).children(...row),
-                ),
-            ]
-      if (group === undefined || shown === undefined || dock.collapsed)
-        return h.div
-          .key(`dock-${side}`)
-          .class(styles.contents)
-          .children(...topped([rail]))
+          group.panels.flatMap(id => {
+            const panel = model.layout.panels[id]
+            return panel === undefined ? [] : [railItem(side, group, panel)]
+          }),
+        ),
+    ]
+
+    /** One group of a dock's list: its header (title, menu, the hide button on the top one) over its shown panel. */
+    const dockPane = (options: {
+      readonly side: 'left' | 'right'
+      readonly group: Group
+      readonly shown: Panel
+      readonly top: boolean
+      readonly size: number
+      readonly stacked: boolean
+      readonly hideButton: boolean
+    }): Out => {
+      const { side, group, shown } = options
       const title = titleOf(shown)
       const menuKey = `menu:${group.id}`
-      const list = h.section
-        .class(styles.dockList)
+      return h.section
+        .key(group.id)
+        .class(styles.dockPane)
+        .style({ flex: `${options.size} 1 0px` })
         .attr('data-wb-dock', side)
         .attr('data-wb-group', group.id)
+        .attr('data-wb-dock-stacked', options.stacked ? '' : undefined)
+        .attr('data-wb-dock-pane', options.top ? 'top' : 'bottom')
         .attr('data-active-group', String(model.layout.active === group.id))
-        .style({ width: `${dock.width}px` })
         .attr('aria-label', `${title} sidebar`)
         .on('pointerdown', () => (model.layout.active === group.id ? undefined : wrap(LayoutMessage.FocusedGroup({ group: group.id }))))
         .children(
@@ -1564,7 +1543,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                 .on('click', wrap(LayoutMessage.ToggledMenu({ menu: menuKey })))
                 .children(glyph('more')),
               // The area's top bar, when there is one, owns the hide button (DSH draws one, at the top left).
-              top === null
+              options.hideButton
                 ? h.button
                     .attr('type', 'button')
                     .class(styles.iconButton)
@@ -1604,7 +1583,134 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             .class(styles.dockBody)
             .attr('aria-labelledby', `wb-tab-${group.active}`)
             .attr('data-wb-body', group.active)
-            .children(keyedBody(shown), overlayFor(group)),
+            // A drop on the top or bottom band of a dock showing one group stacks a new group on that half.
+            .children(keyedBody(shown), overlayFor(group, options.stacked ? undefined : side)),
+        )
+    }
+
+    /** The handle between a stacked dock's two groups: a press drags it, the arrows nudge it, Enter evens it. */
+    const stackSplitter = (side: 'left' | 'right', split: number): Out =>
+      h.div
+        .attr('role', 'separator')
+        .class(styles.dockStackSplitter)
+        .attr('tabindex', '0')
+        .attr('data-wb-dock-stack-splitter', side)
+        .attr('data-active', String(model.gesture.value === 'resizing' && model.gesture.context.path[0] === (side === 'left' ? -3 : -4)))
+        .attr('aria-orientation', 'horizontal')
+        .attr('aria-valuenow', String(Math.round(split * 100)))
+        .attr('aria-valuemin', String(Math.round(dockSplitBounds.minimum * 100)))
+        .attr('aria-valuemax', String(Math.round(dockSplitBounds.maximum * 100)))
+        .attr('aria-label', `Resize the ${side} sidebar's groups`)
+        .on('pointerdown', pointer => (pointer.button === 0 ? wrap(LayoutMessage.PressedDockStackSplitter({ side, x: pointer.x, y: pointer.y })) : undefined))
+        .on(
+          'keydown',
+          key => {
+            const step = key.shift ? 0.1 : 0.02
+            if (key.key === 'ArrowUp') return wrap(LayoutMessage.ResizedDockStack({ side, split: split - step }))
+            if (key.key === 'ArrowDown') return wrap(LayoutMessage.ResizedDockStack({ side, split: split + step }))
+            return key.key === 'Enter' ? wrap(LayoutMessage.ResizedDockStack({ side, split: 0.5 })) : undefined
+          },
+          { preventDefault: true },
+        )
+
+    /**
+     * A side area: the rail (its group's tabs, vertical; a stacked group's after a hairline) and, unless collapsed, the
+     * shown panels (one per group, stacked) with a resize handle.
+     */
+    const dockView = (side: 'left' | 'right'): Out => {
+      const dock = Layouts.docksOf(model.layout)[side]
+      const group = dock.group === null ? undefined : model.layout.groups[dock.group]
+      const foot = inputs.railFoot?.(side) ?? null
+      const target = dragTarget()
+      // An empty dock with nothing at its foot draws no rail; while a tab is dragged it is a thin drop strip at the edge.
+      if (group === undefined && foot === null)
+        return model.gesture.value === 'dragging'
+          ? h.div
+              .class(styles.dockDrop)
+              .attr('data-side', side)
+              .attr('data-wb-dock-side', side)
+              .attr('data-target', String(target?._tag === 'Dock' && target.side === side))
+              .attr('aria-hidden', 'true')
+          : null
+      const stack = dock.stack === undefined ? undefined : model.layout.groups[dock.stack.group]
+      const stackShown = stack === undefined ? undefined : model.layout.panels[stack.active]
+      const stackedItems = stack === undefined || stackShown === undefined ? [] : stackedRail(side, stack, stackShown)
+      const rail = h.div
+        .class(styles.rail)
+        .attr('data-side', side)
+        .attr('data-wb-dock-side', side)
+        .attr('data-wb-rail', side)
+        .children(
+          ...(dock.stack?.edge === 'top' ? stackedItems.toReversed() : []),
+          h.div
+            .attr('role', 'tablist')
+            .class(styles.railItems)
+            .attr('aria-orientation', 'vertical')
+            .attr('aria-label', side === 'left' ? 'Left sidebar' : 'Right sidebar')
+            .attr('data-wb-rail-group', group?.id)
+            .attr('data-wb-rail-end', group === undefined ? undefined : String(group.panels.length))
+            .children(
+              group === undefined
+                ? []
+                : Rail.entries(Layouts.docksOf(model.layout)[side], group.panels, { hidden: 'skip' }).flatMap(entry => {
+                    if (entry._tag === 'Folder') return [folderTile(side, group, entry.folder)]
+                    const panel = model.layout.panels[entry.panel]
+                    return panel === undefined ? [] : [railItem(side, group, panel)]
+                  }),
+            ),
+          ...(dock.stack?.edge === 'top' ? [] : stackedItems),
+          group === undefined ? null : railAddButton(side),
+          foot === null ? null : h.div.class(styles.railFoot).children(foot),
+        )
+      const shown = group === undefined ? undefined : model.layout.panels[group.active]
+      const top = inputs.dockTop?.(side, { collapsed: group === undefined || shown === undefined || dock.collapsed }) ?? null
+      /** The rail and the list under the area's top bar, when the shell gives one. */
+      const folded = side === 'left' && top !== null && (group === undefined || dock.collapsed || model.layout.panels[group.active] === undefined)
+      const topped = (row: ReadonlyArray<Out>) =>
+        top === null
+          ? row
+          : [
+              h.div
+                .class(folded ? `${styles.dockColumn} ${styles.dockColumnFolded}` : styles.dockColumn)
+                .attr('data-wb-dock-column', side)
+                .children(
+                  h.div
+                    .class(styles.dockTop)
+                    .attr('data-wb-dock-top', side)
+                    .attr('data-folded', folded ? '' : undefined)
+                    .children(
+                      folded
+                        ? h.div
+                            .class(`${styles.dockTop} ${styles.dockTopFolded}`)
+                            .style({ width: `${railWidth + dock.width}px` })
+                            .children(top)
+                        : top,
+                    ),
+                  h.div.class(styles.dockRow).children(...row),
+                ),
+            ]
+      if (group === undefined || shown === undefined || dock.collapsed)
+        return h.div
+          .key(`dock-${side}`)
+          .class(styles.contents)
+          .children(...topped([rail]))
+      const panes = Layouts.dockGroups(model.layout, side).flatMap((id, index) => {
+        const entry = model.layout.groups[id]
+        const panel = entry === undefined ? undefined : model.layout.panels[entry.active]
+        return entry === undefined || panel === undefined ? [] : [{ group: entry, shown: panel, top: index === 0 }]
+      })
+      const split = dock.stack?.split ?? 0.5
+      const stacked = panes.length > 1
+      const list = h.div
+        .class(styles.dockList)
+        .attr('data-wb-dock-stack', side)
+        .attr('data-stacked', stacked ? '' : undefined)
+        .style({ width: `${dock.width}px` })
+        .children(
+          ...panes.flatMap(pane => [
+            pane.top ? null : stackSplitter(side, split),
+            dockPane({ side, ...pane, size: stacked ? (pane.top ? split : 1 - split) : 1, stacked, hideButton: pane.top && top === null }),
+          ]),
         )
       const resizing = model.gesture.value === 'resizing' && model.gesture.context.path[0] === (side === 'left' ? -1 : -2)
       const splitterView = h.div

@@ -101,6 +101,23 @@ export const dockWidthBounds = { minimum: 180, maximum: 640 } as const
  * and opens a popover of its members. `panels` are tabs of the dock's group; a folder made empty on purpose (New
  * folder) waits at the rail's end for views to be dropped in.
  */
+/** The smallest and largest share of a dock's height its top group takes while two groups are stacked. */
+export const dockSplitBounds = { minimum: 0.15, maximum: 0.85 } as const
+
+/** A dock's top or bottom half: where a drop stacks a second group (`DockEdge`). */
+export const DockEdge = Schema.Literals(['top', 'bottom'])
+export type DockEdge = typeof DockEdge.Type
+
+/** A second group stacked above or below a dock's group, the two sharing the dock's height (DSH's frame-layout split sidebar). */
+export const DockStack = Schema.Struct({
+  group: GroupId,
+  /** The half the stacked group takes. */
+  edge: DockEdge,
+  /** The top group's share of the dock's height. */
+  split: Schema.Number.check(Schema.isBetween(dockSplitBounds)),
+})
+export type DockStack = typeof DockStack.Type
+
 export const RailFolder = Schema.Struct({ id: Schema.NonEmptyString, name: Schema.String, panels: Schema.Array(PanelId) })
 export type RailFolder = typeof RailFolder.Type
 
@@ -114,6 +131,8 @@ export const Dock = Schema.Struct({
   folders: Schema.optionalKey(Schema.Array(RailFolder)),
   /** Tabs of the dock's group the rail does not draw (Organize rail's show / hide); omitted means none. */
   hidden: Schema.optionalKey(Schema.Array(PanelId)),
+  /** A second group sharing the dock's height; omitted means the dock shows one group. Its rail items have no folders. */
+  stack: Schema.optionalKey(DockStack),
 })
 export type Dock = typeof Dock.Type
 
@@ -125,7 +144,10 @@ export const emptyDocks: Docks = {
   right: { group: null, collapsed: false, width: 320 },
 }
 
-/** Where a dragged or moved panel lands: a tab strip position, a group's centre, one of its edges, the layout edge, a dock's rail or a new floating group. */
+/**
+ * Where a dragged or moved panel lands: a tab strip position, a group's centre, one of its edges, the layout edge, a
+ * dock's rail, a dock's top or bottom half, or a new floating group.
+ */
 export const DropTarget = Schema.Union([
   Schema.TaggedStruct('Tab', { group: GroupId, index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
   Schema.TaggedStruct('Center', { group: GroupId }),
@@ -136,6 +158,11 @@ export const DropTarget = Schema.Union([
   Schema.TaggedStruct('Dock', { side: DockSide, index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
   /** The centre of a rail item (`onto`: a tab of the dock's group or a folder id): the dragged panel joins it in a folder. */
   Schema.TaggedStruct('Folder', { side: DockSide, onto: Schema.NonEmptyString }),
+  /**
+   * A dock's top or bottom half: a new group stacked on that half (the two share the dock's height equally), the group
+   * on that half once two are stacked, the dock's group when it is empty.
+   */
+  Schema.TaggedStruct('DockEdge', { side: DockSide, edge: DockEdge }),
 ])
 export type DropTarget = typeof DropTarget.Type
 

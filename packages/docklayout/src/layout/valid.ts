@@ -27,7 +27,9 @@ const branchProblem = (node: SplitNode, parent: Orientation | null): string | un
 export const layoutProblem = (layout: LayoutType): string | undefined => {
   const docked = layout.root === null ? [] : leavesOf(layout.root)
   const floating = layout.floating.map(entry => entry.group)
-  const sides = layout.docks === undefined ? [] : [layout.docks.left.group, layout.docks.right.group].flatMap(group => (group === null ? [] : [group]))
+  const docks = layout.docks === undefined ? [] : [layout.docks.left, layout.docks.right]
+  if (docks.some(dock => dock.group === null && dock.stack !== undefined)) return 'an empty dock stacks no group'
+  const sides = docks.flatMap(dock => [...(dock.group === null ? [] : [dock.group]), ...(dock.stack === undefined ? [] : [dock.stack.group])])
   const placed = [...docked, ...floating, ...sides]
   if (new Set(placed).size !== placed.length) return 'a group is placed twice'
   const groupIds = Object.keys(layout.groups)

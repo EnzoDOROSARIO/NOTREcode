@@ -85,8 +85,13 @@ const pureCalls = [
  * (`rail-ops.ts`) and the document's folders and hidden views decode and validate with it. The folder and `+` popovers'
  * contents are a lazy chunk (`src/ui/rail-popovers.ts`, 1 832 B gz) that takes the Message constructors from the view;
  * the budget is the measurement plus ~0.2 %.
+ *
+ * 2026-12-04: two groups stacked in a side area (owner round 7, G1): 27 449 → 28 805 B (+1 356 B), measured with the
+ * script above on this Mac (Node 24.11): the view's stacked panes, their splitter and the second rail list (+650 B),
+ * the operations and the document's `stack` (+550 B), the splitter's gesture in the update (+156 B). A stored stacked
+ * dock draws on the first frame, so none of it can load lazily; the budget is the measurement plus ~0.2 %.
  */
-export const layoutBudgets = { eagerGzipBytes: 27_510 } as const
+export const layoutBudgets = { eagerGzipBytes: 28_860 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

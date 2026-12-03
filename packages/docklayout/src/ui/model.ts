@@ -93,6 +93,8 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   PressedSource: { source: PanelSource, ...point },
   PressedTab: { panel: Schema.String, ...point, button: Schema.Number },
   ClosedTab: { panel: Schema.String },
+  /** A tab moved to a drop target without a pointer, as its drag and release there would (`page.layout.move`). */
+  MovedPanel: { panel: Schema.String, to: DropTarget },
   /** Close other tabs (`others`) or Close tabs to the right (`right`) of this tab; pinned tabs stay. */
   ClosedTabs: { panel: Schema.String, which: Schema.Literals(['others', 'right']) },
   PinnedTab: { panel: Schema.String, pinned: Schema.Boolean },
@@ -116,6 +118,9 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   ToggledDock: { side: DockSide },
   PressedDockSplitter: { side: DockSide, ...point },
   NudgedDock: { side: DockSide, delta: Schema.Number },
+  /** The splitter between a dock's two stacked groups: a press starts a drag, a key sets the top group's share. */
+  PressedDockStackSplitter: { side: DockSide, ...point },
+  ResizedDockStack: { side: DockSide, split: Schema.Number },
   PressedSplitter: { path: Schema.Array(Schema.Int), index: Schema.Int, ...point },
   NudgedSplitter: { path: Schema.Array(Schema.Int), index: Schema.Int, delta: Schema.Number },
   EqualizedSplitter: { path: Schema.Array(Schema.Int) },

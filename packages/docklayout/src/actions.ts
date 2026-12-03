@@ -1,6 +1,6 @@
 import { Result, Schema } from 'effect'
 import { keyBindings } from './keys.ts'
-import { DropTarget } from './layout/schema.ts'
+import { DockSide, DropTarget } from './layout/schema.ts'
 import { Params } from './ui/body.ts'
 import { GroupAction, KeyCommand, LayoutMessage as Message } from './ui/model.ts'
 
@@ -67,6 +67,22 @@ export const layoutActions: ReadonlyArray<LayoutAction> = [
         ...(input.replace === undefined ? {} : { replace: input.replace }),
       }),
     ],
+  }),
+  action({
+    name: 'layout.move',
+    title: 'Move a panel',
+    description:
+      'Moves an open panel to a place in the layout, as dragging its tab there does: `{ _tag: "Tab", group, index }` a strip position, `{ _tag: "Center", group }` the end of a group, `{ _tag: "Edge", group, edge }` a split, `{ _tag: "Root", edge }` the layout edge, `{ _tag: "Dock", side, index }` a sidebar rail, `{ _tag: "DockEdge", side, edge: "top" | "bottom" }` a sidebar\'s half (a second group stacked there, or the group already on it), `{ _tag: "Float", rect }`.',
+    input: Schema.Struct({ panel: PanelId, to: DropTarget }),
+    messages: input => [Message.MovedPanel({ panel: input.panel, to: input.to })],
+  }),
+  action({
+    name: 'layout.dock.split',
+    title: "Resize a sidebar's stacked groups",
+    description:
+      "Sets the share (0.15 to 0.85) of a sidebar's height its top group takes while two groups are stacked in it, as dragging the handle between them does.",
+    input: Schema.Struct({ side: DockSide, split: Schema.Number }),
+    messages: input => [Message.ResizedDockStack({ side: input.side, split: input.split })],
   }),
   action({
     name: 'layout.close',

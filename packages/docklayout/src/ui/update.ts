@@ -186,9 +186,18 @@ const documentOf = (model: { readonly layout: Layout }): LayoutDocument => ({ ve
  */
 const tabSelector = (panel: string, phone: boolean) => (phone ? `[data-wb-switch="${panel}"]` : `[data-wb-tab="${panel}"]`)
 
-/** A dock's width resize rides the splitter gesture under a negative path, so the FSM needs no second resize state. */
+/**
+ * A dock's width resize and its stacked groups' resize ride the splitter gesture under negative paths, so the FSM needs
+ * no second resize state.
+ */
 const dockPath = { left: [-1], right: [-2] } as const
-const dockOfPath = (path: ReadonlyArray<number>): DockSide | undefined => (path[0] === -1 ? 'left' : path[0] === -2 ? 'right' : undefined)
+const dockStackPath = { left: [-3], right: [-4] } as const
+const sideOfPath = (path: ReadonlyArray<number>, paths: { readonly left: readonly [number]; readonly right: readonly [number] }): DockSide | undefined => {
+  if (path[0] === paths.left[0]) return 'left'
+  return path[0] === paths.right[0] ? 'right' : undefined
+}
+const dockOfPath = (path: ReadonlyArray<number>) => sideOfPath(path, dockPath)
+const dockStackOfPath = (path: ReadonlyArray<number>) => sideOfPath(path, dockStackPath)
 
 const callbackStream = <A>(register: (emit: (value: A) => void) => () => void): Stream.Stream<A> =>
   Stream.callback<A>(queue =>
@@ -568,6 +577,11 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       const along = message.x - context.startX
       return step({ ...model, gesture, layout: Layouts.resizeDock(model.layout, { side, width: side === 'left' ? start + along : start - along }) })
     }
+    const stacked = dockStackOfPath(context.path)
+    if (gesture.value === 'resizing' && stacked !== undefined && message.extent > 0) {
+      const split = (context.startSizes[0] ?? 0.5) + (message.y - context.startY) / message.extent
+      return step({ ...model, gesture, layout: Layouts.resizeDockStack(model.layout, { side: stacked, split }) })
+    }
     if (gesture.value === 'resizing' && message.extent > 0) {
       const start = { before: context.startSizes[context.index] ?? 0, after: context.startSizes[context.index + 1] ?? 0 }
       const along = branchAt(model.layout.root, context.path)?.orientation === 'column' ? message.y - context.startY : message.x - context.startX
@@ -606,6 +620,9 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     const side = dockOfPath(context.path)
     if (model.gesture.value === 'resizing' && side !== undefined)
       return step({ ...model, gesture, layout: Layouts.resizeDock(model.layout, { side, width: context.startSizes[0] ?? 0 }) })
+    const stacked = dockStackOfPath(context.path)
+    if (model.gesture.value === 'resizing' && stacked !== undefined)
+      return step({ ...model, gesture, layout: Layouts.resizeDockStack(model.layout, { side: stacked, split: context.startSizes[0] ?? 0.5 }) })
     if (model.gesture.value === 'resizing')
       return step({ ...model, gesture, layout: Layouts.setSizes(model.layout, { path: context.path, sizes: context.startSizes }) })
     if (model.gesture.value === 'movingFloat' && context.group !== null && context.startRect !== null)
@@ -728,6 +745,22 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         })
       case 'NudgedDock':
         return commit(model, Layouts.resizeDock(model.layout, { side: message.side, width: Layouts.docksOf(model.layout)[message.side].width + message.delta }))
+      case 'PressedDockStackSplitter':
+        return step({
+          ...model,
+          gesture: stepGesture(model.gesture, {
+            type: 'pressSplitter',
+            path: dockStackPath[message.side],
+            index: 0,
+            x: message.x,
+            y: message.y,
+            sizes: [Layouts.docksOf(model.layout)[message.side].stack?.split ?? 0.5],
+          }),
+        })
+      case 'MovedPanel':
+        return commit(model, Layouts.movePanel(model.layout, { panel: message.panel, to: message.to }))
+      case 'ResizedDockStack':
+        return commit(model, Layouts.resizeDockStack(model.layout, { side: message.side, split: message.split }))
       case 'FocusedGroup':
         return model.layout.active === message.group ? step(model) : commit(model, Layouts.focusGroup(model.layout, { group: message.group }))
       case 'PressedSplitter': {

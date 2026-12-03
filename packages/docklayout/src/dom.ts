@@ -11,6 +11,8 @@ const edgeZone = 0.25
 const foldZone = 0.25
 /** Pixels from the layout border where a drop docks at the layout edge. */
 const rootZone = 24
+/** A dock's top and bottom bands where a drop stacks a new group instead of adding a tab, as a share of its height. */
+const dockStackZone = 1 / 3
 
 const nearestEdge = (fx: number, fy: number): { readonly edge: Edge; readonly distance: number } => {
   const candidates: ReadonlyArray<{ readonly edge: Edge; readonly distance: number }> = [
@@ -35,7 +37,17 @@ const dropTargetAt = (x: number, y: number): DropTarget | null => {
   const rail = hit.closest('[data-wb-dock-side]')
   const side = rail?.getAttribute('data-wb-dock-side')
   if (rail !== null && (side === 'left' || side === 'right')) {
-    const items = [...rail.querySelectorAll('[data-wb-rail-item]')]
+    // A stacked dock's second group draws its own list on the rail (no folders): the pointer over it picks its strip.
+    const stacked = hit.closest('[data-wb-rail-stacked]')
+    const stackedGroup = stacked?.getAttribute('data-wb-rail-stacked')
+    if (stacked !== null && stackedGroup !== null && stackedGroup !== undefined) {
+      const index = [...stacked.querySelectorAll('[data-wb-rail-item]')].filter(item => {
+        const rect = item.getBoundingClientRect()
+        return rect.top + rect.height / 2 < y
+      }).length
+      return { _tag: 'Tab', group: stackedGroup, index }
+    }
+    const items = [...rail.querySelectorAll('[data-wb-rail-item]')].filter(item => item.closest('[data-wb-rail-stacked]') === null)
     const over = hit.closest('[data-wb-rail-item]')
     const onto = over?.getAttribute('data-wb-rail-item')
     if (over !== null && onto !== null && onto !== undefined) {
@@ -61,9 +73,19 @@ const dropTargetAt = (x: number, y: number): DropTarget | null => {
     }).length
     return { _tag: 'Tab', group: stripGroup, index }
   }
-  // A dock's shown panel takes the tab as one more rail item.
-  const dockGroup = hit.closest('[data-wb-dock]')?.getAttribute('data-wb-group')
-  if (dockGroup !== null && dockGroup !== undefined) return { _tag: 'Center', group: dockGroup }
+  // A dock's shown panel takes the tab as one more rail item; on a dock showing one group, its top or bottom band
+  // stacks a new group on that half instead. Each group of a stacked dock takes the tab.
+  const dockPane = hit.closest('[data-wb-dock]')
+  const dockGroup = dockPane?.getAttribute('data-wb-group')
+  const dockSide = dockPane?.getAttribute('data-wb-dock')
+  if (dockPane !== null && dockPane !== undefined && dockGroup !== null && dockGroup !== undefined) {
+    if (dockPane.hasAttribute('data-wb-dock-stacked') || (dockSide !== 'left' && dockSide !== 'right')) return { _tag: 'Center', group: dockGroup }
+    const rect = dockPane.getBoundingClientRect()
+    const fy = (y - rect.top) / rect.height
+    if (fy < dockStackZone) return { _tag: 'DockEdge', side: dockSide, edge: 'top' }
+    if (fy > 1 - dockStackZone) return { _tag: 'DockEdge', side: dockSide, edge: 'bottom' }
+    return { _tag: 'Center', group: dockGroup }
+  }
   const bounds = (root.querySelector('[data-wb-center]') ?? root).getBoundingClientRect()
   const band = nearestEdge((x - bounds.left) / bounds.width, (y - bounds.top) / bounds.height)
   const bandPixels = band.edge === 'left' || band.edge === 'right' ? band.distance * bounds.width : band.distance * bounds.height
@@ -79,8 +101,10 @@ const dropTargetAt = (x: number, y: number): DropTarget | null => {
   return zone.distance < edgeZone ? { _tag: 'Edge', group: groupId, edge: zone.edge } : { _tag: 'Center', group: groupId }
 }
 
-/** The drawn size of the branch at `path` along its orientation (0 when it is not drawn). */
+/** The drawn size of the branch at `path` along its orientation (0 when it is not drawn); `-3` / `-4` are the left / right dock's stack. */
 const branchExtent = (path: ReadonlyArray<number>): number => {
+  const stack = path[0] === -3 ? 'left' : path[0] === -4 ? 'right' : undefined
+  if (stack !== undefined) return document.querySelector(`[data-wb-dock-stack="${stack}"]`)?.getBoundingClientRect().height ?? 0
   const branch = document.querySelector(`[data-wb-branch="${path.join('.')}"]`)
   if (branch === null) return 0
   const rect = branch.getBoundingClientRect()

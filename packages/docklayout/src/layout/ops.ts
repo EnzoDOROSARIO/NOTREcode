@@ -3,7 +3,10 @@ import {
   type Child,
   type Dock,
   type Docks,
+  type DockEdge,
   type DockSide,
+  type DockStack,
+  dockSplitBounds,
   dockWidthBounds,
   type DropTarget,
   emptyDocks,
@@ -40,12 +43,29 @@ const docksOf = (layout: Layout): Docks => layout.docks ?? emptyDocks
 
 const dockSides: ReadonlyArray<DockSide> = ['left', 'right']
 
-/** The side whose dock shows `group`, if it is a dock's group. */
-const dockOf = (layout: Layout, group: GroupId): DockSide | undefined => dockSides.find(side => docksOf(layout)[side].group === group)
+/** A dock's groups, top to bottom: none, its group, or its group and the one stacked above or below it. */
+const dockGroups = (layout: Layout, side: DockSide): ReadonlyArray<GroupId> => {
+  const dock = docksOf(layout)[side]
+  if (dock.group === null) return []
+  if (dock.stack === undefined) return [dock.group]
+  return dock.stack.edge === 'top' ? [dock.stack.group, dock.group] : [dock.group, dock.stack.group]
+}
 
-const dockGroup_ = (layout: Layout, side: DockSide): ReadonlyArray<GroupId> => {
-  const group = docksOf(layout)[side].group
-  return group === null ? [] : [group]
+/** The side whose dock shows `group`, if it is a dock's group (its own or the stacked one). */
+const dockOf = (layout: Layout, group: GroupId): DockSide | undefined => dockSides.find(side => dockGroups(layout, side).includes(group))
+
+/** The group on a stacked dock's `edge` half; `undefined` while the dock shows fewer than two groups. */
+const stackedGroup = (layout: Layout, side: DockSide, edge: DockEdge): GroupId | undefined => {
+  const groups = dockGroups(layout, side)
+  return groups.length < 2 ? undefined : groups[edge === 'top' ? 0 : 1]
+}
+
+/** Sets or removes (`undefined`) the group stacked in a dock. */
+const withStack = (layout: Layout, side: DockSide, stack: DockStack | undefined): Layout => {
+  const docks = docksOf(layout)
+  const { stack: before, ...rest } = docks[side]
+  if (before === stack) return layout
+  return { ...layout, docks: { ...docks, [side]: stack === undefined ? rest : { ...rest, stack } } }
 }
 
 const withDock = (layout: Layout, side: DockSide, change: Partial<Dock>): Layout => {
@@ -77,9 +97,9 @@ const editRail = (layout: Layout, side: DockSide, edit: (dock: Dock) => Dock): L
  * the phone switcher follow.
  */
 const groupOrder = (layout: Layout): ReadonlyArray<GroupId> => [
-  ...dockGroup_(layout, 'left'),
+  ...dockGroups(layout, 'left'),
   ...leaves(layout.root),
-  ...dockGroup_(layout, 'right'),
+  ...dockGroups(layout, 'right'),
   ...layout.floating.map(entry => entry.group),
 ]
 
@@ -138,17 +158,25 @@ const split = (options: { readonly existing: SplitNode; readonly added: GroupId;
 
 const withRoot = (layout: Layout, root: SplitNode | null): Layout => ({ ...layout, root: normalize(root) })
 
+/** Takes `group` out of its dock: a stacked dock losing one of its two groups shows the other alone. */
+const undock = (layout: Layout, side: DockSide, group: GroupId): Layout => {
+  const dock = docksOf(layout)[side]
+  if (dock.stack === undefined) return withDock(layout, side, { group: null })
+  if (dock.stack.group === group) return withStack(layout, side, undefined)
+  return withDock(withStack(layout, side, undefined), side, { group: dock.stack.group })
+}
+
 /** Removes a group wherever it is placed, and the references to it. Its panel records are the caller's to drop. */
 const removeGroup = (layout: Layout, group: GroupId): Layout => {
   const { [group]: _removed, ...groups } = layout.groups
   const root = layout.root === null ? null : normalize(mapLeaf(layout.root, group, () => null))
   const side = dockOf(layout, group)
-  const docked = side === undefined ? layout : withDock(layout, side, { group: null })
+  const docked = side === undefined ? layout : undock(layout, side, group)
   const remaining = [
     ...leaves(root),
     ...layout.floating.filter(entry => entry.group !== group).map(entry => entry.group),
-    ...dockGroup_(docked, 'left'),
-    ...dockGroup_(docked, 'right'),
+    ...dockGroups(docked, 'left'),
+    ...dockGroups(docked, 'right'),
   ]
   return {
     ...docked,
@@ -255,11 +283,20 @@ const placeAt = (layout: Layout, panel: PanelId, to: DropTarget): Layout => {
     }
     case 'Folder':
       return placeInFolder(layout, panel, to)
+    case 'DockEdge': {
+      const half = stackedGroup(layout, to.side, to.edge)
+      if (half !== undefined) return insertTab(layout, { group: half, panel, index: layout.groups[half]?.panels.length ?? 0 })
+      const group = docksOf(layout)[to.side].group
+      return placeInNewGroup(layout, panel, (next, id) => {
+        const shown = withDock(next, to.side, group === null ? { group: id, collapsed: false } : { collapsed: false })
+        return group === null ? shown : withStack(shown, to.side, { group: id, edge: to.edge, split: 0.5 })
+      })
+    }
   }
 }
 
 const targetExists = (layout: Layout, to: DropTarget) => {
-  if (to._tag === 'Root' || to._tag === 'Float' || to._tag === 'Dock') return true
+  if (to._tag === 'Root' || to._tag === 'Float' || to._tag === 'Dock' || to._tag === 'DockEdge') return true
   if (to._tag !== 'Folder') return layout.groups[to.group] !== undefined
   const dock = docksOf(layout)[to.side]
   const group = dock.group === null ? undefined : layout.groups[dock.group]
@@ -273,11 +310,22 @@ const alreadyFolded = (layout: Layout, panel: PanelId, to: Extract<DropTarget, {
   return to.onto === panel || (folder !== undefined && (folder.id === to.onto || folder.panels.includes(to.onto)))
 }
 
-/** A drop on a dock that already shows a group is a drop on that group's strip. */
+/**
+ * A drop on a dock that already shows a group is a drop on that group's strip; a stacked dock's half is its group's
+ * centre; a dock group's top or bottom edge is its dock's half (the keyboard's Split down stacks a sidebar).
+ */
 const resolveDock = (layout: Layout, to: DropTarget): DropTarget => {
-  if (to._tag !== 'Dock') return to
-  const group = docksOf(layout)[to.side].group
-  return group === null ? to : { _tag: 'Tab', group, index: to.index }
+  if (to._tag === 'Dock') {
+    const group = docksOf(layout)[to.side].group
+    return group === null ? to : { _tag: 'Tab', group, index: to.index }
+  }
+  if (to._tag === 'DockEdge') {
+    const half = stackedGroup(layout, to.side, to.edge)
+    return half === undefined ? to : { _tag: 'Center', group: half }
+  }
+  if (to._tag !== 'Edge' || (to.edge !== 'top' && to.edge !== 'bottom')) return to
+  const side = dockOf(layout, to.group)
+  return side === undefined ? to : resolveDock(layout, { _tag: 'DockEdge', side, edge: to.edge })
 }
 
 /**
@@ -293,7 +341,7 @@ const openPanel = (
   const withPanel: Layout = { ...layout, seq: layout.seq + 1, panels: { ...layout.panels, [id]: panel } }
   const fallback: DropTarget = layout.active === null ? { _tag: 'Root', edge: 'right' } : { _tag: 'Center', group: layout.active }
   const to = options.to !== undefined && targetExists(layout, options.to) ? options.to : fallback
-  return placeAt(withPanel, id, to)
+  return placeAt(withPanel, id, resolveDock(layout, to))
 }
 
 const closePanel = (layout: Layout, options: { readonly panel: PanelId }): Layout => {
@@ -358,6 +406,8 @@ const movePanel = (layout: Layout, options: { readonly panel: PanelId; readonly 
   const to = resolveDock(layout, options.to)
   if (source === undefined || !targetExists(layout, to)) return layout
   if (to._tag === 'Folder' && alreadyFolded(layout, options.panel, to)) return layout
+  // Stacking a dock's only tab above or below itself changes nothing, as splitting a one-tab group off itself.
+  if (to._tag === 'DockEdge' && source.panels.length === 1 && dockGroups(layout, to.side).includes(source.id)) return layout
   const side = dockOf(layout, source.id)
   const folded = side !== undefined && Rail.folderOf(docksOf(layout)[side], options.panel) !== undefined
   if ((to._tag === 'Tab' || to._tag === 'Center' || to._tag === 'Edge') && to.group === source.id) {
@@ -497,6 +547,14 @@ const resizeDock = (layout: Layout, options: { readonly side: DockSide; readonly
     ? withDock(layout, options.side, { width: Math.round(Math.min(Math.max(options.width, dockWidthBounds.minimum), dockWidthBounds.maximum)) })
     : layout
 
+/** Sets a stacked dock's top group share of its height, clamped to `dockSplitBounds`. */
+const resizeDockStack = (layout: Layout, options: { readonly side: DockSide; readonly split: number }): Layout => {
+  const stack = docksOf(layout)[options.side].stack
+  if (stack === undefined || !Number.isFinite(options.split)) return layout
+  const split = Math.min(Math.max(options.split, dockSplitBounds.minimum), dockSplitBounds.maximum)
+  return split === stack.split ? layout : withStack(layout, options.side, { ...stack, split })
+}
+
 /** Points a panel at another instance of its kind (the thread a sidebar click shows in the focused thread tab). */
 const retargetPanel = (layout: Layout, options: { readonly panel: PanelId; readonly params: Panel['params']; readonly title?: string }): Layout => {
   const panel = layout.panels[options.panel]
@@ -552,8 +610,10 @@ export const Layouts = {
   mainGroups,
   docksOf,
   dockOf,
+  dockGroups,
   toggleDock,
   resizeDock,
+  resizeDockStack,
   groupOrder,
   panelOrder,
   groupOf,

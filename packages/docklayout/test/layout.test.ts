@@ -242,6 +242,94 @@ describe('docks', () => {
   })
 })
 
+describe('stacked docks', () => {
+  /** The threads list (p0, g1) in the left dock and a thread tab (p2, g3) in the tree. */
+  const shell = () => {
+    const withList = valid(Layouts.openPanel(emptyLayout, { kind: 'threads', to: { _tag: 'Dock', side: 'left', index: 0 } }))
+    return valid(Layouts.openPanel(withList, { kind: 'thread', params: { threadId: 'a' }, to: { _tag: 'Root', edge: 'right' } }))
+  }
+  /** The thread tab dropped on the left dock's bottom half: the list above, the thread below (g4). */
+  const stacked = () => valid(Layouts.movePanel(shell(), { panel: 'p2', to: { _tag: 'DockEdge', side: 'left', edge: 'bottom' } }))
+
+  it('splits a dock into two groups sharing its height, on the half the drop names', () => {
+    const below = stacked()
+    expect(Layouts.docksOf(below).left).toMatchObject({ group: 'g1', stack: { group: 'g4', edge: 'bottom', split: 0.5 } })
+    expect(Layouts.dockGroups(below, 'left')).toEqual(['g1', 'g4'])
+    expect(below.groups['g4']?.panels).toEqual(['p2'])
+    expect(below.root).toBeNull()
+    expect(Layouts.groupOrder(below)).toEqual(['g1', 'g4'])
+    expect(Layouts.dockOf(below, 'g4')).toBe('left')
+    const above = valid(Layouts.movePanel(shell(), { panel: 'p2', to: { _tag: 'DockEdge', side: 'left', edge: 'top' } }))
+    expect(Layouts.dockGroups(above, 'left')).toEqual(['g4', 'g1'])
+    const empty = valid(Layouts.openPanel(emptyLayout, { kind: 'usage', to: { _tag: 'DockEdge', side: 'right', edge: 'bottom' } }))
+    expect(Layouts.docksOf(empty).right).toMatchObject({ group: 'g1' })
+    expect(Layouts.docksOf(empty).right.stack).toBeUndefined()
+  })
+
+  it('adds to the group on that half once two are stacked, and moves tabs between them', () => {
+    const top = valid(Layouts.openPanel(stacked(), { kind: 'usage', to: { _tag: 'DockEdge', side: 'left', edge: 'top' } }))
+    expect(top.groups['g1']?.panels).toEqual(['p0', 'p5'])
+    expect(Layouts.dockGroups(top, 'left')).toEqual(['g1', 'g4'])
+    const moved = valid(Layouts.movePanel(top, { panel: 'p5', to: { _tag: 'DockEdge', side: 'left', edge: 'bottom' } }))
+    expect(moved.groups['g4']?.panels).toEqual(['p2', 'p5'])
+    // The rail's lower list is the bottom group's strip.
+    const back = valid(Layouts.movePanel(moved, { panel: 'p5', to: { _tag: 'Tab', group: 'g1', index: 0 } }))
+    expect(back.groups['g1']?.panels).toEqual(['p5', 'p0'])
+  })
+
+  it("collapses back to one group when a stacked group's last tab closes or leaves", () => {
+    const closed = valid(Layouts.closePanel(stacked(), { panel: 'p2' }))
+    expect(Layouts.docksOf(closed).left).toEqual({ group: 'g1', collapsed: false, width: 264 })
+    // The dock's own group leaving: the stacked one becomes the dock's group.
+    const moved = valid(Layouts.movePanel(stacked(), { panel: 'p0', to: { _tag: 'DockEdge', side: 'left', edge: 'bottom' } }))
+    expect(Layouts.docksOf(moved).left).toEqual({ group: 'g4', collapsed: false, width: 264 })
+    expect(moved.groups['g4']?.panels).toEqual(['p2', 'p0'])
+    const out = valid(Layouts.movePanel(stacked(), { panel: 'p2', to: { _tag: 'Root', edge: 'right' } }))
+    expect(Layouts.dockGroups(out, 'left')).toEqual(['g1'])
+  })
+
+  it("leaves a dock's only tab where it is when dropped on its own dock's half", () => {
+    const layout = shell()
+    expect(Layouts.movePanel(layout, { panel: 'p0', to: { _tag: 'DockEdge', side: 'left', edge: 'top' } })).toBe(layout)
+  })
+
+  it("stacks a sidebar from the keyboard: Split down on a dock's group is its dock's bottom half", () => {
+    const two = valid(Layouts.movePanel(shell(), { panel: 'p2', to: { _tag: 'Dock', side: 'left', index: 1 } }))
+    const split = valid(Layouts.splitActive(two, { edge: 'bottom' }))
+    expect(Layouts.dockGroups(split, 'left')).toEqual(['g1', 'g4'])
+    expect(split.groups['g4']?.panels).toEqual(['p2'])
+    // A side edge on a dock's group still adds a tab: a dock never splits sideways.
+    const side = valid(Layouts.movePanel(split, { panel: 'p2', to: { _tag: 'Edge', group: 'g1', edge: 'right' } }))
+    expect(Layouts.dockGroups(side, 'left')).toEqual(['g1'])
+  })
+
+  it('clamps the split between the stacked groups', () => {
+    expect(Layouts.docksOf(Layouts.resizeDockStack(stacked(), { side: 'left', split: 0.01 })).left.stack?.split).toBe(0.15)
+    expect(Layouts.docksOf(Layouts.resizeDockStack(stacked(), { side: 'left', split: 0.99 })).left.stack?.split).toBe(0.85)
+    const layout = stacked()
+    expect(Layouts.resizeDockStack(layout, { side: 'left', split: Number.NaN })).toBe(layout)
+    expect(Layouts.resizeDockStack(layout, { side: 'left', split: 0.5 })).toBe(layout)
+    expect(Layouts.resizeDockStack(shell(), { side: 'left', split: 0.3 })).toEqual(shell())
+  })
+
+  it('refuses a stack in an empty dock and a stacked group placed twice', () => {
+    const layout = stacked()
+    const left = Layouts.docksOf(layout).left
+    expect(layoutProblem({ ...layout, docks: { ...Layouts.docksOf(layout), left: { ...left, group: null } } })).toBe('an empty dock stacks no group')
+    expect(layoutProblem({ ...layout, docks: { ...Layouts.docksOf(layout), left: { ...left, stack: { group: 'g1', edge: 'top', split: 0.5 } } } })).toBe(
+      'a group is placed twice',
+    )
+  })
+
+  it("keeps a stacked dock's group, half and split through the stored document, and reads a dock saved without one", () => {
+    const layout = valid(Layouts.resizeDockStack(stacked(), { side: 'left', split: 0.3 }))
+    const encoded = JSON.parse(JSON.stringify(Schema.encodeSync(LayoutDocument)({ version: 2, layout, states: {} })))
+    expect(Effect.runSync(Documents.decodeDocument(encoded)).layout.docks?.left.stack).toEqual({ group: 'g4', edge: 'bottom', split: 0.3 })
+    const saved = JSON.parse(JSON.stringify({ version: 2, layout: shell(), states: {} }))
+    expect(Effect.runSync(Documents.decodeDocument(saved)).layout.docks?.left).toEqual({ group: 'g1', collapsed: false, width: 264 })
+  })
+})
+
 /** A small deterministic generator, so a failing sequence reproduces from its seed. */
 const random = (seed: number) => {
   let state = seed
@@ -267,6 +355,7 @@ const randomStep = (layout: Layout, next: (max: number) => number): Layout => {
     { _tag: 'Root', edge },
     { _tag: 'Float', rect: { x: next(5) / 10, y: next(5) / 10, width: 0.3, height: 0.3 } },
     { _tag: 'Dock', side: next(2) === 0 ? 'left' : 'right', index: next(3) },
+    { _tag: 'DockEdge', side: next(2) === 0 ? 'left' : 'right', edge: next(2) === 0 ? 'top' : 'bottom' },
   ]
   const steps: ReadonlyArray<() => Layout> = [
     () => Layouts.openPanel(layout, { kind: 'notes' }),
@@ -284,6 +373,7 @@ const randomStep = (layout: Layout, next: (max: number) => number): Layout => {
     () => Layouts.movePanel(layout, { panel, to: { _tag: 'Dock', side: next(2) === 0 ? 'left' : 'right', index: next(3) } }),
     () => Layouts.toggleDock(layout, { side: next(2) === 0 ? 'left' : 'right' }),
     () => Layouts.resizeDock(layout, { side: 'left', width: 100 + next(700) }),
+    () => Layouts.resizeDockStack(layout, { side: next(2) === 0 ? 'left' : 'right', split: next(10) / 10 }),
   ]
   return (pick(next, steps) ?? (() => layout))()
 }

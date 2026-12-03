@@ -529,6 +529,36 @@ describe('docks', () => {
     send(LayoutMessage.NudgedDock({ side: 'left', delta: 16 }))
     expect(Layouts.docksOf(current().layout).left.width).toBe(280)
   })
+
+  it("drops a tab on the dock's lower half, drags the splitter between the two groups, and restores it on cancel", async () => {
+    const { send, current } = await docked()
+    send(LayoutMessage.PressedTab({ panel: 'p2', x: 300, y: 10, button: 0 }))
+    send(LayoutMessage.PointerMoved({ x: 120, y: 700, target: { _tag: 'DockEdge', side: 'left', edge: 'bottom' }, extent: 0, width: 1000, height: 800 }))
+    send(LayoutMessage.PointerReleased())
+    expect(Layouts.dockGroups(current().layout, 'left')).toEqual(['g1', 'g4'])
+    expect(Layouts.docksOf(current().layout).left.stack?.split).toBe(0.5)
+    send(LayoutMessage.PressedDockStackSplitter({ side: 'left', x: 120, y: 400 }))
+    send(LayoutMessage.PointerMoved({ x: 120, y: 240, target: null, extent: 800, width: 1000, height: 800 }))
+    expect(Layouts.docksOf(current().layout).left.stack?.split).toBeCloseTo(0.3)
+    send(LayoutMessage.GestureCancelled())
+    expect(Layouts.docksOf(current().layout).left.stack?.split).toBe(0.5)
+    send(LayoutMessage.PressedDockStackSplitter({ side: 'left', x: 120, y: 400 }))
+    send(LayoutMessage.PointerMoved({ x: 120, y: 560, target: null, extent: 800, width: 1000, height: 800 }))
+    send(LayoutMessage.PointerReleased())
+    expect(Layouts.docksOf(current().layout).left.stack?.split).toBeCloseTo(0.7)
+    send(LayoutMessage.ResizedDockStack({ side: 'left', split: 0.5 }))
+    expect(Layouts.docksOf(current().layout).left.stack?.split).toBe(0.5)
+    send(LayoutMessage.ClosedTab({ panel: 'p2' }))
+    expect(Layouts.dockGroups(current().layout, 'left'), 'the sidebar is one group again').toEqual(['g1'])
+  })
+
+  it("moves a tab onto a sidebar's top half without a pointer, as page.layout.move does", async () => {
+    const { send, current } = await docked()
+    send(LayoutMessage.MovedPanel({ panel: 'p2', to: { _tag: 'DockEdge', side: 'left', edge: 'top' } }))
+    const [top, bottom] = Layouts.dockGroups(current().layout, 'left')
+    expect(bottom).toBe('g1')
+    expect(current().layout.groups[top ?? '']?.panels).toEqual(['p2'])
+  })
 })
 
 describe('tab keyboard', () => {

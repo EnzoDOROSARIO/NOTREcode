@@ -338,8 +338,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * `+` popovers' contents as a lazy chunk (1 832 B gz, fetched on first open), Organize rail as a lazy child, and the
  * popovers taking the layout's Message constructors from the view, so the lazy chunk shares no module with the first
  * load (the shared `model` chunk had folded 22 kB of the thread view's chunks into the entry).
+ *
+ * Entry 55 100 → 56 000 and initial 354 200 → 355 450 for two groups stacked in a sidebar (owner round 7, G1): 55 075 →
+ * 55 895 and 354 146 → 355 361 B gz measured with `node apps/web/src/bundle-size.ts` on this Mac (Node 24.11). All of it
+ * is the layout's first frame (see `packages/docklayout/test/bundle-size.ts`, +1 356 B): a stored stacked sidebar draws
+ * its two panes, their handle and the second rail list at boot, and the document's `stack` decodes with it; the drop
+ * zones' DOM reads stay in the lazy `dom.ts`.
  */
-export const webBudgets = { entryGzipBytes: 55_100, initialGzipBytes: 354_200 } as const
+export const webBudgets = { entryGzipBytes: 56_000, initialGzipBytes: 355_450 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

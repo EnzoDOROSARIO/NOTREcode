@@ -1,4 +1,4 @@
-import { DockSide, DropTarget, type Panel, type RailEdit, Rails } from '@maocode/docklayout/tree'
+import { DockSide, DropTarget, Layouts, type Panel, type RailEdit, Rails } from '@maocode/docklayout/tree'
 import { GroupAction, LayoutMessage } from '@maocode/docklayout/ui/model'
 import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
 import type { PageCommand, PanelPlacement } from '@maocode/runtime-contracts/ui'
@@ -1097,8 +1097,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       if ((call.model.threads[tab.id]?.threadView.threadId || ShellLayout.threadOf(tab)) === '')
         return 'The new-thread page has no title yet: send its first message, then edit the title.'
       const group = Object.values(call.model.panels.layout.groups).find(candidate => candidate.panels.includes(tab.id))
-      const docks = call.model.panels.layout.docks
-      if (group !== undefined && (docks?.left.group === group.id || docks?.right.group === group.id))
+      if (group !== undefined && Layouts.dockOf(call.model.panels.layout, group.id) !== undefined)
         return 'A sidebar tab shows no title to edit: move it to the main area (page.tab.layout with toMain), or run page.thread.rename.'
       return [call.m.BeganTabTitle({ panel: tab.id })]
     },
