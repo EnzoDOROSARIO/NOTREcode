@@ -2,7 +2,7 @@ import { ModelId, ReasoningEffort } from '@maocode/models/contracts'
 import { Schema } from 'effect'
 import { QuestionsOptions } from './question-contracts.ts'
 import { TurnSummaryOptions } from './turn-summary-contracts.ts'
-import { AgentApprovalMode, AgentMode } from './contracts.ts'
+import { AgentApprovalMode, AgentMode, AgentTone } from './contracts.ts'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
@@ -43,7 +43,20 @@ type DeferThreshold = typeof DeferThreshold.Type
 /** A named agent as configured. Omitted fields take the plugin defaults. */
 const AgentDefinition = Schema.Struct({
   id: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/)),
+  /** What people read in lists, the `@` menu and mention cards; default: the id. */
+  name: Schema.optionalKey(Schema.String),
+  /** The icon drawn on the agent's colour tile (a name the Agents panel offers: `bot`, `search`…); default: the name's first letter. */
+  glyph: Schema.optionalKey(Schema.String),
+  tone: Schema.optionalKey(AgentTone),
+  /** `false`: the `@` menu and mentions leave the agent out; a turn that names it still runs. Default true. */
+  enabled: Schema.optionalKey(Schema.Boolean),
   description: Schema.optionalKey(Schema.String),
+  /** The agent's standing brief, appended to its system prompt after a blank line. */
+  instructions: Schema.optionalKey(Schema.String),
+  /** The effort its turns ask for when the run names none; wins over `reasoningEffort`. */
+  reasoningEffort: Schema.optionalKey(ReasoningEffort),
+  /** The agent preset (`agentPresets.list`) its threads run with when the thread chose none. */
+  preset: Schema.optionalKey(Schema.String),
   model: Schema.optionalKey(ModelId),
   systemPrompt: Schema.optionalKey(Schema.String),
   /** Operation ids the agent may call as tools. Streaming operations are never offered. */

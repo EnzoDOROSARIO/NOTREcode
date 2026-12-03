@@ -19,13 +19,14 @@ const filterTools = (agent: ResolvedAgent, operationIds: ReadonlyArray<string>) 
 
 /**
  * The preset a thread's next turn runs with, when a presets plugin is loaded; `undefined` without one or without a
- * preset, so such a thread builds exactly the prompt and tools it did before presets existed.
+ * preset, so such a thread builds exactly the prompt and tools it did before presets existed. `agentPreset` is the one
+ * the agent names: it applies where the thread chose none.
  */
-const presetFor = (threadId: string) =>
+const presetFor = (threadId: string, agentPreset?: string) =>
   Effect.gen(function* () {
     if (!(yield* registered(agentPresetsResolve.id))) return undefined
     const kernel = yield* Kernel
-    const resolution = yield* kernel.invoke(agentPresetsResolve, { threadId })
+    const resolution = yield* kernel.invoke(agentPresetsResolve, agentPreset === undefined ? { threadId } : { threadId, agentPreset })
     return resolution.preset ?? undefined
   }).pipe(
     Effect.catchTag('PresetResolveFailed', error => Effect.fail(new AgentLoopFailure({ message: error.message, hint: error.hint }))),

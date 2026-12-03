@@ -57,10 +57,11 @@ export const PresetResolution = Schema.Struct({
   /** `null`: no preset applies and the thread runs exactly as without the presets plugin. */
   preset: Schema.NullOr(PresetOverlay),
   /**
-   * `thread`: the thread's own preset; `default`: the installation's (or project's) default; `opted-out`: the thread
-   * chose no preset, even though a default may exist; `none`: nothing is chosen anywhere.
+   * `thread`: the thread's own preset; `agent`: the one the thread's agent names (the thread chose none); `default`: the
+   * installation's (or project's) default; `opted-out`: the thread chose no preset, even though a default may exist;
+   * `none`: nothing is chosen anywhere.
    */
-  selectedBy: Schema.Literals(['thread', 'default', 'opted-out', 'none']),
+  selectedBy: Schema.Literals(['thread', 'agent', 'default', 'opted-out', 'none']),
   /** Where the preset was read from: `home`, `project`, `config` or `builtin`. */
   source: Schema.NullOr(Schema.String),
 })
@@ -82,7 +83,11 @@ export const agentPresetsResolve = defineOperation({
   kind: 'query',
   description:
     "The agent preset a thread's next turn runs with (its own, else the installation default), as the agent loop applies it: role prompt, model, tool policy, approvals and step cap. Read-only.",
-  input: Schema.Struct({ threadId: Schema.optionalKey(Schema.String) }),
+  input: Schema.Struct({
+    threadId: Schema.optionalKey(Schema.String),
+    /** The preset the thread's agent names: it wins over the default, never over the thread's own choice. */
+    agentPreset: Schema.optionalKey(Schema.String),
+  }),
   output: PresetResolution,
   error: PresetResolveFailed,
 })

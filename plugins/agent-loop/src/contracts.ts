@@ -60,8 +60,30 @@ export const AgentModelCatalog = Schema.Struct({
 })
 export type AgentModelCatalog = typeof AgentModelCatalog.Type
 
+/**
+ * An agent's identity colour: one of the six identity slots the theme paints (`agent-1` … `agent-6`), so a new theme
+ * recolours the agent. Absent: the slot its id hashes to.
+ */
+export const AgentTone = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 5 }))
+
 export const AgentInfo = Schema.Struct({
   id: Schema.String,
+  /**
+   * Identity, as the agent directory shows it. The native loop always answers them; an agent another runtime serves may
+   * leave them out, and a reader then falls back to the id, its first letter, the id's hashed tone and on.
+   */
+  name: Schema.optionalKey(Schema.String),
+  glyph: Schema.optionalKey(Schema.String),
+  tone: Schema.optionalKey(Schema.NullOr(AgentTone)),
+  /** `false`: the `@` menu and mentions leave it out; a turn that names it still runs. */
+  enabled: Schema.optionalKey(Schema.Boolean),
+  /** The standing brief appended to `systemPrompt` (which already includes it). */
+  instructions: Schema.optionalKey(Schema.String),
+  reasoningEffort: Schema.optionalKey(Schema.NullOr(ReasoningEffort)),
+  /** The agent preset its threads run with when the thread chose none. */
+  preset: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** True when the agent names its own model; false when `model` is the loop's `defaultModel`. */
+  modelPinned: Schema.optionalKey(Schema.Boolean),
   description: Schema.String,
   model: Schema.NullOr(Schema.String),
   systemPrompt: Schema.String,

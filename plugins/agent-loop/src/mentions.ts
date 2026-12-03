@@ -69,6 +69,7 @@ const agentBlock = (target: string) =>
     const agents = yield* kernel.invoke(agentsList, {}).pipe(Effect.orElseSucceed(() => []))
     const agent = agents.find(candidate => candidate.id === target)
     if (agent === undefined) return `${token} — no agent with this id; list them with agents.list.`
+    if (agent.enabled === false) return `${token} — this agent is turned off, so mentions do not reach it; turn it on in the Agents panel (agents.enable).`
     const model = agent.model === null ? '' : ` (model ${agent.model})`
     return `${token} "${agent.description}"${model} — not a participant of this thread. To hand it work, call agent.delegate with agent: "${agent.id}".`
   })

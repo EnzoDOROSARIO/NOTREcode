@@ -1,6 +1,7 @@
 import { Effect } from 'effect'
 import { type AgentApprovalMode, type AgentMode, AgentModelMissing, AgentNotFound } from './contracts.ts'
 import type { PresetToolPolicy } from './seams.ts'
+import type { ReasoningEffort } from '@maocode/models/contracts'
 import type { AgentLoopSettings, CompactionSettings, DeferredMode, EditFormat } from './settings-contracts.ts'
 
 const defaultAgentId = 'default'
@@ -65,8 +66,23 @@ const defaultSystemPrompt = [
   'When you name a revision, write it as `jj:<change id>` in inline code: the user opens it from there.',
 ].join(' ')
 
+/** The brief opens after the system prompt, the way a preset's role prompt does (`AgentPresets.withPreset`). */
+const withInstructions = (systemPrompt: string, instructions: string) =>
+  instructions.trim() === '' ? systemPrompt : `${systemPrompt}\n\n${instructions.trim()}`
+
 export interface ResolvedAgent {
   readonly id: string
+  readonly name: string
+  readonly glyph: string
+  readonly tone: number | undefined
+  readonly enabled: boolean
+  /** The standing brief, already appended to `systemPrompt`. */
+  readonly instructions: string
+  readonly reasoningEffort: ReasoningEffort | undefined
+  /** The preset id the agent names for threads that chose none; `preset` below is the one a turn resolved. */
+  readonly presetId: string | undefined
+  /** The agent names its own model, rather than following `defaultModel`. */
+  readonly modelPinned: boolean
   readonly description: string
   readonly model: string | undefined
   readonly systemPrompt: string
@@ -145,9 +161,17 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
   const definitions = configured.some(agent => agent.id === defaultAgentId) ? configured : [{ id: defaultAgentId }, ...configured]
   const agents: ReadonlyArray<ResolvedAgent> = definitions.map(definition => ({
     id: definition.id,
+    name: definition.name ?? (definition.id === defaultAgentId ? 'maocode' : definition.id),
+    glyph: definition.glyph ?? '',
+    tone: definition.tone,
+    enabled: definition.enabled ?? true,
+    instructions: definition.instructions ?? '',
+    reasoningEffort: definition.reasoningEffort,
+    presetId: definition.preset,
+    modelPinned: definition.model !== undefined,
     description: definition.description ?? (definition.id === defaultAgentId ? 'The default coding agent.' : definition.id),
     model: definition.model ?? settings.defaultModel,
-    systemPrompt: definition.systemPrompt ?? defaultSystemPrompt,
+    systemPrompt: withInstructions(definition.systemPrompt ?? defaultSystemPrompt, definition.instructions ?? ''),
     tools: definition.tools ?? defaultTools,
     approvalMode: definition.approvalMode ?? 'inherit',
     maxSteps: definition.maxSteps ?? maxSteps,

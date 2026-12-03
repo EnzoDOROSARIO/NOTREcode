@@ -256,7 +256,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
       const turnChoice = (input: { readonly threadId: string; readonly agent: ResolvedAgent; readonly requested: string | undefined }) =>
         Effect.gen(function* () {
           const overrides = yield* ThreadSettings.overrides(input.threadId)
-          const preset = yield* AgentPresets.presetFor(input.threadId)
+          const preset = yield* AgentPresets.presetFor(input.threadId, input.agent.presetId)
           const model = yield* modelFor(input.agent, input.requested ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
           return { preset, model }
         })
@@ -348,6 +348,14 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           )
           const info: AgentInfo = {
             id: agent.id,
+            name: agent.name,
+            glyph: agent.glyph,
+            tone: agent.tone ?? null,
+            enabled: agent.enabled,
+            instructions: agent.instructions,
+            reasoningEffort: agent.reasoningEffort ?? null,
+            preset: agent.presetId ?? null,
+            modelPinned: agent.modelPinned,
             description: agent.description,
             model: agent.model ?? null,
             systemPrompt: agent.systemPrompt,
@@ -520,11 +528,9 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               const kernel = yield* Kernel
               // The prompt this thread's next turn would send: its own agent, model, mode and compaction settings.
               const overrides = yield* ThreadSettings.overrides(input.threadId)
-              const preset = yield* AgentPresets.presetFor(input.threadId)
-              const agent = AgentPresets.withPreset(
-                ThreadSettings.agentFor(yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent)), overrides),
-                preset,
-              )
+              const named = ThreadSettings.agentFor(yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent)), overrides)
+              const preset = yield* AgentPresets.presetFor(input.threadId, named.presetId)
+              const agent = AgentPresets.withPreset(named, preset)
               const model = yield* modelFor(agent, input.model ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
               const thread = yield* kernel.invoke(threadsGet, { thread: input.threadId })
               const { prompt, messages } = yield* assemblePrompt({
@@ -569,8 +575,9 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           run: input =>
             Effect.gen(function* () {
               const overrides = yield* ThreadSettings.overrides(input.threadId)
-              const preset = yield* AgentPresets.presetFor(input.threadId)
-              const agent = AgentPresets.withPreset(yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent)), preset)
+              const named = yield* settings.agent(input.agent ?? Option.getOrUndefined(overrides.agent))
+              const preset = yield* AgentPresets.presetFor(input.threadId, named.presetId)
+              const agent = AgentPresets.withPreset(named, preset)
               const model = yield* modelFor(agent, input.model ?? Option.getOrUndefined(overrides.model) ?? preset?.model ?? undefined)
               return yield* compactThread({
                 threadId: input.threadId,

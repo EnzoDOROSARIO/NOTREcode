@@ -72,6 +72,22 @@ interface Bound {
   readonly selectedBy: PresetResolution['selectedBy']
 }
 
+const clearDefault = 'Or clear the default with mao presets set none.'
+/** What a missing preset's refusal offers besides creating it, by who chose it. */
+const presetRecovery = {
+  thread: 'Or follow the default with mao presets set inherit <thread>, or run without a preset with mao presets set none <thread>.',
+  agent: "Or pick another tool preset for the agent in the Agents panel (agents.save), or set the thread's own with mao presets set <id> <thread>.",
+  default: clearDefault,
+  'opted-out': clearDefault,
+  none: clearDefault,
+} satisfies Record<PresetResolution['selectedBy'], string>
+
+/** Whose preset a refusal names. */
+const presetOwner = { thread: "thread's", agent: "agent's", default: 'default', 'opted-out': 'default', none: 'default' } satisfies Record<
+  PresetResolution['selectedBy'],
+  string
+>
+
 export interface AgentPresetsDependencies {
   /** Where the file layers are; default: `runtime.info` per call (home, project and its trust). */
   readonly locations?: Effect.Effect<PresetLocations, never, Kernel>
@@ -170,9 +186,9 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
           return bindingOf(Option.getOrUndefined(decodeChoice(resolved.value)), resolved.source === 'thread')
         })
 
-      const resolve = (threadId: string | undefined) =>
+      const resolve = (threadId: string | undefined, agentPreset: string | undefined) =>
         Effect.gen(function* () {
-          const bound = yield* binding(threadId).pipe(
+          const chosen = yield* binding(threadId).pipe(
             Effect.mapError(
               error =>
                 new PresetResolveFailed({
@@ -182,6 +198,9 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
                 }),
             ),
           )
+          // The agent's own preset stands in for the default, never for the thread's own choice (a preset or `none`).
+          const ownChoice = chosen.selectedBy === 'thread' || chosen.selectedBy === 'opted-out'
+          const bound: Bound = agentPreset === undefined || ownChoice ? chosen : { id: agentPreset, selectedBy: 'agent' }
           if (bound.id === null) return { threadId: threadId ?? null, preset: null, selectedBy: bound.selectedBy, source: null } satisfies PresetResolution
           const id = bound.id
           const { found } = yield* find(id).pipe(
@@ -189,8 +208,8 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
               error =>
                 new PresetResolveFailed({
                   preset: id,
-                  message: `the ${bound.selectedBy === 'thread' ? "thread's" : 'default'} agent preset ${id} does not exist`,
-                  hint: `${error.hint} ${bound.selectedBy === 'thread' ? 'Or follow the default with mao presets set inherit <thread>, or run without a preset with mao presets set none <thread>.' : 'Or clear the default with mao presets set none.'}`,
+                  message: `the ${presetOwner[bound.selectedBy]} agent preset ${id} does not exist`,
+                  hint: `${error.hint} ${presetRecovery[bound.selectedBy]}`,
                 }),
             ),
           )
@@ -265,11 +284,11 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
           if (invocation.participant.kind !== 'agent') return Verdict.allow
           if (input.threadId === undefined)
             return Verdict.ask(`agent ${invocation.participant.id} wants to change the installation's default agent preset; only a person can`)
-          const current = yield* resolve(input.threadId)
+          const current = yield* resolve(input.threadId, undefined)
           // What the thread would run with after the switch: the default for `inherit`, nothing for `none`.
           const next =
             input.preset === 'inherit'
-              ? (yield* resolve(undefined)).preset
+              ? (yield* resolve(undefined, undefined)).preset
               : input.preset === 'none'
                 ? null
                 : PresetPolicy.overlayOf((yield* find(input.preset)).found)
@@ -332,7 +351,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
             }),
         }),
         contribute(agentPresetsShow).impl({ name: 'files', strength: 'default', run: input => written(input.id) }),
-        contribute(agentPresetsResolve).impl({ name: 'files', strength: 'default', run: input => resolve(input.threadId) }),
+        contribute(agentPresetsResolve).impl({ name: 'files', strength: 'default', run: input => resolve(input.threadId, input.agentPreset) }),
         contribute(agentPresetsCreate).impl({
           name: 'files',
           strength: 'default',

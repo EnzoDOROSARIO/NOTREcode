@@ -312,8 +312,9 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
     const as = agentInvocation({ agent, user, threadId: input.threadId, project, correlationId: runId })
     const compaction = ThreadSettings.compactionFor(deps.settings, overrides)
     const mode = ThreadSettings.modeFor(deps.settings, overrides)
-    // The caller's own effort wins for this run; otherwise one read of the thread, project and installation layers.
-    const reasoningEffort = input.reasoningEffort ?? (yield* ThreadSettings.reasoningEffortFor(input.threadId))
+    // The caller's own effort wins for this run, then the agent's own; otherwise one read of the thread, project and
+    // installation layers.
+    const reasoningEffort = input.reasoningEffort ?? agent.reasoningEffort ?? (yield* ThreadSettings.reasoningEffortFor(input.threadId))
     const cache = deps.settings.promptCache
     const promptOptions = {
       threadId: input.threadId,

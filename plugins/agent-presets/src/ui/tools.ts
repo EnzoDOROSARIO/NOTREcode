@@ -26,7 +26,7 @@ const Tools = Schema.Union([
 const Entry = Schema.Struct({ id: Schema.String, name: Schema.String, description: Schema.String, tools: Schema.NullOr(Tools) })
 type Entry = typeof Entry.Type
 
-const SelectedBy = Schema.Literals(['thread', 'default', 'opted-out', 'none'])
+const SelectedBy = Schema.Literals(['thread', 'agent', 'default', 'opted-out', 'none'])
 
 export const Message = UiSchema.TaggedEnum({
   Loaded: {
