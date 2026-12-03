@@ -8,7 +8,7 @@ import { Effect, Fiber, FileSystem, Path, Ref, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { callsUntil, frameMatching } from './screen-frames.ts'
+import { atScratch, callsUntil, frameMatching } from './screen-frames.ts'
 
 /**
  * Dogfood order G15: a saved reference literally named `empty`. `/references` marks an installation with nothing saved
@@ -22,17 +22,17 @@ import { callsUntil, frameMatching } from './screen-frames.ts'
 
 const artifacts = process.env['MAOCODE_SCREENSHOTS'] === '1'
 
-/** The directory behind the reference named `empty`; it is read in place, so nothing ever deletes it. */
-const scratchRoot = '/tmp/maocode-tui-ref-sentinel'
-const outside = `${scratchRoot}/outside`
-
+/**
+ * The directory behind the reference named `empty`; it is read in place, so the plugin never deletes it. A scoped temp
+ * root under TMPDIR, removed with the test's scope.
+ */
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  yield* fs.remove(scratchRoot, { recursive: true }).pipe(Effect.ignore)
-  // Removed with the test's scope: the run's leak check fails on a /tmp/maocode-* directory the run left behind.
-  yield* Effect.addFinalizer(() => fs.remove(scratchRoot, { recursive: true }).pipe(Effect.ignore))
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-ref-sentinel-' })
+  const outside = path.join(root, 'outside')
   yield* fs.makeDirectory(path.join(outside, 'lib'), { recursive: true })
+  return { root, outside }
 })
 
 interface Call {
@@ -92,7 +92,7 @@ describe('a saved reference named `empty`', () => {
     'attaches, detaches and is removed under its own name, while an empty list keeps its own row',
     () =>
       Effect.gen(function* () {
-        yield* scratch
+        const dirs = yield* scratch
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
         const home = yield* scratchHome(config)
         const connection = localConnection({
@@ -104,7 +104,7 @@ describe('a saved reference named `empty`', () => {
         })
         yield* Effect.addFinalizer(() => connection.close)
         // The name a person types: `ReferenceName` permits it, so the screen has to keep it apart from its own empty row.
-        yield* connection.invokeEncoded('references.save', { name: 'empty', source: outside })
+        yield* connection.invokeEncoded('references.save', { name: 'empty', source: dirs.outside })
         const thread = yield* connection.invoke(threadsCreate, { title: 'Read the outside source' })
         /** The names attached to the open thread, read through the operation the screen itself reads. */
         const attached = () =>
@@ -131,7 +131,7 @@ describe('a saved reference named `empty`', () => {
         yield* term.press('return')
         const opened = yield* frameMatching(frames, seen => inScreen(seen) && keysOf(seen).length === 1, 'the saved reference')
         assert.include(opened.text, '○ empty', 'the row is the saved reference, marked as not attached')
-        assert.include(opened.text, `directory · ${outside}`, 'the row says what the reference is and where it lives')
+        assert.include(atScratch(opened, dirs.root), 'directory · <scratch>/outside', 'the row says what the reference is and where it lives')
         assert.include(opened.text, 'References · 1', 'one saved reference, not the empty list')
         yield* record('sentinel-listed-80x24', opened)
 
@@ -176,7 +176,7 @@ describe('a saved reference named `empty`', () => {
         yield* callsUntil(calls, 3, 'references.remove call')
         yield* record('sentinel-removed-80x24', removed)
         const fs = yield* FileSystem.FileSystem
-        assert.isTrue(yield* fs.exists(outside), 'a directory reference is read in place: removing it never deletes the directory')
+        assert.isTrue(yield* fs.exists(dirs.outside), 'a directory reference is read in place: removing it never deletes the directory')
 
         // Back on the list, nothing is saved: the empty row is back, and `a` answers with the setup hint, not a thread.
         yield* term.press('escape')

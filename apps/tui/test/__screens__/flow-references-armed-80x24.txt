@@ -4,8 +4,8 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ References · 2 ─────────────────────────────────────────────────────────┐ │
-│ │ › ○ upstream directory · /tmp/maocode-tui-refs/src/upstream              │ │
-│ │   ○ vendor   directory · /tmp/maocode-tui-refs/src/vendor/api            │ │
+│ │ › ○ upstream directory · <scratch>/src/upstream                          │ │
+│ │   ○ vendor   directory · <scratch>/src/vendor/api                        │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │ press x again to run it · any other key cancels                          │ │

@@ -4,13 +4,9 @@ import { localConnection } from '@maocode/sdk'
 import { skillsPlugin } from '@maocode/skills'
 import { Effect, Fiber, FileSystem, Path, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
-import { view } from '../src/app/view.ts'
-import { darkTheme } from '../src/app/theme.ts'
-import { maskLease } from '../src/replay/frames.ts'
-import { Canvas } from '../src/render/screen.ts'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { frameMatching } from './screen-frames.ts'
+import { atScratch, frameMatching } from './screen-frames.ts'
 
 /**
  * The Skills screen (VISION, the TUI half of rank 7): `/skills` lists what this installation and project offer, Enter
@@ -45,17 +41,6 @@ const scratch = Effect.gen(function* () {
   )
   return { root, installed, harness }
 })
-
-/**
- * The body view prints the skill's folder, whose length depends on TMPDIR: the frame is drawn again with the root
- * written `<scratch>`, so the snapshot is the same text on every machine.
- */
-const atScratch = (seen: Seen, root: string): string => {
-  const overlay = seen.model.overlay
-  if (overlay._tag !== 'OpResult') return seen.text
-  const model = { ...seen.model, overlay: { ...overlay, text: overlay.text.replaceAll(root, '<scratch>') } }
-  return maskLease(Canvas.toPlainText(view(model, darkTheme).screen))
-}
 
 const snapshot = (name: string, seen: Seen, text = seen.text) =>
   Effect.promise(() => expect(text).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))

@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ References · 1 ─────────────────────────────────────────────────────────┐ │
-│ │ › ○ upstream directory · /tmp/maocode-tui-refs/src/upstream              │ │
+│ │ › ○ upstream directory · <scratch>/src/upstream                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

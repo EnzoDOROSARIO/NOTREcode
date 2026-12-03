@@ -4,13 +4,13 @@
 │ │                                                                          │ │
 │ │ paste this line:                                                         │ │
 │ │ env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u                      │ │
-│ │ CLAUDE_CODE_OAUTH_TOKEN                                                  │ │
-│ │ CLAUDE_CONFIG_DIR=/tmp/maocode-tui-accounts-profiles/claude/claude-max   │ │
+│ │ CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR=<scratch>/claude/claude-max    │ │
 │ │ claude auth login                                                        │ │
 │ │                                                                          │ │
 │ │ Run this on this machine, finish the sign-in, then check with            │ │
 │ │ accounts.status. Opens the Claude sign-in page; add --console to bill an │ │
 │ │ Anthropic Console organization instead of the subscription.              │ │
+│ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

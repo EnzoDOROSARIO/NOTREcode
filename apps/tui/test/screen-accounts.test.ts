@@ -3,11 +3,11 @@ import { type AccountView, accountsList, accountsOperations, accountsRefresh, ac
 import { assert, describe, expect, it } from '@effect/vitest'
 import { contribute, definePlugin } from '@maocode/kernel'
 import { localConnection } from '@maocode/sdk'
-import { Effect, Fiber, Ref, type Schema, type Scope } from 'effect'
+import { Effect, Fiber, FileSystem, Ref, type Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
-import { frameMatching } from './screen-frames.ts'
+import { atScratch, frameMatching } from './screen-frames.ts'
 
 /**
  * The Accounts screen (`plans/ui-parity.md` T2.3): every AI account with its signed-in state and plan quota, `s` for the
@@ -18,16 +18,11 @@ import { frameMatching } from './screen-frames.ts'
  * CLI's answer as a person would see it, without this machine's own logins deciding the test.
  */
 
-const snapshot = (name: string, seen: Seen) =>
-  Effect.promise(() => expect(seen.text).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))
+const snapshot = (name: string, seen: Seen, text = seen.text) =>
+  Effect.promise(() => expect(text).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))
 
 const settled = (seen: Seen) => seen.model.connection === 'ready'
 
-/**
- * A fixed profiles root, not the temp home: the login line it prints is what the user copies, so pinning it keeps the
- * frame a plain-text snapshot. Only this test uses the directory, and a CLI login is never created there.
- */
-const profilesRoot = '/tmp/maocode-tui-accounts-profiles'
 const screenOf = (seen: Seen) => (seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'accounts' ? seen.model.overlay : undefined)
 const inScreen = (seen: Seen) => (screenOf(seen)?.rows.length ?? 0) > 0 && settled(seen)
 const shows = (seen: Seen, text: string) => seen.model.overlay._tag === 'OpResult' && seen.text.includes(text) && settled(seen)
@@ -48,7 +43,7 @@ const claudeMax: AccountView = {
     kind: 'claude',
     displayName: 'Claude Max',
     host: 'local',
-    profileDir: `${profilesRoot}/claude/claude-max`,
+    profileDir: '/profiles/claude/claude-max',
     secret: null,
     provider: null,
     enabled: true,
@@ -122,6 +117,9 @@ describe('the accounts screen', () => {
     () =>
       Effect.gen(function* () {
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
+        // The profiles root, removed after the connection closes (its finalizer runs last). The login line prints it and
+        // its length depends on TMPDIR, so the snapshot folds it to `<scratch>`.
+        const profilesRoot = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'maocode-tui-accounts-profiles-' })
         const connection = localConnection({
           home,
           project: null,
@@ -157,11 +155,12 @@ describe('the accounts screen', () => {
         // assertion reads the whole line back from the frame before the wrap.
         yield* term.type('l')
         const login = yield* frameMatching(frames, seen => shows(seen, 'paste this line:'), 'the login instructions')
-        const line = login.text.replaceAll('│', ' ').replaceAll('\n', ' ').replace(/\s+/gu, ' ')
-        assert.include(line, `CLAUDE_CONFIG_DIR=${profilesRoot}/claude/claude-max claude auth login`)
+        const folded = atScratch(login, profilesRoot)
+        const line = folded.replaceAll('│', ' ').replaceAll('\n', ' ').replace(/\s+/gu, ' ')
+        assert.include(line, 'CLAUDE_CONFIG_DIR=<scratch>/claude/claude-max claude auth login')
         assert.include(login.text, 'claude-max · local')
         assert.include(login.text, 'accounts.status', 'the instructions name the next step')
-        yield* snapshot('accounts-login', login)
+        yield* snapshot('accounts-login', login, folded)
 
         // Esc back to the screen, then `a` twice: adopting runs a real detection of the CLIs on this machine and answers
         // with what it added, so the text is asserted, not snapshotted (this machine's logins are not the test's).
