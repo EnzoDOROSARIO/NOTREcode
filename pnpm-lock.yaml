@@ -1899,6 +1899,9 @@ importers:
       '@maocode/tui-mcp':
         specifier: workspace:*
         version: link:../../plugins/tui-mcp
+      '@maocode/tweet-context':
+        specifier: workspace:*
+        version: link:../../plugins/tweet-context
       '@maocode/web-app':
         specifier: workspace:*
         version: link:../../plugins/web-app
@@ -6774,6 +6777,51 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/tweet-context:
+    dependencies:
+      '@maocode/artifacts':
+        specifier: workspace:*
+        version: link:../artifacts
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/tools-core':
+        specifier: workspace:*
+        version: link:../tools-core
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/tweet-context/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/artifacts':
+        specifier: workspace:*
+        version: link:../../artifacts
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
+      '@maocode/tools-core':
+        specifier: workspace:*
+        version: link:../../tools-core
+      '@maocode/tweet-context':
+        specifier: workspace:*
+        version: link:..
       effect:
         specifier: 'catalog:'
         version: 4.1.5

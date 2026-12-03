@@ -1,0 +1,39 @@
+{
+  "name": "@maocode/tweet-context",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./contracts": "./src/contracts.ts",
+    "./config": "./src/config.ts"
+  },
+  "dependencies": {
+    "@maocode/artifacts": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/mcp": "workspace:*",
+    "@maocode/tools-core": "workspace:*",
+    "effect": "catalog:"
+  },
+  "maocode": {
+    "id": "tweet-context",
+    "name": "Tweet context",
+    "description": "tweets.context (a public X post with its photos, quote, same-author thread and sampled video frames) and animations.frames (the timing and key frames of a local video or GIF), with images stored as artifacts for vision models.",
+    "capabilities": {
+      "operations": [
+        "tweets.*",
+        "animations.*"
+      ],
+      "permissions": [
+        "net",
+        "process",
+        "fs"
+      ],
+      "access": {
+        "net": true
+      }
+    }
+  }
+}

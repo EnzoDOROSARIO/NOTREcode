@@ -1,0 +1,384 @@
+{
+  "status": {
+    "type": "status",
+    "url": "https://x.com/preetsuthar17/status/2111694212857266430",
+    "id": "2111694212857266430",
+    "text": "agent's test runs/results block from hextaui.\n\nhttps://hextaui.com/blocks",
+    "raw_text": {
+      "text": "agent's test runs/results block from hextaui.\n\nhttps://t.co/3atL7FYO2S https://t.co/y28xeUzZ5N",
+      "display_text_range": [0, 70],
+      "facets": [
+        {
+          "type": "url",
+          "indices": [47, 70],
+          "original": "https://t.co/3atL7FYO2S",
+          "replacement": "https://hextaui.com/blocks",
+          "display": "hextaui.com/blocks"
+        },
+        {
+          "type": "media",
+          "indices": [71, 94],
+          "id": "2111694052462858240",
+          "display": "pic.x.com/y28xeUzZ5N",
+          "original": "https://t.co/y28xeUzZ5N",
+          "replacement": "https://x.com/preetsuthar17/status/2111694212857266430/video/1"
+        }
+      ]
+    },
+    "author": {
+      "screen_name": "preetsuthar17",
+      "url": "https://x.com/preetsuthar17",
+      "id": "1695470925737865216",
+      "followers": 4368,
+      "following": 286,
+      "likes": 10661,
+      "media_count": 2329,
+      "statuses": 10417,
+      "name": "Preet Suthar",
+      "description": "design engineer.",
+      "raw_description": {
+        "text": "design engineer.",
+        "facets": []
+      },
+      "location": "",
+      "banner_url": "",
+      "avatar_url": "https://pbs.twimg.com/profile_images/2026177824504393728/4lLiBRGg_200x200.jpg",
+      "joined": "Sat Aug 26 16:19:10 +0000 2023",
+      "protected": false,
+      "website": {
+        "url": "https://preetsuthar.me",
+        "display_url": "preetsuthar.me"
+      },
+      "verification": {
+        "verified": true,
+        "verified_at": null,
+        "type": "individual"
+      },
+      "type": "profile"
+    },
+    "replies": 3,
+    "reposts": 1,
+    "likes": 107,
+    "bookmarks": 86,
+    "quotes": 0,
+    "embed_card": "player",
+    "created_at": "Sun Oct 18 05:41:48 +0000 2026",
+    "created_timestamp": 1792302108,
+    "possibly_sensitive": false,
+    "views": 4023,
+    "is_note_tweet": false,
+    "community_note": null,
+    "lang": "en",
+    "replying_to": null,
+    "media": {
+      "all": [
+        {
+          "id": "2111694052462858240",
+          "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/1834x1942/yl_kPOb61PfIWeCJ.mp4?tag=29",
+          "thumbnail_url": "https://pbs.twimg.com/amplify_video_thumb/2111694052462858240/img/8qW9Z4yCnXrjMUaD.jpg",
+          "duration": 21.633,
+          "width": 1834,
+          "height": 1942,
+          "format": "video/mp4",
+          "type": "video",
+          "formats": [
+            {
+              "url": "https://video.twimg.com/amplify_video/2111694052462858240/pl/00R7-oaD8rVKI9BE.m3u8?tag=29",
+              "container": "m3u8"
+            },
+            {
+              "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/320x338/KvRk86mN1vkOjC_B.mp4?tag=29",
+              "bitrate": 632000,
+              "container": "mp4",
+              "codec": "h264"
+            },
+            {
+              "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/480x508/wI8xxEC3A9DjYdZR.mp4?tag=29",
+              "bitrate": 950000,
+              "container": "mp4",
+              "codec": "h264"
+            },
+            {
+              "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/720x762/6InczuFf6d7rnhJx.mp4?tag=29",
+              "bitrate": 2176000,
+              "container": "mp4",
+              "codec": "h264"
+            },
+            {
+              "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/1080x1142/2Ff3cvC6QP1w5kx2.mp4?tag=29",
+              "bitrate": 10368000,
+              "container": "mp4",
+              "codec": "h264"
+            },
+            {
+              "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/1834x1942/yl_kPOb61PfIWeCJ.mp4?tag=29",
+              "bitrate": 25128000,
+              "container": "mp4",
+              "codec": "h264"
+            }
+          ],
+          "publisher": null
+        }
+      ],
+      "videos": [
+        {
+          "id": "2111694052462858240",
+          "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/1834x1942/yl_kPOb61PfIWeCJ.mp4?tag=29",
+          "thumbnail_url": "https://pbs.twimg.com/amplify_video_thumb/2111694052462858240/img/8qW9Z4yCnXrjMUaD.jpg",
+          "duration": 21.633,
+          "width": 1834,
+          "height": 1942,
+          "format": "video/mp4",
+          "type": "video",
+          "formats": [
+            {
+              "url": "https://video.twimg.com/amplify_video/2111694052462858240/pl/00R7-oaD8rVKI9BE.m3u8?tag=29",
+              "container": "m3u8"
+            },
+            {
+              "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/320x338/KvRk86mN1vkOjC_B.mp4?tag=29",
+              "bitrate": 632000,
+              "container": "mp4",
+              "codec": "h264"
+            },
+            {
+              "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/480x508/wI8xxEC3A9DjYdZR.mp4?tag=29",
+              "bitrate": 950000,
+              "container": "mp4",
+              "codec": "h264"
+            },
+            {
+              "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/720x762/6InczuFf6d7rnhJx.mp4?tag=29",
+              "bitrate": 2176000,
+              "container": "mp4",
+              "codec": "h264"
+            },
+            {
+              "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/1080x1142/2Ff3cvC6QP1w5kx2.mp4?tag=29",
+              "bitrate": 10368000,
+              "container": "mp4",
+              "codec": "h264"
+            },
+            {
+              "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/1834x1942/yl_kPOb61PfIWeCJ.mp4?tag=29",
+              "bitrate": 25128000,
+              "container": "mp4",
+              "codec": "h264"
+            }
+          ],
+          "publisher": null
+        }
+      ]
+    },
+    "provider": "twitter",
+    "reposted_by": null
+  },
+  "thread": [
+    {
+      "type": "status",
+      "url": "https://x.com/preetsuthar17/status/2111694212857266430",
+      "id": "2111694212857266430",
+      "text": "agent's test runs/results block from hextaui.\n\nhttps://hextaui.com/blocks",
+      "raw_text": {
+        "text": "agent's test runs/results block from hextaui.\n\nhttps://t.co/3atL7FYO2S https://t.co/y28xeUzZ5N",
+        "display_text_range": [0, 70],
+        "facets": [
+          {
+            "type": "url",
+            "indices": [47, 70],
+            "original": "https://t.co/3atL7FYO2S",
+            "replacement": "https://hextaui.com/blocks",
+            "display": "hextaui.com/blocks"
+          },
+          {
+            "type": "media",
+            "indices": [71, 94],
+            "id": "2111694052462858240",
+            "display": "pic.x.com/y28xeUzZ5N",
+            "original": "https://t.co/y28xeUzZ5N",
+            "replacement": "https://x.com/preetsuthar17/status/2111694212857266430/video/1"
+          }
+        ]
+      },
+      "author": {
+        "screen_name": "preetsuthar17",
+        "url": "https://x.com/preetsuthar17",
+        "id": "1695470925737865216",
+        "followers": 4368,
+        "following": 286,
+        "likes": 10661,
+        "media_count": 2329,
+        "statuses": 10417,
+        "name": "Preet Suthar",
+        "description": "design engineer.",
+        "raw_description": {
+          "text": "design engineer.",
+          "facets": []
+        },
+        "location": "",
+        "banner_url": "",
+        "avatar_url": "https://pbs.twimg.com/profile_images/2026177824504393728/4lLiBRGg_200x200.jpg",
+        "joined": "Sat Aug 26 16:19:10 +0000 2023",
+        "protected": false,
+        "website": {
+          "url": "https://preetsuthar.me",
+          "display_url": "preetsuthar.me"
+        },
+        "verification": {
+          "verified": true,
+          "verified_at": null,
+          "type": "individual"
+        },
+        "type": "profile"
+      },
+      "replies": 3,
+      "reposts": 1,
+      "likes": 107,
+      "bookmarks": 86,
+      "quotes": 0,
+      "embed_card": "player",
+      "created_at": "Sun Oct 18 05:41:48 +0000 2026",
+      "created_timestamp": 1792302108,
+      "possibly_sensitive": false,
+      "views": 4023,
+      "is_note_tweet": false,
+      "community_note": null,
+      "lang": "en",
+      "replying_to": null,
+      "media": {
+        "all": [
+          {
+            "id": "2111694052462858240",
+            "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/1834x1942/yl_kPOb61PfIWeCJ.mp4?tag=29",
+            "thumbnail_url": "https://pbs.twimg.com/amplify_video_thumb/2111694052462858240/img/8qW9Z4yCnXrjMUaD.jpg",
+            "duration": 21.633,
+            "width": 1834,
+            "height": 1942,
+            "format": "video/mp4",
+            "type": "video",
+            "formats": [
+              {
+                "url": "https://video.twimg.com/amplify_video/2111694052462858240/pl/00R7-oaD8rVKI9BE.m3u8?tag=29",
+                "container": "m3u8"
+              },
+              {
+                "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/320x338/KvRk86mN1vkOjC_B.mp4?tag=29",
+                "bitrate": 632000,
+                "container": "mp4",
+                "codec": "h264"
+              },
+              {
+                "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/480x508/wI8xxEC3A9DjYdZR.mp4?tag=29",
+                "bitrate": 950000,
+                "container": "mp4",
+                "codec": "h264"
+              },
+              {
+                "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/720x762/6InczuFf6d7rnhJx.mp4?tag=29",
+                "bitrate": 2176000,
+                "container": "mp4",
+                "codec": "h264"
+              },
+              {
+                "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/1080x1142/2Ff3cvC6QP1w5kx2.mp4?tag=29",
+                "bitrate": 10368000,
+                "container": "mp4",
+                "codec": "h264"
+              },
+              {
+                "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/1834x1942/yl_kPOb61PfIWeCJ.mp4?tag=29",
+                "bitrate": 25128000,
+                "container": "mp4",
+                "codec": "h264"
+              }
+            ],
+            "publisher": null
+          }
+        ],
+        "videos": [
+          {
+            "id": "2111694052462858240",
+            "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/1834x1942/yl_kPOb61PfIWeCJ.mp4?tag=29",
+            "thumbnail_url": "https://pbs.twimg.com/amplify_video_thumb/2111694052462858240/img/8qW9Z4yCnXrjMUaD.jpg",
+            "duration": 21.633,
+            "width": 1834,
+            "height": 1942,
+            "format": "video/mp4",
+            "type": "video",
+            "formats": [
+              {
+                "url": "https://video.twimg.com/amplify_video/2111694052462858240/pl/00R7-oaD8rVKI9BE.m3u8?tag=29",
+                "container": "m3u8"
+              },
+              {
+                "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/320x338/KvRk86mN1vkOjC_B.mp4?tag=29",
+                "bitrate": 632000,
+                "container": "mp4",
+                "codec": "h264"
+              },
+              {
+                "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/480x508/wI8xxEC3A9DjYdZR.mp4?tag=29",
+                "bitrate": 950000,
+                "container": "mp4",
+                "codec": "h264"
+              },
+              {
+                "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/720x762/6InczuFf6d7rnhJx.mp4?tag=29",
+                "bitrate": 2176000,
+                "container": "mp4",
+                "codec": "h264"
+              },
+              {
+                "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/1080x1142/2Ff3cvC6QP1w5kx2.mp4?tag=29",
+                "bitrate": 10368000,
+                "container": "mp4",
+                "codec": "h264"
+              },
+              {
+                "url": "https://video.twimg.com/amplify_video/2111694052462858240/vid/avc1/1834x1942/yl_kPOb61PfIWeCJ.mp4?tag=29",
+                "bitrate": 25128000,
+                "container": "mp4",
+                "codec": "h264"
+              }
+            ],
+            "publisher": null
+          }
+        ]
+      },
+      "provider": "twitter",
+      "reposted_by": null
+    }
+  ],
+  "author": {
+    "screen_name": "preetsuthar17",
+    "url": "https://x.com/preetsuthar17",
+    "id": "1695470925737865216",
+    "followers": 4368,
+    "following": 286,
+    "likes": 10661,
+    "media_count": 2329,
+    "statuses": 10417,
+    "name": "Preet Suthar",
+    "description": "design engineer.",
+    "raw_description": {
+      "text": "design engineer.",
+      "facets": []
+    },
+    "location": "",
+    "banner_url": "",
+    "avatar_url": "https://pbs.twimg.com/profile_images/2026177824504393728/4lLiBRGg_200x200.jpg",
+    "joined": "Sat Aug 26 16:19:10 +0000 2023",
+    "protected": false,
+    "website": {
+      "url": "https://preetsuthar.me",
+      "display_url": "preetsuthar.me"
+    },
+    "verification": {
+      "verified": true,
+      "verified_at": null,
+      "type": "individual"
+    },
+    "type": "profile"
+  },
+  "code": 200
+}

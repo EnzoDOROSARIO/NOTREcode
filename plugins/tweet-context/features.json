@@ -1,0 +1,117 @@
+{
+  "plugin": "tweet-context",
+  "features": [
+    {
+      "id": "post-context",
+      "title": "A public X post with its photos, quote and same-author thread",
+      "summary": "tweets.context reads a public X post through FxEmbed: text, author, photos, the quoted post (or why it is unavailable) and up to 12 same-author follow-ups. Photos are stored with artifacts.put and listed in `images`, so a vision model sees them; media off the X hosts, redirects off them and oversized bodies are refused with a warning while the text stays.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["tweets.context"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/tweet-context/test/tweets.test.ts",
+          "test": "stores every photo as an artifact and keeps only same-author follow-ups"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tweet-context/test/tweets.test.ts",
+          "test": "keeps the text and names each refused photo: off-host URL, off-host redirect, over 10 MB"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tweet-context/test/tweets.test.ts",
+          "test": "fails with a reason and a next step: a non-post URL, a reversed window, a missing post, a garbled answer"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/tweet-context.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/tweet-context.txt"]
+        }
+      }
+    },
+    {
+      "id": "video-stills",
+      "title": "Content-aware stills from a post's video",
+      "summary": "tweets.context downloads the largest MP4 variant under 25 MB, scans it with ffmpeg at low resolution and keeps distinct, sharp stills spread over the window (`maxFrames`, `startSeconds`, `endSeconds`), stored as JPEG artifacts. Without ffmpeg the post still comes back, with a warning that names how to install it or point `tweet-context.ffmpeg` at a Nix command.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["tweets.context"],
+      "settings": ["tweet-context.ffmpeg"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/tweet-context/test/ffmpeg.system.test.ts",
+          "test": "downloads the recorded post’s MP4 variant and stores content-aware stills as artifacts"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tweet-context/test/tweets.test.ts",
+          "test": "reads the recorded post and reports the skipped video with the ffmpeg recovery hint"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/tweet-context.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/tweet-context.txt"]
+        }
+      }
+    },
+    {
+      "id": "animation-timing",
+      "title": "The timing and key frames of a local animation",
+      "summary": "animations.frames reads a screen recording, video or GIF: its size and frame rate, a still/motion timeline, and per motion its start, duration, region, progress samples, the nearest CSS timing function and a loop period, plus key frames before, during and after each motion stored as JPEG artifacts. Agents read only inside the workspace; every refusal says what to pass instead.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["animations.frames"],
+      "settings": ["tweet-context.ffmpeg"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/tweet-context/test/ffmpeg.system.test.ts",
+          "test": "times a slide in an MP4 and stores the frames before, during and after it as JPEG artifacts"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/tweet-context/test/ffmpeg.system.test.ts",
+          "test": "reads an animated GIF at its own rate, separates staggered motions and finds the period of a loop"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/tweet-context/test/ffmpeg.system.test.ts",
+          "test": "refuses unusable files, windows and paths with what to do next"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/tweet-context/test/ffmpeg.system.test.ts",
+          "test": "names the missing ffmpeg and how to get it, Nix included"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/tweet-context/test/animation-model.test.ts",
+          "test": "names linear and ease-in-out progress from the change per frame"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/animations-frames.txt"
+        }
+      ],
+      "evidence": {
+        "cli": {
+          "scenes": [],
+          "screenshots": [],
+          "recordings": ["apps/cli/artifacts/animations-frames.txt"]
+        }
+      }
+    }
+  ]
+}

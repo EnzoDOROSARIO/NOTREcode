@@ -5,6 +5,7 @@ import { agentsBuiltin } from '@maocode/agents/builtin'
 import { annotationsBuiltin } from '@maocode/annotations/builtin'
 import { dropBuiltin } from '@maocode/drop/builtin'
 import { timestampsBuiltin } from '@maocode/timestamps/builtin'
+import { tweetContextBuiltin } from '@maocode/tweet-context/builtin'
 import { webmcpBuiltin } from '@maocode/webmcp/builtin'
 import { builtin } from './builtin.ts'
 import type { BuiltinPlugin } from './builtins.ts'
@@ -25,6 +26,7 @@ export type CarriedPackages = {
   readonly '@maocode/annotations': typeof import('@maocode/annotations')
   readonly '@maocode/drop': typeof import('@maocode/drop')
   readonly '@maocode/timestamps': typeof import('@maocode/timestamps')
+  readonly '@maocode/tweet-context': typeof import('@maocode/tweet-context')
   readonly '@maocode/webmcp': typeof import('@maocode/webmcp')
 }
 
@@ -38,5 +40,6 @@ export const pluginBuiltinEntries = {
   '@maocode/annotations': () => builtin(annotationsBuiltin),
   '@maocode/drop': () => builtin(dropBuiltin),
   '@maocode/timestamps': () => builtin(timestampsBuiltin),
+  '@maocode/tweet-context': () => builtin(tweetContextBuiltin),
   '@maocode/webmcp': () => builtin(webmcpBuiltin),
 } satisfies { readonly [Name in keyof CarriedPackages]: () => BuiltinPlugin }
