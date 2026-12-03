@@ -312,7 +312,7 @@ The owner's text and screenshots are in `thread-410c9f/.tmp/owner-ux-2026-12-02/
 | D2    | ○     | | Shell chrome: sidebar top bar and widths, tab +, tab menu, main top bar, column edge (lead). |
 | D3    | ○     | | Thread rows dragged into the dock (helper). |
 | D4    | ○     | | VCS history panel, jj and git (helper). |
-| D5    | ○     | | DSH's design values in the preset (helper). |
+| D5    | ◐     | `r4-d5-design` | The default theme takes dshfiles' `ui-styles` values (light and dark): warm tones for page, sidebar and surfaces, DSH's text, border, indigo accent, status colours, xl radius 12, UI text 13 / prose 14, DSH's three shadow levels, no resting shadow on controls. Kept off DSH where contrast would fail: the selected-row fill 8 % / 10 % (DSH 10 / 12), dark chips on tone 3. Not done: DSH's 32 px control height and 6 px control radius (view edits), the PWA PNG icons, the docs site theme. |
 
 Resume here: D1 (lead); D3, D4, D5 delegated.
 
