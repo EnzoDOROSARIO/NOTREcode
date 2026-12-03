@@ -5,7 +5,7 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Layer, Schema } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
@@ -722,9 +722,9 @@ const historySheet = SpacesDef.fragment((h, model: SpacesModel) =>
     .attr('data-page-history', '')
     .class(styles.sheet)
     .children(
-      h.p.class(settingsNote).children('Revisions of this page, newest first. A restore applies that text as a new revision; nothing is erased.'),
+      h.p.class(panelClasses.note).children('Revisions of this page, newest first. A restore applies that text as a new revision; nothing is erased.'),
       model.history.length === 0
-        ? h.p.attr('data-history-empty', '').class(settingsNote).children('This page has no revision yet.')
+        ? h.p.attr('data-history-empty', '').class(panelClasses.note).children('This page has no revision yet.')
         : h.ul
             .attr('data-history-list', '')
             .class(styles.revisions)
@@ -783,7 +783,7 @@ const mediaSheet = SpacesDef.fragment((h, model: SpacesModel) =>
       model.media.length === 0
         ? h.p
             .attr('data-media-empty', '')
-            .class(settingsNote)
+            .class(panelClasses.note)
             .children('No media yet: Attach, or drop a file on this page, stores it as an artifact the page holds and appends the line that shows it.')
         : h.ul
             .attr('data-media-list', '')
@@ -805,7 +805,7 @@ const previewView = SpacesDef.fragment((h, model: SpacesModel) => {
       document === undefined
         ? h.p
             .attr('data-preview-refused', '')
-            .class(settingsNote)
+            .class(panelClasses.note)
             .children('This text is outside what the preview draws (raw HTML, reference links, task lists): the editor keeps every character.')
         : Markdown.view(h, document, {
             views: {
@@ -860,7 +860,7 @@ const pageView = SpacesDef.fragment((h, model: SpacesModel, page: PageSummary) =
           .children('Preview'),
       ),
       model.preview ? previewView(h, model) : [],
-      model.conflict === '' ? [] : h.p.attr('data-page-conflict', '').attr('role', 'alert').class(inlineError).children(model.conflict),
+      model.conflict === '' ? [] : h.p.attr('data-page-conflict', '').attr('role', 'alert').class(panelClasses.error).children(model.conflict),
       model.historyOpen ? historySheet(h, model) : [],
     ),
 )
@@ -1057,19 +1057,28 @@ export const SpacesNoDeps = SpacesDef.make({
     return h.section
       .attr('id', 'spaces-panel')
       .attr('aria-busy', String(model.busy))
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.page)
       .children(
+        PanelParts.header(h, {
+          title: 'Spaces',
+          count: model.error === '' && model.spaces.length > 0 ? model.spaces.length : undefined,
+          subtitle: 'Shared pages a team keeps on the host, and the pages of each.',
+        }),
         model.error === ''
           ? h.p.attr('id', 'spaces-error').attr('data-spaces-error', '')
-          : h.p.attr('id', 'spaces-error').attr('data-spaces-error', '').attr('role', 'alert').class(inlineError).children(model.error),
+          : h.p.attr('id', 'spaces-error').attr('data-spaces-error', '').attr('role', 'alert').class(panelClasses.error).children(model.error),
         model.notice === ''
           ? []
-          : h.p.attr('id', 'spaces-notice').attr('data-spaces-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
+          : h.p.attr('id', 'spaces-notice').attr('data-spaces-notice', '').attr('role', 'status').class(panelClasses.note).children(model.notice),
         model.spaces.length === 0
-          ? h.p
-              .attr('data-spaces-empty', '')
-              .class(settingsNote)
-              .children('No space yet: `mao spaces create "Launch" --team` makes one on the host, and its pages appear here.')
+          ? h.div.attr('data-spaces-empty', '').children(
+              PanelParts.empty(h, {
+                icon: panelIcons.box,
+                title: 'No space yet',
+                text: '`mao spaces create "Launch" --team` makes one on the host, and its pages appear here.',
+              }),
+            )
           : h.div
               .attr('data-spaces-list', '')
               .class(styles.spaces)
@@ -1082,7 +1091,7 @@ export const SpacesNoDeps = SpacesDef.make({
                     .children(entry.title),
                 ),
               ),
-        space === undefined ? [] : h.p.class(settingsNote).children(`${space.slug} · ${model.pages.length} page(s) · ${space.scope.kind} scope`),
+        space === undefined ? [] : h.p.class(panelClasses.note).children(`${space.slug} · ${model.pages.length} page(s) · ${space.scope.kind} scope`),
         model.pages.length === 0
           ? []
           : h.ul

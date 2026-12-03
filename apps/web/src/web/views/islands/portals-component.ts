@@ -19,7 +19,7 @@ import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { copyText } from '@maocode/web-plugin/clipboard'
-import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
+import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { css } from '../../design/css.ts'
 import { IslandEvents, IslandParams } from '@maocode/web-plugin'
 import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
@@ -386,7 +386,6 @@ const styles = {
     color: 'fg',
     fontSize: 'sm',
   }),
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -529,15 +528,15 @@ const auditRowView = PortalsDef.fragment((h, row: PortalEvent) =>
 /** The trail, or why it could not be read: `portals.audit` needs the `manage` right, which a reader does not hold. */
 const auditView = PortalsDef.fragment((h, model: PortalsModel) =>
   model.auditError !== ''
-    ? h.p.attrs({ 'data-portal-audit-error': '' }).attr('role', 'alert').class(inlineError).children(model.auditError)
+    ? h.p.attrs({ 'data-portal-audit-error': '' }).attr('role', 'alert').class(panelClasses.error).children(model.auditError)
     : model.trail.length === 0
       ? h.p
           .attrs({ 'data-portal-audit-empty': '' })
-          .class(settingsNote)
+          .class(panelClasses.note)
           .children('No portal event on this thread yet: opening, extending, closing or reaching one writes a row here.')
       : h.ul
           .attrs({ 'data-portal-audit-list': '' })
-          .class(styles.list)
+          .class(panelClasses.list)
           .children(...model.trail.map(row => auditRowView(h, row))),
 )
 
@@ -548,12 +547,12 @@ const listView = PortalsDef.fragment((h, model: PortalsModel) =>
       ? model.error === ''
         ? h.p
             .attrs({ 'data-portals-empty': '' })
-            .class(settingsNote)
+            .class(panelClasses.note)
             .children('No portal on this thread yet: open a port below, or run `mao portals open <thread> --port 5173`.')
         : []
       : h.ul
           .attrs({ 'data-portal-list': '' })
-          .class(styles.list)
+          .class(panelClasses.list)
           .children(...model.portals.map(row => rowView(h, model, row))),
     formView(h, model),
   ),
@@ -603,7 +602,7 @@ const extendConfirmView = PortalsDef.fragment((h, model: PortalsModel, row: Port
     .attr('aria-label', 'Extend the portal')
     .class(styles.confirm)
     .children(
-      h.p.class(settingsNote).children(`Extend ${row.title} to ${lifetimeOf(model.lifetime)} from now?`),
+      h.p.class(panelClasses.note).children(`Extend ${row.title} to ${lifetimeOf(model.lifetime)} from now?`),
       h.div.class(styles.actions).children(
         Button(h, { props: { type: 'button' }, onPress: PortalsMessage.Confirmed() })
           .attr('data-action', 'confirm')
@@ -631,7 +630,7 @@ const extendConfirmView = PortalsDef.fragment((h, model: PortalsModel, row: Port
           h.p
             .key(`limit-${String(preset.seconds)}`)
             .attr('data-portal-limit', String(preset.seconds))
-            .class(settingsNote)
+            .class(panelClasses.note)
             .children(
               `${preset.label} is past portals.maxTtlSeconds (${durationLabel(model.maxTtlSeconds)}): raise it with \`mao config set ${maxTtlKey} <seconds>\` to extend that far.`,
             ),
@@ -704,7 +703,9 @@ const formView = PortalsDef.fragment((h, model: PortalsModel) =>
             .on('input', ({ value }) => PortalsMessage.TypedTitle({ value })),
         ),
       ),
-      model.processesError === '' ? [] : h.p.attr('data-portal-processes-error', '').class(settingsNote).children('Processes are off: pass a port instead.'),
+      model.processesError === ''
+        ? []
+        : h.p.attr('data-portal-processes-error', '').class(panelClasses.note).children('Processes are off: pass a port instead.'),
       h.div.class(styles.actions).children(
         Button(h, { props: { type: 'button', disabled: model.busy || openArguments(model) === undefined }, onPress: PortalsMessage.ClickedOpen() })
           .attr('data-action', 'open')
@@ -818,11 +819,12 @@ export const PortalsNoDeps = PortalsDef.make({
     if (model.threadId === '' && model.error === '')
       return h.section
         .attrs(key)
-        .class(settingsPanel)
+        .attr('data-panel-page', '')
+        .class(panelClasses.pageLane)
         .children(
           h.p
             .attrs({ 'data-portals-empty': '' })
-            .class(settingsNote)
+            .class(panelClasses.note)
             .children(
               model.refusal === '' ? 'Open a thread to see its portals: one carries a local dev server to everyone who may read the thread.' : model.refusal,
             ),
@@ -830,13 +832,15 @@ export const PortalsNoDeps = PortalsDef.make({
     return h.section
       .attrs(key)
       .attr('aria-busy', String(model.busy))
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.pageLane)
       .children(
+        PanelParts.header(h, { title: 'Portals', subtitle: 'Local dev servers this thread shares with everyone who may read it.' }),
         tabBarView(h, model),
         model.error === ''
           ? h.p.attrs({ 'data-portals-error': '' })
-          : h.p.attrs({ 'data-portals-error': '' }).attr('role', 'alert').class(inlineError).children(model.error),
-        model.notice === '' ? [] : h.p.attrs({ 'data-portals-notice': '' }).attr('role', 'status').class(settingsNote).children(model.notice),
+          : h.p.attrs({ 'data-portals-error': '' }).attr('role', 'alert').class(panelClasses.error).children(model.error),
+        model.notice === '' ? [] : h.p.attrs({ 'data-portals-notice': '' }).attr('role', 'status').class(panelClasses.note).children(model.notice),
         model.link === '' ? [] : h.code.attrs({ 'data-portals-link': '' }).class(styles.link).children(model.link),
         model.tab === 'audit' ? auditView(h, model) : listView(h, model),
       )

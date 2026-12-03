@@ -5,8 +5,8 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { Effect, Schema } from 'effect'
 import {
   type Capacity,
@@ -192,7 +192,6 @@ const styles = {
   poolName: css.class({ fontWeight: 'medium', fontSize: 'sm', overflowWrap: 'anywhere' }),
   section: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   heading: css.class({ margin: 0, fontSize: 'md', fontWeight: 'medium' }),
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
     alignItems: 'baseline',
@@ -335,7 +334,7 @@ const offersSection = PoolsDef.fragment((h, model: PoolsModel) =>
         ? h.p.attr('data-offers-empty', '').class(styles.note).children('No offer yet: contribute capacity with `mao pools offer <pool>`.')
         : h.ul
             .attr('data-offers-list', '')
-            .class(styles.list)
+            .class(panelClasses.list)
             .children(...model.offers.map(row => offerRow(h, model, row))),
       // The question sits under the list it belongs to, and only while an offer is waiting for its second press.
       model.confirmOffer === null ? [] : model.offers.filter(row => row.id === model.confirmOffer).map(row => withdrawQuestion(h, model, row)),
@@ -380,7 +379,7 @@ const leasesSection = PoolsDef.fragment((h, model: PoolsModel) =>
         ? h.p.attr('data-leases-empty', '').class(styles.note).children('No lease yet: take one with `mao pools lease <pool>`.')
         : h.ul
             .attr('data-leases-list', '')
-            .class(styles.list)
+            .class(panelClasses.list)
             .children(...model.leases.map(row => leaseRow(h, model, row))),
     ),
 )
@@ -421,7 +420,7 @@ const ledgerSection = PoolsDef.fragment((h, model: PoolsModel) =>
         ? h.p.attr('data-ledger-empty', '').class(styles.note).children('Nothing given or taken yet.')
         : h.ul
             .attr('data-ledger-list', '')
-            .class(styles.list)
+            .class(panelClasses.list)
             .children(
               ...model.rows.map(row =>
                 h.li
@@ -440,20 +439,22 @@ const ledgerSection = PoolsDef.fragment((h, model: PoolsModel) =>
         ? h.p.attr('data-receipts-empty', '').class(styles.note).children('No receipt yet: one arrives when a lease is used (`mao pools use <pool> <lease>`).')
         : h.ul
             .attr('data-pools-receipts', '')
-            .class(styles.list)
+            .class(panelClasses.list)
             .children(...model.receipts.map(row => receiptRow(h, model, row))),
     ),
 )
 
 /** What the panel says when this installation is in no pool: the three commands, since none of them is a press here. */
 const emptyView = PoolsDef.fragment(h =>
-  h.p
-    .attr('data-pools-empty', '')
-    .class(styles.note)
-    .children(
-      'You are in no pool: create one with `mao pools create <id>` on the installation that keeps it, invite a peer with ' +
+  h.div.attr('data-pools-empty', '').children(
+    PanelParts.empty(h, {
+      icon: panelIcons.users,
+      title: 'You are in no pool',
+      text:
+        'Create one with `mao pools create <id>` on the installation that keeps it, invite a peer with ' +
         '`mao pools invite <pool> <did:key>`, and join there with `mao pools join <resource>`.',
-    ),
+    }),
+  ),
 )
 
 export const PoolsNoDeps = PoolsDef.make({
@@ -510,8 +511,14 @@ export const PoolsNoDeps = PoolsDef.make({
     h.section
       .attr('id', 'pools-panel')
       .attr('aria-busy', String(model.busy))
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.pageLane)
       .children(
+        PanelParts.header(h, {
+          title: 'Pools',
+          count: model.error === '' && model.entries.length > 0 ? model.entries.length : undefined,
+          subtitle: 'Accounts shared between installations: what each member offers, who leases it and what it spent.',
+        }),
         model.entries.length === 0
           ? []
           : h.div
@@ -520,8 +527,8 @@ export const PoolsNoDeps = PoolsDef.make({
               .class(styles.pools)
               .children(...model.entries.map(entry => poolButton(h, model, entry))),
         // A failed read knows nothing about the pool: the alert says why, and nothing claims there is none.
-        model.error === '' ? h.p.attr('id', 'pools-error') : h.p.attr('id', 'pools-error').attr('role', 'alert').class(inlineError).children(model.error),
-        model.notice === '' ? [] : h.p.attr('id', 'pools-notice').attr('role', 'status').class(settingsNote).children(model.notice),
+        model.error === '' ? h.p.attr('id', 'pools-error') : PanelParts.error(h, { message: model.error, id: 'pools-error' }),
+        model.notice === '' ? [] : h.p.attr('id', 'pools-notice').attr('role', 'status').class(panelClasses.notice).children(model.notice),
         model.entries.length === 0 && model.error === '' ? emptyView(h) : [],
         model.selected === '' ? [] : [offersSection(h, model), leasesSection(h, model), ledgerSection(h, model)],
       ),

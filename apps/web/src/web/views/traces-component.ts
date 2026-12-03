@@ -6,7 +6,8 @@ import { configSet } from '@maocode/config/contracts'
 import { runsInspect, tracesGet, tracesList } from '@maocode/observability/traces'
 import { type InspectorEvent, RunInspection, TraceDetail, type TraceSpan, TraceSummary } from '@maocode/observability/traces-schemas'
 import { Context, Effect, Schema, Stream } from 'effect'
-import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
+import { classes, truncate } from '../design/common.ts'
+import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { css } from '../design/css.ts'
 import { describeError, explainError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
@@ -232,7 +233,6 @@ export const inspectionLine = (entry: InspectorEvent) => {
 }
 
 const styles = {
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 1fr)',
@@ -559,18 +559,18 @@ const inspectionView = TracesDef.fragment((h, inspection: RunInspection) =>
       h.p.class(classes(styles.meta, truncate)).children(`run ${inspection.run.runId}${inspection.run.reason === null ? '' : ` · ${inspection.run.reason}`}`),
       h.h3.class(styles.heading).children('Timeline'),
       inspection.timeline.length === 0
-        ? h.p.class(settingsNote).children('No journal entries.')
+        ? h.p.class(panelClasses.note).children('No journal entries.')
         : h.ol
             .attr('id', 'inspection-timeline')
             .class(styles.lines)
             .children(...inspection.timeline.map((entry, index) => h.li.key(`${index}`).children(inspectionLine(entry)))),
       h.h3.class(styles.heading).children('Spans'),
       ...(inspection.traces.length === 0
-        ? [h.p.class(settingsNote).children('No stored trace touched this run: tracing was off while it ran.')]
+        ? [h.p.class(panelClasses.note).children('No stored trace touched this run: tracing was off while it ran.')]
         : inspection.traces.map((trace, index) => waterfall(h, { id: `inspection-spans-${index}`, tree: trace.tree, total: trace.durationMs, folded: [] }))),
       h.h3.class(styles.heading).children('Decisions'),
       inspection.decisions.length === 0
-        ? h.p.class(settingsNote).children('No guard verdict recorded for these calls.')
+        ? h.p.class(panelClasses.note).children('No guard verdict recorded for these calls.')
         : h.ul
             .attr('id', 'inspection-decisions')
             .class(styles.lines)
@@ -585,7 +585,7 @@ const inspectionView = TracesDef.fragment((h, inspection: RunInspection) =>
             ),
       h.h3.class(styles.heading).children('Usage'),
       inspection.usage === null || inspection.usage.length === 0
-        ? h.p.class(settingsNote).children('No usage recorded in the run thread.')
+        ? h.p.class(panelClasses.note).children('No usage recorded in the run thread.')
         : h.ul
             .attr('id', 'inspection-usage')
             .class(styles.lines)
@@ -598,7 +598,7 @@ const inspectionView = TracesDef.fragment((h, inspection: RunInspection) =>
                   ),
               ),
             ),
-      ...inspection.missing.map(missing => h.p.class(settingsNote).children(`Not joined: ${missing}`)),
+      ...inspection.missing.map(missing => h.p.class(panelClasses.note).children(`Not joined: ${missing}`)),
     ),
 )
 
@@ -679,7 +679,10 @@ export const TracesNoDeps = TracesDef.make({
     const body = (() => {
       if (model.available === 'off')
         return [
-          h.p.attr('id', 'traces-off').class(settingsNote).children('Tracing is off: no span is recorded until it is on (each call then costs a little more).'),
+          h.p
+            .attr('id', 'traces-off')
+            .class(panelClasses.note)
+            .children('Tracing is off: no span is recorded until it is on (each call then costs a little more).'),
           Button(h, { props: { type: 'button' }, onPress: TracesMessage.TurnedOn() })
             .attr('id', 'traces-on')
             .class(buttonClasses.primarySm)
@@ -717,7 +720,7 @@ export const TracesNoDeps = TracesDef.make({
           ? h.div.attr('id', 'traces-empty-block').children(
               h.p
                 .attr('id', 'traces-empty')
-                .class(settingsNote)
+                .class(panelClasses.note)
                 .children(model.available === 'loading' ? 'Loading traces…' : 'No stored traces yet: run something.'),
               // The list is empty: one thread is what puts a trace in it.
               ...(model.available === 'loading'
@@ -734,7 +737,7 @@ export const TracesNoDeps = TracesDef.make({
                 .attr('id', 'traces-no-match-block')
                 .class(styles.bar)
                 .children(
-                  h.p.attr('id', 'traces-no-match').class(settingsNote).children('No stored trace matches these filters.'),
+                  h.p.attr('id', 'traces-no-match').class(panelClasses.note).children('No stored trace matches these filters.'),
                   // A filter that matches nothing is one click from every trace: never a dead end.
                   Button(h, { props: { type: 'button' }, onPress: TracesMessage.ClearedFilters() })
                     .attr('id', 'traces-clear-filters')
@@ -743,17 +746,19 @@ export const TracesNoDeps = TracesDef.make({
                 )
             : h.ul
                 .attr('id', 'traces-list')
-                .class(styles.list)
+                .class(panelClasses.list)
                 .children(...filtered.map(trace => traceRow(h, trace))),
         ...(model.traces.length === 0 ? [] : [filterBar(h, { status: model.status, operation: model.operation, traces: model.traces })]),
       ]
     })()
     return h.section
       .attr('id', 'traces')
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.page)
       .children(
+        PanelParts.header(h, { title: 'Traces', subtitle: 'Spans of turns, tool calls and operations, slowest first.' }),
         ...body,
-        model.error === '' ? h.p.attr('id', 'traces-error') : h.p.attrs({ id: 'traces-error', role: 'alert' }).class(inlineError).children(model.error),
+        model.error === '' ? h.p.attr('id', 'traces-error') : h.p.attrs({ id: 'traces-error', role: 'alert' }).class(panelClasses.error).children(model.error),
       )
   },
 })

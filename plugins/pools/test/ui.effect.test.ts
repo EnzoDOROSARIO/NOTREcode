@@ -268,7 +268,7 @@ describe('Pools on Effect UI', () => {
       const s = yield* HtmlScene.make(PoolsNoDeps, {})
       s.resolve(LoadPools, loadedPools([]))
         .expect(Locator.attr('data-pools-empty', ''))
-        .toHaveText(/You are in no pool: create one with `mao pools create <id>`/)
+        .toHaveText(/You are in no pool.*Create one with `mao pools create <id>`/)
         .expect(Locator.attr('data-pools-section', 'offers'))
         .toBeAbsent()
     }),

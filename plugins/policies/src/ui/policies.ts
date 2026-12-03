@@ -6,7 +6,8 @@ import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { classes, phoneTargets } from '@maocode/web-plugin/design'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Layer, Option, Schema } from 'effect'
@@ -163,7 +164,6 @@ export class RemovePolicy extends Command.Service<RemovePolicy>()('policies-isla
 }
 
 const styles = {
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   item: css.class({ paddingBlock: 1.25, paddingInline: 1.75, '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
   head: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
   name: css.class({ fontWeight: 'medium', overflowWrap: 'anywhere' }),
@@ -239,7 +239,7 @@ const rowView = PoliciesDef.fragment((h, model: PoliciesModel, rule: PolicyRow) 
       rule.reason === '' ? [] : h.p.attr('data-policy-reason', rule.name).class(styles.reason).children(rule.reason),
       // An installation rule is changed in the configuration: a button here could only pretend.
       rule.source === 'config'
-        ? h.p.attr('data-policy-locked', rule.name).class(settingsNote).children('Installation rule: change it in the configuration, not here.')
+        ? h.p.attr('data-policy-locked', rule.name).class(panelClasses.note).children('Installation rule: change it in the configuration, not here.')
         : h.div.class(styles.actions).children(
             Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PoliciesMessage.ClickedRemove({ name: rule.name }) })
               .attr('data-policy-remove', rule.name)
@@ -265,7 +265,7 @@ const decisionView = PoliciesDef.fragment((h, decision: Decision) =>
               .children(`Denied by policy “${decision.rule ?? ''}” for ${decision.tool}`),
             h.p
               .attr('data-policies-why', '')
-              .class(settingsNote)
+              .class(panelClasses.note)
               .children(decision.reason ?? ''),
           ]
         : h.p.attr('data-policies-verdict', '').class(styles.verdict).children(`Allowed: no enabled policy denies ${decision.tool}.`),
@@ -297,28 +297,37 @@ export const PoliciesNoDeps = PoliciesDef.make({
     h.section
       .attr('id', 'policies-panel')
       .attr('aria-busy', String(model.busy))
-      .class(classes(settingsPanel, phoneTargets))
+      .attr('data-panel-page', '')
+      .class(classes(panelClasses.pageLane, phoneTargets))
       .children(
+        PanelParts.header(h, {
+          title: 'Policies',
+          count: model.error === '' ? model.rules.length : undefined,
+          subtitle: 'Rules that refuse a call outright, whatever its approval mode says.',
+        }),
         h.p
-          .class(settingsNote)
+          .class(panelClasses.note)
           .children(
-            'A policy refuses a call outright, whatever the approval says. Saving a rule stays a command: `mao policies save <name> --tool <operation> --match <regex> --reason <why>`, and only a person can run it.',
+            'Saving a rule stays a command: `mao policies save <name> --tool <operation> --match <regex> --reason <why>`, and only a person can run it.',
           ),
-        model.error === '' ? h.p.attr('id', 'policies-error') : h.p.attr('id', 'policies-error').attr('role', 'alert').class(inlineError).children(model.error),
+        model.error === '' ? h.p.attr('id', 'policies-error') : PanelParts.error(h, { message: model.error, id: 'policies-error' }),
         model.notice === ''
           ? []
-          : h.p.attr('id', 'policies-notice').attr('data-policies-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
+          : h.p.attr('id', 'policies-notice').attr('data-policies-notice', '').attr('role', 'status').class(panelClasses.note).children(model.notice),
         model.rules.length === 0
           ? // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
             model.error === ''
-            ? h.p
-                .attr('data-policies-empty', '')
-                .class(settingsNote)
-                .children('No policy yet: nothing is denied, and every call keeps the verdict its approval mode gives it. `mao policies save` adds one.')
+            ? h.div.attr('data-policies-empty', '').children(
+                PanelParts.empty(h, {
+                  icon: panelIcons.check,
+                  title: 'No policy yet',
+                  text: 'Nothing is denied, and every call keeps the verdict its approval mode gives it. `mao policies save` adds one.',
+                }),
+              )
             : []
           : h.ul
               .attr('data-policies-list', '')
-              .class(styles.list)
+              .class(panelClasses.list)
               .children(...model.rules.map(rule => rowView(h, model, rule))),
         h.div
           .attr('data-policies-check-box', '')

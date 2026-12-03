@@ -5,7 +5,8 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams, PluginUrl } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { classes, phoneTargets } from '@maocode/web-plugin/design'
+import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Option, Schema } from 'effect'
 import { PullRequestSummary, threadPullRequestList, threadPullRequestOpen } from '../pull-request-contracts.ts'
@@ -112,7 +113,6 @@ export class OpenPullRequest extends Command.Service<OpenPullRequest>()('pull-re
 }
 
 const styles = {
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -260,7 +260,7 @@ const formView = PullRequestDef.fragment((h, model: PullRequestModel) =>
           .value(model.body)
           .on('input', ({ value }) => PullRequestMessage.TypedBody({ body: value })),
       ),
-      h.p.class(settingsNote).children('The body is markdown. Nothing leaves this machine until you confirm on the next step.'),
+      h.p.class(panelClasses.note).children('The body is markdown. Nothing leaves this machine until you confirm on the next step.'),
       h.div.class(styles.actions).children(
         Button(h, { props: { type: 'button', disabled: model.busy || model.title.trim() === '' }, onPress: PullRequestMessage.ClickedReview() })
           .attr('data-pull-request-action', 'review')
@@ -283,7 +283,7 @@ const confirmView = PullRequestDef.fragment((h, reviewed: Reviewed, busy: boolea
     .class(styles.confirm)
     .children(
       h.p
-        .class(settingsNote)
+        .class(panelClasses.note)
         .children(
           `Everyone with access to the repository sees this pull request: it carries the branch and its commits, and it cannot be closed or deleted from here.`,
         ),
@@ -385,35 +385,35 @@ export const PullRequestNoDeps = PullRequestDef.make({
       .attr('id', 'pull-request-panel')
       .attr('data-pull-request-thread', model.threadId)
       .attr('aria-busy', String(model.busy))
-      .class(`${settingsPanel} ${phoneTargets}`)
+      .attr('data-panel-page', '')
+      .class(classes(panelClasses.pageLane, phoneTargets))
       .children(
+        PanelParts.header(h, { title: 'Pull request', subtitle: 'The pull request of this thread’s workspace, its checks and its review.' }),
         model.threadId === ''
           ? h.p
               .attr('data-pull-request-no-thread', '')
-              .class(settingsNote)
+              .class(panelClasses.note)
               .children('Open a thread to see its pull request: this panel shows one thread workspace, named by its thread.')
           : [],
-        model.error === ''
-          ? h.p.attr('id', 'pull-request-error')
-          : h.p.attr('id', 'pull-request-error').attr('role', 'alert').class(inlineError).children(model.error),
+        model.error === '' ? h.p.attr('id', 'pull-request-error') : PanelParts.error(h, { message: model.error, id: 'pull-request-error' }),
         refusal === null
           ? []
           : [
-              h.p.attr('data-pull-request-refusal', '').attr('role', 'alert').class(settingsNote).children(refusal.message),
+              h.p.attr('data-pull-request-refusal', '').attr('role', 'alert').class(panelClasses.note).children(refusal.message),
               // The one next step, in the operation's own words: a command to copy, never a dead end.
               h.p.attr('data-pull-request-hint', '').class(styles.hint).children(refusal.hint),
             ],
-        model.notice === '' ? [] : h.p.attr('data-pull-request-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
+        model.notice === '' ? [] : h.p.attr('data-pull-request-notice', '').attr('role', 'status').class(panelClasses.note).children(model.notice),
         pullRequests.length === 0
           ? refusal === null && model.threadId !== ''
             ? h.p
                 .attr('data-pull-request-empty', '')
-                .class(settingsNote)
+                .class(panelClasses.note)
                 .children('No pull request yet: opening one needs a committed, pushed bookmark on a branch of this workspace, a title and a body.')
             : []
           : h.ul
               .attr('data-pull-request-list', '')
-              .class(styles.list)
+              .class(panelClasses.list)
               .children(...pullRequests.map(pullRequest => rowView(h, pullRequest))),
         // Open is offered only where it can work: a token is configured (no refusal), no open pull request exists, and
         // the panel knows its thread.

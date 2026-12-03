@@ -5,7 +5,7 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, IslandParams, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
 import { runsWatch } from '@maocode/runs'
 import { messagesWatch } from '@maocode/threads/contracts'
@@ -137,7 +137,6 @@ export class StopChild extends Command.Service<StopChild>()('subagents-island/St
 }
 
 const styles = {
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -269,31 +268,36 @@ export const SubagentsNoDeps = SubagentsDef.make({
     h.section
       .attr('id', 'subagents-panel')
       .attr('aria-busy', String(model.busy))
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.pageLane)
       .children(
+        PanelParts.header(h, { title: 'Subagents', subtitle: 'The agents this thread started, what each one does and what it answered.' }),
         model.error === ''
           ? h.p.attr('id', 'subagents-error').attr('data-subagents-error', '')
-          : h.p.attr('id', 'subagents-error').attr('data-subagents-error', '').attr('role', 'alert').class(inlineError).children(model.error),
+          : h.p.attr('id', 'subagents-error').attr('data-subagents-error', '').attr('role', 'alert').class(panelClasses.error).children(model.error),
         model.notice === ''
           ? []
-          : h.p.attr('id', 'subagents-notice').attr('data-subagents-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
+          : h.p.attr('id', 'subagents-notice').attr('data-subagents-notice', '').attr('role', 'status').class(panelClasses.note).children(model.notice),
         // A panel restored without its thread has none to read, and the recovery is the way that gives it one.
         model.threadId === ''
           ? h.p
               .attr('data-subagents-untargeted', '')
-              .class(settingsNote)
+              .class(panelClasses.note)
               .children('This panel shows one thread’s subagents: open a thread, then ⌘K “Open Subagents” opens them beside it.')
           : model.children.length === 0
             ? model.error === ''
-              ? h.p
-                  .attr('data-subagents-empty', '')
-                  .class(settingsNote)
-                  .children('No subagent yet: an agent starts them with agent.delegate, and each one appears here as it starts.')
+              ? h.div.attr('data-subagents-empty', '').children(
+                  PanelParts.empty(h, {
+                    icon: panelIcons.users,
+                    title: 'No subagent yet',
+                    text: 'An agent starts them with agent.delegate, and each one appears here as it starts.',
+                  }),
+                )
               : []
             : h.ul
                 .attr('id', 'subagents-list')
                 .attr('data-subagents-list', '')
-                .class(styles.list)
+                .class(panelClasses.list)
                 .children(...model.children.map(row => rowView(h, model, row))),
         h.div.class(styles.actions).children(
           Button(h, { props: { type: 'button', disabled: model.busy || model.threadId === '' }, onPress: SubagentsMessage.Refreshed() })

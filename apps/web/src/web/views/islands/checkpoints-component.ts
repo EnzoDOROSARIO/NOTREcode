@@ -5,7 +5,8 @@ import { Checkpoint, CheckpointDiffResult, checkpointsDiff, checkpointsList, che
 import { Effect, Layer, Schema } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
-import { inlineError, settingsNote, settingsPanel, srOnly } from '../../design/common.ts'
+import { srOnly } from '../../design/common.ts'
+import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { css } from '../../design/css.ts'
 import { IslandEvents, IslandParams } from '@maocode/web-plugin'
 import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
@@ -142,7 +143,6 @@ export class Rewind extends Command.Service<Rewind>()('checkpoints-island/Rewind
 }
 
 const styles = {
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -231,7 +231,7 @@ const diffView = CheckpointsDef.fragment((h, model: CheckpointsModel) => {
     .class(styles.diff)
     .children(
       diff.files.length === 0
-        ? h.p.class(settingsNote).children('No file changed since this checkpoint.')
+        ? h.p.class(panelClasses.note).children('No file changed since this checkpoint.')
         : h.ul
             .class(styles.files)
             .children(
@@ -243,11 +243,14 @@ const diffView = CheckpointsDef.fragment((h, model: CheckpointsModel) => {
       // is its own fact: the file list can be complete while the patch stops at a boundary.
       diff.patch === '' ? [] : h.pre.attr('data-checkpoint-patch', '').class(styles.patch).children(diff.patch),
       diff.patchTruncated
-        ? h.p.attr('data-checkpoint-patch-truncated', '').class(settingsNote).children('The patch stops at a file boundary: open the workspace for the rest.')
+        ? h.p
+            .attr('data-checkpoint-patch-truncated', '')
+            .class(panelClasses.note)
+            .children('The patch stops at a file boundary: open the workspace for the rest.')
         : [],
-      diff.truncated ? h.p.class(settingsNote).children('More files changed than one page shows: rewind, or read the workspace itself.') : [],
+      diff.truncated ? h.p.class(panelClasses.note).children('More files changed than one page shows: rewind, or read the workspace itself.') : [],
       h.p
-        .class(settingsNote)
+        .class(panelClasses.note)
         .children(
           `${diff.conversation.newMessages}${diff.conversation.truncated ? '+' : ''} message(s) after seq ${diff.messageSeq}${diff.conversation.latestSeq === null ? '' : ` (latest ${diff.conversation.latestSeq})`}.`,
         ),
@@ -338,29 +341,35 @@ export const CheckpointsNoDeps = CheckpointsDef.make({
     if (model.threadId === '' && model.error === '')
       return h.section
         .attrs(key)
-        .class(settingsPanel)
+        .attr('data-panel-page', '')
+        .class(panelClasses.pageLane)
         .children(
           h.p
             .attrs({ 'data-checkpoints-empty': '' })
-            .class(settingsNote)
+            .class(panelClasses.note)
             .children(model.refusal === '' ? 'Open a thread to see its checkpoints: one is recorded at the start of every agent turn.' : model.refusal),
         )
     return h.section
       .attrs(key)
       .attr('aria-busy', String(model.busy))
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.pageLane)
       .children(
+        PanelParts.header(h, { title: 'Checkpoints', subtitle: 'The state recorded at the start of every agent turn, to restore or compare.' }),
         model.error === ''
           ? h.p.attrs({ 'data-checkpoints-error': '' })
-          : h.p.attrs({ 'data-checkpoints-error': '' }).attr('role', 'alert').class(inlineError).children(model.error),
-        model.notice === '' ? [] : h.p.attrs({ 'data-checkpoints-notice': '' }).attr('role', 'status').class(settingsNote).children(model.notice),
+          : h.p.attrs({ 'data-checkpoints-error': '' }).attr('role', 'alert').class(panelClasses.error).children(model.error),
+        model.notice === '' ? [] : h.p.attrs({ 'data-checkpoints-notice': '' }).attr('role', 'status').class(panelClasses.note).children(model.notice),
         model.checkpoints.length === 0
           ? model.error === ''
-            ? h.p.attrs({ 'data-checkpoints-empty': '' }).class(settingsNote).children('No checkpoint yet: one is recorded at the start of every agent turn.')
+            ? h.p
+                .attrs({ 'data-checkpoints-empty': '' })
+                .class(panelClasses.note)
+                .children('No checkpoint yet: one is recorded at the start of every agent turn.')
             : []
           : h.ul
               .attrs({ 'data-checkpoint-list': '' })
-              .class(styles.list)
+              .class(panelClasses.list)
               .children(...model.checkpoints.map(checkpoint => rowView(h, model, checkpoint))),
       )
   },

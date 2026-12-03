@@ -5,7 +5,8 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { srOnly } from '@maocode/web-plugin/design'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Layer, Schema } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
@@ -181,33 +182,17 @@ export const mutationNote = (kind: PromptMutation['kind']): string =>
       : 'This prompt changed elsewhere since this panel read it: the rows are the newer library, so read it and try again.'
 
 const styles = {
-  filter: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'sm', color: 'fg-muted' }),
-  input: css.class({
-    paddingBlock: 0.75,
-    paddingInline: 1,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg',
-    color: 'fg',
-    fontFamily: 'sans',
-    fontSize: 'sm',
-  }),
-  list: css.class({ margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 0.5, listStyle: 'none' }),
   row: css.class({
     display: 'flex',
     alignItems: 'baseline',
     justifyContent: 'space-between',
     gap: 1,
-    paddingBlock: 1,
-    paddingInline: 1.25,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
+    paddingBlock: 1.25,
+    paddingInline: 2,
     flexWrap: 'wrap',
-    '&[data-open="true"]': { backgroundColor: 'bg-hover' },
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+    _hover: { backgroundColor: 'bg-hover' },
+    '&[data-open="true"]': { backgroundColor: 'bg-active' },
   }),
   head: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
   title: css.class({ fontSize: 'sm', fontWeight: 'medium', overflowWrap: 'anywhere' }),
@@ -227,8 +212,6 @@ const styles = {
     whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
   }),
-  form: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
-  field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'sm', color: 'fg-muted' }),
   textarea: css.class({
     minHeight: '120px',
     paddingBlock: 1,
@@ -322,20 +305,21 @@ const promptRow = PromptsDef.fragment((h, model: PromptsModel, prompt: SavedProm
 const saveForm = PromptsDef.fragment((h, model: PromptsModel) =>
   h.div
     .attr('data-prompts-save', '')
-    .class(styles.form)
+    .class(panelClasses.card)
     .children(
-      h.label.class(styles.field).children(
+      h.h2.class(panelClasses.sectionTitle).children('Save a prompt'),
+      h.label.class(panelClasses.field).children(
         'Title (optional)',
         h.input
           .attr('data-prompts-title', '')
           .attr('type', 'text')
           .attr('aria-label', 'Title')
           .attr('placeholder', 'Review the diff')
-          .class(styles.input)
+          .class(panelClasses.input)
           .value(model.title)
           .on('input', ({ value }) => PromptsMessage.TypedTitle({ value })),
       ),
-      h.label.class(styles.field).children(
+      h.label.class(panelClasses.field).children(
         'Prompt',
         h.textarea
           .attr('data-prompts-text', '')
@@ -416,42 +400,53 @@ export const PromptsNoDeps = PromptsDef.make({
     return h.section
       .attr('id', 'prompts-panel')
       .attr('aria-busy', String(model.busy))
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.pageLane)
       .children(
+        PanelParts.header(h, {
+          title: 'Prompts',
+          count: model.error === '' && !filtered ? model.prompts.length : undefined,
+          subtitle: 'Prompts you saved to send again, from any thread.',
+        }),
         model.error === ''
           ? h.p.attr('id', 'prompts-error').attr('data-prompts-error', '')
-          : h.p.attr('id', 'prompts-error').attr('data-prompts-error', '').attr('role', 'alert').class(inlineError).children(model.error),
+          : h.div.attr('data-prompts-error', '').children(PanelParts.error(h, { message: model.error, id: 'prompts-error' })),
         model.notice === ''
           ? []
-          : h.p.attr('id', 'prompts-notice').attr('data-prompts-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
-        h.label.class(styles.filter).children(
-          'Search the library',
+          : h.p.attr('id', 'prompts-notice').attr('data-prompts-notice', '').attr('role', 'status').class(panelClasses.notice).children(model.notice),
+        h.label.class(panelClasses.toolbar).children(
+          h.span.class(srOnly).children('Search the library'),
           h.input
             .attr('id', 'prompts-search')
             .attr('data-prompts-search', '')
             .attr('type', 'search')
             .attr('aria-label', 'Search the library')
-            .attr('placeholder', 'a title, a body, or characters you remember in order')
-            .class(styles.input)
+            .attr('placeholder', 'Search a title, a body, or characters you remember in order')
+            .class(panelClasses.search)
             .value(model.query)
             .on('input', ({ value }) => PromptsMessage.TypedQuery({ value })),
         ),
         model.prompts.length === 0
           ? model.error === ''
             ? // An empty library and an empty search read differently: the recovery is clearing the box or saving one.
-              h.p
-                .attr('data-prompts-empty', '')
-                .class(settingsNote)
-                .children(
-                  filtered
-                    ? `No saved prompt matches “${model.query.trim()}”: clear the search to see the library again.`
-                    : 'No saved prompt yet: write one below, or `mao tool prompts.save text="…"` saves it from the terminal.',
-                )
+              h.div.attr('data-prompts-empty', '').children(
+                filtered
+                  ? PanelParts.empty(h, {
+                      icon: panelIcons.search,
+                      title: `No saved prompt matches “${model.query.trim()}”`,
+                      text: 'Clear the search to see the library again.',
+                    })
+                  : PanelParts.empty(h, {
+                      icon: panelIcons.list,
+                      title: 'No saved prompt yet',
+                      text: 'Write one below, or `mao tool prompts.save text="…"` saves it from the terminal.',
+                    }),
+              )
             : []
           : h.ul
               .attr('id', 'prompts-list')
               .attr('data-prompts-list', '')
-              .class(styles.list)
+              .class(panelClasses.list)
               .children(...model.prompts.map(prompt => promptRow(h, model, prompt))),
         open === undefined ? [] : openView(h, model, open),
         saveForm(h, model),

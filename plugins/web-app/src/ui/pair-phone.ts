@@ -5,7 +5,7 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Clock, Effect, Schema } from 'effect'
 import { webLogin } from '../contracts.ts'
@@ -66,7 +66,6 @@ export class MintPairing extends Command.Service<MintPairing>()('pair-phone/Mint
 
 const styles = {
   // The dock draws a panel edge to edge: the panel keeps its own margin.
-  frame: css.class({ padding: 2, phone: { padding: 1.5 } }),
   card: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -140,13 +139,15 @@ export const PairPhoneNoDeps = PairPhoneDef.make({
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
   view: (h, model) =>
-    h.div.class(styles.frame).children(
+    h.div.children(
       h.section
         .attr('id', 'pair-phone-panel')
         .attr('aria-busy', String(model.busy))
-        .class(settingsPanel)
+        .attr('data-panel-page', '')
+        .class(panelClasses.pageLane)
         .children(
-          model.error === '' ? [] : h.p.attr('id', 'pair-phone-error').attr('role', 'alert').class(inlineError).children(model.error),
+          PanelParts.header(h, { title: "Pair a phone", subtitle: "Open this installation on a phone with a one-time code." }),
+          model.error === '' ? [] : PanelParts.error(h, { message: model.error, id: 'pair-phone-error' }),
           model.pairing === null
             ? h.div.children(
                 Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PairPhoneMessage.ClickedShow() })
@@ -155,7 +156,7 @@ export const PairPhoneNoDeps = PairPhoneDef.make({
                   .children(model.busy ? 'Making a code…' : 'Show a pairing code'),
               )
             : pairingView(h, model, model.pairing),
-          model.pairing === null ? h.p.class(settingsNote).children('The phone must reach this server: on the same network, or through its public URL.') : [],
+          model.pairing === null ? h.p.class(panelClasses.note).children('The phone must reach this server: on the same network, or through its public URL.') : [],
         ),
     ),
 })

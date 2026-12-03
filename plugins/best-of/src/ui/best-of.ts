@@ -6,7 +6,7 @@ import { threadsList } from '@maocode/threads/contracts'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Layer, Schema } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
@@ -192,7 +192,6 @@ export class CancelBatch extends Command.Service<CancelBatch>()('best-of-island/
 }
 
 const styles = {
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -422,7 +421,7 @@ const detailView = BestOfDef.fragment((h, model: BestOfModel) => {
         .children(...comparison.candidates.map(evidence => candidateView(h, evidence))),
       // The ranking is evidence, and the note says what it does not decide: nothing is merged here.
       rankingView(h, comparison),
-      h.p.attr('data-best-of-note', '').class(settingsNote).children(comparison.note),
+      h.p.attr('data-best-of-note', '').class(panelClasses.note).children(comparison.note),
       // One button per attempt, so a person chooses; no attempt is picked for them.
       h.div
         .attr('data-best-of-keep', '')
@@ -437,7 +436,7 @@ const detailView = BestOfDef.fragment((h, model: BestOfModel) => {
         ),
       h.p
         .attr('data-best-of-merge', '')
-        .class(settingsNote)
+        .class(panelClasses.note)
         .children(
           'Keeping lands nothing by itself: it keeps that attempt’s workspace and removes the others, then `mao workspaces integrate --thread <id>` lands the change.',
         ),
@@ -565,23 +564,30 @@ export const BestOfNoDeps = BestOfDef.make({
     h.section
       .attr('id', 'best-of-panel')
       .attr('aria-busy', String(model.busy))
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.pageLane)
       .children(
-        model.error === '' ? h.p.attr('id', 'best-of-error') : h.p.attr('id', 'best-of-error').attr('role', 'alert').class(inlineError).children(model.error),
-        model.notice === '' ? [] : h.p.attr('id', 'best-of-notice').attr('role', 'status').class(settingsNote).children(model.notice),
+        PanelParts.header(h, {
+          title: 'Best of',
+          count: model.error === '' && model.batches.length > 0 ? model.batches.length : undefined,
+          subtitle: 'One task run in several workspaces at once, then compared so you keep the best.',
+        }),
+        model.error === '' ? h.p.attr('id', 'best-of-error') : PanelParts.error(h, { message: model.error, id: 'best-of-error' }),
+        model.notice === '' ? [] : h.p.attr('id', 'best-of-notice').attr('role', 'status').class(panelClasses.note).children(model.notice),
         model.batches.length === 0
           ? // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
             model.error === ''
-            ? h.p
-                .attr('id', 'best-of-empty')
-                .class(settingsNote)
-                .children(
-                  'No fan-out yet: `mao best-of start --task "fix the failing test"` runs one task in as many workspaces as you ask, and it lands here.',
-                )
+            ? h.div.attr('id', 'best-of-empty').children(
+                PanelParts.empty(h, {
+                  icon: panelIcons.branch,
+                  title: 'No fan-out yet',
+                  text: '`mao best-of start --task "fix the failing test"` runs one task in as many workspaces as you ask, and it lands here.',
+                }),
+              )
             : []
           : h.ul
               .attr('id', 'best-of-list')
-              .class(styles.list)
+              .class(panelClasses.list)
               .children(...model.batches.map(batch => batchView(h, model, batch))),
         detailView(h, model),
       ),

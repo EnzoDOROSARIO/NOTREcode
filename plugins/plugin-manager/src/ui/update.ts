@@ -6,7 +6,8 @@ import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, settingsNote, settingsPanel, truncate } from '@maocode/web-plugin/design'
+import { truncate } from '@maocode/web-plugin/design'
+import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Clock, Effect, Layer, Schema } from 'effect'
@@ -130,7 +131,6 @@ const ago = (then: number, now: number) => {
 
 const styles = {
   // The dock draws a panel edge to edge: the panel keeps its own margin.
-  frame: css.class({ padding: 2, phone: { padding: 1.5 } }),
   card: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -259,7 +259,7 @@ const incomingView = UpdateDef.fragment((h, _model: UpdateModel, status: UpdateS
             ),
         ),
       ),
-    status.behind > status.incoming.length ? h.p.class(settingsNote).children(`and ${status.behind - status.incoming.length} more`) : [],
+    status.behind > status.incoming.length ? h.p.class(panelClasses.note).children(`and ${status.behind - status.incoming.length} more`) : [],
     h.dl
       .class(styles.impact)
       .attr('id', 'update-impact')
@@ -289,8 +289,8 @@ const checkView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatu
         .children(model.busy === 'apply' ? 'Updating…' : 'Update…'),
     ),
     factsView(h, model, status),
-    status.unavailable === null ? [] : h.p.class(settingsNote).attr('id', 'update-unavailable').children(status.unavailable),
-    status.blocked === null ? [] : h.p.class(settingsNote).attr('id', 'update-blocked').attr('role', 'status').children(status.blocked),
+    status.unavailable === null ? [] : h.p.class(panelClasses.note).attr('id', 'update-unavailable').children(status.unavailable),
+    status.blocked === null ? [] : h.p.class(panelClasses.note).attr('id', 'update-blocked').attr('role', 'status').children(status.blocked),
     status.incoming.length === 0 ? [] : incomingView(h, model, status),
     status.commands.length === 0 || status.behind === 0
       ? []
@@ -334,14 +334,16 @@ export const UpdateMaocodeNoDeps = UpdateDef.make({
     Applied: ($, { applied, now }) => $.evolve({ applied, status: applied.status, now, busy: '', error: '' }),
   },
   view: (h, model) =>
-    h.div.class(styles.frame).children(
+    h.div.children(
       h.section
         .attr('id', 'update-panel')
         .attr('aria-busy', String(model.busy !== ''))
-        .class(settingsPanel)
+        .attr('data-panel-page', '')
+        .class(panelClasses.pageLane)
         .children(
-          model.error === '' ? [] : h.p.attr('id', 'update-error').attr('role', 'alert').class(inlineError).children(model.error),
-          model.status === null ? h.p.class(settingsNote).children(headlineOf(null)) : checkView(h, model, model.status),
+          PanelParts.header(h, { title: "Update maocode", subtitle: "This checkout against its upstream: check, then update in one step." }),
+          model.error === '' ? [] : PanelParts.error(h, { message: model.error, id: 'update-error' }),
+          model.status === null ? h.p.class(panelClasses.note).children(headlineOf(null)) : checkView(h, model, model.status),
           model.applied === null ? [] : appliedView(h, model, model.applied),
         ),
     ),

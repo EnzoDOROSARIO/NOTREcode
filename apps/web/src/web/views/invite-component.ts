@@ -3,7 +3,8 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { Invite as InviteRow, InviteRole, InviteTarget, invitesCreate, invitesList, invitesRevoke } from '@maocode/invites/contracts'
 import { Effect, Layer, Option, Schema } from 'effect'
-import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../design/common.ts'
+import { classes, phoneTargets } from '../design/common.ts'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { css } from '../design/css.ts'
 import { IslandEvents, IslandParams } from '@maocode/web-plugin'
 import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
@@ -479,7 +480,7 @@ const sheetView = InviteDef.fragment((h, model: InviteModel) => {
                 .children('Create link'),
             )
           : [],
-        model.error === '' ? [] : h.p.attr('role', 'alert').class(inlineError).children(model.error),
+        model.error === '' ? [] : h.p.attr('role', 'alert').class(panelClasses.error).children(model.error),
         model.hint === null ? [] : h.p.attr('data-invite-hint', '').class(styles.hint).children(model.hint),
         created === null
           ? []
@@ -564,29 +565,35 @@ export const InviteNoDeps = InviteDef.make({
     const panel = h.section
       .attr('data-invites-panel', '')
       .attr('aria-busy', String(!model.loaded || model.creating || model.revoking !== null))
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.pageLane)
     if (model.threadId === '')
       return panel.children(
         h.p
           .attr('data-invite-empty', '')
-          .class(settingsNote)
+          .class(panelClasses.note)
           .children(model.refusal === '' ? 'Open a thread to invite people into it.' : model.refusal),
       )
     return panel.children(
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button' }, onPress: InviteMessage.OpenedSheet() })
-          .attr('data-invite', 'open')
-          .attr('aria-expanded', String(model.open))
-          .class(buttonClasses.primary)
-          .children('Invite'),
-      ),
-      model.error === '' ? [] : h.p.attr('role', 'alert').class(inlineError).children(model.error),
-      model.notice === '' ? [] : h.p.attr('role', 'status').class(settingsNote).children(model.notice),
+      PanelParts.header(h, {
+        title: 'Invites',
+        count: model.loaded ? model.invites.length : undefined,
+        subtitle: 'Links that let someone join this thread, and who used each.',
+        actions: [
+          Button(h, { props: { type: 'button' }, onPress: InviteMessage.OpenedSheet() })
+            .attr('data-invite', 'open')
+            .attr('aria-expanded', String(model.open))
+            .class(buttonClasses.primary)
+            .children('Invite'),
+        ],
+      }),
+      model.error === '' ? [] : h.p.attr('role', 'alert').class(panelClasses.error).children(model.error),
+      model.notice === '' ? [] : h.p.attr('role', 'status').class(panelClasses.note).children(model.notice),
       model.open ? sheetView(h, model) : [],
       !model.loaded
         ? []
         : model.invites.length === 0
-          ? h.p.attr('data-invite-none', '').class(settingsNote).children('No invitation yet.')
+          ? h.div.attr('data-invite-none', '').children(PanelParts.empty(h, { icon: panelIcons.users, title: 'No invitation yet.' }))
           : h.ul
               .attr('data-invite-list', '')
               .class(styles.list)

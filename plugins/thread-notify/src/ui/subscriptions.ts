@@ -5,7 +5,8 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { classes, phoneTargets } from '@maocode/web-plugin/design'
+import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { threadsList } from '@maocode/threads/contracts'
@@ -122,7 +123,6 @@ export class StopWatch extends Command.Service<StopWatch>()('subscriptions-islan
 }
 
 const styles = {
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   /** The list item is a frame only: the row inside carries the padding and the separator. */
   item: css.class({ display: 'block' }),
   row: css.class({
@@ -210,10 +210,10 @@ const listView = SubscriptionsDef.fragment(
       h.h2.class(styles.heading).children(heading),
       h.ul
         .attr('id', id)
-        .class(styles.list)
+        .class(panelClasses.list)
         .children(
           ...(rows.length === 0
-            ? [h.li.key('empty').class(classes(styles.empty, settingsNote)).children(empty)]
+            ? [h.li.key('empty').class(classes(styles.empty, panelClasses.note)).children(empty)]
             : // `Hears`: the picked thread is the subscriber. `Heard by`: it is the one being heard.
               rows.map(entry =>
                 direction === 'hears' ? rowView(h, model, model.thread ?? '', entry.thread, entry) : rowView(h, model, entry.thread, model.thread ?? '', entry),
@@ -264,11 +264,11 @@ export const SubscriptionsNoDeps = SubscriptionsDef.make({
     h.section
       .attr('id', 'subscriptions-panel')
       .attr('aria-busy', String(model.busy))
-      .class(classes(settingsPanel, phoneTargets))
+      .attr('data-panel-page', '')
+      .class(classes(panelClasses.pageLane, phoneTargets))
       .children(
-        model.error === ''
-          ? h.p.attr('id', 'subscriptions-error')
-          : h.p.attr('id', 'subscriptions-error').attr('role', 'alert').class(inlineError).children(model.error),
+        PanelParts.header(h, { title: 'Subscriptions', subtitle: 'Which threads hear this one finish, and which ones it hears.' }),
+        model.error === '' ? h.p.attr('id', 'subscriptions-error') : PanelParts.error(h, { message: model.error, id: 'subscriptions-error' }),
         h.label.class(styles.field).children(
           'Thread',
           SelectField(h, {

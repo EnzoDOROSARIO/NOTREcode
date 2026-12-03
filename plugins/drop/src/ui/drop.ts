@@ -5,7 +5,7 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema, Stream } from 'effect'
 import { KeyAgreement } from 'effect/crypto'
@@ -257,7 +257,6 @@ export class DownloadFile extends Command.Service<DownloadFile>()('drop-island/D
 
 const styles = {
   boxes: css.class({ display: 'flex', gap: 0.5 }),
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
   row: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -395,7 +394,7 @@ const payloadView = DropsDef.fragment((h, model: DropModel) => {
   if (payload.kind === 'text') return h.pre.attr('data-drop-text', '').class(styles.body).children(payload.text)
   if (payload.kind === 'file')
     return h.div.class(styles.detail).children(
-      h.p.class(settingsNote).children(`${payload.name} · ${payload.mediaType} · ${bytes(payload.size)}`),
+      h.p.class(panelClasses.note).children(`${payload.name} · ${payload.mediaType} · ${bytes(payload.size)}`),
       payload.risky ? riskyWarning(h, 'A file:') : [],
       h.div.class(styles.actions).children(
         Button(h, { props: { type: 'button', disabled: model.busy }, onPress: DropMessage.ClickedDownload({ artifact: payload.artifact, name: payload.name }) })
@@ -415,7 +414,7 @@ const payloadView = DropsDef.fragment((h, model: DropModel) => {
   return h.div.class(styles.detail).children(
     model.revealed === ''
       ? h.p
-          .class(settingsNote)
+          .class(panelClasses.note)
           .children(
             model.key === ''
               ? 'This browser is still making its drop key: Reveal works once it is registered, and Accept stores the secret without it.'
@@ -451,7 +450,7 @@ const detailView = DropsDef.fragment((h, model: DropModel) => {
     .class(styles.detail)
     .children(
       h.p
-        .class(settingsNote)
+        .class(panelClasses.note)
         .children(`${opened.kind === 'secret' ? 'Secret' : opened.kind === 'file' ? 'File' : 'Text'} from ${opened.from} · ${moment(opened.createdAt)}`),
       payloadView(h, model),
       h.div.class(styles.actions).children(
@@ -569,28 +568,43 @@ export const DropsNoDeps = DropsDef.make({
     h.section
       .attr('id', 'drop-panel')
       .attr('aria-busy', String(model.busy))
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.pageLane)
       .children(
+        PanelParts.header(h, {
+          title: 'Drops',
+          count: model.error === '' ? model.rows.length : undefined,
+          subtitle: 'Files and secrets sent between people of this installation and its peers.',
+        }),
         boxView(h, model),
-        model.error === '' ? h.p.attr('id', 'drop-error') : h.p.attr('id', 'drop-error').attr('role', 'alert').class(inlineError).children(model.error),
-        model.notice === '' ? [] : h.p.attr('id', 'drop-notice').attr('data-drop-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
+        model.error === '' ? h.p.attr('id', 'drop-error') : PanelParts.error(h, { message: model.error, id: 'drop-error' }),
+        model.notice === ''
+          ? []
+          : h.p.attr('id', 'drop-notice').attr('data-drop-notice', '').attr('role', 'status').class(panelClasses.note).children(model.notice),
         model.rows.length === 0
           ? // A failed read knows nothing about the list: the alert says why, and no empty state claims there is none.
             model.error === ''
-            ? h.p
+            ? h.div
                 .attr('id', 'drop-empty')
                 .attr('data-drop-empty', '')
-                .class(settingsNote)
                 .children(
                   model.box === 'inbox'
-                    ? 'Nothing arrived yet: a drop lands here the moment someone sends you one, without a reload.'
-                    : 'Nothing sent yet: `mao drop <target> <file>` or the drop tool sends one from here.',
+                    ? PanelParts.empty(h, {
+                        icon: panelIcons.inbox,
+                        title: 'Nothing arrived yet',
+                        text: 'A drop lands here the moment someone sends you one, without a reload.',
+                      })
+                    : PanelParts.empty(h, {
+                        icon: panelIcons.inbox,
+                        title: 'Nothing sent yet',
+                        text: '`mao drop <target> <file>` or the drop tool sends one from here.',
+                      }),
                 )
             : []
           : h.ul
               .attr('id', 'drop-list')
               .attr('data-drop-list-box', model.box)
-              .class(styles.list)
+              .class(panelClasses.list)
               .children(...model.rows.map(row => rowView(h, model, row))),
         detailView(h, model),
       ),

@@ -5,7 +5,8 @@ import { ApprovalMode as ModeSchema, approvalsGetMode, approvalsSetMode } from '
 import { Effect, Layer, Schema } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
-import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
+import { classes, phoneTargets } from '../../design/common.ts'
+import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { css } from '../../design/css.ts'
 import { IslandEvents, IslandParams } from '@maocode/web-plugin'
 import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
@@ -254,23 +255,26 @@ export const ApprovalModeNoDeps = ApprovalModeDef.make({
     if (model.threadId === '' && model.error === '')
       return h.section
         .attrs(panel)
-        .class(settingsPanel)
+        .attr('data-panel-page', '')
+        .class(panelClasses.pageLane)
         .children(
+          PanelParts.header(h, { title: 'Approval mode', subtitle: 'Whether a tool call in this thread asks before it runs.' }),
           h.p
             .attrs({ 'data-approval-mode-empty': '' })
-            .class(settingsNote)
+            .class(panelClasses.note)
             .children(model.refusal === '' ? 'Open a thread first: its approval mode says whether a tool change asks before it runs.' : model.refusal),
         )
     return h.section
       .attrs(panel)
       .attr('aria-busy', String(model.busy))
-      .class(settingsPanel)
-      .class(phoneTargets)
+      .attr('data-panel-page', '')
+      .class(classes(panelClasses.pageLane, phoneTargets))
       .children(
+        PanelParts.header(h, { title: 'Approval mode', subtitle: 'Whether a tool call in this thread asks before it runs.' }),
         model.error === ''
           ? h.p.attrs({ 'data-approval-mode-error': '' })
-          : h.p.attrs({ 'data-approval-mode-error': '' }).attr('role', 'alert').class(inlineError).children(model.error),
-        model.notice === '' ? [] : h.p.attrs({ 'data-approval-mode-notice': '' }).attr('role', 'status').class(settingsNote).children(model.notice),
+          : h.p.attrs({ 'data-approval-mode-error': '' }).attr('role', 'alert').class(panelClasses.error).children(model.error),
+        model.notice === '' ? [] : h.p.attrs({ 'data-approval-mode-notice': '' }).attr('role', 'status').class(panelClasses.note).children(model.notice),
         model.mode === null || model.source === null
           ? []
           : h.p

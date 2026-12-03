@@ -111,7 +111,16 @@ const styles = {
   // The list scrolls inside the column, so the host passes the column's height on; a phone's pushed panel is taller
   // than the screen, so the Back row above it keeps its height instead of shrinking under it.
   host: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, '&[data-pushed="true"]': { flexShrink: 0 } }),
-  panel: css.class({ minWidth: 0, minHeight: 0, overflowY: 'auto', paddingInline: 0.5, phone: { padding: 0 } }),
+  /** A view drawn on the shared panel page loses its inset and its title here: the section list names it already. */
+  panel: css.class({
+    minWidth: 0,
+    minHeight: 0,
+    overflowY: 'auto',
+    paddingInline: 0.5,
+    phone: { padding: 0 },
+    '& [data-panel-page]': { padding: 0, maxWidth: 'none' },
+    '& [data-panel-header]': { display: 'none' },
+  }),
 }
 
 interface SettingsSectionsInputs<M, R> {

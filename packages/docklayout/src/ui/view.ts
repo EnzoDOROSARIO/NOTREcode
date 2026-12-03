@@ -422,7 +422,18 @@ const styles = {
     fontSize: 'md',
     fontWeight: 'medium',
   }),
-  dockBody: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', flex: '1 1 auto', minWidth: 0, minHeight: 0, overflow: 'auto' }),
+  /** A view on the shared panel page (`@maocode/web-plugin/panel`) keeps a narrow inset here, and the dock's header is its title. */
+  dockBody: css.class({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    flex: '1 1 auto',
+    minWidth: 0,
+    minHeight: 0,
+    overflow: 'auto',
+    '& [data-panel-page]': { padding: 1.5 },
+    '& [data-panel-header]': { display: 'none' },
+  }),
   dockSplitter: css.class({
     position: 'relative',
     flex: '0 0 1px',

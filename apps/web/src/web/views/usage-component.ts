@@ -5,7 +5,7 @@ import { agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { UsageGroup, usageReport } from '@maocode/observability/contracts'
 import { threadsList } from '@maocode/threads/contracts'
 import { Clock, Effect, Schema, Stream } from 'effect'
-import { inlineError, settingsNote, settingsPanel } from '../design/common.ts'
+import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
@@ -401,8 +401,10 @@ export const UsageNoDeps = UsageDef.make({
     const estimated = estimatedOf(model.groups)
     return h.section
       .attr('id', 'usage')
-      .class(settingsPanel)
+      .attr('data-panel-page', '')
+      .class(panelClasses.page)
       .children(
+        PanelParts.header(h, { title: 'Usage', subtitle: 'Tokens and cost by model, account and thread.' }),
         h.div.class(styles.head).children(
           h.p
             .attr('id', 'usage-total')
@@ -415,8 +417,8 @@ export const UsageNoDeps = UsageDef.make({
           breakdownPicker(h, model),
         ),
         rangePicker(h, model),
-        model.loading ? h.p.attr('id', 'usage-loading').attr('aria-busy', 'true').class(settingsNote).children('Reading usage…') : false,
-        !model.loading && model.error !== '' ? h.p.attrs({ id: 'usage-error', role: 'alert' }).class(inlineError).children(model.error) : false,
+        model.loading ? h.p.attr('id', 'usage-loading').attr('aria-busy', 'true').class(panelClasses.note).children('Reading usage…') : false,
+        !model.loading && model.error !== '' ? h.p.attrs({ id: 'usage-error', role: 'alert' }).class(panelClasses.error).children(model.error) : false,
         !model.loading && model.error === '' && model.groups.length > 0
           ? h.div.attr('id', 'usage-layouts').children(
               // One control, one layout at a time. A wide screen draws both numbers and bars already, and never draws this.
@@ -444,7 +446,7 @@ export const UsageNoDeps = UsageDef.make({
               .class(styles.list)
               .children(
                 h.p
-                  .class(settingsNote)
+                  .class(panelClasses.note)
                   .children(`No model call recorded per ${breakdowns[model.by].label.toLowerCase()} in this window yet. A model call records it.`),
                 Button(h, { props: { type: 'button' }, onPress: UsageMessage.ClickedStartThread() })
                   .attr('id', 'usage-start-thread')
