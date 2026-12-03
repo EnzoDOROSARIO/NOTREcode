@@ -356,7 +356,7 @@ const budgetChip = css.class({
   gap: 0.5,
   height: '30px',
   paddingInline: 1,
-  borderRadius: 'full',
+  borderRadius: 'md',
   borderWidth: '1px',
   borderStyle: 'solid',
   borderColor: 'border',

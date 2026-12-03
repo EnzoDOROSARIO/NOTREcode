@@ -116,7 +116,7 @@ const styles = {
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'danger',
-    borderRadius: 'full',
+    borderRadius: 'xs',
     color: 'danger-ink',
     fontSize: '2xs',
     fontWeight: 'medium',

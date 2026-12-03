@@ -80,7 +80,7 @@ const styles = {
     alignItems: 'center',
     height: '26px',
     paddingInline: 1,
-    borderRadius: 'full',
+    borderRadius: 'sm',
     fontSize: 'xs',
     fontWeight: 'medium',
     backgroundColor: 'bg-muted',

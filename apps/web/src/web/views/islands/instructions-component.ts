@@ -67,7 +67,7 @@ export class LoadInfo extends Command.Service<LoadInfo>()('instructions-island/L
   )
 }
 
-const pillBase = { paddingBlock: 0, $raw: { paddingInline: '7px' }, borderRadius: 'full', fontSize: '2xs', fontWeight: 'medium' } as const
+const pillBase = { paddingBlock: 0, $raw: { paddingInline: '7px' }, borderRadius: 'xs', fontSize: '2xs', fontWeight: 'medium' } as const
 
 const pills = {
   global: css.class(pillBase, { backgroundColor: 'bg-muted', color: 'fg-muted' }),

@@ -159,7 +159,7 @@ const styles = {
   badge: css.class({
     paddingBlock: 0,
     $raw: { paddingInline: '7px' },
-    borderRadius: 'full',
+    borderRadius: 'xs',
     backgroundColor: 'accent-subtle',
     color: 'accent-ink',
     fontSize: '2xs',

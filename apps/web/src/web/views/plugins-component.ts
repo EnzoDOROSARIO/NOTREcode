@@ -80,7 +80,7 @@ const outcomeText = (outcome: ReloadOutcome): string => {
   }
 }
 
-const pillBase = { paddingBlock: 0, $raw: { paddingInline: '7px' }, borderRadius: 'full', fontSize: '2xs', fontWeight: 'medium' } as const
+const pillBase = { paddingBlock: 0, $raw: { paddingInline: '7px' }, borderRadius: 'xs', fontSize: '2xs', fontWeight: 'medium' } as const
 
 const pills = {
   active: css.class(pillBase, { backgroundColor: 'success-subtle', color: 'success-ink' }),
