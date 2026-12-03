@@ -324,7 +324,7 @@ describe('the removal a retire leads to protects unintegrated work', () => {
         const status = yield* kernel.invoke(workspacesStatus, { thread: 'retained' }).pipe(withInvocation(asThread('retained')))
         assert.deepStrictEqual(
           status.revisions.map(revision => revision.description),
-          ['wip', 'held work'],
+          ['', 'held work'],
           'one landed-by-nobody revision, and the empty working copy above it',
         )
 

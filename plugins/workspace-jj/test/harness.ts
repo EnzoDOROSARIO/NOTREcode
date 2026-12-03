@@ -14,7 +14,8 @@ import { makeJj } from '../src/jj.ts'
 const database = temporaryDatabase('workspaces.db')
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+/** No user config: a host template (such as a default description for a new change) must not change what jj records. */
+const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local', JJ_CONFIG: '/dev/null' }
 
 /** Git needs a committer too, and a local submodule needs the file protocol: both are set per child, never globally. */
 const gitEnvironment = {
