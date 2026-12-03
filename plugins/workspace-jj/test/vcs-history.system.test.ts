@@ -119,6 +119,16 @@ describe('vcs history', () => {
         assert.strictEqual(limited.revisions.length, 2)
         assert.isTrue(limited.truncated)
 
+        // Owner round 8: hiding empty revisions drops the merge and the second workspace's fresh head, keeps the current
+        // one, and lays the lanes out over what is shown.
+        const filled = yield* kernel.invoke(vcsLog, { root, hideEmpty: true })
+        assert.sameMembers(
+          filled.revisions.map(revision => revision.description),
+          ['', 'a', 'b', 'base'],
+        )
+        assert.isTrue(filled.revisions.find(revision => revision.workingCopy)?.empty)
+        assert.isTrue(filled.revisions.every(revision => revision.graph.laneCount > revision.graph.lane))
+
         const onlyA = yield* kernel.invoke(vcsLog, { root, revset: 'feat-a' })
         assert.deepStrictEqual(
           onlyA.revisions.map(revision => revision.description),

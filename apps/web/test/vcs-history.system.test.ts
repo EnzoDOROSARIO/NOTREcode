@@ -140,6 +140,15 @@ describe('Version control panel', () => {
                   },
                 ),
               )
+            // Owner round 8: empty revisions are hidden by default, the current one kept: the other workspaces' fresh heads
+            // are not rows until the toggle shows them.
+            yield* seeVisible(page, `${panelIn(scope)} [data-vcs-action="empty"][aria-pressed="true"]`)
+            assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-workspace="default"]').count()), 1, 'the current one stays')
+            assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-workspace="web-ux"]').count()), 0, 'an empty head is hidden')
+            yield* paths.shoot(page, `vcs-history/${viewport.name}-00-hidden-empty.png`)
+            yield* Effect.promise(() => panel.locator('[data-vcs-action="empty"]').click())
+            yield* seeVisible(page, `${panelIn(scope)} [data-vcs-action="empty"][aria-pressed="false"]`)
+            yield* seeVisible(page, `${panelIn(scope)} [data-workspace="web-ux"]`)
             // Every revision of the view is a row: the trunk, the merge and its side, the open branch, three working copies.
             const rows = yield* Effect.promise(() => panel.locator('[data-vcs-revision]').count())
             assert.isAtLeast(rows, 9)

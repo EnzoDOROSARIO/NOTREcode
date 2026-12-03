@@ -1,4 +1,4 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
@@ -8,7 +8,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { inlineError, phoneTargets, settingsNote, srOnly, truncate } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { SelectField } from '@maocode/web-plugin/select-field'
-import { Clock, Effect, Option, Schema } from 'effect'
+import { Clock, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { workspacesList } from '../contracts.ts'
 import { VcsFileChange, VcsKind, VcsLandmark, VcsRevision, vcsFetch, vcsLog, vcsPush, vcsShow, vcsUndo } from '../vcs-contracts.ts'
 import { RevisionRow } from './revision-rows.ts'
@@ -76,14 +76,22 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   AppliedRevset: {},
   /** The panel was opened on one revision (`IslandParams['revision']`, a revision chip's click); empty for none. */
   FocusAsked: { revision: Schema.String },
+  /** Hide or show the revisions that change nothing (owner round 8: hidden by default, the current one kept). */
+  ToggledEmpty: {},
+  /** The list's end came into view: read more revisions when the view was cut short. */
+  ReachedEnd: {},
 })
+
+/** How many more revisions each scroll to the end reads, and the most one view lists (`vcs.log`'s own cap). */
+const pageSize = 200
+const mostRevisions = 1_000
 
 /**
  * The revision graph of the panel's repository: the root the picker named, else the panel's thread workspace
  * (`IslandParams['threadId']`), else the installation's workspace root. An empty `revset` reads the current view.
  */
 export class LoadLog extends Command.Service<LoadLog>()('vcs-history/LoadLog', {
-  args: { root: Schema.NullOr(Schema.String), revset: Schema.String },
+  args: { root: Schema.NullOr(Schema.String), revset: Schema.String, hideEmpty: Schema.Boolean, limit: Schema.Number },
   success: VcsHistoryMessage,
   mode: 'switch',
 }) {
@@ -96,11 +104,13 @@ export class LoadLog extends Command.Service<LoadLog>()('vcs-history/LoadLog', {
         if (root !== null) return { root }
         return thread === '' ? {} : { thread }
       }
-      return ({ root, revset }: { readonly root: string | null; readonly revset: string }) =>
-        client.invoke(vcsLog, revset.trim() === '' ? located(root) : { ...located(root), revset: revset.trim() }).pipe(
+      return (args: { readonly root: string | null; readonly revset: string; readonly hideEmpty: boolean; readonly limit: number }) => {
+        const input = { ...located(args.root), hideEmpty: args.hideEmpty, limit: args.limit }
+        return client.invoke(vcsLog, args.revset.trim() === '' ? input : { ...input, revset: args.revset.trim() }).pipe(
           Effect.flatMap(log => Effect.map(Clock.currentTimeMillis, now => VcsHistoryMessage.Loaded({ log, now }))),
           Effect.catch(error => Effect.succeed(VcsHistoryMessage.LoadFailed({ problem: problemOf(error) }))),
         )
+      }
     }),
   )
 }
@@ -164,11 +174,47 @@ export class RunWrite extends Command.Service<RunWrite>()('vcs-history/RunWrite'
   )
 }
 
+const mask = {
+  display: 'inline-block',
+  flex: 'none',
+  width: '14px',
+  height: '14px',
+  backgroundColor: 'currentColor',
+  maskRepeat: 'no-repeat',
+  maskSize: 'contain',
+  maskPosition: 'center',
+} as const
+
+/** The toolbar's and the chips' glyphs (Lucide shapes, as DSH draws them). */
+const glyphs = {
+  refresh: css.class(mask, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-9-9c2.5 0 4.8 1 6.5 2.7L21 8'/%3E%3Cpath d='M21 3v5h-5'/%3E%3C/svg%3E")`,
+  }),
+  eyeOff: css.class(mask, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.7 5.1A10.7 10.7 0 0 1 22 12a13 13 0 0 1-1.7 2.7'/%3E%3Cpath d='M14.1 14.2a3 3 0 0 1-4.2-4.2'/%3E%3Cpath d='M17.5 17.5A10.7 10.7 0 0 1 2 12a13.2 13.2 0 0 1 4.5-5.5'/%3E%3Cpath d='m2 2 20 20'/%3E%3C/svg%3E")`,
+  }),
+  eye: css.class(mask, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E")`,
+  }),
+  locate: css.class(mask, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12h3M19 12h3M12 2v3M12 19v3'/%3E%3Ccircle cx='12' cy='12' r='7'/%3E%3C/svg%3E")`,
+  }),
+  filter: css.class(mask, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18M7 12h10M10 18h4'/%3E%3C/svg%3E")`,
+  }),
+  search: css.class(mask, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E")`,
+  }),
+}
+
 const styles = {
   panel: css.class({ containerType: 'inline-size', display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%', color: 'fg' }),
   head: css.class({ display: 'flex', flexDirection: 'column', gap: 1, paddingInline: 1.5, paddingBlock: 1 }),
   title: css.class({ margin: 0, fontSize: 'md', fontWeight: 'medium' }),
-  toolbar: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }),
+  toolbar: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }),
+  icons: css.class({ display: 'flex', alignItems: 'center', gap: 0.25 }),
+  lead: css.class({ display: 'inline-flex', alignItems: 'center', paddingInline: 0.5, color: 'fg-muted' }),
+  sentinel: css.class({ height: '1px' }),
   picker: css.class({ flex: '1 1 160px', minWidth: 0, paneNarrow: { flexBasis: '100%' } }),
   chips: css.class({
     display: 'flex',
@@ -328,8 +374,30 @@ const VcsHistoryModel = Schema.Struct({
   notice: Schema.String,
   /** The revision the panel was opened on, until a log that holds it selects it; `''` once done or for none. */
   focus: Schema.String,
+  hideEmpty: Schema.Boolean,
+  /** How many revisions the view reads: grows a page at a time as the list's end comes into view. */
+  limit: Schema.Number,
 })
 type VcsHistoryModel = typeof VcsHistoryModel.Type
+
+/** Says when the list's end scrolls into view: an observer on the end of the list, inside its scroll box. */
+export const ReachEnd = Mount.makeStream('VcsReachEnd', { args: {} }, (node: Element) =>
+  Stream.callback<void>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const observer = new IntersectionObserver(entries => {
+          if (entries.some(entry => entry.isIntersecting)) Queue.offerUnsafe(queue, undefined)
+        })
+        observer.observe(node)
+        return observer
+      }),
+      observer => Effect.sync(() => observer.disconnect()),
+    ).pipe(Effect.andThen(Effect.never)),
+  ),
+)
+
+/** One mount value for every draw: a fresh one each render would observe again. */
+const reachEnd = ReachEnd({}).pipe(Mount.map(() => VcsHistoryMessage.ReachedEnd()))
 
 const VcsHistoryDef = Html.component({ name: 'VcsHistory', model: VcsHistoryModel, message: VcsHistoryMessage, events: IslandEvents })
 
@@ -426,7 +494,8 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
   const writeButton = (write: Write, disabledReason: string) =>
     Button(h, { props: { type: 'button', disabled: busy || disabledReason !== '' }, onPress: VcsHistoryMessage.ClickedWrite({ write }) })
       .attr('data-vcs-action', write)
-      .attr('title', disabledReason === '' ? writeLabel[write] : disabledReason)
+      .attr('data-tip', disabledReason === '' ? writeLabel[write] : disabledReason)
+      .attr('data-tip-side', 'bottom')
       .attr('aria-busy', String(model.writing === write))
       .class(buttonClasses.secondarySm)
       .children(writeLabel[write])
@@ -449,13 +518,24 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
     writeButton('fetch', ''),
     writeButton('push', ''),
     writeButton('undo', log?.vcs === 'git' ? 'Git keeps no operation log to undo: use git reflog in a terminal' : ''),
-    Button(h, { props: { type: 'button', disabled: model.loading }, onPress: VcsHistoryMessage.ClickedRefresh() })
-      .attr('data-vcs-action', 'refresh')
-      .attr('aria-label', 'Refresh')
-      .attr('title', 'Refresh')
-      .attr('aria-busy', String(model.loading))
-      .class(buttonClasses.secondarySm)
-      .children('Refresh'),
+    h.span.class(styles.icons).children(
+      Button(h, { props: { type: 'button', disabled: model.loading }, onPress: VcsHistoryMessage.ClickedRefresh() })
+        .attr('data-vcs-action', 'refresh')
+        .attr('aria-label', 'Refresh')
+        .attr('data-tip', 'Refresh')
+        .attr('data-tip-side', 'bottom')
+        .attr('aria-busy', String(model.loading))
+        .class(buttonClasses.iconSm)
+        .children(h.span.class(glyphs.refresh).attr('aria-hidden', 'true')),
+      Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ToggledEmpty() })
+        .attr('data-vcs-action', 'empty')
+        .attr('aria-pressed', String(model.hideEmpty))
+        .attr('aria-label', model.hideEmpty ? 'Show empty revisions' : 'Hide empty revisions')
+        .attr('data-tip', model.hideEmpty ? 'Show empty revisions' : 'Hide empty revisions (the current one stays)')
+        .attr('data-tip-side', 'bottom')
+        .class(buttonClasses.iconSm)
+        .children(h.span.class(model.hideEmpty ? glyphs.eyeOff : glyphs.eye).attr('aria-hidden', 'true')),
+    ),
   )
 })
 
@@ -465,6 +545,7 @@ const chipsRow = VcsHistoryDef.fragment((h, model: VcsHistoryModel) =>
     .attr('aria-label', 'Landmarks')
     .class(styles.chips)
     .children(
+      h.span.class(styles.lead).attr('aria-hidden', 'true').children(h.span.class(glyphs.locate)),
       ...(model.log?.landmarks ?? []).map(landmark => {
         const changeId = landmark.changeId
         return Button(h, {
@@ -472,28 +553,33 @@ const chipsRow = VcsHistoryDef.fragment((h, model: VcsHistoryModel) =>
           onPress: VcsHistoryMessage.ClickedLandmark({ changeId: changeId ?? '' }),
         })
           .attr('data-vcs-landmark', landmark.id)
-          .attr('title', changeId === null ? `${landmark.label} is not in this view` : `Select ${landmark.label}`)
+          .attr('data-tip', changeId === null ? `${landmark.label} is not in this view` : `Select ${landmark.label}`)
+          .attr('data-tip-side', 'bottom')
           .class(buttonClasses.ghostSm)
           .children(landmark.label)
       }),
       Button(h, { props: { type: 'button', disabled: true }, onPress: VcsHistoryMessage.ClickedRefresh() })
         .attr('data-vcs-landmark', 'compare')
-        .attr('title', 'Compare is not available yet')
-        .class(buttonClasses.ghostSm)
+        .attr('data-tip', 'Compare is not available yet')
+        .attr('data-tip-side', 'bottom')
+        .class(buttonClasses.secondarySm)
         .children('Compare'),
       h.span.class(styles.chipsEnd).children(
         Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ToggledFilter() })
           .attr('data-vcs-action', 'filter')
           .attr('aria-pressed', String(model.filtering))
-          .attr('title', 'Filter by revset')
+          .attr('data-tip', 'Filter by revset')
+          .attr('data-tip-side', 'bottom')
           .class(buttonClasses.ghostSm)
-          .children('Filter'),
+          .children(h.span.class(glyphs.filter).attr('aria-hidden', 'true'), 'Filter'),
         Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ToggledSearch() })
           .attr('data-vcs-action', 'search')
           .attr('aria-pressed', String(model.searching))
-          .attr('title', 'Search descriptions, ids and bookmarks')
-          .class(buttonClasses.ghostSm)
-          .children('Search'),
+          .attr('aria-label', 'Search')
+          .attr('data-tip', 'Search descriptions, ids and bookmarks')
+          .attr('data-tip-side', 'bottom')
+          .class(buttonClasses.iconSm)
+          .children(h.span.class(glyphs.search).attr('aria-hidden', 'true')),
       ),
     ),
 )
@@ -551,7 +637,9 @@ const focusOn = (step: Step, focus: string): Step => {
     )
   const around = aroundRevset(log.vcs, focus)
   if (model.revset === around) return step.evolve({ focus: '', notice: `Revision ${focus} is not in this repository` })
-  return step.evolve({ revset: around, filtering: true, loading: true }).run(LoadLog.make({ root: model.root, revset: around }))
+  return step
+    .evolve({ revset: around, filtering: true, loading: true })
+    .run(LoadLog.make({ root: model.root, revset: around, hideEmpty: model.hideEmpty, limit: model.limit }))
 }
 
 export const VcsHistoryNoDeps = VcsHistoryDef.make({
@@ -574,7 +662,9 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       writing: null,
       notice: '',
       focus: '',
-    }).run(LoadLog.make({ root: null, revset: '' }), LoadRoots.make(), ReadFocus.make()),
+      hideEmpty: true,
+      limit: pageSize,
+    }).run(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: pageSize }), LoadRoots.make(), ReadFocus.make()),
   update: {
     Loaded: ($, { log, now }) => {
       const selected = log.revisions.some(revision => revision.changeId === $.model.selected) ? $.model.selected : null
@@ -590,9 +680,12 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
     },
     LoadFailed: ($, { problem }) => $.evolve({ loading: false, problem }),
     RootsLoaded: ($, { roots }) => $.evolve({ roots }),
-    ClickedRefresh: $ => $.evolve({ loading: true }).run(LoadLog.make({ root: $.model.root, revset: $.model.revset })),
+    ClickedRefresh: $ =>
+      $.evolve({ loading: true }).run(LoadLog.make({ root: $.model.root, revset: $.model.revset, hideEmpty: $.model.hideEmpty, limit: $.model.limit })),
     PickedRoot: ($, { root }) =>
-      $.evolve({ root, loading: true, selected: null, detail: null, notice: '' }).run(LoadLog.make({ root, revset: $.model.revset })),
+      $.evolve({ root, loading: true, selected: null, detail: null, notice: '', limit: pageSize }).run(
+        LoadLog.make({ root, revset: $.model.revset, hideEmpty: $.model.hideEmpty, limit: pageSize }),
+      ),
     ClickedRow: ($, { changeId }) => {
       const root = $.model.log?.root
       if ($.model.selected === changeId || root === undefined) return $.evolve({ selected: null, detail: null, detailProblem: null })
@@ -619,14 +712,27 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
     CancelledPush: $ => $.evolve({ confirmingPush: false }),
     Wrote: ($, { write, output }) =>
       $.evolve({ writing: null, loading: true, notice: output === '' ? `${writeLabel[write]} done` : output }).run(
-        LoadLog.make({ root: $.model.root, revset: $.model.revset }),
+        LoadLog.make({ root: $.model.root, revset: $.model.revset, hideEmpty: $.model.hideEmpty, limit: $.model.limit }),
       ),
     WriteFailed: ($, { problem }) => $.evolve({ writing: null, problem }),
     ToggledSearch: $ => $.evolve({ searching: !$.model.searching, query: '' }),
     TypedSearch: ($, { query }) => $.evolve({ query }),
     ToggledFilter: $ => $.evolve({ filtering: !$.model.filtering }),
     TypedRevset: ($, { revset }) => $.evolve({ revset }),
-    AppliedRevset: $ => $.evolve({ loading: true, selected: null, detail: null }).run(LoadLog.make({ root: $.model.root, revset: $.model.revset })),
+    ToggledEmpty: $ => {
+      const hideEmpty = !$.model.hideEmpty
+      return $.evolve({ hideEmpty, loading: true }).run(LoadLog.make({ root: $.model.root, revset: $.model.revset, hideEmpty, limit: $.model.limit }))
+    },
+    ReachedEnd: $ => {
+      const log = $.model.log
+      if (log === null || !log.truncated || $.model.loading || $.model.limit >= mostRevisions) return $.evolve({})
+      const limit = Math.min(mostRevisions, $.model.limit + pageSize)
+      return $.evolve({ limit, loading: true }).run(LoadLog.make({ root: $.model.root, revset: $.model.revset, hideEmpty: $.model.hideEmpty, limit }))
+    },
+    AppliedRevset: $ =>
+      $.evolve({ loading: true, selected: null, detail: null }).run(
+        LoadLog.make({ root: $.model.root, revset: $.model.revset, hideEmpty: $.model.hideEmpty, limit: $.model.limit }),
+      ),
   },
   view: (h, model) => {
     const log = model.log
@@ -640,9 +746,10 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       .class(`${styles.panel} ${phoneTargets}`)
       .children(
         h.div.class(styles.head).children(
+          // The tab names the tool (Jujutsu or Git): the heading is for screen readers only (owner round 8).
           h.h1
             .attr('data-vcs-title', '')
-            .class(log === null ? srOnly : styles.title)
+            .class(srOnly)
             .children(log === null ? 'Version control' : vcsTitle[log.vcs]),
           toolbar(h, model),
         ),
@@ -689,7 +796,12 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
                 revisions.length === 0
                   ? h.li.class(styles.status).children(model.query === '' ? 'No revisions in this view' : 'No revision matches the search')
                   : [],
-                log.truncated ? h.li.class(`${styles.status} ${truncate}`).children('Older revisions are not listed: narrow the view with Filter') : [],
+                // The list's end asks for the next page as it scrolls into view; at the cap it says how to narrow the view.
+                log.truncated && model.limit < mostRevisions
+                  ? h.li.key('more').attr('data-vcs-more', '').class(styles.sentinel).onMount(reachEnd)
+                  : log.truncated
+                    ? h.li.class(`${styles.status} ${truncate}`).children('Older revisions are not listed: narrow the view with Filter')
+                    : [],
               ),
       )
   },

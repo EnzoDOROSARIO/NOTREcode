@@ -121,6 +121,9 @@ export const vcsLog = defineOperation({
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))).annotate({
       description: 'Most revisions to list; default 200.',
     }),
+    hideEmpty: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Leave out revisions that change nothing (a parked `wip`), except the current one and those a bookmark names; default false.',
+    }),
   }),
   output: Schema.Struct({
     ...Located,

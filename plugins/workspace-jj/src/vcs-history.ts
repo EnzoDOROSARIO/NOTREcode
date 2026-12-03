@@ -352,13 +352,19 @@ export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencie
           const read =
             located.vcs === 'jj' ? yield* jjLog(located.root, input.revset ?? jjDefaultRevset, limit) : yield* gitLog(located.root, input.revset, limit)
           const listed = read.revisions.slice(0, limit)
+          const landmarks = landmarksOf(listed, read.defaultWorkspace)
+          // Empty revisions leave before the lanes are laid out, so the graph draws what is shown; the current one and one a
+          // bookmark names stay (a bookmark is a place to come back to).
+          const current = landmarks.find(landmark => landmark.id === 'current')?.changeId ?? null
+          const kept = (revision: Unplaced) => !revision.empty || revision.changeId === current || revision.bookmarks.length > 0
+          const shown = input.hideEmpty === true ? listed.filter(kept) : listed
           return {
             root: located.root,
             vcs: located.vcs,
             revset: input.revset ?? (located.vcs === 'jj' ? jjDefaultRevset : 'HEAD --branches'),
-            revisions: placed(listed),
+            revisions: placed(shown),
             truncated: read.revisions.length > limit,
-            landmarks: landmarksOf(listed, read.defaultWorkspace),
+            landmarks,
           }
         }),
     }),

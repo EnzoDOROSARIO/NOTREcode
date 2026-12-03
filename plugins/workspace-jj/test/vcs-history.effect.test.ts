@@ -1,12 +1,13 @@
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
-import { Locator } from '@effect/ui/testing'
+import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { vcsHistoryPanel } from '../src/ui-metadata.ts'
 import VcsHistoryIsland, {
   LoadLog,
   LoadRoots,
+  ReachEnd,
   ReadFocus,
   RunWrite,
   ShowRevision,
@@ -120,7 +121,7 @@ const defaultLandmarks: ReadonlyArray<VcsLandmark> = [
 const opened = (vcs: VcsKind = 'jj') =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(VcsHistoryNoDeps, {})
-    s.expectExact(LoadLog.make({ root: null, revset: '' }), LoadRoots.make(), ReadFocus.make())
+    s.expectExact(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }), LoadRoots.make(), ReadFocus.make())
     return s
       .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf(vcs), now }))
       .emitted(VcsHistoryEvents.TitleChanged({ title: vcs === 'jj' ? 'Jujutsu' : 'Git' }))
@@ -220,7 +221,7 @@ describe('History panel on Effect UI', () => {
       s.expect(Locator.attr('data-vcs-confirm')).toBeAbsent()
       s.resolve(RunWrite, VcsHistoryMessage.Wrote({ write: 'push', output: 'Changes to push to origin:\n  bookmark: main' }))
       s.expect(Locator.attr('data-vcs-notice')).toHaveText(/bookmark: main/)
-      s.expectExact(LoadLog.make({ root: null, revset: '' }))
+      s.expectExact(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }))
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
       // Cancel leaves the confirmation without sending anything.
       s.click(Locator.attr('data-vcs-action', 'push'))
@@ -234,12 +235,45 @@ describe('History panel on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: empty revisions are hidden by default, the toggle shows them, and the list end reads one page more', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('jj')
+      // Owner round 8: hidden by default (the operation keeps the current one), shown on request.
+      s.expect(Locator.attr('data-vcs-action', 'empty')).toHaveAttribute('aria-pressed', 'true')
+      s.click(Locator.attr('data-vcs-action', 'empty'))
+      s.expectExact(LoadLog.make({ root: null, revset: '', hideEmpty: false, limit: 200 }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: { ...logOf('jj'), truncated: true }, now }))
+      s.expect(Locator.attr('data-vcs-action', 'empty')).toHaveAttribute('aria-pressed', 'false')
+      // A cut-short view ends on a sentinel: its coming into view reads the next page, once until it answers.
+      s.expect(Locator.attr('data-vcs-more')).toExist()
+      s.mounted(ReachEnd, undefined)
+      s.expectExact(LoadLog.make({ root: null, revset: '', hideEmpty: false, limit: 400 }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.expect(Locator.attr('data-vcs-more')).toBeAbsent()
+    }),
+  )
+
+  it.effect('story: the list end reads one page more, once until it answers, and stops when the view is whole', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(VcsHistoryNoDeps, {})
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: { ...logOf('jj'), truncated: true }, now }))
+        .emitted(VcsHistoryEvents.TitleChanged({ title: 'Jujutsu' }))
+        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+        .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
+      s.send(VcsHistoryMessage.ReachedEnd()).expectHas(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 400 }))
+      assert.isTrue(s.model.loading, 'a second sighting waits for this page')
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.send(VcsHistoryMessage.ReachedEnd())
+      assert.strictEqual(s.model.limit, 400, 'a whole view reads nothing more')
+    }),
+  )
+
   it.effect('scene: a git repository draws Git, and Undo is disabled with the reason', () =>
     Effect.gen(function* () {
       const s = yield* opened('git')
       s.expect(Locator.attr('data-vcs-title')).toHaveText('Git')
       s.expect(Locator.attr('data-vcs-action', 'undo')).toBeDisabled()
-      s.expect(Locator.attr('data-vcs-action', 'undo')).toHaveAttribute('title', /git reflog/)
+      s.expect(Locator.attr('data-vcs-action', 'undo')).toHaveAttribute('data-tip', /git reflog/)
       s.expect(Locator.attr('data-vcs-action', 'fetch')).toBeDisabled(false)
     }),
   )
@@ -258,7 +292,7 @@ describe('History panel on Effect UI', () => {
       s.expect(Locator.attr('data-vcs-problem')).toHaveText(/not inside a jj or git repository/)
       s.expect(Locator.attr('data-vcs-hint')).toHaveText(/--root <path>/)
       s.click(Locator.attr('data-vcs-action', 'refresh'))
-      s.expectHas(LoadLog.make({ root: null, revset: '' }))
+      s.expectHas(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }))
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now })).emitted(VcsHistoryEvents.TitleChanged({ title: 'Jujutsu' }))
       s.expect(Locator.attr('data-vcs-problem')).toBeAbsent()
     }),
@@ -282,7 +316,7 @@ describe('History panel on Effect UI', () => {
       s.click(Locator.attr('data-vcs-action', 'filter'))
       s.type(Locator.attr('id', 'vcs-history-revset'), 'mine()')
       s.submit(Locator.attr('id', 'vcs-history-revset'))
-      s.expectExact(LoadLog.make({ root: null, revset: 'mine()' }))
+      s.expectExact(LoadLog.make({ root: null, revset: 'mine()', hideEmpty: true, limit: 200 }))
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
       s.click(Locator.attr('data-vcs-action', 'search'))
       s.type(Locator.attr('id', 'vcs-history-search'), 'feat-a')
@@ -330,7 +364,7 @@ describe('History panel on Effect UI', () => {
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now })).emitted(VcsHistoryEvents.TitleChanged({ title: 'Jujutsu' }))
       s.resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: 'zzzz' }))
       const around = 'ancestors(zzzz, 8) | descendants(zzzz, 8)'
-      s.expectExact(LoadLog.make({ root: null, revset: around }))
+      s.expectExact(LoadLog.make({ root: null, revset: around, hideEmpty: true, limit: 200 }))
       s.expect(Locator.attr('id', 'vcs-history-revset')).toHaveValue(around)
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
       s.expect(Locator.attr('data-vcs-notice')).toHaveText('Revision zzzz is not in this repository')
