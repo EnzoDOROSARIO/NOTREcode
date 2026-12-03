@@ -1,3 +1,4 @@
+import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Kernel } from '@maocode/kernel'
 import { ConfigProvider, Effect, Layer } from 'effect'
@@ -34,10 +35,11 @@ const program = Effect.gen(function* () {
   return { command, bytes: written.bytes, sha256: written.sha256, files: written.files, database: written.database, booted, ...usage() }
 })
 
-Effect.runPromise(program.pipe(Effect.provide(runtime))).then(
-  result => process.stdout.write(JSON.stringify(result)),
-  error => {
-    process.stderr.write(`${String(error)}\n`)
-    process.exitCode = 1
-  },
+// `runMain` turns the SIGTERM a timed-out test sends into an interruption, so the restore's scoped scratch directory is
+// removed before the process exits instead of outliving it.
+NodeRuntime.runMain(
+  program.pipe(
+    Effect.provide(runtime),
+    Effect.flatMap(result => Effect.sync(() => process.stdout.write(JSON.stringify(result)))),
+  ),
 )
