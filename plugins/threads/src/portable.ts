@@ -40,7 +40,7 @@ import {
   ThreadsStorageFailure,
 } from './contracts.ts'
 import { seenOperations, threadsSee, threadsSeen } from './seen-contracts.ts'
-import { emptyFacts, threadsFacts } from './facts-contracts.ts'
+import { emptyFacts, threadsFacts, threadsMark } from './facts-contracts.ts'
 import { ThreadLineage } from './lineage.ts'
 import { ThreadModels } from './thread-model.ts'
 import { Housekeeping, type ThreadsHousekeepingOptions } from './housekeeping.ts'
@@ -130,7 +130,7 @@ export const makePortableThreadsPlugin = (
   definePlugin({
     id: 'threads',
     version: '0.3.0',
-    operations: [...operations, ...seenOperations, threadsFacts],
+    operations: [...operations, ...seenOperations, threadsFacts, threadsMark],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'threads', migrations })
@@ -196,14 +196,45 @@ export const makePortableThreadsPlugin = (
           run: input =>
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
+              const me = invocation.participant.id
+              const now = yield* Clock.currentTimeMillis
               const facts = yield* Effect.forEach(input.threads, thread =>
                 Effect.gen(function* () {
-                  const seen = yield* store.seenOf({ thread, participant: invocation.participant.id })
-                  const newest = yield* store.latestMessages({ thread, after: seen.seq, limit: 20 })
-                  return { ...emptyFacts(thread), unread: seen.seq > 0 && newest.some(message => message.author.id !== invocation.participant.id) }
+                  const seen = yield* store.seenOf({ thread, participant: me })
+                  const marks = yield* store.marksOf({ thread, participant: me })
+                  const unseen = yield* store.latestMessages({ thread, after: seen.seq, limit: 20 })
+                  // Done holds until someone else posts after it was marked.
+                  const sinceDone = marks.doneSeq === null ? [] : yield* store.latestMessages({ thread, after: marks.doneSeq, limit: 20 })
+                  return {
+                    ...emptyFacts(thread),
+                    unread: seen.seq > 0 && unseen.some(message => message.author.id !== me),
+                    pinned: marks.pinned,
+                    done: marks.doneSeq !== null && !sinceDone.some(message => message.author.id !== me),
+                    snoozedUntil: marks.snoozedUntil !== null && marks.snoozedUntil > now ? marks.snoozedUntil : null,
+                  }
                 }).pipe(Effect.orElseSucceed(() => emptyFacts(thread))),
               )
               return { facts }
+            }),
+        }),
+        contribute(threadsMark).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const thread = yield* store.resolveThread(input.thread)
+              const invocation = yield* CurrentInvocation
+              const participant = invocation.participant.id
+              const marks = yield* store.marksOf({ thread: thread.id, participant })
+              const [newest] = yield* store.latestMessages({ thread: thread.id, after: 0, limit: 1 })
+              const doneSeq = input.done === undefined ? marks.doneSeq : input.done ? (newest?.seq ?? 0) : null
+              const next = {
+                pinned: input.pinned ?? marks.pinned,
+                doneSeq,
+                snoozedUntil: input.snoozedUntil === undefined ? marks.snoozedUntil : input.snoozedUntil,
+              }
+              yield* store.mark({ thread: thread.id, participant, ...next })
+              return { thread: thread.id, pinned: next.pinned, done: next.doneSeq !== null, snoozedUntil: next.snoozedUntil }
             }),
         }),
         contribute(threadsSee).impl({

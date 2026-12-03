@@ -129,6 +129,15 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // One reader's marks on one thread (`threads.mark`): done holds the newest seq when it was marked.
+    id: '008-thread-marks',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE thread_marks (thread_id TEXT NOT NULL, participant TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0, done_seq INTEGER, snoozed_until INTEGER, PRIMARY KEY (thread_id, participant))`,
+      ),
+    ),
+  },
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRefSchema)
@@ -406,6 +415,31 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         readonly seen_at: number
       }>`SELECT seq, seen_at FROM thread_seen WHERE thread_id = ${input.thread} AND participant = ${input.participant}`.pipe(
         Effect.map(rows => (rows[0] === undefined ? { seq: 0, at: null } : { seq: rows[0].seq, at: rows[0].seen_at })),
+        Effect.mapError(storageFailure),
+      ),
+
+    /** `participant`'s marks on `thread`: unpinned, not done and not snoozed when never marked. */
+    marksOf: (input: { readonly thread: string; readonly participant: string }) =>
+      sql<{
+        readonly pinned: number
+        readonly done_seq: number | null
+        readonly snoozed_until: number | null
+      }>`SELECT pinned, done_seq, snoozed_until FROM thread_marks WHERE thread_id = ${input.thread} AND participant = ${input.participant}`.pipe(
+        Effect.map(rows => ({ pinned: (rows[0]?.pinned ?? 0) === 1, doneSeq: rows[0]?.done_seq ?? null, snoozedUntil: rows[0]?.snoozed_until ?? null })),
+        Effect.mapError(storageFailure),
+      ),
+
+    /** Writes `participant`'s marks on `thread` whole: the caller merged what changed. */
+    mark: (input: {
+      readonly thread: string
+      readonly participant: string
+      readonly pinned: boolean
+      readonly doneSeq: number | null
+      readonly snoozedUntil: number | null
+    }) =>
+      sql`INSERT INTO thread_marks (thread_id, participant, pinned, done_seq, snoozed_until) VALUES (${input.thread}, ${input.participant}, ${input.pinned ? 1 : 0}, ${input.doneSeq}, ${input.snoozedUntil})
+        ON CONFLICT (thread_id, participant) DO UPDATE SET pinned = excluded.pinned, done_seq = excluded.done_seq, snoozed_until = excluded.snoozed_until`.pipe(
+        Effect.asVoid,
         Effect.mapError(storageFailure),
       ),
 

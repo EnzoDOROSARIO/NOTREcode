@@ -587,6 +587,8 @@ export const uiOperations: ReadonlyArray<string> = [
   'threads.see',
   // The thread list's row facts, one read per page.
   'threads.facts',
+  // The row menu's Pin, Done and Snooze: the caller's own marks.
+  'threads.mark',
   // The thread's message queue: the dock lists it, the composer queues, a row sends now or is removed.
   'agent.queue.list',
   'agent.queue.add',

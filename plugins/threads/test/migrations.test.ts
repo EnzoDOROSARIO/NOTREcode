@@ -65,6 +65,7 @@ describe('threads migrations', () => {
           '005-messages-chain',
           '006-messages-by-correlation',
           '007-thread-seen',
+          '008-thread-marks',
         ],
       )
     }).pipe(Effect.provide(database)),

@@ -25,6 +25,12 @@ export const ThreadFacts = Schema.Struct({
   jobs: Schema.Number,
   /** Subagents the thread delegated to. */
   subagents: Schema.Number,
+  /** The caller pinned it (`threads.mark`). */
+  pinned: Schema.Boolean,
+  /** The caller marked it done, and nobody else posted since. */
+  done: Schema.Boolean,
+  /** The caller snoozed it until then; `null` when not snoozed or the time has passed. */
+  snoozedUntil: Schema.NullOr(Schema.Number),
 })
 export type ThreadFacts = typeof ThreadFacts.Type
 
@@ -39,4 +45,35 @@ export const threadsFacts = defineOperation({
 })
 
 /** A fact with nothing known yet: what each contributing plugin starts from. */
-export const emptyFacts = (thread: string): ThreadFacts => ({ thread, unread: false, state: 'idle', activity: '', notified: 0, jobs: 0, subagents: 0 })
+export const emptyFacts = (thread: string): ThreadFacts => ({
+  thread,
+  unread: false,
+  state: 'idle',
+  activity: '',
+  notified: 0,
+  jobs: 0,
+  subagents: 0,
+  pinned: false,
+  done: false,
+  snoozedUntil: null,
+})
+
+/**
+ * Sets the caller's own marks on a thread (DSH's Pin, Done, Snooze): each field given changes, the others stay. Done holds
+ * until someone else posts in the thread; a snooze hides it from the active sections until the time. Marks are the
+ * caller's: another reader's list is untouched.
+ */
+export const threadsMark = defineOperation({
+  id: 'threads.mark',
+  kind: 'mutation',
+  description:
+    "Pins or unpins a thread, marks it done or not, or snoozes it until a time (`snoozedUntil`, epoch ms; `null` wakes it) — the caller's own marks, as the thread list's row menu does. Runs only when the user asked.",
+  input: Schema.Struct({
+    thread: Schema.String,
+    pinned: Schema.optionalKey(Schema.Boolean),
+    done: Schema.optionalKey(Schema.Boolean),
+    snoozedUntil: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  }),
+  output: Schema.Struct({ thread: Schema.String, pinned: Schema.Boolean, done: Schema.Boolean, snoozedUntil: Schema.NullOr(Schema.Number) }),
+  error: ReadError,
+})
