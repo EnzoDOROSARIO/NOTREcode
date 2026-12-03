@@ -189,6 +189,15 @@ export const processesList = defineOperation({
   error: ProcessesError,
 })
 
+export const processesCount = defineOperation({
+  id: 'processes.count',
+  kind: 'query',
+  description: 'How many processes run now and how many failed: the count the Processes panel wears on its rail item and tab. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ running: Schema.Int, failed: Schema.Int }),
+  error: ProcessesError,
+})
+
 export const processesLogs = defineOperation({
   id: 'processes.logs',
   kind: 'query',
@@ -417,6 +426,7 @@ export const processesScratchList = defineOperation({
 export const processOperations = [
   processesStart,
   processesList,
+  processesCount,
   processesLogs,
   processesFollow,
   processesStop,

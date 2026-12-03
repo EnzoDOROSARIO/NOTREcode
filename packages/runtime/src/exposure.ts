@@ -229,6 +229,7 @@ export const clientOperations: ReadonlyArray<string> = [
   'devices.self',
   // Processes this installation runs: what is running. Its output is @admin (see below).
   'processes.list',
+  'processes.count',
   // Which resources peers shared with this participant.
   'capabilities.list',
   // The shared threads this installation already cached: resource id, title, owner and fetch time, read from the local

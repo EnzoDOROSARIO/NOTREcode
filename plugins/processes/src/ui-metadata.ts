@@ -7,6 +7,8 @@ export const processesPanel = {
   title: 'Processes',
   icon: 'play',
   multiple: false,
+  // The processes running now: no stream says when one stops, so the page reads it again every 30 s while visible.
+  badge: { operation: 'processes.count', field: 'running' },
   source: { _tag: 'Island', module: '@maocode/processes/ui/processes' },
 } satisfies UiContribution
 

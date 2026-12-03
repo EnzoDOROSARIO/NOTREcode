@@ -246,6 +246,7 @@ presets.install
 presets.installPreview
 presets.list
 presets.preview
+processes.count
 processes.follow
 processes.list
 processes.logs

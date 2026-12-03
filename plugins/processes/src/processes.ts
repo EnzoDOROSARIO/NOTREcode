@@ -3,6 +3,7 @@ import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { Cause, Clock, Duration, Effect, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
 import {
   Process,
+  processesCount,
   processesFollow,
   processesList,
   processesLogs,
@@ -231,6 +232,18 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
             const all = yield* client.call({ op: 'list', input: {}, output: Schema.Array(Process) })
             return input.thread === undefined ? all : all.filter(each => each.thread === input.thread)
           }),
+      }),
+
+      contribute(processesCount).impl({
+        name: 'list',
+        strength: 'default',
+        run: () =>
+          invoke(processesList, {}).pipe(
+            Effect.map(all => ({
+              running: all.filter(each => each.status === 'running').length,
+              failed: all.filter(each => each.status === 'failed').length,
+            })),
+          ),
       }),
 
       contribute(processesLogs).impl({

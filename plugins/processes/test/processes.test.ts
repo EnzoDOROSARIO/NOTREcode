@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import { Effect, FileSystem, Path } from 'effect'
-import { processesShutdown, processesStart } from '../src/contracts.ts'
+import { type Process, processesCount, processesList, processesShutdown, processesStart } from '../src/contracts.ts'
+import { processesPlugin } from '../src/index.ts'
 import { readLogFrom, readLogTail } from '../src/log.ts'
 import { portEnvironment } from '../src/supervisor/client.ts'
 import { decideRestart } from '../src/supervisor/session.ts'
@@ -103,5 +105,45 @@ describe('contract boundaries', () => {
         assert.isFalse(yield* (yield* FileSystem.FileSystem).exists(path.join(home, 'processes', 'supervisor.json')))
       }).pipe(Effect.provide(NodeServices.layer)),
     10_000,
+  )
+})
+
+describe('processes.count', () => {
+  const record = (name: string, status: Process['status']): Process => ({
+    name,
+    command: 'true',
+    cwd: '/',
+    thread: null,
+    env: {},
+    ports: {},
+    restart: { policy: 'never', maxRestarts: 3 },
+    status,
+    pid: null,
+    exitCode: null,
+    restarts: 0,
+    startedAt: 0,
+    updatedAt: 0,
+    log: '/dev/null',
+    note: null,
+  })
+
+  it.live('counts the running and the failed processes the list holds, for the Processes pill', () =>
+    Effect.gen(function* () {
+      const { home } = yield* installation
+      // The supervisor's table, as a second plugin answers it: the count reads `processes.list` through the kernel.
+      const table = definePlugin({
+        id: 'process-table',
+        version: '0.0.0',
+        setup: Effect.succeed([
+          contribute(processesList).impl({
+            name: 'table',
+            strength: 'normal',
+            run: () => Effect.succeed([record('web', 'running'), record('api', 'running'), record('worker', 'failed'), record('build', 'exited')]),
+          }),
+        ]),
+      })
+      const kernel = yield* makeKernel([processesPlugin({ home }), table])
+      assert.deepStrictEqual(yield* kernel.invoke(processesCount, {}), { running: 2, failed: 1 })
+    }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

@@ -131,6 +131,21 @@
           "phone": "apps/web/artifacts/stack-banners/phone-01-folded.png"
         }
       ]
+    },
+    {
+      "id": "running-count",
+      "title": "How many processes run, for the Processes panel's pill",
+      "summary": "processes.count answers how many processes run now and how many failed; the Processes panel wears the running count on its rail item, tab and launcher row.",
+      "surfaces": ["agent"],
+      "operations": ["processes.count"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/processes/test/processes.test.ts",
+          "test": "counts the running and the failed processes the list holds, for the Processes pill"
+        }
+      ]
     }
   ]
 }

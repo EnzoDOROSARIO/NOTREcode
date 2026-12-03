@@ -1444,6 +1444,12 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       lines: [{ each: '', lines: [processLine], empty: 'no processes yet; `mao processes start <name> "<command>"` starts one.' }],
     },
   },
+  {
+    _tag: 'Tool',
+    operation: 'processes.count',
+    cli: { capabilities: ['tools', 'processes'] },
+    render: { _tag: 'Text', lines: ['running  {running}', 'failed   {failed}'] },
+  },
   { _tag: 'Tool', operation: 'processes.logs' },
   {
     _tag: 'Tool',
