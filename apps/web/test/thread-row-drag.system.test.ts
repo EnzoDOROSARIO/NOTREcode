@@ -41,7 +41,7 @@ describe('thread list rows drag into the layout', () => {
           const { paths, open, pageErrors } = yield* openSession(script)
           const page = yield* open(desktop)
           yield* startThread(page, 'Alpha thread', 'Alpha answer.')
-          yield* Effect.promise(() => page.locator('#new-thread').first().click())
+          yield* Effect.promise(() => page.locator('#sidebar-new-thread').first().click())
           yield* startThread(page, 'Beta thread', 'Beta answer.')
           const alpha = rowOf(page, 'Alpha thread')
           yield* waitStep({ page, step: 'see the Alpha row', locator: alpha })

@@ -87,7 +87,7 @@ describe('live streams across tabs', () => {
           const first = yield* Effect.promise(async () => (await page.locator('[data-thread-panel]').first().getAttribute('data-thread-panel')) ?? '')
           assert.notStrictEqual(first, '')
 
-          yield* Effect.promise(() => page.locator('#new-thread').click())
+          yield* Effect.promise(() => page.locator('#sidebar-new-thread').click())
           yield* send(page, 'Beta')
           yield* shows(page, 'Second answer.')
           const second = yield* Effect.promise(async () => {

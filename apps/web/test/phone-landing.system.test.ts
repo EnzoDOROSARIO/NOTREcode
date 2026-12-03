@@ -33,7 +33,7 @@ describe('the phone landing', () => {
             await wide.locator('#message-draft').fill(title)
             await wide.locator('#message-draft').press('Enter')
             await wide.getByText('Done.').first().waitFor({ timeout: 30_000 })
-            await wide.locator('#new-thread').click()
+            await wide.locator('#sidebar-new-thread').click()
             await wide.locator('[data-thread-empty="true"] #message-draft').waitFor()
           })
           const wideLanding = yield* Effect.promise(() => wide.locator('[data-landing-threads]').count())

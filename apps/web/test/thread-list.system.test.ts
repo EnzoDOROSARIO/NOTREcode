@@ -20,7 +20,8 @@ const seeIsland = (page: Page) =>
   Effect.gen(function* () {
     yield* seeVisible(page, '#threads')
     yield* seeVisible(page, '#thread-search')
-    yield* seeVisible(page, '#new-thread')
+    // The list's own New thread row is a phone's; a wide page has it in the sidebar head (owner round 7).
+    yield* seeVisible(page, (page.viewportSize()?.width ?? 0) <= 390 ? '#new-thread' : '#sidebar-new-thread')
   })
 
 const schemes = ['light', 'dark'] as const
@@ -79,11 +80,11 @@ const titles = ['Batch alpha', 'Batch beta', 'Batch gamma'] as const
 
 const rowOf = (page: Page, text: string) => page.locator('#threads [data-thread]').filter({ hasText: text }).first()
 
-/** One thread per title, from the sidebar's own New thread button: three rows to pick from. */
+/** One thread per title, from the sidebar head's New thread button: three rows to pick from. */
 const threeThreads = (page: Page) =>
   Effect.gen(function* () {
     for (const [index, title] of titles.entries()) {
-      yield* Effect.promise(() => page.locator('#new-thread').click())
+      yield* Effect.promise(() => page.locator('#sidebar-new-thread').click())
       yield* Effect.promise(() => page.locator('#message-draft').fill(title))
       yield* Effect.promise(() => page.locator('#message-draft').press('Enter'))
       yield* seeText(page, '#messages', ['First answer.', 'Second answer.', 'Third answer.'][index] ?? '')

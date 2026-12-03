@@ -368,7 +368,7 @@ Resume here: F1 (lead); F2, F3 and the F4 audit delegated.
 | Slice | State | Branch | Notes |
 | ----- | ----- | ------ | ----- |
 | G1    | ○     | | Side areas hold two stacked groups; a drop on a side area's top or bottom half splits it (helper). |
-| G2    | ○     | | Remove the thread list's New thread row (lead). |
+| G2    | ◐     | `r7-g2` | The thread list's New thread row draws only on a phone (no sidebar head there); a wide page starts a thread from the head. |
 | G3    | ○     | | DSH's AI accounts panel in the ai-accounts plugin (helper). |
 | G4    | ○     | | DSH's Agent directory in its own plugin (helper). |
 | G5    | ○     | | DSH's Agent toolkit in its own plugin (helper). |

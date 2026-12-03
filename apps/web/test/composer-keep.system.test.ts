@@ -57,7 +57,7 @@ describe('web: the composer keeps its draft, strips its files and follows web.bu
 
           // Another thread and back: the draft and the files are still there.
           const thread = new URL(page.url()).searchParams.get('thread') ?? ''
-          yield* Effect.promise(() => page.locator('#new-thread').click())
+          yield* Effect.promise(() => page.locator('#sidebar-new-thread').click())
           yield* Effect.promise(() => page.waitForFunction(() => new URL(location.href).searchParams.get('thread') === null, null, { timeout: 10_000 }))
           assert.strictEqual(yield* draftOf(page), '', 'the New thread page has its own (empty) draft')
           yield* Effect.promise(() => page.locator(`#threads [data-thread="${thread}"]`).click())

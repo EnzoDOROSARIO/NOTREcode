@@ -757,6 +757,7 @@ const styles = {
     phone: { height: '44px' },
   }),
   empty: css.class({ marginBlock: 1, marginInline: 1.25, color: 'fg-subtle', fontSize: 'sm' }),
+  phoneOnly: css.class({ display: 'none', phone: { display: 'block' } }),
   newThread: css.class({ justifyContent: 'flex-start', width: '100%', marginBottom: 1, fontWeight: 'medium' }),
   groups: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0, listStyle: 'none' }),
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0 }),
@@ -2621,10 +2622,13 @@ export const ThreadListNoDeps = ThreadListDef.make({
         // DSH's toolbar: the project picker, then the filters popover (presets with counts, the list's order and
         // grouping, Select threads). The compact landing leaves both to the dock's own list: the rows are what it is for.
         model.compact ? null : h.div.class(styles.toolbar).children(projectPicker(), filtersMenu()),
-        Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
-          .attr('id', 'new-thread')
-          .class(classes(buttonClasses.ghost, styles.newThread))
-          .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), 'New thread'),
+        // Only a phone keeps this row: a wide page starts a thread from the sidebar head (owner round 7).
+        h.div.class(styles.phoneOnly).children(
+          Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
+            .attr('id', 'new-thread')
+            .class(classes(buttonClasses.ghost, styles.newThread))
+            .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), 'New thread'),
+        ),
         model.error === ''
           ? h.p.attr('id', 'thread-list-error').children('')
           : h.p.attr('id', 'thread-list-error').class(inlineError).attr('role', 'alert').children(model.error),

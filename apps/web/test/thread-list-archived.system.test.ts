@@ -23,7 +23,7 @@ const count = (page: Page, selector: string) => Effect.promise(() => page.locato
 /** One thread from the sidebar's own New thread button, named by its title in the list. */
 const thread = (page: Page, title: string, answer: string) =>
   Effect.gen(function* () {
-    yield* Effect.promise(() => page.locator('#new-thread').click())
+    yield* Effect.promise(() => page.locator('#sidebar-new-thread').click())
     yield* Effect.promise(() => page.locator('#message-draft').fill(title))
     yield* Effect.promise(() => page.locator('#message-draft').press('Enter'))
     yield* seeText(page, '#messages', answer)
