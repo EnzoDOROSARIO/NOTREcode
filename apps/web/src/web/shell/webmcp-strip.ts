@@ -1,7 +1,7 @@
 import { Command, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
-import { copyText } from '../clipboard.ts'
+import { copyText } from '@maocode/web-plugin/clipboard'
 import { srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { ShellChrome } from './chrome.ts'

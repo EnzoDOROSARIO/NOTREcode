@@ -23,3 +23,22 @@ export const routeChip = {
   after: ['workspace-jj.chip'],
   source: { _tag: 'Island', module: '@maocode/ai-accounts/ui/route-chip' },
 } satisfies UiContribution
+
+/**
+ * DSH's AI accounts page as a panel: the accounts and built-in providers on the left, the selected one's Models,
+ * Settings and Usage on the right. `multiple`: two panels keep their own selection, search and tab (writing plugins
+ * rule 7).
+ */
+export const accountsPanel = {
+  _tag: 'PanelKind',
+  plugin: 'ai-accounts',
+  id: 'ai-accounts',
+  title: 'AI accounts',
+  icon: 'users',
+  multiple: true,
+  // The route chip opens it on one account; opening it on an account already open focuses that tab.
+  params: ['account'],
+  paletteLabel: 'Open AI accounts',
+  description: 'Accounts, their models, settings and usage',
+  source: { _tag: 'Island', module: '@maocode/ai-accounts/ui/panel' },
+} satisfies UiContribution

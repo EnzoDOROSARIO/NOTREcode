@@ -1,7 +1,7 @@
 import { threadsMark } from '@maocode/threads/facts'
 import { threadsRename } from '@maocode/threads/contracts'
 import { Clock, Effect } from 'effect'
-import { copyText } from '../clipboard.ts'
+import { copyText } from '@maocode/web-plugin/clipboard'
 import { describeError } from '../errors.ts'
 import type { KernelClient } from '../kernel-client.ts'
 import { toasts } from '../ui/toast.ts'

@@ -28,7 +28,7 @@ import { KernelClient } from '../../kernel-client.ts'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { buttonClasses } from '../../ui/button-classes.ts'
-import { copyText } from '../../clipboard.ts'
+import { copyText } from '@maocode/web-plugin/clipboard'
 import { PageUrl } from '../../url-state.ts'
 
 /**

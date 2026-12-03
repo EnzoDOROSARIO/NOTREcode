@@ -1,0 +1,49 @@
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { Effect, Schema } from 'effect'
+import Island from '../src/ui/panel.ts'
+import { accountsKernel } from './harness.ts'
+
+/** The AI accounts panel kind as the shell reads it from `ui.contributions`: a panel nobody lists draws nothing. */
+
+const uiContributions = defineOperation({
+  id: 'ui.contributions',
+  kind: 'query',
+  input: Schema.Struct({ slot: Schema.optionalKey(Schema.String) }),
+  output: Schema.Array(Schema.Unknown),
+})
+
+const uiSeam = definePlugin({
+  id: 'ui-seam-fixture',
+  version: '1.0.0',
+  operations: [uiContributions],
+  setup: Effect.succeed([contribute(uiContributions).impl({ name: 'empty', strength: 'default', run: () => Effect.succeed([]) })]),
+})
+
+const PanelKind = Schema.Struct({
+  _tag: Schema.Literal('PanelKind'),
+  plugin: Schema.String,
+  id: Schema.String,
+  multiple: Schema.optionalKey(Schema.Boolean),
+  params: Schema.optionalKey(Schema.Array(Schema.String)),
+  source: Schema.Struct({ _tag: Schema.String, module: Schema.optionalKey(Schema.String) }),
+})
+
+describe('AI accounts panel kind', () => {
+  it.effect('ai-accounts contributes the panel kind, opened on an `account` and drawn by its own island', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel({ plugins: [uiSeam] })
+      const entries = yield* kernel.invoke(uiContributions, {})
+      const panels = entries.flatMap(raw => {
+        const decoded = Schema.decodeUnknownOption(PanelKind)(raw)
+        return decoded._tag === 'Some' && decoded.value.plugin === 'ai-accounts' ? [decoded.value] : []
+      })
+      assert.deepStrictEqual(
+        panels.map(panel => [panel.id, panel.multiple, panel.params, panel.source.module]),
+        [['ai-accounts', true, ['account'], '@maocode/ai-accounts/ui/panel']],
+      )
+      assert.isDefined(Island.component)
+    }).pipe(Effect.scoped),
+  )
+
+})

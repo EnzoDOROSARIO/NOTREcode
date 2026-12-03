@@ -1,6 +1,6 @@
 import { runsList } from '@maocode/runs/contracts'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { accountStatusChips, routeChip } from './ui-metadata.ts'
+import { accountsPanel, accountStatusChips, routeChip } from './ui-metadata.ts'
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
@@ -849,7 +849,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
 
       return [
         // The status bar's account chips: a kernel without the layout plugin skips them (`contributeUi` is guarded).
-        contributeUi({ plugin: 'ai-accounts', entries: [accountStatusChips, routeChip] }),
+        contributeUi({ plugin: 'ai-accounts', entries: [accountStatusChips, routeChip, accountsPanel] }),
         unmapped,
         unmappedModels,
         contribute(accountsList).impl({ name: 'sqlite', run: input => reconciling.pipe(Effect.andThen(accounts.list(input))) }),

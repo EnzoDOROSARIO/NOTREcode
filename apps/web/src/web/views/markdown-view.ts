@@ -2,7 +2,7 @@ import { Component, Mount } from '@effect/ui'
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
-import { copyText } from '../clipboard.ts'
+import { copyText } from '@maocode/web-plugin/clipboard'
 import { srOnly } from '../design/common.ts'
 import { type InlineRef, InlineRefs } from '../inline-refs.ts'
 import {

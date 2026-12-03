@@ -22,7 +22,8 @@
     "./ask-person": "./src/ask-person.ts",
     "./select-field": "./src/select-field.ts",
     "./page-panels": "./src/page-panels.ts",
-    "./count-badge": "./src/count-badge.ts"
+    "./count-badge": "./src/count-badge.ts",
+    "./clipboard": "./src/clipboard.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

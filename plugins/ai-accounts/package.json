@@ -15,7 +15,10 @@
     "./tui/harnesses": "./src/tui/harnesses.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/status": "./src/ui/status.ts",
-    "./ui/route-chip": "./src/ui/route-chip.ts"
+    "./ui/route-chip": "./src/ui/route-chip.ts",
+    "./ui/panel": "./src/ui/panel.ts",
+    "./ui-parts": "./src/ui/parts.ts",
+    "./settings-accounts-ui": "./src/ui/settings-accounts.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

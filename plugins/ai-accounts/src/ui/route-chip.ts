@@ -15,9 +15,16 @@ import { accountsList, accountsThread } from '../contracts.ts'
  * answer. It reads again when an answer lands, never on a timer.
  */
 
-const Route = Schema.Struct({ model: Schema.String, provider: Schema.String, effort: Schema.NullOr(Schema.String), account: Schema.NullOr(Schema.String) })
+const Route = Schema.Struct({
+  model: Schema.String,
+  provider: Schema.String,
+  effort: Schema.NullOr(Schema.String),
+  account: Schema.NullOr(Schema.String),
+  /** The routed account's id: a press opens the AI accounts panel on it (owner round 9). */
+  accountId: Schema.NullOr(Schema.String),
+})
 
-export const Message = UiSchema.TaggedEnum({ Loaded: { thread: Schema.String, route: Schema.NullOr(Route) }, Refreshed: {} })
+export const Message = UiSchema.TaggedEnum({ Loaded: { thread: Schema.String, route: Schema.NullOr(Route) }, Refreshed: {}, Pressed: {} })
 
 export class Load extends Command.Service<Load>()('ai-accounts-route/Load', { args: {}, success: Message, mode: 'switch' }) {
   static readonly layer = this.toLayer(
@@ -38,8 +45,11 @@ export class Load extends Command.Service<Load>()('ai-accounts-route/Load', { ar
                 if (current === null) return Message.Loaded({ thread, route: null })
                 // The routed account that serves this model's provider; else the one the thread was last routed to.
                 const views = routed.accounts.flatMap(entry => accounts.filter(view => view.account.id === entry.account))
-                const account = (views.find(view => view.account.provider === current.provider) ?? views[0])?.account.displayName ?? null
-                return Message.Loaded({ thread, route: { model: current.model, provider: current.provider, effort: current.effort, account } })
+                const chosen = (views.find(view => view.account.provider === current.provider) ?? views[0])?.account ?? null
+                return Message.Loaded({
+                  thread,
+                  route: { model: current.model, provider: current.provider, effort: current.effort, account: chosen?.displayName ?? null, accountId: chosen?.id ?? null },
+                })
               }),
               Effect.orElseSucceed(() => Message.Loaded({ thread, route: null })),
             )
@@ -73,6 +83,11 @@ export const RouteChipNoDeps = Def.make({
   update: {
     Loaded: ($, { thread, route }) => $.set({ thread, route }),
     Refreshed: $ => $.run(Load.make()),
+    // The AI accounts panel on the routed account; without one it opens on its first account.
+    Pressed: $ => {
+      const account = $.model.route?.accountId ?? null
+      return $.emit(IslandEvents.OpenPanel({ kind: 'ai-accounts', params: account === null ? {} : { account } }))
+    },
   },
   view: (h, model) => {
     const route = model.route
@@ -80,13 +95,15 @@ export const RouteChipNoDeps = Def.make({
     const words = [route.account, shortModel(route.model)].filter(word => word !== null).join(' · ')
     const effort = route.effort === null ? '' : ` · ${route.effort} effort`
     return h.span.class(wideOnly).children(
-      h.span
+      h.button
+        .attr('type', 'button')
         .attr('data-route-chip', route.model)
-        .attr('role', 'status')
+        .attr('data-route-account', route.accountId ?? '')
         .attr('aria-label', `Runs on ${route.model}${route.account === null ? '' : ` with ${route.account}`}${effort}`)
         .attr('data-tip', `${route.model}${effort}${route.account === null ? '' : ` · account ${route.account}`}`)
         .attr('data-tip-side', 'bottom')
         .class(headerChip.chip)
+        .on('click', Message.Pressed())
         .children(providerIcon(h, { agent: '', provider: route.provider, model: route.model }), h.span.children(words)),
     )
   },

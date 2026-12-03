@@ -17,7 +17,7 @@ export const PluginManagerChild = Component.lazy('PluginManager', () => import('
 export const PluginsChild = Component.lazy('Plugins', () => import('../views/plugins-component.ts').then(module => module.Plugins))
 export const BudgetsChild = Component.lazy('Budgets', () => import('../views/budgets-component.ts').then(module => module.Budgets))
 export const ProfilesChild = Component.lazy('Profiles', () => import('../views/profiles-component.ts').then(module => module.Profiles))
-export const AccountsChild = Component.lazy('Accounts', () => import('../views/accounts-component.ts').then(module => module.Accounts))
+export const AccountsChild = Component.lazy('Accounts', () => import('@maocode/ai-accounts/settings-accounts-ui').then(module => module.Accounts))
 export const HarnessesChild = Component.lazy('Harnesses', () => import('../views/harnesses-component.ts').then(module => module.Harnesses))
 export const BacklogChild = Component.lazy('Backlog', () => import('../views/backlog-component.ts').then(module => module.Backlog))
 export const ShortcutsChild = Component.lazy('Shortcuts', () => import('../views/shortcuts-component.ts').then(module => module.Shortcuts))

@@ -12,7 +12,7 @@ import {
   AccountsEvents,
   AccountsMessage,
   AccountsNoDeps,
-} from '../src/web/views/accounts-component.ts'
+} from '../src/ui/settings-accounts.ts'
 
 type View = import('@maocode/ai-accounts/contracts').AccountView
 const account = (id: string, kind: 'claude' | 'codex' | 'api', patch: Partial<Pick<View, 'auth' | 'quota'>> = {}) => ({

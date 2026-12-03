@@ -15,14 +15,14 @@ import {
   DetectedLogin,
   LoginInstructions,
   type QuotaWindow,
-} from '@maocode/ai-accounts/contracts'
+} from '../contracts.ts'
 import { Context, Effect, Schema } from 'effect'
-import { copyText, CopyUnavailable } from '../clipboard.ts'
-import { inlineError, settingsPanel } from '../design/common.ts'
-import { css } from '../design/css.ts'
-import { describeError } from '../errors.ts'
-import { KernelClient } from '../kernel-client.ts'
-import { buttonClasses } from '../ui/button-classes.ts'
+import { copyText, CopyUnavailable } from '@maocode/web-plugin/clipboard'
+import { inlineError, settingsPanel } from '@maocode/web-plugin/design'
+import { css } from '@maocode/design/css'
+import { describeError } from '@maocode/web-plugin/errors'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
 
 /**
  * Settings › Accounts as an Effect UI component: the CLI logins detected on this machine, one row per account with its

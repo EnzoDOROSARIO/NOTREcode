@@ -1,0 +1,287 @@
+import type { View } from '@effect/ui'
+import type { Html } from '@effect/ui/html'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { SelectField } from '@maocode/web-plugin/select-field'
+import type { AccountView, QuotaWindow } from '../contracts.ts'
+import { panelStyles as styles } from './panel-styles.ts'
+import { PanelDef, PanelMessage, type PanelModel } from './panel-state.ts'
+import { accountStatus, effortLabel, kindLabels, providerMark, statusDot, switchControl } from './parts.ts'
+
+/**
+ * The detail pane of the AI accounts panel, DSH's `account-detail.tsx` and `detail-header.tsx`: the header (mark, name,
+ * plan · identity · checked, the status, Show this account, ⋯), the Models / Settings / Usage tabs, and the Settings and
+ * Usage bodies. The Models body is `panel-models.ts`.
+ */
+
+type H = Html.Tags<PanelMessage>
+
+export const momentText = (millis: number): string =>
+  new Date(millis).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+const backButton = (h: H) =>
+  h.button
+    .attr('type', 'button')
+    .attr('data-panel-back', '')
+    .attr('aria-label', 'Back to accounts')
+    .class(styles.back, buttonClasses.iconSm)
+    .on('click', PanelMessage.PressedBack())
+    .children('‹')
+
+export const accountHeader = (h: H, model: PanelModel, view: AccountView) => {
+  const account = view.account
+  const status = accountStatus(view)
+  const checked = view.auth === null ? null : `Checked ${momentText(view.auth.checkedAt)}`
+  const meta = [kindLabels[account.kind], status.identity, checked].filter(part => part !== null).join(' · ')
+  return h.header.class(styles.detailHead).attr('data-detail-head', account.id).children(
+    backButton(h),
+    providerMark(h, { kind: account.kind, provider: account.provider, size: 'tile', label: kindLabels[account.kind] }),
+    h.div.class(styles.detailText).children(
+      model.renaming
+        ? h.input
+            .attr('type', 'text')
+            .attr('aria-label', 'Display name')
+            .attr('data-rename', account.id)
+            .attr('maxlength', '120')
+            .attr('autofocus', '')
+            .class(styles.nameInput)
+            .value(model.nameDraft)
+            .on('input', ({ value }) => PanelMessage.TypedName({ value }))
+            .on('keydown', ({ key }) => {
+              if (key === 'Enter') return PanelMessage.SubmittedName()
+              return key === 'Escape' ? PanelMessage.CancelledName() : undefined
+            })
+        : h.h3.class(styles.detailName).attr('data-detail-name', '').children(account.displayName),
+      h.span.class(styles.detailMeta).children(meta),
+    ),
+    h.div.class(styles.headTools).children(
+      statusDot(h, status, { words: 'always' }),
+      h.span.class(styles.divider).attr('aria-hidden', 'true'),
+      switchControl(h, {
+        id: `show-${account.id}`,
+        label: 'Show this account',
+        checked: account.enabled,
+        showLabel: true,
+        disabled: model.busy,
+        onToggle: PanelMessage.ToggledShown({ account: account.id, enabled: !account.enabled }),
+      }),
+      h.button
+        .attr('type', 'button')
+        .attr('aria-label', 'Account actions')
+        .attr('aria-haspopup', 'menu')
+        .attr('data-header-menu', '')
+        .class(buttonClasses.iconSm)
+        .on('click', ({ x, y }) => PanelMessage.OpenedMenu({ target: 'header', x, y }))
+        .children('⋯'),
+    ),
+  )
+}
+
+export const providerHeader = (h: H, provider: { readonly id: string; readonly label: string; readonly models: number; readonly available: boolean }) =>
+  h.header.class(styles.detailHead).attr('data-detail-head', `provider:${provider.id}`).children(
+    backButton(h),
+    providerMark(h, { provider: provider.id, size: 'tile', label: provider.label }),
+    h.div
+      .class(styles.detailText)
+      .children(
+        h.h3.class(styles.detailName).children(provider.label),
+        h.span.class(styles.detailMeta).children(`Built-in provider · ${provider.models} models · ${provider.available ? 'Available' : 'Needs a key'}`),
+      ),
+  )
+
+const tabLabels = { models: 'Models', settings: 'Settings', usage: 'Usage' } as const
+
+export const tabStrip = (h: H, model: PanelModel) =>
+  h.div
+    .class(styles.tabs)
+    .attr('role', 'tablist')
+    .attr('aria-label', 'Account sections')
+    .children(
+      ...(['models', 'settings', 'usage'] as const).map(tab =>
+        h.button
+          .key(tab)
+          .attr('type', 'button')
+          .attr('role', 'tab')
+          .attr('data-tab', tab)
+          .attr('aria-selected', String(model.tab === tab))
+          .class(styles.tab)
+          .on('click', PanelMessage.PickedTab({ tab }))
+          .children(tabLabels[tab]),
+      ),
+    )
+
+const section = (h: H, title: string, description: string, ...body: View.Children<PanelMessage>) =>
+  h.section
+    .class(styles.section)
+    .attr('data-settings-section', title)
+    .children(h.div.class(styles.sectionHead).children(h.h4.class(styles.sectionTitle).children(title), h.p.class(styles.note).children(description)), ...body)
+
+const fact = (h: H, name: string, value: View.Children<PanelMessage>[number]) => [h.dt.class(styles.factName).children(name), h.dd.class(styles.factValue).children(value)]
+
+export const settingsTab = PanelDef.fragment((h, model: PanelModel, view: AccountView) => {
+  const account = view.account
+  const peers = model.accounts.filter(each => each.account.kind === account.kind)
+  const at = peers.findIndex(each => each.account.id === account.id)
+  const settings = model.settings?.account === account.id ? model.settings : null
+  return h.div.attr('data-tab-panel', 'settings').children(
+    section(
+      h,
+      'Account details',
+      'Basic information and authentication.',
+      h.dl.class(styles.facts).children(
+        ...fact(
+          h,
+          'Display name',
+          h.span.children(
+            account.displayName,
+            ' ',
+            h.button
+              .attr('type', 'button')
+              .attr('data-settings-rename', '')
+              .class(buttonClasses.ghostXs)
+              .on('click', PanelMessage.PickedMenu({ value: 'rename' }))
+              .children('Edit'),
+          ),
+        ),
+        ...fact(h, 'Account ID', h.code.class(styles.mono).children(account.id)),
+        ...fact(h, 'Account type', kindLabels[account.kind]),
+        ...(account.provider === null ? [] : fact(h, 'Provider', account.provider)),
+        ...fact(h, 'Authentication', view.auth === null ? 'Not verified' : `${accountStatus(view).label}${view.auth.method === null ? '' : ` · ${view.auth.method}`}`),
+        ...fact(h, 'Last checked', view.auth === null ? 'Never' : momentText(view.auth.checkedAt)),
+      ),
+      h.div.children(
+        h.button
+          .attr('type', 'button')
+          .attr('data-settings-check', '')
+          .attr('disabled', model.busy ? '' : undefined)
+          .class(buttonClasses.secondarySm)
+          .on('click', PanelMessage.PressedCheck({ account: account.id }))
+          .children('Check again'),
+      ),
+    ),
+    section(
+      h,
+      'Model defaults',
+      'Used for every model that has no value of its own.',
+      settings === null || settings.effortChoices.length === 0
+        ? h.p.class(styles.note).children(settings === null ? 'Loading…' : 'This runtime takes no reasoning effort.')
+        : h.div.class(styles.row).children(
+            h.span.children('Default reasoning effort'),
+            SelectField(h, {
+              key: 'default-effort',
+              props: {
+                id: 'default-effort',
+                label: 'Default reasoning effort',
+                value: settings.defaultEffort ?? 'auto',
+                options: [{ value: 'auto', label: 'Auto' }, ...settings.effortChoices.map(effort => ({ value: effort, label: effortLabel(effort) }))],
+              },
+              onEmit: ({ value }) => PanelMessage.PickedDefaultEffort({ value }),
+            }),
+          ),
+    ),
+    section(
+      h,
+      'Routing and priority',
+      'How this account is used when several are available.',
+      h.div.class(styles.row).children(
+        h.span.attr('data-priority', String(at + 1)).children(`Routing priority: ${at + 1} of ${peers.length} ${kindLabels[account.kind]} accounts`),
+        h.span.children(
+          h.button
+            .attr('type', 'button')
+            .attr('data-move', 'earlier')
+            .attr('disabled', at <= 0 ? '' : undefined)
+            .class(buttonClasses.ghostSm)
+            .on('click', PanelMessage.PressedMove({ account: account.id, direction: 'earlier' }))
+            .children('Move earlier'),
+          h.button
+            .attr('type', 'button')
+            .attr('data-move', 'later')
+            .attr('disabled', at >= peers.length - 1 ? '' : undefined)
+            .class(buttonClasses.ghostSm)
+            .on('click', PanelMessage.PressedMove({ account: account.id, direction: 'later' }))
+            .children('Move later'),
+        ),
+      ),
+      switchControl(h, {
+        id: `routing-${account.id}`,
+        label: 'Enable for model routing',
+        checked: account.enabled,
+        showLabel: true,
+        disabled: model.busy,
+        onToggle: PanelMessage.ToggledShown({ account: account.id, enabled: !account.enabled }),
+      }),
+    ),
+    section(
+      h,
+      'Extra usage',
+      "Paid overage past the plan limits, as this account's quota reports it.",
+      switchControl(h, {
+        id: `extra-${account.id}`,
+        label: 'Use extra usage',
+        checked: account.allowExtraUsage,
+        showLabel: true,
+        disabled: model.busy,
+        onToggle: PanelMessage.ToggledExtraUsage({ account: account.id, enabled: !account.allowExtraUsage }),
+      }),
+      h.p
+        .class(styles.note)
+        .children(account.allowExtraUsage ? 'Spent plan windows draw paid extra usage.' : 'Spent plan windows stop this account instead of drawing overage.'),
+    ),
+  )
+})
+
+const windowBar = (h: H, window: QuotaWindow) =>
+  h.div
+    .key(window.id)
+    .class(styles.window)
+    .attr('data-quota-window', window.id)
+    .children(
+      h.span.children(`${window.label} · ${Math.round(window.usedPercent)}% used${window.resetsAt === null ? '' : ` · resets ${momentText(window.resetsAt)}`}`),
+      h.div
+        .class(styles.meter)
+        .children(
+          h.div
+            .class(styles.fill)
+            .attr('data-state', window.usedPercent >= 100 ? 'exhausted' : window.usedPercent >= 80 ? 'alert' : 'ok')
+            .style({ width: `${Math.min(100, Math.max(0, window.usedPercent))}%` }),
+        ),
+    )
+
+export const usageTab = (h: H, model: PanelModel, view: AccountView) => {
+  const quota = view.quota
+  const extra = quota?.extraUsage ?? null
+  return h.div.attr('data-tab-panel', 'usage').children(
+    section(
+      h,
+      'Subscription quota',
+      'Provider-reported subscription allowance, as the last quota read saw it.',
+      quota === null
+        ? h.p.class(styles.note).children('Not read yet: Check again reads it.')
+        : quota.windows.length === 0
+          ? h.p.class(styles.note).children(quota.reason ?? 'Not reported by provider')
+          : h.div.class(styles.section).children(...quota.windows.map(window => windowBar(h, window))),
+      quota?.exhausted === true
+        ? h.p
+            .class(styles.note)
+            .attr('data-exhausted', '')
+            .children(`Quota spent, so routing skips this account${quota.exhaustedUntil === null ? '' : ` until ${momentText(quota.exhaustedUntil)}`}.`)
+        : null,
+      extra === null
+        ? null
+        : h.p
+            .class(styles.note)
+            .attr('data-extra-usage', String(extra.enabled))
+            .children(
+              `Extra usage ${extra.enabled ? 'on' : 'off'}${extra.used === null || extra.monthlyLimit === null ? '' : ` · ${extra.used.toFixed(2)} / ${extra.monthlyLimit.toFixed(2)} ${extra.currency ?? ''}`}`,
+            ),
+      h.div.children(
+        h.button
+          .attr('type', 'button')
+          .attr('data-usage-check', '')
+          .attr('disabled', model.busy ? '' : undefined)
+          .class(buttonClasses.secondarySm)
+          .on('click', PanelMessage.PressedCheck({ account: view.account.id }))
+          .children('Check again'),
+      ),
+    ),
+  )
+}
