@@ -52,20 +52,25 @@ const timelineViews = (
     served,
     contributeUi({
       plugin: 'agent-loop',
-      entries: loaded.entries.map(entry => ({
-        _tag: 'SlotItem' as const,
-        plugin: 'agent-loop',
-        slot: entry.slot,
-        id: entry.id,
-        title: entry.title,
-        source: { _tag: 'Module' as const, path: entry.module },
-      })),
-    }),
-    // The question's timeline row says what it asked; its card under it is the answer form.
-    contributeUi({
-      plugin: 'agent-loop',
       entries: [
-        { _tag: 'ToolView', plugin: 'agent-loop', id: 'agent-loop.view.questions.ask', tool: questionsAsk.id, label: 'Ask', summary: ['{input.question}'] },
+        // The question's timeline row says what it asked; its card under it is the answer form. One contribution per
+        // plugin: a second `ui-agent-loop` would make every `before`/`after` that names it ambiguous.
+        {
+          _tag: 'ToolView' as const,
+          plugin: 'agent-loop',
+          id: 'agent-loop.view.questions.ask',
+          tool: questionsAsk.id,
+          label: 'Ask',
+          summary: ['{input.question}'],
+        },
+        ...loaded.entries.map(entry => ({
+          _tag: 'SlotItem' as const,
+          plugin: 'agent-loop',
+          slot: entry.slot,
+          id: entry.id,
+          title: entry.title,
+          source: { _tag: 'Module' as const, path: entry.module },
+        })),
       ],
     }),
   ])
