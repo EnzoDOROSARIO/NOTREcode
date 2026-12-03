@@ -354,6 +354,9 @@ export const adminOperations: ReadonlyArray<string> = [
   // provider's command. An interactive login stays local (`accounts.login` refuses it to a transport caller).
   'accounts.add',
   'accounts.login',
+  // The account cards' Enable toggle: an owner's choice of which subscriptions this installation spends.
+  'accounts.enable',
+  'accounts.disable',
   // Reconciling the accounts an active profile declares creates or adopts accounts: an owner write like add.
   'accounts.declare',
   'plugins.allowNetwork',
@@ -601,6 +604,8 @@ export const uiOperations: ReadonlyArray<string> = [
   'accounts.list',
   // The status bar's per-account working count.
   'accounts.working',
+  // The status bar's "In use by this thread".
+  'accounts.thread',
   'accounts.status',
   'accounts.quota',
   // One enabled account's own model catalogue, read by that account's CLI in its profile: a Settings › Accounts read.

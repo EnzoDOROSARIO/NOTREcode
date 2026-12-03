@@ -232,7 +232,13 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
           Effect.mapError(storeFailure('read the thread accounts')),
         )
 
-  return { list, get, insert, setEnabled, remove, states, state, saveAuth, saveQuota, markExhausted, touch, sticky, stick, routed }
+  /** Every kind's account `thread` was last routed to. */
+  const routedFor = (thread: string) =>
+    sql<{ readonly kind: string; readonly account_id: string }>`SELECT kind, account_id FROM ai_accounts_sticky WHERE thread_id = ${thread} ORDER BY kind`.pipe(
+      Effect.mapError(storeFailure('read the thread accounts')),
+    )
+
+  return { list, get, insert, setEnabled, remove, states, state, saveAuth, saveQuota, markExhausted, touch, sticky, stick, routed, routedFor }
 }
 
 export type Store = ReturnType<typeof makeStore>

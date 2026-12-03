@@ -490,9 +490,20 @@ export const accountsWorking = defineOperation({
   error: AccountsError,
 })
 
+/** The accounts a thread's turns were last routed to, one per kind (DSH's \"In use by this thread\"). */
+export const accountsThread = defineOperation({
+  id: 'accounts.thread',
+  kind: 'query',
+  description: 'The account each kind of turn on `thread` was last routed to (accounts.select with that thread). Read-only; spends nothing.',
+  input: Schema.Struct({ thread: Schema.String }),
+  output: Schema.Struct({ accounts: Schema.Array(Schema.Struct({ kind: AccountKind, account: AccountId })) }),
+  error: AccountsError,
+})
+
 export const accountsOperations = [
   accountsList,
   accountsWorking,
+  accountsThread,
   accountsDeclare,
   accountsDetect,
   accountsAdopt,

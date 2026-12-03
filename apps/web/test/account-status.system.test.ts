@@ -32,6 +32,14 @@ describe('web: the account chips in the status bar', () => {
               ],
             }),
           ])
+          // A second account whose plan window is spent: its card is tinted and says so.
+          yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'codex-team', kind: 'codex', displayName: 'Codex Team' })])
+          yield* maoCli(home, [
+            'ops',
+            'run',
+            'accounts.observeRateLimits',
+            JSON.stringify({ account: 'codex-team', windows: [{ id: 'weekly', usedPercent: 100, resetsAt: inTwoHours, status: 'rejected' }] }),
+          ])
           const page = yield* open(desktop)
           yield* fill(page, '#message-draft', 'Write a note')
           yield* press(page, '#message-draft', 'Enter')
@@ -42,14 +50,31 @@ describe('web: the account chips in the status bar', () => {
           yield* Effect.promise(() => page.reload())
           yield* seeText(page, '[data-account-chip="claude-alex"] [data-part="account-working"]', '1')
           yield* seeText(page, '[data-account-chip="claude-alex"]', 'CA')
-          yield* seeText(page, '[data-account-chip="claude-alex"]', '72%')
+          // What is left, as DSH says it: 72 % used is 28 % left.
+          yield* seeText(page, '[data-account-chip="claude-alex"]', '28%')
+          const tooltip = (yield* Effect.promise(() => page.locator('[data-account-chip="claude-alex"]').getAttribute('title'))) ?? ''
+          assert.match(tooltip, /: 28% left · resets in \d+d \d+h · /u)
+          assert.include(tooltip, 'In use by this thread')
+          yield* seeText(page, '[data-account-chip="codex-team"]', 'limit')
           yield* paths.shoot(page, 'thread-list/account-chips-desktop.png')
           yield* Effect.promise(() => page.locator('[data-account-chip="claude-alex"]').click())
           yield* seeText(page, '[data-account-card="claude-alex"]', 'Claude Alex')
           const card = yield* Effect.promise(() => page.locator('[data-account-card="claude-alex"]').innerText())
-          assert.include(card, '30%')
+          assert.include(card, '70% left')
           assert.include(card, 'Working for 1 thread')
+          assert.include(card, 'Updated just now')
+          yield* seeText(page, '[data-account-card="codex-team"] [data-part="account-limit"]', 'Limit reached')
+          yield* seeText(page, '[data-account-card="codex-team"]', '0% left · limit reached')
           yield* paths.shoot(page, 'thread-list/account-cards-desktop.png')
+
+          // Enable account off: the chip leaves the bar, the card stays to turn it back on.
+          yield* Effect.promise(() => page.locator('[data-account-enable="codex-team"]').click())
+          yield* Effect.promise(() => page.locator('[data-account-chip="codex-team"]').waitFor({ state: 'detached', timeout: 10_000 }))
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-account-enable="codex-team"]').getAttribute('aria-checked')), 'false')
+          const stored = yield* maoCli(home, ['ops', 'run', 'accounts.list', JSON.stringify({ kind: 'codex' })])
+          assert.include(stored.replace(/\s+/gu, ''), '"enabled":false', 'the toggle wrote accounts.disable')
+          yield* Effect.promise(() => page.locator('[data-account-enable="codex-team"]').click())
+          yield* seeText(page, '[data-account-chip="codex-team"]', 'limit')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process, two CLI runs and Chromium.

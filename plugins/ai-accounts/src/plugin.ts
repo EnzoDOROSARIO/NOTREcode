@@ -25,7 +25,6 @@ import { accountModelsExposures, makeAccountModels, modelsCaller } from './accou
 import { type AccountsSettings, makeAccounts } from './accounts.ts'
 import {
   type Account,
-  type AccountKind,
   accountsAdd,
   accountsAdopt,
   accountsDeclare,
@@ -50,6 +49,8 @@ import {
   type Skipped,
   accountsWorking,
   AccountStoreFailure,
+  accountsThread,
+  AccountKind,
 } from './contracts.ts'
 import { type CatalogReading, type CliKind, readCatalog } from './cli-catalog.ts'
 import { CliRunners } from './cli-runner.ts'
@@ -781,6 +782,15 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         unmapped,
         unmappedModels,
         contribute(accountsList).impl({ name: 'sqlite', run: input => reconciling.pipe(Effect.andThen(accounts.list(input))) }),
+        contribute(accountsThread).impl({
+          name: 'sqlite',
+          run: input =>
+            store.routedFor(input.thread).pipe(
+              Effect.map(rows => ({
+                accounts: rows.flatMap(row => (Schema.is(AccountKind)(row.kind) ? [{ kind: row.kind, account: row.account_id }] : [])),
+              })),
+            ),
+        }),
         contribute(accountsWorking).impl({
           name: 'sqlite',
           run: () =>

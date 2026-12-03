@@ -1,16 +1,18 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { Clock, Effect, Schema, Stream } from 'effect'
-import { accountsList, accountsWorking, QuotaWindow } from '../contracts.ts'
+import { accountsDisable, accountsEnable, accountsList, accountsThread, accountsWorking, QuotaWindow } from '../contracts.ts'
 
 /**
- * DSH's account chips in the status bar (`statusbar.items`): one per enabled account, its initials, a bar for the
- * window closest to its limit, the percent and the time to its reset. The tooltip lists every window; a press opens the
- * account cards with each window's bar and reset, the limit-reached state and extra usage. It reads the last recorded
- * quota (`accounts.list`), which spends nothing, at mount, every minute and when the popover opens.
+ * DSH's account chips in the status bar (`statusbar.items`): one per enabled account, its initials, a bar of what is
+ * left of the window closest to its limit, the percent left and the time to its reset. The tooltip lists every window
+ * with its reset day and time and says which account the focused thread uses; a press opens the account cards (every
+ * account, enabled or not) with each window's bar, the limit-reached state, when it was read, extra usage and the
+ * Enable toggle. It reads the last recorded quota (`accounts.list`), which spends nothing, at mount, every minute and
+ * when the cards open. The slot hands it the focused thread (`IslandParams.threadId`).
  */
 
 const Chip = Schema.Struct({
@@ -20,6 +22,13 @@ const Chip = Schema.Struct({
   extra: Schema.NullOr(Schema.String),
   /** How many threads it works for right now (`accounts.working`). */
   working: Schema.Number,
+  enabled: Schema.Boolean,
+  /** Routing skips it until a reset: a plan window is spent. */
+  exhausted: Schema.Boolean,
+  /** When the quota was last read; `null` before the first reading. */
+  checkedAt: Schema.NullOr(Schema.Number),
+  /** The focused thread's turns were last routed to it (`accounts.thread`). */
+  inUse: Schema.Boolean,
 })
 type Chip = typeof Chip.Type
 
@@ -28,31 +37,36 @@ const Message = UiSchema.TaggedEnum({
   Failed: {},
   Refreshed: {},
   Clicked: {},
+  /** A card's Enable toggle: the owner turns an account on or off for routing. */
+  ToggledEnabled: { account: Schema.String, enabled: Schema.Boolean },
 })
 
 class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-status/LoadAccounts', { args: {}, success: Message, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      const thread = (yield* IslandParams).threadId ?? ''
       return () =>
         Effect.all([
-          client.invoke(accountsList, { enabled: true }),
-          // The count is a nicety: a server that cannot say leaves it out rather than hiding the quota.
+          client.invoke(accountsList, {}),
+          // The count and the thread's account are niceties: a server that cannot say leaves them out, not the quota.
           client.invoke(accountsWorking, {}).pipe(Effect.orElseSucceed(() => [])),
+          thread === '' ? Effect.succeed({ accounts: [] }) : client.invoke(accountsThread, { thread }).pipe(Effect.orElseSucceed(() => ({ accounts: [] }))),
           Clock.currentTimeMillis,
         ]).pipe(
-          Effect.map(([views, working, now]) =>
+          Effect.map(([views, working, routed, now]) =>
             Message.Loaded({
               now,
               chips: views.map(view => ({
                 id: view.account.id,
                 name: view.account.displayName,
                 windows: view.quota?.windows ?? [],
-                extra:
-                  view.quota?.extraUsage?.enabled === true && view.quota.extraUsage.usedPercent !== null
-                    ? `Extra usage ${Math.round(view.quota.extraUsage.usedPercent)}%`
-                    : null,
+                extra: extraOf(view.quota?.extraUsage ?? null),
                 working: working.find(entry => entry.account === view.account.id)?.threads.length ?? 0,
+                enabled: view.account.enabled,
+                exhausted: view.quota?.exhausted === true,
+                checkedAt: view.quota?.checkedAt ?? null,
+                inUse: routed.accounts.some(entry => entry.account === view.account.id),
               })),
             }),
           ),
@@ -61,6 +75,43 @@ class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-status/L
         )
     }),
   )
+}
+
+/** The card's Enable toggle: `accounts.enable` or `accounts.disable`, then the cards read again. */
+class SetEnabled extends Command.Service<SetEnabled>()('ai-accounts-status/SetEnabled', {
+  args: { account: Schema.String, enabled: Schema.Boolean },
+  success: Message,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ account, enabled }) =>
+        client.invoke(enabled ? accountsEnable : accountsDisable, { account }).pipe(
+          Effect.as(Message.Refreshed()),
+          // A page that may not change accounts keeps the toggle where it was: the read that follows shows the truth.
+          Effect.orElseSucceed(() => Message.Refreshed()),
+        )
+    }),
+  )
+}
+
+/** DSH's \"0,00 € of 200,00 €\" line, or the percent when the provider reports no amounts. */
+const extraOf = (
+  extra: {
+    readonly enabled: boolean
+    readonly usedPercent: number | null
+    readonly used: number | null
+    readonly monthlyLimit: number | null
+    readonly currency: string | null
+  } | null,
+) => {
+  if (extra === null || !extra.enabled) return null
+  if (extra.used !== null && extra.monthlyLimit !== null) {
+    const money = (value: number) =>
+      extra.currency === null ? value.toFixed(2) : new Intl.NumberFormat(undefined, { style: 'currency', currency: extra.currency }).format(value)
+    return `Extra usage: ${money(extra.used)} of ${money(extra.monthlyLimit)}`
+  }
+  return extra.usedPercent === null ? 'Extra usage on' : `Extra usage: ${Math.round(extra.usedPercent)}% of the cap`
 }
 
 /** `CA` for "Claude Alex", `C` for "Codex": the chip's short name, as DSH draws it. */
@@ -85,7 +136,27 @@ const until = (resetsAt: number | null, now: number) => {
   return `${Math.floor(hours / 24)}d ${hours % 24}h`
 }
 
-const percent = (window: typeof QuotaWindow.Type) => Math.round(window.usedPercent)
+/** What is left of a window, as DSH says it: \"63% left\". */
+const left = (window: typeof QuotaWindow.Type) => Math.max(0, Math.round(100 - window.usedPercent))
+const spent = (window: typeof QuotaWindow.Type) => window.usedPercent >= 100
+
+/** \"Thu 02:10\": the reset's day and time, in the reader's locale. */
+const resetDay = (resetsAt: number) => new Date(resetsAt).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+
+/** \"just now\", \"5m ago\", \"3h ago\": how old a reading is. */
+const ago = (at: number, now: number) => {
+  const minutes = Math.max(0, Math.round((now - at) / 60_000))
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes}m ago`
+  const hours = Math.floor(minutes / 60)
+  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`
+}
+
+/** One window in words: \"Weekly limit: 91% left · resets in 6d 7h · Wed 08:00\". */
+const windowLine = (window: typeof QuotaWindow.Type, now: number) =>
+  `${window.label}: ${spent(window) ? '0% left · limit reached' : `${left(window)}% left`}${
+    window.resetsAt === null ? '' : ` · resets in ${until(window.resetsAt, now)} · ${resetDay(window.resetsAt)}`
+  }`
 
 /** "Working for 2 threads": what the chip's count stands for, said in full. */
 const workingWords = (count: number) => `Working for ${count} ${count === 1 ? 'thread' : 'threads'}`
@@ -93,8 +164,9 @@ const workingWords = (count: number) => `Working for ${count} ${count === 1 ? 't
 const describe = (chip: Chip, now: number) =>
   [
     chip.name,
+    ...chip.windows.map(window => windowLine(window, now)),
+    ...(chip.inUse ? ['In use by this thread'] : []),
     ...(chip.working === 0 ? [] : [workingWords(chip.working)]),
-    ...chip.windows.map(window => `${window.label}: ${percent(window)}%${window.resetsAt === null ? '' : ` · resets in ${until(window.resetsAt, now)}`}`),
   ].join('\n')
 
 const bar = css.class({
@@ -152,8 +224,7 @@ const styles = {
     left: 0,
     bottom: 'calc(100% + 4px)',
     boxSizing: 'border-box',
-    // The status row sits at the foot of the sidebar, which clips: the cards stay inside its width.
-    width: 'min(264px, 92vw)',
+    width: 'min(340px, 92vw)',
     maxHeight: '70vh',
     overflowY: 'auto',
     display: 'flex',
@@ -167,8 +238,60 @@ const styles = {
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
   }),
-  card: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, padding: 1, borderRadius: 'md', backgroundColor: 'bg' }),
-  cardName: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium', color: 'fg' }),
+  card: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.75,
+    padding: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    // A spent account's card is tinted, as DSH's is; a disabled one steps back.
+    '&[data-limit]': { borderColor: 'danger-ink', backgroundColor: 'danger-subtle' },
+    '&[data-disabled]': { opacity: 0.6 },
+  }),
+  cardHead: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
+  cardName: css.class({ flex: 1, minWidth: 0, margin: 0, fontSize: 'sm', fontWeight: 'medium', color: 'fg' }),
+  badge: css.class({ flex: 'none', paddingInline: 1, borderRadius: 'full', backgroundColor: 'danger-ink', color: 'bg', fontSize: 'xs', fontWeight: 'medium' }),
+  spentText: css.class({ color: 'danger-ink', fontWeight: 'medium' }),
+  // The card's Enable toggle: the settings' switch, a 32 × 18 track in a 32 px (44 on a phone) target.
+  switchTarget: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '32px',
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    '&[aria-checked="true"]': { color: 'fg' },
+    phone: { minHeight: '44px' },
+  }),
+  track: css.class({
+    position: 'relative',
+    flex: 'none',
+    width: '32px',
+    height: '18px',
+    borderRadius: 'full',
+    backgroundColor: 'border-strong',
+    '&::after': {
+      content: '""',
+      position: 'absolute',
+      top: '2px',
+      left: '2px',
+      width: '14px',
+      height: '14px',
+      borderRadius: 'round',
+      backgroundColor: 'bg-raised',
+      boxShadow: 'control',
+    },
+    '[aria-checked="true"] > &': { backgroundColor: 'control-on', '&::after': { transform: 'translateX(14px)' } },
+  }),
   window: css.class({ display: 'grid', gridTemplateColumns: '1fr auto', alignItems: 'center', columnGap: 1, rowGap: 0.25, fontSize: 'xs', color: 'fg-muted' }),
   wideBar: css.class({ gridColumn: '1 / -1', position: 'relative', height: '6px', borderRadius: 'full', backgroundColor: 'bg-active', overflow: 'hidden' }),
   note: css.class({ margin: 0, fontSize: 'xs', color: 'fg-muted' }),
@@ -185,25 +308,30 @@ export const AccountStatusNoDeps = StatusDef.make({
     Failed: $ => $.evolve({ chips: [], open: false }),
     Refreshed: $ => $.run(LoadAccounts.make()),
     Clicked: $ => $.evolve({ open: !$.model.open }).run(LoadAccounts.make()),
+    ToggledEnabled: ($, { account, enabled }) =>
+      $.evolve({ chips: $.model.chips.map(chip => (chip.id === account ? { ...chip, enabled } : chip)) }).run(SetEnabled.make({ account, enabled })),
   },
   // A minute is the countdown's grain: the reading itself changes when a turn records it, so this costs one cheap read.
   subscriptions: () => [Subscription.make('tick', Stream.tick('60 seconds').pipe(Stream.map(() => Message.Refreshed())))],
   view: (h, model) => {
-    if (model.chips.length === 0) return h.span([])
+    const shown = model.chips.filter(chip => chip.enabled)
+    if (shown.length === 0) return h.span([])
+    // The bar is what is left, as DSH draws it: a full bar is a fresh window, an empty one a spent window.
     const meter = (window: typeof QuotaWindow.Type | undefined, wide: boolean) =>
       h.span.class(wide ? styles.wideBar : bar).children(
         h.span
           .class(fill)
-          .attr('data-full', window !== undefined && window.usedPercent >= 100 ? '' : undefined)
-          .style({ width: `${Math.min(100, window?.usedPercent ?? 0)}%` }),
+          .attr('data-full', window !== undefined && spent(window) ? '' : undefined)
+          .style({ width: `${window === undefined ? 0 : left(window)}%` }),
       )
     const chip = (each: Chip) => {
       const window = binding(each)
-      const full = window !== undefined && window.usedPercent >= 100
+      const full = each.exhausted || (window !== undefined && spent(window))
       return h.button
         .key(each.id)
         .attr('type', 'button')
         .attr('data-account-chip', each.id)
+        .attr('data-in-use', each.inUse ? '' : undefined)
         .attr('title', describe(each, model.now))
         .attr('aria-expanded', model.open ? 'true' : 'false')
         .class(styles.chip)
@@ -215,21 +343,30 @@ export const AccountStatusNoDeps = StatusDef.make({
             : [
                 meter(window, false),
                 full
-                  ? h.span.class(styles.limit).children(`limit · ${until(window.resetsAt, model.now)}`)
-                  : h.span.children(`${percent(window)}%${window.resetsAt === null ? '' : ` · ${until(window.resetsAt, model.now)}`}`),
+                  ? h.span.class(styles.limit).children(`limit${window.resetsAt === null ? '' : ` · ${until(window.resetsAt, model.now)}`}`)
+                  : h.span.children(`${left(window)}%${window.resetsAt === null ? '' : ` · ${until(window.resetsAt, model.now)}`}`),
               ]),
           ...(each.working === 0
             ? []
             : [h.span.class(styles.working).attr('data-part', 'account-working').attr('aria-label', workingWords(each.working)).children(`${each.working}`)]),
         )
     }
-    const card = (each: Chip) =>
-      h.div
+    const card = (each: Chip) => {
+      const full = each.exhausted || each.windows.some(spent)
+      return h.div
         .key(each.id)
         .class(styles.card)
         .attr('data-account-card', each.id)
+        .attr('data-limit', full && each.enabled ? '' : undefined)
+        .attr('data-disabled', each.enabled ? undefined : '')
         .children(
-          h.p.class(styles.cardName).children(each.name),
+          h.div
+            .class(styles.cardHead)
+            .children(
+              h.p.class(styles.cardName).children(each.name),
+              ...(full ? [h.span.class(styles.badge).attr('data-part', 'account-limit').children('Limit reached')] : []),
+            ),
+          ...(each.inUse ? [h.p.class(styles.note).children('In use by this thread')] : []),
           ...(each.working === 0 ? [] : [h.p.class(styles.note).children(workingWords(each.working))]),
           ...(each.windows.length === 0
             ? [h.p.class(styles.note).children('No quota reading yet: it appears after the account runs a turn.')]
@@ -238,22 +375,33 @@ export const AccountStatusNoDeps = StatusDef.make({
                   .key(window.id)
                   .class(styles.window)
                   .children(
-                    h.span.children(window.label),
-                    h.span.children(
-                      window.usedPercent >= 100
-                        ? `Limit reached${window.resetsAt === null ? '' : ` · resets in ${until(window.resetsAt, model.now)}`}`
-                        : `${percent(window)}%${window.resetsAt === null ? '' : ` · resets in ${until(window.resetsAt, model.now)}`}`,
-                    ),
+                    h.span.class(spent(window) ? styles.spentText : '').children(window.label),
+                    h.span.class(spent(window) ? styles.spentText : '').children(spent(window) ? '0% left · limit reached' : `${left(window)}% left`),
                     meter(window, true),
+                    ...(window.resetsAt === null
+                      ? []
+                      : [h.span.class(spent(window) ? styles.spentText : '').children(`Resets in ${until(window.resetsAt, model.now)}`)]),
                   ),
               )),
           ...(each.extra === null ? [] : [h.p.class(styles.note).children(each.extra)]),
+          ...(each.checkedAt === null
+            ? []
+            : [h.p.class(styles.note).children(`Updated ${ago(each.checkedAt, model.now)} · ${new Date(each.checkedAt).toLocaleString()}`)]),
+          h.button
+            .attr('type', 'button')
+            .attr('role', 'switch')
+            .attr('aria-checked', String(each.enabled))
+            .attr('data-account-enable', each.id)
+            .class(styles.switchTarget)
+            .on('click', Message.ToggledEnabled({ account: each.id, enabled: !each.enabled }))
+            .children(h.span.class(styles.track).attr('aria-hidden', 'true'), 'Enable account'),
         )
+    }
     return h.div
       .class(styles.row)
       .attr('data-part', 'account-status')
       .children(
-        ...model.chips.map(chip),
+        ...shown.map(chip),
         ...(model.open
           ? [
               h.div
@@ -269,6 +417,7 @@ export const AccountStatusNoDeps = StatusDef.make({
 })
 
 /** The chips on Effect UI: the read goes through the page's connection. */
-export const AccountStatus = AccountStatusNoDeps.pipe(Component.provide([LoadAccounts.layer]))
+// `local`: the reads take this instance's `IslandParams` (its focused thread), never a sibling island's.
+export const AccountStatus = AccountStatusNoDeps.pipe(Component.provide([LoadAccounts.layer, SetEnabled.layer], { local: true }))
 
 export default { component: AccountStatus, events: IslandEvents } satisfies IslandModule
