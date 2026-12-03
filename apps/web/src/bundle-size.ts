@@ -220,8 +220,11 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Initial 338 600 → 339 200 for round 3's C4: 338 586 → 339 135 B gz. The seat's queue icon and its touch-only
  * alternatives, `web.busyEnter`, and a thread's kept draft read as the thread opens (`draft-store.ts`), all on the first
  * frame of a thread.
+ *
+ * Initial 339 200 → 339 400 for round 3's C7: 339 135 → 339 395 B gz, the panel reading each turn's kind, title and
+ * preview for the rail (the rail itself stays lazy: passing it every message as props would cost each draw more).
  */
-export const webBudgets = { entryGzipBytes: 49_300, initialGzipBytes: 339_200 } as const
+export const webBudgets = { entryGzipBytes: 49_300, initialGzipBytes: 339_400 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

@@ -1,20 +1,39 @@
-import { Mount, UiSchema } from '@effect/ui'
+import { Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Effect, Queue, Schema, Stream } from 'effect'
+import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
+import { iconMasks } from '../icons.ts'
 
 /**
- * DSH's minimap as an Effect UI component, loaded with the first thread that has two turns: a mark per message a person
- * sent, the turn in view marked as such while the transcript scrolls. Hovering or focusing the rail opens the list of
- * those messages by their first words, the one in view highlighted; a press reports the message's element id, and the
- * thread panel scrolls to it.
+ * DSH's minimap as an Effect UI component (owner round 3, r3-img14), loaded with the first thread that has two turns: a
+ * pill of marks, one per turn (a message a person sent and what answered it), the turn in view longer and darker while
+ * the transcript scrolls; a turn that changed files is darker than one that only talked. Above it the filter keeps only
+ * the turns that changed files, and ↑ ↓ step to the turn before or after the one in view. A mark's card (hover or focus)
+ * names what the turn did, the person's words and the start of the answer; a press reports the message's element id, and
+ * the thread panel scrolls to it.
  */
 
-const Turn = Schema.Struct({ elementId: Schema.String, name: Schema.String })
+const Turn = Schema.Struct({
+  elementId: Schema.String,
+  /** The person's words, as the card's title. */
+  title: Schema.String,
+  /** The start of the answer, as the card's preview; `''` while none came. */
+  preview: Schema.String,
+  /** What the turn did, in DSH's words: \"Edited files\", \"Ran commands\", \"Used tools\", \"Answered\". */
+  kind: Schema.String,
+  /** It edited files: the filter keeps it, and its mark is darker. */
+  changed: Schema.Boolean,
+})
 
 const TurnRailProps = Schema.Struct({ turns: Schema.Array(Turn) })
 
-const TurnRailMessage = UiSchema.TaggedEnum({ Pressed: { elementId: Schema.String }, Scrolled: { current: Schema.String } })
+const TurnRailMessage = UiSchema.TaggedEnum({
+  Pressed: { elementId: Schema.String },
+  Scrolled: { current: Schema.String },
+  ToggledFilter: {},
+  Stepped: { delta: Schema.Number },
+})
 
 const TurnRailEvents = UiSchema.TaggedEnum({ Pressed: { elementId: Schema.String } })
 
@@ -22,7 +41,7 @@ const TurnRailEvents = UiSchema.TaggedEnum({ Pressed: { elementId: Schema.String
  * The turn in view: the last person's message whose top has passed the upper third of the transcript. Read on scroll,
  * once per frame, from the scroll box the rail sits beside; the ids are the rail's own marks.
  */
-const WatchTurns = Mount.makeStream('WatchTurns', { args: {} }, (rail: HTMLElement) =>
+export const WatchTurns = Mount.makeStream('WatchTurns', { args: {} }, (rail: HTMLElement) =>
   Stream.callback<string>(queue =>
     Effect.gen(function* () {
       // The scroll box is found on each read: the rail can mount before it sits in its panel.
@@ -82,53 +101,83 @@ const WatchTurns = Mount.makeStream('WatchTurns', { args: {} }, (rail: HTMLEleme
 )
 
 const styles = {
-  rail: css.class({
-    position: 'relative',
+  rail: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 0.5, height: '100%' }),
+  // A quiet 24 px control above and below the pill: the filter, ↑ and ↓.
+  control: css.class({
+    display: 'grid',
+    placeItems: 'center',
+    flex: 'none',
+    width: '24px',
+    height: '24px',
+    padding: 0,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&[aria-pressed="true"]': { color: 'accent-ink', backgroundColor: 'accent-subtle' },
+    '&:disabled': { opacity: 0.4, cursor: 'default' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+  }),
+  up: css.class({ transform: 'rotate(180deg)' }),
+  // DSH's pill: the marks on a rounded track, scrolling inside it when a long thread has more than fit.
+  track: css.class({
     display: 'flex',
     flexDirection: 'column',
-    justifyContent: 'center',
+    alignItems: 'center',
     gap: 0.25,
-    height: '100%',
-    // The list opens on hover or focus anywhere in the rail, and stays while the pointer is on it.
-    _hover: { '& > [data-part="turn-list"]': { visibility: 'visible', opacity: 1, transform: 'translateY(-50%)' } },
-    '&:focus-within > [data-part="turn-list"]': { visibility: 'visible', opacity: 1, transform: 'translateY(-50%)' },
+    minHeight: 0,
+    maxHeight: '100%',
+    overflowY: 'auto',
+    scrollbarWidth: 'none',
+    paddingBlock: 1,
+    paddingInline: 0.5,
+    borderRadius: 'full',
+    backgroundColor: 'bg-muted',
   }),
   mark: css.class({
+    position: 'relative',
     display: 'flex',
+    flex: 'none',
     alignItems: 'center',
-    justifyContent: 'flex-end',
-    width: '20px',
+    justifyContent: 'center',
+    width: '24px',
     height: '10px',
     padding: 0,
     border: 0,
     backgroundColor: 'transparent',
     cursor: 'pointer',
-    '&::after': { content: '""', width: '10px', height: '2px', borderRadius: 'full', backgroundColor: 'border-strong' },
-    '&[data-current]::after': { width: '16px', backgroundColor: 'fg' },
-    _hover: { '&::after': { width: '16px', backgroundColor: 'fg-muted' } },
+    '&::after': { content: '""', width: '12px', height: '3px', borderRadius: 'full', backgroundColor: 'border-strong' },
+    '&[data-changed]::after': { backgroundColor: 'fg-subtle' },
+    '&[data-current]::after': { width: '18px', backgroundColor: 'fg' },
+    _hover: {
+      '&::after': { width: '18px', backgroundColor: 'fg-muted' },
+      '& > [data-part="turn-card"]': { visibility: 'visible', opacity: 1, transform: 'translate(0, -50%)' },
+    },
+    '&:focus-visible > [data-part="turn-card"]': { visibility: 'visible', opacity: 1, transform: 'translate(0, -50%)' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
   }),
-  list: css.class({
-    position: 'absolute',
-    top: '50%',
-    right: '100%',
-    zIndex: 5,
+  // A mark's card, to the rail's left: the kind, the title in bold and two lines of the answer.
+  card: css.class({
+    position: 'fixed',
+    zIndex: 30,
     display: 'flex',
     flexDirection: 'column',
-    gap: 0.25,
+    gap: 0.5,
     boxSizing: 'border-box',
-    width: '260px',
-    maxHeight: '60vh',
-    overflowY: 'auto',
-    margin: 0,
-    padding: 0.75,
-    listStyle: 'none',
+    width: '300px',
+    marginRight: 1,
+    padding: 1.5,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
     borderRadius: 'lg',
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
+    color: 'fg',
+    textAlign: 'left',
+    pointerEvents: 'none',
     visibility: 'hidden',
     opacity: 0,
     transform: 'translate(4px, -50%)',
@@ -136,78 +185,122 @@ const styles = {
     transitionDuration: 'fast',
     transitionTimingFunction: 'out',
   }),
-  entry: css.class({
-    display: 'block',
-    width: '100%',
-    paddingBlock: 0.5,
-    paddingInline: 1,
-    border: 0,
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    textAlign: 'left',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    '&[data-current]': { color: 'fg', fontWeight: 'medium' },
-  }),
+  cardKind: css.class({ color: 'fg-muted', fontSize: 'sm' }),
+  cardTitle: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 'semibold', fontSize: 'md' }),
+  // Two lines of the answer, as DSH's card shows.
+  cardPreview: css.class({ maxHeight: '2lh', overflow: 'hidden', color: 'fg-muted', fontSize: 'sm' }),
 }
+
+/** The card sits left of its mark at the mark's height: placed on hover or focus, since the card is fixed. */
+export const PlaceCard = Mount.makeStream('PlaceTurnCard', { args: {} }, (rail: HTMLElement) =>
+  Stream.callback<never>(() =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const place = (event: Event) => {
+          const mark = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-turn-mark]') : null
+          const card = mark?.querySelector<HTMLElement>('[data-part="turn-card"]')
+          if (mark === null || mark === undefined || card === null || card === undefined) return
+          const box = mark.getBoundingClientRect()
+          card.style.top = `${box.top + box.height / 2}px`
+          card.style.right = `${globalThis.innerWidth - box.left}px`
+        }
+        rail.addEventListener('pointerover', place)
+        rail.addEventListener('focusin', place)
+        return () => {
+          rail.removeEventListener('pointerover', place)
+          rail.removeEventListener('focusin', place)
+        }
+      }),
+      remove => Effect.sync(remove),
+    ).pipe(Effect.andThen(Effect.never)),
+  ),
+)
 
 const TurnRailDef = Html.component({
   name: 'TurnRail',
   props: TurnRailProps,
-  model: Schema.Struct({ current: Schema.String }),
+  model: Schema.Struct({ current: Schema.String, changedOnly: Schema.Boolean }),
   message: TurnRailMessage,
   events: TurnRailEvents,
 })
 
 export const TurnRail = TurnRailDef.make({
-  init: $ => $.set({ current: '' }),
+  init: $ => $.set({ current: '', changedOnly: false }),
   update: {
     Pressed: ($, { elementId }) => $.emit(TurnRailEvents.Pressed({ elementId })),
     Scrolled: ($, { current }) => $.evolve({ current }),
+    ToggledFilter: $ => $.evolve({ changedOnly: !$.model.changedOnly }),
+    Stepped: ($, { delta }) => {
+      const shown = $.props.turns.filter(turn => !$.model.changedOnly || turn.changed)
+      const at = shown.findIndex(turn => turn.elementId === $.model.current)
+      // From the turn in view; with none (or one the filter hides), ↑ goes to the last and ↓ to the first.
+      const next = at === -1 ? (delta < 0 ? shown.at(-1) : shown[0]) : shown[at + delta]
+      return next === undefined ? $ : $.emit(TurnRailEvents.Pressed({ elementId: next.elementId }))
+    },
   },
-  view: (h, model) =>
-    h.nav
+  view: (h, model) => {
+    const shown = h.props.turns.filter(turn => !model.changedOnly || turn.changed)
+    const anyChanged = h.props.turns.some(turn => turn.changed)
+    return h.nav
       .class(styles.rail)
       .attr('aria-label', 'Turns')
       .attr('data-part', 'turn-rail')
       .onMount(WatchTurns({}).pipe(Mount.map(current => TurnRailMessage.Scrolled({ current }))))
       .children(
-        ...h.props.turns.map(turn =>
-          h.button
-            .key(turn.elementId)
-            .attr('type', 'button')
-            .class(styles.mark)
-            .attr('data-turn-mark', turn.elementId)
-            .attr('data-current', turn.elementId === model.current ? '' : undefined)
-            .attr('aria-label', turn.name)
-            .attr('aria-current', turn.elementId === model.current ? 'true' : undefined)
-            .on('click', TurnRailMessage.Pressed({ elementId: turn.elementId })),
-        ),
-        h.ol
-          .key('list')
-          .class(styles.list)
-          .attr('data-part', 'turn-list')
+        h.button
+          .attr('type', 'button')
+          .class(styles.control)
+          .attr('data-part', 'turn-filter')
+          .attr('aria-pressed', model.changedOnly ? 'true' : 'false')
+          .attr('aria-label', model.changedOnly ? 'Show every turn' : 'Show only the turns that changed files')
+          .attr('title', model.changedOnly ? 'Show every turn' : 'Only turns that changed files')
+          .disabled(!anyChanged && !model.changedOnly)
+          .on('click', TurnRailMessage.ToggledFilter())
+          .children(h.span.class(iconMasks.filter).attr('aria-hidden', 'true')),
+        h.button
+          .attr('type', 'button')
+          .class(styles.control)
+          .attr('data-part', 'turn-previous')
+          .attr('aria-label', 'Previous turn')
+          .attr('title', 'Previous turn')
+          .on('click', TurnRailMessage.Stepped({ delta: -1 }))
+          .children(h.span.class(classes(iconMasks.chevronDown, styles.up)).attr('aria-hidden', 'true')),
+        h.div
+          .class(styles.track)
+          .onMount(PlaceCard({}).pipe(Mount.map(() => Component.noop)))
           .children(
-            ...h.props.turns.map(turn =>
-              h.li.key(turn.elementId).children(
-                h.button
-                  .attr('type', 'button')
-                  .class(styles.entry)
-                  .attr('data-turn-entry', turn.elementId)
-                  .attr('data-current', turn.elementId === model.current ? '' : undefined)
-                  .attr('title', turn.name)
-                  // A pointer's way in: the marks are the keyboard's, so a turn is not in the tab order twice.
-                  .attr('tabindex', '-1')
-                  .on('click', TurnRailMessage.Pressed({ elementId: turn.elementId }))
-                  .children(turn.name),
-              ),
+            ...shown.map(turn =>
+              h.button
+                .key(turn.elementId)
+                .attr('type', 'button')
+                .class(styles.mark)
+                .attr('data-turn-mark', turn.elementId)
+                .attr('data-current', turn.elementId === model.current ? '' : undefined)
+                .attr('data-changed', turn.changed ? '' : undefined)
+                .attr('aria-label', `${turn.kind}: ${turn.title}`)
+                .attr('aria-current', turn.elementId === model.current ? 'true' : undefined)
+                .on('click', TurnRailMessage.Pressed({ elementId: turn.elementId }))
+                .children(
+                  h.span
+                    .class(styles.card)
+                    .attr('data-part', 'turn-card')
+                    .attr('aria-hidden', 'true')
+                    .children(
+                      h.span.class(styles.cardKind).children(turn.kind),
+                      h.span.class(styles.cardTitle).children(turn.title),
+                      ...(turn.preview === '' ? [] : [h.span.class(styles.cardPreview).children(turn.preview)]),
+                    ),
+                ),
             ),
           ),
-      ),
+        h.button
+          .attr('type', 'button')
+          .class(styles.control)
+          .attr('data-part', 'turn-next')
+          .attr('aria-label', 'Next turn')
+          .attr('title', 'Next turn')
+          .on('click', TurnRailMessage.Stepped({ delta: 1 }))
+          .children(h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true')),
+      )
+  },
 })

@@ -1,3 +1,4 @@
+import type { Message as ThreadMessage } from '@maocode/threads/contracts'
 import { Command, Component, Mount, type Subscription, UiSchema, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Effect, Layer, Schema, Stream } from 'effect'
@@ -347,7 +348,8 @@ const styles = {
     top: '64px',
     right: '6px',
     bottom: '160px',
-    zIndex: 1,
+    // Above the column handle (also 1): a mark's card opens over the column's edge.
+    zIndex: 2,
     paneCompact: { display: 'none' },
   }),
   // DSH's header: no model, no context, no palette button (those live in the composer card); the title, the plugins'
@@ -553,144 +555,147 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
 
 const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
   const toThreadView = (message: ThreadViewMessage) => inputs.wrap(fromThreadView(message))
-  return h.div
-    .class(styles.panel)
-    .attr('data-thread-panel', model.threadView.threadId)
-    .attr('data-thread-empty', model.threadView.threadId === '' ? 'true' : 'false')
-    .children(
-      headerView(h, model, inputs),
-      inputs.region(ThreadRegions.rail, { 'core:rail': () => railView(h, model, inputs) }),
-      columnHandle(h, model, inputs),
-      h.div
-        .attr('id', scopedId('thread-scroll'))
-        // Whether the reader's place was read yet (`threads.seen`): a "Since you left" line can only follow it.
-        .attr('data-seen', model.threadView.seen.thread === model.threadView.threadId ? 'read' : 'reading')
-        .class(styles.scroll)
-        .onMount(FollowTail({}).pipe(Mount.map(following => inputs.wrap(ThreadPanelMessage.Followed({ following })))))
-        .children(
-          h.div
-            .class(styles.timelineColumn)
-            .style(columnStyle(model))
-            .children(
-              inputs.region(ThreadRegions.body, {
-                'core:landing': () => inputs.landing(),
-                'core:onboarding': () => inputs.onboarding(),
-                'core:timeline': () => ThreadViewPart.view(h, model.threadView, { part: 'timeline', panel: inputs.panel, wrap: toThreadView }),
-                'core:run-control': () =>
-                  RunControlPart.view(h, model.runControl, {
-                    call: pendingCall(model.threadView),
-                    panel: inputs.panel,
-                    wrap: message => inputs.wrap(fromRunControl(message)),
-                  }),
-                'core:review': () => ReviewCardPart.view(h, model.reviewCard, { panel: inputs.panel, wrap: message => inputs.wrap(fromReviewCard(message)) }),
-                'core:holds': () =>
-                  HoldsPart.view(h, model.holds, {
-                    threadId: model.threadView.threadId,
-                    panel: inputs.panel,
-                    wrap: message => inputs.wrap(ThreadPanelMessage.GotHoldsMessage({ message })),
-                  }),
-              }),
-            ),
-        ),
-      h.div
-        .class(styles.composerColumn)
-        .style(columnStyle(model))
-        .children(
-          h.div
-            .class(styles.dock)
-            .attr('data-part', 'composer-dock')
-            .children(
-              inputs.region(ThreadRegions.composerDock, {
-                'core:goal': () =>
-                  model.threadView.threadId === ''
-                    ? null
-                    : h.div
-                        .key(`goal-chip:${inputs.panel}`)
-                        .attr('data-goal-chip-island', '')
-                        .children(GoalChip(h, { key: `goal-chip:${inputs.panel}`, props: { panel: inputs.panel } })),
-                // Queued messages: read again when this page queued one, and when the turn starts or ends (the turn's end
-                // sends the first one).
-                'core:queue': () => {
-                  const view = model.threadView
-                  if (view.threadId === '') return null
-                  const version = `${view.queued}:${view.busy ? view.runId : 'idle'}`
-                  return h.div
-                    .key(`queue:${inputs.panel}:${view.threadId}:${version}`)
-                    .children(Queue(h, { key: `queue:${inputs.panel}:${view.threadId}:${version}`, props: { threadId: view.threadId, version } }))
-                },
-                'core:reminders': () =>
-                  model.threadView.threadId === ''
-                    ? null
-                    : h.div.key(`reminders:${inputs.panel}:${model.threadView.threadId}:${model.reminders}`).children(
-                        Reminders(h, {
-                          key: `reminders:${inputs.panel}:${model.threadView.threadId}:${model.reminders}`,
-                          props: { threadId: model.threadView.threadId, version: model.reminders },
-                          onEmit: event => inputs.wrap(ThreadPanelMessage.Remind({ after: event.after })),
-                        }),
+  return (
+    h.div
+      // `group`: hovering the panel shows the column handle's grip (`column-handle-component.ts`), so the edge is found.
+      .class(classes(styles.panel, 'group'))
+      .attr('data-thread-panel', model.threadView.threadId)
+      .attr('data-thread-empty', model.threadView.threadId === '' ? 'true' : 'false')
+      .children(
+        headerView(h, model, inputs),
+        inputs.region(ThreadRegions.rail, { 'core:rail': () => railView(h, model, inputs) }),
+        columnHandle(h, model, inputs),
+        h.div
+          .attr('id', scopedId('thread-scroll'))
+          // Whether the reader's place was read yet (`threads.seen`): a "Since you left" line can only follow it.
+          .attr('data-seen', model.threadView.seen.thread === model.threadView.threadId ? 'read' : 'reading')
+          .class(styles.scroll)
+          .onMount(FollowTail({}).pipe(Mount.map(following => inputs.wrap(ThreadPanelMessage.Followed({ following })))))
+          .children(
+            h.div
+              .class(styles.timelineColumn)
+              .style(columnStyle(model))
+              .children(
+                inputs.region(ThreadRegions.body, {
+                  'core:landing': () => inputs.landing(),
+                  'core:onboarding': () => inputs.onboarding(),
+                  'core:timeline': () => ThreadViewPart.view(h, model.threadView, { part: 'timeline', panel: inputs.panel, wrap: toThreadView }),
+                  'core:run-control': () =>
+                    RunControlPart.view(h, model.runControl, {
+                      call: pendingCall(model.threadView),
+                      panel: inputs.panel,
+                      wrap: message => inputs.wrap(fromRunControl(message)),
+                    }),
+                  'core:review': () => ReviewCardPart.view(h, model.reviewCard, { panel: inputs.panel, wrap: message => inputs.wrap(fromReviewCard(message)) }),
+                  'core:holds': () =>
+                    HoldsPart.view(h, model.holds, {
+                      threadId: model.threadView.threadId,
+                      panel: inputs.panel,
+                      wrap: message => inputs.wrap(ThreadPanelMessage.GotHoldsMessage({ message })),
+                    }),
+                }),
+              ),
+          ),
+        h.div
+          .class(styles.composerColumn)
+          .style(columnStyle(model))
+          .children(
+            h.div
+              .class(styles.dock)
+              .attr('data-part', 'composer-dock')
+              .children(
+                inputs.region(ThreadRegions.composerDock, {
+                  'core:goal': () =>
+                    model.threadView.threadId === ''
+                      ? null
+                      : h.div
+                          .key(`goal-chip:${inputs.panel}`)
+                          .attr('data-goal-chip-island', '')
+                          .children(GoalChip(h, { key: `goal-chip:${inputs.panel}`, props: { panel: inputs.panel } })),
+                  // Queued messages: read again when this page queued one, and when the turn starts or ends (the turn's end
+                  // sends the first one).
+                  'core:queue': () => {
+                    const view = model.threadView
+                    if (view.threadId === '') return null
+                    const version = `${view.queued}:${view.busy ? view.runId : 'idle'}`
+                    return h.div
+                      .key(`queue:${inputs.panel}:${view.threadId}:${version}`)
+                      .children(Queue(h, { key: `queue:${inputs.panel}:${view.threadId}:${version}`, props: { threadId: view.threadId, version } }))
+                  },
+                  'core:reminders': () =>
+                    model.threadView.threadId === ''
+                      ? null
+                      : h.div.key(`reminders:${inputs.panel}:${model.threadView.threadId}:${model.reminders}`).children(
+                          Reminders(h, {
+                            key: `reminders:${inputs.panel}:${model.threadView.threadId}:${model.reminders}`,
+                            props: { threadId: model.threadView.threadId, version: model.reminders },
+                            onEmit: event => inputs.wrap(ThreadPanelMessage.Remind({ after: event.after })),
+                          }),
+                        ),
+                  'core:live': () =>
+                    model.threadView.threadId === ''
+                      ? null
+                      : h.div.key(`live:${inputs.panel}:${model.threadView.threadId}`).children(
+                          LiveWork(h, {
+                            key: `live:${inputs.panel}:${model.threadView.threadId}`,
+                            props: { threadId: model.threadView.threadId },
+                            onEmit: event => inputs.wrap(ThreadPanelMessage.OpenedPanel({ kind: event.kind, params: event.params })),
+                          }),
+                        ),
+                }),
+              ),
+            model.following
+              ? null
+              : h.button
+                  .attr('type', 'button')
+                  .attr('id', scopedId('to-bottom'))
+                  .class(classes(styles.toBottom, phoneTargets))
+                  .attr('aria-label', 'Back to the newest message')
+                  .attr('title', 'Back to the newest message')
+                  .on('click', inputs.wrap(ThreadPanelMessage.PressedBottom()))
+                  .children(h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true')),
+            inputs.region(ThreadRegions.composer, {
+              'core:notices': () =>
+                ThreadViewPart.view(h, model.threadView, { part: 'notices', showStarters: inputs.showStarters, panel: inputs.panel, wrap: toThreadView }),
+              'core:composer': () =>
+                h.div
+                  .class(styles.card)
+                  .attr('data-part', 'composer-card')
+                  .dropTarget({ accepts: ['Files'] })
+                  .on('drop', ({ files }) => toThreadView(ThreadViewMessage.GotFiles({ files })))
+                  .children(
+                    ThreadViewPart.view(h, model.threadView, { part: 'composer', panel: inputs.panel, wrap: toThreadView }),
+                    h.div
+                      .class(styles.bar)
+                      .attr('data-part', 'composer-bar')
+                      .children(
+                        h.div.class(classes(styles.barStart, phoneTargets)).children(
+                          inputs.region(ThreadRegions.composerStart, {
+                            'core:attach': () => contextView(h, { panel: inputs.panel, part: 'plus', wrap: inputs.wrap }),
+                            'core:plan': () => contextView(h, { panel: inputs.panel, part: 'plan', wrap: inputs.wrap }),
+                          }),
+                        ),
+                        h.div.class(classes(styles.barEnd, phoneTargets)).children(
+                          inputs.region(ThreadRegions.composerEnd, {
+                            'core:model': () => inputs.model(),
+                            'core:context': () => contextView(h, { panel: inputs.panel, part: 'meter', wrap: inputs.wrap }),
+                            'core:send': () => h.span.class(styles.host).children(...ComposerBar.send(h, model.threadView, toThreadView)),
+                          }),
+                        ),
                       ),
-                'core:live': () =>
-                  model.threadView.threadId === ''
-                    ? null
-                    : h.div.key(`live:${inputs.panel}:${model.threadView.threadId}`).children(
-                        LiveWork(h, {
-                          key: `live:${inputs.panel}:${model.threadView.threadId}`,
-                          props: { threadId: model.threadView.threadId },
-                          onEmit: event => inputs.wrap(ThreadPanelMessage.OpenedPanel({ kind: event.kind, params: event.params })),
-                        }),
-                      ),
-              }),
-            ),
-          model.following
-            ? null
-            : h.button
-                .attr('type', 'button')
-                .attr('id', scopedId('to-bottom'))
-                .class(classes(styles.toBottom, phoneTargets))
-                .attr('aria-label', 'Back to the newest message')
-                .attr('title', 'Back to the newest message')
-                .on('click', inputs.wrap(ThreadPanelMessage.PressedBottom()))
-                .children(h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true')),
-          inputs.region(ThreadRegions.composer, {
-            'core:notices': () =>
-              ThreadViewPart.view(h, model.threadView, { part: 'notices', showStarters: inputs.showStarters, panel: inputs.panel, wrap: toThreadView }),
-            'core:composer': () =>
-              h.div
-                .class(styles.card)
-                .attr('data-part', 'composer-card')
-                .dropTarget({ accepts: ['Files'] })
-                .on('drop', ({ files }) => toThreadView(ThreadViewMessage.GotFiles({ files })))
-                .children(
-                  ThreadViewPart.view(h, model.threadView, { part: 'composer', panel: inputs.panel, wrap: toThreadView }),
-                  h.div
-                    .class(styles.bar)
-                    .attr('data-part', 'composer-bar')
-                    .children(
-                      h.div.class(classes(styles.barStart, phoneTargets)).children(
-                        inputs.region(ThreadRegions.composerStart, {
-                          'core:attach': () => contextView(h, { panel: inputs.panel, part: 'plus', wrap: inputs.wrap }),
-                          'core:plan': () => contextView(h, { panel: inputs.panel, part: 'plan', wrap: inputs.wrap }),
-                        }),
-                      ),
-                      h.div.class(classes(styles.barEnd, phoneTargets)).children(
-                        inputs.region(ThreadRegions.composerEnd, {
-                          'core:model': () => inputs.model(),
-                          'core:context': () => contextView(h, { panel: inputs.panel, part: 'meter', wrap: inputs.wrap }),
-                          'core:send': () => h.span.class(styles.host).children(...ComposerBar.send(h, model.threadView, toThreadView)),
-                        }),
-                      ),
-                    ),
-                ),
-          }),
-          inputs.region(ThreadRegions.composerMeter, {
-            'core:meter': () =>
-              model.threadView.threadId === ''
-                ? null
-                : h.div
-                    .key(`meter:${inputs.panel}:${model.threadView.threadId}`)
-                    .children(MeterLine(h, { key: `meter:${inputs.panel}:${model.threadView.threadId}`, props: { threadId: model.threadView.threadId } })),
-          }),
-        ),
-    )
+                  ),
+            }),
+            inputs.region(ThreadRegions.composerMeter, {
+              'core:meter': () =>
+                model.threadView.threadId === ''
+                  ? null
+                  : h.div
+                      .key(`meter:${inputs.panel}:${model.threadView.threadId}`)
+                      .children(MeterLine(h, { key: `meter:${inputs.panel}:${model.threadView.threadId}`, props: { threadId: model.threadView.threadId } })),
+            }),
+          ),
+      )
+  )
 }
 
 /** A width the reader chose overrides the column's default measure, for the transcript and the composer alike. */
@@ -716,14 +721,43 @@ const columnHandle = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
 const railMarks = 60
 
 /** DSH's turn rail: a mark per message a person sent, the message's first words as its name; a press scrolls to it. */
+/** The words of a message, in one line. */
+const textOf = (message: ThreadMessage) =>
+  message.parts
+    .flatMap(part => (part._tag === 'Text' ? [part.text] : []))
+    .join(' ')
+    .replace(/\s+/gu, ' ')
+    .trim()
+
+/** What a turn did, in DSH's words, from the tools its answer called. */
+const turnKind = (tools: ReadonlyArray<string>) => {
+  if (tools.some(tool => /write|edit|patch|move|delete|remove|create/u.test(tool))) return { kind: 'Edited files', changed: true }
+  if (tools.some(tool => /shell|exec|run|command/u.test(tool))) return { kind: 'Ran commands', changed: false }
+  return tools.length > 0 ? { kind: 'Used tools', changed: false } : { kind: 'Answered', changed: false }
+}
+
+/**
+ * The thread's turns for the rail: a message a person sent opens one, and what answered it until the next one gives it
+ * its kind and its preview.
+ */
+const turnsOf = (messages: ReadonlyArray<ThreadMessage>) => {
+  const turns: Array<{ elementId: string; title: string; preview: string; tools: Array<string> }> = []
+  for (const message of messages) {
+    const text = textOf(message)
+    if (message.author.kind === 'human' && text !== '') {
+      turns.push({ elementId: scopedId(`msg-${message.id}`), title: text.length > 120 ? `${text.slice(0, 120)}…` : text, preview: '', tools: [] })
+      continue
+    }
+    const turn = turns.at(-1)
+    if (turn === undefined) continue
+    for (const part of message.parts) if (part._tag === 'ToolCall') turn.tools.push(part.tool)
+    if (turn.preview === '' && text !== '') turn.preview = text.length > 240 ? `${text.slice(0, 240)}…` : text
+  }
+  return turns.slice(-railMarks).map(turn => ({ elementId: turn.elementId, title: turn.title, preview: turn.preview, ...turnKind(turn.tools) }))
+}
+
 const railView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
-  const turns = model.threadView.messages
-    .filter(message => message.author.kind === 'human' && message.parts.some(part => part._tag === 'Text' && part.text.trim() !== ''))
-    .slice(-railMarks)
-    .map(message => {
-      const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
-      return { elementId: scopedId(`msg-${message.id}`), name: text.length > 80 ? `${text.slice(0, 80)}…` : text }
-    })
+  const turns = turnsOf(model.threadView.messages)
   if (turns.length < 2) return null
   return h.div
     .key(`rail:${inputs.panel}`)
