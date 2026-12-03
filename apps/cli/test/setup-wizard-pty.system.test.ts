@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Duration, Effect, FileSystem, Option, Path, Schedule } from 'effect'
+import { Duration, Effect, FileSystem, Option, Path, Schedule, Stream } from 'effect'
+import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { scratch, withScript } from './harness.ts'
 import { spawnPty, type PtySession } from './pty.ts'
 
@@ -51,17 +52,18 @@ const offered = (text: string, question: string) => {
 /** A run that ends is killed whatever happened: the wizard waits on a person for as long as it is up. */
 const term = (session: PtySession) => session.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds'))
 
-/** The `python3` the pty runner spawns, from this process's PATH: the runner runs in its own environment. */
+/**
+ * The interpreter the pty runner spawns, asked of the `python3` on this process's PATH. Not that `python3` itself: pyenv
+ * and asdf put a `#!/usr/bin/env bash` shim first (CircleCI's Ubuntu images do), and the walk's PATH has no `bash`.
+ */
 const pythonOnPath = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  for (const directory of (globalThis.process?.env?.PATH ?? '').split(':')) {
-    if (directory === '') continue
-    const candidate = path.join(directory, 'python3')
-    if (yield* fs.exists(candidate)) return candidate
-  }
-  return yield* Effect.fail(new Error('the pty runner spawns python3, which is not on this PATH'))
-})
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+  const handle = yield* spawner.spawn(ChildProcess.make('python3', ['-B', '-c', 'import sys; print(sys.executable)'], { stdin: 'ignore' }))
+  const [code, out] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
+  const executable = out.trim()
+  if (Number(code) !== 0 || executable === '') return yield* Effect.fail(new Error('the pty runner spawns python3, which this PATH cannot run'))
+  return executable
+}).pipe(Effect.scoped)
 
 /**
  * The steps this walk does not need, so it stops after the ones it drives: their own tests settle them. The logins step
