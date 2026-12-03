@@ -178,7 +178,15 @@ export const shellStyles = {
   chipHost: css.class({ display: 'contents' }),
   chipLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
   chipEffort: css.class({ flex: 'none', whiteSpace: 'nowrap' }),
-  panelPadding: css.class({ boxSizing: 'border-box', height: '100%', overflowY: 'auto', padding: 3, phone: { padding: 2 } }),
+  /** A view drawn on the shared panel page (`@maocode/web-plugin/panel`) owns its inset, so the host adds none. */
+  panelPadding: css.class({
+    boxSizing: 'border-box',
+    height: '100%',
+    overflowY: 'auto',
+    padding: 3,
+    phone: { padding: 2 },
+    '&:has([data-panel-page])': { padding: 0 },
+  }),
 }
 
 type ButtonVariant = 'icon' | 'iconHeader' | 'ghost' | 'secondary'
