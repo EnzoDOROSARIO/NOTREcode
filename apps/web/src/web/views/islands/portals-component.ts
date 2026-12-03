@@ -823,14 +823,8 @@ export const PortalsEvents = IslandEvents
 
 /** Portals on Effect UI: its Commands read and write through the page's connection, provided by the island. */
 export const Portals = PortalsNoDeps.pipe(
-  Component.provide([
-    LoadPortals.layer,
-    LoadProcesses.layer,
-    LoadAudit.layer,
-    OpenPortal.layer,
-    ExtendPortal.layer,
-    ClosePortal.layer,
-    MintTicket.layer,
-    CopyLink.layer,
-  ]),
+  Component.provide(
+    [LoadPortals.layer, LoadProcesses.layer, LoadAudit.layer, OpenPortal.layer, ExtendPortal.layer, ClosePortal.layer, MintTicket.layer, CopyLink.layer],
+    { local: true },
+  ),
 )

@@ -313,6 +313,6 @@ export const ApprovalModeNoDeps = ApprovalModeDef.make({
  * The island module (`effect-ui/islands.ts` `load`): the component with its Commands, and the one upward event every
  * island has — nothing to report yet, since the mode is the panel's own data and no write navigates.
  */
-export const component = ApprovalModeNoDeps.pipe(Component.provide([LoadMode.layer, SetMode.layer]))
+export const component = ApprovalModeNoDeps.pipe(Component.provide([LoadMode.layer, SetMode.layer], { local: true }))
 
 export const events = IslandEvents

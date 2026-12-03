@@ -308,6 +308,6 @@ export const SubagentsNoDeps = SubagentsDef.make({
 export const SubagentsEvents = IslandEvents
 
 /** Subagents on Effect UI: its read, its interrupt and its navigation all run through the page's connection. */
-export const Subagents = SubagentsNoDeps.pipe(Component.provide([LoadChildren.layer, StopChild.layer]))
+export const Subagents = SubagentsNoDeps.pipe(Component.provide([LoadChildren.layer, StopChild.layer], { local: true }))
 
 export default { component: Subagents, events: SubagentsEvents } satisfies IslandModule

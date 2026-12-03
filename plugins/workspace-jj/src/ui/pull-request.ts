@@ -437,7 +437,7 @@ export const PullRequestNoDeps = PullRequestDef.make({
 export const PullRequestEvents = IslandEvents
 
 /** Pull request on Effect UI: its Commands read and write through the page's own connection. */
-export const PullRequest = PullRequestNoDeps.pipe(Component.provide([LoadPullRequest.layer, OpenPullRequest.layer]))
+export const PullRequest = PullRequestNoDeps.pipe(Component.provide([LoadPullRequest.layer, OpenPullRequest.layer], { local: true }))
 
 export default {
   component: PullRequest,

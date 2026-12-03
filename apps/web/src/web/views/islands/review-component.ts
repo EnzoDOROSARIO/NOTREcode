@@ -808,4 +808,4 @@ export const ReviewNoDeps = ReviewDef.make({
 export const events = IslandEvents
 
 /** Review on Effect UI: its Commands read and write through the page's connection, provided by the island. */
-export const component = ReviewNoDeps.pipe(Component.provide([LoadThreadDiff.layer, Comment.layer]))
+export const component = ReviewNoDeps.pipe(Component.provide([LoadThreadDiff.layer, Comment.layer], { local: true }))

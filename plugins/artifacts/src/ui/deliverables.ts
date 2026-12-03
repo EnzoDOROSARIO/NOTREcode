@@ -477,6 +477,6 @@ const view = DeliverablesDef.fragment((h, model: DeliverablesModel) =>
 export const DeliverablesEvents = IslandEvents
 
 /** Deliverables on Effect UI: its two reads and its page run through the page's connection. */
-export const Deliverables = DeliverablesNoDeps.pipe(Component.provide([LoadDeliverables.layer, LoadPage.layer, LoadPreview.layer]))
+export const Deliverables = DeliverablesNoDeps.pipe(Component.provide([LoadDeliverables.layer, LoadPage.layer, LoadPreview.layer], { local: true }))
 
 export default { component: Deliverables, events: DeliverablesEvents } satisfies IslandModule

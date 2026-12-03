@@ -248,6 +248,6 @@ export const OthersEvents = IslandEvents
 export const urlParams = PluginUrl.declare({ threadId: Schema.optionalKey(Schema.String) })
 
 /** Other agents on Effect UI: its one read runs through the page's connection, and a row opens a thread. */
-export const Others = OthersNoDeps.pipe(Component.provide([LoadOthers.layer]))
+export const Others = OthersNoDeps.pipe(Component.provide([LoadOthers.layer], { local: true }))
 
 export default { component: Others, events: OthersEvents, urlParams } satisfies IslandModule

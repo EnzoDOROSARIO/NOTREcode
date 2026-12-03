@@ -330,7 +330,7 @@ export const BrowserPanelNoDeps = BrowserPanelDef.make({
 })
 
 /** The panel on Effect UI: its reads and its one write all run through the page's own connection. */
-export const BrowserPanel = BrowserPanelNoDeps.pipe(Component.provide([LoadFrame.layer, CaptureScreen.layer, CloseBrowser.layer]))
+export const BrowserPanel = BrowserPanelNoDeps.pipe(Component.provide([LoadFrame.layer, CaptureScreen.layer, CloseBrowser.layer], { local: true }))
 
 /** What the panel tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
 export const BrowserPanelEvents = IslandEvents

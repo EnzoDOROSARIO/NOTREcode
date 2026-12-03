@@ -412,6 +412,6 @@ export const ProblemsEvents = IslandEvents
 export const urlParams = PluginUrl.declare({ threadId: Schema.optionalKey(Schema.String) })
 
 /** The Problems panel on Effect UI: its reads run through the page's own connection. */
-export const Problems = ProblemsNoDeps.pipe(Component.provide([ListFiles.layer, CheckFiles.layer]))
+export const Problems = ProblemsNoDeps.pipe(Component.provide([ListFiles.layer, CheckFiles.layer], { local: true }))
 
 export default { component: Problems, events: ProblemsEvents, urlParams } satisfies IslandModule

@@ -36,6 +36,10 @@ describe('web: the thread message queue', () => {
             yield* fill(page, '#message-draft', 'and a typo')
             yield* press(page, '#message-draft', 'Alt+Enter')
             yield* seeText(page, '[data-part="queue"]', 'Queued · and a typo')
+            // The dock's plugin items read the thread the page created, not the new-thread page they first drew on: the plan
+            // has no steps, so its chip is hidden, never a "Plan unavailable — retry" read against no thread.
+            yield* Effect.promise(() => page.locator('[data-agent-plan="empty"]').waitFor({ state: 'attached', timeout: 10_000 }))
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-agent-plan-action="retry"]').count()), 0, 'the plan chip read the thread')
             yield* paths.shoot(page, `message-queue-${viewport.name}-01-queued.png`)
             assert.strictEqual(
               yield* Effect.promise(() => page.locator('#messages', { hasText: 'then the tests' }).count()),

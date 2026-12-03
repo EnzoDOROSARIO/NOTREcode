@@ -600,5 +600,7 @@ export const InviteEvents = IslandEvents
 
 /** Invitations on Effect UI: its Commands read and write through the page's connection, provided by the island. */
 export const Invite = InviteNoDeps.pipe(
-  Component.provide([LoadInvites.layer, CreateInvite.layer, RevokeInvite.layer, CopyLink.layer, AskRevoke.layer.pipe(Layer.provide(PageDialog.layer))]),
+  Component.provide([LoadInvites.layer, CreateInvite.layer, RevokeInvite.layer, CopyLink.layer, AskRevoke.layer.pipe(Layer.provide(PageDialog.layer))], {
+    local: true,
+  }),
 )

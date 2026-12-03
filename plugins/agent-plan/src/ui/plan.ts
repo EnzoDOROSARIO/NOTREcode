@@ -230,7 +230,7 @@ export const PlanStepNoDeps = PlanStepDef.make({
 })
 
 /** The chip on Effect UI: every read goes through the page's own connection, as the kernel checks it. */
-export const PlanStep = PlanStepNoDeps.pipe(Component.provide([LoadPlan.layer]))
+export const PlanStep = PlanStepNoDeps.pipe(Component.provide([LoadPlan.layer], { local: true }))
 
 /** What the chip tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
 export const PlanStepEvents = IslandEvents

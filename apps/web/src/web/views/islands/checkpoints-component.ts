@@ -366,4 +366,4 @@ export const CheckpointsNoDeps = CheckpointsDef.make({
 export const CheckpointsEvents = IslandEvents
 
 /** Checkpoints on Effect UI: its Commands read and write through the page's connection, provided by the island. */
-export const Checkpoints = CheckpointsNoDeps.pipe(Component.provide([LoadCheckpoints.layer, LoadDiff.layer, Rewind.layer]))
+export const Checkpoints = CheckpointsNoDeps.pipe(Component.provide([LoadCheckpoints.layer, LoadDiff.layer, Rewind.layer], { local: true }))

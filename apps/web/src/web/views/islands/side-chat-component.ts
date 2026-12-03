@@ -330,6 +330,6 @@ export const SideChatNoDeps = Definition.make({
 })
 
 /** The panel as the island mounts it: its commands read and write through the page's connection. */
-export const SideChat = SideChatNoDeps.pipe(Component.provide([LoadSideChat.layer, Ask.layer, FollowAnswer.layer, Promote.layer]))
+export const SideChat = SideChatNoDeps.pipe(Component.provide([LoadSideChat.layer, Ask.layer, FollowAnswer.layer, Promote.layer], { local: true }))
 
 export const SideChatEvents = IslandEvents
