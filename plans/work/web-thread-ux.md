@@ -350,7 +350,7 @@ Resume here: round 5 built and queued for landing (`r5-e123`, the lander host m1
 | F1    | ◐     | `r6-f1-folded-head` | Folded, docklayout draws the left area's top bar at its open width (rail + dock) over the stage's top-left corner, above the groups, and pads the top-left group's tab strip by the overhang (DSH's `--dshfiles-sidebar-overhang`); the shell's head keeps every button (Show, Back, Forward, New thread, palette). Not done: DSH's ⌄ recent-history list beside Forward. |
 | F2    | ○     | | The rail foot as a slot, each control contributed by its owner (helper). |
 | F3    | ○     | | Process and subagent rows in the composer stack, contributed by processes and delegation (helper). |
-| F4    | ○     | | A read-only audit of the web UI's ownership, then fixes (helper audit, then executors). |
+| F4    | ◐     | | Audit landed (`plans/work/web-ui-ownership-audit.md`): 38 plugins' contracts imported by apps/web, 22 of 25 built-in islands and 12 views show one plugin's operations, 12 plugin page commands and 13 shell model fields hard-wired. DECIDED (owner: \"fix everything\"): W0 adds `PanelKind` params / instance key / placement / palette label and a `PageCommand` contribution (UI contracts, not kernel concepts); then batches B1 (islands into their plugins), B2 (Settings sections, Usage, Traces into plugins), B3 (the Board into backlog), B4 (inbox badges, mention sources, meter stats as seams), B5 (slot overflow and region settings, the plugin author kit). |
 
 Resume here: F1 (lead); F2, F3 and the F4 audit delegated.
 
