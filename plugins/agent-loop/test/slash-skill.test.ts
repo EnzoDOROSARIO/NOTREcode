@@ -56,7 +56,45 @@ describe('a /skill message', () => {
           assert.notInclude(prompt(seen[0]), 'lead with the user-visible ones', 'no /skill, no skill')
           yield* turn('/release-notes for this week')
           assert.include(prompt(seen[1]), 'Group the changes by area and lead with the user-visible ones.')
-          assert.include(prompt(seen[1]), 'The person invoked /release-notes')
+          assert.include(prompt(seen[1]), 'The person asked for the release-notes skill')
+        }),
+      )
+    }),
+  )
+
+  live('a @skill: mention anywhere in a message loads that skill the same way', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const folder = path.join(dirs.home, 'skills', 'release-notes')
+      yield* fs.makeDirectory(folder, { recursive: true })
+      yield* fs.writeFileString(
+        path.join(folder, 'SKILL.md'),
+        '---\nname: release-notes\ndescription: Write release notes.\n---\nLead with the user-visible ones.\n',
+      )
+      const seen: Array<ModelRequest> = []
+      yield* session(
+        {
+          home: dirs.home,
+          workspace: dirs.workspace,
+          agentLoop: { defaultModel: 'scripted/default' },
+          turns: [
+            request => {
+              seen.push(request)
+              return { text: ['notes'] }
+            },
+          ],
+        },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'mention' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'write this week up with @skill:release-notes please' }] })
+          const run = yield* kernel.invoke(agentRun, { threadId: thread.id })
+          yield* settled(run.runId)
+          assert.include(prompt(seen[0]), 'Lead with the user-visible ones.')
+          // The loop resolves files, threads and agents itself; a skill mention gets no "could not be resolved" line.
+          assert.notInclude(prompt(seen[0]), 'could not be resolved')
         }),
       )
     }),

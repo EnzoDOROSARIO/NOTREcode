@@ -79,8 +79,12 @@ const agentBlock = (target: string) =>
  */
 type MentionFailure = FsFailure | ThreadNotFound | ThreadsStorageFailure | WireError | InvokeError
 
+/** The kinds the loop resolves; a skill or a backlog item is its own plugin's, through `agent.context.inject`. */
+type LoopMention = Mention & { readonly kind: 'file' | 'thread' | 'agent' }
+const isLoopMention = (mention: Mention): mention is LoopMention => mention.kind === 'file' || mention.kind === 'thread' || mention.kind === 'agent'
+
 /** A block, or one line saying why it could not be resolved: a mention never fails the turn that holds it. */
-const blockOf = (mention: Mention): Effect.Effect<string, never, Kernel> => {
+const blockOf = (mention: LoopMention): Effect.Effect<string, never, Kernel> => {
   const block: Effect.Effect<string, MentionFailure, Kernel> =
     mention.kind === 'file' ? fileBlock(mention.target) : mention.kind === 'thread' ? threadBlock(mention.target) : agentBlock(mention.target)
   return block.pipe(Effect.catch(error => Effect.succeed(`${Mentions.token(mention)} — could not be resolved. ${failureText(error)}`)))
@@ -90,7 +94,7 @@ const blockOf = (mention: Mention): Effect.Effect<string, never, Kernel> => {
  * The mentions' blocks and the note on the ones left out. One effect, so the thread's invocation scope wraps the whole
  * resolution instead of each kind's differently-typed effect.
  */
-const blocksOf = (input: { readonly kept: ReadonlyArray<Mention>; readonly ignored: number }) =>
+const blocksOf = (input: { readonly kept: ReadonlyArray<LoopMention>; readonly ignored: number }) =>
   Effect.gen(function* () {
     const blocks = yield* Effect.forEach(input.kept, mention => blockOf(mention), { concurrency: 1 })
     const note =
@@ -104,7 +108,7 @@ const blocksOf = (input: { readonly kept: ReadonlyArray<Mention>; readonly ignor
  */
 export const mentionsBlock = (input: { readonly threadId: string; readonly text: string }) =>
   Effect.gen(function* () {
-    const mentions = Mentions.parse(input.text)
+    const mentions = Mentions.parse(input.text).filter(isLoopMention)
     if (mentions.length === 0) return ''
     const kept = mentions.slice(0, mentionLimits.tokens)
     const ignored = mentions.length - kept.length

@@ -79,7 +79,10 @@ const rows = (model: Model): ReadonlyArray<MentionRow> => {
             target: agent.id,
           }))
       : []
-  const byKind = { file: fileRows, thread: threadRows, agent: agentRows } satisfies Readonly<Record<Mention['kind'], ReadonlyArray<MentionRow>>>
+  // The terminal lists files, threads and agents; a typed `@skill:` or `@backlog:` token still reaches its plugin.
+  const byKind = { file: fileRows, thread: threadRows, agent: agentRows, skill: [], backlog: [] } satisfies Readonly<
+    Record<Mention['kind'], ReadonlyArray<MentionRow>>
+  >
   const offered = kind === null ? [...fileRows, ...threadRows, ...agentRows] : byKind[kind]
   return offered.slice(0, maxRows)
 }

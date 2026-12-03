@@ -1,16 +1,22 @@
+import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
 import { contributeEach, type EachContribution, KernelHandle } from '@maocode/kernel'
 import { messagesList } from '@maocode/threads/contracts'
 import { Effect, Option } from 'effect'
 import type { SkillDetail } from './contracts.ts'
 
 /**
- * DSH's `/skill`: a person's message that starts with `/<skill name>` loads that skill into the thread's turns. The skill's
+ * DSH's `/skill` and `@skill:`: a person's message that starts with `/<skill name>`, or mentions `@skill:<name>` anywhere,
+ * loads that skill into the thread's turns. The skill's
  * instructions reach the model as a `skill-loaded` runtime context entry (`agent.context.inject`), which the agent loop
  * posts once per thread and keeps while the invocation is in the thread's recent history.
  */
 
-/** The skill a message's text names, `/review-pr the auth change` → `review-pr`; nothing when it starts otherwise. */
-const invokedSkill = (text: string): string | undefined => /^\/([a-z0-9][\w.-]*)(?:\s|$)/iu.exec(text.trimStart())?.[1]
+/** The skills a message's text names: `/review-pr the auth change` → `review-pr`, and each `@skill:<name>` it mentions. */
+const invokedSkills = (text: string): ReadonlyArray<string> => {
+  const slash = /^\/([a-z0-9][\w.-]*)(?:\s|$)/iu.exec(text.trimStart())?.[1]
+  const mentioned = Mentions.parse(text).flatMap(mention => (mention.kind === 'skill' ? [mention.target] : []))
+  return [...(slash === undefined ? [] : [slash]), ...mentioned]
+}
 
 /** The most skills one thread carries in its context at once: the newest invocations win. */
 const maxLoaded = 5
@@ -34,12 +40,7 @@ export const slashSkills = Effect.fn('skills slash')(function* (get: (input: { r
       const names = [
         ...new Set(
           page.messages.flatMap(message =>
-            message.author.kind !== 'human'
-              ? []
-              : message.parts.flatMap(part => {
-                  const name = part._tag === 'Text' ? invokedSkill(part.text) : undefined
-                  return name === undefined ? [] : [name]
-                }),
+            message.author.kind !== 'human' ? [] : message.parts.flatMap(part => (part._tag === 'Text' ? invokedSkills(part.text) : [])),
           ),
         ),
       ].slice(0, maxLoaded)
@@ -52,7 +53,7 @@ export const slashSkills = Effect.fn('skills slash')(function* (get: (input: { r
                 kind: 'skill-loaded',
                 key: skill.value.name,
                 source: '@maocode/skills',
-                text: `The person invoked /${skill.value.name}. Follow it:\n\n${skill.value.instructions}`,
+                text: `The person asked for the ${skill.value.name} skill (/${skill.value.name} or @skill:${skill.value.name}). Follow it:\n\n${skill.value.instructions}`,
               },
             ],
       )

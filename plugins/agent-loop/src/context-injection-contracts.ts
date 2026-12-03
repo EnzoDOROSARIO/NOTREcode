@@ -2,7 +2,8 @@ import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
 
 export const ContextInjection = Schema.Struct({
-  kind: Schema.Literals(['time', 'child-settled', 'file-changed', 'notification', 'skill-loaded', 'memory']),
+  /** `mention`: what a plugin resolved for a `@<kind>:` token in the thread (a backlog item), keyed by the token. */
+  kind: Schema.Literals(['time', 'child-settled', 'file-changed', 'notification', 'skill-loaded', 'memory', 'mention']),
   /** Stable per kind and subject; the last contribution for a kind and key wins. */
   key: Schema.String,
   text: Schema.String,

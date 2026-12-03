@@ -1,12 +1,16 @@
 /**
  * The `@` mention grammar a composer shares with the agent loop: the token it inserts for a file in the thread's
- * workspace, a thread or an agent, and how a text is read back. No imports: the web and the terminal composer both load
+ * workspace, a thread, an agent, a skill or a backlog item, and how a text is read back. The loop resolves files,
+ * threads and agents; the skills and backlog plugins resolve their own kinds (`agent.context.inject`). No imports: the web and the terminal composer both load
  * this module without dragging the loop's runtime into their chunk.
  */
 /** The kinds a mention names, in the order a composer offers them: the one list a schema or a menu is built from. */
-export const mentionKinds = ['file', 'thread', 'agent'] as const
+const mentionKinds = ['file', 'thread', 'agent', 'skill', 'backlog'] as const
 
-type MentionKind = (typeof mentionKinds)[number]
+export type MentionKind = (typeof mentionKinds)[number]
+
+/** DSH's short prefixes a person types to narrow the list (`@t:`, `@f:`, `@b:`); the inserted token spells the kind out. */
+const aliases = { t: 'thread', f: 'file', b: 'backlog' } as const satisfies Readonly<Record<string, MentionKind>>
 
 export interface Mention {
   readonly kind: MentionKind
@@ -17,7 +21,7 @@ export interface Mention {
  * A mention in prose: `@` at the start of a word, then `kind:target`, ending where a sentence does. A target holds no
  * whitespace, so the token ends at one — a space in a path travels as `%20` (`token` writes it that way).
  */
-const tokenPattern = /(?:^|[\s([{"'])@(file|thread|agent):([^\s)\]},;'"]+)/gu
+const tokenPattern = /(?:^|[\s([{"'])@(file|thread|agent|skill|backlog):([^\s)\]},;'"]+)/gu
 
 /** The mention being typed, from its `@` to the end of the text: what a completion list belongs to. */
 const typingPattern = /(?:^|[\s([{"'])@([^\s)\]},;'"]*)$/u
@@ -59,10 +63,16 @@ export class Mentions {
     return match === null ? null : unescapeTarget(match[1] ?? '')
   }
 
-  /** The target being typed, without its kind prefix (`@file:src/ma` → `src/ma`). */
+  /** The target being typed, without its kind prefix (`@file:src/ma` and `@f:src/ma` → `src/ma`). */
   static readonly targetOf = (query: string): string => {
-    const match = /^(?:file|thread|agent):(.*)$/u.exec(query)
+    const match = /^(?:file|thread|agent|skill|backlog|t|f|b):(.*)$/u.exec(query)
     return match === null ? query : (match[1] ?? '')
+  }
+
+  /** The kind a typed prefix narrows the list to (`@thread:` or `@t:` → `thread`), or null for a bare `@`. */
+  static readonly typedKind = (query: string): MentionKind | null => {
+    const named = /^([a-z]+):/u.exec(query)?.[1] ?? ''
+    return kindOf(named) ?? Object.entries(aliases).find(([alias]) => alias === named)?.[1] ?? null
   }
 
   /** The text with what was being typed replaced by the picked mention (`see @src/ma` → `see @file:src/main.ts `). */

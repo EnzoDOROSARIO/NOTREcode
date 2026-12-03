@@ -14,6 +14,7 @@
  * draft asks for no mention at all — it must not flicker shut and open on every keystroke.
  */
 import { Effect, Fiber, Queue, Stream } from 'effect'
+import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { iconMasks, isMask } from '../icons.ts'
@@ -101,6 +102,9 @@ const menuIcons = {
   skill: css.class(menuMaskBase, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='4' width='16' height='16' rx='2'/%3E%3Cpath d='m9 15 6-6'/%3E%3C/svg%3E")`,
   }),
+  backlog: css.class(menuMaskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8'/%3E%3C/svg%3E")`,
+  }),
   plug: css.class(menuMaskBase, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3v5'/%3E%3Cpath d='M15 3v5'/%3E%3Cpath d='M6 8h12v3a6 6 0 0 1-12 0z'/%3E%3Cpath d='M12 17v4'/%3E%3C/svg%3E")`,
   }),
@@ -165,11 +169,12 @@ const styles = {
   label: css.class({ flex: 'none', maxWidth: '60%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   handle: css.class({ flex: 'none', color: 'fg-muted', whiteSpace: 'nowrap' }),
   detail: css.class({ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg-muted', fontSize: 'sm' }),
+  step: css.class({ flex: 'none', marginLeft: 'auto', color: 'fg-subtle' }),
   empty: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.75, color: 'fg-subtle', fontSize: 'sm' }),
 }
 
 /** DSH's line under the `@` list's shared head: the prefixes that narrow it to one kind. */
-const narrowHint = 'Narrow it: @thread: threads, @file: files, @agent: agents'
+const narrowHint = 'Narrow it: @t: threads, @f: files, @agent: agents, @skill: skills, @b: backlog items'
 
 const paragraph = (text: string, className: string) => {
   const node = document.createElement('p')
@@ -200,7 +205,17 @@ const rowButton = (input: { readonly row: MentionRow; readonly active: boolean; 
   detail.className = styles.detail
   detail.textContent = input.row.detail
   button.title = [input.row.label, input.row.handle, input.row.detail].filter(part => part !== '').join(' · ')
-  button.append(icon, label, ...(input.row.handle === '' ? [] : [handle]), ...(input.row.detail === '' ? [] : [detail]))
+  // A folder is stepped into: DSH's › at the row's end says the pick opens it rather than inserting it.
+  const step = document.createElement('span')
+  step.className = `${iconMasks.chevron} ${styles.step}`
+  step.setAttribute('aria-hidden', 'true')
+  button.append(
+    icon,
+    label,
+    ...(input.row.handle === '' ? [] : [handle]),
+    ...(input.row.detail === '' ? [] : [detail]),
+    ...(input.row.kind === 'folder' ? [step] : []),
+  )
   button.addEventListener('click', input.pick)
   return button
 }
@@ -213,7 +228,7 @@ const drawn = (state: MentionList, pick: (key: string) => void): ReadonlyArray<N
     if (row.group !== group) {
       group = row.group
       built.push(paragraph(row.group, styles.group))
-      if (row.group === 'Threads and files' && !/^@?(file|thread|agent):/u.test(state.query)) built.push(paragraph(narrowHint, styles.hint))
+      if (row.group === 'Threads and files' && Mentions.typedKind(state.query) === null) built.push(paragraph(narrowHint, styles.hint))
     }
     built.push(rowButton({ row, active: index === state.active, pick: () => pick(row.key) }))
   }

@@ -31,26 +31,59 @@ const sources = {
     { id: 't2', title: 'the other one', project: '/home/alex/dev/maocode', updatedAt: now - 3 * 3_600_000 },
   ],
   agents: [{ id: 'reviewer', description: 'Reviews a diff' }],
+  skills: [{ name: 'release-notes', description: 'Write release notes by area.' }],
+  backlog: [{ id: 'k3f9', title: 'Ship the strip', column: 'Todo' }],
 }
 
 describe('the mentions the composer offers', () => {
-  it('a bare @ offers threads and files under one head, then agents, and never the thread it is typed in', () => {
+  it("a bare @ offers DSH's sections: skills, threads, folders and files together, agents, backlog; never the thread it is typed in", () => {
     const rows = MentionRows.rank({ ...sources, query: '' })
     assert.deepStrictEqual(
       rows.map(row => row.kind),
-      ['thread', 'file', 'file', 'agent'],
+      ['skill', 'thread', 'folder', 'file', 'file', 'agent', 'backlog'],
     )
     assert.deepStrictEqual(
       rows.map(row => row.target),
-      ['t2', 'src/main.ts', 'README.md', 'reviewer'],
+      ['release-notes', 't2', 'src/', 'src/main.ts', 'README.md', 'reviewer', 'k3f9'],
     )
     assert.deepStrictEqual(
       rows.map(row => row.group),
-      ['Threads and files', 'Threads and files', 'Threads and files', 'Agents'],
+      ['Skills', 'Threads and files', 'Threads and files', 'Threads and files', 'Threads and files', 'Agents', 'Backlog'],
     )
-    // DSH's muted caption: a thread's project and age, a file's folder beside its name.
-    assert.strictEqual(rows[0]?.detail, 'dev/maocode · 3h')
-    assert.deepStrictEqual([rows[1]?.label, rows[1]?.detail], ['main.ts', 'src'])
+    // DSH's muted caption: a thread's project and age, a folder's name with its slash, a file's folder beside its name,
+    // a backlog item's ref and column.
+    assert.strictEqual(rows[1]?.detail, 'dev/maocode · 3h')
+    assert.deepStrictEqual([rows[2]?.label, rows[2]?.detail], ['src/', ''])
+    assert.deepStrictEqual([rows[3]?.label, rows[3]?.detail], ['main.ts', 'src'])
+    assert.deepStrictEqual([rows[6]?.label, rows[6]?.handle, rows[6]?.detail], ['Ship the strip', 'b:k3f9', 'Todo'])
+  })
+
+  it("DSH's short prefixes narrow the list, and a folder target lists what it holds", () => {
+    assert.deepStrictEqual(
+      MentionRows.rank({ ...sources, query: 't:oth' }).map(row => row.target),
+      ['t2'],
+    )
+    assert.deepStrictEqual(
+      MentionRows.rank({ ...sources, query: 'b:ship' }).map(row => row.target),
+      ['k3f9'],
+    )
+    assert.deepStrictEqual(
+      MentionRows.rank({ ...sources, query: 'skill:rel' }).map(row => row.target),
+      ['release-notes'],
+    )
+    const nested = { ...sources, files: ['tooling/lead/test/a.ts', 'tooling/lead/lock.ts', 'tooling/other.ts'] }
+    const inside = MentionRows.rank({ ...nested, query: 'f:tooling/lead/' })
+    assert.deepStrictEqual(
+      inside.map(row => [row.kind, row.label]),
+      [
+        ['folder', 'test/'],
+        ['file', 'lock.ts'],
+      ],
+    )
+    // A folder pick steps into it: the mention stays open on the folder, with no space after it.
+    assert.strictEqual(MentionRows.insert({ draft: 'see @lea', kind: 'folder', target: 'tooling/lead/' }), 'see @file:tooling/lead/')
+    assert.strictEqual(MentionRows.insert({ draft: '@rel', kind: 'skill', target: 'release-notes' }), '@skill:release-notes ')
+    assert.strictEqual(MentionRows.insert({ draft: 'fix @b:sh', kind: 'backlog', target: 'k3f9' }), 'fix @backlog:k3f9 ')
   })
 
   it('the slash menu lists This thread, Commands and MCP servers in that order, then skills; a new thread gets no thread command', () => {
@@ -88,7 +121,7 @@ describe('the mentions the composer offers', () => {
     )
     // A command leaves the draft without its `/query`; a skill writes its `/name` in front of the rest.
     assert.strictEqual(MentionRows.insert({ draft: '/pl', kind: 'command', target: 'plan' }), '')
-    assert.strictEqual(MentionRows.insert({ draft: 'fix it', kind: 'skill', target: 'review' }), '/review fix it')
+    assert.strictEqual(MentionRows.insert({ draft: 'fix it', kind: 'slash', target: 'review' }), '/review fix it')
   })
 
   it('a typed kind lists that kind only, and a target nothing matches lists nothing', () => {

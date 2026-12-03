@@ -1,3 +1,4 @@
+import { backlogMentions } from './mentions.ts'
 import { contribute, definePlugin, KernelHandle, withInvocation, whenLoaded } from '@maocode/kernel'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { exposeTools } from '@maocode/mcp/contracts'
@@ -169,7 +170,10 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
       const logged = (what: string) =>
         Effect.catchCause((cause: unknown) => Effect.logWarning(`backlog: ${what}; the observed operation is unaffected`, { cause: String(cause) }))
 
+      // `@backlog:<id>` in a person's message: the item reaches the thread's turns (`mentions.ts`).
+      const mentions = yield* backlogMentions(id => backlog.get(id))
       return [
+        ...mentions,
         contribute(backlogList).impl({ name: 'sqlite', strength: 'default', run: backlog.list }),
         contribute(backlogGet).impl({ name: 'sqlite', strength: 'default', run: input => backlog.get(input.id) }),
         contribute(backlogReady).impl({ name: 'sqlite', strength: 'default', run: backlog.ready }),
