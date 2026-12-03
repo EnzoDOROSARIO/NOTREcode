@@ -11,7 +11,9 @@ import { Effect, Schema } from 'effect'
  * A named slot plugins put UI in. The well-known names are below; `<area>.<part>` names and `timeline.card:<type>`
  * (one slot per timeline card type) are open, so a plugin can declare a slot of its own and others can fill it.
  * `markdown.inline:<scheme>` draws a `<scheme>:<value>` token a message writes (`jj:kxqpmzvw`) inside its line: the item
- * gets `{ threadId, value }`, and a token no item claims stays text.
+ * gets `{ threadId, value }`, and a token no item claims stays text. `timeline.part:<kind>` draws a message's `Extension`
+ * part of that kind in place of the message's text: the item gets `{ threadId, messageId, at, data }`, `data` the part's
+ * JSON as text.
  */
 export const SlotName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*(\.[a-z][a-zA-Z0-9-]*)+(:[A-Za-z0-9._-]+)?$/))
 export type SlotName = typeof SlotName.Type
@@ -24,6 +26,7 @@ export const knownSlots = [
   'thread.composer.attachments',
   'timeline.card:<type>',
   'timeline.tool.body:<tool>',
+  'timeline.part:<kind>',
   'markdown.inline:<scheme>',
   'sidebar.sections',
   'settings.sections',
@@ -220,6 +223,11 @@ export const UiContribution = Schema.Union([
     icon: Schema.optionalKey(Schema.String),
     summary: Schema.optionalKey(Schema.Array(Schema.String)),
     result: Schema.optionalKey(Schema.Array(Schema.String)),
+    /**
+     * How a run of consecutive calls names this tool's share (DSH's process groups): `Ran` 2 `commands`, `read` 1
+     * `file`. Tools with the same three words count together; a tool without one counts as a tool called.
+     */
+    activity: Schema.optionalKey(Schema.Struct({ verb: Schema.NonEmptyString, one: Schema.NonEmptyString, many: Schema.NonEmptyString })),
   }),
   /**
    * A command the composer's `/` and `+` menus offer (DSH's slash commands): `/<slash>` with its title and a line on what

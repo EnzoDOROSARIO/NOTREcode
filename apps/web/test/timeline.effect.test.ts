@@ -271,6 +271,81 @@ describe('a tool row drawn by the plugin that owns the tool', () => {
   )
 })
 
+describe('a group of tool calls (owner round 11, r11-img3)', () => {
+  const call = (callId: string, tool: string, input: Record<string, string>, status: 'done' | 'failed' = 'done'): Extract<Item, { _tag: 'Tool' }> => ({
+    _tag: 'Tool',
+    key: `tool:r1:1:${callId}`,
+    callId,
+    tool,
+    input,
+    result: { output: {}, isError: status === 'failed' },
+    status,
+    at: 0,
+  })
+  const group = (open: boolean): Item => ({
+    _tag: 'Calls',
+    key: 'calls:tool:r1:1:a',
+    open,
+    calls: [
+      call('a', 'shell.run', { command: 'pnpm test' }),
+      call('b', 'shell.run', { command: 'pnpm lint' }, 'failed'),
+      call('c', 'fs.read', { path: 'src/a.ts' }),
+    ],
+  })
+  const views = (): (() => void) => {
+    const disposers = [
+      pageRegistry.registerToolView({
+        _tag: 'ToolView',
+        plugin: 'tools-core',
+        id: 'v.run',
+        tool: 'shell.run',
+        label: 'Run',
+        summary: ['{input.command}'],
+        activity: { verb: 'Ran', one: 'command', many: 'commands' },
+      }),
+      pageRegistry.registerToolView({
+        _tag: 'ToolView',
+        plugin: 'tools-core',
+        id: 'v.read',
+        tool: 'fs.read',
+        label: 'Read',
+        summary: ['{input.path}'],
+        activity: { verb: 'Read', one: 'file', many: 'files' },
+      }),
+    ]
+    return () => disposers.forEach(dispose => dispose())
+  }
+
+  it.effect('reads "Ran 2 commands, read 1 file" with its failed count, and its head asks to open it', () =>
+    Effect.gen(function* () {
+      const dispose = views()
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      const s = yield* opened('t-calls', { items: [group(false)] })
+      s.expect(Locator.attr('data-part', 'calls-head')).toHaveText('Ran 2 commands, read 1 file1 failed')
+      s.expect(Locator.attr('data-part', 'calls-head')).toHaveAttribute('aria-expanded', 'false')
+      s.expect(Locator.attr('data-part', 'call-line')).toBeAbsent()
+      s.click(Locator.attr('data-part', 'calls-head')).emitted(TimelineEvents.ToggledCalls({ callId: 'a' }))
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('open, one line per call in mono with its state; a line reveals its call, which then draws its whole row there', () =>
+    Effect.gen(function* () {
+      const dispose = views()
+      yield* Effect.addFinalizer(() => Effect.sync(dispose))
+      const s = yield* opened('t-calls-open', { scope: 'p2', items: [group(true)] })
+      s.expect(Locator.attr('data-call-line', 'a')).toHaveText('pnpm test')
+      s.expect(Locator.attr('data-call-line', 'b')).toHaveText('pnpm lintFailed')
+      s.expect(Locator.attr('data-call-line', 'b')).toHaveAttribute('data-status', 'failed')
+      s.expect(Locator.attr('data-call-line', 'c')).toHaveText('src/a.ts')
+      s.click(Locator.attr('data-call-line', 'b')).emitted(TimelineEvents.RevealedTool({ callId: 'b', root: 'thread-scroll--p2' }))
+      s.subscription('facts', TimelineMessage.Received({ facts: facts({ scope: 'p2', items: [group(true)], expanded: ['b'] }) }))
+      s.expect(Locator.attr('data-call-line', 'b')).toBeAbsent()
+      s.expect(Locator.attr('data-call', 'b')).toHaveAttribute('data-status', 'failed')
+      s.expect(Locator.attr('data-part', 'tool-body')).toExist()
+    }).pipe(Effect.scoped),
+  )
+})
+
 describe('an image a message names (owner round 5, r5-img2)', () => {
   const named = (text: string): Item => ({ _tag: 'Prose', key: 'm9:0', messageId: 'm9', author: undefined, authorName: undefined, text, live: false, at: 0 })
   const ref = (uri: string) => Locator.attr('data-image-ref', uri)

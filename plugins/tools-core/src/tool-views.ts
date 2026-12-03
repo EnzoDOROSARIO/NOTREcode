@@ -16,14 +16,21 @@ const view = (tool: string, label: string, summary: ReadonlyArray<string>, resul
   result,
 })
 
+/** DSH's group words: "Ran 4 commands", "read 3 files", "edited 2 files", "searched 2 times". */
+const ran = { verb: 'Ran', one: 'command', many: 'commands' }
+const read = { verb: 'Read', one: 'file', many: 'files' }
+const wrote = { verb: 'Wrote', one: 'file', many: 'files' }
+const edited = { verb: 'Edited', one: 'file', many: 'files' }
+const searched = { verb: 'Searched', one: 'time', many: 'times' }
+
 export const toolViews: ReadonlyArray<ToolView> = [
-  view('fs.read', 'Read', ['{input.path}'], ['{output.note}']),
-  view('fs.write', 'Write', ['{input.path}'], ['{output.bytes} bytes']),
-  view('fs.edit', 'Edit', ['{input.path}']),
-  view('fs.applyPatch', 'Patch', [], ['{output.changes.length} changed']),
-  view('fs.glob', 'Glob', ['{input.pattern} in {input.path}', '{input.pattern}'], ['{output.total} found']),
-  view('fs.grep', 'Grep', ['{input.pattern} in {input.path}', '{input.pattern}'], ['{output.total} found']),
-  view('shell.run', 'Run', ['{input.command}'], ['exit {output.exitCode}', '{output.status}']),
+  { ...view('fs.read', 'Read', ['{input.path}'], ['{output.note}']), activity: read },
+  { ...view('fs.write', 'Write', ['{input.path}'], ['{output.bytes} bytes']), activity: wrote },
+  { ...view('fs.edit', 'Edit', ['{input.path}']), activity: edited },
+  { ...view('fs.applyPatch', 'Patch', [], ['{output.changes.length} changed']), activity: edited },
+  { ...view('fs.glob', 'Glob', ['{input.pattern} in {input.path}', '{input.pattern}'], ['{output.total} found']), activity: searched },
+  { ...view('fs.grep', 'Grep', ['{input.pattern} in {input.path}', '{input.pattern}'], ['{output.total} found']), activity: searched },
+  { ...view('shell.run', 'Run', ['{input.command}'], ['exit {output.exitCode}', '{output.status}']), activity: ran },
   view('shell.output', 'Job output', ['{input.jobId}'], ['exit {output.exitCode}', '{output.status}']),
   view('shell.kill', 'Stop job', ['{input.jobId}']),
 ]

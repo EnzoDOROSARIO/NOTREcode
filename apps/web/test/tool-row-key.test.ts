@@ -39,7 +39,12 @@ const liveStep = (runId: string, step: number, callIds: ReadonlyArray<string>) =
   calls: callIds.map(callId => ({ callId, operationId: 'demo.write', input: {} })),
 })
 
-const toolRows = (items: ReadonlyArray<Item>) => items.flatMap(item => (item._tag === 'Tool' ? [item] : []))
+// Settled calls side by side draw as one group (`Calls`): its calls are the same rows.
+const toolRows = (items: ReadonlyArray<Item>) =>
+  items.flatMap(item => {
+    if (item._tag === 'Tool') return [item]
+    return item._tag === 'Calls' ? item.calls : []
+  })
 
 describe('a tool row keeps its key from the live step to its posted message', () => {
   it('keys the same stamped call alike while it runs and once its message is posted', () => {

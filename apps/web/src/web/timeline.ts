@@ -15,6 +15,8 @@ const toolRowFields = {
 }
 export const ToolRow = Schema.TaggedStruct('Tool', toolRowFields)
 export type ToolRow = typeof ToolRow.Type
+/** `at`: when the step that called it was posted; `0` for a call of the step still streaming. */
+const ToolItem = Schema.TaggedStruct('Tool', { ...toolRowFields, key: Schema.String, at: Schema.Number })
 
 /** An attached file as the timeline draws it: a thumbnail for images, a chip for the rest. */
 export const FileRef = Schema.Struct({ uri: Schema.String, name: Schema.String, mediaType: Schema.String, size: Schema.UndefinedOr(Schema.Number) })
@@ -66,8 +68,17 @@ export const TimelineItem = Schema.Union([
     /** When it was posted; `0` for the streamed preview. */
     at: Schema.Number,
   }),
-  /** `at`: when the step that called it was posted; `0` for a call of the step still streaming. */
-  Schema.TaggedStruct('Tool', { ...toolRowFields, key: Schema.String, at: Schema.Number }),
+  ToolItem,
+  /**
+   * DSH's process group: two or more settled tool calls in a row, one "Ran 3 commands, read 2 files" line until opened.
+   * Open, each call is a line of its own; a call the reader opened is its whole row there, and keeps the group open.
+   */
+  Schema.TaggedStruct('Calls', { key: Schema.String, open: Schema.Boolean, calls: Schema.Array(ToolItem) }),
+  /**
+   * A message's `Extension` part a plugin draws (`timeline.part:<kind>`, a subagent's report): it stands for the
+   * message, whose text is left out. `data` is the part's own JSON.
+   */
+  Schema.TaggedStruct('Part', { key: Schema.String, kind: Schema.String, messageId: Schema.String, data: Schema.Json, at: Schema.Number }),
   Schema.TaggedStruct('Notice', { key: Schema.String, text: Schema.String }),
   /** After the last item of a finished agent turn: where plugins draw the turn's summary (`timeline.turn.footer`). */
   Schema.TaggedStruct('TurnEnd', { key: Schema.String, runId: Schema.String }),
@@ -135,6 +146,8 @@ export interface TimelineInput {
   readonly foldsOpen?: boolean
   /** The newest seq the reader had read when the thread opened (`threads.seen`); 0 or absent draws no "Since you left". */
   readonly seenThrough?: number
+  /** `Extension` part kinds a plugin draws (`timeline.part:<kind>`): such a part stands for its message's text. */
+  readonly partViews?: (kind: string) => boolean
 }
 
 /** The loop stamps each step's message with `{ runId, step }` under this extension kind. */
@@ -261,9 +274,13 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
       }
       continue
     }
+    const drawsPart = (part: ThreadMessage['parts'][number]) => part._tag === 'Extension' && (input.partViews?.(part.kind) ?? false)
+    const viewed = message.parts.some(drawsPart)
     message.parts.forEach((part, index) => {
       const key = `${message.id}:${index}`
-      if (part._tag === 'Text' && part.text.trim() !== '') {
+      if (part._tag === 'Extension' && drawsPart(part))
+        items.push({ _tag: 'Part', key: `part:${key}`, kind: part.kind, messageId: message.id, data: part.data, at: message.at })
+      if (part._tag === 'Text' && part.text.trim() !== '' && !viewed) {
         items.push({ _tag: 'Prose', key, messageId: message.id, author, authorName, text: part.text, live: false, at: message.at })
         if (runId !== '') runOfItem.set(key, runId)
         author = undefined
@@ -325,7 +342,40 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
         })
   }
   if (input.busy) shown.push({ _tag: 'Working', key: 'working', since: lastHumanAt, thought: lastLine(input.live.reasoning ?? '') })
-  return foldWork({ items: shown, runOfItem, runSpan, running, expanded, pinned: input.pinned ?? (() => false), foldsOpen: input.foldsOpen ?? false })
+  const pinned = input.pinned ?? (() => false)
+  return groupCalls({ items: foldWork({ items: shown, runOfItem, runSpan, running, expanded, pinned, foldsOpen: input.foldsOpen ?? false }), expanded, pinned })
+}
+
+/**
+ * DSH's process groups: settled tool calls next to each other, two or more, become one `Calls` row keyed by the first
+ * call. A call still running, waiting on a person or carrying a card stays its own row, and so ends a group.
+ */
+const groupCalls = (input: {
+  readonly items: ReadonlyArray<Item>
+  readonly expanded: ReadonlySet<string>
+  readonly pinned: (tool: string) => boolean
+}): ReadonlyArray<Item> => {
+  const groupable = (item: Item): item is typeof ToolItem.Type =>
+    item._tag === 'Tool' && (item.status === 'done' || item.status === 'failed' || item.status === 'idle') && !input.pinned(item.tool)
+  const out: Array<Item> = []
+  let run: Array<typeof ToolItem.Type> = []
+  const flush = () => {
+    const [first] = run
+    if (first !== undefined && run.length > 1) {
+      const key = CallGroups.key(first.key)
+      out.push({ _tag: 'Calls', key, open: input.expanded.has(key) || run.some(call => input.expanded.has(call.callId)), calls: run })
+    } else out.push(...run)
+    run = []
+  }
+  for (const item of input.items) {
+    if (groupable(item)) run.push(item)
+    else {
+      flush()
+      out.push(item)
+    }
+  }
+  flush()
+  return out
 }
 
 /** A person's message after 30 minutes of quiet, on another day than the one before, or the thread's first. */
@@ -419,6 +469,15 @@ export const windowItems = (options: { readonly items: ReadonlyArray<Item>; read
     start += 1
   }
   return { items: options.items.slice(start), earlier: hidden }
+}
+
+/** The rows of consecutive tool calls (`Calls`): how one is keyed and found again. */
+export class CallGroups {
+  /** The `expanded` entry that keeps the group led by the row `rowKey` open. */
+  static readonly key = (rowKey: string) => `calls:${rowKey}`
+  /** The group drawn among `items` that holds the call `callId`. */
+  static readonly of = (items: ReadonlyArray<Item>, callId: string) =>
+    items.find((item): item is Extract<Item, { readonly _tag: 'Calls' }> => item._tag === 'Calls' && item.calls.some(call => call.callId === callId))
 }
 
 /** A person's long message, folded to its first lines until "Show all N lines" opens it (DSH's r10-img8). */

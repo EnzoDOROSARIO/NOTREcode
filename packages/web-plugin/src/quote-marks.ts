@@ -154,10 +154,21 @@ const reveal = (input: { readonly root: Element; readonly text: string; readonly
   if (range === undefined) return false
   const anchor = elementOf(range.startContainer)
   anchor?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  washRange(range)
+  return true
+}
+
+const washRange = (range: Range) => {
   const owner = {}
   paint({ name: quoteHighlights.flash, owner, ranges: [range] })
   setTimeout(() => paint({ name: quoteHighlights.flash, owner, ranges: [] }), flashMillis)
-  return true
+}
+
+/** Washes `element`'s text for a moment, as a revealed quote is (a tool call a group's line pointed at). */
+const flash = (input: { readonly element: Element }) => {
+  const range = input.element.ownerDocument.createRange()
+  range.selectNodeContents(input.element)
+  washRange(range)
 }
 
 /** Viewport rectangles of a range's lines: where a pointer on a marked passage lands. */
@@ -173,6 +184,7 @@ export class QuoteMarks {
   static readonly locate = locate
   static readonly paint = paint
   static readonly reveal = reveal
+  static readonly flash = flash
   static readonly lines = lines
   static readonly hits = hits
 }

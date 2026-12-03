@@ -14,6 +14,7 @@ import { prose } from '../markdown-blocks.ts'
 import { type FileRef, type Item, MessageLines, type SteerStatus, type ToolRow } from '../timeline.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { copyText } from '@maocode/web-plugin/clipboard'
+import type { IslandEvents } from '@maocode/web-plugin'
 import { Attachments } from './attachments.ts'
 import { chipStyles, type MentionFace, MentionChips, MentionLabels } from './mention-chips.ts'
 import { MentionLabelReads } from './mention-labels.ts'
@@ -36,6 +37,10 @@ const TimelineProps = Schema.Struct({
 export const TimelineMessage = UiSchema.TaggedEnum({
   Received: { facts: TimelineFacts },
   ToggledTool: { callId: Schema.String },
+  /** A group's "Ran 3 commands" pressed: `callId` is one of its calls. */
+  ToggledCalls: { callId: Schema.String },
+  /** A group's line pressed: its call opens, scrolled into view and washed. */
+  RevealedTool: { callId: Schema.String },
   /** A long message's "Show all N lines" or "Show less". */
   ToggledLines: { messageId: Schema.String },
   ShowedEarlier: {},
@@ -86,6 +91,9 @@ export const RevealQuote = Command.make(
 /** What the timeline asks the thread view to do: the same messages its Foldkit rows sent. */
 export const TimelineEvents = UiSchema.TaggedEnum({
   ToggledTool: { callId: Schema.String },
+  ToggledCalls: { callId: Schema.String },
+  /** `root`: the id of this tab's scroller, where the opened row is looked for. */
+  RevealedTool: { callId: Schema.String, root: Schema.String },
   ShowedEarlier: {},
   /** A sent image's thumbnail, or an image a message names, was pressed: the thread view opens it in the gallery. */
   OpenedImage: { uri: Schema.String },
@@ -151,6 +159,28 @@ const steerWords = {
  * failed. The other states keep the dot alone, with the word for screen readers.
  */
 const labelled = { idle: false, done: false, running: false, approval: true, failed: true } satisfies Record<ToolRow['status'], boolean>
+
+/** A 14 px mask glyph of a group's head and lines: they load with the timeline, not with the page's own icons. */
+const glyphBase = {
+  display: 'inline-flex',
+  flex: 'none',
+  width: '14px',
+  height: '14px',
+  backgroundColor: 'currentColor',
+  maskRepeat: 'no-repeat',
+  maskPosition: 'center',
+  maskSize: 'contain',
+} as const
+
+const glyphs = {
+  /** DSH's process group: a list with checks (lucide `list-checks`). */
+  listChecks: css.class(glyphBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 5h8'/%3E%3Cpath d='M13 12h8'/%3E%3Cpath d='M13 19h8'/%3E%3Cpath d='M3 17l2 2 4-4'/%3E%3Cpath d='M3 7l2 2 4-4'/%3E%3C/svg%3E")`,
+  }),
+  circleX: css.class(glyphBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M15 9l-6 6'/%3E%3Cpath d='M9 9l6 6'/%3E%3C/svg%3E")`,
+  }),
+}
 
 const styles = {
   timeline: css.class({ display: 'flex', flexDirection: 'column', gap: 2 }),
@@ -511,6 +541,57 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   foldFailed: css.class({ color: 'danger-ink', '&::before': { content: '"· "', color: 'fg-subtle' } }),
+  /** DSH's group head: quiet, its words underlined (r11-img3), the same height as a tool row. */
+  callsHead: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    minHeight: '28px',
+    marginLeft: '-1',
+    paddingBlock: 0.25,
+    paddingInline: 1,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    '& > [data-part="calls-icon"]': { color: 'fg-subtle' },
+    phone: { minHeight: '44px' },
+  }),
+  callsLabel: css.class({ textDecoration: 'underline', textDecorationColor: 'border-strong', textUnderlineOffset: '3px' }),
+  /** Open, the calls sit under the label, past the icon: DSH's indented list, no rule of its own. */
+  callsBody: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0, marginTop: 0.25, padding: 0, paddingLeft: 2.5, listStyle: 'none' }),
+  callLine: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    width: '100%',
+    minWidth: 0,
+    minHeight: '26px',
+    paddingBlock: 0,
+    paddingInline: 1,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    '& > [data-part="call-icon"]': { width: '14px', height: '14px', color: 'fg-subtle' },
+    '&[data-status="failed"] > [data-part="call-icon"]': { color: 'danger-ink' },
+    phone: { minHeight: '44px' },
+  }),
+  callText: css.class({ minWidth: 0, fontFamily: 'mono', fontSize: 'xs' }),
+  callFailed: css.class({ flex: 'none', color: 'danger-ink', fontSize: 'xs', fontWeight: 'medium' }),
   thoughtBody: css.class({
     margin: 0,
     marginLeft: 0.5,
@@ -585,6 +666,40 @@ const unlabelled = (model: typeof TimelineModel.Type): ReadonlyArray<MentionSpan
 /** An http(s) image is drawn from its address; a workspace path or an artifact from what the thread view read. */
 const sourceOf = (facts: TimelineFacts, uri: string): string => (/^https?:\/\//iu.test(uri) ? uri : (facts.thumbs[uri] ?? ''))
 
+/** An element id inside this tab's timeline: the focused tab's ids are plain, another tab's carry its scope. */
+const scoped = (facts: TimelineFacts, base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
+
+/** A plugin item's `OpenPanel` (a revision chip, a subagent's notice), as the thread view takes it. */
+const openedPanel = (event: IslandEvents) =>
+  event._tag === 'OpenPanel'
+    ? TimelineMessage.OpenedPanel({
+        kind: event.kind,
+        params: Object.fromEntries(Object.entries(event.params).map(([name, value]) => [name, typeof value === 'string' ? value : JSON.stringify(value)])),
+      })
+    : undefined
+
+/** What a tool counts as in a group, when its view names nothing: a tool called. */
+const calledTools = { verb: 'Called', one: 'tool', many: 'tools' }
+
+/**
+ * A group's line, DSH's ranked summary with the counts: "Ran 3 commands, read 2 files". Each tool counts under its
+ * view's `activity`; the most frequent first, ties in the order they ran.
+ */
+const callsLabel = (calls: ReadonlyArray<ToolRow>): string => {
+  const counts = new Map<string, { readonly verb: string; readonly one: string; readonly many: string; count: number }>()
+  for (const call of calls) {
+    const activity = pageRegistry.toolView(call.tool)?.activity ?? calledTools
+    const key = `${activity.verb}|${activity.one}|${activity.many}`
+    const entry = counts.get(key) ?? { ...activity, count: 0 }
+    entry.count += 1
+    counts.set(key, entry)
+  }
+  return [...counts.values()]
+    .sort((left, right) => right.count - left.count)
+    .map((entry, index) => `${index === 0 ? entry.verb : entry.verb.toLowerCase()} ${entry.count} ${entry.count === 1 ? entry.one : entry.many}`)
+    .join(', ')
+}
+
 /** A DOM id from a row key and a counter: keys hold `:`, which a selector would have to escape. */
 const domId = (text: string) => text.replaceAll(/[^\w-]/gu, '-')
 
@@ -637,6 +752,8 @@ export const Timeline = TimelineDef.make({
     Copied: ($, { key, text }) => $.run(CopyMessage.make({ key, text })),
     CopyAnswered: ($, { key, copied }) => $.evolve({ copied: copied ? key : '' }),
     ToggledTool: ($, { callId }) => $.emit(TimelineEvents.ToggledTool({ callId })),
+    ToggledCalls: ($, { callId }) => $.emit(TimelineEvents.ToggledCalls({ callId })),
+    RevealedTool: ($, { callId }) => $.emit(TimelineEvents.RevealedTool({ callId, root: scoped($.model.facts, 'thread-scroll') })),
     ToggledLines: ($, { messageId }) => $.emit(TimelineEvents.ToggledTool({ callId: MessageLines.key(messageId) })),
     ShowedEarlier: $ => $.emit(TimelineEvents.ShowedEarlier()),
     OpenedImage: ($, { uri }) => $.evolve({ preview: { ...$.model.preview, open: false } }).emit(TimelineEvents.OpenedImage({ uri })),
@@ -651,7 +768,7 @@ export const Timeline = TimelineDef.make({
   },
   view: (h, model) => {
     const facts = model.facts
-    const id = (base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
+    const id = (base: string) => scoped(facts, base)
 
     /** One of the preview card's triggers, by its DOM id: the card is placed against the one it opens for. */
     type Trigger = (triggerId: string) => PreviewCardTriggerElement<typeof TimelineMessage.Type>
@@ -671,15 +788,7 @@ export const Timeline = TimelineDef.make({
             params: { threadId: facts.threadId, value },
             key: `${itemKey}:ref-${index}`,
             inline: true,
-            onEmit: event =>
-              event._tag === 'OpenPanel'
-                ? TimelineMessage.OpenedPanel({
-                    kind: event.kind,
-                    params: Object.fromEntries(
-                      Object.entries(event.params).map(([name, value]) => [name, typeof value === 'string' ? value : JSON.stringify(value)]),
-                    ),
-                  })
-                : undefined,
+            onEmit: openedPanel,
           })
           return items.length === 0 ? null : items
         },
@@ -866,6 +975,7 @@ export const Timeline = TimelineDef.make({
           .key(row.key)
           .class(styles.tool)
           .attr('data-part', 'tool')
+          .attr('data-call', row.callId)
           .attr('data-status', row.status)
           .children(
             meta.length === 0
@@ -895,6 +1005,81 @@ export const Timeline = TimelineDef.make({
               : h.div.attr('id', bodyId).attr('hidden', ''),
           ),
         ...(card.length === 0 ? [] : [h.div.key(`${row.key}:card`).children(...card)]),
+      ]
+    }
+
+    /**
+     * DSH's process group: "Ran 3 commands, read 2 files" underlined, its icon before. Open, one line per call (its state,
+     * what it ran or read in mono, its time); pressing a line opens that call's whole row in its place and washes it.
+     */
+    const callsView = (group: Extract<Item, { _tag: 'Calls' }>) => {
+      const bodyId = id(`calls-${group.key}`)
+      const failed = group.calls.filter(call => call.status === 'failed').length
+      const lineOf = (call: (typeof group.calls)[number]) => {
+        const view = pageRegistry.toolView(call.tool)
+        const summary = view === undefined ? Format.summarizeInput(call.input) : ToolViews.summary(view, call)
+        const label = view === undefined ? Format.toolLabel(call.tool) : view.label
+        const meta = slotItems(h, {
+          slot: 'timeline.tool.meta',
+          params: { threadId: facts.threadId, callId: call.callId, at: String(call.at) },
+          key: `meta:${call.callId}`,
+        })
+        return h.li.key(call.key).children(
+          h.button
+            .attr('type', 'button')
+            .class(styles.callLine)
+            .attr('data-part', 'call-line')
+            .attr('data-call-line', call.callId)
+            .attr('data-status', call.status)
+            .attr('aria-label', `${statusWords[call.status]}: ${label} ${summary}`.trim())
+            .on('click', TimelineMessage.RevealedTool({ callId: call.callId }))
+            .children(
+              h.span
+                .class(call.status === 'failed' ? glyphs.circleX : iconMasks.circleCheck)
+                .attr('data-part', 'call-icon')
+                .attr('aria-hidden', 'true'),
+              h.span
+                .class(classes(styles.callText, truncate))
+                .attr('data-part', 'call-text')
+                .children(summary === '' ? label : summary),
+              ...(call.status === 'failed' ? [h.span.class(styles.callFailed).children('Failed')] : []),
+              ...(meta.length === 0
+                ? []
+                : [
+                    h.span
+                      .class(styles.toolMeta)
+                      .attr('data-part', 'tool-meta')
+                      .children(...meta),
+                  ]),
+            ),
+        )
+      }
+      return [
+        h.div
+          .key(group.key)
+          .attr('data-part', 'calls')
+          .attr('data-calls', String(group.calls.length))
+          .children(
+            h.button
+              .attr('type', 'button')
+              .class(styles.callsHead)
+              .attr('data-part', 'calls-head')
+              .attr('aria-expanded', group.open ? 'true' : 'false')
+              .attr('aria-controls', bodyId)
+              .on('click', TimelineMessage.ToggledCalls({ callId: group.calls[0]?.callId ?? '' }))
+              .children(
+                h.span.class(glyphs.listChecks).attr('data-part', 'calls-icon').attr('aria-hidden', 'true'),
+                h.span.class(styles.callsLabel).children(callsLabel(group.calls)),
+                ...(failed === 0 ? [] : [h.span.class(styles.foldFailed).children(`${failed} failed`)]),
+              ),
+            group.open
+              ? h.ul
+                  .attr('id', bodyId)
+                  .class(styles.callsBody)
+                  .attr('data-part', 'calls-body')
+                  .children(...group.calls.map(call => (facts.expanded.includes(call.callId) ? h.li.key(call.key).children(...toolView(call)) : lineOf(call))))
+              : h.div.attr('id', bodyId).attr('hidden', ''),
+          ),
       ]
     }
 
@@ -1029,6 +1214,25 @@ export const Timeline = TimelineDef.make({
           ]
         case 'Tool':
           return toolView(item)
+        case 'Calls':
+          return callsView(item)
+        case 'Part': {
+          const drawn = slotItems(h, {
+            slot: `timeline.part:${item.kind}`,
+            params: { threadId: facts.threadId, messageId: item.messageId, at: String(item.at), data: JSON.stringify(item.data) },
+            key: item.key,
+            onEmit: openedPanel,
+          })
+          return drawn.length === 0
+            ? []
+            : [
+                h.div
+                  .key(item.key)
+                  .attr('data-part', 'message-part')
+                  .attr('data-kind', item.kind)
+                  .children(...drawn),
+              ]
+        }
         case 'Notice':
           return [h.p.key(item.key).class(styles.notice).children(item.text)]
         case 'Divider':

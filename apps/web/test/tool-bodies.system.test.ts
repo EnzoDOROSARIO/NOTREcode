@@ -34,8 +34,7 @@ describe('web: tool rows drawn by their plugin', () => {
           const labels = yield* Effect.promise(() => heads.allInnerTexts())
           assert.match(labels[0] ?? '', /\bRead\b/u)
           assert.match(labels[1] ?? '', /\bGrep\b/u)
-          yield* Effect.promise(() => heads.nth(0).click())
-          yield* Effect.promise(() => heads.nth(1).click())
+          // The two calls ran side by side, so `openFolds` opened them from their group's lines: both rows are open.
           yield* seeText(page, '[data-tool-body="fs.read"]', '"name": "@maocode/web"')
           yield* seeText(page, '[data-tool-body="fs.grep"]', 'package.json')
           const gutters = yield* Effect.promise(() => page.locator('[data-tool-body="fs.read"] [data-tone] span:first-child').allInnerTexts())

@@ -759,6 +759,30 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
+    name: 'timeline.calls.toggle',
+    webmcpLocal: true,
+    title: 'Open or close a group of tool calls',
+    description:
+      'Opens the group of consecutive tool calls ("Ran 3 commands, read 2 files") that holds the call `callId` to one line per call, or closes it with every call opened in it, as the group\'s head does.',
+    input: Schema.Struct({ callId: Schema.String.check(Schema.isNonEmpty()) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      return typeof thread === 'string' ? thread : toThreadView(call, [ThreadViewMessage.ToggledCalls({ callId: call.input.callId })])
+    },
+  }),
+  action({
+    name: 'timeline.tool.reveal',
+    webmcpLocal: true,
+    title: 'Show a tool call in the thread',
+    description:
+      'Opens the tool call `callId` to its input and result, scrolls it into view and washes it for a moment, as a line of its group does. A call already open stays open.',
+    input: Schema.Struct({ callId: Schema.String.check(Schema.isNonEmpty()) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      return typeof thread === 'string' ? thread : toThreadView(call, [ThreadViewMessage.RevealedTool({ callId: call.input.callId, root: 'thread-scroll' })])
+    },
+  }),
+  action({
     name: 'timeline.message.lines',
     webmcpLocal: true,
     title: 'Show all of a long message',
@@ -1280,6 +1304,8 @@ export const paletteless = {
   'composer.sendnow': 'the message box has its own interrupt-and-send button, and ⌘/Ctrl+Enter',
   'timeline.tool.toggle': 'each tool row’s head is the toggle',
   'timeline.message.lines': 'each long message has its own button',
+  'timeline.calls.toggle': 'each group of tool calls has its own head',
+  'timeline.tool.reveal': 'each line of an open group of tool calls is the reveal',
   'timeline.earlier': 'the timeline lists its own Show earlier messages row',
   'thread.image.open': 'each sent image’s thumbnail opens it',
   'thread.image.step': 'the gallery has its own previous and next buttons, and ← and →',

@@ -21,7 +21,7 @@ import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { pageRegistry } from '../page-registry.ts'
 import { directStreams, makeKeptStreams } from '../../kept-streams.ts'
-import { type Item, type SteerStatus, timelineItems, timelinePage, windowItems, type ToolRow } from '../../timeline.ts'
+import { CallGroups, type Item, type SteerStatus, timelineItems, timelinePage, windowItems, type ToolRow } from '../../timeline.ts'
 import { Attachments, maxPending, Pending, PickedFile } from '../../views/attachments.ts'
 import type { ComposerEvents } from '../../views/composer-component.ts'
 import type { ComposerTrayEvents } from '../../views/composer-tray-component.ts'
@@ -213,6 +213,12 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** `runs.watch` saw the followed run reach a terminal state: the turn is over whatever runtime ran it. */
   RunSettled: { runId: Schema.String },
   ToggledTool: { callId: Schema.String },
+  /** "Ran 3 commands" pressed: the group holding the call `callId` opens, or closes with every call open in it. */
+  ToggledCalls: { callId: Schema.String },
+  /** A group's line pressed: the call opens to its whole row, scrolled into view in `root` and washed for a moment. */
+  RevealedTool: { callId: Schema.String, root: Schema.String },
+  /** The revealed row was drawn, or it never was (the call left the window). */
+  RevealSettled: { found: Schema.Boolean },
   Interrupt: {},
   Interrupted: {},
   SteerFailed: { message: Schema.String },
@@ -304,6 +310,14 @@ class LoadEarlier extends Command.Service<LoadEarlier>()('LoadEarlier', {
     }),
   )
 }
+
+/** A group's line or `page.timeline.tool.reveal`: the opened row scrolled into view and washed (`call-reveal.ts`, lazy). */
+const RevealCall = Command.make('RevealCall', { args: { root: Schema.String, callId: Schema.String } }, input =>
+  Effect.promise(() => import('../../views/call-reveal.ts')).pipe(
+    Effect.flatMap(({ CallReveal }) => CallReveal.reveal(input)),
+    Effect.map(found => ThreadViewMessage.RevealSettled({ found })),
+  ),
+)
 
 const ReadFiles = Command.make('ReadFiles', { args: { files: Schema.Array(PickedFile) } }, ({ files }) =>
   attachmentIo.pipe(
@@ -580,6 +594,7 @@ const itemsOf = (model: ThreadViewModel) =>
     names: new Map(Object.entries(model.names)),
     expanded: model.expanded,
     pinned: tool => pageRegistry.slotItems(`timeline.card:${tool}`).length > 0,
+    partViews: kind => pageRegistry.slotItems(`timeline.part:${kind}`).length > 0,
     foldsOpen: model.foldsOpen,
     seenThrough: model.seen.thread === model.threadId ? model.seen.seq : 0,
   })
@@ -795,6 +810,20 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         ...model,
         expanded: model.expanded.includes(message.callId) ? model.expanded.filter(open => open !== message.callId) : [...model.expanded, message.callId],
       })
+    case 'ToggledCalls': {
+      const group = CallGroups.of(rowsOf(model), message.callId)
+      if (group === undefined) return only(model)
+      if (!group.open) return only({ ...model, expanded: [...model.expanded, group.key] })
+      const closing = new Set([group.key, ...group.calls.map(call => call.callId)])
+      return only({ ...model, expanded: model.expanded.filter(open => !closing.has(open)) })
+    }
+    case 'RevealedTool':
+      return {
+        model: model.expanded.includes(message.callId) ? model : { ...model, expanded: [...model.expanded, message.callId] },
+        commands: [RevealCall.make({ root: message.root, callId: message.callId })],
+      }
+    case 'RevealSettled':
+      return only(model)
     case 'Interrupt':
       return model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId })] }
     case 'RunSettled':
@@ -1115,6 +1144,10 @@ const fromTimeline = (event: typeof TimelineEvents.Type): ThreadViewMessage => {
   switch (event._tag) {
     case 'ToggledTool':
       return ThreadViewMessage.ToggledTool({ callId: event.callId })
+    case 'ToggledCalls':
+      return ThreadViewMessage.ToggledCalls({ callId: event.callId })
+    case 'RevealedTool':
+      return ThreadViewMessage.RevealedTool({ callId: event.callId, root: event.root })
     case 'ShowedEarlier':
       return ThreadViewMessage.ShowedEarlier()
     case 'OpenedImage':

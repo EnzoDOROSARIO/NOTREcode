@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage, MessagePart, ModelChange, ParticipantRef } from '@maocode/threads/contracts'
 import { Format } from '../src/web/format.ts'
 import { parseBlocks } from '@maocode/docklayout/markdown'
-import { type AuthorName, timelineItems, timelinePage, windowItems, type TimelineInput } from '../src/web/timeline.ts'
+import { type AuthorName, CallGroups, type Item, timelineItems, timelinePage, windowItems, type TimelineInput } from '../src/web/timeline.ts'
 
 const message = (seq: number, author: ThreadMessage['author'], parts: ReadonlyArray<MessagePart>, chain?: ReadonlyArray<ParticipantRef>): ThreadMessage => {
   const base: ThreadMessage = {
@@ -345,16 +345,16 @@ describe('timeline model changes', () => {
       ),
       ['User', 'fold:3:72000:false:failed1', 'Prose', 'TurnEnd'],
     )
+    // Open, its three settled calls side by side are one group (`Calls`, DSH's "Ran 3 commands").
+    const named = (item: Item) => {
+      if (item._tag === 'Fold') return `fold:${item.open}`
+      if (item._tag === 'Calls') return `calls:${item.calls.map(each => each.callId).join(',')}`
+      return item._tag === 'Tool' ? item.callId : item._tag
+    }
     const open = rows(input({ messages, expanded: ['fold:r1'] }))
-    assert.deepStrictEqual(
-      open.map(item => (item._tag === 'Fold' ? `fold:${item.open}` : item._tag === 'Tool' ? item.callId : item._tag)),
-      ['User', 'fold:true', 'c1', 'c2', 'c3', 'Prose', 'TurnEnd'],
-    )
+    assert.deepStrictEqual(open.map(named), ['User', 'fold:true', 'calls:c1,c2,c3', 'Prose', 'TurnEnd'])
     // `web.toolCalls: open`: the fold starts open, and the same toggle closes it.
-    assert.deepStrictEqual(
-      rows(input({ messages, foldsOpen: true })).map(item => (item._tag === 'Fold' ? `fold:${item.open}` : item._tag === 'Tool' ? item.callId : item._tag)),
-      ['User', 'fold:true', 'c1', 'c2', 'c3', 'Prose', 'TurnEnd'],
-    )
+    assert.deepStrictEqual(rows(input({ messages, foldsOpen: true })).map(named), ['User', 'fold:true', 'calls:c1,c2,c3', 'Prose', 'TurnEnd'])
     assert.deepStrictEqual(
       rows(input({ messages, foldsOpen: true, expanded: ['fold:r1'] })).map(item => (item._tag === 'Fold' ? `fold:${item.open}` : item._tag)),
       ['User', 'fold:false', 'Prose', 'TurnEnd'],
@@ -405,5 +405,93 @@ describe('timeline model changes', () => {
       page.items.map(item => item._tag),
       ['Divider', 'User', 'Divider', 'User'],
     )
+  })
+
+  describe('groups of tool calls', () => {
+    // One running turn's step: its calls, each with a result unless `pending` names it.
+    const step = (
+      seq: number,
+      calls: ReadonlyArray<{ readonly callId: string; readonly tool?: string; readonly isError?: boolean; readonly pending?: boolean }>,
+    ) =>
+      message(seq, agent, [
+        ...calls.map((call): MessagePart => ({ _tag: 'ToolCall', callId: call.callId, tool: call.tool ?? 'shell.run', input: { command: call.callId } })),
+        ...calls.flatMap((call): ReadonlyArray<MessagePart> =>
+          call.pending === true ? [] : [{ _tag: 'ToolResult', callId: call.callId, output: {}, isError: call.isError === true }],
+        ),
+        { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step: seq, promptThrough: seq } },
+      ])
+    const asked = message(1, me, [{ _tag: 'Text', text: 'Run them' }])
+    const live = { runId: 'r1', step: 99, text: '', calls: [] }
+    const shape = (items: ReadonlyArray<Item>) =>
+      items.map(item => {
+        if (item._tag === 'Calls') return `calls(${item.open ? 'open' : 'shut'}):${item.calls.map(call => call.callId).join(',')}`
+        return item._tag === 'Tool' ? `tool:${item.callId}` : item._tag
+      })
+
+    it('draws settled calls side by side as one closed group keyed by its first call, and a lone call as its row', () => {
+      const messages = [
+        asked,
+        step(2, [{ callId: 'a' }, { callId: 'b' }]),
+        step(3, [{ callId: 'c', isError: true }]),
+        stamped(4, 'r1', 4, 'Between'),
+        step(5, [{ callId: 'd' }]),
+      ]
+      const items = rows(input({ messages, busy: true, live }))
+      assert.deepStrictEqual(shape(items), ['User', 'calls(shut):a,b,c', 'Prose', 'tool:d', 'Working'])
+      const group = CallGroups.of(items, 'b')
+      assert.strictEqual(group?.key, CallGroups.key('tool:r1:2:a'))
+      assert.strictEqual(group?.calls[2]?.status, 'failed')
+    })
+
+    it('keeps a call still running or waiting on a person out of the group, which it ends', () => {
+      const messages = [asked, step(2, [{ callId: 'a' }, { callId: 'b' }, { callId: 'c', pending: true }]), step(3, [{ callId: 'd' }, { callId: 'e' }])]
+      assert.deepStrictEqual(shape(rows(input({ messages, busy: true, live }))), ['User', 'calls(shut):a,b', 'tool:c', 'calls(shut):d,e', 'Working'])
+      assert.deepStrictEqual(shape(rows(input({ messages, busy: true, live, toolStatus: { c: 'approval' } }))), [
+        'User',
+        'calls(shut):a,b',
+        'tool:c',
+        'calls(shut):d,e',
+        'Working',
+      ])
+    })
+
+    it('leaves a call that carries a card out of the group', () => {
+      const messages = [asked, step(2, [{ callId: 'a' }, { callId: 'q', tool: 'questions.ask' }, { callId: 'b' }])]
+      assert.deepStrictEqual(shape(rows(input({ messages, busy: true, live, pinned: tool => tool === 'questions.ask' }))), [
+        'User',
+        'tool:a',
+        'tool:q',
+        'tool:b',
+        'Working',
+      ])
+    })
+
+    it('opens on its own key, and stays open while a call in it is open', () => {
+      const messages = [asked, step(2, [{ callId: 'a' }, { callId: 'b' }])]
+      const key = CallGroups.key('tool:r1:2:a')
+      assert.deepStrictEqual(shape(rows(input({ messages, busy: true, live, expanded: [key] }))), ['User', 'calls(open):a,b', 'Working'])
+      assert.deepStrictEqual(shape(rows(input({ messages, busy: true, live, expanded: ['b'] }))), ['User', 'calls(open):a,b', 'Working'])
+    })
+  })
+
+  describe('a message part a plugin draws', () => {
+    const report = message(5, { id: 'delegation:t1', kind: 'automation', installation: null }, [
+      { _tag: 'Text', text: 'Subagent result (1 reported):\n\n### Parser — completed' },
+      { _tag: 'Extension', kind: 'delegation.results', data: { children: [], resumed: [] } },
+    ])
+
+    it('stands for its message, whose text is left out', () => {
+      const items = rows(input({ messages: [report], partViews: kind => kind === 'delegation.results' }))
+      assert.deepStrictEqual(items, [
+        { _tag: 'Part', key: 'part:m5:1', kind: 'delegation.results', messageId: 'm5', data: { children: [], resumed: [] }, at: 5 },
+      ])
+    })
+
+    it('leaves the message as it was when no plugin draws the part', () => {
+      assert.deepStrictEqual(
+        rows(input({ messages: [report] })).map(item => item._tag),
+        ['Prose'],
+      )
+    })
   })
 })

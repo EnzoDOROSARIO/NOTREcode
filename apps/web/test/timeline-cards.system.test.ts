@@ -334,9 +334,9 @@ describe('web: the turn footer and the tool timing in the timeline', () => {
             // too, where the trigger and the clock leave the least room.
             assert.isAtMost(yield* sideways(page), 1, `${viewport.name}: an unbroken argument stays inside the column`)
 
-            // Opened, the raw input and result fill the row too, in the code well at the column's own width.
-            yield* Effect.promise(() => page.locator('[data-part="tool-head"]').last().click())
-            yield* seeVisible(page, '[data-part="tool-body"]', 15_000)
+            // Opened (the two calls ran side by side, so `openFolds` opened them from their group's lines), the raw input
+            // and result fill the row too, in the code well at the column's own width.
+            yield* Effect.promise(() => page.locator('[data-part="tool-body"]').last().waitFor({ state: 'visible', timeout: 15_000 }))
             const well = yield* boxes(page, '[data-part="tool-body"] pre')
             const widest = Math.max(...well.map(each => each.width))
             assert.isAtLeast(widest, (measured[0]?.row.width ?? 0) - 20, `the code well keeps the column's width, got ${widest}`)

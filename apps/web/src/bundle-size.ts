@@ -313,8 +313,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * 54 602 B gz measured.
  *
  * Initial 348 750 → 348 800 for a rail offer that keeps the shown panel (a phone jumped to it): 348 780 B gz measured.
+ *
+ * Initial 348 800 → 349 350 for round 11's groups of tool calls and the `timeline.part` slot (K6): 348 780 → 349 321 B
+ * gz measured. The rows are computed where the thread view keeps the messages, so grouping (`timeline.ts` in the
+ * `timeline-facts` chunk, +270 B) and the group's two messages (`thread-view-part`, +260 B) are initial. Tried first,
+ * measured: the group's two glyphs moved out of the page's icons into the lazy timeline, and the reveal's DOM work into
+ * a lazy `call-reveal.ts` loaded on the first reveal (824 → 541 B), one tool item schema shared (→ 521 B).
  */
-export const webBudgets = { entryGzipBytes: 54_650, initialGzipBytes: 348_800 } as const
+export const webBudgets = { entryGzipBytes: 54_650, initialGzipBytes: 349_350 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
