@@ -46,12 +46,11 @@ describe('the composer reports what the person does', () => {
     }),
   )
 
-  it.effect('`/` on an empty draft asks for the command list; mid-sentence it is a character', () =>
+  it.effect('`/` is a character the field keeps: the slash menu completes it in the card, ⌘K is the command list', () =>
     Effect.gen(function* () {
       const s = yield* opened('p-slash')
-      s.keydown(field, '/').emitted(ComposerEvents.SlashAsked())
-      s.type(field, 'a').emitted(ComposerEvents.Typed({ value: 'a' }))
       s.keydown(field, '/').expectIgnored()
+      s.type(field, '/').emitted(ComposerEvents.Typed({ value: '/' }))
     }),
   )
 

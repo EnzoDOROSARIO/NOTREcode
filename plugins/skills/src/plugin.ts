@@ -1,3 +1,4 @@
+import { slashSkills } from './slash.ts'
 import { contribute, definePlugin } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
@@ -32,6 +33,8 @@ export interface SkillsOptions {
   readonly expose?: boolean
   /** The other harnesses' home, for `skills.importable` and `skills.import` (tests pass a temp folder). Default `HOME`. */
   readonly harnessHome?: string | undefined
+  /** A person's `/<skill>` message loads that skill into the thread's turns (`slash.ts`). Default true. */
+  readonly slash?: boolean
 }
 
 /** Written next to an installed skill's files: which pack added it. */
@@ -300,6 +303,7 @@ export const skillsPlugin = (options: SkillsOptions) =>
         contribute(skillsImportable).impl({ name: 'folders', run: skills.importable }),
         contribute(skillsImport).impl({ name: 'folders', run: skills.importSkills }),
       ]
-      return options.expose === false ? contributions : [...contributions, exposures]
+      const slash = options.slash === false ? [] : yield* slashSkills(skills.get)
+      return options.expose === false ? [...contributions, ...slash] : [...contributions, ...slash, exposures]
     }),
   })

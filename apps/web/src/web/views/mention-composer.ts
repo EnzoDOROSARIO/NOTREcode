@@ -13,7 +13,6 @@
  * earlier draft, or a tap on the retired rows, is dropped instead of painted or inserted. The list leaves only when the
  * draft asks for no mention at all — it must not flicker shut and open on every keystroke.
  */
-import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
 import { Effect, Fiber, Queue, Stream } from 'effect'
 import { css } from '../design/css.ts'
 import { KernelClient } from '../kernel-client.ts'
@@ -40,7 +39,7 @@ export class MentionCompletion {
    * The list a draft asks for: the mention being typed (`see @src/ma` → `src/ma`), or `null` when the draft ends in no
    * mention — a space after a complete token, or text that mentions nothing.
    */
-  static readonly asked = (draft: string): string | null => Mentions.queryOf(draft)
+  static readonly asked = (draft: string): string | null => MentionRows.queryOf(draft)
 
   /**
    * The list a read answers with, or `null` when the answer no longer speaks for the draft: `draft` is the field's value
@@ -63,7 +62,7 @@ export class MentionCompletion {
    */
   static readonly chosen = (input: { readonly draft: string; readonly list: MentionList; readonly key: string }): string | null => {
     const row = input.list.rows.find(candidate => candidate.key === input.key)
-    return row === undefined ? null : Mentions.replace({ text: input.draft, mention: { kind: row.kind, target: row.target }, tail: ' ' })
+    return row === undefined ? null : MentionRows.insert({ draft: input.draft, kind: row.kind, target: row.target })
   }
 
   /** The draft a pick of the list's `index`-th row produces — the keyboard path, which acts on the row it moved to. */
@@ -122,7 +121,7 @@ const styles = {
 }
 
 /** The head a row's kind gets once, so the list groups files, threads and agents the way it offers them. */
-const groupOf = { file: 'Files', thread: 'Threads', agent: 'Agents' } satisfies Readonly<Record<MentionRow['kind'], string>>
+const groupOf = { file: 'Files', thread: 'Threads', agent: 'Agents', skill: 'Skills' } satisfies Readonly<Record<MentionRow['kind'], string>>
 
 const paragraph = (text: string, className: string) => {
   const node = document.createElement('p')
@@ -247,12 +246,29 @@ export const compose = (host: Host) =>
         const view = globalThis.visualViewport
         const visibleTop = view?.offsetTop ?? 0
         const visibleHeight = view?.height ?? globalThis.innerHeight
-        const fieldBox = field.getBoundingClientRect()
-        const gap = 8
-        menu.style.width = `${Math.min(fieldBox.width, globalThis.innerWidth - gap * 2)}px`
-        menu.style.left = `${Math.max(fieldBox.left, gap)}px`
-        menu.style.maxHeight = `${Math.max(Math.min(fieldBox.top - visibleTop - gap, visibleHeight - gap * 2), 88)}px`
-        menu.style.top = `${Math.max(visibleTop, fieldBox.top - menu.offsetHeight - gap)}px`
+        // DSH's menus sit on the composer card, as wide as it: the card's box (field and bar), not the field's, anchors
+        // the list. A composer drawn outside a card falls back to its form.
+        const cardBox = (form.closest('[data-part="composer-card"]') ?? form).getBoundingClientRect()
+        const gap = 4
+        menu.style.width = `${Math.min(cardBox.width, globalThis.innerWidth - gap * 4)}px`
+        menu.style.left = `${Math.max(cardBox.left, gap * 2)}px`
+        menu.style.maxHeight = `${Math.max(Math.min(cardBox.top - visibleTop - gap, visibleHeight - gap * 4), 88)}px`
+        menu.style.top = `${Math.max(visibleTop, cardBox.top - menu.offsetHeight - gap)}px`
+      }
+
+      /**
+       * The card moves without the viewport changing (the page above it finishes loading, the dock grows): while the list
+       * shows, each frame checks the card's place and moves the list with it.
+       */
+      let lastTop = Number.NaN
+      const follow = () => {
+        if (!menu.isConnected) return
+        const top = (form.closest('[data-part="composer-card"]') ?? form).getBoundingClientRect().top
+        if (top !== lastTop) {
+          lastTop = top
+          place()
+        }
+        globalThis.requestAnimationFrame(follow)
       }
 
       const paint = (next: MentionList | null, rowsGeneration: number) => {
@@ -263,7 +279,10 @@ export const compose = (host: Host) =>
         }
         menu.setAttribute('aria-busy', 'false')
         menu.replaceChildren(...drawn(next, pick(rowsGeneration)))
-        if (!menu.isConnected) globalThis.document.body.append(menu)
+        if (!menu.isConnected) {
+          globalThis.document.body.append(menu)
+          follow()
+        }
         place()
         const active = menu.querySelector('[data-active="true"]')
         // The arrows move the list, not the field: keep the row the keys are on inside the room the viewport left.
@@ -294,6 +313,8 @@ export const compose = (host: Host) =>
       const onPointer = (event: PointerEvent) => event.preventDefault()
 
       field.addEventListener('input', onInput)
+      // The chunk loads after the field draws: a draft typed (or filled) before this listener existed is read now.
+      if (field.value !== '') onInput()
       form.addEventListener('submit', onClosed)
       globalThis.document.addEventListener('keydown', onKey, true)
       menu.addEventListener('pointerdown', onPointer)

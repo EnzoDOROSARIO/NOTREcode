@@ -61,6 +61,7 @@ Each slice lands as `web-ux-<n>-<slug>`, with desktop + phone screenshots in `ap
 | 3   | Branches popover and per-thread wake popover leave the header; branching returns as a per-message Fork (deferred, plans/31). | `DECIDED` |
 | 4   | The search icon in the header goes: ⌘K and `/` in the composer open the palette.                                              | `DECIDED` |
 | 5   | The page dialog is an alert dialog only for a destructive question (a danger choice): a press outside asks nothing. Any other question is a plain dialog that a press outside or Escape dismisses as Cancel (lead, 2026-12-03, as DSH). | `DECIDED` |
+| 6   | `/` in the composer is DSH's slash menu on the card: a draft starting with `/` lists the skills and a pick writes `/<name> `, which loads the skill into the turn. ⌘K stays the command list; this supersedes QA 2026-11-28 item 7 (`/` opened the palette). | `DECIDED` |
 
 ## Progress
 
@@ -162,4 +163,6 @@ Lead's order (2026-12-03): thread items first (since you left, @ and / menus in 
 
 | 22    | ◐     | `web-ux-27-since` | "Since you left": the threads plugin keeps each reader's place (`threads.seen`, `threads.see`, forward only, the caller's own; table `thread_seen`); the thread view reads it once per opened thread and draws an accent line above the first message someone else posted after it, and reports the newest message it shows while the page is in view (a hidden tab reads nothing; coming back reports). |
 
-Resume here: @ and / menus inside the composer card.
+| 23    | ◐     | `web-ux-28-slash` | The `@` and `/` menus sit on the composer card, as wide as it, and follow it when the page above moves. `/name` loads a skill: the skills plugin supplies each skill a person invoked in the thread as a `skill-loaded` runtime context entry (`agent.context.inject`, selected by id: no cycle; `slash: false` turns it off). The island reads a draft typed before its chunk loaded. |
+
+Resume here: an image gallery for attachments.

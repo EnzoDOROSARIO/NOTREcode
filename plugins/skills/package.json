@@ -15,6 +15,7 @@
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
+    "@maocode/threads": "workspace:*",
     "effect": "catalog:"
   },
   "maocode": {

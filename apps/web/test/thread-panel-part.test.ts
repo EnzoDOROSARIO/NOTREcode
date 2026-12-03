@@ -59,7 +59,6 @@ describe('thread panel part', () => {
         toView(ThreadViewMessage.CreatedThread({ threadId: 't9', title: 'New topic', text: 'New topic', correlationId: '' })),
         { _tag: 'Created', threadId: 't9', title: 'New topic' },
       ],
-      [onThread('t1', 'Fix login'), toView(ThreadViewMessage.SlashAsked()), { _tag: 'PaletteAsked' }],
     ]
     for (const [model, message, outbox] of asks) {
       const asked = ThreadPanelPart.update(model, message)

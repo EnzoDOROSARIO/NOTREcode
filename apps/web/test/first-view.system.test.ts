@@ -189,18 +189,16 @@ describe('the first screen', () => {
             yield* Effect.promise(() => page.locator('#onboarding-more-toggle').click())
             assert.isFalse(yield* folded(page, '#onboarding-optional'), 'the optional steps open')
             yield* inside(page, '#message-draft', viewport.height)
-            // `/` in an empty composer opens the command list, and the slash itself is not typed (QA 2026-11-28 item 7).
+            // ⌘K in the composer opens the command list (QA 2026-11-28 item 7); `/` is the card's slash menu, DSH's skills.
             yield* Effect.promise(async () => {
               await page.locator('#message-draft').fill('')
-              await page.locator('#message-draft').press('/')
+              await page.locator('#message-draft').press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
               await page.locator('#palette-input').waitFor({ timeout: 5_000 })
               assert.strictEqual(await page.evaluate(() => document.activeElement?.id ?? ''), 'palette-input', 'the list starts in its field')
-              assert.strictEqual(await page.locator('#message-draft').inputValue(), '', 'the slash opened the list instead of typing')
               await page.keyboard.press('Escape')
               await page.locator('#palette-input').waitFor({ state: 'detached', timeout: 5_000 })
-              // A slash inside a sentence is still a character.
               await page.locator('#message-draft').fill('and/or')
-              assert.strictEqual(await page.locator('#palette-input').count(), 0, 'a slash mid-sentence types')
+              assert.strictEqual(await page.locator('#palette-input').count(), 0, 'a slash types')
               await page.locator('#message-draft').fill('')
             })
             yield* paths.shoot(page, `first-view-${viewport.name}-02.png`)

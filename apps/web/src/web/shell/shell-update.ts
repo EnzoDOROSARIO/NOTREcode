@@ -221,9 +221,6 @@ const openPalette = (model: ShellModel, from: string): ShellModel => ({
 /** What a thread panel asked the shell for (`main.ts`'s `onOut` for `threads`). */
 const threadPanelAsked = (model: ShellModel, out: ThreadPanelOut, key: string): ShellModel => {
   switch (out._tag) {
-    case 'PaletteAsked':
-      // The composer asked for it: closing goes back to what the person types in.
-      return openPalette(model, '')
     case 'OpenPanel':
       return model
     case 'Created': {

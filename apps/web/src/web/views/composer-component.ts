@@ -27,7 +27,6 @@ const ComposerProps = Schema.Struct({
 export const ComposerMessage = UiSchema.TaggedEnum({
   Received: { facts: ComposerFacts },
   Typed: { value: Schema.String },
-  SlashAsked: {},
   Submitted: {},
   SubmittedNow: {},
   SubmittedQueue: {},
@@ -38,7 +37,6 @@ export type ComposerMessage = typeof ComposerMessage.Type
 /** What the composer asks the thread view to do: the same messages its Foldkit form sent. */
 export const ComposerEvents = UiSchema.TaggedEnum({
   Typed: { value: Schema.String },
-  SlashAsked: {},
   Submitted: {},
   SubmittedNow: {},
   SubmittedQueue: {},
@@ -150,7 +148,6 @@ export const Composer = ComposerDef.make({
   update: {
     Received: ($, { facts }) => $.set(receive($.model, facts)),
     Typed: ($, { value }) => $.evolve({ draft: value, echoes: [...$.model.echoes, value] }).emit(ComposerEvents.Typed({ value })),
-    SlashAsked: $ => $.emit(ComposerEvents.SlashAsked()),
     Submitted: $ => $.emit(ComposerEvents.Submitted()),
     SubmittedNow: $ => $.emit(ComposerEvents.SubmittedNow()),
     SubmittedQueue: $ => $.emit(ComposerEvents.SubmittedQueue()),
@@ -211,9 +208,6 @@ export const Composer = ComposerDef.make({
               'keydown',
               ({ key, shift, alt, meta, ctrl, composing }) => {
                 if (composing) return undefined
-                const plain = !shift && !alt && !meta && !ctrl
-                // `/` on an empty composer opens the command list (a command typed mid-sentence keeps typing).
-                if (key === '/' && model.draft === '' && plain) return ComposerMessage.SlashAsked()
                 // Alt+Enter while a turn runs queues the draft for after it (DSH's queue), instead of steering it.
                 if (key === 'Enter' && alt && !shift && facts.busy) return ComposerMessage.SubmittedQueue()
                 if (key !== 'Enter' || shift || alt) return undefined

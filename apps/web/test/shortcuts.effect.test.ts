@@ -30,8 +30,8 @@ const handlers: ReadonlyArray<{ readonly file: string; readonly binding: string;
   { file: 'shell/key-sequence.ts', binding: 'G S', source: "sequenceKeys: ReadonlyArray<string> = ['N', 'S']" },
   { file: 'views/composer-component.ts', binding: 'Enter', source: "key !== 'Enter'" },
   // `/` on an empty composer opens the command list; typed mid-sentence it stays a slash.
-  { file: 'views/composer-component.ts', binding: '/', source: "key === '/' && model.draft === '' && plain" },
   { file: 'views/composer-component.ts', binding: 'Shift+Enter', source: 'shift || alt' },
+  { file: 'views/composer-component.ts', binding: 'Alt+Enter', source: "key === 'Enter' && alt && !shift && facts.busy" },
   { file: 'views/composer-component.ts', binding: 'Mod+Enter', source: 'meta || ctrl' },
   { file: 'views/palette-component.ts', binding: 'ArrowDown', source: "key === 'ArrowDown'" },
   { file: 'views/palette-component.ts', binding: 'ArrowUp', source: "key === 'ArrowUp'" },
@@ -64,8 +64,6 @@ describe('the shortcut sheet', () => {
         .toExist()
         .expect(row('Shift+Enter'))
         .toHaveText(/Start a new line/u)
-        .expect(row('/'))
-        .toHaveText(/Open the command list from an empty composer/u)
         .expect(group('Lists and panels'))
         .toExist()
         .expect(row('ArrowUp'))
@@ -93,12 +91,12 @@ describe('the shortcut sheet', () => {
         .toBeAbsent()
         .expect(group('Lists and panels'))
         .toBeAbsent()
-        // A command id is searchable too, and `/` names the palette: the filter finds the row to copy it from.
-        .fire(search(), 'input', { value: 'page.palette.open' })
-        .expect(group('Anywhere'))
-        .toExist()
+        // A command id is searchable too: the filter finds the row to copy it from.
+        .fire(search(), 'input', { value: 'page.composer.queue' })
         .expect(group('Composer'))
         .toExist()
+        .expect(group('Anywhere'))
+        .toBeAbsent()
         .fire(search(), 'input', { value: 'zzz' })
         .expect(Locator.attr('id', 'shortcuts-empty'))
         .toHaveText('No shortcut matches.')

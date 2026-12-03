@@ -19,10 +19,13 @@ describe('web: every exposed operation is a palette action', () => {
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `${viewport.name}-palette-tools-${name}.png`)
-            // `/` on the empty draft opens the palette: the composer is its launcher (the header has no Commands button).
-            const openPalette = Effect.promise(() => page.locator('#message-draft').first().press('/')).pipe(
-              Effect.andThen(seeAttached(page, '#palette-input')),
-            )
+            // ⌘K opens the palette from the composer (the header has no Commands button; `/` is the card's slash menu).
+            const openPalette = Effect.promise(() =>
+              page
+                .locator('#message-draft')
+                .first()
+                .press(globalThis.process.platform === 'darwin' ? 'Meta+k' : 'Control+k'),
+            ).pipe(Effect.andThen(seeAttached(page, '#palette-input')))
 
             // A turn, so runs.list has a row for its table.
             yield* fill(page, '#message-draft', `Hello (${viewport.name})`)

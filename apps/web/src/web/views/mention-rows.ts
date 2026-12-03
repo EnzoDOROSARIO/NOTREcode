@@ -6,11 +6,15 @@
  * person sent stays what they typed.
  *
  * Everything here works at the end of the draft, where the caret follows a person typing a mention. A mention typed in
- * the middle of a message is completed once the draft ends with it, which is how `/` opens the command list too.
+ * the middle of a message is completed once the draft ends with it.
+ *
+ * A draft that starts with `/` (DSH's slash menu) lists the installation's skills instead (`skills.list`): a pick writes
+ * `/<name> `, which loads that skill into the turn the message starts (the skills plugin's `slash.ts`).
  */
 import { agentsList } from '@maocode/agent-loop/contracts'
 import { Mentions, mentionKinds } from '@maocode/runtime-contracts/mention-tokens'
 import { threadsList } from '@maocode/threads/contracts'
+import { skillsList } from '@maocode/skills/contracts'
 import { fsMentions } from '@maocode/tools-core/contracts'
 import { Effect } from 'effect'
 import { describeError } from '../errors.ts'
@@ -20,11 +24,23 @@ import { KernelClient } from '../kernel-client.ts'
 /** The kinds a row names, in the order the list offers them. */
 type MentionKind = (typeof mentionKinds)[number]
 
+/** A row is a mention, or a skill the slash menu offers. */
+type RowKind = MentionKind | 'skill'
+
+/** What a draft that is only `/` and a name asks the slash menu for (`/rev` → `rev`); `null` for any other draft. */
+const slashQueryOf = (draft: string): string | null => /^\/([\w.-]*)$/u.exec(draft)?.[1] ?? null
+
+/** What the list completes for a draft: `/` and the name typed for the slash menu, the mention being typed otherwise. */
+const queryOf = (draft: string): string | null => {
+  const slash = slashQueryOf(draft)
+  return slash === null ? Mentions.queryOf(draft) : `/${slash}`
+}
+
 /** One row of the `@` list: what it draws and what its token points at. */
 export interface MentionRow {
   /** Stable across reloads: the kind and the target name the row. */
   readonly key: string
-  readonly kind: MentionKind
+  readonly kind: RowKind
   /** What the menu draws: the path, the title, the agent id. */
   readonly label: string
   /** The row's second line: the file's directory, or what the thread or agent is. */
@@ -101,9 +117,9 @@ const rank = (input: MentionSources): ReadonlyArray<MentionRow> => {
   return offered.slice(0, maxRows)
 }
 
-/** The draft with the mention being typed replaced by the picked token and a space after it. */
-const insert = (input: { readonly draft: string; readonly kind: MentionKind; readonly target: string }): string =>
-  Mentions.replace({ text: input.draft, mention: { kind: input.kind, target: input.target }, tail: ' ' })
+/** The draft with the mention being typed replaced by the picked token and a space after it; a skill is the whole `/name `. */
+const insert = (input: { readonly draft: string; readonly kind: RowKind; readonly target: string }): string =>
+  input.kind === 'skill' ? `/${input.target} ` : Mentions.replace({ text: input.draft, mention: { kind: input.kind, target: input.target }, tail: ' ' })
 
 /** One source, or the note saying it could not be listed: a failure names what failed, never an empty workspace. */
 const listed = <Found>(
@@ -125,39 +141,49 @@ const listed = <Found>(
  * What the menu offers for a draft: `query: null` means the draft holds no mention being typed, so the menu closes. The
  * three sources are independent, so they are read at once and each one's failure keeps its meaning.
  */
-const load = (input: { readonly draft: string; readonly threadId: string }) =>
-  Effect.gen(function* () {
-    const query = Mentions.queryOf(input.draft)
-    if (query === null) return { query: null, rows: [], error: '' }
-    const kind = typedKind(query)
-    const typed = Mentions.targetOf(query).trim()
+const load = Effect.fn('mentions load')(function* (input: { readonly draft: string; readonly threadId: string }) {
+  const slash = slashQueryOf(input.draft)
+  if (slash !== null) {
     const client = yield* KernelClient
     const notes: Array<string> = []
-    const [files, threads, agents] = yield* Effect.all(
-      [
-        input.threadId === '' || (kind !== null && kind !== 'file')
-          ? Effect.succeed(null)
-          : listed('files', notes, client.invoke(fsMentions, { query: typed, limit: perKind }).pipe(Effect.map(found => found.paths))),
-        input.threadId === '' || (kind !== null && kind !== 'thread')
-          ? Effect.succeed(null)
-          : listed('threads', notes, client.invoke(threadsList, { limit: 100 }).pipe(Effect.map(found => found.threads))),
-        kind !== null && kind !== 'agent'
-          ? Effect.succeed(null)
-          : listed(
-              'agents',
-              notes,
-              client.invoke(agentsList, {}).pipe(Effect.map(found => found.map(agent => ({ id: agent.id, description: agent.description })))),
-            ),
-      ],
-      { concurrency: 3 },
-    )
-    const rows = rank({ query, threadId: input.threadId, files: files ?? [], threads: threads ?? [], agents: agents ?? [] })
-    return { query, rows, error: notes.join(' · ') }
-  })
+    const skills = yield* listed('skills', notes, client.invoke(skillsList, {}))
+    const rows = fuzzyRank(skills ?? [], slash, skill => `${skill.name} ${skill.description}`)
+      .slice(0, maxRows)
+      .map((skill): MentionRow => ({ key: `skill:${skill.name}`, kind: 'skill', label: `/${skill.name}`, detail: skill.description, target: skill.name }))
+    return { query: `/${slash}`, rows, error: notes.join(' · ') }
+  }
+  const query = Mentions.queryOf(input.draft)
+  if (query === null) return { query: null, rows: [], error: '' }
+  const kind = typedKind(query)
+  const typed = Mentions.targetOf(query).trim()
+  const client = yield* KernelClient
+  const notes: Array<string> = []
+  const [files, threads, agents] = yield* Effect.all(
+    [
+      input.threadId === '' || (kind !== null && kind !== 'file')
+        ? Effect.succeed(null)
+        : listed('files', notes, client.invoke(fsMentions, { query: typed, limit: perKind }).pipe(Effect.map(found => found.paths))),
+      input.threadId === '' || (kind !== null && kind !== 'thread')
+        ? Effect.succeed(null)
+        : listed('threads', notes, client.invoke(threadsList, { limit: 100 }).pipe(Effect.map(found => found.threads))),
+      kind !== null && kind !== 'agent'
+        ? Effect.succeed(null)
+        : listed(
+            'agents',
+            notes,
+            client.invoke(agentsList, {}).pipe(Effect.map(found => found.map(agent => ({ id: agent.id, description: agent.description })))),
+          ),
+    ],
+    { concurrency: 3 },
+  )
+  const rows = rank({ query, threadId: input.threadId, files: files ?? [], threads: threads ?? [], agents: agents ?? [] })
+  return { query, rows, error: notes.join(' · ') }
+})
 
 /** What the composer's `@` offers, what a pick inserts, and the read that fills it. */
 export class MentionRows {
   static readonly rank = rank
   static readonly insert = insert
   static readonly load = load
+  static readonly queryOf = queryOf
 }

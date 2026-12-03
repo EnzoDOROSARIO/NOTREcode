@@ -5886,6 +5886,9 @@ importers:
       '@maocode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@maocode/threads':
+        specifier: workspace:*
+        version: link:../threads
       effect:
         specifier: 'catalog:'
         version: 4.1.5

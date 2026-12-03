@@ -42,7 +42,6 @@ type ThreadHeaderAsk = typeof ThreadHeaderAsk.Type
  */
 export const ThreadPanelOut = Schema.Union([
   Schema.TaggedStruct('Created', { threadId: Schema.String, title: Schema.String }),
-  Schema.TaggedStruct('PaletteAsked', {}),
   Schema.TaggedStruct('OpenPanel', { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) }),
 ])
 export type ThreadPanelOut = typeof ThreadPanelOut.Type
@@ -207,8 +206,6 @@ const onThreadViewOut = (model: ThreadPanelModel, out: ThreadViewOut): ThreadPan
   switch (out._tag) {
     case 'ThreadCreated':
       return { ...model, outbox: { _tag: 'Created', threadId: out.threadId, title: model.threadView.title } }
-    case 'PaletteAsked':
-      return { ...model, outbox: { _tag: 'PaletteAsked' } }
     case 'StartedRun':
       return { ...model, runControl: RunControlPart.init(out.runId), reviewCard: ReviewCardPart.forThread(model.reviewCard, model.threadView.threadId) }
   }

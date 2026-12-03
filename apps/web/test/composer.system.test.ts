@@ -82,9 +82,10 @@ describe('web: the composer is an Effect UI body the thread view hosts', () => {
             yield* shoot('02-sent')
 
             yield* Effect.promise(() => page.locator('#message-draft').focus())
+            // `/` is typed, and the card's slash menu offers the skills (none on a fresh home: it says so).
             yield* pressKey(page, '/')
-            yield* seeAttached(page, '#palette-input')
-            assert.strictEqual(yield* draft(page), '', 'the slash opened the palette instead of typing')
+            yield* seeText(page, '[role="listbox"][aria-label="Mentions"]', 'No match')
+            assert.strictEqual(yield* draft(page), '/', 'the slash is a character the field keeps')
             yield* pressKey(page, 'Escape')
             yield* Effect.promise(() => page.close())
           }

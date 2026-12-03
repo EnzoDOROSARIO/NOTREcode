@@ -124,7 +124,12 @@ describe('web: a generated form refuses bad numbers in a repeated field before d
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `g2-number-lists/${viewport.name}-${name}.png`)
-            yield* Effect.promise(() => page.locator('#message-draft').first().press('/'))
+            yield* Effect.promise(() =>
+              page
+                .locator('#message-draft')
+                .first()
+                .press(globalThis.process.platform === 'darwin' ? 'Meta+k' : 'Control+k'),
+            )
             yield* seeAttached(page, '#palette-input')
             // A second viewport shares the server: the calls this one must not add are the ones already there.
             const dispatched = (yield* callsSoFar(page)).length

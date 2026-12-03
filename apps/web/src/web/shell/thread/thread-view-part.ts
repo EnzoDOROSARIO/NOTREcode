@@ -199,15 +199,11 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   RemovedFile: { index: Schema.Number },
   LoadedThumb: { uri: Schema.String, dataUrl: Schema.String },
   /** `/` on an empty draft: the command list, the same one the Commands chip and ⌘K open. */
-  SlashAsked: {},
 })
 export type ThreadViewMessage = typeof ThreadViewMessage.Type
 
-/** What the thread view tells the thread panel: a new turn started, a thread was created, or the palette asked for. */
-export type ThreadViewOut =
-  | { readonly _tag: 'StartedRun'; readonly runId: string }
-  | { readonly _tag: 'ThreadCreated'; readonly threadId: string }
-  | { readonly _tag: 'PaletteAsked' }
+/** What the thread view tells the thread panel: a new turn started, or a thread was created. */
+export type ThreadViewOut = { readonly _tag: 'StartedRun'; readonly runId: string } | { readonly _tag: 'ThreadCreated'; readonly threadId: string }
 
 const idleStep: LiveStep = { runId: '', step: 0, text: '', reasoning: '', calls: [] }
 
@@ -608,8 +604,6 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return only({ ...model, starters: message.tasks })
     case 'SelectedStarter':
       return only({ ...model, draft: model.starters.find(task => task.id === message.id)?.prompt ?? model.draft })
-    case 'SlashAsked':
-      return { model, commands: [], out: { _tag: 'PaletteAsked' } }
     case 'ShowedEarlier': {
       // A page that already holds hidden rows draws them; once none are left, the page before it is read on demand.
       const hidden = windowItems({ items: rowsOf(model), shown: model.shown }).earlier
@@ -1027,8 +1021,6 @@ const fromComposer = (event: typeof ComposerEvents.Type): ThreadViewMessage => {
   switch (event._tag) {
     case 'Typed':
       return ThreadViewMessage.UpdatedDraft({ value: event.value })
-    case 'SlashAsked':
-      return ThreadViewMessage.SlashAsked()
     case 'Submitted':
       return ThreadViewMessage.Submitted({})
     case 'SubmittedNow':
