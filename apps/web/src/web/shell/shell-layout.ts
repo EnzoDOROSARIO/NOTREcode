@@ -89,8 +89,8 @@ const registerShellKinds = (registry: ShellRegistry): void => {
   }
 }
 
-/** DSH's sidebar (owner round 4): a 256 px thread column beside its 60 px rail. */
-const leftDock = { collapsed: false, width: 256 } as const
+/** DSH's sidebar (frame-layout's 280 px default): a 220 px thread column beside its 60 px rail, no right edge (owner round 11). */
+const leftDock = { collapsed: false, width: 220 } as const
 const rightDock = { group: null, collapsed: false, width: 320 } as const
 
 /** The left sidebar's rail holds Threads, Usage and Traces (the thread list shown), the main area the new-thread page. */

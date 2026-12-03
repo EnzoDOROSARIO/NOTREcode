@@ -33,6 +33,18 @@ const iconButtonBase = {
   '&:active': { transform: 'scale(0.96)' },
 } as const
 
+/** A dock's width handle: a 1 px line with a wider hit area, the accent under the pointer, while focused or dragged. */
+const dockSplitterBase = {
+  position: 'relative',
+  flex: '0 0 1px',
+  zIndex: 2,
+  cursor: 'col-resize',
+  outlineOffset: '0px',
+  '&::after': { content: '""', position: 'absolute', inset: '0 -4px', touch: { inset: '0 -12px' } },
+  _hover: { backgroundColor: 'accent' },
+  '&:focus-visible, &[data-active="true"]': { backgroundColor: 'accent' },
+} as const
+
 const styles = {
   root: css.class({
     position: 'relative',
@@ -395,6 +407,8 @@ const styles = {
     borderRightStyle: 'solid',
     borderRightColor: 'border',
     '&[data-folded]': { position: 'relative' },
+    // DSH's sidebar has no right edge: its own fill against the stage's draws the line (owner round 11).
+    '&[data-wb-dock-top="left"]:not([data-folded])': { borderRightWidth: 0 },
   }),
   dockRow: css.class({ display: 'flex', flex: '1 1 auto', minHeight: 0 }),
   // Folded, the bar keeps its open width over the stage's top-left corner (DSH's sidebar head): above the groups.
@@ -434,17 +448,9 @@ const styles = {
     '& [data-panel-page]': { padding: 1.5 },
     '& [data-panel-header]': { display: 'none' },
   }),
-  dockSplitter: css.class({
-    position: 'relative',
-    flex: '0 0 1px',
-    backgroundColor: 'border',
-    zIndex: 2,
-    cursor: 'col-resize',
-    outlineOffset: '0px',
-    '&::after': { content: '""', position: 'absolute', inset: '0 -4px', touch: { inset: '0 -12px' } },
-    _hover: { backgroundColor: 'accent' },
-    '&:focus-visible, &[data-active="true"]': { backgroundColor: 'accent' },
-  }),
+  dockSplitter: css.class(dockSplitterBase, { backgroundColor: 'border' }),
+  // The left sidebar's edge is its fill, as DSH's (owner round 11): the grip shows only under the pointer or the keyboard.
+  dockSplitterLeft: css.class(dockSplitterBase, { backgroundColor: 'bg-sidebar' }),
   dockDrop: css.class({
     position: 'absolute',
     top: 0,
@@ -1359,7 +1365,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const resizing = model.gesture.value === 'resizing' && model.gesture.context.path[0] === (side === 'left' ? -1 : -2)
       const splitterView = h.div
         .attr('role', 'separator')
-        .class(styles.dockSplitter)
+        .class(side === 'left' ? styles.dockSplitterLeft : styles.dockSplitter)
         .attr('tabindex', '0')
         .attr('data-wb-dock-splitter', side)
         .attr('data-active', String(resizing))
