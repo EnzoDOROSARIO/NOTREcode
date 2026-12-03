@@ -166,3 +166,27 @@ Lead's order (2026-12-03): thread items first (since you left, @ and / menus in 
 | 23    | ◐     | `web-ux-28-slash` | The `@` and `/` menus sit on the composer card, as wide as it, and follow it when the page above moves. `/name` loads a skill: the skills plugin supplies each skill a person invoked in the thread as a `skill-loaded` runtime context entry (`agent.context.inject`, selected by id: no cycle; `slash: false` turns it off). The island reads a draft typed before its chunk loaded. |
 
 Resume here: an image gallery for attachments.
+
+## In-row confirms → page dialog (confirms lane, 2026-12-03)
+
+Every yes/no a panel drew in its own row now asks the page dialog through an Ask Command (`askPerson` over
+`PageDialog`) whose answer is the message the island already handled; the rows, their styles and their ids are deleted.
+Alert (danger) when the answer ends or destroys something, plain otherwise (decision of slice 20).
+
+| Batch | Islands | Landed |
+| ----- | ------- | ------ |
+| 1 | checkpoints (rewind), triggers (enable/disable), workspaces (integrate/remove), portals (close), backup (restore), budgets (resume), backlog (accept a waiting review) | `fee89f4c4` |
+| 2 | self-improve Apply, past sessions Import, Sign out this device, approval mode's full access | `d3e31ecfc` stack |
+| 3 | delegation Stop, leftovers Remove, integration queue Cancel | `d3e31ecfc` stack |
+| 4 | prompt-stash Remove | `d3e31ecfc` stack |
+| 5 | spaces Restore revision, Remove media | `d3e31ecfc` stack |
+| 6 | project-checks Run again | `d3e31ecfc` stack |
+| 7 | best-of Keep (discard the others), Cancel the attempts | local |
+| 8 | harnesses Update, Update all, Update all machines | local |
+
+Calls made (DSH's): a list in a question is plain-text lines in the dialog body (`pre-wrap`, ≤ 2000 characters; a longer
+harness plan keeps its head and names the panel), so the dialog needs no list or quote variant. Left in the row, on
+purpose: improve's Dismiss (a form: it stores the reason typed), portals' Extend (a picker of lifetimes, not a yes or
+no), and workspace-jj's pull request review (a review screen whose Confirm sends exactly the title and body shown, byte
+for byte; a clamped plain-text body cannot promise that). mcp-servers and policies already asked the page dialog; pools
+and compositions have no confirm.
