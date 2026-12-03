@@ -58,6 +58,7 @@ import { paletteFrame } from './palette-frame.ts'
 import { draftKind } from './plugin-contributions.ts'
 import { makeRegion, ShellRegions } from './regions.ts'
 import { SettingsSectionsPart } from './settings-sections-part.ts'
+import { TabMenu } from './tab-menu.ts'
 import { type ShellBodyRequirements, type ShellRegistry, shellKinds, shellSlots } from './shell-layout.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { ShellRead } from './shell-read.ts'
@@ -587,6 +588,8 @@ export const makeShellView = (options: ShellViewOptions) => {
                 wrap: toPanels,
                 panelView: panel => panelView(h, model, panel),
                 panelTitle: panel => ShellRead.panelTitle(model, panel),
+                // A thread tab's Edit title: the field in place of its title (`tab-menu.ts`).
+                tabLabel: panel => (model.tabTitle?.panel === panel.id ? TabMenu.titleField(h, model.tabTitle) : null),
                 // Everything moved into the sidebars or closed: the main area offers a new thread instead of a blank.
                 emptyMain: () =>
                   region(h, model, {
@@ -701,6 +704,8 @@ export const makeShellView = (options: ShellViewOptions) => {
                   pluginActions: filled(shellSlots.palette) ? slot(h, model, { name: shellSlots.palette, input: context, key: 'palette' }) : null,
                 }),
               'core:shortcuts': () => shortcuts(h, model),
+              // A tab's own menu, against its tab (`tab-menu.ts`): open while the layout's menu is `tab:<panel>`.
+              'core:tab-menu': () => TabMenu.view(h, model),
               // The page dialog draws with its first question and stays mounted, so a settled one closes with its words
               // and hands the focus back to what opened it.
               'core:dialog': () => {

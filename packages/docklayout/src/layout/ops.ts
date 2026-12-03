@@ -442,6 +442,41 @@ const retargetPanel = (layout: Layout, options: { readonly panel: PanelId; reado
   }
 }
 
+const isPinned = (layout: Layout, panel: PanelId) => layout.panels[panel]?.pinned === true
+
+/**
+ * Pins or unpins a tab (a browser's pinned tab): a pinned tab goes after the pinned tabs of its strip, an unpinned one
+ * first among the others, so the pinned ones lead the strip.
+ */
+const pinPanel = (layout: Layout, options: { readonly panel: PanelId; readonly pinned: boolean }): Layout => {
+  const panel = layout.panels[options.panel]
+  const group = groupOf(layout, options.panel)
+  if (panel === undefined || group === undefined || (panel.pinned === true) === options.pinned) return layout
+  const { pinned: _previous, ...rest } = panel
+  const others = group.panels.filter(id => id !== panel.id)
+  const [first, ...tail] = [...others.filter(id => isPinned(layout, id)), panel.id, ...others.filter(id => !isPinned(layout, id))]
+  if (first === undefined) return layout
+  return {
+    ...layout,
+    panels: { ...layout.panels, [panel.id]: options.pinned ? { ...rest, pinned: true } : rest },
+    groups: { ...layout.groups, [group.id]: { ...group, panels: [first, ...tail] } },
+  }
+}
+
+/**
+ * An editor's Close Others (`others`: every tab of `panel`'s group but it) or Close to the Right (`right`: the tabs after
+ * it in its strip). Pinned tabs stay; `panel` is shown when the group's shown tab closed.
+ */
+const closeTabs = (layout: Layout, options: { readonly panel: PanelId; readonly which: 'others' | 'right' }): Layout => {
+  const group = groupOf(layout, options.panel)
+  if (group === undefined) return layout
+  const after = group.panels.slice(group.panels.indexOf(options.panel) + 1)
+  const closing = (options.which === 'right' ? after : group.panels).filter(id => id !== options.panel && !isPinned(layout, id))
+  if (closing.length === 0) return layout
+  const closed = closing.reduce((next, id) => closePanel(next, { panel: id }), layout)
+  return closing.includes(group.active) ? activatePanel(closed, { panel: options.panel }) : closed
+}
+
 /** The layout operations: pure, each returns a valid layout, the same object for a no-op. */
 /** The split tree's groups in reading order (no dock, no floating group). */
 const mainGroups = (layout: Layout): ReadonlyArray<GroupId> => leaves(layout.root)
@@ -475,4 +510,6 @@ export const Layouts = {
   clampRect,
   toggleMaximize,
   retargetPanel,
+  pinPanel,
+  closeTabs,
 }

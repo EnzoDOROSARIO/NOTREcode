@@ -1,5 +1,6 @@
-import { DropTarget } from '@maocode/docklayout/tree'
-import { LayoutMessage } from '@maocode/docklayout/ui/model'
+import { DropTarget, type Panel } from '@maocode/docklayout/tree'
+import { GroupAction, LayoutMessage } from '@maocode/docklayout/ui/model'
+import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
 import { processesPanel } from '@maocode/processes/ui-metadata'
 import { Result, Schema } from 'effect'
 import type { IslandEntry } from './effect-ui/islands.ts'
@@ -7,8 +8,10 @@ import { islands } from './effect-ui/islands.ts'
 import { ShortcutsMessage } from './shell/chrome-parts.ts'
 import { pageRegistry as registry } from './shell/page-registry.ts'
 import { SettingsSectionsMessage } from './shell/settings-sections-part.ts'
-import { shellKinds } from './shell/shell-layout.ts'
+import { ShellLayout, shellKinds } from './shell/shell-layout.ts'
 import type { ShellMessage, ShellMessages, ShellModel } from './shell/shell-model.ts'
+import { ShellRead } from './shell/shell-read.ts'
+import { ThreadMark } from './shell/thread-tab-act.ts'
 import { ThemeMessage } from './shell/theme-part.ts'
 import { HoldsMessage } from './shell/thread/holds-part.ts'
 import { ReviewCardMessage as ReviewMessage } from './shell/thread/review-card-part.ts'
@@ -171,6 +174,30 @@ const threadTab = (input: { readonly threadId: string; readonly title?: string |
   return LayoutMessage.OpenedPanel(opened)
 }
 
+/** A `page.tab.*` command's input: the tab it acts on, the focused group's shown tab when left out. */
+const tabInput = Schema.Struct({
+  panel: Schema.optionalKey(Schema.String.annotate({ description: 'A panel id from page.state (`p1`, `p2`…); the focused tab when left out.' })),
+})
+
+/** The tab a `page.tab.*` command acts on, or why there is none. */
+const tabOf = (model: ShellModel, panel: string | undefined): Panel | string => {
+  const found = panel === undefined ? ShellRead.focusedPanel(model.panels.layout) : model.panels.layout.panels[panel]
+  if (found !== undefined) return found
+  return panel === undefined
+    ? 'No tab is focused: name one with `panel` (page.state lists layout.panels).'
+    : `No tab ${panel} is open: page.state lists the open tabs (layout.panels).`
+}
+
+/** The Messages a `page.tab.*` command sends to the layout for its tab, or why it refuses. */
+const onTab = (call: ActionCall, panel: string | undefined, messages: (tab: Panel) => ReadonlyArray<LayoutMessage> | string) => {
+  const tab = tabOf(call.model, panel)
+  if (typeof tab === 'string') return tab
+  const sent = messages(tab)
+  return typeof sent === 'string' ? sent : sent.map(message => call.m.GotPanelsMessage({ message }))
+}
+
+const ThreadId = Schema.String.check(Schema.isNonEmpty()).annotate({ description: 'A thread id (`threads.list`, or a thread tab in page.state).' })
+
 /** The thread the chrome acts on, as an island's `threadId` param: `''` when no thread tab is open. */
 const focusedThreadId = (model: ShellModel): string => model.threads[model.currentPanel]?.threadView.threadId ?? ''
 
@@ -279,9 +306,19 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     name: 'thread.new',
     webmcpLocal: true,
     title: 'New thread',
-    description: 'Shows the new-thread page in the focused thread tab; the next message sent there creates the thread.',
-    input: noInput,
-    run: call => [call.m.PaletteRan({ action: { _tag: 'NewThread' } })],
+    description:
+      "Shows the new-thread page in the focused thread tab, or with `group` (a group id from page.state) in a new tab at the end of that group's strip, as its `+` does; the next message sent there creates the thread.",
+    input: Schema.Struct({ group: Schema.optionalKey(Schema.String) }),
+    run: call => {
+      const group = call.input.group
+      if (group === undefined) return [call.m.PaletteRan({ action: { _tag: 'NewThread' } })]
+      if (call.model.panels.layout.groups[group] === undefined) return `No group ${group}: page.state lists the groups (layout.groups).`
+      return [
+        call.m.GotPanelsMessage({
+          message: LayoutMessage.OpenedPanel({ kind: shellKinds.thread, params: { threadId: '' }, to: { _tag: 'Center', group } }),
+        }),
+      ]
+    },
     palette: () => [{ label: 'New thread', keywords: 'create compose conversation', input: empty }],
   }),
   action({
@@ -746,6 +783,128 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     // The palette's thread rows are `threads.search` hits (views/palette.ts): each runs this action.
   }),
   action({
+    name: 'tab.menu',
+    webmcpLocal: true,
+    title: "Open a tab's menu",
+    description:
+      "Opens a tab's own menu (Pin tab, Edit title, the thread's entries, Close…, Layout ›), as a right click, Shift+F10 or the Menu key on the tab does; run it again to close it. page.state reports it as `layout.menu` `tab:<panel>`.",
+    input: tabInput,
+    run: call => onTab(call, call.input.panel, tab => [LayoutMessage.ToggledMenu({ menu: `tab:${tab.id}` })]),
+  }),
+  action({
+    name: 'tab.pin',
+    webmcpLocal: true,
+    title: 'Pin or unpin a tab',
+    description:
+      'Pins a tab (`pinned: true`) or unpins it (`false`; left out, it flips): a pinned tab leads its strip, shows a pin instead of its close button, and Close other tabs / Close tabs to the right keep it.',
+    input: Schema.Struct({ ...tabInput.fields, pinned: Schema.optionalKey(Schema.Boolean) }),
+    run: call => onTab(call, call.input.panel, tab => [LayoutMessage.PinnedTab({ panel: tab.id, pinned: call.input.pinned ?? tab.pinned !== true })]),
+    palette: () => [{ label: 'Pin or unpin the tab', keywords: 'pin tab keep sticky', input: empty, onQuery: true }],
+  }),
+  action({
+    name: 'tab.close',
+    webmcpLocal: true,
+    title: 'Close a tab',
+    description: 'Closes one tab, pinned or not, as its close button does. A thread is not archived: it only leaves the layout.',
+    input: tabInput,
+    run: call => onTab(call, call.input.panel, tab => [LayoutMessage.ClosedTab({ panel: tab.id })]),
+    palette: () => [{ label: 'Close tab', keywords: 'close tab panel', input: empty, onQuery: true }],
+  }),
+  action({
+    name: 'tab.closeothers',
+    webmcpLocal: true,
+    title: 'Close other tabs',
+    description: "Closes every tab of a tab's group but that one and the pinned ones, and shows it. Threads are not archived.",
+    input: tabInput,
+    run: call => onTab(call, call.input.panel, tab => [LayoutMessage.ClosedTabs({ panel: tab.id, which: 'others' })]),
+    palette: () => [{ label: 'Close other tabs', keywords: 'close others tabs all but', input: empty, onQuery: true }],
+  }),
+  action({
+    name: 'tab.closeright',
+    webmcpLocal: true,
+    title: 'Close tabs to the right',
+    description: 'Closes the tabs after a tab in its strip, except the pinned ones. Threads are not archived.',
+    input: tabInput,
+    run: call => onTab(call, call.input.panel, tab => [LayoutMessage.ClosedTabs({ panel: tab.id, which: 'right' })]),
+    palette: () => [{ label: 'Close tabs to the right', keywords: 'close right tabs after', input: empty, onQuery: true }],
+  }),
+  action({
+    name: 'tab.rename',
+    webmcpLocal: true,
+    title: "Edit a tab's title",
+    description:
+      "Turns a thread tab's title into a field, as its menu's Edit title does: Enter renames the thread (page.thread.rename), Escape leaves it. To rename a thread outright, run page.thread.rename.",
+    input: tabInput,
+    run: call => {
+      const tab = tabOf(call.model, call.input.panel)
+      if (typeof tab === 'string') return tab
+      if (tab.kind !== shellKinds.thread) return `Only a thread tab has a title to edit; ${tab.id} is a ${tab.kind} tab.`
+      if ((call.model.threads[tab.id]?.threadView.threadId || ShellLayout.threadOf(tab)) === '')
+        return 'The new-thread page has no title yet: send its first message, then edit the title.'
+      const group = Object.values(call.model.panels.layout.groups).find(candidate => candidate.panels.includes(tab.id))
+      const docks = call.model.panels.layout.docks
+      if (group !== undefined && (docks?.left.group === group.id || docks?.right.group === group.id))
+        return 'A sidebar tab shows no title to edit: move it to the main area (page.tab.layout with toMain), or run page.thread.rename.'
+      return [call.m.BeganTabTitle({ panel: tab.id })]
+    },
+    palette: () => [{ label: 'Edit tab title', keywords: 'rename title tab thread', input: empty, onQuery: true }],
+  }),
+  action({
+    name: 'tab.layout',
+    webmcpLocal: true,
+    title: "Move or split a tab's group",
+    description:
+      "Shows a tab, then runs one of its group's layout actions, as its menu's Layout › does: `splitRight`, `splitDown`, `float`, `dock`, `maximize`, `zen`, `toLeft` / `toRight` (into a sidebar), `toMain`, `close` (closes the whole group).",
+    input: Schema.Struct({ ...tabInput.fields, action: GroupAction }),
+    run: call =>
+      onTab(call, call.input.panel, tab => {
+        const group = Object.values(call.model.panels.layout.groups).find(candidate => candidate.panels.includes(tab.id))
+        if (group === undefined) return `The tab ${tab.id} is in no group: page.state lists the groups (layout.groups).`
+        return [LayoutMessage.ActivatedTab({ panel: tab.id }), LayoutMessage.ChoseGroupAction({ group: group.id, action: call.input.action })]
+      }),
+  }),
+  action({
+    name: 'thread.rename',
+    webmcpLocal: true,
+    title: 'Rename a thread',
+    description: "Renames a thread (`threads.rename`), as a thread tab's Edit title does; every tab and list showing it follows. Run only when the user asked.",
+    input: Schema.Struct({ threadId: ThreadId, title: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(200)) }),
+    run: call => [call.m.ActedOnThread({ threadId: call.input.threadId, act: { _tag: 'Rename', title: call.input.title.trim() } })],
+  }),
+  action({
+    name: 'thread.mark',
+    webmcpLocal: true,
+    title: "Change a thread's status",
+    description:
+      "Marks a thread done or not done, unread, snoozed for an hour or until tomorrow 9:00, or awake again (`threads.mark`), as a thread tab's Change status › does. Run only when the user asked.",
+    input: Schema.Struct({ threadId: ThreadId, mark: ThreadMark }),
+    run: call => [call.m.ActedOnThread({ threadId: call.input.threadId, act: { _tag: 'Mark', mark: call.input.mark } })],
+  }),
+  action({
+    name: 'thread.copy',
+    webmcpLocal: true,
+    title: "Copy a thread's ID or link",
+    description: 'Puts a thread\'s ID (`what: "id"`) or its link on this page (`"link"`) on the clipboard, as a thread tab\'s Copy › does.',
+    input: Schema.Struct({ threadId: ThreadId, what: Schema.Literals(['id', 'link']) }),
+    run: call => [call.m.ActedOnThread({ threadId: call.input.threadId, act: { _tag: 'Copy', what: call.input.what } })],
+  }),
+  action({
+    name: 'thread.mention',
+    webmcpLocal: true,
+    title: 'Mention a thread in the message box',
+    description:
+      "Adds `@thread:<threadId>` to the end of the focused thread's message box, as a thread tab's @Mention thread does; the agent reads that thread when the message is sent. Nothing is sent.",
+    input: Schema.Struct({ threadId: ThreadId }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      const draft = thread.threadView.draft
+      const gap = draft === '' || /\s$/u.test(draft) ? '' : ' '
+      const value = `${draft}${gap}${Mentions.token({ kind: 'thread', target: call.input.threadId })} `
+      return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value })])
+    },
+  }),
+  action({
     name: 'thread.holds',
     webmcpLocal: true,
     readOnly: true,
@@ -885,6 +1044,12 @@ export const pageActions: ReadonlyArray<ShellAction> = [...shellActions, panelOp
  */
 export const paletteless = {
   'thread.open': 'the palette lists threads.search hits, each running page.thread.open',
+  'tab.menu': 'the menu is the tab’s own: a right click, Shift+F10 or the Menu key on the tab opens it',
+  'tab.layout': 'the layout’s own commands (split, move, maximize) are its keys and its group menu',
+  'thread.rename': 'a thread tab’s Edit title (page.tab.rename, listed) and the thread list’s Rename run it',
+  'thread.mark': 'it needs a thread id: a thread tab’s Change status › and the thread list’s row menu run it',
+  'thread.copy': 'it needs a thread id: a thread tab’s Copy › runs it',
+  'thread.mention': 'it needs a thread id: a thread tab’s @Mention thread runs it, and the message box completes `@thread:`',
   'budget.resumerun':
     'a held run’s Resume or Retry button in Settings › Budgets asks first, then continues that run: the palette has no row that would spend without that confirm',
   'palette.open': 'the palette is open already',

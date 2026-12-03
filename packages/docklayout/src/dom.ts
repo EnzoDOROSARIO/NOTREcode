@@ -38,8 +38,9 @@ const dropTargetAt = (x: number, y: number): DropTarget | null => {
     }).length
     return { _tag: 'Dock', side, index }
   }
-  const strip = hit.closest('[data-wb-tabs]')
-  const stripGroup = strip?.getAttribute('data-wb-tabs')
+  // A strip's whole area, its `+` and the room after it included: past the last tab is the end of the strip.
+  const strip = hit.closest('[data-wb-strip]')
+  const stripGroup = strip?.getAttribute('data-wb-strip')
   if (strip !== null && stripGroup !== null && stripGroup !== undefined) {
     const tabs = [...strip.querySelectorAll('[data-wb-tab]')]
     const index = tabs.filter(tab => {

@@ -23,6 +23,8 @@ export const Panel = Schema.Struct({
   params: Schema.Record(Schema.String, Schema.Json),
   /** A title the instance carries (a thread's title); omitted means the kind's title. */
   title: Schema.optionalKey(Schema.String),
+  /** A pinned tab sits before the unpinned ones of its strip, and Close other tabs / Close tabs to the right keep it. */
+  pinned: Schema.optionalKey(Schema.Boolean),
 })
 export type Panel = typeof Panel.Type
 

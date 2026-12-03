@@ -9,6 +9,29 @@ import { orderSlot } from '../order.ts'
 import { type Body, type Params, type Registry, slotItemKey } from './body.ts'
 import { type GroupAction, LayoutMessage, type LayoutModel } from './model.ts'
 
+/** A strip control's look: each button class adds its own size, since joined atomic classes must not set one property twice. */
+const iconButtonBase = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  flex: '0 0 auto',
+  padding: 0,
+  borderWidth: 0,
+  borderRadius: 'sm',
+  backgroundColor: 'transparent',
+  color: 'fg-subtle',
+  font: 'inherit',
+  fontSize: 'sm',
+  lineHeight: 'none',
+  cursor: 'pointer',
+  transitionProperty: 'background-color, color, opacity',
+  transitionDuration: 'fast',
+  transitionTimingFunction: 'hover',
+  _hover: { backgroundColor: 'bg-active', color: 'fg' },
+  '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+  '&:active': { transform: 'scale(0.96)' },
+} as const
+
 const styles = {
   root: css.class({
     position: 'relative',
@@ -87,9 +110,12 @@ const styles = {
     backgroundColor: 'bg-sidebar',
     '[data-wb-floating] > &': { cursor: 'move' },
   }),
+  // The strip's area: its tabs, then the `+` right after the last one; the rest of the header is a drop on the strip too.
+  stripArea: css.class({ display: 'flex', alignItems: 'center', flex: '1 1 auto', minWidth: 0 }),
   strip: css.class({
     display: 'flex',
-    flex: '1 1 auto',
+    alignSelf: 'stretch',
+    flex: '0 1 auto',
     minWidth: 0,
     overflowX: 'auto',
     overflowY: 'hidden',
@@ -130,33 +156,16 @@ const styles = {
     touch: { minHeight: '44px' },
   }),
   tabTitle: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  // The `+` after a strip's last tab (DSH's New tab): a 28 px square on the tabs' own centre line, or centred under a rail.
+  newTab: css.class(iconButtonBase, { width: '28px', height: '28px', alignSelf: 'center', marginInline: 0.5, touch: { width: '44px', height: '44px' } }),
   icon: css.class({ display: 'inline-flex', flex: '0 0 auto', color: 'fg-subtle', fontSize: 'xs' }),
   glyph: css.class({ flex: 'none', width: '16px', height: '16px' }),
   glyphSmall: css.class({ flex: 'none', width: '14px', height: '14px' }),
   // A tab's close button shows on the selected tab and on hover, like an editor's; touch always shows it.
   close: css.class({ opacity: 0, '&:focus-visible': { opacity: 1 }, touch: { opacity: 1 } }),
-  iconButton: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: '0 0 auto',
+  iconButton: css.class(iconButtonBase, {
     minWidth: '24px',
     minHeight: '24px',
-    padding: 0,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-subtle',
-    font: 'inherit',
-    fontSize: 'sm',
-    lineHeight: 'none',
-    cursor: 'pointer',
-    transitionProperty: 'background-color, color, opacity',
-    transitionDuration: 'fast',
-    transitionTimingFunction: 'hover',
-    _hover: { backgroundColor: 'bg-active', color: 'fg' },
-    '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
-    '&:active': { transform: 'scale(0.96)' },
     touch: { minWidth: '44px', minHeight: '44px' },
     phone: { minWidth: '44px', minHeight: '44px' },
   }),
@@ -510,6 +519,14 @@ const glyphs = {
   more: css.class(maskBase, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12h.01'/%3E%3Cpath d='M12 12h.01'/%3E%3Cpath d='M18 12h.01'/%3E%3C/svg%3E")`,
   }),
+  plus: css.class(maskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14'/%3E%3Cpath d='M5 12h14'/%3E%3C/svg%3E")`,
+  }),
+  pin: css.class(maskBase, {
+    width: '14px',
+    height: '14px',
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3h6M10 3v6l-3 4h10l-3-4V3M12 13v8'/%3E%3C/svg%3E")`,
+  }),
   sidebar: css.class(maskBase, {
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'/%3E%3Cpath d='M9 4v16'/%3E%3C/svg%3E")`,
   }),
@@ -583,6 +600,8 @@ export type LayoutChild<M, R = never> = View.Content<M, R> | string | null
 /** What the shell gives the layout view (`ViewInputs` on Foldkit), typed for Effect UI; `wrap` lifts the layout's messages. */
 export interface LayoutViewInputs<M, RV = never> {
   readonly wrap: (message: LayoutMessage) => M
+  /** Drawn instead of a tab's title when it answers one: the host's field that edits a title in place. */
+  readonly tabLabel?: (panel: Panel) => LayoutChild<M, RV> | null | undefined
   /** Draws a panel whose kind has no body (the shell's own views). */
   readonly panelView?: (panel: Panel) => LayoutChild<M, RV>
   /** A live title for a panel (a thread's current name); `undefined` falls back to the panel's own title, then its kind's. */
@@ -706,54 +725,84 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
      */
     const keyedBody = (panel: Panel): Out => h.div.key(panel.id).class(styles.slot).children(panelBody(panel))
 
+    /** A tab's own menu (`tab:<panel>`): the host draws it against the tab (`wb-tab-<panel>`), from `model.menu`. */
+    const tabMenu = (panel: Panel) => wrap(LayoutMessage.ToggledMenu({ menu: `tab:${panel.id}` }))
+    /** Shift+F10 or the Menu key: the keyboard's right click. */
+    const keyedMenu = (panel: Panel, key: { readonly key: string; readonly shift: boolean }) =>
+      (key.shift && key.key === 'F10') || key.key === 'ContextMenu' ? tabMenu(panel) : undefined
+
+    /** The `+` after a strip's last tab (DSH's New tab), or under a rail's last item: a new tab in that group. */
+    const newTabButton = (group: Group, rail: boolean): Out =>
+      h.button
+        .attr('type', 'button')
+        .class(styles.newTab)
+        .attr('data-wb-new-tab', group.id)
+        .attr('aria-label', 'New tab')
+        .attr('data-tip', 'New tab')
+        .attr('data-tip-side', rail ? 'right' : 'bottom')
+        .on('pointerdown', focusOnly(group.id))
+        .on('click', wrap(LayoutMessage.RequestedNewTab({ group: group.id })))
+        .children(glyph('plus'))
+
     const tab = (group: Group, panel: Panel): Out => {
       const title = titleOf(panel)
       const selected = group.active === panel.id
       const target = model.gesture.value === 'dragging' ? model.gesture.context.target : null
       const position = group.panels.indexOf(panel.id)
       const insert = insertionAt({ target, group: group.id, position, count: group.panels.length })
-      return h.div
-        .key(panel.id)
-        .attr('role', 'tab')
-        .attr('id', `wb-tab-${panel.id}`)
-        .attr('data-wb-tab', panel.id)
-        .class(styles.tab)
-        .attr('aria-selected', String(selected))
-        .attr('data-focused', String(selected && model.layout.active === group.id))
-        .attr('data-insert', insert)
-        .attr('aria-controls', `wb-panel-${group.id}`)
-        .attr('tabindex', selected ? '0' : '-1')
-        .attr('title', title)
-        .on('pointerdown', pointer =>
-          wrap(LayoutMessage.PressedTab({ panel: panel.id, x: pointer.x, y: pointer.y, button: pointer.pointerType === 'mouse' ? pointer.button : 0 })),
-        )
-        .on(
-          'keydown',
-          key => {
-            // A modified key is a layout command (Ctrl+Alt+Enter maximizes), answered by the document listener.
-            if (key.ctrl || key.alt || key.meta) return undefined
-            // A focused tab activates like a button: Enter or Space shows that panel, whatever tab came before it.
-            if (key.key === 'Enter' || key.key === ' ') return wrap(LayoutMessage.ActivatedTab({ panel: panel.id }))
-            const neighbour = tabNeighbour(key.key, group.panels, position)
-            if (neighbour !== undefined) return wrap(LayoutMessage.ActivatedTab({ panel: neighbour }))
-            if (key.key === 'Delete') return wrap(LayoutMessage.ClosedTab({ panel: panel.id }))
-            return undefined
-          },
-          { preventDefault: true },
-        )
-        .children(
-          iconOf(panel),
-          h.span.class(styles.tabTitle).children(title),
-          h.button
-            .attr('type', 'button')
-            .class(styles.iconButton, styles.close)
-            .attr('data-wb-close', panel.id)
-            .attr('tabindex', '-1')
-            .attr('aria-label', `Close ${title}`)
-            .on('pointerdown', focusOnly(group.id))
-            .on('click', wrap(LayoutMessage.ClosedTab({ panel: panel.id })))
-            .children(glyph('close')),
-        )
+      return (
+        h.div
+          .key(panel.id)
+          .attr('role', 'tab')
+          .attr('id', `wb-tab-${panel.id}`)
+          .attr('data-wb-tab', panel.id)
+          .class(styles.tab)
+          .attr('aria-selected', String(selected))
+          .attr('data-focused', String(selected && model.layout.active === group.id))
+          .attr('data-insert', insert)
+          .attr('aria-controls', `wb-panel-${group.id}`)
+          .attr('tabindex', selected ? '0' : '-1')
+          .attr('title', title)
+          .attr('data-wb-pinned', panel.pinned === true ? '' : undefined)
+          .attr('aria-haspopup', 'menu')
+          .on('pointerdown', pointer =>
+            wrap(LayoutMessage.PressedTab({ panel: panel.id, x: pointer.x, y: pointer.y, button: pointer.pointerType === 'mouse' ? pointer.button : 0 })),
+          )
+          // A right click opens the tab's own menu (DSH's), not the browser's.
+          .on('contextmenu', () => tabMenu(panel), { preventDefault: true })
+          .on(
+            'keydown',
+            key => {
+              const menu = keyedMenu(panel, key)
+              if (menu !== undefined) return menu
+              // A modified key is a layout command (Ctrl+Alt+Enter maximizes), answered by the document listener.
+              if (key.ctrl || key.alt || key.meta) return undefined
+              // A focused tab activates like a button: Enter or Space shows that panel, whatever tab came before it.
+              if (key.key === 'Enter' || key.key === ' ') return wrap(LayoutMessage.ActivatedTab({ panel: panel.id }))
+              const neighbour = tabNeighbour(key.key, group.panels, position)
+              if (neighbour !== undefined) return wrap(LayoutMessage.ActivatedTab({ panel: neighbour }))
+              if (key.key === 'Delete') return wrap(LayoutMessage.ClosedTab({ panel: panel.id }))
+              return undefined
+            },
+            { preventDefault: true },
+          )
+          .children(
+            iconOf(panel),
+            inputs.tabLabel?.(panel) ?? h.span.class(styles.tabTitle).children(title),
+            // A pinned tab shows its pin where the close button was: Close tab in its menu still closes it.
+            panel.pinned === true
+              ? h.span.class(styles.icon).attr('data-wb-pin', panel.id).attr('aria-label', 'Pinned').children(glyph('pin'))
+              : h.button
+                  .attr('type', 'button')
+                  .class(styles.iconButton, styles.close)
+                  .attr('data-wb-close', panel.id)
+                  .attr('tabindex', '-1')
+                  .attr('aria-label', `Close ${title}`)
+                  .on('pointerdown', focusOnly(group.id))
+                  .on('click', wrap(LayoutMessage.ClosedTab({ panel: panel.id })))
+                  .children(glyph('close')),
+          )
+      )
     }
 
     const overlayFor = (group: Group): Out => {
@@ -940,16 +989,22 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
               )
           ).children(
             h.div
-              .attr('role', 'tablist')
-              .class(styles.strip)
-              .attr('data-wb-tabs', group.id)
-              .attr('aria-label', 'Tabs')
-              .style({ position: 'relative' })
+              .class(styles.stripArea)
+              .attr('data-wb-strip', group.id)
               .children(
-                group.panels.flatMap(id => {
-                  const entry = model.layout.panels[id]
-                  return entry === undefined ? [] : [tab(group, entry)]
-                }),
+                h.div
+                  .attr('role', 'tablist')
+                  .class(styles.strip)
+                  .attr('data-wb-tabs', group.id)
+                  .attr('aria-label', 'Tabs')
+                  .style({ position: 'relative' })
+                  .children(
+                    group.panels.flatMap(id => {
+                      const entry = model.layout.panels[id]
+                      return entry === undefined ? [] : [tab(group, entry)]
+                    }),
+                  ),
+                newTabButton(group, false),
               ),
             h.div
               .class(styles.actions)
@@ -1069,9 +1124,13 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           wrap(LayoutMessage.PressedTab({ panel: panel.id, x: pointer.x, y: pointer.y, button: pointer.pointerType === 'mouse' ? pointer.button : 0 })),
         )
         .on('click', wrap(LayoutMessage.ClickedRail({ panel: panel.id })))
+        .attr('aria-haspopup', 'menu')
+        .on('contextmenu', () => tabMenu(panel), { preventDefault: true })
         .on(
           'keydown',
           key => {
+            const menu = keyedMenu(panel, key)
+            if (menu !== undefined) return menu
             if (key.ctrl || key.alt || key.meta) return undefined
             const neighbour =
               key.key === 'ArrowDown'
@@ -1131,6 +1190,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                     return panel === undefined ? [] : [railItem(side, group, panel)]
                   }),
             ),
+          group === undefined ? null : newTabButton(group, true),
           foot === null ? null : h.div.class(styles.railFoot).children(foot),
         )
       const shown = group === undefined ? undefined : model.layout.panels[group.active]

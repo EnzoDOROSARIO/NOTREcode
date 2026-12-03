@@ -45,6 +45,18 @@ interface WebCommandSpec {
 const specs = {
   'thread.new': { affects: [Place, Tabs] },
   'thread.open': { affects: [Place, Tabs] },
+  // A tab's own menu and what it runs (`shell/tab-menu.ts`): each acts on a tab of the layout.
+  'tab.menu': { affects: ['layout.menu'] },
+  'tab.pin': { affects: ['layout.panels'] },
+  'tab.close': { affects: [Tabs, 'layout.panels'] },
+  'tab.closeothers': { affects: [Tabs, 'layout.panels'] },
+  'tab.closeright': { affects: [Tabs, 'layout.panels'] },
+  'tab.rename': { affects: ['layout.editing'] },
+  'tab.layout': { affects: ['layout.panels'] },
+  'thread.rename': { affects: [Tabs] },
+  'thread.mark': { affects: ['items.threads'] },
+  'thread.copy': { affects: ['clipboard'] },
+  'thread.mention': { affects: [Composer], when: focused },
   // The focused thread's holds part: the frame lists its `holds` row while it is open.
   'thread.holds': { affects: [`items.${WebItems.holds}`], when: focused },
   'picker.open': { affects: [Overlays], when: focused },

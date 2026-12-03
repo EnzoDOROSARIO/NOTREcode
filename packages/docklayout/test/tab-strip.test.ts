@@ -1,0 +1,157 @@
+// @vitest-environment happy-dom
+import { Html } from '@effect/ui/html'
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, expect, it } from '@effect/vitest'
+import type { IslandParams } from '@maocode/web-plugin'
+import { Effect } from 'effect'
+import { documentVersion, emptyLayout, type Layout, layoutProblem, Layouts } from '../src/layout/index.ts'
+import { createRegistry } from '../src/ui/body.ts'
+import { LayoutMessage, LayoutModel } from '../src/ui/model.ts'
+import { FocusSelector, LoadLayout, makeLayoutPart } from '../src/ui/update.ts'
+import { makeLayoutView } from '../src/ui/view.ts'
+import { emptyDocument, registerDemoKinds } from './ui-host.ts'
+
+/**
+ * A strip's `+` and a tab's menu (owner round 4): the `+` after the last tab asks for a new tab in its own group, a
+ * right click or the Menu key opens the tab's menu, and the menu's Close other tabs, Close tabs to the right and Pin tab
+ * are layout operations that keep pinned tabs.
+ */
+
+/** Four Notes tabs in one group: `p0`, `p2`, `p3`, `p4` (the group is `g1`). */
+const fourTabs = (): Layout =>
+  [0, 1, 2].reduce((layout: Layout) => Layouts.openPanel(layout, { kind: 'notes' }), Layouts.openPanel(emptyLayout, { kind: 'notes' }))
+
+const tabsOf = (layout: Layout, group = 'g1') => layout.groups[group]?.panels
+
+describe('tab operations', () => {
+  it('closes the other tabs and the tabs to the right, keeping the pinned ones', () => {
+    const layout = fourTabs()
+    expect(tabsOf(layout)).toEqual(['p0', 'p2', 'p3', 'p4'])
+    const pinned = Layouts.pinPanel(layout, { panel: 'p3', pinned: true })
+    // A pinned tab leads its strip.
+    expect(tabsOf(pinned)).toEqual(['p3', 'p0', 'p2', 'p4'])
+    expect(pinned.panels.p3?.pinned).toBe(true)
+    const others = Layouts.closeTabs(pinned, { panel: 'p0', which: 'others' })
+    expect(tabsOf(others)).toEqual(['p3', 'p0'])
+    expect(Object.keys(others.panels).toSorted()).toEqual(['p0', 'p3'])
+    expect(layoutProblem(others)).toBeUndefined()
+    const right = Layouts.closeTabs(Layouts.pinPanel(layout, { panel: 'p4', pinned: true }), { panel: 'p0', which: 'right' })
+    expect(tabsOf(right)).toEqual(['p4', 'p0'])
+    expect(layoutProblem(right)).toBeUndefined()
+  })
+
+  it('shows the tab whose others closed when the shown one went, and changes nothing when nothing closes', () => {
+    const layout = fourTabs()
+    expect(layout.groups.g1?.active).toBe('p4')
+    expect(Layouts.closeTabs(layout, { panel: 'p2', which: 'right' }).groups.g1?.active).toBe('p2')
+    expect(Layouts.closeTabs(layout, { panel: 'p4', which: 'right' })).toBe(layout)
+    expect(Layouts.closeTabs(layout, { panel: 'p9', which: 'others' })).toBe(layout)
+    expect(Layouts.pinPanel(layout, { panel: 'p0', pinned: false })).toBe(layout)
+    // Unpinning puts the tab first among the unpinned ones, after the pinned ones.
+    const unpinned = Layouts.pinPanel(Layouts.pinPanel(Layouts.pinPanel(layout, { panel: 'p3', pinned: true }), { panel: 'p4', pinned: true }), {
+      panel: 'p4',
+      pinned: false,
+    })
+    expect(tabsOf(unpinned)).toEqual(['p3', 'p4', 'p0', 'p2'])
+    expect(unpinned.panels.p4?.pinned).toBeUndefined()
+  })
+
+  it('runs the menu’s Messages through the layout part', () => {
+    const registry = createRegistry<IslandParams>()
+    registerDemoKinds(registry)
+    const part = makeLayoutPart({ registry, defaultDocument: () => ({ version: documentVersion, layout: fourTabs(), states: {} }) })
+    const sent = [
+      LayoutMessage.ToggledMenu({ menu: 'tab:p2' }),
+      LayoutMessage.PinnedTab({ panel: 'p4', pinned: true }),
+      LayoutMessage.ClosedTabs({ panel: 'p2', which: 'others' }),
+    ].reduce((model: LayoutModel, message) => part.layoutUpdate(model, message).model, part.layoutInit().model)
+    expect(tabsOf(sent.layout)).toEqual(['p4', 'p2'])
+    // A menu's action closes the menu, as every layout menu does.
+    expect(sent.menu).toBeNull()
+    expect(sent.revision).toBeGreaterThan(0)
+  })
+})
+
+/**
+ * The layout part with its view, the store answered by the scene; `newTab` is what a `+` opens. A marker shows while a
+ * tab's menu is open, as the shell draws the menu itself from `menu`.
+ */
+const host = () => {
+  const registry = createRegistry<IslandParams>()
+  registerDemoKinds(registry)
+  const part = makeLayoutPart({ registry, defaultDocument: emptyDocument, newTab: { kind: 'thread', params: { threadId: 't9' } } })
+  const view = makeLayoutView(registry)
+  const Host = Html.component({ name: 'TabStripHost', model: LayoutModel, message: LayoutMessage }).make({
+    init: $ => {
+      const started = part.layoutInit()
+      return $.set(started.model).run(...started.commands)
+    },
+    update: ($, message) => {
+      const next = part.layoutUpdate($.model, message)
+      return $.set(next.model).run(...next.commands)
+    },
+    view: (h, model) =>
+      view(h, model, {
+        wrap: message => message,
+        tabLabel: panel => (model.menu === `tab:${panel.id}` ? h.span.attr('data-menu-open', panel.id).children('menu') : null),
+      }),
+  })
+  return Host
+}
+
+/**
+ * Two groups side by side, thread tabs (a kind the host draws, so no body loads): `p0` in `g1` (focused), `p2` in `g3`
+ * at the right edge, and `p4` in the left sidebar's `g5`.
+ */
+const twoGroups = (): Layout => {
+  const first = Layouts.openPanel(emptyLayout, { kind: 'thread', params: { threadId: 't1' } })
+  const split = Layouts.openPanel(first, { kind: 'thread', params: { threadId: 't2' }, to: { _tag: 'Root', edge: 'right' } })
+  const docked = Layouts.openPanel(split, { kind: 'thread', params: { threadId: 't3' }, to: { _tag: 'Dock', side: 'left', index: 0 } })
+  return Layouts.focusGroup(docked, { group: 'g1' })
+}
+
+describe('strip controls', () => {
+  it.effect('opens a new tab in the group whose `+` was pressed, not in the focused one', () =>
+    Effect.gen(function* () {
+      const layout = twoGroups()
+      assert.strictEqual(layout.active, 'g1')
+      const s = yield* HtmlScene.make(host(), {})
+      const tabsIn = (group: string) => Locator.inside(Locator.attr('data-wb-tabs', group), Locator.attr('data-wb-tab'))
+      s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout, states: {} }, notice: '' }))
+        .expect(tabsIn('g3'))
+        .toHaveCount(1)
+        // Every strip and the sidebar's rail end with one, named for a tooltip.
+        .expect(Locator.attr('data-wb-new-tab', 'g1'))
+        .toHaveAttribute('data-tip', 'New tab')
+        .expect(Locator.attr('data-wb-new-tab', 'g5'))
+        .toExist()
+        .click(Locator.attr('data-wb-new-tab', 'g3'))
+        .resolve(FocusSelector, LayoutMessage.FocusedElement())
+        .expect(tabsIn('g3'))
+        .toHaveCount(2)
+        .expect(tabsIn('g1'))
+        .toHaveCount(1)
+    }),
+  )
+
+  it.effect('opens a tab’s menu on a right click and on the Menu key', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(host(), {})
+      const tab = (panel: string) => Locator.attr('data-wb-tab', panel)
+      s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout: twoGroups(), states: {} }, notice: '' }))
+        .expect(Locator.attr('data-menu-open'))
+        .toBeAbsent()
+        .fire(tab('p2'), 'contextmenu')
+        .expectDefaultPrevented()
+        .expect(Locator.attr('data-menu-open', 'p2'))
+        .toExist()
+        .keydown(tab('p0'), 'ContextMenu')
+        .expect(Locator.attr('data-menu-open', 'p0'))
+        .toExist()
+        .keydown(tab('p0'), 'F10', { shift: true })
+        .expect(Locator.attr('data-menu-open'))
+        .toBeAbsent()
+    }),
+  )
+})

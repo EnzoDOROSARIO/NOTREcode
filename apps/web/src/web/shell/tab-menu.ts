@@ -1,0 +1,161 @@
+import { Command, Component, Mount } from '@effect/ui'
+import type { Html } from '@effect/ui/html'
+import { Layouts, type Panel } from '@maocode/docklayout/tree'
+import { Effect, Schema } from 'effect'
+import { css } from '../design/css.ts'
+import { KernelClient } from '../kernel-client.ts'
+import { ShellLayout, shellKinds } from './shell-layout.ts'
+import { ShellMessage, type ShellModel } from './shell-model.ts'
+import type { TabFacts } from './tab-menu-view.ts'
+import { ThreadAct } from './thread-tab-act.ts'
+
+/**
+ * A tab's own menu (DSH's, owner round 4; `tab-menu-view.ts` draws it and says what it offers). A right click, Shift+F10
+ * or the Menu key on a tab opens it (`tab:<panel>` in the layout's `menu`); the shell reads what the menu needs to know of
+ * the tab, runs the page command an entry stands for, and keeps the field a thread tab's Edit title draws. The menu, its
+ * plan and the thread effects load with their first use: the page's entry carries only this.
+ */
+
+/** The menu's key in the layout's `menu`: the tab it is open for. */
+const menuPrefix = 'tab:'
+
+/** The tab a layout menu key names, when it is a tab's menu. */
+const openFor = (menu: string | null): string | undefined => (menu?.startsWith(menuPrefix) === true ? menu.slice(menuPrefix.length) : undefined)
+
+/** The thread a tab shows: the live panel's (a thread it just created) before the tab's params catch up. */
+const threadIdOf = (model: ShellModel, panel: Panel): string =>
+  panel.kind === shellKinds.thread ? model.threads[panel.id]?.threadView.threadId || ShellLayout.threadOf(panel) : ''
+
+/** What the menu needs to know of a tab: its thread, its pin, where its group is and what Close… would close. */
+const factsOf = (model: ShellModel, panel: Panel): TabFacts | null => {
+  const layout = model.panels.layout
+  const group = Layouts.groupOf(layout, panel.id)
+  if (group === undefined) return null
+  const threadId = threadIdOf(model, panel)
+  const closable = (id: string) => id !== panel.id && layout.panels[id]?.pinned !== true
+  const dock = Layouts.dockOf(layout, group.id)
+  return {
+    panel: panel.id,
+    threadId,
+    pinned: panel.pinned === true,
+    editable: threadId !== '' && dock === undefined,
+    othersClosable: group.panels.some(closable),
+    rightClosable: group.panels.slice(group.panels.indexOf(panel.id) + 1).some(closable),
+    place: dock ?? (Layouts.isFloating(layout, group.id) ? 'floating' : 'main'),
+    maximized: layout.maximized === group.id,
+  }
+}
+
+type H = Html.H<ShellMessage>
+
+/** ui-kit's Menu and its modal machinery load with the first menu a person opens, not with the page. */
+const TabMenuChild = Component.lazy('TabMenu', () => import('./tab-menu-view.ts').then(module => module.TabMenuView))
+
+/** The open tab's menu, against its tab; nothing while no tab's menu is open. */
+const view = (h: H, model: ShellModel) => {
+  const open = openFor(model.panels.menu)
+  const panel = open === undefined ? undefined : model.panels.layout.panels[open]
+  const facts = panel === undefined ? null : factsOf(model, panel)
+  if (facts === null) return null
+  return TabMenuChild(h, {
+    key: 'tab-menu',
+    props: { facts, submenu: model.tabSubmenu },
+    onEmit: event => {
+      switch (event._tag) {
+        case 'Ran':
+          return ShellMessage.RanTabMenu({ panel: facts.panel, command: event.command })
+        case 'ToggledSubmenu':
+          return ShellMessage.ToggledTabSubmenu({ submenu: event.value })
+        case 'Closed':
+          return ShellMessage.ClosedTabMenu({ panel: facts.panel })
+      }
+    },
+  })
+}
+
+const styles = {
+  title: css.class({
+    flex: 1,
+    width: '180px',
+    minWidth: 0,
+    minHeight: '24px',
+    paddingInline: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'sm',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+    touch: { fontSize: 'base' },
+  }),
+}
+
+/** Puts the caret in the title field with its text selected, as soon as the field is in the page. */
+const FocusTitle = Mount.make('FocusTabTitle', { args: {} }, node =>
+  Effect.sync(() => {
+    if (node instanceof HTMLInputElement) {
+      node.focus()
+      node.select()
+    }
+    return ShellMessage.MovedFocus()
+  }),
+)
+
+/**
+ * The field a thread tab's title becomes (Edit title), drawn by the layout in place of the title: Enter or leaving it
+ * renames the thread, Escape leaves the title as it was. Its own press and keys stay its own, so a drag or a tab key
+ * never starts from inside it.
+ */
+const titleField = (h: H, editing: { readonly panel: string; readonly value: string }) =>
+  h.input
+    .attr('type', 'text')
+    .class(styles.title)
+    .attr('data-tab-title-input', editing.panel)
+    .attr('aria-label', 'Edit title')
+    .value(editing.value)
+    .onMount(FocusTitle({}))
+    .on('pointerdown', ShellMessage.MovedFocus())
+    .on('input', ({ value }) => ShellMessage.TypedTabTitle({ value }))
+    .on(
+      'keydown',
+      ({ key }) => {
+        if (key === 'Enter') return ShellMessage.CommittedTabTitle()
+        if (key === 'Escape') return ShellMessage.CancelledTabTitle()
+        return undefined
+      },
+      { preventDefault: true },
+    )
+    .on('blur', ShellMessage.CommittedTabTitle())
+
+/**
+ * What a thread tab's menu does to its thread (`page.thread.rename`, `.mark`, `.copy`). The kernel calls and their
+ * Schemas load with the first one (`thread-tab-acts.ts`); a failure says so in a toast with the way to try again.
+ */
+class ActOnThread extends Command.Service<ActOnThread>()('shell/ActOnThread', {
+  args: { threadId: Schema.String, act: ThreadAct },
+  success: ShellMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId, act }) =>
+        Effect.promise(() => import('./thread-tab-acts.ts')).pipe(
+          Effect.flatMap(acts => acts.runThreadAct({ client, threadId, act })),
+          Effect.as(ShellMessage.MovedFocus()),
+        )
+    }),
+  )
+}
+
+/** The tab menu: its view, what it reads of a tab, the title field, and the Command its thread entries run. */
+export class TabMenu {
+  static readonly view = view
+  static readonly titleField = titleField
+  static readonly openFor = openFor
+  static readonly threadIdOf = threadIdOf
+  static readonly act = ActOnThread
+  static readonly layer = ActOnThread.layer
+}

@@ -1,0 +1,277 @@
+import { type Component, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Menu } from '@effect/ui-kit'
+import { Schema } from 'effect'
+import { classes, truncate } from '../design/common.ts'
+import { css } from '../design/css.ts'
+import { iconMasks } from '../icons.ts'
+import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
+
+/**
+ * A tab's menu as drawn (DSH's, owner round 4): Pin tab and Edit title, a thread's @Mention thread, Change status › and
+ * Copy ›, then Close tab, Close other tabs, Close tabs to the right, and Layout ›, each with its icon. Every entry runs a
+ * typed page command (`page.tab.*`, `page.thread.*`): the palette, WebMCP and a test run the same ones without a mouse.
+ * A tab that is not a thread offers what applies to any tab: Pin, Close… and Layout.
+ *
+ * DSH's "Show plugin in thread panel" and "Show in thread panel" are not here: maocode has no thread side panel to show
+ * a plugin or a thread in (a thread tab is the thread panel); Layout › moves a tab into a sidebar instead.
+ *
+ * A child of the shell root and a chunk of its own, loaded with the first menu a person opens, so ui-kit's Menu and its
+ * modal machinery stay out of the entry (`test/bundle-budget.test.ts`).
+ */
+
+/** What the menu needs to know of its tab, read by the shell (`tab-menu.ts`). */
+const TabFacts = Schema.Struct({
+  panel: Schema.String,
+  /** The thread the tab shows; `''` for a tab that is not a thread (or the new-thread page). */
+  threadId: Schema.String,
+  pinned: Schema.Boolean,
+  /** The title edits in place: a thread tab in a strip (a sidebar's rail shows a short label). */
+  editable: Schema.Boolean,
+  othersClosable: Schema.Boolean,
+  rightClosable: Schema.Boolean,
+  place: Schema.Literals(['main', 'floating', 'left', 'right']),
+  maximized: Schema.Boolean,
+})
+export type TabFacts = typeof TabFacts.Type
+
+const TabMenuProps = Schema.Struct({
+  facts: TabFacts,
+  /** The open submenu's row value, `''` for none. */
+  submenu: Schema.String,
+})
+
+const TabMenuEvents = UiSchema.TaggedEnum({ Ran: { command: PaletteCommand }, Closed: {}, ToggledSubmenu: { value: Schema.String } })
+const TabMenuMessage = UiSchema.TaggedEnum({ Picked: { value: Schema.String }, Closed: {}, ToggledSubmenu: { value: Schema.String } })
+
+interface Entry {
+  readonly value: string
+  readonly label: string
+  readonly icon: keyof typeof iconMasks
+  readonly disabled?: boolean
+  /** A submenu's own row has entries. */
+  readonly entries?: ReadonlyArray<Entry>
+}
+
+const statusEntries: ReadonlyArray<Entry> = [
+  { value: 'mark:done', label: 'Mark done', icon: 'circleCheck' },
+  { value: 'mark:undone', label: 'Mark not done', icon: 'circleCheck' },
+  { value: 'mark:unread', label: 'Mark unread', icon: 'mail' },
+  { value: 'mark:snooze-hour', label: 'Snooze for an hour', icon: 'clock' },
+  { value: 'mark:snooze-tomorrow', label: 'Snooze until tomorrow 9:00', icon: 'clock' },
+  { value: 'mark:wake', label: 'Wake now', icon: 'bell' },
+]
+
+const copyEntries: ReadonlyArray<Entry> = [
+  { value: 'copy:id', label: 'Copy thread ID', icon: 'copy' },
+  { value: 'copy:link', label: 'Copy thread link', icon: 'link' },
+]
+
+/** The Layout › entries the tab's group menu offers, for where the group is. */
+const layoutEntries = (facts: TabFacts): ReadonlyArray<Entry> => {
+  if (facts.place === 'left' || facts.place === 'right')
+    return [
+      { value: 'layout:toMain', label: 'Move to main area', icon: 'tab' },
+      facts.place === 'left'
+        ? { value: 'layout:toRight', label: 'Move to right sidebar', icon: 'panel' }
+        : { value: 'layout:toLeft', label: 'Move to left sidebar', icon: 'panel' },
+    ]
+  const floating = facts.place === 'floating'
+  return [
+    { value: 'layout:splitRight', label: 'Split right', icon: 'panel' },
+    { value: 'layout:splitDown', label: 'Split down', icon: 'panel' },
+    floating ? { value: 'layout:dock', label: 'Dock', icon: 'tab' } : { value: 'layout:float', label: 'Float', icon: 'expand' },
+    ...(floating ? [] : [{ value: 'layout:maximize', label: facts.maximized ? 'Restore' : 'Maximize', icon: 'expand' } satisfies Entry]),
+    { value: 'layout:zen', label: 'Zen mode', icon: 'expand' },
+    { value: 'layout:toLeft', label: 'Move to left sidebar', icon: 'panel' },
+    { value: 'layout:toRight', label: 'Move to right sidebar', icon: 'panel' },
+  ]
+}
+
+/** What the menu offers for the tab, section by section (a separator between two). */
+const sectionsOf = (facts: TabFacts): ReadonlyArray<ReadonlyArray<Entry>> => [
+  [
+    { value: facts.pinned ? 'unpin' : 'pin', label: facts.pinned ? 'Unpin tab' : 'Pin tab', icon: 'pin' },
+    ...(facts.editable ? [{ value: 'rename', label: 'Edit title', icon: 'pencil' } satisfies Entry] : []),
+  ],
+  ...(facts.threadId === ''
+    ? []
+    : [
+        [
+          { value: 'mention', label: '@Mention thread', icon: 'at' },
+          { value: 'status', label: 'Change status', icon: 'circleCheck', entries: statusEntries },
+          { value: 'copy', label: 'Copy', icon: 'copy', entries: copyEntries },
+        ] satisfies ReadonlyArray<Entry>,
+      ]),
+  [
+    { value: 'close', label: 'Close tab', icon: 'close' },
+    { value: 'close-others', label: 'Close other tabs', icon: 'close', disabled: !facts.othersClosable },
+    { value: 'close-right', label: 'Close tabs to the right', icon: 'close', disabled: !facts.rightClosable },
+  ],
+  [{ value: 'layout', label: 'Layout', icon: 'panel', entries: layoutEntries(facts) }],
+]
+
+/** The page command an entry runs for the tab; a submenu's own row (`status`, `copy`, `layout`, no option) runs none. */
+const commandOf = (facts: TabFacts, value: string): PaletteCommand | undefined => {
+  const [verb = '', option = ''] = value.split(':')
+  const tab = { panel: facts.panel }
+  const thread = { threadId: facts.threadId }
+  const run = (name: string, input: Schema.Json): PaletteCommand => ({ id: pageCommandId(name), input })
+  switch (verb) {
+    case 'pin':
+    case 'unpin':
+      return run('tab.pin', { ...tab, pinned: verb === 'pin' })
+    case 'rename':
+      return run('tab.rename', tab)
+    case 'mention':
+      return run('thread.mention', thread)
+    case 'close':
+      return run('tab.close', tab)
+    case 'close-others':
+      return run('tab.closeothers', tab)
+    case 'close-right':
+      return run('tab.closeright', tab)
+    case 'mark':
+      return option === '' ? undefined : run('thread.mark', { ...thread, mark: option })
+    case 'copy':
+      return option === '' ? undefined : run('thread.copy', { ...thread, what: option })
+    case 'layout':
+      return option === '' ? undefined : run('tab.layout', { ...tab, action: option })
+    default:
+      return undefined
+  }
+}
+
+const styles = {
+  // The menu floats in the top layer; until the kit has placed it (`--anchor-width` written) it sits at the viewport's
+  // corner, so it stays see-through and lets presses pass until then (the thread list's row menu does the same).
+  positioner: css.class({
+    margin: 0,
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    overflow: 'visible',
+    zIndex: 30,
+    '&:not([style*="--anchor-width"])': { opacity: 0, pointerEvents: 'none' },
+  }),
+  popup: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'px',
+    minWidth: '220px',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+    outline: 'none',
+  }),
+  entry: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.25,
+    minHeight: '32px',
+    paddingInline: 1.25,
+    borderRadius: 'md',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    userSelect: 'none',
+    outline: 'none',
+    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
+    '&[data-disabled]': { color: 'fg-subtle', cursor: 'default' },
+    phone: { minHeight: '44px' },
+  }),
+  label: css.class({ flex: 1, minWidth: 0 }),
+  separator: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
+}
+
+type MenuParts = Component.Headless.Parts<typeof Menu>
+
+const itemOf = (entry: Entry) =>
+  entry.disabled === true ? { value: entry.value, label: entry.label, disabled: true } : { value: entry.value, label: entry.label }
+
+const TabMenuDef = Html.component({
+  name: 'TabMenu',
+  props: TabMenuProps,
+  model: Schema.Struct({}),
+  message: TabMenuMessage,
+  events: TabMenuEvents,
+})
+
+export const TabMenuView = TabMenuDef.make({
+  init: () => ({}),
+  update: {
+    Picked: ($, { value }) => {
+      const command = commandOf($.props.facts, value)
+      return command === undefined ? $.model : $.emit(TabMenuEvents.Ran({ command }))
+    },
+    Closed: $ => $.emit(TabMenuEvents.Closed()),
+    ToggledSubmenu: ($, { value }) => $.emit(TabMenuEvents.ToggledSubmenu({ value })),
+  },
+  view: h => {
+    const props = h.props
+    const events = {
+      Picked: ({ value }: { readonly value: string }) => TabMenuMessage.Picked({ value }),
+      Highlighted: () => undefined,
+      RequestedQuery: () => undefined,
+      Settled: () => undefined,
+    }
+    const body = (entry: Entry) => [
+      h.span.class(iconMasks[entry.icon]).attr('aria-hidden', 'true'),
+      h.span.class(classes(styles.label, truncate)).children(entry.label),
+    ]
+    const item = (menu: MenuParts, entry: Entry) =>
+      menu
+        .item({ element: h.div, value: entry.value })
+        .class(styles.entry)
+        .attr('data-tab-menu-item', entry.value)
+        .children(...body(entry))
+    const submenu = (menu: MenuParts, row: Entry, entries: ReadonlyArray<Entry>) =>
+      Menu(h, {
+        key: `tab-menu-${row.value}`,
+        props: { open: props.submenu === row.value, items: entries.map(itemOf), parentItem: row.value },
+        onEmit: {
+          ...events,
+          RequestedOpen: () => TabMenuMessage.ToggledSubmenu({ value: row.value }),
+          RequestedClose: () => TabMenuMessage.ToggledSubmenu({ value: '' }),
+        },
+        view: (inner: MenuParts) =>
+          h.div.children(
+            menu
+              .item({ element: inner.submenuTrigger(h.div), value: row.value })
+              .class(styles.entry)
+              .attr('data-tab-menu-item', row.value)
+              .children(...body(row), h.span.class(iconMasks.chevron).attr('aria-hidden', 'true')),
+            inner
+              .positioner(h.div.class(styles.positioner))
+              .children(inner.popup(h.div.class(styles.popup)).children(...entries.map(entry => item(inner, entry)))),
+          ),
+      })
+    const row = (menu: MenuParts, entry: Entry) => (entry.entries === undefined ? item(menu, entry) : submenu(menu, entry, entry.entries))
+    const sections = sectionsOf(props.facts)
+    const anchor = `wb-tab-${props.facts.panel}`
+    return Menu(h, {
+      key: 'tab-menu',
+      // The shell gives the focus back itself (to the tab, or to what the entry opened, an edited title's field), so the
+      // kit's own return would take it from that field.
+      props: { open: true, id: 'tab-menu', triggerId: anchor, anchor, items: sections.flat().map(itemOf), side: 'bottom', align: 'start', finalFocus: false },
+      onEmit: { ...events, RequestedOpen: () => undefined, RequestedClose: () => TabMenuMessage.Closed() },
+      view: (menu: MenuParts) =>
+        menu.positioner(h.div.class(styles.positioner)).children(
+          menu
+            .popup(h.div.class(styles.popup))
+            .attr('aria-label', 'Tab actions')
+            .attr('data-tab-menu', props.facts.panel)
+            .children(
+              ...sections.flatMap((section, index) => [
+                ...(index === 0 ? [] : [menu.separator(h.div.class(styles.separator))]),
+                ...section.map(entry => row(menu, entry)),
+              ]),
+            ),
+        ),
+    })
+  },
+})

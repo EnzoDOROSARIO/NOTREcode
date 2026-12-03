@@ -343,6 +343,8 @@ export interface LayoutPartOptions<R> {
   readonly saveDelay?: number
   /** Every restored or applied layout passes through it before it is shown (see `LayoutOptions.upgrade`). */
   readonly upgrade?: (layout: Layout) => Layout
+  /** What a strip's `+` opens in its group (`RequestedNewTab`). Default: nothing, for a host that answers the `+` itself. */
+  readonly newTab?: { readonly kind: string; readonly params: Panel['params'] }
 }
 
 type Opened = Extract<LayoutMessage, { readonly _tag: 'OpenedPanel' }>
@@ -655,6 +657,17 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
             : undefined
         const layout = back === undefined ? closed : Layouts.activatePanel(closed, { panel: back })
         return commit({ ...model, menu: null }, layout, focusActiveTab(model, layout))
+      }
+      case 'ClosedTabs':
+        return commit({ ...model, menu: null }, Layouts.closeTabs(model.layout, message))
+      case 'PinnedTab':
+        return commit({ ...model, menu: null }, Layouts.pinPanel(model.layout, { panel: message.panel, pinned: message.pinned }), [
+          FocusSelector.make({ selector: tabSelector(message.panel, model.phone) }),
+        ])
+      case 'RequestedNewTab': {
+        const newTab = options.newTab
+        if (newTab === undefined || model.layout.groups[message.group] === undefined) return step(model)
+        return open(model, LayoutMessage.OpenedPanel({ kind: newTab.kind, params: newTab.params, to: { _tag: 'Center', group: message.group } }))
       }
       case 'ClickedRail': {
         const group = Layouts.groupOf(model.layout, message.panel)

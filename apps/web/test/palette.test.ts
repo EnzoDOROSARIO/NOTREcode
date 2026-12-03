@@ -198,7 +198,7 @@ describe('command palette rows', () => {
   })
 
   it('lists threads from threads.search only while there is a query', () => {
-    const rows = rowsOf({ query: 'other', hits: [hit('t2', 'Other thread')], context: { ...context, composerOpen: false } })
+    const rows = rowsOf({ query: 'other thread', hits: [hit('t2', 'Other thread')], context: { ...context, composerOpen: false } })
     assert.deepStrictEqual(
       rows.map(row => row.key),
       ['thread:t2'],

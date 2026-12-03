@@ -18,6 +18,7 @@ import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sectio
 import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-layout.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { ShellRead } from './shell-read.ts'
+import { TabMenu } from './tab-menu.ts'
 import { ThemePart } from './theme-part.ts'
 import { showThread, type ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPart } from './thread/thread-panel-part.ts'
 
@@ -31,7 +32,7 @@ import { showThread, type ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPa
 const newThreadChoiceKey = 'new'
 
 /** What every shell Command needs, provided once by the root: the page's connection and the layout's store. */
-export const shellCommands = Layer.mergeAll(ThreadPanelPart.layer, ThemePart.layer, ChromeParts.layer, layoutCommands)
+export const shellCommands = Layer.mergeAll(ThreadPanelPart.layer, ThemePart.layer, ChromeParts.layer, TabMenu.layer, layoutCommands)
 
 type ShellServices = Layer.Success<typeof shellCommands>
 type ShellCommand = Command.Command<ShellMessage | Component.Noop, ShellServices>
@@ -621,8 +622,48 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'GotPanelsMessage': {
         const drop = layout.helpers.droppedSource(model.panels, message.message)
         if (drop !== undefined && drop.source.kind === shellKinds.thread) return droppedThread(model, drop)
+        // A strip's `+` is New thread in that group: the command the shell's own New thread runs, with the group.
+        if (message.message._tag === 'RequestedNewTab') return runCommand(model, { id: pageCommandId('thread.new'), input: { group: message.message.group } })
         const next = layout.layoutUpdate(model.panels, message.message)
-        return step({ ...model, panels: next.model }, lifted(next.commands, toPanels))
+        // The tab menu's submenu goes with the menu it was open in.
+        const submenu = TabMenu.openFor(next.model.menu) === TabMenu.openFor(model.panels.menu) ? model.tabSubmenu : ''
+        return step({ ...model, panels: next.model, tabSubmenu: submenu }, lifted(next.commands, toPanels))
+      }
+      case 'RanTabMenu': {
+        // The caret goes back to the tab first; a command that moves it (a closed tab, an edited title) runs after.
+        const closed = layout.layoutUpdate(model.panels, LayoutMessage.ToggledMenu({ menu: null }))
+        const ran = runCommand({ ...model, panels: closed.model, tabSubmenu: '' }, message.command)
+        return step(ran.model, [...lifted(closed.commands, toPanels), MoveFocus.make({ selector: `#wb-tab-${message.panel}` }), ...ran.commands])
+      }
+      case 'ClosedTabMenu': {
+        if (TabMenu.openFor(model.panels.menu) !== message.panel) return step(model)
+        const closed = layout.layoutUpdate(model.panels, LayoutMessage.ToggledMenu({ menu: null }))
+        return step({ ...model, panels: closed.model, tabSubmenu: '' }, [
+          ...lifted(closed.commands, toPanels),
+          MoveFocus.make({ selector: `#wb-tab-${message.panel}` }),
+        ])
+      }
+      case 'ToggledTabSubmenu':
+        return step({ ...model, tabSubmenu: message.submenu })
+      case 'BeganTabTitle': {
+        const panel = model.panels.layout.panels[message.panel]
+        if (panel === undefined) return step(model)
+        return step({ ...model, tabTitle: { panel: panel.id, value: ShellRead.panelTitle(model, panel) ?? panel.title ?? '' } })
+      }
+      case 'TypedTabTitle':
+        return model.tabTitle === null ? step(model) : step({ ...model, tabTitle: { ...model.tabTitle, value: message.value } })
+      case 'CommittedTabTitle':
+        return committedTitle(model)
+      case 'CancelledTabTitle':
+        return model.tabTitle === null ? step(model) : step({ ...model, tabTitle: null }, [MoveFocus.make({ selector: `#wb-tab-${model.tabTitle.panel}` })])
+      // A new title shows at once: the thread list's titles are what a thread tab reads, and `threads.watch` confirms it.
+      case 'ActedOnThread': {
+        const act = message.act
+        const threadTitles =
+          act._tag === 'Rename'
+            ? model.threadTitles.map(thread => (thread.threadId === message.threadId ? { ...thread, title: act.title } : thread))
+            : model.threadTitles
+        return step({ ...model, threadTitles }, [TabMenu.act.make({ threadId: message.threadId, act })])
       }
       case 'GotIslandHostMessage':
         return islandAsked(model, message.message)
@@ -646,6 +687,22 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     if (typeof threadId !== 'string' || threadId === '') return step({ ...model, panels: settled.model })
     const input = drop.source.title === undefined ? { threadId, to: drop.to } : { threadId, title: drop.source.title, to: drop.to }
     return runCommand({ ...model, panels: settled.model }, { id: pageCommandId('thread.open'), input })
+  }
+
+  /**
+   * A thread tab's edited title renames the thread (`page.thread.rename`, the command an agent or the palette runs); a
+   * blank or unchanged title renames nothing. The caret goes back to the tab.
+   */
+  const committedTitle = (model: ShellModel): ShellStep => {
+    const editing = model.tabTitle
+    if (editing === null) return step(model)
+    const panel = model.panels.layout.panels[editing.panel]
+    const settled = step({ ...model, tabTitle: null }, [MoveFocus.make({ selector: `#wb-tab-${editing.panel}` })])
+    const threadId = panel === undefined ? '' : TabMenu.threadIdOf(model, panel)
+    const title = editing.value.trim()
+    if (panel === undefined || threadId === '' || title === '' || title === ShellRead.panelTitle(model, panel)) return settled
+    const ran = runCommand(settled.model, { id: pageCommandId('thread.rename'), input: { threadId, title } })
+    return step(ran.model, [...settled.commands, ...ran.commands])
   }
 
   const islandAsked = (model: ShellModel, message: IslandHostMessage): ShellStep =>
@@ -734,6 +791,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       accounts: {},
       harnesses: {},
       panels: panels.model,
+      tabSubmenu: '',
+      tabTitle: null,
       islandHost: {},
       settingsSections: SettingsSectionsPart.init(),
     }

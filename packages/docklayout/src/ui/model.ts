@@ -40,7 +40,7 @@ export const LayoutModel = Schema.Struct({
   failed: Schema.Record(Schema.String, Schema.String),
   gesture: Gesture,
   phone: Schema.Boolean,
-  /** `menu:<group>` (group actions) or `tabs:<group>` (every tab of a crowded strip). */
+  /** `menu:<group>` (group actions), `tabs:<group>` (every tab of a crowded strip) or `tab:<panel>` (a tab's own menu). */
   menu: Schema.NullOr(Schema.String),
   /** `false` until the saved layout was read (or there was none): nothing is saved before that. */
   restored: Schema.Boolean,
@@ -87,6 +87,14 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   PressedSource: { source: PanelSource, ...point },
   PressedTab: { panel: Schema.String, ...point, button: Schema.Number },
   ClosedTab: { panel: Schema.String },
+  /** Close other tabs (`others`) or Close tabs to the right (`right`) of this tab; pinned tabs stay. */
+  ClosedTabs: { panel: Schema.String, which: Schema.Literals(['others', 'right']) },
+  PinnedTab: { panel: Schema.String, pinned: Schema.Boolean },
+  /**
+   * The `+` after a strip's last tab: a new tab in that group. The layout opens `newTab` (`LayoutPartOptions`) there; a
+   * host with its own new-tab command (the shell's New thread) runs that instead.
+   */
+  RequestedNewTab: { group: Schema.String },
   /** Showing a tab focuses it: the click, the keyboard and the palette all land the caret on the tab. */
   ActivatedTab: { panel: Schema.String },
   FocusedGroup: { group: Schema.String },

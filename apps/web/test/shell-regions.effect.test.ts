@@ -34,7 +34,7 @@ const regions = {
   'shell.phone-lead': ['core:drawer-button'],
   'shell.threads': ['core:thread-list', 'core:sidebar-sections'],
   'shell.phone-landing': ['core:thread-list'],
-  'shell.overlays': ['core:settings', 'core:backlog', 'core:palette', 'core:shortcuts', 'core:dialog', 'core:tips'],
+  'shell.overlays': ['core:settings', 'core:backlog', 'core:palette', 'core:shortcuts', 'core:tab-menu', 'core:dialog', 'core:tips'],
   'shell.statusbar': ['core:status-row'],
 } as const
 

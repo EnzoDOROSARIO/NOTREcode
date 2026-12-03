@@ -36,6 +36,7 @@ import {
 import { SettingsSectionsMessage, SettingsSectionsModel } from './settings-sections-part.ts'
 import { ThemeMessage, ThemeModel } from './theme-part.ts'
 import { ThreadPanelMessage, ThreadPanelModel } from './thread/thread-panel-part.ts'
+import { ThreadAct } from './thread-tab-act.ts'
 
 /**
  * The Effect UI shell root's Model (`plans/work/effect-ui-phase4.md` §6): the same composed Model as `main.ts`'s Foldkit
@@ -127,6 +128,10 @@ export const ShellModel = Schema.Struct({
   accounts: EmptyModel,
   harnesses: EmptyModel,
   panels: LayoutModel,
+  /** The tab menu's open submenu (`status`, `copy`, `layout`), `''` for none: the menu itself is the layout's `tab:<panel>`. */
+  tabSubmenu: Schema.String,
+  /** A thread tab whose title is edited in place (its menu's Edit title), and the text typed so far. */
+  tabTitle: Schema.NullOr(Schema.Struct({ panel: Schema.String, value: Schema.String })),
   islandHost: EmptyModel,
   settingsSections: SettingsSectionsModel,
 })
@@ -211,6 +216,18 @@ export const ShellMessage = UiSchema.TaggedEnum({
   GotAccountsMessage: { message: AccountsMessage },
   GotHarnessesMessage: { message: HarnessesMessage },
   GotPanelsMessage: { message: LayoutMessage },
+  /** An entry of a tab's menu (`shell/tab-menu-view.ts`): the page command it stands for, run as a palette row runs one. */
+  RanTabMenu: { panel: Schema.String, command: PaletteCommand },
+  ToggledTabSubmenu: { submenu: Schema.String },
+  /** The tab menu closed without a pick (Escape, a press outside): the caret goes back to its tab. */
+  ClosedTabMenu: { panel: Schema.String },
+  /** Edit title: the tab's title becomes a field; Enter (or leaving it) renames the thread, Escape leaves it as it was. */
+  BeganTabTitle: { panel: Schema.String },
+  TypedTabTitle: { value: Schema.String },
+  CommittedTabTitle: {},
+  CancelledTabTitle: {},
+  /** A thread tab's Edit title, Change status › or Copy ›, from `page.thread.rename`, `.mark` or `.copy`. */
+  ActedOnThread: { threadId: Schema.String, act: ThreadAct },
   GotIslandHostMessage: { message: IslandHostMessage },
   GotSettingsSectionsMessage: { message: SettingsSectionsMessage },
 })
