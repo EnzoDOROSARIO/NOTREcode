@@ -4,27 +4,51 @@ import { click, openSession, platform, seeAttached, seeVisible, webmcpBrowser, t
 import { pairedTools } from './paired-page.ts'
 
 /**
- * QA 2026-11-30 row 7: at 390 px the paired strip took 119 px (14 % of the screen), printed the whole pairing id and
- * offered one control that ended the pairing, so a driver that needed a single call kept a header block on screen.
+ * The paired strip as Chrome's "being controlled" bar, designed (owner round 11, r11-img9): a glyph, one sentence, who
+ * paired, a countdown, Revoke as a quiet button and × to hide, and no raw pairing id on screen.
  *
- * The strip is now one row: the state in five words, a control that copies the id, and Hide. Hiding leaves the tab
- * paired and folds the strip into a chip; revoking moved behind that chip, one press further from a mis-tap.
+ * QA 2026-11-30 row 7 still holds on a phone: the strip is one row, the id is one copy away, and Hide folds the strip
+ * into a chip that leaves the tab paired, with Revoke one press further behind it.
  */
+const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
+const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/u
 
-describe('webmcp: the paired strip is one line on a phone', () => {
+describe('webmcp: the paired strip', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws one compact row that copies the id and hides to a chip without ending the pairing',
+      'says an agent can drive the page, counts down, hides the id behind a copy, and revokes from a quiet button',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), { browserArgs: webmcpBrowser })
+          const wide = yield* open(desktop)
+          const paired = yield* pairedTools(wide, desktop)
+          const bar = wide.locator('[data-webmcp-pairing]')
+          yield* seeVisible(wide, '[data-webmcp-pairing] [data-webmcp-participant]')
+          const words = yield* Effect.promise(() => bar.innerText())
+          assert.include(words, 'An agent can drive this page')
+          const idBox = yield* Effect.promise(() => wide.locator('#webmcp-pairing-id').boundingBox())
+          assert.isAtMost(idBox?.width ?? 0, 1, 'the pairing id is kept for screen readers and copies, not printed on the bar')
+          assert.notMatch(words.replace(yield* Effect.promise(() => wide.locator('#webmcp-pairing-id').innerText()), ''), uuid)
+          yield* Effect.promise(() =>
+            wide.waitForFunction(() => /^\d:\d\d$/u.test(document.querySelector('[data-webmcp-countdown]')?.textContent ?? ''), undefined, { timeout: 5_000 }),
+          )
+          const left = yield* Effect.promise(() => wide.locator('[data-webmcp-countdown]').innerText())
+          assert.match(left, /^[0-5]:\d\d$/u, `the countdown reads the minutes left (${left})`)
+          const barHeight = (yield* Effect.promise(() => bar.boundingBox()))?.height ?? 0
+          assert.isAtMost(barHeight, 40, `the bar is one quiet row on a desk (${barHeight}px)`)
+          yield* paths.shoot(wide, 'chrome/webmcp-01-paired-desktop.png')
+          yield* click(wide, 'button', 'Revoke WebMCP')
+          yield* Effect.promise(() => wide.locator('[data-webmcp-pairing]').waitFor({ state: 'detached' }))
+          assert.isTrue((yield* paired.call('page.state')).isError, 'Revoke ends the pairing')
+          yield* Effect.promise(() => wide.close())
+
           const page = yield* open(phone)
           const { call, pairing } = yield* pairedTools(page, phone)
           const strip = page.locator('[data-webmcp-pairing]')
           const stripHeight = (yield* Effect.promise(() => strip.boundingBox()))?.height ?? 0
           assert.isAtMost(stripHeight, 56, `the paired strip is one row at 390 px, not a header block (${stripHeight}px)`)
-          yield* paths.shoot(page, 'webmcp-strip-phone-01-paired.png')
+          yield* paths.shoot(page, 'chrome/webmcp-01-paired-phone.png')
 
           // The id is what a driver passes to `mao page`: the row keeps it in the page and copies it from one control.
           yield* seeAttached(page, '#webmcp-pairing-id')
@@ -37,7 +61,7 @@ describe('webmcp: the paired strip is one line on a phone', () => {
           yield* click(page, 'button', 'Hide')
           yield* seeVisible(page, '[data-webmcp-chip]')
           assert.isFalse((yield* call('page.state')).isError, 'hiding the strip does not end the pairing')
-          yield* paths.shoot(page, 'webmcp-strip-phone-02-hidden.png')
+          yield* paths.shoot(page, 'chrome/webmcp-02-hidden-phone.png')
 
           // Revoking is behind the chip: one press opens it, the next ends the pairing.
           yield* click(page, 'button', 'WebMCP paired')
@@ -48,8 +72,8 @@ describe('webmcp: the paired strip is one line on a phone', () => {
           yield* Effect.promise(() => page.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // Justified: one dev process and one Chromium, opened once; the block drives the strip and one tool call.
-      120_000,
+      // Justified: one dev process and one Chromium, two pairings (desk, phone), each driving the strip and a tool call.
+      180_000,
     )
   })
 })

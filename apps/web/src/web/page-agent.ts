@@ -254,7 +254,7 @@ export const pageAgent = (options: {
       /** The render clock: a Model change bumps the render revision whether a page action, a server push or a reply caused it. */
       const watchRenders = Effect.forever(nextFrame().pipe(Effect.andThen(note), Effect.ignore)).pipe(Effect.timeout(Duration.millis(remaining)))
       return Stream.concat(
-        Stream.make(options.messages.WebMcpPaired({ id: pairing, origin, participant: opened.participant })),
+        Stream.make(options.messages.WebMcpPaired({ id: pairing, origin, participant: opened.participant, expiresAt: opened.expiresAt })),
         Stream.merge(Stream.fromQueue(dispatched), Stream.merge(Stream.fromEffect(watchRenders).pipe(Stream.drain), work)),
       )
     }).pipe(

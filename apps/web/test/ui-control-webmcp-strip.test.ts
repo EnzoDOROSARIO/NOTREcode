@@ -21,7 +21,7 @@ const place = webPlaceOf('http://127.0.0.1:7340/threads?thread=t1')
 const paired = (): ShellModel => ({
   ...bootModel(),
   webmcpRequested: true,
-  webmcpPairing: { id: 'pair-1', origin: 'http://127.0.0.1:7340', participant: 'mao' },
+  webmcpPairing: { id: 'pair-1', origin: 'http://127.0.0.1:7340', participant: 'mao', expiresAt: 1_766_000_300_000 },
   webmcpError: '',
 })
 

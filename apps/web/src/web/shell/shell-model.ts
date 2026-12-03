@@ -49,7 +49,8 @@ const ThreadTitle = Schema.Struct({ threadId: Schema.String, title: Schema.Strin
 export const ShellModel = Schema.Struct({
   status: Schema.String,
   webmcpRequested: Schema.Boolean,
-  webmcpPairing: Schema.NullOr(Schema.Struct({ id: Schema.String, origin: Schema.String, participant: Schema.String })),
+  /** The tab's pairing, with the moment the server ends it (epoch ms), which the strip counts down to. */
+  webmcpPairing: Schema.NullOr(Schema.Struct({ id: Schema.String, origin: Schema.String, participant: Schema.String, expiresAt: Schema.Number })),
   webmcpError: Schema.String,
   /** The person folded the WebMCP strip into its chip: the pairing continues, the row is out of the way. */
   webmcpHidden: Schema.Boolean,
@@ -149,7 +150,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   DialogAnswered: { error: Schema.String },
   ReceivedStatus: { status: Schema.String },
   WebMcpPairRequested: {},
-  WebMcpPaired: { id: Schema.String, origin: Schema.String, participant: Schema.String },
+  WebMcpPaired: { id: Schema.String, origin: Schema.String, participant: Schema.String, expiresAt: Schema.Number },
   /** The strip's own controls: they move shell state so a page command, a click and a driver reach the same update. */
   WebMcpHid: {},
   WebMcpShown: {},
