@@ -82,7 +82,7 @@ const checkOverflow = (page: Page, name: string) =>
 describe('web: contributed panel discovery and shell slot budgets', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'opens registered panels by keyboard and keeps excess header and status actions behind overflow at desktop and phone widths',
+      'opens registered panels by keyboard, keeps excess header actions behind overflow and draws every status item at desktop and phone widths',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }, { text: ['Done.'] }]), {
@@ -145,10 +145,11 @@ describe('web: contributed panel discovery and shell slot budgets', () => {
               yield* Effect.promise(() => expect(page.locator(`[data-wb-slot="thread.header.actions"] ${overflow}`)).toHaveAttribute('aria-expanded', 'false'))
             }
             yield* openThreads(page, viewport)
-            const status = yield* checkOverflow(page, 'statusbar.items')
-            yield* shoot('03-status-overflow')
-            yield* Effect.promise(() => status.toggle.press('Escape'))
-            yield* Effect.promise(() => expect(page.locator(`[data-wb-slot="statusbar.items"] ${overflow}`)).toHaveAttribute('aria-expanded', 'false'))
+            // The status row draws every item and wraps: a `⋯` there folded chips that draw nothing at rest (owner round 9).
+            const status = page.locator('[data-wb-slot="statusbar.items"]')
+            yield* Effect.promise(() => expect(status.locator('[data-wb-slot-item^="palette-proof."] button:visible')).toHaveCount(5))
+            yield* Effect.promise(() => expect(status.locator(overflow)).toHaveCount(0))
+            yield* shoot('03-status-inline')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])

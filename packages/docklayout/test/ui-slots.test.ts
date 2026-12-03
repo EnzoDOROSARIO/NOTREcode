@@ -11,10 +11,10 @@ import { emptyDocument, labelBody, layoutHost } from './ui-host.ts'
 
 /** `slots.test.ts` on the Effect UI layout part: the same slot budgets, drawn by the part's view in a scene. */
 
-const testSlot = (name: string, item?: string, phone = false) =>
+const testSlot = (name: string, item?: string, phone = false, ranks: ReadonlyArray<number> = [5, 1, 4, 2, 3]) =>
   Effect.gen(function* () {
     const registry = createRegistry<IslandParams>()
-    for (const rank of [5, 1, 4, 2, 3]) {
+    for (const rank of ranks) {
       registry.registerSlotItem({
         slot: name,
         id: `item-${rank}`,
@@ -33,38 +33,65 @@ const testSlot = (name: string, item?: string, phone = false) =>
 
 const item = (rank: number) => Locator.attr('data-wb-slot-item', `item-${rank}`)
 const overflow = Locator.attr('data-wb-slot-overflow')
+const menu = Locator.attr('data-wb-slot-menu')
 
 describe('docked slot budgets', () => {
-  // The status bar keeps three; the thread header three on a phone (five on a wide page, below).
-  for (const [name, phone] of [
-    ['statusbar.items', false],
-    ['thread.header.actions', true],
-  ] as const) {
-    it.effect(`keeps the first three ordered ${name} items inline${phone ? ' on a phone' : ''} and lazily mounts the rest`, () =>
-      Effect.gen(function* () {
-        const s = yield* testSlot(name, undefined, phone)
-        s.expect(item(1))
-          .toExist()
-          .expect(item(2))
-          .toExist()
-          .expect(item(4))
-          .toExist()
-          .expect(item(3))
-          .toBeAbsent()
-          .expect(item(5))
-          .toBeAbsent()
-          .click(overflow)
-          .expect(item(3))
-          .toExist()
-          .expect(item(5))
-          .toExist()
-          .click(overflow)
-          .resolve(FocusSelector, LayoutMessage.FocusedElement())
-          .expect(item(5))
-          .toBeAbsent()
-      }),
-    )
-  }
+  // The thread header keeps three on a phone (five on a wide page, below).
+  it.effect('keeps the first three ordered thread.header.actions items inline on a phone and lazily mounts the rest', () =>
+    Effect.gen(function* () {
+      const s = yield* testSlot('thread.header.actions', undefined, true)
+      s.expect(item(1))
+        .toExist()
+        .expect(item(2))
+        .toExist()
+        .expect(item(4))
+        .toExist()
+        .expect(item(3))
+        .toBeAbsent()
+        .expect(item(5))
+        .toBeAbsent()
+        .click(overflow)
+        .expect(item(3))
+        .toExist()
+        .expect(item(5))
+        .toExist()
+        .click(overflow)
+        .resolve(FocusSelector, LayoutMessage.FocusedElement())
+        .expect(item(5))
+        .toBeAbsent()
+    }),
+  )
+
+  // Owner round 9: the status bar's `⋯` folded the chips that draw nothing at rest (no update, nothing kept awake) and
+  // opened on an empty menu. Every status item is drawn in the row, which wraps; an item with nothing to say takes no room.
+  it.effect('draws every statusbar.items item in the row, with no overflow menu', () =>
+    Effect.gen(function* () {
+      const s = yield* testSlot('statusbar.items', undefined, false, [7, 1, 6, 4, 2, 5, 3])
+      for (const rank of [1, 2, 3, 4, 5, 6, 7]) s.expect(item(rank)).toExist()
+      s.expect(overflow).toBeAbsent()
+      const phone = yield* testSlot('statusbar.items', undefined, true, [7, 1, 6, 4, 2, 5, 3])
+      phone.expect(item(7)).toExist().expect(overflow).toBeAbsent()
+    }),
+  )
+
+  // The menu drew the items from the fourth on whatever the budget: five inline on a wide page put the fourth and fifth
+  // in the row and in the menu at once.
+  it.effect('opens the wide thread header overflow on exactly the items past the five it keeps', () =>
+    Effect.gen(function* () {
+      const s = yield* testSlot('thread.header.actions', undefined, false, [7, 1, 6, 4, 2, 5, 3])
+      s.expect(item(5)).toExist().expect(item(6)).toBeAbsent().click(overflow)
+      s.expect(Locator.inside(menu, item(6)))
+        .toExist()
+        .expect(Locator.inside(menu, item(7)))
+        .toExist()
+        .expect(Locator.inside(menu, item(4)))
+        .toBeAbsent()
+        .expect(Locator.inside(menu, item(5)))
+        .toBeAbsent()
+        .expect(item(5))
+        .toHaveCount(1)
+    }),
+  )
 
   it.effect('keeps five thread header items inline on a wide page', () =>
     Effect.gen(function* () {
