@@ -370,7 +370,7 @@ Resume here: F1 (lead); F2, F3 and the F4 audit delegated.
 | G1    | ○     | | Side areas hold two stacked groups; a drop on a side area's top or bottom half splits it (helper). |
 | G2    | ◐     | `r7-g2` | The thread list's New thread row draws only on a phone (no sidebar head there); a wide page starts a thread from the head. |
 | G3    | ◐     | `r9-g3` | See I6. |
-| G4    | ○     | | DSH's Agent directory in its own plugin (helper). |
+| G4    | ◐     | `r9-g4` | DSH's agent directory in the new `plugins/agents` (agents.save / enable / remove / threads / events; agents stay in `agent-loop.agents`): list, editor with Settings / Threads / Events, icon glyphs, six colours, brief, model, effort, tool preset; Start thread runs the agent (proven by `agents.threads`). Open: a new agent gets the loop's default tools, not `@default`'s. |
 | G5    | ○     | | DSH's Agent toolkit in its own plugin (helper). |
 | G6    | ○     | | DSH's Settings, plugin-rendered sections and shared parts, a tab by default (after W0's contracts land). |
 
