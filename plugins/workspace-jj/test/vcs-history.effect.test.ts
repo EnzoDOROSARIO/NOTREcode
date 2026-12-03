@@ -7,7 +7,6 @@ import { vcsHistoryPanel } from '../src/ui-metadata.ts'
 import VcsHistoryIsland, {
   LoadLog,
   LoadRoots,
-  AskAbandon,
   ReachEnd,
   ReadPatch,
   RunRewrite,
@@ -20,6 +19,7 @@ import VcsHistoryIsland, {
   relativeAge,
 } from '../src/ui/vcs-history.ts'
 import { dragTypes } from '../src/ui/revision-rows.ts'
+import { RewriteConfirm } from '../src/ui/rewrite-confirm.ts'
 import type { VcsKind, VcsLandmark, VcsRevision } from '../src/vcs-contracts.ts'
 import { layoutGraph } from '../src/vcs-graph.ts'
 
@@ -146,6 +146,22 @@ describe('History panel', () => {
     assert.deepStrictEqual(Object.keys(VcsHistoryIsland.urlParams?.fields ?? {}), ['threadId', 'revision'])
   })
 
+  it('the inline confirm: Abandon asks in the danger tone, a new bookmark or a history-neutral write runs at once, a no-op refuses', () => {
+    const revisions = logOf('jj').revisions
+    const abandon = RewriteConfirm.preview(revisions, { _tag: 'Abandon', revision: 'bbbbbbbb' })
+    assert.deepInclude(abandon, { kind: 'abandon', tone: 'danger', verb: 'Abandon', summary: 'Abandon bbbb' })
+    assert.isNull(RewriteConfirm.preview(revisions, { _tag: 'Bookmark', name: 'fresh', revision: 'bbbbbbbb' }))
+    assert.isNull(RewriteConfirm.preview(revisions, { _tag: 'Edit', revision: 'bbbbbbbb' }))
+    assert.strictEqual(RewriteConfirm.preview(revisions, { _tag: 'Bookmark', name: 'main', revision: 'kkkkkkkk' }), 'main already points at kkkk.')
+    assert.deepInclude(RewriteConfirm.preview(revisions, { _tag: 'Bookmark', name: 'feat-a', revision: 'kkkkkkkk' }), {
+      summary: 'Move feat-a backwards to kkkk',
+    })
+    assert.deepInclude(RewriteConfirm.preview(revisions, { _tag: 'Bookmark', name: 'feat-a', revision: 'bbbbbbbb' }), {
+      summary: 'Move feat-a sideways to bbbb',
+    })
+    assert.strictEqual(RewriteConfirm.anchor({ _tag: 'Rebase', revision: 'aaaaaaaa', onto: 'bbbbbbbb', what: 'branch' }), 'bbbbbbbb')
+  })
+
   it('ages read as DSH writes them', () => {
     assert.deepStrictEqual(
       [0, 59, 60, 59 * 60, 60 * 60, 23 * 3600, 24 * 3600, 29 * 86_400, 40 * 86_400, 400 * 86_400].map(seconds => relativeAge(now, now - seconds * 1000)),
@@ -167,10 +183,12 @@ describe('History panel on Effect UI', () => {
       s.expect(Locator.attr('data-workspace', 'web-ux')).toHaveText('web-ux')
       s.expect(Locator.inside(row('wwwwwwww'), Locator.attr('data-description'))).toHaveText('wip · No changes')
       s.expect(Locator.inside(row('wwwwwwww'), Locator.attr('data-age'))).toHaveText('1m')
-      // Bookmarks: the local one boxed, the remote one dashed with its remote.
+      // Bookmarks (owner round 11): one badge per name, `main` with a marker for the remote that holds it here too.
       s.expect(Locator.attr('data-bookmark', 'main')).toHaveText('main')
-      s.expect(Locator.attr('data-bookmark', 'main@origin')).toHaveAttribute('data-remote', 'origin')
-      s.expect(Locator.attr('data-bookmark', 'feat-a@origin')).toExist()
+      s.expect(Locator.attr('data-bookmark', 'main')).toHaveAttribute('data-remotes', 'origin')
+      s.expect(Locator.attr('data-bookmark', 'main@origin')).toBeAbsent()
+      s.expect(Locator.attr('data-bookmark', 'feat-a')).toHaveAttribute('data-remotes', 'origin')
+      s.expect(Locator.attr('data-bookmark')).toHaveCount(2)
       // The lanes: the trunk in lane 0, the merge's two sides in two lanes.
       s.expect(Locator.attr('data-graph-lane')).toHaveCount(6)
       s.check(() => {
@@ -323,7 +341,7 @@ describe('History panel on Effect UI', () => {
     }),
   )
 
-  it.effect('story: Rebase branch onto… takes the next row pressed; Abandon… asks the page dialog first', () =>
+  it.effect('story: Rebase branch onto… takes the next row pressed, then asks under it; Abandon… asks under its row', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(VcsHistoryNoDeps, {})
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
@@ -332,23 +350,25 @@ describe('History panel on Effect UI', () => {
         .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
       s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'aaaaaaaa', x: 0, y: 0 })).send(VcsHistoryMessage.PickedRowAction({ action: 'rebase' }))
       assert.strictEqual(s.model.picking, 'aaaaaaaa')
-      s.send(VcsHistoryMessage.ClickedRow({ changeId: 'bbbbbbbb' })).expectExact(
+      s.send(VcsHistoryMessage.ClickedRow({ changeId: 'bbbbbbbb' }))
+      assert.isNull(s.model.picking)
+      assert.deepStrictEqual(s.model.pending, { _tag: 'Rebase', revision: 'aaaaaaaa', onto: 'bbbbbbbb', what: 'branch' })
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.send(VcsHistoryMessage.ConfirmedRewrite()).expectExact(
         RunRewrite.make({ root, rewrite: { _tag: 'Rebase', revision: 'aaaaaaaa', onto: 'bbbbbbbb', what: 'branch' } }),
       )
-      assert.isNull(s.model.picking)
+      assert.isNull(s.model.pending)
       s.resolve(RunRewrite, VcsHistoryMessage.RewriteFailed({ problem: { message: 'conflict', hint: '' } }))
-      s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'bbbbbbbb', x: 0, y: 0 }))
-        .send(VcsHistoryMessage.PickedRowAction({ action: 'abandon' }))
-        .expectExact(AskAbandon.make({ changeId: 'bbbbbbbb', label: 'bbbb “fix: b”' }))
-      s.resolve(AskAbandon, VcsHistoryMessage.AnsweredAbandon({ changeId: 'bbbbbbbb', confirmed: true })).expectExact(
-        RunRewrite.make({ root, rewrite: { _tag: 'Abandon', revision: 'bbbbbbbb' } }),
-      )
+      s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'bbbbbbbb', x: 0, y: 0 })).send(VcsHistoryMessage.PickedRowAction({ action: 'abandon' }))
+      assert.deepStrictEqual(s.model.pending, { _tag: 'Abandon', revision: 'bbbbbbbb' })
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.send(VcsHistoryMessage.ConfirmedRewrite()).expectExact(RunRewrite.make({ root, rewrite: { _tag: 'Abandon', revision: 'bbbbbbbb' } }))
       s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).expectHas(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }))
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
     }),
   )
 
-  it.effect('story: a dropped bookmark, tag or revision moves onto the row; a drop that changes nothing does nothing', () =>
+  it.effect('story: a dropped bookmark or revision asks under the row, then moves; a drop that changes nothing does nothing', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(VcsHistoryNoDeps, {})
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
@@ -361,21 +381,72 @@ describe('History panel on Effect UI', () => {
       s.send(VcsHistoryMessage.Dropped({ changeId: 'kkkkkkkk', data: { [dragTypes.bookmark]: 'main' } }))
       assert.isNull(s.model.dropOver)
       s.expectNone()
-      s.send(VcsHistoryMessage.Dropped({ changeId: 'aaaaaaaa', data: { [dragTypes.bookmark]: 'main' } })).expectExact(
-        RunRewrite.make({ root, rewrite: { _tag: 'Bookmark', name: 'main', revision: 'aaaaaaaa' } }),
-      )
+      s.send(VcsHistoryMessage.Dropped({ changeId: 'aaaaaaaa', data: { [dragTypes.bookmark]: 'main' } }))
+      assert.deepStrictEqual(s.model.pending, { _tag: 'Bookmark', name: 'main', revision: 'aaaaaaaa' })
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.send(VcsHistoryMessage.ConfirmedRewrite()).expectExact(RunRewrite.make({ root, rewrite: { _tag: 'Bookmark', name: 'main', revision: 'aaaaaaaa' } }))
       s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).expectHas(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }))
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      // A tag no listed revision holds yet is created, not moved: it runs at once.
       s.send(VcsHistoryMessage.Dropped({ changeId: 'bbbbbbbb', data: { [dragTypes.tag]: 'v1' } })).expectExact(
         RunRewrite.make({ root, rewrite: { _tag: 'Tag', name: 'v1', revision: 'bbbbbbbb' } }),
       )
       s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).expectHas(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }))
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
-      s.send(VcsHistoryMessage.Dropped({ changeId: 'bbbbbbbb', data: { [dragTypes.revision]: 'aaaaaaaa' } })).expectExact(
+      s.send(VcsHistoryMessage.Dropped({ changeId: 'bbbbbbbb', data: { [dragTypes.revision]: 'aaaaaaaa' } }))
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.send(VcsHistoryMessage.ConfirmedRewrite()).expectExact(
         RunRewrite.make({ root, rewrite: { _tag: 'Rebase', revision: 'aaaaaaaa', onto: 'bbbbbbbb', what: 'branch' } }),
       )
       s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).expectHas(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }))
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+    }),
+  )
+
+  it.effect('scene: a dragged revision shows the rebase in words under the target row; Cancel and Escape run nothing, the verb rebases', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.drop(row('bbbbbbbb'), { data: { [dragTypes.revision]: 'aaaaaaaa' } })
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.expectNone()
+      const card = Locator.inside(row('bbbbbbbb'), Locator.attr('data-vcs-confirm-rewrite', 'rebase'))
+      s.expect(card).toHaveText(/Rebase branch.*from.*aaaa · feat: a.*onto.*bbbb · fix: b/)
+      s.expect(card).toHaveText(/Jujutsu will rebase this revision and its descendants/)
+      // `jj rebase -b aaaa -d bbbb` moves `(bbbb..aaaa)::`: `feat: a`, the merge and the working copy above it, never the trunk.
+      s.expect(Locator.inside(card, Locator.attr('data-vcs-moving', '3'))).toHaveText(/wip.*wwww.*merge a and b.*mmmm.*feat: a.*aaaa/)
+      s.expect(Locator.attr('data-confirming', 'true')).toHaveAttribute('data-vcs-revision', 'bbbbbbbb')
+      s.click(Locator.attr('data-vcs-action', 'cancel-rewrite'))
+      s.expectNone()
+      s.expect(Locator.attr('data-vcs-confirm-rewrite')).toBeAbsent()
+      s.drop(row('bbbbbbbb'), { data: { [dragTypes.revision]: 'aaaaaaaa' } })
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.keydown(Locator.attr('data-vcs-action', 'confirm-rewrite'), 'Escape')
+      s.expectNone()
+      s.expect(Locator.attr('data-vcs-confirm-rewrite')).toBeAbsent()
+      // Onto one of its own revisions: nothing to ask, the panel says why.
+      s.drop(row('mmmmmmmm'), { data: { [dragTypes.revision]: 'aaaaaaaa' } })
+      s.expectNone()
+      s.expect(Locator.attr('data-vcs-notice')).toHaveText(/cannot be rebased onto one of its own revisions/)
+      s.drop(row('bbbbbbbb'), { data: { [dragTypes.revision]: 'aaaaaaaa' } })
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.click(Locator.attr('data-vcs-action', 'confirm-rewrite'))
+      s.expectExact(RunRewrite.make({ root, rewrite: { _tag: 'Rebase', revision: 'aaaaaaaa', onto: 'bbbbbbbb', what: 'branch' } }))
+      s.expect(Locator.attr('data-vcs-confirm-rewrite')).toBeAbsent()
+      s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+    }),
+  )
+
+  it.effect('scene: a dragged bookmark says where it moves from and to, and which way, before it moves', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.drop(row('aaaaaaaa'), { data: { [dragTypes.bookmark]: 'main' } })
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.inside(row('aaaaaaaa'), Locator.attr('data-vcs-confirm-rewrite', 'bookmark'))).toHaveText(
+        /Move bookmark “main”.*from.*kkkk · base.*onto.*aaaa · feat: a.*Move main forwards to aaaa/,
+      )
+      s.click(Locator.attr('data-vcs-action', 'confirm-rewrite'))
+      s.expectExact(RunRewrite.make({ root, rewrite: { _tag: 'Bookmark', name: 'main', revision: 'aaaaaaaa' } }))
+      s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
     }),
   )
 

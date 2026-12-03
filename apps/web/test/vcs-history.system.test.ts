@@ -154,7 +154,9 @@ describe('Version control panel', () => {
             assert.isAtLeast(rows, 9)
             for (const workspace of ['default', 'web-ux', 'agent-web-ux-c8-views'])
               assert.strictEqual(yield* Effect.promise(() => panel.locator(`[data-workspace="${workspace}"]`).count()), 1, workspace)
-            assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-bookmark="main@origin"][data-remote="origin"]').count()), 1)
+            // Owner round 11: `main`, `main@git` and `main@origin` on one revision are one badge, marked as on origin.
+            assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-bookmark="main"][data-remotes="origin"]').count()), 1)
+            assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-bookmark="main@origin"], [data-bookmark="main@git"]').count()), 0)
             assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-bookmark="r3-c7-rail"]').count()), 1)
             assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-bookmark="sb-5-chip-menu"]').count()), 1)
             // An empty working copy reads as DSH's muted "· No changes", and every row has its age.
@@ -209,11 +211,43 @@ describe('Version control panel', () => {
               yield* Effect.promise(() => panel.locator('[data-vcs-draft="bookmark"] input').fill('picked-by-menu'))
               yield* Effect.promise(() => panel.locator('[data-vcs-action="save-draft"]').click())
               yield* seeVisible(page, `${panelIn(scope)} [data-bookmark="picked-by-menu"]`, 30_000)
-              // Owner round 8 (item 3): a bookmark dragged onto another revision moves there (`vcs.bookmark.set`).
+              // Owner round 8 (item 3) and round 11: a bookmark dragged onto another revision asks under that row, in
+              // words, and moves there (`vcs.bookmark.set`) only once confirmed.
               const destination = panel.locator('[data-vcs-revision]', { hasText: 'feat(app): the first screen' }).first()
               yield* Effect.promise(() => panel.locator('[data-bookmark="picked-by-menu"]').dragTo(destination))
+              const bookmarkCard = `${panelIn(scope)} [data-vcs-revision]:has-text("feat(app): the first screen") [data-vcs-confirm-rewrite="bookmark"]`
+              yield* seeVisible(page, bookmarkCard, 30_000)
+              assert.match(yield* Effect.promise(() => page.locator(bookmarkCard).innerText()), /Move bookmark “picked-by-menu”/u)
+              yield* paths.shoot(page, `vcs-history/${viewport.name}-05-confirm-bookmark.png`)
+              yield* Effect.promise(() => page.locator(`${bookmarkCard} [data-vcs-action="confirm-rewrite"]`).click())
               yield* seeVisible(page, `${panelIn(scope)} [data-vcs-revision]:has-text("feat(app): the first screen") [data-bookmark="picked-by-menu"]`, 30_000)
-              yield* paths.shoot(page, `vcs-history/${viewport.name}-05-dragged-bookmark.png`)
+              yield* paths.shoot(page, `vcs-history/${viewport.name}-06-dragged-bookmark.png`)
+
+              // A revision dragged onto another: the card names the branch that moves; Cancel and Escape leave the
+              // history as it was, the verb rebases (`jj rebase -b`).
+              const onWebUx = () =>
+                jj({ args: ['log', '--ignore-working-copy', '--no-graph', '-r', 'parents(sb-5-chip-menu) & web-ux@', '-T', 'change_id'], cwd: project })
+              const branch = panel.locator('[data-vcs-revision]', { hasText: 'docs(plans): the history panel' }).first()
+              const target = panel.locator('[data-vcs-revision]:has([data-workspace="web-ux"])').first()
+              const rebaseCard = `${panelIn(scope)} [data-vcs-revision]:has([data-workspace="web-ux"]) [data-vcs-confirm-rewrite="rebase"]`
+              yield* Effect.promise(() => branch.locator(':scope > button').dragTo(target))
+              yield* seeVisible(page, rebaseCard, 30_000)
+              assert.match(
+                yield* Effect.promise(() => page.locator(rebaseCard).innerText()),
+                /Rebase branch[\s\S]*docs\(plans\): the history panel[\s\S]*Jujutsu will rebase/u,
+              )
+              yield* paths.shoot(page, `vcs-history/${viewport.name}-07-confirm-rebase.png`)
+              yield* Effect.promise(() => page.locator(`${rebaseCard} [data-vcs-action="cancel-rewrite"]`).click())
+              yield* Effect.promise(() => page.locator(rebaseCard).waitFor({ state: 'detached', timeout: 10_000 }))
+              yield* Effect.promise(() => branch.locator(':scope > button').dragTo(target))
+              yield* seeVisible(page, `${rebaseCard} [data-vcs-action="confirm-rewrite"]:focus`, 30_000)
+              yield* pressKey(page, 'Escape')
+              yield* Effect.promise(() => page.locator(rebaseCard).waitFor({ state: 'detached', timeout: 10_000 }))
+              assert.strictEqual(yield* onWebUx(), '', 'nothing moved before the confirm')
+              yield* Effect.promise(() => branch.locator(':scope > button').dragTo(target))
+              yield* Effect.promise(() => page.locator(`${rebaseCard} [data-vcs-action="confirm-rewrite"]`).click())
+              yield* seeVisible(page, `${panelIn(scope)} [data-vcs-notice]:has-text("Rebased")`, 30_000)
+              assert.notStrictEqual(yield* onWebUx(), '', 'the branch now sits on web-ux')
             }
 
             if (phone) {

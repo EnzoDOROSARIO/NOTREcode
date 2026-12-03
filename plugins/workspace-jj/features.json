@@ -260,7 +260,7 @@
     {
       "id": "history",
       "title": "A repository's revision graph, jj or git, with Fetch, Push and Undo",
-      "summary": "The Version control panel draws DSH's Jujutsu history for any jj or git repository: one row per revision with its lane graph, workspace and bookmark badges (remote ones dashed), its description or a muted \"No changes\", and its age; the Current, main@origin, main and Default chips select their revision, a selected row reads its whole description and files, and Fetch, Push (after a confirmation) and Undo (jj only) run from its toolbar. The graph is laid out on the server (`vcs.log`), so every client draws the same lanes. Try `mao vcs log`, the rail's Version control tab, or the palette's Open Version control.",
+      "summary": "The Version control panel draws DSH's Jujutsu history for any jj or git repository: one row per revision with DSH's lane graph, workspace badges and one badge per bookmark name (marked when a remote holds it there too, dashed when only a remote does), its description or a muted \"No changes\", its age and, on hover, its change id; a drop or a menu pick that rebases, abandons or moves a bookmark or tag first shows an inline card under its row saying what moves where, with Cancel (or Escape) and the verb; the Current, main@origin, main and Default chips select their revision, a selected row reads its whole description and files, and Fetch, Push (after a confirmation) and Undo (jj only) run from its toolbar. The graph is laid out on the server (`vcs.log`), so every client draws the same lanes. Try `mao vcs log`, the rail's Version control tab, or the palette's Open Version control.",
       "surfaces": ["web", "cli", "agent"],
       "evidence": {
         "web": {
@@ -305,6 +305,11 @@
           "kind": "unit",
           "file": "plugins/workspace-jj/test/vcs-history.effect.test.ts",
           "test": "scene: two panels keep their own search and selection (writing plugins, rule 7)"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/vcs-history.effect.test.ts",
+          "test": "scene: a dragged revision shows the rebase in words under the target row; Cancel and Escape run nothing, the verb rebases"
         },
         {
           "kind": "system",

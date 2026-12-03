@@ -8,10 +8,8 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { inlineError, phoneTargets, settingsNote, srOnly, truncate } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { SelectField } from '@maocode/web-plugin/select-field'
-import { askPerson } from '@maocode/web-plugin/ask-person'
-import { PageDialog } from '@maocode/web-plugin/dialog'
 import { headerChip } from '@maocode/web-plugin/header-chip'
-import { Clock, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
+import { Clock, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { workspacesList } from '../contracts.ts'
 import {
   VcsFileChange,
@@ -36,6 +34,7 @@ import {
 } from '../vcs-contracts.ts'
 import { patchView } from './patch-view.ts'
 import { dragTypes, RevisionRow } from './revision-rows.ts'
+import { Rewrite, RewriteConfirm, type RewritePreview } from './rewrite-confirm.ts'
 
 /**
  * The History panel (owner round 4, item 11): DSH's Jujutsu page for a jj or git repository. A header row with the
@@ -119,7 +118,10 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   CancelledDraft: {},
   /** Rebase branch onto…: the next row pressed is the destination; Cancel or Escape leaves. */
   CancelledPick: {},
-  AnsweredAbandon: { changeId: Schema.String, confirmed: Schema.Boolean },
+  /** The inline confirm card under a row (owner round 11): the verb runs the pending rewrite, Cancel or Escape drops it. */
+  ConfirmedRewrite: {},
+  CancelledRewrite: {},
+  Focused: {},
   Rewrote: { output: Schema.String },
   RewriteFailed: { problem: Problem },
   Copied: { id: Schema.String, copied: Schema.Boolean },
@@ -128,20 +130,6 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   DragLeft: { changeId: Schema.String },
   Dropped: { changeId: Schema.String, data: Schema.Record(Schema.String, Schema.String) },
 })
-
-/** One history rewrite the menu or a drop asks for, as the `vcs.*` write that runs it. */
-const Rewrite = Schema.Union([
-  Schema.TaggedStruct('Describe', { revision: Schema.String, message: Schema.String }),
-  Schema.TaggedStruct('Edit', { revision: Schema.String }),
-  Schema.TaggedStruct('New', { revision: Schema.String }),
-  Schema.TaggedStruct('Duplicate', { revision: Schema.String }),
-  Schema.TaggedStruct('Revert', { revision: Schema.String }),
-  Schema.TaggedStruct('Abandon', { revision: Schema.String }),
-  Schema.TaggedStruct('Rebase', { revision: Schema.String, onto: Schema.String, what: Schema.Literals(['revision', 'source', 'branch']) }),
-  Schema.TaggedStruct('Bookmark', { name: Schema.String, revision: Schema.String }),
-  Schema.TaggedStruct('Tag', { name: Schema.String, revision: Schema.String }),
-])
-type Rewrite = typeof Rewrite.Type
 
 /** A patch the panel read: which revision and file (`''` for the whole revision), and its text once it answered. */
 const Patch = Schema.Struct({
@@ -282,29 +270,6 @@ export class RunRewrite extends Command.Service<RunRewrite>()('vcs-history/RunRe
   )
 }
 
-/** Abandon… asks in the page dialog first: the revision leaves the history (Undo brings it back). */
-export class AskAbandon extends Command.Service<AskAbandon>()('vcs-history/AskAbandon', {
-  args: { changeId: Schema.String, label: Schema.String },
-  success: VcsHistoryMessage,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const dialogs = yield* PageDialog
-      return ({ changeId, label }: { readonly changeId: string; readonly label: string }) =>
-        askPerson<typeof VcsHistoryMessage.Type>(dialogs, {
-          plugin: 'workspace-jj',
-          title: `Abandon ${label}?`,
-          body: 'It leaves the history and its children move onto its parent. Undo brings it back.',
-          confirmLabel: 'Abandon',
-          tone: 'danger',
-          yes: VcsHistoryMessage.AnsweredAbandon({ changeId, confirmed: true }),
-          no: VcsHistoryMessage.AnsweredAbandon({ changeId, confirmed: false }),
-          busy: message => VcsHistoryMessage.RewriteFailed({ problem: { message, hint: '' } }),
-        })
-    }),
-  )
-}
-
 /** Copy revision ID: the change id onto the clipboard, when the browser allows it. */
 export class CopyId extends Command.Service<CopyId>()('vcs-history/CopyId', { args: { id: Schema.String }, success: VcsHistoryMessage }) {
   static readonly layer = this.toLayer(
@@ -378,7 +343,30 @@ const styles = {
   head: css.class({ display: 'flex', flexDirection: 'column', gap: 1, paddingInline: 1.5, paddingBlock: 1 }),
   title: css.class({ margin: 0, fontSize: 'md', fontWeight: 'medium' }),
   toolbar: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, flexWrap: 'wrap' }),
-  icons: css.class({ display: 'flex', alignItems: 'center', gap: 0.25 }),
+  icons: css.class({ display: 'flex', alignItems: 'center', gap: 0.5 }),
+  /** DSH's faced 28 px icon square beside Fetch, Push and Undo (`secondarySm`'s face, the page's entry chunk left alone). */
+  square: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '28px',
+    height: '28px',
+    padding: 0,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'control',
+    color: 'fg',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+    _disabled: { opacity: 0.5, cursor: 'not-allowed' },
+    '&[aria-pressed="true"]': { backgroundColor: 'bg-active' },
+    phone: { width: '44px', height: '44px' },
+    touch: { width: '44px', height: '44px' },
+  }),
   lead: css.class({ display: 'inline-flex', alignItems: 'center', paddingInline: 0.5, color: 'fg-muted' }),
   sentinel: css.class({ height: '1px' }),
   picker: css.class({ flex: '1 1 160px', minWidth: 0, paneNarrow: { flexBasis: '100%' } }),
@@ -413,21 +401,51 @@ const styles = {
     phone: { height: '44px', fontSize: 'base' },
   }),
   fieldRow: css.class({ display: 'flex', gap: 0.75, paddingInline: 1.5, paddingBlock: 0.75 }),
-  confirm: css.class({
+  /** DSH's inline panel: a quiet bordered card in the flow of the list, never a modal. */
+  card: css.class({
     display: 'flex',
-    alignItems: 'center',
+    flexDirection: 'column',
     gap: 1,
-    flexWrap: 'wrap',
     marginInline: 1.5,
-    marginBottom: 1,
-    paddingBlock: 0.75,
-    paddingInline: 1.25,
+    marginBlock: 0.5,
+    padding: 1.5,
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: 'danger',
-    borderRadius: 'md',
-    fontSize: 'sm',
+    borderColor: 'border-strong',
+    borderRadius: 'sm',
+    backgroundColor: 'bg-muted',
+    fontSize: 'xs',
+    '&[data-tone="danger"]': { borderColor: 'danger', backgroundColor: 'danger-subtle' },
   }),
+  cardHead: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 0.75, rowGap: 0.25, margin: 0 }),
+  cardTitle: css.class({ fontWeight: 'semibold' }),
+  cardWord: css.class({ color: 'fg-muted' }),
+  cardRef: css.class({ fontFamily: 'mono', overflowWrap: 'anywhere' }),
+  cardList: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.25,
+    maxHeight: '128px',
+    overflowY: 'auto',
+    margin: 0,
+    paddingLeft: 2.5,
+    listStyle: 'none',
+  }),
+  cardItem: css.class({ display: 'flex', gap: 1, minWidth: 0 }),
+  cardItemText: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  cardItemId: css.class({ flex: 'none', fontFamily: 'mono', color: 'fg-muted' }),
+  cardSummary: css.class({ margin: 0, color: 'fg-muted' }),
+  cardNote: css.class({
+    margin: 0,
+    padding: 1,
+    borderRadius: 'xs',
+    backgroundColor: 'bg',
+    fontFamily: 'mono',
+    fontSize: '3xs',
+    lineHeight: 'snug',
+    whiteSpace: 'pre-wrap',
+  }),
+  cardActions: css.class({ display: 'flex', justifyContent: 'flex-end', gap: 0.5, flexWrap: 'wrap' }),
   status: css.class({
     margin: 0,
     paddingInline: 1.5,
@@ -443,15 +461,13 @@ const styles = {
   row: css.class({
     display: 'flex',
     alignItems: 'stretch',
-    gap: 1,
+    gap: 0.5,
     width: '100%',
     minHeight: '28px',
-    paddingInline: 1,
+    paddingLeft: 0,
+    paddingRight: 1,
     paddingBlock: 0,
     border: 0,
-    borderLeftWidth: '2px',
-    borderLeftStyle: 'solid',
-    borderLeftColor: 'transparent',
     backgroundColor: 'transparent',
     color: 'fg',
     font: 'inherit',
@@ -461,13 +477,44 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     '&[data-empty="true"]': { backgroundColor: 'bg-sidebar' },
-    '&[aria-selected="true"]': { backgroundColor: 'bg-active', borderLeftColor: 'accent' },
-    '[data-drop-over="true"] > &': { outlineWidth: '2px', outlineStyle: 'dashed', outlineColor: 'accent', outlineOffset: '-2px' },
+    '&[aria-selected="true"]': { backgroundColor: 'bg-active' },
+    '[data-drop-over="true"] > &': {
+      backgroundColor: 'accent-subtle',
+      outlineWidth: '1px',
+      outlineStyle: 'solid',
+      outlineColor: 'accent',
+      outlineOffset: '-1px',
+    },
+    '[data-confirming="true"] > &': { outlineWidth: '1px', outlineStyle: 'solid', outlineColor: 'border-strong', outlineOffset: '-1px' },
     phone: { minHeight: '44px' },
     touch: { minHeight: '44px' },
   }),
   body: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, flex: '1 1 auto', minWidth: 0, paddingBlock: 0.5 }),
-  age: css.class({ flex: 'none', marginLeft: 'auto', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  age: css.class({
+    flex: 'none',
+    width: '32px',
+    marginLeft: 'auto',
+    textAlign: 'right',
+    color: 'fg-subtle',
+    fontSize: '3xs',
+    fontVariantNumeric: 'tabular-nums',
+  }),
+  changeId: css.class({
+    flex: 'none',
+    width: '40px',
+    textAlign: 'right',
+    color: 'fg-subtle',
+    fontFamily: 'mono',
+    fontSize: '3xs',
+    // DSH round ten 10b: the change id is a reference, not content; it shows on the row a pointer or the keyboard is on.
+    opacity: 0,
+    _groupHover: { opacity: 1 },
+    _groupFocusWithin: { opacity: 1 },
+    '[aria-selected="true"] &': { opacity: 1 },
+    transitionProperty: 'opacity',
+    transitionDuration: 'fast',
+    paneNarrow: { display: 'none' },
+  }),
   detail: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -616,6 +663,8 @@ const VcsHistoryModel = Schema.Struct({
   /** Rebase branch onto…: the revision whose branch moves, until a destination row is pressed. */
   picking: Schema.NullOr(Schema.String),
   rewriting: Schema.Boolean,
+  /** A rewrite that moves history, shown as a card under its row until the person confirms or cancels it. */
+  pending: Schema.NullOr(Rewrite),
   /** The row a drag is over, drawn as the drop's destination. */
   dropOver: Schema.NullOr(Schema.String),
 })
@@ -643,6 +692,69 @@ const reachEnd = ReachEnd({}).pipe(Mount.map(() => VcsHistoryMessage.ReachedEnd(
 const VcsHistoryDef = Html.component({ name: 'VcsHistory', model: VcsHistoryModel, message: VcsHistoryMessage, events: IslandEvents })
 
 const rowRef = (changeId: string) => Html.ref(`VcsRow-${changeId}`, 'button')
+/** The confirm card's verb: focused when the card opens, so Enter confirms and Escape cancels. */
+const confirmRef = Html.ref('VcsConfirmRewrite', 'button')
+
+const escapeCancels = ({ key }: { readonly key: string }) => (key === 'Escape' ? VcsHistoryMessage.CancelledRewrite() : undefined)
+
+/** DSH's inline confirm (r11-img8): what will happen in words, the revisions it takes along, then Cancel and the verb. */
+const confirmCard = VcsHistoryDef.fragment((h, model: VcsHistoryModel, preview: RewritePreview) => {
+  const ref = (named: RewritePreview['from']) => (named === null ? null : h.code.class(styles.cardRef).children(`${named.id} · ${named.description}`))
+  return h.section
+    .attr('role', 'group')
+    .attr('aria-label', `Confirm: ${preview.summary}`)
+    .attr('data-vcs-confirm-rewrite', preview.kind)
+    .attr('data-tone', preview.tone)
+    .class(styles.card)
+    .on('keydown', escapeCancels)
+    .children(
+      h.p
+        .class(styles.cardHead)
+        .children(
+          h.strong.class(styles.cardTitle).children(preview.title),
+          preview.from === null || preview.onto === null ? null : h.span.class(styles.cardWord).children('from'),
+          ref(preview.from),
+          preview.onto === null ? null : h.span.class(styles.cardWord).children('onto'),
+          ref(preview.onto),
+        ),
+      preview.revisions.length === 0
+        ? null
+        : h.ol
+            .attr('aria-label', 'Revisions that move')
+            .attr('data-vcs-moving', String(preview.revisions.length + preview.more))
+            .class(styles.cardList)
+            .children(
+              ...preview.revisions.map(revision =>
+                h.li
+                  .key(revision.id)
+                  .class(styles.cardItem)
+                  .children(h.span.class(styles.cardItemText).children(revision.description), h.code.class(styles.cardItemId).children(revision.id)),
+              ),
+              preview.more === 0 ? null : h.li.key('more').class(styles.cardWord).children(`and ${preview.more} more`),
+            ),
+      h.p.attr('role', 'status').class(styles.cardSummary).children(preview.summary),
+      h.pre.class(styles.cardNote).children(preview.note),
+      h.div.class(styles.cardActions).children(
+        Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.CancelledRewrite() })
+          .attr('data-vcs-action', 'cancel-rewrite')
+          .class(buttonClasses.secondarySm)
+          .children('Cancel'),
+        Button(h, { props: { type: 'button', disabled: model.rewriting }, onPress: VcsHistoryMessage.ConfirmedRewrite() })
+          .ref(confirmRef)
+          .attr('data-vcs-action', 'confirm-rewrite')
+          .class(preview.tone === 'danger' ? buttonClasses.danger : buttonClasses.primarySm)
+          .children(preview.verb),
+      ),
+    )
+})
+
+/** The card under this row, when the pending rewrite anchors here. */
+const pendingCard = VcsHistoryDef.fragment((h, model: VcsHistoryModel, changeId: string) => {
+  const pending = model.pending
+  if (pending === null || RewriteConfirm.anchor(pending) !== changeId) return null
+  const preview = RewriteConfirm.preview(model.log?.revisions ?? [], pending)
+  return preview === null || typeof preview === 'string' ? null : confirmCard(h, model, preview)
+})
 
 /** The revisions around one: what the panel reads when the revision it was opened on is not in the current view. */
 const aroundRevset = (vcs: VcsKind, revision: string) => (vcs === 'jj' ? `ancestors(${revision}, 8) | descendants(${revision}, 8)` : revision)
@@ -796,6 +908,7 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
     .key(revision.commitId)
     .attr('data-vcs-revision', revision.changeId)
     .attr('data-drop-over', model.dropOver === revision.changeId ? 'true' : undefined)
+    .attr('data-confirming', model.pending !== null && RewriteConfirm.anchor(model.pending) === revision.changeId ? 'true' : undefined)
     .class(styles.item)
     .dropTarget({ accepts: [dragTypes.bookmark, dragTypes.tag, dragTypes.revision], dropEffect: 'move' })
     .on('dragenter', () => VcsHistoryMessage.DragEntered({ changeId: revision.changeId }))
@@ -811,7 +924,8 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
         .attr('data-working-copy', String(revision.workingCopy))
         .attr('title', revision.description === '' ? revision.shortId : `${revision.shortId} ${revision.description}`)
         .attr('data-vcs-picking', model.picking === null ? undefined : String(model.picking === revision.changeId))
-        .class(styles.row)
+        // `group`: the marker the change id's `_groupHover` looks for.
+        .class(styles.row, 'group')
         .on('click', () => VcsHistoryMessage.ClickedRow({ changeId: revision.changeId }))
         // DSH's right-click menu, opened at the pointer.
         .on('contextmenu', ({ x, y }) => VcsHistoryMessage.OpenedRowMenu({ changeId: revision.changeId, x, y }), { preventDefault: true })
@@ -830,9 +944,11 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
                 .attr('title', new Date(revision.timestamp).toISOString())
                 .class(styles.age)
                 .children(relativeAge(model.now, revision.timestamp)),
+              h.span.attr('data-change-id', '').attr('aria-hidden', 'true').class(styles.changeId).children(revision.shortId),
             ),
         ),
       model.draft?.changeId === revision.changeId ? draftForm(h, model, model.draft) : null,
+      pendingCard(h, model, revision.changeId),
       selected ? detailView(h, model, revision) : [],
     )
 })
@@ -993,7 +1109,7 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
         .attr('data-tip', 'Refresh')
         .attr('data-tip-side', 'bottom')
         .attr('aria-busy', String(model.loading))
-        .class(buttonClasses.iconSm)
+        .class(styles.square)
         .children(h.span.class(glyphs.refresh).attr('aria-hidden', 'true')),
       Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ToggledEmpty() })
         .attr('data-vcs-action', 'empty')
@@ -1001,7 +1117,7 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
         .attr('aria-label', model.hideEmpty ? 'Show empty revisions' : 'Hide empty revisions')
         .attr('data-tip', model.hideEmpty ? 'Show empty revisions' : 'Hide empty revisions (the current one stays)')
         .attr('data-tip-side', 'bottom')
-        .class(buttonClasses.iconSm)
+        .class(styles.square)
         .children(h.span.class(model.hideEmpty ? glyphs.eyeOff : glyphs.eye).attr('aria-hidden', 'true')),
     ),
   )
@@ -1109,6 +1225,17 @@ const droppedChange = (log: Log, onto: string, data: Readonly<Record<string, str
 const rewrite = (step: Step, root: string, change: Rewrite): Step =>
   step.model.rewriting ? step : step.evolve({ rewriting: true, notice: '', problem: null }).run(RunRewrite.make({ root, rewrite: change }))
 
+/**
+ * A rewrite that moves history waits under its row as DSH's inline confirm, its verb focused so Enter confirms and
+ * Escape cancels; one that moves nothing runs at once; one that would do nothing useful says why instead.
+ */
+const ask = (step: Step, root: string, change: Rewrite): Step => {
+  const preview = RewriteConfirm.preview(step.model.log?.revisions ?? [], change)
+  if (typeof preview === 'string') return step.evolve({ notice: preview, pending: null })
+  if (preview === null) return rewrite(step, root, change)
+  return step.evolve({ pending: change, notice: '', problem: null }).run(HtmlCommand.focus(confirmRef, () => VcsHistoryMessage.Focused()))
+}
+
 /** What a pick in the row menu does: a read, a form under the row, a pick of the destination, or a write. */
 const rowAction = (step: Step, root: string, revision: VcsRevision, action: string): Step => {
   const changeId = revision.changeId
@@ -1134,7 +1261,7 @@ const rowAction = (step: Step, root: string, revision: VcsRevision, action: stri
     case 'copy':
       return step.run(CopyId.make({ id: changeId }))
     case 'abandon':
-      return step.run(AskAbandon.make({ changeId, label: revision.description === '' ? revision.shortId : `${revision.shortId} “${revision.description}”` }))
+      return ask(step, root, { _tag: 'Abandon', revision: changeId })
     case 'edit':
       return rewrite(step, root, { _tag: 'Edit', revision: changeId })
     case 'new':
@@ -1197,6 +1324,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       draft: null,
       picking: null,
       rewriting: false,
+      pending: null,
       dropOver: null,
     }).run(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: pageSize }), LoadRoots.make(), ReadFocus.make()),
   update: {
@@ -1226,7 +1354,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       if (picking !== null && root !== undefined)
         return picking === changeId
           ? $.evolve({ picking: null, notice: 'A branch cannot be rebased onto itself: pick another revision.' })
-          : rewrite($, root, { _tag: 'Rebase', revision: picking, onto: changeId, what: 'branch' }).evolve({ picking: null })
+          : ask($.evolve({ picking: null }), root, { _tag: 'Rebase', revision: picking, onto: changeId, what: 'branch' })
       if ($.model.selected === changeId || root === undefined) return $.evolve({ selected: null, detail: null, detailProblem: null, patches: [] })
       return $.evolve({ selected: changeId, detail: null, detailProblem: null, patches: [] }).run(ShowRevision.make({ root, changeId }))
     },
@@ -1293,7 +1421,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const step = $.evolve({ draft: null })
       return draft.kind === 'describe'
         ? rewrite(step, root, { _tag: 'Describe', revision: draft.changeId, message: draft.text })
-        : rewrite(step, root, { _tag: 'Bookmark', name: draft.text.trim(), revision: draft.changeId })
+        : ask(step, root, { _tag: 'Bookmark', name: draft.text.trim(), revision: draft.changeId })
     },
     CancelledPick: $ => $.evolve({ picking: null }),
     DragEntered: ($, { changeId }) => $.evolve({ dropOver: changeId }),
@@ -1303,12 +1431,16 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const step = $.evolve({ dropOver: null })
       if (log === null) return step
       const change = droppedChange(log, changeId, data)
-      return change === null ? step : rewrite(step, log.root, change)
+      return change === null ? step : ask(step, log.root, change)
     },
-    AnsweredAbandon: ($, { changeId, confirmed }) => {
+    ConfirmedRewrite: $ => {
+      const pending = $.model.pending
       const root = $.model.log?.root
-      return !confirmed || root === undefined ? $.evolve({}) : rewrite($, root, { _tag: 'Abandon', revision: changeId })
+      if (pending === null || root === undefined) return $.evolve({})
+      return rewrite($.evolve({ pending: null }), root, pending)
     },
+    CancelledRewrite: $ => $.evolve({ pending: null }),
+    Focused: $ => $.evolve({}),
     Rewrote: ($, { output }) =>
       $.evolve({ rewriting: false, loading: true, notice: output === '' ? 'Done' : output }).run(
         LoadLog.make({ root: $.model.root, revset: $.model.revset, hideEmpty: $.model.hideEmpty, limit: $.model.limit }),
@@ -1355,21 +1487,28 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
               .attr('role', 'alertdialog')
               .attr('aria-label', 'Push to the remote')
               .attr('data-vcs-confirm', 'push')
-              .class(styles.confirm)
+              .class(styles.card)
+              .on('keydown', ({ key }) => (key === 'Escape' ? VcsHistoryMessage.CancelledPush() : undefined))
               .children(
-                h.span.children(
-                  log?.vcs === 'git'
-                    ? 'Push the current branch to its upstream? Everyone with access to the remote sees it.'
-                    : 'Push the tracked bookmarks that moved? Everyone with access to the remote sees them.',
+                h.p.class(styles.cardHead).children(h.strong.class(styles.cardTitle).children(log?.vcs === 'git' ? 'Push branch' : 'Push bookmarks')),
+                h.p
+                  .class(styles.cardSummary)
+                  .children(
+                    log?.vcs === 'git'
+                      ? 'Push the current branch to its upstream? Everyone with access to the remote sees it.'
+                      : 'Push the tracked bookmarks that moved? Everyone with access to the remote sees them.',
+                  ),
+                h.div.class(styles.cardActions).children(
+                  Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.CancelledPush() })
+                    .attr('data-vcs-action', 'cancel-push')
+                    .class(buttonClasses.secondarySm)
+                    .children('Cancel'),
+                  Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ClickedWrite({ write: 'push' }) })
+                    .attr('data-vcs-action', 'confirm-push')
+                    .attr('autofocus', '')
+                    .class(buttonClasses.primarySm)
+                    .children('Push'),
                 ),
-                Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ClickedWrite({ write: 'push' }) })
-                  .attr('data-vcs-action', 'confirm-push')
-                  .class(buttonClasses.primarySm)
-                  .children('Push'),
-                Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.CancelledPush() })
-                  .attr('data-vcs-action', 'cancel-push')
-                  .class(buttonClasses.secondarySm)
-                  .children('Cancel'),
               )
           : [],
         problem === null
@@ -1423,20 +1562,9 @@ export const VcsHistoryEvents = IslandEvents
 
 /** The History panel on Effect UI: its Commands read and write through the page's own connection. */
 export const VcsHistory = VcsHistoryNoDeps.pipe(
-  Component.provide(
-    [
-      LoadLog.layer,
-      LoadRoots.layer,
-      ReadFocus.layer,
-      ShowRevision.layer,
-      ReadPatch.layer,
-      RunWrite.layer,
-      RunRewrite.layer,
-      CopyId.layer,
-      AskAbandon.layer.pipe(Layer.provide(PageDialog.layer)),
-    ],
-    { local: true },
-  ),
+  Component.provide([LoadLog.layer, LoadRoots.layer, ReadFocus.layer, ShowRevision.layer, ReadPatch.layer, RunWrite.layer, RunRewrite.layer, CopyId.layer], {
+    local: true,
+  }),
 )
 
 export default {

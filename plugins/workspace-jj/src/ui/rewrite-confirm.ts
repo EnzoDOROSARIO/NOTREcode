@@ -1,0 +1,203 @@
+import { Schema } from 'effect'
+import type { VcsRevision } from '../vcs-contracts.ts'
+
+/**
+ * What the Version control panel asks before it moves history (owner round 11, DSH's inline confirm): a drop or a
+ * menu pick that rebases, abandons or moves a bookmark or a tag becomes a pending rewrite, drawn as a card under its
+ * row in words — what moves, from where onto where, the revisions it takes along and Jujutsu's own caveat — and nothing
+ * runs until the person presses the verb. Pure: everything it says comes from the `vcs.log` answer the panel holds.
+ */
+
+/** One history rewrite the menu or a drop asks for, as the `vcs.*` write that runs it. */
+export const Rewrite = Schema.Union([
+  Schema.TaggedStruct('Describe', { revision: Schema.String, message: Schema.String }),
+  Schema.TaggedStruct('Edit', { revision: Schema.String }),
+  Schema.TaggedStruct('New', { revision: Schema.String }),
+  Schema.TaggedStruct('Duplicate', { revision: Schema.String }),
+  Schema.TaggedStruct('Revert', { revision: Schema.String }),
+  Schema.TaggedStruct('Abandon', { revision: Schema.String }),
+  Schema.TaggedStruct('Rebase', { revision: Schema.String, onto: Schema.String, what: Schema.Literals(['revision', 'source', 'branch']) }),
+  Schema.TaggedStruct('Bookmark', { name: Schema.String, revision: Schema.String }),
+  Schema.TaggedStruct('Tag', { name: Schema.String, revision: Schema.String }),
+])
+export type Rewrite = typeof Rewrite.Type
+
+/** A revision as the card names it: its short id and first line. */
+interface Named {
+  readonly id: string
+  readonly description: string
+}
+
+export interface RewritePreview {
+  readonly kind: 'rebase' | 'abandon' | 'bookmark' | 'tag'
+  readonly title: string
+  readonly from: Named | null
+  readonly onto: Named | null
+  /** The revisions the rewrite moves or drops, newest first, at most `listed` of them. */
+  readonly revisions: ReadonlyArray<Named>
+  /** How many more revisions move than the card lists. */
+  readonly more: number
+  readonly summary: string
+  readonly note: string
+  readonly verb: string
+  readonly tone: 'default' | 'danger'
+}
+
+const listed = 8
+
+/** The row's own words for a revision without a description: `wip` for an empty one, else `No description`. */
+const untitled = (revision: VcsRevision) => (revision.empty ? 'wip' : 'No description')
+const named = (revision: VcsRevision): Named => ({ id: revision.shortId, description: revision.description === '' ? untitled(revision) : revision.description })
+
+/** Every revision reachable from `start` through `next`, `start` included, by commit id. */
+const reach = (start: string, next: (commitId: string) => ReadonlyArray<string>): Set<string> => {
+  const seen = new Set<string>()
+  const queue = [start]
+  for (let commitId = queue.pop(); commitId !== undefined; commitId = queue.pop()) {
+    if (seen.has(commitId)) continue
+    seen.add(commitId)
+    queue.push(...next(commitId))
+  }
+  return seen
+}
+
+const graphOf = (revisions: ReadonlyArray<VcsRevision>) => {
+  const byCommit = new Map(revisions.map(revision => [revision.commitId, revision]))
+  const children = new Map<string, Array<string>>()
+  for (const revision of revisions) for (const parent of revision.parents) children.set(parent, [...(children.get(parent) ?? []), revision.commitId])
+  return {
+    ancestors: (commitId: string) => reach(commitId, each => byCommit.get(each)?.parents ?? []),
+    descendants: (commitId: string) => reach(commitId, each => children.get(each) ?? []),
+  }
+}
+
+/**
+ * What `jj rebase -b <revision> -d <onto>` moves, as far as the listed revisions show it: `(onto..revision)::`, the
+ * revision's ancestors that `onto` lacks and everything above them, without the immutable ones jj never rewrites.
+ */
+const branchMoved = (revisions: ReadonlyArray<VcsRevision>, moved: VcsRevision, onto: VcsRevision): ReadonlyArray<VcsRevision> => {
+  const graph = graphOf(revisions)
+  const kept = graph.ancestors(onto.commitId)
+  const roots = [...graph.ancestors(moved.commitId)].filter(commitId => !kept.has(commitId))
+  const moving = new Set(roots.flatMap(root => [...graph.descendants(root)]))
+  return revisions.filter(revision => moving.has(revision.commitId) && !revision.immutable)
+}
+
+/** Where a local bookmark points now, if a listed revision holds it. */
+const holderOf = (revisions: ReadonlyArray<VcsRevision>, name: string) =>
+  revisions.find(revision => revision.bookmarks.some(ref => ref.remote === null && ref.name === name))
+
+/** Which way a bookmark or tag moves between two listed revisions, in words. */
+const direction = (revisions: ReadonlyArray<VcsRevision>, from: VcsRevision, to: VcsRevision): string => {
+  const graph = graphOf(revisions)
+  if (graph.ancestors(from.commitId).has(to.commitId)) return 'backwards'
+  if (graph.descendants(from.commitId).has(to.commitId)) return 'forwards'
+  return 'sideways'
+}
+
+const capped = (revisions: ReadonlyArray<VcsRevision>) => ({
+  revisions: revisions.slice(0, listed).map(named),
+  more: Math.max(0, revisions.length - listed),
+})
+
+export class RewriteConfirm {
+  /**
+   * The card for one rewrite, `null` for a rewrite that runs at once (it moves no history, or it creates a new bookmark),
+   * or a refusal string when it would do nothing useful (a branch onto its own revisions).
+   */
+  static readonly preview = (revisions: ReadonlyArray<VcsRevision>, rewrite: Rewrite): RewritePreview | string | null => {
+    const find = (changeId: string) => revisions.find(revision => revision.changeId === changeId)
+    switch (rewrite._tag) {
+      case 'Rebase': {
+        const moved = find(rewrite.revision)
+        const onto = find(rewrite.onto)
+        if (moved === undefined || onto === undefined) return 'That revision is no longer in this view: refresh and drag again.'
+        const branch = branchMoved(revisions, moved, onto)
+        if (branch.length === 0 || branch.some(revision => revision.commitId === onto.commitId))
+          return 'A branch cannot be rebased onto one of its own revisions: pick another revision.'
+        return {
+          kind: 'rebase',
+          title: 'Rebase branch',
+          from: named(moved),
+          onto: named(onto),
+          ...capped(branch),
+          summary: `Rebase ${moved.shortId} onto ${onto.shortId}`,
+          note: 'Jujutsu will rebase this revision and its descendants. Conflicts remain recorded in the repository for review.',
+          verb: 'Rebase branch',
+          tone: 'default',
+        }
+      }
+      case 'Abandon': {
+        const revision = find(rewrite.revision)
+        if (revision === undefined) return 'That revision is no longer in this view: refresh and try again.'
+        return {
+          kind: 'abandon',
+          title: 'Abandon revision',
+          from: named(revision),
+          onto: null,
+          revisions: [],
+          more: 0,
+          summary: `Abandon ${revision.shortId}`,
+          note: 'The revision leaves the history and its children move onto its parent. Undo in the toolbar brings it back.',
+          verb: 'Abandon',
+          tone: 'danger',
+        }
+      }
+      case 'Bookmark': {
+        const destination = find(rewrite.revision)
+        const current = holderOf(revisions, rewrite.name)
+        if (destination === undefined || current === undefined) return null
+        if (current.commitId === destination.commitId) return `${rewrite.name} already points at ${destination.shortId}.`
+        return {
+          kind: 'bookmark',
+          title: `Move bookmark “${rewrite.name}”`,
+          from: named(current),
+          onto: named(destination),
+          revisions: [],
+          more: 0,
+          summary: `Move ${rewrite.name} ${direction(revisions, current, destination)} to ${destination.shortId}`,
+          note: 'Jujutsu moves the bookmark backwards and sideways too. The next push moves it on the remote.',
+          verb: 'Move bookmark',
+          tone: 'default',
+        }
+      }
+      case 'Tag': {
+        const destination = find(rewrite.revision)
+        const current = revisions.find(revision => revision.tags.includes(rewrite.name))
+        if (destination === undefined || current === undefined) return null
+        if (current.commitId === destination.commitId) return `${rewrite.name} already points at ${destination.shortId}.`
+        return {
+          kind: 'tag',
+          title: `Move tag “${rewrite.name}”`,
+          from: named(current),
+          onto: named(destination),
+          revisions: [],
+          more: 0,
+          summary: `Move ${rewrite.name} ${direction(revisions, current, destination)} to ${destination.shortId}`,
+          note: 'A tag names one release: anyone who fetched it keeps the old revision until they fetch again.',
+          verb: 'Move tag',
+          tone: 'default',
+        }
+      }
+      default:
+        return null
+    }
+  }
+
+  /** The row the card sits under: the destination of a move, the revision itself for Abandon. */
+  static readonly anchor = (rewrite: Rewrite): string => {
+    switch (rewrite._tag) {
+      case 'Rebase':
+        return rewrite.onto
+      case 'Describe':
+      case 'Edit':
+      case 'New':
+      case 'Duplicate':
+      case 'Revert':
+      case 'Abandon':
+      case 'Bookmark':
+      case 'Tag':
+        return rewrite.revision
+    }
+  }
+}

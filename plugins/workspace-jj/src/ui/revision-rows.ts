@@ -29,62 +29,100 @@ const fills = [
 const strokeOf = (color: number) => strokes[color % strokes.length] ?? ''
 const fillOf = (color: number) => fills[color % fills.length] ?? ''
 
-/** The graph cell is as wide as its lanes: 16 px a lane, 11 px in a narrow pane; past eight lanes they squeeze. */
+/**
+ * The graph cell is DSH's: 16 px between lanes and 12 px either side of the outer ones (`graphWidthFor` in dshfiles'
+ * revision-graph-cell.tsx), so `16 × lanes + 8` px; a narrow pane draws it at 70 %; past eight lanes they squeeze.
+ */
 const laneWidths = [
-  css.class({ width: '16px', paneNarrow: { width: '11px' } }),
-  css.class({ width: '32px', paneNarrow: { width: '22px' } }),
-  css.class({ width: '48px', paneNarrow: { width: '33px' } }),
-  css.class({ width: '64px', paneNarrow: { width: '44px' } }),
-  css.class({ width: '80px', paneNarrow: { width: '55px' } }),
-  css.class({ width: '96px', paneNarrow: { width: '66px' } }),
-  css.class({ width: '112px', paneNarrow: { width: '77px' } }),
-  css.class({ width: '128px', paneNarrow: { width: '88px' } }),
+  css.class({ width: '24px', paneNarrow: { width: '17px' } }),
+  css.class({ width: '40px', paneNarrow: { width: '28px' } }),
+  css.class({ width: '56px', paneNarrow: { width: '39px' } }),
+  css.class({ width: '72px', paneNarrow: { width: '50px' } }),
+  css.class({ width: '88px', paneNarrow: { width: '62px' } }),
+  css.class({ width: '104px', paneNarrow: { width: '73px' } }),
+  css.class({ width: '120px', paneNarrow: { width: '84px' } }),
+  css.class({ width: '136px', paneNarrow: { width: '95px' } }),
 ]
+
+const mask = {
+  display: 'inline-block',
+  flex: 'none',
+  backgroundColor: 'currentColor',
+  maskRepeat: 'no-repeat',
+  maskSize: 'contain',
+  maskPosition: 'center',
+} as const
 
 const styles = {
   graph: css.class({ position: 'relative', flex: 'none', alignSelf: 'stretch' }),
   layer: css.class({ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible' }),
   grab: css.class({ cursor: 'grab' }),
-  badges: css.class({ display: 'flex', gap: 0.5, flex: '0 1 auto', minWidth: 0, overflow: 'hidden' }),
+  // The description comes first (owner round 11): the badges take their own width up to half the row, never more.
+  badges: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, flex: '0 1 auto', minWidth: 0, maxWidth: '50%', overflow: 'hidden' }),
   badge: css.class({
-    flex: 'none',
-    maxWidth: '180px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.25,
+    flex: '0 1 auto',
+    minWidth: '28px',
+    maxWidth: '160px',
+    height: '16px',
     paddingInline: 0.5,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'fg-subtle',
     borderRadius: 'xs',
     fontFamily: 'mono',
-    fontSize: '2xs',
-    lineHeight: 'tight',
+    fontSize: '3xs',
+    fontWeight: 'medium',
+    lineHeight: 'none',
     color: 'fg',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
     '&[data-remote]': { borderStyle: 'dashed', borderColor: 'border-strong', color: 'fg-muted' },
-    '&[data-workspace]': { borderRadius: 'sm', borderColor: 'border-strong', fontFamily: 'sans', color: 'fg-muted' },
+    '&[data-workspace]': { borderColor: 'border-strong', fontFamily: 'sans', color: 'fg-muted' },
+    '&[data-workspace][data-current]': { borderColor: 'fg-muted', color: 'fg' },
     paneNarrow: { maxWidth: '96px' },
   }),
-  text: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  label: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }),
+  text: css.class({ flex: '1 1 0', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   muted: css.class({ color: 'fg-subtle' }),
   stub: css.class({ strokeDasharray: '1 3', strokeOpacity: 0.6 }),
+  monitor: css.class(mask, {
+    width: '10px',
+    height: '10px',
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='20' height='14' x='2' y='3' rx='2'/%3E%3Cpath d='M8 21h8M12 17v4'/%3E%3C/svg%3E")`,
+  }),
+  cloud: css.class(mask, {
+    width: '10px',
+    height: '10px',
+    color: 'fg-muted',
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9Z'/%3E%3C/svg%3E")`,
+  }),
   conflict: css.class({ stroke: 'danger', fill: 'bg' }),
   hollow: css.class({ fill: 'bg' }),
+  cutout: css.class({ stroke: 'bg' }),
 }
 
-/** A lane in the row's own coordinates: 10 units a lane, 20 units tall, the node in the middle; lanes turn at 15. */
-const laneX = (lane: number) => lane * 10 + 5
+/**
+ * A lane in the row's own coordinates, DSH's at its comfortable density: 16 units between lanes, the first at 12, 28
+ * units tall with the node at 14; a lane leaving the node turns at 21, one entering it at 7, with 6-unit corners.
+ */
+const laneX = (lane: number) => 12 + lane * 16
+const widthOf = (lanes: number) => lanes * 16 + 8
+const rowHeight = 28
+const middle = rowHeight / 2
+const lowTurn = middle + middle / 2
 const lanePath = (from: number, to: number, top: number, turn: number, bottom: number): string => {
   const fromX = laneX(from)
   const toX = laneX(to)
   if (fromX === toX) return `M ${fromX} ${top} V ${bottom}`
   const direction = toX > fromX ? 1 : -1
-  const radius = Math.min(3, Math.abs(toX - fromX) / 2, turn - top, bottom - turn)
+  const radius = Math.min(6, Math.abs(toX - fromX) / 2, turn - top, bottom - turn)
   return `M ${fromX} ${top} V ${turn - radius} Q ${fromX} ${turn} ${fromX + direction * radius} ${turn} H ${toX - direction * radius} Q ${toX} ${turn} ${toX} ${turn + radius} V ${bottom}`
 }
 
 /**
- * The row's lanes, stretched to its box (`preserveAspectRatio="none"`, strokes kept at 2 px), and its node drawn in a
+ * The row's lanes, stretched to its box (`preserveAspectRatio="none"`, strokes kept at 1.5 px), and its node drawn in a
  * second layer in percentages, so a circle stays round whatever height the row takes (28 px, 44 px on touch). `h` has
  * HTML tags only, while the renderer creates these three in the SVG namespace (`@effect/ui`'s `svgTags`), so the
  * builders are made here from the same `Html.Element` `h` uses.
@@ -95,39 +133,50 @@ const graphCell = <M>(h: Html.H<M>, revision: VcsRevision) => {
   const circle = new Html.Element<M, never, Html.EventsOf<'circle'>, SVGCircleElement, 'circle'>('circle')
   const graph = revision.graph
   const lanes = Math.max(1, graph.laneCount)
-  const nodeX = `${((graph.lane + 0.5) / lanes) * 100}%`
-  const link = (key: string, link: VcsGraphLink, d: string) =>
+  const nodeX = `${(laneX(graph.lane) / widthOf(lanes)) * 100}%`
+  const link = (key: string, link: VcsGraphLink, d: string, faded = false) =>
     path
       .key(key)
       .attr('d', d)
       .attr('vector-effect', 'non-scaling-stroke')
+      .attr('stroke-opacity', faded ? '0.5' : undefined)
       .class(link.terminal ? `${strokeOf(link.color)} ${styles.stub}` : strokeOf(link.color))
   const nodeColor = graph.color
+  // DSH's node sizes at 16 px lanes (radius 0.36 × the lane gap): workspace heads filled, others hollow, a conflict a red ✗.
   const node = () => {
     if (revision.conflict)
       return [
-        circle.key('ring').attr('cx', nodeX).attr('cy', '50%').attr('r', '5').attr('stroke-width', '2').class(styles.conflict),
+        circle.key('ring').attr('cx', nodeX).attr('cy', '50%').attr('r', '6.25').attr('stroke-width', '2').class(styles.conflict),
         svg
           .key('cross')
           .attr('x', nodeX)
           .attr('y', '50%')
           .attr('overflow', 'visible')
           .children(
-            path.attr('d', 'M -2.5 -2.5 L 2.5 2.5 M 2.5 -2.5 L -2.5 2.5').attr('stroke-width', '1.75').attr('stroke-linecap', 'round').class(styles.conflict),
+            path.attr('d', 'M -2.9 -2.9 L 2.9 2.9 M 2.9 -2.9 L -2.9 2.9').attr('stroke-width', '1.75').attr('stroke-linecap', 'round').class(styles.conflict),
           ),
       ]
     if (revision.workingCopy)
       return [
-        circle.key('halo').attr('cx', nodeX).attr('cy', '50%').attr('r', '7').attr('stroke-width', '1.5').attr('fill', 'none').class(strokeOf(nodeColor)),
-        circle.key('dot').attr('cx', nodeX).attr('cy', '50%').attr('r', '4.5').class(fillOf(nodeColor)),
+        circle.key('halo').attr('cx', nodeX).attr('cy', '50%').attr('r', '8.25').attr('stroke-width', '1.5').attr('fill', 'none').class(strokeOf(nodeColor)),
+        circle.key('dot').attr('cx', nodeX).attr('cy', '50%').attr('r', '5.75').class(fillOf(nodeColor)),
       ]
-    if (revision.workspaces.length > 0) return [circle.key('dot').attr('cx', nodeX).attr('cy', '50%').attr('r', '5').class(fillOf(nodeColor))]
+    if (revision.workspaces.length > 0)
+      return [
+        circle
+          .key('dot')
+          .attr('cx', nodeX)
+          .attr('cy', '50%')
+          .attr('r', '6.25')
+          .attr('stroke-width', '1.5')
+          .class(`${fillOf(nodeColor)} ${styles.cutout}`),
+      ]
     return [
       circle
         .key('ring')
         .attr('cx', nodeX)
         .attr('cy', '50%')
-        .attr('r', '4.5')
+        .attr('r', '5.25')
         .attr('stroke-width', '2')
         .attr('stroke-opacity', revision.immutable ? '0.6' : '1')
         .class(`${styles.hollow} ${strokeOf(nodeColor)}`),
@@ -140,17 +189,22 @@ const graphCell = <M>(h: Html.H<M>, revision: VcsRevision) => {
     .children(
       svg
         .attr('aria-hidden', 'true')
-        .attr('viewBox', `0 0 ${lanes * 10} 20`)
+        .attr('viewBox', `0 0 ${widthOf(lanes)} ${rowHeight}`)
         .attr('preserveAspectRatio', 'none')
         .attr('fill', 'none')
-        .attr('stroke-width', '2')
+        .attr('stroke-width', '1.5')
         .attr('stroke-linecap', 'round')
         .class(styles.layer)
         .children(
-          ...graph.passing.map((pass, index) => link(`pass-${index}`, pass, lanePath(pass.from, pass.to, 0, 15, 20))),
-          ...graph.incoming.map((incoming, index) => link(`in-${index}`, incoming, `M ${laneX(incoming.from)} 0 V 10`)),
+          ...graph.passing.map((pass, index) => link(`pass-${index}`, pass, lanePath(pass.from, pass.to, 0, lowTurn, rowHeight))),
+          ...graph.incoming.map((incoming, index) => link(`in-${index}`, incoming, lanePath(incoming.from, graph.lane, 0, middle / 2, middle))),
           ...graph.outgoing.map((out, index) =>
-            link(`out-${index}`, out, out.terminal ? `M ${laneX(graph.lane)} 10 V 17` : lanePath(graph.lane, out.to, 10, 15, 20)),
+            link(
+              `out-${index}`,
+              out,
+              out.terminal ? `M ${laneX(graph.lane)} ${middle} V ${middle + middle * 0.75}` : lanePath(graph.lane, out.to, middle, lowTurn, rowHeight),
+              revision.immutable,
+            ),
           ),
         ),
       svg
@@ -167,33 +221,75 @@ export const dragTypes = {
   revision: 'application/x-maocode-vcs-revision',
 } as const
 
+/** A bookmark name once, with the remotes that hold it on this same revision (`main`, `main@git`, `main@origin`). */
+interface BookmarkGroup {
+  readonly name: string
+  readonly local: boolean
+  readonly remotes: ReadonlyArray<string>
+}
+
+const groupBookmarks = (refs: VcsRevision['bookmarks']): ReadonlyArray<BookmarkGroup> => {
+  const names = [...new Set(refs.map(ref => ref.name))]
+  return names.map(name => {
+    const same = refs.filter(ref => ref.name === name)
+    return { name, local: same.some(ref => ref.remote === null), remotes: same.flatMap(ref => (ref.remote === null ? [] : [ref.remote])) }
+  })
+}
+
+/** jj's colocated `@git` copy mirrors the local bookmark: it is no remote anyone pushes to, so it gets no marker. */
+const pushRemotes = (group: BookmarkGroup) => group.remotes.filter(remote => remote !== 'git')
+
 /**
- * Workspace pills, then local bookmarks boxed, then remote ones dashed with their remote. With `draggable`, a local
- * bookmark and a tag drag as themselves onto another row (the panel moves them there).
+ * One bookmark badge for a name, however many copies sit on this revision (owner round 11): `main` boxed with a cloud
+ * when a remote holds it here too, or `main@origin` dashed when only a remote does. The tooltip lists every copy.
+ */
+const bookmarkBadge = <M>(h: Html.H<M>, group: BookmarkGroup, draggable: boolean) => {
+  const remotes = pushRemotes(group)
+  const copies = [...(group.local ? [group.name] : []), ...group.remotes.map(remote => `${group.name}@${remote}`)].join(', ')
+  if (!group.local) {
+    const remote = remotes[0] ?? group.remotes[0] ?? ''
+    return h.span
+      .key(`r-${group.name}`)
+      .attr('data-bookmark', `${group.name}@${remote}`)
+      .attr('data-remote', remote)
+      .attr('data-tip', `Remote bookmark ${copies}`)
+      .attr('data-tip-side', 'bottom')
+      .class(styles.badge)
+      .children(h.span.class(styles.label).children(`${group.name}@${remote}`))
+  }
+  const synced = remotes.length === 0 ? '' : ` · in sync with ${remotes.join(', ')}`
+  const badge = h.span
+    .key(`b-${group.name}`)
+    .attr('data-bookmark', group.name)
+    .attr('data-remotes', remotes.length === 0 ? undefined : remotes.join(' '))
+    .attr('data-tip', draggable ? `Bookmark ${group.name}${synced} · drag onto a revision to move it there` : `Bookmark ${copies}`)
+    .attr('data-tip-side', 'bottom')
+    .children(
+      h.span.class(styles.label).children(group.name),
+      remotes.length === 0 ? null : h.span.attr('aria-label', `on ${remotes.join(', ')}`).class(styles.cloud),
+    )
+  return draggable
+    ? badge.class(styles.badge, styles.grab).draggable({ [dragTypes.bookmark]: group.name }, { effectAllowed: 'move' })
+    : badge.class(styles.badge)
+}
+
+/**
+ * Workspace badges, then one badge per bookmark name, then tags. With `draggable`, a local bookmark and a tag drag as
+ * themselves onto another row (the panel asks, then moves them there).
  */
 const badges = <M>(h: Html.H<M>, revision: VcsRevision, options: { readonly draggable?: boolean } = {}) =>
   h.span.class(styles.badges).children(
     ...revision.workspaces.map(name =>
-      h.span.key(`ws-${name}`).attr('data-workspace', name).attr('title', `Workspace ${name}`).class(styles.badge).children(name),
+      h.span
+        .key(`ws-${name}`)
+        .attr('data-workspace', name)
+        .attr('data-current', revision.workingCopy ? '' : undefined)
+        .attr('data-tip', revision.workingCopy ? `Working copy of workspace ${name}` : `Workspace ${name}`)
+        .attr('data-tip-side', 'bottom')
+        .class(styles.badge)
+        .children(h.span.attr('aria-hidden', 'true').class(styles.monitor), h.span.class(styles.label).children(name)),
     ),
-    ...revision.bookmarks.map(ref =>
-      ref.remote === null
-        ? options.draggable === true
-          ? h.span
-              .key(`b-${ref.name}`)
-              .attr('data-bookmark', ref.name)
-              .attr('data-tip', `Drag ${ref.name} onto a revision to move it there`)
-              .class(styles.badge, styles.grab)
-              .draggable({ [dragTypes.bookmark]: ref.name }, { effectAllowed: 'move' })
-              .children(ref.name)
-          : h.span.key(`b-${ref.name}`).attr('data-bookmark', ref.name).class(styles.badge).children(ref.name)
-        : h.span
-            .key(`r-${ref.name}@${ref.remote}`)
-            .attr('data-bookmark', `${ref.name}@${ref.remote}`)
-            .attr('data-remote', ref.remote)
-            .class(styles.badge)
-            .children(`${ref.name}@${ref.remote}`),
-    ),
+    ...groupBookmarks(revision.bookmarks).map(group => bookmarkBadge(h, group, options.draggable === true)),
     ...revision.tags.map(tag =>
       options.draggable === true
         ? h.span
