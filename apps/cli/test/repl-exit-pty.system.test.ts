@@ -57,9 +57,14 @@ describe('leaving the thin REPL', () => {
         const token = (yield* fs.readFileString(path.join(slot.directory, 'token'))).trim()
         const stillServing = Effect.gen(function* () {
           assert.isTrue(yield* host.isAlive(daemon.pid), 'the shared daemon outlives every terminal that leaves')
-          const info = yield* sharedServerSlots.daemonInfo({ url: slot.file.url, token })
-          assert.isTrue(Option.isSome(info), 'the shared daemon answers server.info after a terminal left')
-          assert.strictEqual(Option.getOrThrow(info).pid, daemon.pid, 'the daemon the terminals attached to is still the one serving')
+          // One probe gives up after 2 s, and a starved core can hold a live daemon's answer that long (the probe's own
+          // cold fetch included): ask again until the deadline, so only a daemon that stopped answering fails here.
+          const info = yield* eventually(
+            sharedServerSlots.daemonInfo({ url: slot.file.url, token }).pipe(Effect.map(Option.getOrUndefined)),
+            'the shared daemon answers server.info after a terminal left',
+            '20 seconds',
+          )
+          assert.strictEqual(info.pid, daemon.pid, 'the daemon the terminals attached to is still the one serving')
         })
         let sequence = 0
         const open = Effect.gen(function* () {
