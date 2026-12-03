@@ -10,6 +10,7 @@
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/children": "./src/ui/children.ts",
     "./ui/subagent-rows": "./src/ui/subagent-rows.ts",
+    "./ui/results-notice": "./src/ui/results-notice.ts",
     "./tui/subagents": "./src/tui/subagents.ts"
   },
   "dependencies": {

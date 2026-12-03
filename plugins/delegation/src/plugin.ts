@@ -20,10 +20,11 @@ import {
   DelegationFailure,
   DelegationRefused,
   delegationReport,
+  type DelegationResults,
   operations,
 } from './contracts.ts'
 import { firstModelResponse, makeStagger, type StaggerOptions } from './stagger.ts'
-import { subagentRowsItem, subagentsPanel } from './ui-metadata.ts'
+import { resultsNoticeItem, subagentRowsItem, subagentsPanel } from './ui-metadata.ts'
 
 export interface DelegationOptions {
   /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
@@ -125,11 +126,12 @@ const describeFailure = (what: string, error: { readonly _tag: string; readonly 
 
 /**
  * What this plugin adds to `ui.contributions`: everything when no slot is asked, else its items in that slot (the
- * subagent rows of the composer stack).
+ * subagent rows of the composer stack, the notices of its reports in the timeline).
  */
 const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
-  if (input.slot === undefined) return [...input.entries, subagentsPanel, subagentRowsItem]
-  return subagentRowsItem.slot === input.slot ? [...input.entries, subagentRowsItem] : input.entries
+  const items = [subagentRowsItem, resultsNoticeItem]
+  if (input.slot === undefined) return [...input.entries, subagentsPanel, ...items]
+  return [...input.entries, ...items.filter(item => item.slot === input.slot)]
 }
 
 /** The model a run names in its input (an agent turn's `model`). */
@@ -470,10 +472,12 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                     children: finished.map(child => ({
                       threadId: child.threadId,
                       runId: child.runId,
+                      title: child.title,
                       state: child.state,
                       text: (child.text ?? '').slice(0, 2_000),
                     })),
-                  },
+                    resumed: settled.filter(child => resumedRuns.has(child.runId)).map(child => ({ threadId: child.threadId, title: child.title })),
+                  } satisfies DelegationResults,
                 },
               ],
             })

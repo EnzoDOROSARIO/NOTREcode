@@ -348,6 +348,55 @@
           "phone": "apps/web/artifacts/rail-foot/rail-foot-link-phone.png"
         }
       ]
+    },
+    {
+      "id": "tool-call-groups",
+      "title": "Read a turn's tool calls as \"Ran 3 commands, read 2 files\"",
+      "summary": "Settled tool calls side by side in a turn are one quiet row, DSH's process group: \"Ran 3 commands, read 2 files\", worded by each tool's view (activity), with how many failed. Open, one line per call with its state, what it ran or read and its timing; a line opens that call's whole row in its place, scrolls it into view and washes it. A call still running, waiting on a person or carrying a card stays its own row. page.timeline.calls.toggle and page.timeline.tool.reveal do the same from the palette, WebMCP or a test.",
+      "surfaces": ["web"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "apps/web/test/timeline.test.ts",
+          "test": "draws settled calls side by side as one closed group keyed by its first call, and a lone call as its row"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/timeline.test.ts",
+          "test": "keeps a call still running or waiting on a person out of the group, which it ends"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/timeline.test.ts",
+          "test": "opens on its own key, and stays open while a call in it is open"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/timeline.effect.test.ts",
+          "test": "reads \"Ran 2 commands, read 1 file\" with its failed count, and its head asks to open it"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/timeline.effect.test.ts",
+          "test": "open, one line per call in mono with its state; a line reveals its call, which then draws its whole row there"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/timeline-groups.system.test.ts",
+          "test": "three shell calls read \"Ran 3 commands\", a line reveals its call, and a subagent report reads \"Subagent run completed\""
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/timeline-groups/desktop-02-lines.png",
+          "phone": "apps/web/artifacts/timeline-groups/phone-02-lines.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/timeline-groups/desktop-03-revealed.png",
+          "phone": "apps/web/artifacts/timeline-groups/phone-03-revealed.png"
+        }
+      ]
     }
   ]
 }

@@ -37,3 +37,16 @@ export const subagentRowsItem = {
   title: 'Subagents',
   source: { _tag: 'Island', module: '@maocode/delegation/ui/subagent-rows' },
 } satisfies UiContribution
+
+/**
+ * DSH's "Subagent run completed 22:04" (owner round 11, r11-img4): the message `delegation.report` posts to the
+ * coordinator, drawn from its `delegation.results` part in place of its text, one expandable notice per child.
+ */
+export const resultsNoticeItem = {
+  _tag: 'SlotItem',
+  plugin: 'delegation',
+  slot: 'timeline.part:delegation.results',
+  id: 'delegation.results',
+  title: 'Subagent results',
+  source: { _tag: 'Island', module: '@maocode/delegation/ui/results-notice' },
+} satisfies UiContribution

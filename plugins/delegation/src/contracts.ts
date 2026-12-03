@@ -104,4 +104,15 @@ export const delegationReport = defineOperation({
   error: DelegationError,
 })
 
+/**
+ * The `delegation.results` part of the message `delegation.report` posts to the coordinator: each child that reported
+ * (its closing message, cut to 2 000 characters) and each one resumed because it handed its task back. The timeline
+ * draws it as DSH's “Subagent run completed” notices (`timeline.part:delegation.results`).
+ */
+export const DelegationResults = Schema.Struct({
+  children: Schema.Array(Schema.Struct({ threadId: Schema.String, runId: Schema.String, title: Schema.String, state: Schema.String, text: Schema.String })),
+  resumed: Schema.Array(Schema.Struct({ threadId: Schema.String, title: Schema.String })),
+})
+export type DelegationResults = typeof DelegationResults.Type
+
 export const operations = [agentDelegate, agentChildren, delegationActivity, delegationReport]

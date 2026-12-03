@@ -103,6 +103,40 @@
           "phone": "apps/web/artifacts/stack-banners/phone-02-subagent-open.png"
         }
       ]
+    },
+    {
+      "id": "report-notice",
+      "title": "See a subagent's report as \"Subagent run completed 22:04\"",
+      "summary": "The message delegation.report posts to the coordinator draws from its delegation.results part as DSH's notice: one quiet row per child, in DSH's words for how its run ended (completed, failed, stopped) with the report's time; open, the child's closing message, scrollable, and Open thread. The timeline draws the part through the timeline.part:delegation.results slot and knows nothing of delegation.",
+      "surfaces": ["web"],
+      "operations": ["delegation.report"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/results-notice.effect.test.ts",
+          "test": "reads \"Subagent run completed 22:04\" closed; open, the closing message as written and Open thread"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/results-notice.effect.test.ts",
+          "test": "a failed and a stopped child say so in DSH’s words, each named in a report of several"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/timeline.test.ts",
+          "test": "stands for its message, whose text is left out"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/timeline-groups.system.test.ts",
+          "test": "three shell calls read \"Ran 3 commands\", a line reveals its call, and a subagent report reads \"Subagent run completed\""
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/timeline-groups/desktop-05-subagent-open.png",
+          "phone": "apps/web/artifacts/timeline-groups/phone-05-subagent-open.png"
+        }
+      ]
     }
   ]
 }
