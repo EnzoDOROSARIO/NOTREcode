@@ -252,8 +252,13 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Initial 343 950 → 344 550 for round 5's E2 (DSH's stack above the composer): 343 891 → 344 509 B gz. The thread panel's
  * queue messages, its `ChangeQueue` command and the `QueueChange` schema the shell's messages carry; the rows, their icons
  * and the queue calls load lazily. Moving the schema into the panel pulled the panel into the entry (+8 kB), so it stays.
+ *
+ * Entry 53 150 → 53 300 and initial 344 550 → 345 500 for round 5's E1 and E3 together: 53 092 → 53 236 and 344 509 →
+ * 345 461 B gz. E1 (revision chips, image previews, the gallery's strip): the thread view keeps the images a message
+ * names for the gallery to walk (+52 / +725 alone; their parsing, the preview and the chip are lazy, which cut it from
+ * +1 477). E3 (the top bar's start group): the header's lead slot and its auto margin; each chip is a lazy island.
  */
-export const webBudgets = { entryGzipBytes: 53_150, initialGzipBytes: 344_550 } as const
+export const webBudgets = { entryGzipBytes: 53_300, initialGzipBytes: 345_500 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

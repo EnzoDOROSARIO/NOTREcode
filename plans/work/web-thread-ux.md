@@ -329,10 +329,10 @@ Resume here: round 4 landed; round 5 below.
 
 | Slice | State | Branch | Notes |
 | ----- | ----- | ------ | ----- |
-| E1    | ○     | | Revision chips with a graph popover; image refs with a hover preview and the gallery (helper). |
-| E2    | ○     | | DSH's queue, working and goal rows above the composer, and the bottom arrow (helper). |
-| E3    | ○     | | DSH's top bar extras (helper). |
+| E1    | ◐     | `r5-e123` | A `<scheme>:<value>` token in a message is drawn by the plugin filling slot `markdown.inline:<scheme>` (DECIDED: a slot, not a new contribution type; unclaimed schemes stay text). workspace-jj claims `jj:`: a chip with the revision's first line, its hover card "Revision graph · id" with commit and change id and the rows around it (shared row drawing with the History panel), a click opens Version control on it (new `revision` panel param, in the URL). Image refs (links, code spans, bare paths and URLs, `artifact:`) preview on hover (~320 px) and open the gallery, which gains a thumbnail strip and walks the images messages name. `fs.readImage` (tools-core): one workspace image as base64, read-only, exposed to the web UI only. The agent prompt asks for `jj:<change id>`. |
+| E2    | ◐     | `r5-e123` | The stack above the composer: Working (call, live duration, Open in Runs ↗, steps), Ongoing Goal (edit, stop via the page dialog = `goals.block`, pause/resume), the queue ("N queued · top runs first", drag handle, Alt+↑/↓, ↑ ↓, edit, send now, delete, run next), all through `page.thread.queue` and the new `agent.queue.move`. `#to-bottom` is DSH's round ↓ over the stack's right edge. Not done: attachments on queued messages, the queue rows in page state, a per-run Processes view. |
+| E3    | ◐     | `r5-e123` | A `thread.header.lead` slot (left group) and a shared quiet chip (`@maocode/web-plugin/header-chip`): agent-plan's "1/3 done ⌄" (its steps), processes' "N ports" (named ports of the thread's processes, Open), reviews' "+6 −1" (opens Review), workspace-jj's "Own workspace · N to land". The header wraps on a narrow pane. Not done: Preview (no read says a thread runs an app), confirming a port listens, refreshing the diff stat after a turn. |
 | E4    | ◐     | `r5-e4-composer-more` | A ⋯ beside the model lists every `ComposerCommand` with `more: true` (side-chat's Ask a side question, agent-loop's Plan mode, prompt-stash's Saved prompts…, checkpoints' Rewind to an earlier turn…), then the page's Reuse your last message (`page.composer.reuse`). While a call runs (or waits on approval), its name (a shell call's first word) and a live clock sit beside the model. Not done: DSH's Point at UI, Send later, Prompt history, Undo / Redo last turn (no operation behind them yet). |
 
-Resume here: E4 (lead); E1, E2, E3 delegated.
+Resume here: round 5 landed (E1-E4); open: Preview chip, queued attachments, DSH's other ⋯ entries (Point at UI, Send later, Prompt history, Undo / Redo).
 

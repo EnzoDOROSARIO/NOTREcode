@@ -329,9 +329,9 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 73. ✓ A thread row can be dragged from the list into any place of the dock to open that thread there, and stays in the list. missing: an Open in entry in the row menu.
 74. ◐ A history view shows the repository's revisions as a graph, for jj and for git, like DSH's History tab, with fetch, push and undo. missing: compare, the selected revision in the URL.
 75. ◐ The web UI takes DSH's colours, backgrounds, radii and spacing for most elements. missing: DSH's 32 px control height and 6 px control radius in the views.
-76. ○ A revision named in a thread is a chip that shows the revision graph around it on hover, and an image named in a message previews on hover and opens the gallery. missing: all of it.
-77. ○ Above the composer, the running work, the ongoing goal and the queued messages sit as DSH's rows: drag to reorder, quick actions on each; a round arrow jumps to the newest message. missing: all of it.
-78. ○ The composer has DSH's more-actions menu beside the model, and the tool running now with its duration. missing: all of it.
+76. ✓ A revision named in a thread is a chip that shows the revision graph around it on hover, and an image named in a message previews on hover and opens the gallery. missing: nothing known.
+77. ◐ Above the composer, the running work, the ongoing goal and the queued messages sit as DSH's rows: drag to reorder, quick actions on each; a round arrow jumps to the newest message. missing: attachments on queued messages.
+78. ◐ The composer has DSH's more-actions menu beside the model, and the tool running now with its duration. missing: Point at UI, Send later, Prompt history, Undo and Redo last turn.
 
 ## 11. Distribution: federation, fleet, relay and pools
 
