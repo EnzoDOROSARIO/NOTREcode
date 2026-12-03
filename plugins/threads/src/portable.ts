@@ -1,5 +1,5 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { contribute, CurrentInvocation, delegationChain, definePlugin, Kernel, KernelHandle, type Participant, whenLoaded } from '@maocode/kernel'
+import { contribute, CurrentInvocation, delegationChain, definePlugin, InvalidInput, Kernel, KernelHandle, type Participant, whenLoaded } from '@maocode/kernel'
 import { leftoverFailure, leftoversOwnerGone } from '@maocode/leftovers'
 import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
 import { migrate } from '@maocode/storage'
@@ -557,6 +557,13 @@ export const makePortableThreadsPlugin = (
                 return yield* new MessageAttachmentFailed({
                   message: `${input.attachments?.length} attachment(s) were not stored: no artifact store is loaded`,
                   hint: 'Enable the artifacts plugin (mao plugins enable artifacts), or send the file content as text.',
+                })
+              if (input.parts.length === 0)
+                return yield* new InvalidInput({
+                  operationId: messagesSend.id,
+                  by: 'threads',
+                  message: 'a message needs at least one part or attachment',
+                  hint: 'Write some text, attach a file or annotate a passage before sending.',
                 })
               // Provenance comes from the authenticated invocation; the input has no field for it.
               const invocation = yield* CurrentInvocation

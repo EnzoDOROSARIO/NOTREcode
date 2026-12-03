@@ -12,8 +12,8 @@ import {
 } from '@maocode/annotations/contracts'
 import { Kernel, withInvocation } from '@maocode/kernel'
 import type { ModelRequest } from '@maocode/models/contracts'
-import { messagesList, messagesSend, Quotes, threadsCreate } from '@maocode/threads/contracts'
-import { Effect, Queue, Stream } from 'effect'
+import { Message, messagesList, messagesSend, Quotes, threadsCreate } from '@maocode/threads/contracts'
+import { Effect, Queue, Schema, Stream } from 'effect'
 import { scratch, session } from './harness.ts'
 
 /**
@@ -103,6 +103,27 @@ describe('annotations', () => {
           assert.include(prompt, '> We retry three times.')
           assert.include(prompt, 'Comment: Make it configurable')
           assert.include(prompt, '> Ship on Friday')
+        }),
+      )
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+  )
+
+  it.live('a message with no words sends the drafts alone, and with no drafts it is still refused', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* session(
+        { home: dirs.home, turns: [] },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'Quotes only' })
+          // Through the encoded boundary, as the web composer and the CLI send it.
+          const empty = yield* Effect.flip(kernel.invokeEncoded(messagesSend.id, { thread: thread.id, parts: [] }))
+          assert.strictEqual(empty._tag, 'InvalidInput', 'nothing to send is refused')
+
+          yield* kernel.invoke(annotationsAdd, { threadId: thread.id, text: 'Ship on Friday', comment: 'Too soon?' })
+          const sent = Schema.decodeUnknownSync(Message)(yield* kernel.invokeEncoded(messagesSend.id, { thread: thread.id, parts: [] }))
+          assert.deepStrictEqual(sent.parts, [{ _tag: 'Extension', kind: 'quote', data: { text: 'Ship on Friday', comment: 'Too soon?', messageId: '' } }])
+          assert.lengthOf((yield* kernel.invoke(annotationsList, { threadId: thread.id })).annotations, 0, 'sent drafts are settled')
         }),
       )
     }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),

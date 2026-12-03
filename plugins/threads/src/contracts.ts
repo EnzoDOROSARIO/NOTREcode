@@ -540,6 +540,10 @@ export type AttachmentInput = typeof AttachmentInput.Type
 
 const maxAttachmentsPerMessage = 16
 
+/**
+ * `parts` may be empty when a plugin's `prepare` fills it (the annotations' quotes, the artifacts' references): the
+ * store refuses a message that is still empty once every contribution ran.
+ */
 export const messagesSend = defineOperation({
   id: 'messages.send',
   kind: 'mutation',
@@ -555,7 +559,7 @@ export const messagesSend = defineOperation({
           'Subscribe the calling agent’s thread to the thread posted to, so each of its turns reports back its status and a short answer. Off by default: a plain prompt starts no notice (the thread-notify plugin records the subscription).',
       }),
     ),
-  }).check(Schema.makeFilter(input => input.parts.length > 0 || (input.attachments?.length ?? 0) > 0 || 'a message needs at least one part or attachment')),
+  }),
   output: Message,
   error: Schema.Union([ThreadNotFound, ThreadArchived, ThreadsStorageFailure, MessageAttachmentFailed]),
 })
