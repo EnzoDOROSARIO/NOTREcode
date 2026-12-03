@@ -2,6 +2,7 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
 import { Gallery } from '../src/web/gallery-page.ts'
 
@@ -50,7 +51,7 @@ describe('the primitives gallery on Effect UI', () => {
       s.expect(Locator.attr('id', 'gallery-port-error')).toHaveText('Use at least 50 ms, or unset it to go back to 250 ms')
       s.expect(Locator.attr('id', 'gallery-port-error')).toHaveAttribute('role', 'alert')
       s.expect(HtmlLocator.role('alert')).toHaveCount(2)
-      s.expect(Locator.attr('id', 'gallery-model')).toExist()
+      s.childEmit(SelectField, 'model', SelectFieldEvents.Changed({ value: 'scripted/alt' }))
       s.expect(Locator.attr('id', 'gallery-json')).toExist()
     }),
   )

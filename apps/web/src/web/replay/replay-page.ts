@@ -1,6 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
+import { SelectField } from '@maocode/web-plugin/select-field'
 import { Duration, Effect, Schema, Stream } from 'effect'
 import { copyText } from '../clipboard.ts'
 import { classes, phoneTargets } from '../design/common.ts'
@@ -229,18 +230,16 @@ export const ReplayPageNoDeps = ReplayDef.make({
               .class(styles.seek)
               .value(String(model.index))
               .on('input', ({ value }) => ReplayMessage.Sought({ index: Number.parseInt(value, 10) })),
-            h.select
-              .attrs({ id: 'replay-speed', 'aria-label': 'Speed' })
-              .class(styles.button)
-              .on('input', ({ value }) => ReplayMessage.Sped({ speed: Number(value) }))
-              .children(
-                ...replaySpeeds.map(speed =>
-                  h.option
-                    .attr('value', String(speed))
-                    .selected(speed === model.speed)
-                    .children(`${speed}x`),
-                ),
-              ),
+            SelectField(h, {
+              key: 'speed',
+              props: {
+                id: 'replay-speed',
+                label: 'Speed',
+                value: String(model.speed),
+                options: replaySpeeds.map(speed => ({ value: String(speed), label: `${speed}x` })),
+              },
+              onEmit: ({ value }) => ReplayMessage.Sped({ speed: Number(value) }),
+            }),
             h.span
               .attr('id', 'replay-position')
               .class(styles.frame)

@@ -1,6 +1,7 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
+import { SelectField } from '@maocode/web-plugin/select-field'
 import { Membership, membersAdd, membersInvite, membersRemove, membersUpdate, Org, orgsCreate, orgsGet, orgsList, Role } from '@maocode/members/contracts'
 import { Effect, Schema } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '../../design/common.ts'
@@ -222,6 +223,8 @@ const MembersDef = Html.component({ name: 'Members', model: MembersModel, messag
 
 const roleNames = (roles: ReadonlyArray<Role>): ReadonlyArray<string> => roles.map(role => role.name)
 
+const roleOptions = (roles: ReadonlyArray<Role>) => roles.map(role => ({ value: role.name, label: role.name }))
+
 /** The role a form picks when the model's own choice is no longer offered. */
 const chosenRole = (roles: ReadonlyArray<Role>, wanted: string): string =>
   roleNames(roles).includes(wanted) ? wanted : roles.some(role => role.name === 'member') ? 'member' : (roles[0]?.name ?? 'member')
@@ -266,19 +269,11 @@ const memberRow = MembersDef.fragment((h, model: MembersModel, member: Membershi
     .children(
       h.td.class(styles.td).children(member.name === null ? member.participant : `${member.name} (${member.participant})`),
       h.td.class(styles.td).children(
-        h.select
-          .attr('aria-label', `Role of ${member.participant}`)
-          .attr('value', member.role)
-          .on('change', ({ value }) => MembersMessage.UpdateRole({ org: model.org, participant: member.participant, role: value }))
-          .class(styles.field)
-          .children(
-            roleNames(model.roles).map(name =>
-              h.option
-                .attr('value', name)
-                .selected(name === member.role)
-                .children(name),
-            ),
-          ),
+        SelectField(h, {
+          key: `role-${member.participant}`,
+          props: { id: `member-role-${member.participant}`, label: `Role of ${member.participant}`, value: member.role, options: roleOptions(model.roles) },
+          onEmit: ({ value }) => MembersMessage.UpdateRole({ org: model.org, participant: member.participant, role: value }),
+        }),
       ),
       h.td.class(styles.td).children(member.source),
       h.td.class(styles.td).children(
@@ -299,19 +294,11 @@ const orgView = MembersDef.fragment((h, model: MembersModel) =>
     .children(
       h.label.class(styles.form).children(
         h.span.class(settingsNote).children('Organization'),
-        h.select
-          .attr('aria-label', 'Organization')
-          .attr('value', model.org)
-          .on('change', ({ value }) => MembersMessage.SelectedOrg({ org: value }))
-          .class(styles.field)
-          .children(
-            model.orgs.map(org =>
-              h.option
-                .attr('value', org.id)
-                .selected(org.id === model.org)
-                .children(org.id),
-            ),
-          ),
+        SelectField(h, {
+          key: 'org',
+          props: { id: 'members-org', label: 'Organization', value: model.org, options: model.orgs.map(org => ({ value: org.id, label: org.id })) },
+          onEmit: ({ value }) => MembersMessage.SelectedOrg({ org: value }),
+        }),
       ),
       h.table
         .class(styles.table)
@@ -334,38 +321,22 @@ const orgView = MembersDef.fragment((h, model: MembersModel) =>
           .value(model.participant)
           .on('input', ({ value }) => MembersMessage.TypedParticipant({ value }))
           .class(styles.field),
-        h.select
-          .attr('aria-label', 'Role')
-          .attr('value', chosenRole(model.roles, model.role))
-          .on('change', ({ value }) => MembersMessage.TypedRole({ value }))
-          .class(styles.field)
-          .children(
-            roleNames(model.roles).map(name =>
-              h.option
-                .attr('value', name)
-                .selected(name === chosenRole(model.roles, model.role))
-                .children(name),
-            ),
-          ),
+        SelectField(h, {
+          key: 'role',
+          props: { id: 'members-role', label: 'Role', value: chosenRole(model.roles, model.role), options: roleOptions(model.roles) },
+          onEmit: ({ value }) => MembersMessage.TypedRole({ value }),
+        }),
         Button(h, { props: { type: 'button', disabled: model.busy || model.participant.trim() === '' }, onPress: MembersMessage.ClickedAdd() })
           .attr('data-members-action', 'add')
           .class(buttonClasses.primarySm)
           .children('Add'),
       ),
       h.div.class(styles.form).children(
-        h.select
-          .attr('aria-label', 'Invited role')
-          .attr('value', chosenRole(model.roles, model.inviteRole))
-          .on('change', ({ value }) => MembersMessage.TypedInviteRole({ value }))
-          .class(styles.field)
-          .children(
-            roleNames(model.roles).map(name =>
-              h.option
-                .attr('value', name)
-                .selected(name === chosenRole(model.roles, model.inviteRole))
-                .children(name),
-            ),
-          ),
+        SelectField(h, {
+          key: 'invite-role',
+          props: { id: 'members-invite-role', label: 'Invited role', value: chosenRole(model.roles, model.inviteRole), options: roleOptions(model.roles) },
+          onEmit: ({ value }) => MembersMessage.TypedInviteRole({ value }),
+        }),
         Button(h, { props: { type: 'button', disabled: model.busy }, onPress: MembersMessage.ClickedInvite() })
           .attr('data-members-action', 'invite')
           .class(buttonClasses.secondarySm)

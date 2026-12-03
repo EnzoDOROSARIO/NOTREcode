@@ -7,6 +7,7 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
+import { SelectField } from '@maocode/web-plugin/select-field'
 import { threadsList } from '@maocode/threads/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { Goal, GoalEvent, goalsCreate, goalsGet, goalsList, goalsWatch } from '../contracts.ts'
@@ -286,17 +287,20 @@ const goalForm = GoalsDef.fragment((h, model: GoalsModel) =>
     .children(
       h.label.class(styles.field).children(
         'Thread',
-        h.select
-          .attr('id', 'goal-thread')
-          .attr('aria-label', 'Thread')
-          .disabled(!model.threadsLoaded || model.threads.length === 0)
-          .value(model.threadId)
-          .on('change', ({ value }) => GoalsMessage.PickedThread({ id: value }))
-          .children(
-            ...(model.threadsLoaded
-              ? model.threads.map(thread => h.option.attr('value', thread.id).children(thread.title === '' ? thread.id : thread.title))
-              : [h.option.attr('value', '').children('Loading threads…')]),
-          ),
+        SelectField(h, {
+          key: 'thread',
+          props: {
+            id: 'goal-thread',
+            label: 'Thread',
+            value: model.threadId,
+            disabled: !model.threadsLoaded || model.threads.length === 0,
+            wide: true,
+            options: model.threadsLoaded
+              ? model.threads.map(thread => ({ value: thread.id, label: thread.title === '' ? thread.id : thread.title }))
+              : [{ value: '', label: 'Loading threads…' }],
+          },
+          onEmit: ({ value }) => GoalsMessage.PickedThread({ id: value }),
+        }),
       ),
       model.threadsLoaded && model.threads.length === 0
         ? h.p.attr('id', 'goals-no-thread').class(settingsNote).children('No thread to start a goal on yet. Start a thread, then press New goal again.')

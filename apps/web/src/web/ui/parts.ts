@@ -109,7 +109,6 @@ const controlBase = {
 } as const
 
 const input = css.class(controlBase)
-const select = css.class(controlBase, { width: 'auto', paddingRight: 3, cursor: 'pointer' })
 const textarea = css.class(controlBase, { minHeight: '72px', resize: 'vertical', fontFamily: 'mono', fontSize: 'sm' })
 
 const fieldStyle = css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 })
@@ -200,7 +199,6 @@ export const Ui = {
   cardMeta,
   cardActions,
   input,
-  select,
   textarea,
   listRow,
   sectionTitle,

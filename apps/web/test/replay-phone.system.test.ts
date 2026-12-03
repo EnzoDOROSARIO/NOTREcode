@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { engine, openSession, platform, seeVisible, type Viewport } from './dev-session.ts'
+import { engine, openSession, pickOption, platform, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * The replay page on a phone (plans/17 SR2): the same `?replay=<served archive>` page as
@@ -109,7 +109,7 @@ describe('web: replay page on a phone', () => {
           // it moves all land inside one tick. The margin is the player's control, not a sleep the test chose: at 1x a
           // pause tapped two waypoints from the end could arrive after the recording had stopped there by itself, and
           // the pair below would be Play-after-Pause instead of Pause.
-          yield* Effect.promise(() => page.locator('#replay-speed').selectOption('0.5'))
+          yield* pickOption(page, 'replay-speed', '0.5')
           // Play: a tap starts the player and the recording moves on by itself to the next waypoint.
           yield* tapTo(page, '#replay-play', submitted)
           // Pause: a tap stops it where it stands. The button's label and pressed state are the proof it stopped, and

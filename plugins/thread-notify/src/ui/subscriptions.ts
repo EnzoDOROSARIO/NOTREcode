@@ -7,6 +7,7 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
+import { SelectField } from '@maocode/web-plugin/select-field'
 import { threadsList } from '@maocode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { SubscriptionEntry, threadsMute, threadsSubscriptions, threadsUnsubscribe } from '../contracts.ts'
@@ -270,17 +271,21 @@ export const SubscriptionsNoDeps = SubscriptionsDef.make({
           : h.p.attr('id', 'subscriptions-error').attr('role', 'alert').class(inlineError).children(model.error),
         h.label.class(styles.field).children(
           'Thread',
-          h.select
-            .attr('id', 'subscriptions-thread')
-            .attr('aria-label', 'Thread')
-            .disabled(model.threads.length === 0)
-            .value(model.thread ?? '')
-            .on('change', ({ value }) => SubscriptionsMessage.PickedThread({ id: value }))
-            .children(
-              ...(model.threads.length === 0
-                ? [h.option.attr('value', '').children('No thread yet')]
-                : model.threads.map(thread => h.option.attr('value', thread.id).children(thread.title === '' ? thread.id : thread.title))),
-            ),
+          SelectField(h, {
+            key: 'thread',
+            props: {
+              id: 'subscriptions-thread',
+              label: 'Thread',
+              value: model.thread ?? '',
+              disabled: model.threads.length === 0,
+              wide: true,
+              options:
+                model.threads.length === 0
+                  ? [{ value: '', label: 'No thread yet' }]
+                  : model.threads.map(thread => ({ value: thread.id, label: thread.title === '' ? thread.id : thread.title })),
+            },
+            onEmit: ({ value }) => SubscriptionsMessage.PickedThread({ id: value }),
+          }),
         ),
         // A read that failed knows nothing about the pair: the alert says why, and no empty state claims there is none.
         model.error === ''

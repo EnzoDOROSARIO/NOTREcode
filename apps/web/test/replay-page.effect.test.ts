@@ -2,6 +2,7 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
 import { CopyReplay, ReplayMessage, ReplayPageNoDeps, ShowWaypoint } from '../src/web/replay/replay-page.ts'
 import { Timeline, TimelineEvents } from '../src/web/views/timeline-component.ts'
@@ -57,8 +58,6 @@ describe('the replay page on Effect UI', () => {
       s.expect(control('replay-step-forward')).toHaveAttribute('disabled', false)
       s.expect(control('replay-seek')).toHaveAttribute('max', '2')
       s.expect(HtmlLocator.label('Waypoint')).toExist()
-      s.expect(HtmlLocator.label('Speed')).toExist()
-      s.expect(Locator.tag('option')).toHaveCount(4)
       s.expect(control('replay-copy')).toHaveText('Copy')
       s.expect(control('replay-copy')).toHaveAttribute('title', 'Copy this replay, to attach it to a bug report')
     }),
@@ -88,7 +87,7 @@ describe('the replay page on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ReplayPageNoDeps, props)
       assert.deepStrictEqual(s.subscriptions, [])
-      s.fire(control('replay-speed'), 'input', { value: '0.5' })
+      s.childEmit(SelectField, 'speed', SelectFieldEvents.Changed({ value: '0.5' }))
       s.click(control('replay-play'))
       s.expect(control('replay-play')).toHaveText('Pause')
       s.expect(control('replay-play')).toHaveAttribute('aria-pressed', 'true')

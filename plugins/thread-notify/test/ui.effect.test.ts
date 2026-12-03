@@ -6,6 +6,7 @@ import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { Kernel } from '@maocode/kernel'
 import type { ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
+import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
 import type { SubscriptionEntry } from '../src/contracts.ts'
 import { LoadSubscriptions, LoadThreads, SetMuted, StopWatch, SubscriptionsMessage, SubscriptionsNoDeps } from '../src/ui/subscriptions.ts'
@@ -97,13 +98,13 @@ describe('Subscriptions on Effect UI', () => {
         .expect(inPair('t1:t2', Locator.attr('data-action', 'mute')))
         .toHaveText('Unmute')
         // A pick of another thread reads that thread instead, and an empty pair list says so.
-        .change(Locator.attr('id', 'subscriptions-thread'), 't2')
+        .childEmit(SelectField, 'thread', SelectFieldEvents.Changed({ value: 't2' }))
         .resolve(LoadSubscriptions, loaded('t2', [], []))
         .expect(inList('subscriptions-hears', Locator.text('Hears no thread.')))
         .toExist()
         .expect(inList('subscriptions-heard-by', Locator.text('No thread hears this one.')))
         .toExist()
-        .change(Locator.attr('id', 'subscriptions-thread'), 't1')
+        .childEmit(SelectField, 'thread', SelectFieldEvents.Changed({ value: 't1' }))
         .resolve(LoadSubscriptions, loaded('t1', [hears], [heardBy]))
         // Stop is a person's second press: the first arms the row and issues nothing.
         .click(inPair('t1:t2', Locator.attr('data-action', 'stop')))
@@ -137,9 +138,9 @@ describe('Subscriptions on Effect UI', () => {
       two.expect(inPair('t1:t2', Locator.attr('data-action', 'stop'))).toHaveText('Press again to stop')
       one.expect(inPair('t1:t2', Locator.attr('data-action', 'stop'))).toHaveText('Stop')
       // The first panel moves to another thread; the second keeps the one it opened on.
-      one.change(Locator.attr('id', 'subscriptions-thread'), 't2').resolve(LoadSubscriptions, loaded('t2', [], []))
+      one.childEmit(SelectField, 'thread', SelectFieldEvents.Changed({ value: 't2' })).resolve(LoadSubscriptions, loaded('t2', [], []))
       one.expect(inList('subscriptions-hears', Locator.text('Hears no thread.'))).toExist()
-      two.expect(Locator.attr('id', 'subscriptions-thread')).toHaveValue('t1')
+      two.expectNone()
       two.expect(inList('subscriptions-hears', Locator.text('Release notes'))).toExist()
     }),
   )

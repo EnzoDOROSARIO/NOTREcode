@@ -3,7 +3,7 @@ import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { openSession, openSettings, platform, settingsTab, type Viewport } from './dev-session.ts'
+import { openSession, openSettings, pickOption, platform, settingsTab, type Viewport } from './dev-session.ts'
 import { servedBundle } from './served-app.ts'
 
 /**
@@ -114,7 +114,7 @@ const membersAt = (viewport: Viewport) =>
 
     // Add: one participant with a role, which the roster then draws with where they came from.
     yield* fill(page, '[aria-label="Participant id"]', 'bea')
-    yield* Effect.promise(() => page.locator('[aria-label="Role"]').selectOption('member'))
+    yield* pickOption(page, 'members-role', 'member')
     yield* Effect.promise(() => page.locator('[data-members-action="add"]').click())
     yield* seeDrawn(page, '[data-member="bea"]')
     const added = yield* Effect.promise(() => page.locator('[data-member="bea"]').innerText())
@@ -122,17 +122,29 @@ const membersAt = (viewport: Viewport) =>
     assert.include(added, 'token', 'the roster names where the member came from')
     yield* shoot('02-roster')
 
-    // Change the role: the island writes `members.update` and reloads the roster it drew.
-    if (viewport.touch === true) yield* seeTouchTarget(page, '[data-member="bea"] select')
-    yield* Effect.promise(() => page.locator('[data-member="bea"] select').selectOption('viewer'))
+    // Change the role: the island writes `members.update` and reloads the roster it drew. The picker is the page's own
+    // select, drawn above the roster.
+    if (viewport.touch === true) yield* seeTouchTarget(page, '#member-role-bea')
+    yield* Effect.promise(() => page.locator('#member-role-bea').click())
+    yield* Effect.promise(() => page.locator('[data-select-option="member-role-bea"][data-value="viewer"]').waitFor({ state: 'visible', timeout: 5_000 }))
+    // The popup opens against its trigger, not in a corner of the page: their columns overlap once it is placed.
     yield* Effect.promise(() =>
-      page.waitForFunction(() => document.querySelector<HTMLSelectElement>('[data-member="bea"] select')?.value === 'viewer', undefined, {
-        timeout: 30_000,
-      }),
+      page.waitForFunction(
+        () => {
+          const trigger = document.getElementById('member-role-bea')?.getBoundingClientRect()
+          const option = document.querySelector('[data-select-option="member-role-bea"]')?.getBoundingClientRect()
+          return trigger !== undefined && option !== undefined && option.left < trigger.right && option.right > trigger.left
+        },
+        undefined,
+        { timeout: 5_000 },
+      ),
     )
+    yield* shoot('02b-role-picker')
+    yield* Effect.promise(() => page.locator('[data-select-option="member-role-bea"][data-value="viewer"]').click())
+    yield* Effect.promise(() => page.locator('#member-role-bea', { hasText: 'viewer' }).waitFor({ state: 'visible', timeout: 30_000 }))
 
     // Invite: a code, shown once, for the role the invitation names.
-    yield* Effect.promise(() => page.locator('[aria-label="Invited role"]').selectOption('viewer'))
+    yield* pickOption(page, 'members-invite-role', 'viewer')
     if (viewport.touch === true) yield* seeTouchTarget(page, '[data-members-action="invite"]')
     yield* Effect.promise(() => page.locator('[data-members-action="invite"]').click())
     yield* seeDrawn(page, '[data-members-code]')

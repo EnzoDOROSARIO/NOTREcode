@@ -186,7 +186,7 @@ const copyBaseline = {
   'src/web/views/setting-controls.ts': { ...noDebt(), 'all-caps': 1 },
   // `${model.error}` is the `Failed` message, which every answer already runs through `describeError`: nothing raw here.
   'src/web/views/goal-chip-component.ts': { ...noDebt(), 'raw-error': 1 },
-  'src/web/views/islands/portals-component.ts': { ...noDebt(), 'raw-error': 6 },
+  'src/web/views/islands/portals-component.ts': { ...noDebt(), 'raw-error': 4 },
   // `Extend by ${String(days)} days` is a count in the button's words, not a caught error: the guard reads the `String(` tell.
   'src/web/views/islands/session.ts': { ...noDebt(), 'raw-error': 1 },
   'src/web/views/thread-holds-component.ts': { ...noDebt(), 'raw-error': 1 },

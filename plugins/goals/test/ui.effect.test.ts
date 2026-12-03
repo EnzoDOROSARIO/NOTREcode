@@ -6,6 +6,7 @@ import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { Kernel } from '@maocode/kernel'
 import type { ScriptedTurn } from '@maocode/models'
 import type { ModelRequest } from '@maocode/models/contracts'
+import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect, FileSystem } from 'effect'
 import type { Goal, GoalEvent } from '../src/contracts.ts'
 import { CreateGoal, GoalsMessage, GoalsNoDeps, LoadGoals, LoadThreads, OpenGoal } from '../src/ui/goals.ts'
@@ -190,7 +191,7 @@ describe('Goals on Effect UI', () => {
             ],
           }),
         )
-        .change(Locator.attr('aria-label', 'Thread'), 't2')
+        .childEmit(SelectField, 'thread', SelectFieldEvents.Changed({ value: 't2' }))
         .type(Locator.attr('aria-label', 'Objective'), 'Ship the release notes')
         .click(Locator.attr('data-command', 'goals.create'))
         .expectExact(CreateGoal.make({ objective: 'Ship the release notes', threadId: 't2' }))
@@ -199,8 +200,9 @@ describe('Goals on Effect UI', () => {
         .toHaveText(refusal)
         .expect(Locator.attr('aria-label', 'Objective'))
         .toHaveValue('Ship the release notes')
-        .expect(Locator.attr('aria-label', 'Thread'))
-        .toHaveValue('t2')
+        .click(Locator.attr('data-command', 'goals.create'))
+        .expectExact(CreateGoal.make({ objective: 'Ship the release notes', threadId: 't2' }))
+        .resolve(CreateGoal, GoalsMessage.CreateRefused({ message: refusal }))
         .expect(Locator.attr('data-command', 'goals.create'))
         .toHaveText('Create goal')
         .click(Locator.attr('data-action', 'cancel-goal'))

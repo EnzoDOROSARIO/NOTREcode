@@ -17,6 +17,7 @@ import { Process, processesList } from '@maocode/processes/contracts'
 import { Clock, Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
+import { SelectField } from '@maocode/web-plugin/select-field'
 import { copyText } from '../../clipboard.ts'
 import { inlineError, settingsNote, settingsPanel } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
@@ -659,30 +660,37 @@ const formView = PortalsDef.fragment((h, model: PortalsModel) =>
         ),
         h.label.class(styles.field).children(
           'Process',
-          h.select
-            .attr('id', 'portal-process')
-            .attr('aria-label', 'Process')
-            .class(styles.input)
-            .value(model.process)
-            .on('change', ({ value }) => PortalsMessage.SelectedProcess({ value }))
-            .children(
-              h.option.attr('value', '').children('No process: use the port'),
-              ...model.processes.map(entry =>
-                h.option
-                  .attr('value', entry.name)
-                  .children(`${entry.name} · ${Object.values(entry.ports)[0] === undefined ? 'no port' : String(Object.values(entry.ports)[0])}`),
-              ),
-            ),
+          SelectField(h, {
+            key: 'process',
+            props: {
+              id: 'portal-process',
+              label: 'Process',
+              value: model.process,
+              wide: true,
+              options: [
+                { value: '', label: 'No process: use the port' },
+                ...model.processes.map(entry => ({
+                  value: entry.name,
+                  label: `${entry.name} · ${Object.values(entry.ports)[0] === undefined ? 'no port' : String(Object.values(entry.ports)[0])}`,
+                })),
+              ],
+            },
+            onEmit: ({ value }) => PortalsMessage.SelectedProcess({ value }),
+          }),
         ),
         h.label.class(styles.field).children(
           'Lifetime',
-          h.select
-            .attr('id', 'portal-lifetime')
-            .attr('aria-label', 'Lifetime')
-            .class(styles.input)
-            .value(model.lifetime)
-            .on('change', ({ value }) => PortalsMessage.SelectedLifetime({ value }))
-            .children(...lifetimes.map(lifetime => h.option.attr('value', String(lifetime.seconds)).children(lifetime.label))),
+          SelectField(h, {
+            key: 'lifetime',
+            props: {
+              id: 'portal-lifetime',
+              label: 'Lifetime',
+              value: model.lifetime,
+              wide: true,
+              options: lifetimes.map(lifetime => ({ value: String(lifetime.seconds), label: lifetime.label })),
+            },
+            onEmit: ({ value }) => PortalsMessage.SelectedLifetime({ value }),
+          }),
         ),
         h.label.class(styles.field).children(
           'Title',

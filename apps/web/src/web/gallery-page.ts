@@ -1,6 +1,7 @@
 import { UiSchema, type View } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
+import { SelectField } from '@maocode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
 import { classes, phoneTargets, truncate } from './design/common.ts'
 import { css } from './design/css.ts'
@@ -12,11 +13,12 @@ import { Ui } from './ui/parts.ts'
  * The primitives gallery (`/?gallery`): every component of DESIGN.md in its states, with no kernel connection, so a
  * design change is checked on one page in both schemes before it reaches the views. Loaded only on that path.
  */
-const Model = Schema.Struct({ pressed: Schema.Number, draft: Schema.String })
+const Model = Schema.Struct({ pressed: Schema.Number, draft: Schema.String, model: Schema.String })
 
 const Message = UiSchema.TaggedEnum({
   Pressed: {},
   Typed: { value: Schema.String },
+  PickedModel: { value: Schema.String },
 })
 type Message = typeof Message.Type
 
@@ -89,14 +91,20 @@ const kbd = (h: H, keys: ReadonlyArray<string>) => h.span.class(Ui.kbdRow).child
 
 const tones = ['neutral', 'accent', 'success', 'warning', 'danger', 'live'] as const
 
+const galleryModels = [
+  { value: 'scripted/default', label: 'scripted/default' },
+  { value: 'scripted/alt', label: 'scripted/alt' },
+]
+
 const GalleryDef = Html.component({ name: 'Gallery', props: Schema.Struct({}), model: Model, message: Message })
 
 export const Gallery = GalleryDef.make({
-  init: () => ({ pressed: 0, draft: '' }),
+  init: () => ({ pressed: 0, draft: '', model: 'scripted/default' }),
   update: ($, message) =>
     Message.match(message, {
       Pressed: () => $.evolve({ pressed: $.model.pressed + 1 }),
       Typed: ({ value }) => $.evolve({ draft: value }),
+      PickedModel: ({ value }) => $.evolve({ model: value }),
     }),
   view: (h, model) =>
     h.main
@@ -143,7 +151,11 @@ export const Gallery = GalleryDef.make({
             field(h, {
               id: 'gallery-model',
               label: 'Model',
-              control: h.select.attr('id', 'gallery-model').class(Ui.select).children(h.option.children('scripted/default'), h.option.children('scripted/alt')),
+              control: SelectField(h, {
+                key: 'model',
+                props: { id: 'gallery-model', label: 'Model', value: model.model, options: galleryModels },
+                onEmit: ({ value }) => Message.PickedModel({ value }),
+              }),
             }),
             field(h, {
               id: 'gallery-json',

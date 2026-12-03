@@ -4,6 +4,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Portal } from '@maocode/portals/contracts'
 import { PortalListed } from '@maocode/portals/contracts'
+import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import type { Process } from '@maocode/processes/contracts'
 import { Effect, Schema } from 'effect'
 import scenes from '../../../plugins/portals/ui/scenes.ts'
@@ -188,7 +189,7 @@ describe('Portals on Effect UI', () => {
       const s = yield* HtmlScene.make(PortalsNoDeps, {})
       s.resolve(LoadPortals, loaded([]))
         .resolve(LoadProcesses, processes([process('dev')]))
-        .change(HtmlLocator.label('Process'), 'dev')
+        .childEmit(SelectField, 'process', SelectFieldEvents.Changed({ value: 'dev' }))
         .click(button('Open'))
         .expectExact(OpenPortal.make({ thread: 't1', process: 'dev', ttlSeconds: 28_800 }))
         .resolve(OpenPortal, PortalsMessage.Failed({ message: 'PortalRefused: 5173 is this server’s own port — pick another one' }))
@@ -229,7 +230,7 @@ describe('Portals on Effect UI', () => {
       const s = yield* HtmlScene.make(PortalsNoDeps, {})
       s.resolve(LoadPortals, loaded([portal({ id: 'ptl_a' })]))
         .resolve(LoadProcesses, processes([]))
-        .change(HtmlLocator.label('Lifetime'), '86400')
+        .childEmit(SelectField, 'lifetime', SelectFieldEvents.Changed({ value: '86400' }))
         .click(inPortal('ptl_a', button('Extend')))
         .expect(Locator.attr('data-confirm', 'extend'))
         .toExist()

@@ -7,14 +7,7 @@ import { Effect, FileSystem, Path } from 'effect'
  * draws `SelectField` (`@maocode/web-plugin/select-field`, ui-kit's Select). The files below still draw one and are
  * being moved; the list only shrinks, and a file that no longer needs its place fails until it is removed.
  */
-const stillNative: ReadonlyArray<string> = [
-  'apps/web/src/web/gallery-page.ts',
-  'apps/web/src/web/replay/replay-page.ts',
-  'apps/web/src/web/views/islands/members-component.ts',
-  'apps/web/src/web/views/islands/portals-component.ts',
-  'plugins/goals/src/ui/goals.ts',
-  'plugins/thread-notify/src/ui/subscriptions.ts',
-]
+const stillNative: ReadonlyArray<string> = []
 
 /** A native select drawn by a view: `h.select`, `context.h.select`, a `<select` in markup or `createElement('select')`. */
 const nativeSelect = /\bh\.select\b|<select\b|createElement\('select'\)/u

@@ -4,7 +4,7 @@ import { Effect, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { invokeOperation } from '@maocode/kernel-test/child'
 import { makeNodeHttpServer } from '@maocode/transport'
-import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { fill, openSession, openThreads, pickOption, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
  * The Portals panel and the status-bar count on the real app: a thread opens a portal on a listening port through the
@@ -148,7 +148,7 @@ describe('web: portals', () => {
             yield* shoot('portals-03-link')
 
             // Extend asks first, then pushes the expiry out; the row still shows the same portal.
-            yield* Effect.promise(() => page.selectOption('#portal-lifetime', '3600'))
+            yield* pickOption(page, 'portal-lifetime', '3600')
             yield* clickSelector(page, '[data-portal-action="extend"]')
             yield* seeAttached(page, '[data-confirm="extend"]')
             yield* seeText(page, '[data-confirm="extend"]', 'Extend Fixture server to 1 h from now?')
