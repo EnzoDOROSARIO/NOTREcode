@@ -341,6 +341,9 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 85. ✓ The Version control panel works like DSH's: one header row and landmark row, empty revisions hidden by default (the current one kept), more rows on scroll, a revision opening with its files' line counts and each patch read when opened, the right-click menu's writes and drag and drop of bookmarks, tags and revisions.
 86. ◐ A new tab opens a list of the views this page can open, from a plugin other plugins offer views to by declaring them; without it a new tab is a new thread. missing: descriptions for most plugin views.
 87. ✓ The thread header names the account and the model the thread runs on.
+88. ○ Every panel opens and draws something useful, proven by a test that opens them all, and every panel shares one look: header, toolbar, rows and empty states. missing: all of it.
+89. ○ A rail item shows a count when something waits there, and a wait that needs a person is also a notification. missing: all of it.
+90. ○ The status bar offers the update with the number of new revisions, opening what changed and how to update. missing: all of it.
 
 ## 11. Distribution: federation, fleet, relay and pools
 

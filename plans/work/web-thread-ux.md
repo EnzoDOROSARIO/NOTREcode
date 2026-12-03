@@ -415,3 +415,18 @@ Landed: `r8-h2a` (lazy diffs: per-file counts, Flat / Tree, a file's patch read 
 
 Resume here: the trimming slice (the review card into the reviews plugin), then G1, G3-G6 and B4 items 2-3 (their partial work waits in their workspaces), queue attachments and page state.
 
+## Owner round 9 (2026-12-03 19:13, screenshots r9-img1..12, the owner's text in `r9-brief.md`)
+
+Answers: helpers may run on Opus (DECIDED: agent `opus`, route claude_work_9388/claude-opus-5-5 medium, preset `standard`); other workspaces' empty working copies stay hidden (DECIDED, owner and lead agree); a dragged revision moves its whole branch (DECIDED, `jj rebase -b`).
+
+| Slice | State | Branch | Notes |
+| ----- | ----- | ------ | ----- |
+| I1    | ◐     | `r9-nav` | New thread opens its own tab (reuses a blank one); Back resets a tab to the new-thread page; the composer + menu closes on an outside press; archiving several threads closes all their tabs; a dragged revision rebases its branch (lead). |
+| I2    | ○     | | Every panel opens and draws something, a system test opens them all; Agent messages fixed (helper p1). |
+| I3    | ○     | | One panel look (header, toolbar, rows, empty states) applied to every panel; the launcher redesigned (helper p2). |
+| I4    | ○     | | Count badges on rail items from a `PanelKind` count source; waits that need a person become notifications (helper p3). |
+| I5    | ○     | | Status bar: the `…` overflow works; `Update · N` chip and its panel; rail foot settings glyph and Pair a phone (helper p4). |
+| I6    | ○     | | The header's account and model chip opens the AI accounts panel on that account, with DSH's AI accounts panel (helper g3, resumed on Opus). |
+
+Resume here: integrate p1-p4 and g3 as they report; then G1, G4, G5, G6 and B4 items 2-3 on Opus.
+
