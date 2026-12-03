@@ -149,7 +149,10 @@
           "file": "plugins/threads/test/search.test.ts",
           "test": "a rename reindexes the title, and a message sent later becomes searchable"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/threads-search.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/threads-search.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/desktop-09-search.png",
@@ -184,7 +187,10 @@
           "file": "plugins/threads/test/fork-export.test.ts",
           "test": "import keeps fork lineage and archived state, so a fork survives a move"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/threads-export-import.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/threads-export-import.txt"
+        }
       ]
     },
     {
@@ -220,7 +226,10 @@
           "file": "plugins/threads/test/purge.test.ts",
           "test": "a thread unarchived since the preview is skipped, and a purge without confirm never runs"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/threads-archive-purge.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/threads-archive-purge.txt"
+        },
         {
           "kind": "unit",
           "file": "plugins/threads/test/tui-purge.test.ts",
@@ -332,7 +341,10 @@
           "file": "apps/tui/test/timeline.test.ts",
           "test": "draws a model change as a notice row, old → new with the reason"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/threads-model.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/threads-model.txt"
+        },
         {
           "kind": "system",
           "file": "apps/web/test/model-change.system.test.ts",
@@ -342,6 +354,35 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/model-change-desktop-02-failover.png",
           "phone": "apps/web/artifacts/model-change-phone-02-failover.png"
+        }
+      ]
+    },
+    {
+      "id": "long-threads",
+      "title": "Read a long thread: folded briefs and earlier pages on scroll",
+      "summary": "A person's message longer than 12 lines folds to them with a fade and \"Show all N lines\", opening to \"Show less\" (page.timeline.message.lines, keyboard reachable). A thread opens on its last page; scrolling near the top reads the page before by itself, the message under the reader's eye staying where it was, and the \"Show earlier messages\" row stays the keyboard path.",
+      "surfaces": ["web"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "scene",
+          "file": "apps/web/test/timeline.effect.test.ts",
+          "test": "a long message folds to its first lines behind \"Show all N lines\", and opens to \"Show less\""
+        },
+        {
+          "kind": "scene",
+          "file": "apps/web/test/timeline.effect.test.ts",
+          "test": "nearing the top reads the page before, with no press"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/timeline-long.system.test.ts",
+          "test": "reads earlier pages as the reader nears the top with the message under the eye kept in place, folds a long message, and stamps every row"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/timeline/long-message-folded-desktop.png",
+          "phone": "apps/web/artifacts/timeline/long-message-folded-phone.png"
         }
       ]
     }

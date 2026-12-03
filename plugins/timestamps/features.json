@@ -1,0 +1,40 @@
+{
+  "plugin": "timestamps",
+  "features": [
+    {
+      "id": "row-times",
+      "title": "See when each message, tool call and turn happened",
+      "summary": "Every person's message and answer shows its time beside Copy, every tool row at its end after the call's duration, and the turn rail's card beside the turn's kind: quiet and muted, the full date in the tooltip. `timestamps.show` picks absolute (21:40, Yesterday 21:40), relative (5m ago, read again every 30 s) or off. The timeline knows nothing of the plugin: it draws the timeline.message.meta, timeline.tool.meta and timeline.rail.meta slots with each row's time.",
+      "surfaces": ["web"],
+      "operations": [],
+      "settings": ["timestamps.show"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/timestamps/test/timestamps.test.ts",
+          "test": "is on by default, absolute, in the three meta slots, the tool row after its duration"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/timestamps/test/timestamps.test.ts",
+          "test": "loads the relative island when asked, and contributes nothing when off"
+        },
+        {
+          "kind": "scene",
+          "file": "plugins/timestamps/test/timestamps.test.ts",
+          "test": "draws the row time quietly, the full date as its tooltip, and nothing for a row with no time"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/timeline-long.system.test.ts",
+          "test": "reads earlier pages as the reader nears the top with the message under the eye kept in place, folds a long message, and stamps every row"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/timeline/rail-card-desktop.png",
+          "phone": "apps/web/artifacts/timeline/earlier-loaded-phone.png"
+        }
+      ]
+    }
+  ]
+}

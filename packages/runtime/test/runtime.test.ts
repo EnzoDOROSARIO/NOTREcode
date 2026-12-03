@@ -126,6 +126,7 @@ describe('local profile', () => {
               'agent-presets',
               'agents',
               'agent-toolkit',
+              'timestamps',
               'keep-awake',
               'starters',
               'side-chat',

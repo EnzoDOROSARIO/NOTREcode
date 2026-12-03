@@ -85,11 +85,8 @@ const labels = (page: Page, selector: string) =>
       .evaluateAll(elements => elements.map(element => ({ state: element.getAttribute('data-tool-timing'), text: element.textContent ?? '' }))),
   )
 
-/** The clock the label starts with, then either the duration or the word for a call that has not come back. */
-const clocked = /^\d{1,2}:\d{2}:\d{2}(?:\u202f|\s)?(?:AM|PM)? · /u
-
 /** A finished call's duration: `840ms`, `3.2s`, `1m 04s`. */
-const finished = / · (?:\d+(?:\.\d+)?(?:ms|s)|\d+m \d{2}s)$/u
+const finished = /^(?:\d+(?:\.\d+)?(?:ms|s)|\d+m \d{2}s)$/u
 
 describe('web: the tool timing while a call runs', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -125,8 +122,7 @@ describe('web: the tool timing while a call runs', () => {
             const running = yield* labels(page, '[data-part="tool"] [data-tool-timing]')
             assert.strictEqual(running.length, 1, 'one timing beside the one held call')
             assert.strictEqual(running[0]?.state, 'running', 'the call is out, so the label is not `done`')
-            assert.match(running[0]?.text ?? '', clocked, `the running label starts with the clock: ${running[0]?.text ?? ''}`)
-            assert.match(running[0]?.text ?? '', / · running$/u, `and says the call still runs: ${running[0]?.text ?? ''}`)
+            assert.strictEqual(running[0]?.text, 'running', `the label says the call still runs: ${running[0]?.text ?? ''}`)
             // The footer is the *turn's*: a call still out has not ended the turn, so the thread draws none yet.
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="turn-footer"]').count()), 0, 'no footer while the turn runs')
             yield* shoot('01-running')
@@ -143,8 +139,7 @@ describe('web: the tool timing while a call runs', () => {
             const settled = yield* labels(page, '[data-part="tool"] [data-tool-timing]')
             assert.strictEqual(settled.length, 1, 'still one timing beside the one call')
             assert.strictEqual(settled[0]?.state, 'done', 'no label still says `running`')
-            assert.match(settled[0]?.text ?? '', clocked, `the finished label starts with the clock: ${settled[0]?.text ?? ''}`)
-            assert.match(settled[0]?.text ?? '', finished, `then the duration: ${settled[0]?.text ?? ''}`)
+            assert.match(settled[0]?.text ?? '', finished, `the label is the duration: ${settled[0]?.text ?? ''}`)
 
             // One turn, one footer; the scratch tool is neither a command nor a file read, so it is one other call.
             yield* seeVisible(page, '[data-part="turn-footer"]', 30_000)

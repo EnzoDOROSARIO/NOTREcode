@@ -79,11 +79,11 @@ describe('the agent loop timeline bodies on Effect UI', () => {
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
 
-  it.effect('a finished tool call shows when it started and how long it took', () =>
+  it.effect('a finished tool call shows how long it took, its start in the tooltip', () =>
     Effect.gen(function* () {
       const { mount } = yield* cards
       const done = yield* appeared(yield* mount(meta, { threadId: 't-1', callId: 'c-1' }), '[data-tool-timing="done"]')
-      assert.match(done.textContent ?? '', / · 1\.2s$/u)
+      assert.strictEqual(done.textContent, '1.2s')
       assert.strictEqual(done.getAttribute('title'), new Date(timing.startedAt).toISOString())
     }).pipe(Effect.scoped, Effect.provide(services)),
   )

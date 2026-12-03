@@ -1,0 +1,112 @@
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
+import { uiContributions } from '@maocode/runtime-contracts/ui'
+import { Effect, Schema } from 'effect'
+import { timestampsBuiltin } from '../src/builtin.ts'
+import { Stamp } from '../src/clock.ts'
+import { TimestampsOptions } from '../src/settings.ts'
+import { Configure, StampMessage, stampComponent } from '../src/ui/stamp.ts'
+
+/**
+ * The timestamps plugin: the time beside every message, tool call and turn card, drawn by an island in the timeline's
+ * meta slots (`timeline.message.meta`, `timeline.tool.meta`, `timeline.rail.meta`); `show` picks absolute, relative or
+ * nothing at all. The page proof is `apps/web/test/timeline-long.system.test.ts`.
+ */
+
+const at = new Date(2026, 11, 3, 21, 40).getTime()
+const minutes = (count: number) => count * 60_000
+
+/** The layout's place in a real kernel: it registers `ui.contributions`, and every plugin adds its entries to it. */
+const uiBase = definePlugin({
+  id: 'ui-base',
+  version: '1.0.0',
+  operations: [uiContributions],
+  setup: Effect.succeed([contribute(uiContributions).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
+})
+
+const contributed = (options: TimestampsOptions) =>
+  Effect.gen(function* () {
+    const [plugin] = yield* Effect.promise(() => timestampsBuiltin.load(options))
+    if (plugin === undefined) return []
+    const kernel = yield* makeKernel([uiBase, plugin])
+    return yield* kernel.invoke(uiContributions, {})
+  }).pipe(Effect.scoped)
+
+describe('timestamps', () => {
+  it('reads the time of day today, the day before it otherwise, and how long ago in the relative style', () => {
+    const today = Stamp.absolute(at, at + minutes(5))
+    assert.match(today, /^\d{1,2}:\d{2}/u)
+    assert.match(Stamp.absolute(at, at + 86_400_000), /^Yesterday \d{1,2}:\d{2}/u)
+    assert.match(Stamp.absolute(new Date(2025, 0, 2, 9, 5).getTime(), at), /2025/u)
+    assert.strictEqual(Stamp.relative(at, at + 20_000), 'now')
+    assert.strictEqual(Stamp.relative(at, at + minutes(5)), '5m ago')
+    assert.strictEqual(Stamp.relative(at, at + minutes(185)), '3h ago')
+    assert.strictEqual(Stamp.relative(at, at + 86_400_000 + minutes(60)), 'Yesterday')
+  })
+
+  it.effect('is on by default, absolute, in the three meta slots, the tool row after its duration', () =>
+    Effect.gen(function* () {
+      assert.isTrue(timestampsBuiltin.enabledByDefault)
+      const entries = yield* contributed({})
+      const stamps = entries.filter(entry => entry.plugin === 'timestamps')
+      assert.deepStrictEqual(
+        stamps.map(entry => (entry._tag === 'SlotItem' ? [entry.slot, entry.source._tag === 'Island' ? entry.source.module : ''] : [])),
+        [
+          ['timeline.message.meta', '@maocode/timestamps/ui/absolute'],
+          ['timeline.tool.meta', '@maocode/timestamps/ui/absolute'],
+          ['timeline.rail.meta', '@maocode/timestamps/ui/absolute'],
+        ],
+      )
+      const tool = stamps.find(entry => entry.id === 'timestamps.tool')
+      assert.deepStrictEqual(tool?._tag === 'SlotItem' ? tool.after : undefined, ['turn-summary.tool-meta'])
+    }),
+  )
+
+  it.effect('loads the relative island when asked, and contributes nothing when off', () =>
+    Effect.gen(function* () {
+      const relative = yield* contributed({ show: 'relative' })
+      assert.isTrue(
+        relative
+          .filter(entry => entry.plugin === 'timestamps')
+          .every(entry => entry._tag === 'SlotItem' && entry.source._tag === 'Island' && entry.source.module === '@maocode/timestamps/ui/relative'),
+      )
+      const off = yield* contributed({ show: 'off' })
+      assert.deepStrictEqual(
+        off.filter(entry => entry.plugin === 'timestamps'),
+        [],
+      )
+    }),
+  )
+
+  it('describes its one setting and refuses an unknown style', () => {
+    const document = Schema.toJsonSchemaDocument(TimestampsOptions)
+    assert.match(JSON.stringify(document), /relative/u)
+    assert.isTrue(Schema.is(TimestampsOptions)({ show: 'off' }))
+    assert.isFalse(Schema.is(TimestampsOptions)({ show: 'sometimes' }))
+  })
+
+  it.effect('draws the row time quietly, the full date as its tooltip, and nothing for a row with no time', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(stampComponent('absolute'), {})
+      s.resolve(Configure, StampMessage.Configured({ at, now: at + minutes(5) }))
+      s.expect(Locator.attr('data-part', 'timestamp')).toHaveAttribute('datetime', new Date(at).toISOString())
+      s.expect(Locator.attr('data-part', 'timestamp')).toHaveAttribute('data-tip', Stamp.full(at))
+      s.expect(Locator.attr('data-part', 'timestamp')).toHaveText(Stamp.absolute(at, at + minutes(5)))
+      const empty = yield* HtmlScene.make(stampComponent('absolute'), {})
+      empty.resolve(Configure, StampMessage.Configured({ at: 0, now: at }))
+      empty.expect(Locator.attr('data-part', 'timestamp')).toBeAbsent()
+    }),
+  )
+
+  it.effect('the relative style counts on as the clock ticks', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(stampComponent('relative'), {})
+      s.resolve(Configure, StampMessage.Configured({ at, now: at + minutes(5) }))
+      s.expect(Locator.attr('data-part', 'timestamp')).toHaveText('5m ago')
+      s.subscription('clock', StampMessage.Ticked({ now: at + minutes(7) }))
+      s.expect(Locator.attr('data-part', 'timestamp')).toHaveText('7m ago')
+    }),
+  )
+})

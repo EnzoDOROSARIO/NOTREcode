@@ -1040,6 +1040,9 @@ importers:
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../plugins/threads
+      '@maocode/timestamps':
+        specifier: workspace:*
+        version: link:../../plugins/timestamps
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../../plugins/tools-core
@@ -1872,6 +1875,9 @@ importers:
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../plugins/threads
+      '@maocode/timestamps':
+        specifier: workspace:*
+        version: link:../../plugins/timestamps
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../../plugins/tools-core
@@ -6522,6 +6528,48 @@ importers:
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+
+  plugins/timestamps:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/timestamps/test:
+    devDependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@maocode/timestamps':
+        specifier: workspace:*
+        version: link:..
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
 
   plugins/tools-core:
     dependencies:

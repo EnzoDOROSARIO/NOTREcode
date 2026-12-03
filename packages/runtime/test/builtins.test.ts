@@ -129,6 +129,7 @@ describe('built-in plugins', () => {
               'agent-presets',
               'agents',
               'agent-toolkit',
+              'timestamps',
               'keep-awake',
               'starters',
               'side-chat',

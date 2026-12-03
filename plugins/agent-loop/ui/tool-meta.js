@@ -1,5 +1,6 @@
-// Start time and duration beside each tool row (timeline.tool.meta), reimplementing @dshfiles/tool-meta's meta line
-// (MIT, React): "14:02:11 · 1.2s", or "14:02:11 · running" until the call ends. The slot passes { threadId, callId };
+// How long each tool call took, beside its row (timeline.tool.meta), reimplementing @dshfiles/tool-meta's meta line
+// (MIT, React): "1.2s", or "running" until the call ends; the time of day is the timestamps plugin's, beside it, and the
+// start is this label's tooltip. The slot passes { threadId, callId };
 // every row of a thread shares one turns.timing read (cached a few seconds), and a running call reads again every 2 s
 // until it ends.
 export default api => effectUi(api)
@@ -42,7 +43,6 @@ const timings = api => {
 /** A running call reads again until it ends; one the journal does not know yet is retried a few times, then dropped. */
 const readsAgain = (timing, tries) => (timing === null ? tries < 3 : timing.endedAt === null)
 
-const clock = at => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 const duration = ms =>
   ms < 1000
     ? `${ms}ms`
@@ -50,13 +50,13 @@ const duration = ms =>
       ? `${(ms / 1000).toFixed(1)}s`
       : `${Math.floor(ms / 60_000)}m ${String(Math.round((ms % 60_000) / 1000)).padStart(2, '0')}s`
 
-/** What the row's meta says: the start, then the duration or that the call still runs; `null` before it started. */
+/** What the row's meta says: the duration, or that the call still runs; `null` before it started. */
 const metaOf = timing =>
   timing === null || timing.startedAt === null
     ? null
     : {
         state: timing.durationMs === null ? 'running' : 'done',
-        text: `${clock(timing.startedAt)} · ${timing.durationMs === null ? 'running' : duration(timing.durationMs)}`,
+        text: timing.durationMs === null ? 'running' : duration(timing.durationMs),
         title: new Date(timing.startedAt).toISOString(),
       }
 

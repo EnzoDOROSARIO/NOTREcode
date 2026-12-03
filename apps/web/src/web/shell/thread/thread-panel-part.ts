@@ -401,8 +401,8 @@ const styles = {
     top: '64px',
     right: '6px',
     bottom: '160px',
-    // Above the column handle (also 1): a mark's card opens over the column's edge.
-    zIndex: 2,
+    // Above the column handle (1) and the back-to-bottom button (2): a mark's card opens over both.
+    zIndex: 3,
     paneCompact: { display: 'none' },
   }),
   // DSH's header: no model, no context, no palette button (those live in the composer card); the title, the plugins'

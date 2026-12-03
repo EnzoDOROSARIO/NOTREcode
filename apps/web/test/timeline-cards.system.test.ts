@@ -301,18 +301,14 @@ describe('web: the turn footer and the tool timing in the timeline', () => {
             assert.strictEqual(yield* attribute(page, '[data-part="turn-footer"] [data-turn-summary]', 'data-turn-summary'), 'counts')
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="turn-footer"]').count()), 1, 'one footer per turn')
 
-            // One timing per row, finished, reading `HH:MM:SS · <duration>`.
+            // One timing per row, finished, reading its duration.
             const timings = page.locator('[data-part="tool"] [data-tool-timing]')
             yield* Effect.promise(() => timings.first().waitFor({ state: 'visible', timeout: 30_000 }))
             assert.strictEqual(yield* Effect.promise(() => timings.count()), 2, 'a timing beside each row')
             for (const state of yield* Effect.promise(() => timings.evaluateAll(elements => elements.map(element => element.getAttribute('data-tool-timing')))))
               assert.strictEqual(state, 'done', 'the call ended, so the timing is not `running`')
             for (const timing of yield* Effect.promise(() => timings.evaluateAll(elements => elements.map(element => element.textContent ?? ''))))
-              assert.match(
-                timing,
-                /^\d{1,2}:\d{2}:\d{2}(?:\u202f|\s)?(?:AM|PM)? · \d+(?:\.\d+)?(?:ms|s)$/u,
-                `the timing reads the clock and the duration: ${timing}`,
-              )
+              assert.match(timing, /^\d+(?:\.\d+)?(?:ms|s)$/u, `the timing reads the duration: ${timing}`)
 
             // The disclosure trigger reaches the clock beside it: a short call is still a row-wide target, and the clock
             // never sits inside the button (the button's own text stays the call).
