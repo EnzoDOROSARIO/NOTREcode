@@ -8,6 +8,9 @@ const reset = '2027-01-01T00:00:00Z'
 const api = { usage_percentage: 80.2, initial_budget: 25.5, currency: 'EUR', reset_at: reset, payg_enabled: false }
 const vibe = { ...api, usage_percentage: 100, initial_budget: 255 }
 
+/** Vibe's sessionless `setup/status` fixture: a profile named `oidc` is the CLI's own browser sign-in. */
+const fakeVibeAppServer = { binary: process.execPath, args: [new URL('./fixtures/fake-vibe-app-server.mjs', import.meta.url).pathname] }
+
 const fixture = (body: string, status = 200) =>
   Effect.gen(function* () {
     const calls: Array<{ readonly url: string; readonly authorized: boolean }> = []
@@ -17,7 +20,7 @@ const fixture = (body: string, status = 200) =>
         return HttpClientResponse.fromWeb(request, new Response(body, { status }))
       }),
     )
-    const { kernel } = yield* accountsKernel({ httpClient })
+    const { kernel } = yield* accountsKernel({ httpClient, accounts: { vibeAppServer: fakeVibeAppServer } })
     yield* kernel.invoke(accountsAdd, { id: 'mistral', kind: 'api', provider: 'mistral', secret: 'secret:MISTRAL_KEY' })
     return { kernel, calls }
   })
@@ -76,9 +79,10 @@ describe('Mistral billing windows', () => {
     Effect.gen(function* () {
       const tracer = recordingTracer()
       const { kernel, calls } = yield* fixture(sentinel, 403)
-      yield* kernel.invoke(accountsAdd, { id: 'mistral-vibe', kind: 'vibe' })
-      const cli = yield* kernel.invoke(accountsQuota, { account: 'mistral-vibe' })
-      assert.include(cli, { state: 'unknown' })
+      yield* kernel.invoke(accountsAdd, { id: 'oidc', kind: 'vibe' })
+      const cli = yield* kernel.invoke(accountsQuota, { account: 'oidc' })
+      // ba80be7111 reports a signed-in Vibe login with no quota read as `unreported`, after its own status check.
+      assert.include(cli, { state: 'unreported' })
       assert.match(cli.reason ?? '', /cannot read Vibe & Studio or API credit/)
       assert.lengthOf(calls, 0)
       const direct = yield* kernel.invoke(accountsQuota, { account: 'mistral' }).pipe(Effect.withTracer(tracer.tracer))

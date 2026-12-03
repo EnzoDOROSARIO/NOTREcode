@@ -66,6 +66,8 @@ const missingCli: NonNullable<AiAccountsOptions['cli']> = {
   copilot: { binary: '/nonexistent/copilot' },
   vibe: { binary: '/nonexistent/vibe' },
 }
+/** A Vibe account's status (and so its quota) runs `vibe-app-server` on the host unless a test passes the fake one. */
+const missingVibeAppServer: NonNullable<AiAccountsOptions['vibeAppServer']> = { binary: '/nonexistent/vibe-app-server' }
 
 export const fakeCli = (fakeCliPath: string, profiles: FakeProfiles): NonNullable<AiAccountsOptions['cli']> => {
   const as = (kind: string) => ({ binary: process.execPath, args: [fakeCliPath, '--as', kind, '--fixture', JSON.stringify(profiles)] })
@@ -104,7 +106,10 @@ export const accountsKernel = (options: KernelOptions = {}) =>
     const where = yield* scratch
     // Built in the test scope: the SQLite connection must outlive makeKernel, for every later call.
     const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: where.database }), envSecrets))
-    const build = makeKernel([aiAccountsPlugin({ profilesRoot: where.profilesRoot, cli: missingCli, ...options.accounts }), ...(options.plugins ?? [])])
+    const build = makeKernel([
+      aiAccountsPlugin({ profilesRoot: where.profilesRoot, cli: missingCli, vibeAppServer: missingVibeAppServer, ...options.accounts }),
+      ...(options.plugins ?? []),
+    ])
     const resolved = options.profile === undefined ? build : build.pipe(Effect.provideService(RuntimeProfile, { accounts: options.profile }))
     const setup = options.httpClient === undefined ? resolved : resolved.pipe(Effect.provideService(HttpClient.HttpClient, options.httpClient))
     const kernel = yield* setup.pipe(Effect.provideContext(services))
