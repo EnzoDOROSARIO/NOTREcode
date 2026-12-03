@@ -181,6 +181,8 @@ export const chipStyles = {
   tileMark: css.class({ width: '12px', height: '12px' }),
   label: css.class({ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }),
   detail: css.class({ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', color: 'fg-muted', fontSize: 'sm' }),
+  /** A composer thread chip's short id, in the room its token leaves after the title: it gives way before the title. */
+  shortId: css.class({ flex: '0 100 auto', minWidth: 0, overflow: 'hidden', color: 'fg-subtle', fontFamily: 'mono', fontSize: 'xs' }),
 }
 
 const basename = (path: string) => {
@@ -275,10 +277,17 @@ const faceNodes = (face: MentionFace): ReadonlyArray<Node> => {
   return [mark, span(chipStyles.label, face.label), ...(face.detail === '' ? [] : [span(chipStyles.detail, face.detail)])]
 }
 
+/**
+ * The composer's cover: the face, and for a thread it named, the short id muted after the title ("Fix login 249ee3bb"),
+ * Linear's issue chip. The chip is the token's width, and a thread token is mostly its uuid: the id fills that room.
+ */
+const coverNodes = (face: MentionFace): ReadonlyArray<Node> =>
+  face.kind === 'thread' && face.state === 'known' ? [...faceNodes(face), span(chipStyles.shortId, shortId(face.target))] : faceNodes(face)
+
 /** How a reference reads as a chip, wherever a page draws one. */
 export class MentionChips {
   /** The key a label is learned and kept under. */
   static readonly key = (mention: Mention): string => `${mention.kind}:${mention.target}`
   static readonly faceOf = faceOf
-  static readonly faceNodes = faceNodes
+  static readonly coverNodes = coverNodes
 }

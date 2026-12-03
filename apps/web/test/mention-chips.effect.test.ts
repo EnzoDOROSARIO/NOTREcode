@@ -101,7 +101,12 @@ describe('the composer draws its references as chips over its field', () => {
       assert.strictEqual(file.getAttribute('data-tip'), '.agents/skills/animate/PROVENANCE.md')
       assert.strictEqual(field.dataset['chips'], 'true', 'the field shows its caret; the mirror shows the text')
       // The reads answer: the thread's title, the agent's name on its tile.
-      yield* appeared(layer, '[data-mention-chip="thread"][data-state="known"]', /Fix the login flow$/u)
+      // The thread's short id fills the room its token leaves after the title, muted.
+      const named = yield* appeared(layer, '[data-mention-chip="thread"][data-state="known"]', /Fix the login flowt2$/u)
+      assert.deepStrictEqual(
+        [...(named.querySelector('[data-part="chip-cover"]')?.children ?? [])].slice(1).map(node => node.textContent),
+        ['Fix the login flow', 't2'],
+      )
       yield* appeared(layer, '[data-mention-chip="agent"][data-state="known"]', /Vibe$/u)
       assert.strictEqual(field.value, 'see @thread:t2 and @agent:vibe then @file:.agents/skills/animate/PROVENANCE.md ok', 'the wire format is unchanged')
 

@@ -153,7 +153,7 @@ export const bindChips = Effect.fn('composer chips bind')(function* (input: { re
       cover.className = chipStyles.cover
       cover.dataset.part = 'chip-cover'
       cover.dataset.state = face.state
-      cover.append(...MentionChips.faceNodes(face))
+      cover.append(...MentionChips.coverNodes(face))
       slot.append(document.createTextNode(value.slice(span.start, span.end)), cover)
       nodes.push(slot)
       at = span.end
