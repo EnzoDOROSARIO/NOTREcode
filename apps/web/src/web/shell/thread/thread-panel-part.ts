@@ -497,7 +497,16 @@ interface ThreadPanelInputs<M, RS = never> {
 }
 
 /** The context ring beside Send and plan mode at the row's start: approving a plan starts the turn the header follows. */
-const contextView = <M>(h: Html.H<M>, inputs: { readonly panel: string; readonly part: 'meter' | 'plan'; readonly wrap: (message: ThreadPanelMessage) => M }) =>
+const contextView = <M>(
+  h: Html.H<M>,
+  inputs: {
+    readonly panel: string
+    readonly part: 'meter' | 'plan' | 'plus'
+    readonly wrap: (message: ThreadPanelMessage) => M
+    /** The `+` menu's Attach files: the thread view's own file picker. */
+    readonly attach?: M
+  },
+) =>
   h.span
     .key(`context:${inputs.part}:${inputs.panel}`)
     .class(styles.host)
@@ -506,7 +515,7 @@ const contextView = <M>(h: Html.H<M>, inputs: { readonly panel: string; readonly
       ThreadContext(h, {
         key: `context:${inputs.part}:${inputs.panel}`,
         props: { panel: inputs.panel, part: inputs.part },
-        onEmit: event => inputs.wrap(headerAsked({ _tag: 'FollowRun', runId: event.runId })),
+        onEmit: event => (event._tag === 'AttachFiles' ? inputs.attach : inputs.wrap(headerAsked({ _tag: 'FollowRun', runId: event.runId }))),
       }),
     )
 
@@ -660,7 +669,8 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                     .children(
                       h.div.class(classes(styles.barStart, phoneTargets)).children(
                         inputs.region(ThreadRegions.composerStart, {
-                          'core:attach': () => ComposerBar.attach(h, model.threadView, toThreadView),
+                          'core:attach': () =>
+                            contextView(h, { panel: inputs.panel, part: 'plus', wrap: inputs.wrap, attach: toThreadView(ThreadViewMessage.PickFiles()) }),
                           'core:plan': () => contextView(h, { panel: inputs.panel, part: 'plan', wrap: inputs.wrap }),
                         }),
                       ),

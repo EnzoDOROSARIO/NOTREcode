@@ -56,7 +56,9 @@ describe('web: attachments', () => {
             yield* pasteChart(page)
             yield* seeAttached(page, '#attachment-tray [data-part="pending-file"] img')
             const chooser = page.waitForEvent('filechooser')
+            // DSH's `+` is a menu: Attach files opens the picker.
             yield* Effect.promise(() => page.locator('#attach').click())
+            yield* Effect.promise(() => page.locator('[data-plus-action="attach"]').click())
             yield* Effect.promise(async () => (await chooser).setFiles(notes))
             yield* seeText(page, '#attachment-tray', 'notes.md')
             yield* fill(page, '#message-draft', 'What does this chart show?')

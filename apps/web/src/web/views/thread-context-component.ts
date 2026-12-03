@@ -1,6 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Button } from '@effect/ui-kit'
+import { Button, Menu, MenuTrigger } from '@effect/ui-kit'
 import { agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { agentContext } from '@maocode/agent-loop/context'
 import { agentMode, agentPlanApprove } from '@maocode/agent-loop/modes'
@@ -17,8 +17,8 @@ import { headerId, ThreadHeaderFacts, threadHeaderChannels } from './thread-head
 /**
  * The thread's context as an Effect UI component (`agent.context`, `agent.mode`, `agent.plan.approve`), drawn twice per
  * tab in the composer's control row: `meter` is the context ring beside Send and its popover (DSH's composer meter: the
- * share used, the window, where the tokens go, when compaction runs); `plan` is the Plan mode toggle and, while planning,
- * Approve plan. The meter reads the context when the thread opens and after every finished turn; each read reaches the
+ * share used, the window, where the tokens go, when compaction runs); `plus` is DSH's `+` menu at the row's start (Attach
+ * files, Plan mode); `plan` is drawn only while the thread plans: the Plan chip that leaves it, and Approve. The meter reads the context when the thread opens and after every finished turn; each read reaches the
  * plan part through the thread's report channel, so a tab reads once.
  */
 
@@ -48,7 +48,7 @@ type Report = typeof Report.Type
 /** The newest report of each thread, by thread id: what one part read, the other draws. */
 const contextReports = makePanelChannels<Report | null>({ empty: null, same: (left, right) => left === right })
 
-const Part = Schema.Literals(['meter', 'plan'])
+const Part = Schema.Literals(['meter', 'plan', 'plus'])
 
 const ThreadContextProps = Schema.Struct({
   /** The layout's panel id: the channel the thread panel publishes this tab's header facts on. */
@@ -67,11 +67,18 @@ const ThreadContextMessage = UiSchema.TaggedEnum({
   SwitchedMode: { mode: Schema.Literals(['build', 'plan']) },
   ApprovedPlan: {},
   Approved: { runId: Schema.NullOr(Schema.String) },
+  /** DSH's `+` menu opened or closed, and the entry picked in it. */
+  ToggledPlus: { open: Schema.Boolean },
+  PickedPlus: { value: Schema.String },
 })
 type ThreadContextMessage = typeof ThreadContextMessage.Type
 
 /** What plan mode tells the panel: approving the plan started the build turn, which the header follows. */
-const ThreadContextEvents = UiSchema.TaggedEnum({ StartedRun: { runId: Schema.String } })
+const ThreadContextEvents = UiSchema.TaggedEnum({
+  StartedRun: { runId: Schema.String },
+  /** The `+` menu's Attach files: the thread view opens the file picker (`page.composer.pickfiles`). */
+  AttachFiles: {},
+})
 
 const ThreadContextModel = Schema.Struct({
   facts: ThreadHeaderFacts,
@@ -79,6 +86,7 @@ const ThreadContextModel = Schema.Struct({
   report: Schema.NullOr(Report),
   busy: Schema.Boolean,
   error: Schema.String,
+  plusOpen: Schema.Boolean,
 })
 type ThreadContextModel = typeof ThreadContextModel.Type
 
@@ -240,6 +248,84 @@ const swatches = {
 const styles = {
   part: css.class({ display: 'contents' }),
   anchor: css.class({ position: 'relative', display: 'inline-flex' }),
+  // DSH's round `+`: 32 px, quiet until hovered.
+  plus: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '32px',
+    height: '32px',
+    padding: 0,
+    border: 0,
+    borderRadius: 'full',
+    backgroundColor: 'bg-hover',
+    color: 'fg',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-active' },
+    '&[data-popup-open]': { backgroundColor: 'bg-active' },
+    phone: { width: '44px', height: '44px' },
+    touch: { width: '44px', height: '44px' },
+  }),
+  menuPositioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible' }),
+  menuPopup: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'px',
+    minWidth: '220px',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+    outline: 'none',
+  }),
+  menuEntry: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.25,
+    minHeight: '34px',
+    paddingInline: 1.25,
+    borderRadius: 'md',
+    fontSize: 'md',
+    cursor: 'pointer',
+    userSelect: 'none',
+    outline: 'none',
+    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
+    '&[data-disabled]': { color: 'fg-subtle', cursor: 'default' },
+    phone: { minHeight: '44px' },
+  }),
+  menuLabel: css.class({ flex: 1, minWidth: 0 }),
+  menuHint: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
+  // While planning: a quiet accent chip in the row, its × leaving plan mode.
+  planChip: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 0.5,
+    height: '28px',
+    paddingLeft: 1,
+    borderRadius: 'full',
+    backgroundColor: 'accent-subtle',
+    color: 'accent-ink',
+    fontSize: 'sm',
+  }),
+  chipClose: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '24px',
+    height: '24px',
+    padding: 0,
+    border: 0,
+    borderRadius: 'full',
+    backgroundColor: 'transparent',
+    color: 'inherit',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'accent-subtle' },
+  }),
+  approve: css.class({ gap: 0.5 }),
   dismiss: css.class({ position: 'fixed', inset: 0, zIndex: 19 }),
   popover: css.class({
     position: 'absolute',
@@ -385,12 +471,89 @@ const meter = (h: View, model: ThreadContextModel) => {
     )
 }
 
+type PlusParts = Component.Headless.Parts<typeof Menu>
+
+/**
+ * DSH's `+` at the row's start: a menu, not the file picker itself. Attach files opens the picker (the thread view's
+ * own `page.composer.pickfiles`); Plan mode turns read-only planning on or off (`agent.mode`), once the thread exists.
+ */
+const plusMenu = (h: Html.H<ThreadContextMessage>, model: ThreadContextModel) => {
+  const planning = model.report?.mode === 'plan'
+  const canPlan = model.facts.threadId !== '' && model.report !== null && !model.busy
+  const menuId = `${headerId(model.facts, 'plus-menu')}`
+  const triggerId = headerId(model.facts, 'attach')
+  return Menu(h, {
+    key: 'plus-menu',
+    props: {
+      open: model.plusOpen,
+      id: menuId,
+      triggerId: model.plusOpen ? triggerId : null,
+      items: [
+        { value: 'attach', label: 'Attach files' },
+        { value: 'plan', label: 'Plan mode', disabled: !canPlan },
+      ],
+      side: 'top',
+      align: 'start',
+    },
+    onEmit: {
+      Picked: ({ value }) => ThreadContextMessage.PickedPlus({ value }),
+      Highlighted: () => undefined,
+      RequestedQuery: () => undefined,
+      Settled: () => undefined,
+      RequestedOpen: () => ThreadContextMessage.ToggledPlus({ open: true }),
+      RequestedClose: () => ThreadContextMessage.ToggledPlus({ open: false }),
+    },
+    view: (menu: PlusParts) =>
+      h.span.class(styles.anchor).children(
+        MenuTrigger(h, {
+          element: h.button
+            .attr('type', 'button')
+            .attr('id', triggerId)
+            .attr('aria-label', 'Add files and more')
+            .attr('title', 'Add files and more')
+            .class(classes(styles.plus, phoneTargets)),
+          props: { open: model.plusOpen, popupId: menuId },
+          onPress: ThreadContextMessage.ToggledPlus({ open: !model.plusOpen }),
+        }).children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true')),
+        menu.positioner(h.div.class(styles.menuPositioner)).children(
+          menu
+            .popup(h.div.class(styles.menuPopup))
+            .attr('aria-label', 'Add to the message')
+            .children(
+              menu
+                .item({ element: h.div, value: 'attach' })
+                .class(styles.menuEntry)
+                .attr('data-plus-action', 'attach')
+                .children(h.span.class(iconMasks.attach).attr('aria-hidden', 'true'), h.span.class(styles.menuLabel).children('Attach files')),
+              menu
+                .checkboxItem({ element: h.div, value: 'plan', checked: planning })
+                .class(styles.menuEntry)
+                .attr('data-plus-action', 'plan')
+                .children(
+                  h.span.class(iconMasks.plan).attr('aria-hidden', 'true'),
+                  h.span.class(styles.menuLabel).children('Plan mode'),
+                  h.span.class(styles.menuHint).children(canPlan ? 'read-only' : 'after the first message'),
+                  menu.checkboxItemIndicator({ element: h.span.class(iconMasks.check), value: 'plan' }) ?? false,
+                ),
+            ),
+        ),
+      ),
+  })
+}
+
 const loadFor = (threadId: string) => (threadId === '' ? [] : [LoadContext.make({ threadId })])
 
 const ThreadContextNoDeps = ThreadContextDef.make({
   init: $ => {
     const facts = threadHeaderChannels.of($.props.panel).current()
-    const started = $.set({ facts, open: false, report: facts.threadId === '' ? null : contextReports.of(facts.threadId).current(), busy: false, error: '' })
+    const started = $.set({
+      facts,
+      open: false,
+      report: facts.threadId === '' ? null : contextReports.of(facts.threadId).current(),
+      busy: false,
+      error: '',
+      plusOpen: false,
+    })
     return $.props.part === 'meter' ? started.run(...loadFor(facts.threadId)) : started
   },
   subscriptions: $ => {
@@ -398,13 +561,20 @@ const ThreadContextNoDeps = ThreadContextDef.make({
     return [
       Subscription.make('facts', threadHeaderChannels.of($.props.panel).changes.pipe(Stream.map(facts => ThreadContextMessage.Received({ facts })))),
       threadId === '' ? false : Subscription.make('reports', threadId, reportsOf),
-      threadId === '' || $.props.part === 'plan' ? false : Subscription.make('turns', threadId, finishedTurns),
+      threadId === '' || $.props.part !== 'meter' ? false : Subscription.make('turns', threadId, finishedTurns),
     ]
   },
   update: {
     Received: ($, { facts }) => {
       if (facts.threadId === $.model.facts.threadId) return $.evolve({ facts })
-      const next = $.set({ facts, open: false, report: facts.threadId === '' ? null : contextReports.of(facts.threadId).current(), busy: false, error: '' })
+      const next = $.set({
+        facts,
+        open: false,
+        report: facts.threadId === '' ? null : contextReports.of(facts.threadId).current(),
+        busy: false,
+        error: '',
+        plusOpen: false,
+      })
       return $.props.part === 'meter' ? next.run(...loadFor(facts.threadId)) : next
     },
     Refresh: $ => $.run(...loadFor($.model.facts.threadId)),
@@ -429,8 +599,18 @@ const ThreadContextNoDeps = ThreadContextDef.make({
       )
       return runId === null ? next : next.emit(ThreadContextEvents.StartedRun({ runId }))
     },
+    ToggledPlus: ($, { open }) => $.evolve({ plusOpen: open }),
+    PickedPlus: ($, { value }) => {
+      const closed = $.evolve({ plusOpen: false })
+      if (value === 'attach') return closed.emit(ThreadContextEvents.AttachFiles())
+      if (value !== 'plan' || $.model.busy || $.model.facts.threadId === '' || $.model.report === null) return closed
+      return closed
+        .evolve({ busy: true, error: '' })
+        .run(SetAgentMode.make({ threadId: $.model.facts.threadId, mode: $.model.report.mode === 'plan' ? 'build' : 'plan' }))
+    },
   },
   view: (h, model) => {
+    if (h.props.part === 'plus') return plusMenu(h, model)
     if (model.facts.threadId === '') return h.span
     const report = model.report
     if (h.props.part === 'meter')
@@ -444,27 +624,31 @@ const ThreadContextNoDeps = ThreadContextDef.make({
           model.open && report !== null ? popover(h, model, report) : false,
         )
     const id = (base: string) => headerId(model.facts, base)
-    const planning = report?.mode === 'plan'
+    // DSH keeps plan mode out of the row until it is on (the `+` menu and /plan turn it on): then a chip says so, its ×
+    // leaves it, and Approve hands the plan to a build turn.
+    if (report?.mode !== 'plan')
+      return model.error === '' ? h.span : h.span.attr('id', id('mode-error')).class(inlineError).attr('role', 'alert').children(model.error)
     return h.span
       .attr('id', id('mode-bar'))
       .class(styles.part)
-      .attr('data-mode', planning ? 'plan' : 'build')
+      .attr('data-mode', 'plan')
       .children(
-        Button(h, {
-          props: { type: 'button', disabled: model.busy || report === null },
-          onPress: ThreadContextMessage.SwitchedMode({ mode: planning ? 'build' : 'plan' }),
-        })
-          .attr('id', id('plan-toggle'))
-          .attr('aria-pressed', planning ? 'true' : 'false')
-          .attr('title', planning ? 'Leave plan mode' : 'Plan mode: read-only')
-          .class(classes(buttonClasses.ghostSm, styles.toggle, phoneTargets))
-          .children(h.span.class(iconMasks.plan).attr('aria-hidden', 'true'), h.span.class(styles.planWord).children('Plan')),
-        planning
-          ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ThreadContextMessage.ApprovedPlan() })
-              .attr('id', id('plan-approve'))
-              .class(classes(buttonClasses.primarySm, phoneTargets))
-              .children('Approve plan')
-          : false,
+        h.span.class(styles.planChip).children(
+          h.span.class(iconMasks.plan).attr('aria-hidden', 'true'),
+          h.span.class(styles.planWord).children('Plan'),
+          Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ThreadContextMessage.SwitchedMode({ mode: 'build' }) })
+            .attr('id', id('plan-toggle'))
+            .attr('aria-pressed', 'true')
+            .attr('aria-label', 'Leave plan mode')
+            .attr('title', 'Leave plan mode')
+            .class(classes(styles.chipClose, phoneTargets))
+            .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+        ),
+        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ThreadContextMessage.ApprovedPlan() })
+          .attr('id', id('plan-approve'))
+          .attr('title', 'Approve the plan and build it')
+          .class(classes(buttonClasses.ghostSm, styles.approve, phoneTargets))
+          .children(h.span.class(iconMasks.check).attr('aria-hidden', 'true'), 'Approve'),
         model.error === '' || model.open ? false : h.span.attr('id', id('mode-error')).class(inlineError).attr('role', 'alert').children(model.error),
       )
   },

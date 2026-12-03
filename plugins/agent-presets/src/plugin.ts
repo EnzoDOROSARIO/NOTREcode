@@ -1,5 +1,4 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { contribute, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { configResolve } from '@maocode/runtime-contracts/config-resolve'
@@ -55,11 +54,6 @@ const runtimeLocations = Effect.gen(function* () {
   if (Option.isNone(info)) return { home: null, project: null, projectTrusted: false } satisfies PresetLocations
   return { home: info.value.home, project: info.value.project, projectTrusted: info.value.trust?.status === 'trusted' } satisfies PresetLocations
 }).pipe(Effect.orElseSucceed((): PresetLocations => ({ home: null, project: null, projectTrusted: false })))
-
-const uiRoot = Effect.gen(function* () {
-  const path = yield* Path.Path
-  return path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
-})
 
 const notFound = (id: string, presets: ReadonlyArray<PresetEntry>) =>
   new PresetNotFound({
@@ -305,7 +299,6 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
         settings.picker === false
           ? []
           : [
-              yield* serveUiFolder({ plugin: 'agent-presets', root: yield* uiRoot }),
               contributeUi({
                 plugin: 'agent-presets',
                 entries: [
@@ -314,9 +307,9 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
                     plugin: 'agent-presets',
                     slot: 'thread.composer.start',
                     id: 'agent-presets.picker',
-                    title: 'Agent preset',
-                    after: ['core:plan'],
-                    source: { _tag: 'Module', path: 'ui/preset-picker.js' },
+                    title: 'Tools for this thread',
+                    after: ['core:attach'],
+                    source: { _tag: 'Island', module: '@maocode/agent-presets/ui/tools' },
                   },
                 ],
               }),

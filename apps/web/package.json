@@ -20,6 +20,7 @@
     "@maocode/agent-browser": "workspace:*",
     "@maocode/agent-loop": "workspace:*",
     "@maocode/agent-plan": "workspace:*",
+    "@maocode/agent-presets": "workspace:*",
     "@maocode/ai-accounts": "workspace:*",
     "@maocode/artifacts": "workspace:*",
     "@maocode/backlog": "workspace:*",

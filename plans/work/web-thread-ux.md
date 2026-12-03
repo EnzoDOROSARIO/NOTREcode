@@ -240,4 +240,29 @@ Calls made (DSH's, the owner asleep):
 
 Parity review (2026-12-03, thread list and status bar): every row of the Thread list table above is landed (L1–L4, SB1–SB5) or deferred with its reason in plans/31. Left out on purpose: the filters popover's Board and Sidebar settings (the rail holds both), the row menu's Mute, Notify when finished, Mark done when idle, Move to group, Referenced by, @Mention and Export, the cards popover's provider tabs, usage history, refresh and add, the bar's total \"N threads working\", the project picker's server-side project list, and a row's workspace on its second line.
 
-Resume here: nothing open; waiting for the owner's feedback.
+## Owner round 3 (2026-12-03, screenshots r3-img1..15)
+
+| DSH (screenshot) | maocode before | Plan |
+| ---------------- | -------------- | ---- |
+| `+` is a menu: attach, modes (r3-img8) | `+` opened the OS file picker | C1 |
+| "All tools" popover: switch to an agent's tool set, Reset, applies from the next request (r3-img7) | a native "Agent: default" select in the row | C1 |
+| Plan mode off the row until on (r3-img4..6) | a Plan toggle always, a black "Approve plan" button | C1 |
+| Placeholder "Ask anything  @ mention · / commands" (r3-img9) | "Ask anything" / "Reply" | C1 |
+| Model picker: search models or accounts, account badge and quota per row, right pane with reasoning effort and fallbacks (r3-img11) | a plain list, effort and agents (r3-img12) | C2 |
+| `/` menu in sections: This thread, Commands, MCP servers, Skills with descriptions (r3-img9/10) | skills only | C3 |
+| Project picker floats over the list (r3-img1) | drawn into the list, rows bleed through | C4 |
+| Vibe / Mistral cards with API credit and allowance (r3-img3) | "No quota reading yet" (r3-img2) | C5 |
+| Minimap hover card: kind, title, preview, filter, up/down (r3-img14) | a bare mark | C6 |
+| Readable text at normal zoom (r3-img15) | text tiny, layout dense | C7 |
+
+Calls made (the owner asked for DSH's calls, no question form):
+
+1. `+` opens a menu (ui-kit `Menu`): Attach files (the thread view's own file picker, `page.composer.pickfiles`) and Plan mode, a checkbox that is enabled once the thread exists.
+2. Plan mode is not in the row until it is on; then a Plan chip (its × leaves) and a quiet Approve sit after the tools control. The black primary "Approve plan" goes.
+3. The agent preset is DSH's tools control: a wrench and the preset's name ("All tools" with no preset), a warm dot when the thread changed it, and a popover with Switch to (each preset's tools, `@id`), All tools, Reset to the default, and "Applies from this thread's next request". It is an island of agent-presets (`src/ui/tools.ts`) in `thread.composer.start`, replacing the plain-JS `ui/preset-picker.js`.
+
+| Slice | State | Branch | Notes |
+| ----- | ----- | ------ | ----- |
+| C1    | ◐     | `r3-c1-composer-row` | `+` menu, tools popover, plan chip, placeholder. |
+
+Resume here: C2, the model picker.

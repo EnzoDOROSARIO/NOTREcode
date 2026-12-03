@@ -81,7 +81,7 @@ describe('the composer reports what the person does', () => {
       composerChannels.of('p-other').publish(facts({ scope: 'p-other', threadId: '' }))
       const s = yield* HtmlScene.make(Composer, { panel: 'p-other' })
       s.expectMount(Mentions({}))
-      s.expect(Locator.attr('id', 'message-draft--p-other')).toHaveAttribute('placeholder', 'Ask anything')
+      s.expect(Locator.attr('id', 'message-draft--p-other')).toHaveAttribute('placeholder', 'Ask anything   @ mention · / commands')
       s.expect(Locator.attr('id', 'message-draft')).toBeAbsent()
     }),
   )

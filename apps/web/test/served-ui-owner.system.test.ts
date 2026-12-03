@@ -199,7 +199,8 @@ describe('web: the owner’s browser on `mao serve`', () => {
 
             // The header: the preset list loaded (no red "!"), and the plan chip read the thread's (empty) plan.
             yield* seen(page, '[data-agent-preset]')
-            yield* seen(page, '[data-agent-preset] option[value="reviewer"]')
+            // The tools control read the presets: its trigger is enabled and carries no red "!".
+            yield* seen(page, '[data-agent-preset] [data-thread-tools]:not([disabled])')
             assert.strictEqual(yield* count(page, '[data-agent-preset] [role="alert"]'), 0, 'no red "!" for agentPresets.list')
             yield* seen(page, '[data-agent-plan="empty"]')
             assert.strictEqual(yield* count(page, 'text=Plan unavailable'), 0, 'the Plan chip is not a dead pill')

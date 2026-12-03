@@ -3,11 +3,10 @@ import { classes, phoneTargets, srOnly } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { scopedId } from '../../id-scope.ts'
 import { iconMasks } from '../../icons.ts'
-import { maxPending } from '../../views/attachments.ts'
 import { ThreadViewMessage, type ThreadViewModel } from './thread-view-part.ts'
 
 /**
- * The composer card's own controls (DSH's control row): `+` at the start, the send seat at the end. Each is a binding to
+ * The composer card's own control: the send seat at the row's end (the `+` menu is `views/thread-context-component.ts`). Each is a binding to
  * a thread view message the page's commands send too (`page.composer.pickfiles`, `page.composer.send`,
  * `page.composer.sendnow`, `page.run.interrupt`), drawn from the thread view's Model, so the row holds no state.
  */
@@ -41,7 +40,6 @@ const roundBase = {
 
 const styles = {
   seat: css.class({ display: 'inline-flex', flex: 'none' }),
-  plus: css.class(roundBase, { _hover: { backgroundColor: 'bg-hover', color: 'fg' }, '&:disabled': { opacity: 0.5 } }),
   ghost: css.class(roundBase, { borderColor: 'border-strong', color: 'fg', _hover: { backgroundColor: 'bg-hover' }, '&:disabled': { opacity: 0.5 } }),
   send: css.class(roundBase, {
     backgroundColor: 'fg',
@@ -70,21 +68,6 @@ const iconButton = <M>(h: Html.H<M>, spec: ButtonSpec, wrap: (message: ThreadVie
     .disabled(spec.disabled)
     .on('click', wrap(spec.message))
     .children(h.span.class(spec.icon).attr('aria-hidden', 'true'), h.span.class(srOnly).children(spec.label))
-
-/** `+`: the file picker, while the thread can take more files. */
-const attach = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadViewMessage) => M) =>
-  iconButton(
-    h,
-    {
-      id: 'attach',
-      label: 'Attach files',
-      icon: iconMasks.plus,
-      tone: styles.plus,
-      disabled: model.busy || model.pending.length >= maxPending,
-      message: ThreadViewMessage.PickFiles(),
-    },
-    wrap,
-  )
 
 /**
  * One seat at the row's end, whatever the run is doing: Send while idle, Stop on a busy empty draft, Steer once a busy
@@ -150,4 +133,4 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
   ]
 }
 
-export const ComposerBar = { attach, send }
+export const ComposerBar = { send }

@@ -200,7 +200,11 @@ export const Composer = ComposerDef.make({
             .attr('id', id('message-draft'))
             .class(styles.input)
             .attr('aria-label', 'Message')
-            .attr('placeholder', facts.threadId === '' ? 'Ask anything' : facts.busy ? 'Queue a message for after this turn' : 'Reply')
+            // DSH's field says what it takes: the two keys that open its menus ride along after the words.
+            .attr(
+              'placeholder',
+              facts.busy ? 'Queue a message for after this turn' : `${facts.threadId === '' ? 'Ask anything' : 'Reply'}   @ mention · / commands`,
+            )
             .attr('rows', '1')
             .value(model.draft)
             .on('input', ({ value }) => ComposerMessage.Typed({ value }))

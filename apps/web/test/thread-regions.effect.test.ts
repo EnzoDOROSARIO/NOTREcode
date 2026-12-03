@@ -113,7 +113,7 @@ describe('the thread panel’s regions as slots', () => {
       assert.isNotNull(inside(page.element, '', 'thread.body', 'core:review', '[data-review-card-island]'))
       assert.isNotNull(inside(page.element, '', 'thread.composer', 'core:composer', '[data-composer-island]'))
       // The card's control row: two regions inside the card, DSH's start and end groups.
-      assert.isNotNull(inside(page.element, '', 'thread.composer.start', 'core:attach', '#attach'))
+      assert.isNotNull(inside(page.element, '', 'thread.composer.start', 'core:attach', '[data-context-island="plus"]'))
       assert.isNotNull(inside(page.element, '', 'thread.composer.start', 'core:plan', '[data-context-island="plan"]'))
       assert.isNotNull(inside(page.element, '', 'thread.composer.end', 'core:model', '#model-chip'))
       assert.isNotNull(inside(page.element, '', 'thread.composer.end', 'core:context', '[data-context-island="meter"]'))

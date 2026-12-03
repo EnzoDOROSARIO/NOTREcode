@@ -1,10 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import { openSession, platform, seeAttached, type Viewport, webmcpBrowser } from './dev-session.ts'
+import { openSession, platform, seeAttached, seeText, type Viewport, webmcpBrowser } from './dev-session.ts'
 import { pairedTools } from './paired-page.ts'
 
 /**
- * The preset picker in the real thread header (`thread.header.actions`, `plugins/agent-presets/ui/preset-picker.js`):
+ * DSH's tools control in the real composer row (`thread.composer.start`, `plugins/agent-presets/src/ui/tools.ts`):
  * the default is `inherit`, the built-in `reviewer` (and `planner`) are offered, picking one calls `agentPresets.set`
  * and the header carries the choice (`[data-agent-preset="reviewer"]`), and the choice survives a reload because it is
  * stored server-side, not in the page. `MAOCODE_SCREENSHOTS=1` writes
@@ -17,8 +17,6 @@ const variants: ReadonlyArray<Viewport> = [
 
 const CreatedThread = Schema.Struct({ id: Schema.String })
 const Shown = Schema.Struct({ thread: Schema.Struct({ panel: Schema.String, threadId: Schema.String }) })
-
-const select = 'select[aria-label="Agent preset for the next turn"]'
 
 describe('web: the agent preset picker', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -41,16 +39,47 @@ describe('web: the agent preset picker', () => {
             )
             yield* openThread(created.id)
 
-            yield* seeAttached(page, '[data-agent-preset] option[value="reviewer"]')
-            assert.strictEqual(
-              yield* Effect.promise(() => page.locator(select).inputValue()),
-              'inherit',
-              'a thread without its own preset follows the installation default',
+            // DSH's tools control: the thread follows the installation (no preset: all tools) until it picks one.
+            yield* seeAttached(page, '[data-agent-preset="none"] [data-thread-tools]:not([disabled])')
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-thread-tools]').innerText()), 'All tools')
+            yield* Effect.promise(() => page.locator('[data-thread-tools]').click())
+            yield* seeAttached(page, '[data-preset-option="reviewer"]')
+            // The popover floats against the control once it is measured, a frame after it opened.
+            yield* Effect.promise(() =>
+              page.waitForFunction(
+                () =>
+                  !['', '0px'].includes(
+                    document.querySelector('[data-preset-option]')?.closest('[role="menu"]')?.parentElement?.style.getPropertyValue('--anchor-width') ?? '',
+                  ),
+                null,
+                { timeout: 5_000 },
+              ),
             )
             yield* paths.shoot(page, `presets-${viewport.name}-01-picker.png`)
 
-            yield* Effect.promise(() => page.locator(select).selectOption('reviewer'))
+            yield* Effect.promise(() => page.locator('[data-preset-option="reviewer"]').click())
             yield* seeAttached(page, '[data-agent-preset="reviewer"]')
+            yield* seeText(page, '[data-thread-tools]', 'Reviewer')
+
+            // DSH's `+` is a menu: Plan mode turns read-only planning on, shown as a chip whose × leaves it.
+            yield* Effect.promise(() => page.locator('[data-context-island="plus"] button[aria-haspopup="menu"]').click())
+            yield* seeAttached(page, '[data-plus-action="plan"]:not([data-disabled])')
+            yield* Effect.promise(() =>
+              page.waitForFunction(
+                () =>
+                  !['', '0px'].includes(
+                    document.querySelector('[data-plus-action]')?.closest('[role="menu"]')?.parentElement?.style.getPropertyValue('--anchor-width') ?? '',
+                  ),
+                null,
+                { timeout: 5_000 },
+              ),
+            )
+            yield* paths.shoot(page, `composer-${viewport.name}-01-plus.png`)
+            yield* Effect.promise(() => page.locator('[data-plus-action="plan"]').click())
+            yield* seeAttached(page, '[data-context-island="plan"] [data-mode="plan"]')
+            yield* paths.shoot(page, `composer-${viewport.name}-02-planning.png`)
+            yield* Effect.promise(() => page.locator('[data-context-island="plan"] button[aria-label="Leave plan mode"]').click())
+            yield* Effect.promise(() => page.locator('[data-context-island="plan"] [data-mode="plan"]').waitFor({ state: 'detached', timeout: 10_000 }))
             yield* paths.shoot(page, `presets-${viewport.name}-02-chosen.png`)
 
             // The choice is a config write on the server: a fresh page load resolves the same preset.

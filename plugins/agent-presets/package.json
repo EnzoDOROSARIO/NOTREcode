@@ -8,15 +8,19 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./settings": "./src/plugin-options.ts",
-    "./tui/agents": "./src/tui/agents.ts"
+    "./tui/agents": "./src/tui/agents.ts",
+    "./ui/tools": "./src/ui/tools.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/agent-loop": "workspace:*",
     "@maocode/cli-plugin": "workspace:*",
-    "@maocode/docklayout": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "maocode": {

@@ -72,7 +72,7 @@ describe('the thread panel part drawn by an Effect UI host', () => {
       yield* appeared(element, '[data-timeline-island] #messages[role="log"]')
       yield* appeared(element, '[data-part="composer-card"] [data-composer-island] [data-part="composer"]')
       // DSH's control row inside the card: attach and plan at the start; the model, the context ring and Send at the end.
-      for (const control of ['#attach', '[data-context-island="plan"]', '#model-chip', '[data-context-island="meter"]', '#send']) {
+      for (const control of ['[data-context-island="plus"]', '[data-context-island="plan"]', '#model-chip', '[data-context-island="meter"]', '#send']) {
         yield* appeared(element, `[data-part="composer-bar"] ${control}`)
       }
       yield* appeared(element, '[data-goal-chip-island]')
