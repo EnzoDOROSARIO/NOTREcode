@@ -230,8 +230,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  *
  * Entry 49 400 → 49 500 and initial 339 500 → 339 600 for round 4's D1: 49 392 → 49 486 and 339 495 → 339 581 B gz,
  * the rail's tip attributes and the lazy tip host's import; the tip itself (`shell/tips.ts`) loads after the first frame.
+ *
+ * Entry 49 500 → 49 900 and initial 339 600 → 340 100 for round 4's D3 (a thread row dragged into the dock): 49 460 →
+ * 49 889 and 339 552 → 340 055 B gz. The drag source lives in the layout's gesture machine and the thread list's press,
+ * both on the first frame (docklayout's own eager budget names the same growth).
  */
-export const webBudgets = { entryGzipBytes: 49_500, initialGzipBytes: 339_600 } as const
+export const webBudgets = { entryGzipBytes: 49_900, initialGzipBytes: 340_100 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

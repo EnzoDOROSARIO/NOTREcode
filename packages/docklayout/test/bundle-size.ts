@@ -50,8 +50,12 @@ const pureCalls = [
  * before, 21 343 B with each icon its own nine-atom mask class, 21 285 B (+226 B) with the mask shape shared and each
  * icon keyed by its action (no lookup table), measured with the script above on this Mac (Node 24.11). The menu draws on
  * the first frame with the group header, so it cannot load lazily; the budget is the measurement plus ~0.2 %.
+ *
+ * 2026-12-03: a thread row dragged from the list into the dock (owner round 4): 21 284 → 21 651 B (+367 B), the external
+ * drag source in the same gesture machine as tabs (its press, the drop that opens the panel, the floating title). It
+ * runs on every pointer press, so it cannot load lazily; the budget is the measurement plus ~0.2 %.
  */
-export const layoutBudgets = { eagerGzipBytes: 21_330 } as const
+export const layoutBudgets = { eagerGzipBytes: 21_700 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
