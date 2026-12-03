@@ -48,11 +48,12 @@ describe('thread list rows drag into the layout', () => {
           const alphaId = (yield* Effect.promise(() => alpha.getAttribute('data-thread'))) ?? ''
           assert.notStrictEqual(alphaId, '')
 
-          // A click shows the thread in the focused tab: no split, no second tab.
+          // A click shows the thread in the focused tab: no split, no new tab (New thread gave Beta a tab of its own).
+          const tabsBefore = yield* Effect.promise(() => page.locator(`${centerGroup} [data-wb-tab]`).count())
           yield* Effect.promise(() => page.locator(`#select-${alphaId}`).click())
           yield* seeFirst(page, `${centerGroup} [data-wb-tab]:has-text("Alpha thread")`)
           assert.strictEqual(yield* groupCount(page), 1, 'a click opens no split')
-          assert.strictEqual(yield* Effect.promise(() => page.locator(`${centerGroup} [data-wb-tab]`).count()), 1, 'a click opens no tab')
+          assert.strictEqual(yield* Effect.promise(() => page.locator(`${centerGroup} [data-wb-tab]`).count()), tabsBefore, 'a click opens no tab')
           yield* Effect.promise(() => rowOf(page, 'Beta thread').locator('button[id^="select-"]').click())
           yield* seeFirst(page, `${centerGroup} [data-wb-tab]:has-text("Beta thread")`)
 

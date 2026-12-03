@@ -237,8 +237,10 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('thread-panel-request', JSON.stringify(model.threadPanelRequest), () =>
         once(model.threadPanelRequest === null ? null : ShellMessage.RequestedThreadPanel({ request: model.threadPanelRequest })),
       ),
-      // An archived thread's tab closes once: the list asks, the update finds the tab showing it.
-      Subscription.make('closed-thread', model.closedThread ?? '', thread => once(thread === '' ? null : ShellMessage.ClosedThreadTab({ thread }))),
+      // Archived threads' tabs close once: the list asks, the update finds the tabs showing them.
+      Subscription.make('closed-threads', model.closedThreads.join('\n'), () =>
+        once(model.closedThreads.length === 0 ? null : ShellMessage.ClosedThreadTabs({ threads: model.closedThreads })),
+      ),
       Subscription.make('install', installEvents.pipe(Stream.map(event => ShellMessage.ChangedInstall({ event })))),
       // A composer menu's command row runs the page command it names, as a palette row does.
       Subscription.make(

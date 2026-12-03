@@ -106,8 +106,8 @@ export const ShellModel = Schema.Struct({
    * place it names is already Settings, so a URL write meanwhile keeps the section instead of dropping it.
    */
   settingsOpening: Schema.Boolean,
-  /** The thread whose tab should close (it was archived): a subscription hands it to the update once. */
-  closedThread: Schema.NullOr(Schema.String),
+  /** The threads whose tabs should close (they were archived): a subscription hands them to the update once. */
+  closedThreads: Schema.Array(Schema.String),
   /** The titles the shell names threads by (`threads.list`, kept current with `threads.watch`). */
   threadTitles: Schema.Array(ThreadTitle),
   /** Every thread tab's live panel, keyed by the layout's panel id. */
@@ -160,7 +160,7 @@ export const ShellMessage = UiSchema.TaggedEnum({
   OpenedSettingsTab: {},
   ToggledSettingsSize: {},
   /** Close the tab showing the thread a subscription names (the archived one). */
-  ClosedThreadTab: { thread: Schema.String },
+  ClosedThreadTabs: { threads: Schema.Array(Schema.String) },
   ToggledPicker: {},
   ClosedPicker: {},
   PickerTyped: { value: Schema.String },

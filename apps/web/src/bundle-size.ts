@@ -279,8 +279,10 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Entry 53 700 → 53 800 and initial 346 300 → 346 900 for round 8's launcher (`page.tab.new`, `PanelKind.newTab` and
  * `description`, the page's lazy list of views): 53 778 and 346 833 B gz measured, after moving the built-in views'
  * descriptions to a table the list loads (347 054 before).
+ *
+ * Entry 53 800 → 53 850 for round 9's New thread in its own tab and archived tabs closing as a list: 53 832 B gz measured.
  */
-export const webBudgets = { entryGzipBytes: 53_800, initialGzipBytes: 346_900 } as const
+export const webBudgets = { entryGzipBytes: 53_850, initialGzipBytes: 346_900 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

@@ -386,6 +386,11 @@ export const compose = (host: Host) =>
       const onViewport = () => place()
       /** A tap on a row keeps the caret in the field: the list is not a place to type, only a choice to make. */
       const onPointer = (event: PointerEvent) => event.preventDefault()
+      /** A press anywhere but the list and its field closes the list, as a popover does (owner round 9). */
+      const onOutside = (event: PointerEvent) => {
+        if (shown() === null || !(event.target instanceof Node) || menu.contains(event.target) || field.contains(event.target)) return
+        onClosed()
+      }
 
       field.addEventListener('input', onInput)
       // The chunk loads after the field draws: a draft typed (or filled) before this listener existed is read now.
@@ -393,6 +398,7 @@ export const compose = (host: Host) =>
       form.addEventListener('submit', onClosed)
       globalThis.document.addEventListener('keydown', onKey, true)
       menu.addEventListener('pointerdown', onPointer)
+      globalThis.document.addEventListener('pointerdown', onOutside, true)
       globalThis.addEventListener('resize', onViewport)
       globalThis.addEventListener('scroll', onViewport, true)
       globalThis.visualViewport?.addEventListener('resize', onViewport)
@@ -401,6 +407,7 @@ export const compose = (host: Host) =>
           field.removeEventListener('input', onInput)
           form.removeEventListener('submit', onClosed)
           globalThis.document.removeEventListener('keydown', onKey, true)
+          globalThis.document.removeEventListener('pointerdown', onOutside, true)
           globalThis.removeEventListener('resize', onViewport)
           globalThis.removeEventListener('scroll', onViewport, true)
           globalThis.visualViewport?.removeEventListener('resize', onViewport)

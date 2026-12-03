@@ -244,7 +244,8 @@ const threadPanelAsked = (model: ShellModel, out: ThreadPanelOut, key: string): 
 /** What the thread list told the shell (`main.ts`'s `onOut` for `threadList`). */
 const threadListAsked = (model: ShellModel, message: ThreadListMessage): ShellModel => {
   // An archived thread's tab closes (QA #13): it is read-only now, so an open tab would only offer dead actions.
-  if (message._tag === 'Archived') return { ...model, closedThread: message.threadId }
+  // A batch archives several in one go: each joins the list, so none overwrites another before the tabs close.
+  if (message._tag === 'Archived') return { ...model, closedThreads: [...model.closedThreads, message.threadId] }
   const threadId = message._tag === 'Selected' ? message.threadId : ''
   const title = message._tag === 'Selected' ? message.title : ''
   const { [newThreadChoiceKey]: _draft, ...choices } = model.agentChoices
@@ -459,11 +460,14 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
             panel: message.request.panel,
           }),
         ])
-      case 'ClosedThreadTab': {
-        const panel = Object.values(model.panels.layout.panels).find(
-          candidate => candidate.kind === shellKinds.thread && ShellLayout.threadOf(candidate) === message.thread,
+      case 'ClosedThreadTabs': {
+        const panels = Object.values(model.panels.layout.panels).filter(
+          candidate => candidate.kind === shellKinds.thread && message.threads.includes(ShellLayout.threadOf(candidate)),
         )
-        return step({ ...model, closedThread: null }, panel === undefined ? [] : [CloseThreadTab.make({ panel: panel.id })])
+        return step(
+          { ...model, closedThreads: model.closedThreads.filter(thread => !message.threads.includes(thread)) },
+          panels.map(panel => CloseThreadTab.make({ panel: panel.id })),
+        )
       }
       case 'SyncedThreadPanels':
         return syncThreads(model)
@@ -727,8 +731,13 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'Operation':
         return step({ ...model, paletteRequest: action, palette: paletteInitial })
       // The drawer's own row opens it: the page it opens is behind the drawer, so the drawer closes here too.
-      case 'NewThread':
-        return step({ ...openThreadFrom(model, '', ''), sidebarOpen: false }, [focusComposer(model)])
+      // DSH's New thread opens a tab of its own beside the thread on screen (owner round 9); a tab already on the
+      // new-thread page is reused rather than doubled.
+      case 'NewThread': {
+        const fresh = ShellRead.focusedUrlState(model).thread === ''
+        const opened = openThreadFrom(model, '', '')
+        return step({ ...opened, sidebarOpen: false, threadPanelRequest: { threadId: '', title: '', newTab: !fresh, panel: '' } }, [focusComposer(model)])
+      }
       case 'SwitchThread':
         return step(openThreadFrom(model, action.threadId, action.title), [focusComposer(model)])
       case 'OpenProfiles':
@@ -764,7 +773,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       pageRun: null,
       picker: pickerInitial,
       threadPanelRequest: null,
-      closedThread: null,
+      closedThreads: [],
       threadSync: {},
       currentPanel: '',
       runFollow: {},
