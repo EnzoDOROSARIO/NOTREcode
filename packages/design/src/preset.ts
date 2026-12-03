@@ -14,7 +14,8 @@ const tokens = define.tokens({
   colors: colorTokens,
   /** An 8 px scale with quarter steps (a 4 px grid); `px` is the hairline, negative steps pull a row into its gutter. */
   spacing: spacingTokens,
-  radii: { px: '1px', xs: '4px', sm: '6px', md: '8px', lg: '12px', xl: '16px', full: '999px', round: '50%' },
+  /** DSH's scale (`--dsw-radius-*` in dshfiles ui-styles): 4 chips · 6 controls · 8 cards · 12 composer, menus, dialogs. */
+  radii: { px: '1px', xs: '4px', sm: '6px', md: '8px', lg: '12px', xl: '12px', full: '999px', round: '50%' },
   fonts: {
     sans: "Geist, Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif",
     mono: "'Geist Mono', ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace",
@@ -24,8 +25,9 @@ const tokens = define.tokens({
     '2xs': '12px',
     xs: '12px',
     sm: '13px',
-    md: '14px',
-    base: '15px',
+    /** DSH's density steps (dshfiles plugin-ui `--dshx-density-text-*`): UI 13, prose 14, meta 12, minimum 11. */
+    md: '13px',
+    base: '14px',
     lg: '18px',
     xl: '22px',
     code: '0.86em',
@@ -41,15 +43,19 @@ const tokens = define.tokens({
     drawer: 'cubic-bezier(0.32, 0.72, 0, 1)',
     hover: 'ease',
   },
+  /**
+   * DSH's elevation steps (dshfiles plugin-ui `--dshx-elevation-1..3`): s1 the composer and raised cards, s2 menus and
+   * popovers, s3 the palette and dialogs. A bordered control at rest has none, as in DSH.
+   */
   shadows: {
-    'raised-light': '0 1px 2px rgb(0 0 0 / 0.05)',
-    'raised-dark': 'inset 0 1px 0 rgb(255 255 255 / 0.04)',
-    'popover-light': '0 0 0 1px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 0 0 / 0.08)',
-    'popover-dark': '0 0 0 1px rgb(255 255 255 / 0.08), 0 12px 32px rgb(0 0 0 / 0.5)',
-    'palette-light': '0 0 0 1px rgb(0 0 0 / 0.06), 0 16px 48px rgb(0 0 0 / 0.14)',
-    'palette-dark': '0 0 0 1px rgb(255 255 255 / 0.08), 0 16px 48px rgb(0 0 0 / 0.6)',
-    'control-dark': 'inset 0 1px 0 rgb(255 255 255 / 0.1)',
-    'control-light': '0 1px 1px rgb(0 0 0 / 0.04)',
+    'raised-light': '0 1px 2px oklch(0.2 0.01 65 / 0.05), 0 4px 12px -6px oklch(0.2 0.01 65 / 0.1)',
+    'raised-dark': '0 1px 2px oklch(0 0 0 / 0.4), 0 6px 16px -8px oklch(0 0 0 / 0.6), inset 0 1px 0 oklch(1 0 0 / 0.05)',
+    'popover-light': '0 2px 6px -2px oklch(0.2 0.01 65 / 0.08), 0 10px 28px -8px oklch(0.2 0.01 65 / 0.16)',
+    'popover-dark': '0 4px 10px -2px oklch(0 0 0 / 0.45), 0 14px 32px -10px oklch(0 0 0 / 0.7), inset 0 1px 0 oklch(1 0 0 / 0.06)',
+    'palette-light': '0 4px 12px -4px oklch(0.2 0.01 65 / 0.1), 0 24px 56px -16px oklch(0.2 0.01 65 / 0.26)',
+    'palette-dark': '0 8px 20px -6px oklch(0 0 0 / 0.5), 0 28px 64px -16px oklch(0 0 0 / 0.8), inset 0 1px 0 oklch(1 0 0 / 0.06)',
+    'control-dark': 'none',
+    'control-light': 'none',
   },
 })
 

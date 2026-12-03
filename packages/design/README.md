@@ -20,7 +20,7 @@ this package holds the values.
    runtime-installed plugin's own CSS reads them, so renaming one is a breaking change; the list is in
    [apps/web/README.md](../../apps/web/README.md) ("Styling a plugin view") and `apps/web/test/styles.test.ts` fails
    when one goes missing.
-2. **Semantic names only in views.** Raw ramps (`$gray-*`, `$graphite-*`, `$cobalt-*`, status ramps) exist only here;
+2. **Semantic names only in views.** Raw ramps (`$tone-*`, `$tone-dark-*`, `$indigo-*`, status ramps) exist only here;
    views use `fg`, `bg-raised`, `accent-ink`, … which follow `prefers-color-scheme` (`_osDark`, scoped to
    `:root:not([data-scheme])`) until the page sets `data-scheme` (`_dark`), and a named theme's values under
    `data-theme` (`_warm`, `_warmDark`, `_contrast`, `_contrastDark`).

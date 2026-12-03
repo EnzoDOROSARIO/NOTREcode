@@ -7,8 +7,10 @@ these rules: `unslop` (passes, signs of slop), `emil-design-eng` and `review-ani
 [.agents/skills/adopt-from-reference/references/ui-skills.md](../../.agents/skills/adopt-from-reference/references/ui-skills.md).
 
 Provenance of the page, pane and state rules: [dshfiles PR 271](https://github.com/astahmer/dshfiles/pull/271) (pinned
-head `5a2e93e31d7c`), adapted to the tokens here. The identity stays maocode's: graphite neutrals and the cobalt accent,
-not DSH's warm theme, and Settings keeps its geometry (see "Panels").
+head `5a2e93e31d7c`), adapted to the tokens here. The values are DSH's own (owner, round 4): the default theme paints
+dshfiles' neutral tones, indigo accent, status trios, radii, elevation and density text sizes
+(`plugins/@dshfiles/ui-styles/src/theme.generated.css`, `plugins/@dshfiles/plugin-ui/src/styles.css`), and Settings
+keeps its geometry (see "Panels").
 
 ## Direction
 
@@ -22,9 +24,9 @@ not DSH's warm theme, and Settings keeps its geometry (see "Panels").
 
 ## Principles
 
-1. **Quiet chrome, rich content.** Surfaces, borders and text come from one graphite ramp; color means something
+1. **Quiet chrome, rich content.** Surfaces, borders and text come from one neutral tone ramp; color means something
    (accent = selection/focus/primary-next, green = done, amber = waiting on you, red = failed).
-2. **One accent, used rarely.** Cobalt marks focus, the selected row, links, unread counts and switches. Primary
+2. **One accent, used rarely.** Indigo marks focus, the selected row, links, unread counts and switches. Primary
    buttons are the inverse fill (near-black on light, off-white on dark), not the accent.
 3. **Hierarchy from size and color, not weight.** 400 and 500; 600 only for a view title.
 4. **Sentence case.** No uppercase tracked labels, no trailing periods on labels and buttons, no exclamation marks.
@@ -57,8 +59,8 @@ Interface family Geist when installed, else the system UI face; Geist Mono / sys
 | `3xs`                  | 11   | tiny meta in dense rows (never body)             |
 | `2xs`, `xs`            | 12   | meta, counts, kbd, badges                        |
 | `sm`                   | 13   | secondary text, tool rows, settings descriptions |
-| `md`                   | 14   | controls, sidebar rows, card titles              |
-| `base`                 | 15   | chat prose, body                                 |
+| `md`                   | 13   | controls, sidebar rows, card titles (DSH's UI)   |
+| `base`                 | 14   | chat prose, body (DSH's prose)                   |
 | `lg`                   | 18   | view titles in sheets                            |
 | `xl`                   | 22   | empty-state and onboarding titles                |
 
@@ -96,24 +98,27 @@ would overlap the title. On the pane rule it reads as the phone does: 12 px inse
 
 Semantic tokens only (`--mao-color-*`). Light is the base; dark follows `prefers-color-scheme` until the user picks a
 scheme (`data-scheme` on `<html>`), and a built-in theme (`data-theme`: `warm`, `contrast`) repaints the same tokens in
-both schemes. The table is the default theme (graphite); the others are in "Themes".
+both schemes. The table is the default theme (DSH's tones, `--dshx-tone-N` as sRGB); the others are in "Themes".
 
-| Token                                                 | Light                           | Dark                            | Use                             |
-| ----------------------------------------------------- | ------------------------------- | ------------------------------- | ------------------------------- |
-| `bg`                                                  | #fafafa                         | #141415                         | page                            |
-| `bg-sidebar`                                          | #f4f4f5                         | #0f0f10                         | sidebar, deepest surface        |
-| `bg-raised`                                           | #ffffff                         | #1c1c1e                         | cards, popovers, dialog         |
-| `bg-muted`                                            | #efeff1                         | #232325                         | inputs, chips, user bubble      |
-| `bg-code`                                             | #f4f4f5                         | #0f0f10                         | code and diff blocks            |
-| `bg-hover` / `bg-active`                              | black 4 / 7 %                   | white 5 / 8 %                   | row hover / pressed or selected |
-| `bg-inverse` / `fg-inverse`                           | #171717 / #fff                  | #ededed / #0f0f10               | primary button                  |
-| `border` / `border-strong`                            | #e3e3e6 / #d4d4d8               | #28282b / #3a3a3e               | hairlines / control outlines    |
-| `fg` / `fg-muted` / `fg-subtle`                       | #171717 / #48484f / #5f5f66     | #ededed / #a1a1a6 / #95959c     | three text roles                |
-| `accent` (+`-fg`, `-subtle`, `-ink`)                  | #2f5bd8                         | #7c9cff                         | focus, selection, unread, links |
-| `success` / `warning` / `danger` (+`-subtle`, `-ink`) | green 600 / amber 700 / red 700 | green 400 / amber 400 / red 400 | status                          |
-| `focus`                                               | accent                          | accent                          | focus ring                      |
+| Token                                                 | Light                       | Dark                        | Use                             |
+| ----------------------------------------------------- | --------------------------- | --------------------------- | ------------------------------- |
+| `bg`                                                  | #fefcfa                     | #15120f                     | page                            |
+| `bg-sidebar`                                          | #f4f2f0                     | #1e1b19                     | sidebar (DSH's nav tone)        |
+| `bg-raised`                                           | #fefcfa                     | #23201d                     | cards, popovers, dialog         |
+| `bg-muted`                                            | #ebe9e7                     | #292623                     | inputs, chips, user bubble      |
+| `bg-code`                                             | #f4f2f0                     | #1b1815                     | code and diff blocks            |
+| `bg-hover` / `bg-active`                              | ink 6 / 8 %                 | ink 7 / 10 %                | row hover / pressed or selected |
+| `bg-inverse` / `fg-inverse`                           | #312d29 / #fefcfa           | #dad7d3 / #15120f           | primary button                  |
+| `border` / `border-strong`                            | #dedcda / #d6d4d2           | #2f2c29 / #393633           | hairlines / control outlines    |
+| `fg` / `fg-muted` / `fg-subtle`                       | #1b1a19 / #646362 / #6a6967 | #eae7e4 / #a7a4a1 / #94928f | three text roles                |
+| `accent` (+`-fg`, `-subtle`, `-ink`)                  | #3b5bd4                     | #839ffc                     | focus, selection, unread, links |
+| `success` / `warning` / `danger` (+`-subtle`, `-ink`) | #00792f / #805400 / #a83634 | #65c67d / #dca331 / #fa8880 | status                          |
+| `focus`                                               | accent                      | accent                      | focus ring                      |
 
-Every text role reaches 4.5:1 on every surface it sits on (`fg-subtle` on `bg-muted` is the floor, 5.5 light / 5.3
+In light a card or popover is the page's own tone, as in DSH: its hairline and elevation separate it. In dark DSH lifts
+the popover to tone 2, and `bg-muted` takes tone 3 so a chip inside a popover still shows.
+
+Every text role reaches 4.5:1 on every surface it sits on (`fg-subtle` on `bg-muted` is the floor, 4.5 light / 4.9
 dark). Proof: `packages/design/test/preset.test.ts` checks every text role on its surfaces, the focus ring at 3:1 and
 that this table matches the preset; `test/redesign.system.test.ts` reads every visible text element's computed color
 against its painted background, in both schemes.
@@ -138,7 +143,7 @@ a control the user is about to press.
 
 | Theme      | Neutrals                                 | Accent            | For                                                     |
 | ---------- | ---------------------------------------- | ----------------- | ------------------------------------------------------- |
-| `default`  | graphite (the table above)               | cobalt            | everyone                                                |
+| `default`  | DSH's tones (the table above)            | indigo            | everyone                                                |
 | `warm`     | stone (light) / umber (dark), same steps | clay (terracotta) | long sessions on a warmer screen (dshfiles' paper look) |
 | `contrast` | pure white / black, borders at full ink  | deep cobalt       | low vision, bright rooms: text reaches 7:1, not 4.5:1   |
 
@@ -148,12 +153,12 @@ color literals out of the web app.
 
 ## Radius and elevation
 
-Radii `xs 4` (kbd, badges), `sm 6` (small buttons, chips), `md 8` (buttons, inputs, rows), `lg 12` (cards,
-popovers), `xl 16` (dialog, sheet, composer), `full` (pills only for the model chip and dots). Nested radius = outer −
+Radii, DSH's scale: `xs 4` (kbd, badges), `sm 6` (small buttons, chips), `md 8` (buttons, inputs, rows), `lg 12` (cards,
+popovers), `xl 12` (dialog, sheet, composer), `full` (pills only for the model chip and dots). Nested radius = outer −
 padding, never below 4.
 
-Elevation: `raised` (a hairline-level shadow on light, a top highlight on dark), `popover` (menus, picker),
-`palette` (palette, dialog), `control` (buttons). On dark, depth is surface steps and hairlines.
+Elevation, DSH's steps: `raised` (s1: composer, raised cards), `popover` (s2: menus, picker), `palette` (s3: palette,
+dialog), `control` (none: a bordered control at rest has no shadow). On dark each step adds DSH's 1 px top highlight.
 
 ## Motion
 
@@ -202,7 +207,7 @@ states; a view that needs another variant adds it there, not inline.
 | List row                | 32 / 36 / 44 rows; icon box, label, meta right                                                                                                                                                    | hover, selected (`bg-active` + `fg` + one non-colour cue: a 2 px `accent` edge or a leading mark, never the tint alone), focus ring inset, unread badge |
 | Code block              | `bg-code`, hairline, `md` radius, mono 13, horizontal scroll, copy button                                                                                                                         | —                                                                                                                                                       |
 | Diff                    | line numbers `fg-subtle`, `+` lines `success-subtle`, `-` lines `danger-subtle`, comment button per line                                                                                          | selected line                                                                                                                                           |
-| Markdown                | prose 15/1.6, 65ch measure, headings 1.2em 600, inline code `bg-muted`                                                                                                                            | streaming caret                                                                                                                                         |
+| Markdown                | prose 14/1.6, 65ch measure, headings 1.2em 600, inline code `bg-muted`                                                                                                                            | streaming caret                                                                                                                                         |
 | Page                    | 24 px page inset (12 narrow), one `viewTitle` and no second visual title inside it; at most one primary action, the destructive one last after a divider                                          | —                                                                                                                                                       |
 | State mark              | an 8 px glyph and a label: check (done, `fg-subtle`), cross (failed, `danger`), diamond (needs you, `warning`), dot (unseen result, `success`), ring (working, `accent`, the only one that moves) | a bare color with no shape, or a shape with no word                                                                                                     |
 | Empty / loading / error | one title (`md` 500), one line, one action; loading is a skeleton row, not a spinner wall; error in `danger-subtle` with the recovery                                                             | —                                                                                                                                                       |
@@ -261,7 +266,7 @@ rule, truncating each status word to a dot and letting the row menu overlap the 
    preset, so a tapped row never keeps a tint (plans/17 WB6); write `_hover`, never a raw `:hover` selector
    (`test/styles.test.ts` fails on one). Press feedback is `:active` and works on touch; controls revealed on hover
    (a tab's close button) are always shown under `touch` or `phone`.
-6. Installed (PWA): theme color per scheme (`#f4f4f5` / `#0f0f10`, the top surfaces), keycap icon, standalone display.
+6. Installed (PWA): theme color per scheme (`#f4f2f0` / `#1e1b19`, the sidebar surfaces), keycap icon, standalone display.
 7. A panel header wraps on a phone: the drawer button and the title on the first row, the panel's controls on the
    second. One row could not hold both, so the title truncated to a stub and the model chip collapsed to a sliver
    (`test/thread-header.system.test.ts` measures both).

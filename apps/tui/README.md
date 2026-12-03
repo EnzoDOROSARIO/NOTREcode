@@ -160,7 +160,7 @@ color as a `[light, dark]` pair per built-in theme. The web preset and the TUI b
 1. **Colors** are semantic (`fg`, `fg-muted`, `fg-subtle`, `accent-ink`, `danger`, `warning`, `success`, the `bg-*`
    surfaces, `border*`, `focus`), for a `light` or `dark` scheme and a built-in `theme` (`default`, `warm`, `contrast`). The
    TUI paints `dark`: a terminal has no reliable color-scheme query, so it does not follow the OS the way the web does. A raw
-   ramp (`$graphite-400`) and a translucent token (`bg-hover`) do not type: a cell needs an opaque semantic color.
+   ramp (`$tone-dark-9`) and a translucent token (`bg-hover`) do not type: a cell needs an opaque semantic color.
 2. **Emphasis** maps to cell attributes: `fontWeight` (`medium` and `semibold` are bold; a terminal has one step above
    regular), `fontStyle: 'italic'`, `textDecoration: 'underline'`, `dim`, `inverse`.
 3. **Spacing** accepts the preset's spacing steps and resolves them to cells on the 4 px grid `yumcss/opentui` uses
