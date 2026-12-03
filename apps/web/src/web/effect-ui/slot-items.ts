@@ -1,8 +1,8 @@
 import { Component } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { resolveSlot, slotItemKey } from '@maocode/docklayout'
-import { IslandParams } from '@maocode/web-plugin'
-import { Layer } from 'effect'
+import { IslandEvents, IslandParams } from '@maocode/web-plugin'
+import { Layer, Option, Schema } from 'effect'
 import { pageRegistry as registry } from '../shell/page-registry.ts'
 
 /**
@@ -14,6 +14,9 @@ import { pageRegistry as registry } from '../shell/page-registry.ts'
 class SlotItemGone extends Error {
   override readonly name = 'SlotItemGone'
 }
+
+/** What an item emits, decoded once: the host acts on the events it knows and drops the rest. */
+const decodeEvent = Schema.decodeUnknownOption(IslandEvents)
 
 /** One lazy child per item and input: the component loads once, and its input is its own. */
 const children = new Map<string, ReturnType<typeof childOf>>()
@@ -35,10 +38,24 @@ const cachedChild = (slot: string, id: string, params: Readonly<Record<string, s
   return made
 }
 
-/** The items contributed to `slot`, one keyed host and child each: two rows never share a child, nor its state. */
-export const slotItems = <Msg>(h: Html.H<Msg>, options: { readonly slot: string; readonly params: Readonly<Record<string, string>>; readonly key: string }) =>
-  resolveSlot(registry.slotItems(options.slot)).ordered.map(item =>
-    h.div
+/**
+ * The items contributed to `slot`, one keyed host and child each: two rows never share a child, nor its state. `inline`
+ * hosts them in a `span`, inside a line of text (`markdown.inline:<scheme>`); `onEmit` takes what an item asks its host
+ * for (open a panel), which a slot without it drops.
+ */
+export const slotItems = <Msg>(
+  h: Html.H<Msg>,
+  options: {
+    readonly slot: string
+    readonly params: Readonly<Record<string, string>>
+    readonly key: string
+    readonly inline?: boolean
+    readonly onEmit?: (event: IslandEvents) => Msg | undefined
+  },
+) => {
+  const onEmit = options.onEmit
+  return resolveSlot(registry.slotItems(options.slot)).ordered.map(item =>
+    (options.inline === true ? h.span : h.div)
       .key(`${options.key}:${item.id}`)
       .attr('data-slot-item', item.id)
       .children(
@@ -49,7 +66,10 @@ export const slotItems = <Msg>(h: Html.H<Msg>, options: { readonly slot: string;
         )(h, {
           key: `${options.key}:${item.id}`,
           props: {},
+          // What an item emits is decoded before the host sees it: an event it does not know is dropped.
+          onEmit: onEmit === undefined ? undefined : event => decodeEvent(event).pipe(Option.map(onEmit), Option.getOrUndefined),
           fallback: result => (result._tag === 'Failure' ? h.span.children(`${item.id} could not load: reload the page, or update the plugin.`) : h.span),
         }),
       ),
   )
+}

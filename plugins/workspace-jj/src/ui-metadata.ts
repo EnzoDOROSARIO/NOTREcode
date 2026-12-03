@@ -43,6 +43,19 @@ export const workspaceChip = {
   source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/workspace-chip' },
 } satisfies UiContribution
 
+/**
+ * DSH's revision reference (owner round 5, r5-img1): `jj:<change id>` in a message draws as the revision's chip, whose
+ * card shows the graph around it. A slot item of the timeline's `markdown.inline:jj`: the token belongs to this plugin.
+ */
+export const revisionChip = {
+  _tag: 'SlotItem',
+  plugin: 'workspace-jj',
+  slot: 'markdown.inline:jj',
+  id: 'workspace-jj.revision',
+  title: 'Revision',
+  source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/revision-chip' },
+} satisfies UiContribution
+
 export const vcsHistoryPanel = {
   _tag: 'PanelKind',
   plugin: 'workspace-jj',

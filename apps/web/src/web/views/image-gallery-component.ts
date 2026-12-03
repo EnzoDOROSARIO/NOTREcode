@@ -7,10 +7,11 @@ import { css } from '../design/css.ts'
 import { iconMasks } from '../icons.ts'
 
 /**
- * DSH's image gallery: a thread's images at full size, one at a time, opened from a thumbnail in a sent message. ← and
- * → (or the side buttons) walk every image the thread holds, in the order they were sent; a press outside, Escape or
- * Close shuts it. A plain dialog, loaded with the first opened image. The thread view owns which image is open
- * (`page.thread.image.*`), so this draws and reports.
+ * DSH's image gallery: a thread's images at full size, one at a time, opened from a thumbnail in a sent message or an
+ * image a message names. ← and → (or the side buttons) walk every image the thread holds, in the order they were sent
+ * or named, and the strip under it (DSH's r5-img3) jumps to any of them; a press outside, Escape or Close shuts it. A
+ * plain dialog, loaded with the first opened image. The thread view owns which image is open (`page.thread.image.*`),
+ * so this draws and reports: a jump is a step by the distance to it. An image still being read draws an empty frame.
  */
 
 const Image = Schema.Struct({ uri: Schema.String, name: Schema.String, src: Schema.String })
@@ -39,6 +40,8 @@ const side = css.class({
   _disabled: { opacity: 0.4, cursor: 'default' },
 })
 
+const thumbBox = { width: '64px', height: '44px', borderRadius: 'sm', phone: { width: '48px', height: '36px' } } as const
+
 const styles = {
   backdrop: css.class({ position: 'fixed', inset: 0, backgroundColor: 'scrim' }),
   viewport: css.class({ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center' }),
@@ -57,6 +60,46 @@ const styles = {
     color: 'fg-muted',
     fontSize: 'sm',
   }),
+  pending: css.class({
+    display: 'grid',
+    placeItems: 'center',
+    width: 'min(480px, 80vw)',
+    height: '300px',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg-muted',
+    fontSize: 'sm',
+  }),
+  strip: css.class({
+    position: 'fixed',
+    bottom: '16px',
+    left: '50%',
+    transform: 'translateX(-50%)',
+    display: 'flex',
+    gap: 0.5,
+    maxWidth: '92vw',
+    padding: 0.5,
+    overflowX: 'auto',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'raised',
+  }),
+  thumb: css.class({
+    flex: 'none',
+    display: 'block',
+    padding: 0,
+    borderWidth: '2px',
+    borderStyle: 'solid',
+    borderColor: 'transparent',
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    _hover: { borderColor: 'border-strong' },
+    '&[aria-current="true"]': { borderColor: 'accent' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px' },
+  }),
+  thumbImage: css.class(thumbBox, { display: 'block', objectFit: 'cover', backgroundColor: 'bg-muted' }),
+  thumbEmpty: css.class(thumbBox, { display: 'block', backgroundColor: 'bg-muted' }),
   flipped: css.class({ transform: 'scaleX(-1)' }),
   previous: classes(side, css.class({ left: '-56px', phone: { left: '4px' } })),
   next: classes(side, css.class({ right: '-56px', phone: { right: '4px' } })),
@@ -103,7 +146,9 @@ export const ImageGallery = GalleryDef.make({
                   dialog.title(h.h2.class(srOnly)).children(current?.name ?? 'Image'),
                   current === undefined
                     ? []
-                    : h.img.class(styles.image).attr('src', current.src).attr('alt', current.name).attr('data-gallery-image', current.uri),
+                    : current.src === ''
+                      ? h.div.class(styles.pending).attr('aria-busy', 'true').attr('data-gallery-image', current.uri).children('Reading the image…')
+                      : h.img.class(styles.image).attr('src', current.src).attr('alt', current.name).attr('data-gallery-image', current.uri),
                   ...(many
                     ? [
                         h.button
@@ -136,6 +181,32 @@ export const ImageGallery = GalleryDef.make({
                         .on('click', GalleryMessage.Closed())
                         .children('Close'),
                     ),
+                  ...(many
+                    ? [
+                        h.div
+                          .class(styles.strip)
+                          .attr('role', 'group')
+                          .attr('aria-label', 'Images')
+                          .attr('data-part', 'gallery-strip')
+                          .children(
+                            ...images.map((image, index) =>
+                              h.button
+                                .key(image.uri)
+                                .attr('type', 'button')
+                                .class(styles.thumb)
+                                .attr('data-gallery-thumb', image.uri)
+                                .attr('aria-label', image.name)
+                                .attr('aria-current', index === h.props.index ? 'true' : undefined)
+                                .on('click', GalleryMessage.Stepped({ delta: index - h.props.index }))
+                                .children(
+                                  image.src === ''
+                                    ? h.span.class(styles.thumbEmpty)
+                                    : h.img.class(styles.thumbImage).attr('src', image.src).attr('alt', '').attr('aria-hidden', 'true'),
+                                ),
+                            ),
+                          ),
+                      ]
+                    : []),
                 ),
             ),
           ),

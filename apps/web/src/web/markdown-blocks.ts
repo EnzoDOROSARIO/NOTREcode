@@ -302,9 +302,6 @@ export const linkTarget = (raw: string): LinkTarget => {
   return { _tag: 'Path', path: url }
 }
 
-export const linkToken = /^\[([^\]\n]*)\]\(([^()\s]+)(?:\s+"[^"]*")?\)$/
-export const inlineToken = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]*\]\([^()\s]+(?:\s+"[^"]*")?\))/
-
 const frameDocument = (body: string): string =>
   `<!doctype html><meta charset="utf-8">` +
   `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">` +

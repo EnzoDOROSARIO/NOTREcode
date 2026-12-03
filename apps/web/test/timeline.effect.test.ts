@@ -2,6 +2,7 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
+import { PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
 import type { Item } from '../src/web/timeline.ts'
 import { CopyMessage, Timeline, TimelineEvents, TimelineMessage } from '../src/web/views/timeline-component.ts'
@@ -47,6 +48,7 @@ const facts = (seed: Partial<TimelineFacts> = {}): TimelineFacts => ({
   earlier: false,
   expanded: [],
   thumbs: {},
+  unreadable: {},
   ...seed,
 })
 
@@ -190,5 +192,45 @@ describe('a tool row drawn by the plugin that owns the tool', () => {
       s.expect(Locator.attr('data-part', 'tool-result')).toHaveText('exit 1')
       s.expect(Locator.text('Demo write')).toExist()
     }).pipe(Effect.scoped),
+  )
+})
+
+describe('an image a message names (owner round 5, r5-img2)', () => {
+  const named = (text: string): Item => ({ _tag: 'Prose', key: 'm9:0', messageId: 'm9', author: undefined, authorName: undefined, text, live: false, at: 0 })
+  const ref = (uri: string) => Locator.attr('data-image-ref', uri)
+
+  it.effect('previews in its card once read, with its name under it, and a press opens the gallery', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-image-ref', {
+        items: [named('The picker now has two panes ([screenshot](shots/picker.png)).')],
+        thumbs: { 'shots/picker.png': 'data:image/png;base64,iVBORw0KGgo=' },
+      })
+      s.expect(ref('shots/picker.png')).toHaveText('screenshot')
+      s.expect(ref('shots/picker.png')).toHaveAttribute('aria-label', 'Open picker.png')
+      // Focus (or a hover) names the image: the thread view reads one it has not read yet.
+      s.focus(ref('shots/picker.png')).emitted(TimelineEvents.PreviewedImage({ uri: 'shots/picker.png' }))
+      s.childEmit(PreviewCard, 'image-preview', PreviewCardEvents.RequestedOpen({ triggerId: 'image-ref-m9-0-1', reason: 'trigger-focus' }))
+      s.expect(Locator.attr('data-image-preview', 'shots/picker.png')).toExist()
+      s.expect(Locator.inside(Locator.attr('data-image-preview', 'shots/picker.png'), Locator.attr('alt', 'picker.png'))).toHaveAttribute(
+        'src',
+        'data:image/png;base64,iVBORw0KGgo=',
+      )
+      s.expect(Locator.attr('data-part', 'image-preview-name')).toHaveText('picker.png')
+      s.click(ref('shots/picker.png')).emitted(TimelineEvents.OpenedImage({ uri: 'shots/picker.png' }))
+    }),
+  )
+
+  it.effect('an image that could not be read says why in its card, and a bare path is a ref too', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-image-unreadable', {
+        items: [named('Saved to /etc/shot.png.')],
+        thumbs: { '/etc/shot.png': '' },
+        unreadable: { '/etc/shot.png': '/etc/shot.png is outside the workspace' },
+      })
+      s.expect(ref('/etc/shot.png')).toHaveText('/etc/shot.png')
+      s.focus(ref('/etc/shot.png')).emitted(TimelineEvents.PreviewedImage({ uri: '/etc/shot.png' }))
+      s.childEmit(PreviewCard, 'image-preview', PreviewCardEvents.RequestedOpen({ triggerId: 'image-ref-m9-0-1', reason: 'trigger-focus' }))
+      s.expect(Locator.inside(Locator.attr('data-image-preview', '/etc/shot.png'), Locator.attr('role', 'alert'))).toHaveText(/outside the workspace/u)
+    }),
   )
 })

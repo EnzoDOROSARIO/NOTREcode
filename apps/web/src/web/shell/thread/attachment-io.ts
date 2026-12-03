@@ -1,5 +1,6 @@
 import { HtmlFiles } from '@effect/ui/html'
 import { artifactsGet } from '@maocode/artifacts/contracts'
+import { fsReadImage } from '@maocode/tools-core/contracts'
 import { Effect } from 'effect'
 import { KernelClient } from '../../kernel-client.ts'
 import { maxBytes } from '../../views/attachments.ts'
@@ -25,8 +26,16 @@ export const readFiles = (files: ReadonlyArray<globalThis.File>) =>
     return { items, tooLarge }
   })
 
-/** One thumbnail as a data URL, through the same operation agents and the CLI use: its answer is decoded by the contract. */
-export const loadThumb = (client: KernelClient['Service'], uri: string) =>
-  client
-    .invoke(artifactsGet, { id: uri.slice('artifact:'.length), include: 'base64' })
-    .pipe(Effect.map(found => (found.base64 === null ? '' : `data:${found.artifact.mediaType};base64,${found.base64}`)))
+/**
+ * One image as a data URL, through the same operations agents and the CLI use: an `artifact:` uri (a sent attachment's
+ * thumbnail, or one a message names) through `artifacts.get`, a path a message names through `fs.readImage` in the
+ * thread's workspace, which refuses one outside it.
+ */
+export const loadImage = Effect.fn('image load')(function* (client: KernelClient['Service'], input: { readonly uri: string; readonly threadId: string }) {
+  if (input.uri.startsWith('artifact:')) {
+    const found = yield* client.invoke(artifactsGet, { id: input.uri.slice('artifact:'.length), include: 'base64' })
+    return found.base64 === null ? '' : `data:${found.artifact.mediaType};base64,${found.base64}`
+  }
+  const image = yield* client.invoke(fsReadImage, input.threadId === '' ? { path: input.uri } : { path: input.uri, thread: input.threadId })
+  return `data:${image.mediaType};base64,${image.base64}`
+})

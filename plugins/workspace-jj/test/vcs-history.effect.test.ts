@@ -7,6 +7,7 @@ import { vcsHistoryPanel } from '../src/ui-metadata.ts'
 import VcsHistoryIsland, {
   LoadLog,
   LoadRoots,
+  ReadFocus,
   RunWrite,
   ShowRevision,
   VcsHistoryEvents,
@@ -119,10 +120,11 @@ const defaultLandmarks: ReadonlyArray<VcsLandmark> = [
 const opened = (vcs: VcsKind = 'jj') =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(VcsHistoryNoDeps, {})
-    s.expectExact(LoadLog.make({ root: null, revset: '' }), LoadRoots.make())
+    s.expectExact(LoadLog.make({ root: null, revset: '' }), LoadRoots.make(), ReadFocus.make())
     return s
       .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf(vcs), now }))
       .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [{ root: '/work/app-threads/thread-1', label: 'thread-1' }] }))
+      .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
   })
 
 const row = (changeId: string) => Locator.attr('data-vcs-revision', changeId)
@@ -135,7 +137,7 @@ describe('History panel', () => {
     )
     assert.isDefined(VcsHistoryIsland.component)
     assert.strictEqual(VcsHistoryIsland.events, VcsHistoryEvents)
-    assert.deepStrictEqual(Object.keys(VcsHistoryIsland.urlParams?.fields ?? {}), ['threadId'])
+    assert.deepStrictEqual(Object.keys(VcsHistoryIsland.urlParams?.fields ?? {}), ['threadId', 'revision'])
   })
 
   it('ages read as DSH writes them', () => {
@@ -245,6 +247,7 @@ describe('History panel on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(VcsHistoryNoDeps, {})
       s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+      s.resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
       s.resolve(
         LoadLog,
         VcsHistoryMessage.LoadFailed({
@@ -289,6 +292,36 @@ describe('History panel on Effect UI', () => {
       two.expect(Locator.attr('id', 'vcs-history-search')).toBeAbsent()
       two.expect(Locator.attr('aria-selected', 'true')).toHaveCount(0)
       two.expectNone()
+    }),
+  )
+
+  it.effect('scene: opened on a revision (a revision chip), it selects that row, reads it and scrolls to it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(VcsHistoryNoDeps, {})
+      // The focus can arrive before the log: the row is selected once the log holds it.
+      s.resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: 'aaaa' }))
+      s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.expectHas(ShowRevision.make({ root, changeId: 'aaaaaaaa' }))
+      s.resolve(HtmlCommand.ScrollIntoView, { found: true })
+      s.expect(Locator.inside(row('aaaaaaaa'), Locator.attr('role', 'option'))).toHaveAttribute('aria-selected', 'true')
+      s.resolve(ShowRevision, VcsHistoryMessage.Shown({ detail: { changeId: 'aaaaaaaa', description: 'feat: a', files: [] } }))
+      s.expect(Locator.attr('data-vcs-detail', 'aaaaaaaa')).toExist()
+    }),
+  )
+
+  it.effect('scene: a revision the view leaves out reads the revisions around it, and one still missing says so', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(VcsHistoryNoDeps, {})
+      s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: 'zzzz' }))
+      const around = 'ancestors(zzzz, 8) | descendants(zzzz, 8)'
+      s.expectExact(LoadLog.make({ root: null, revset: around }))
+      s.expect(Locator.attr('id', 'vcs-history-revset')).toHaveValue(around)
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.expect(Locator.attr('data-vcs-notice')).toHaveText('Revision zzzz is not in this repository')
+      s.expectNone()
     }),
   )
 })

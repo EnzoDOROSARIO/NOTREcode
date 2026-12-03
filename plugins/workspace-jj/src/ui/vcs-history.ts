@@ -10,7 +10,8 @@ import { describeError } from '@maocode/web-plugin/errors'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { workspacesList } from '../contracts.ts'
-import { VcsFileChange, VcsKind, VcsLandmark, type VcsGraphLink, VcsRevision, vcsFetch, vcsLog, vcsPush, vcsShow, vcsUndo } from '../vcs-contracts.ts'
+import { VcsFileChange, VcsKind, VcsLandmark, VcsRevision, vcsFetch, vcsLog, vcsPush, vcsShow, vcsUndo } from '../vcs-contracts.ts'
+import { RevisionRow } from './revision-rows.ts'
 
 /**
  * The History panel (owner round 4, item 11): DSH's Jujutsu page for a jj or git repository. A header row with the
@@ -73,6 +74,8 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   ToggledFilter: {},
   TypedRevset: { revset: Schema.String },
   AppliedRevset: {},
+  /** The panel was opened on one revision (`IslandParams['revision']`, a revision chip's click); empty for none. */
+  FocusAsked: { revision: Schema.String },
 })
 
 /**
@@ -99,6 +102,13 @@ export class LoadLog extends Command.Service<LoadLog>()('vcs-history/LoadLog', {
           Effect.catch(error => Effect.succeed(VcsHistoryMessage.LoadFailed({ problem: problemOf(error) }))),
         )
     }),
+  )
+}
+
+/** The revision the panel was opened on (`revision`, what a revision chip passes), or `''`. */
+export class ReadFocus extends Command.Service<ReadFocus>()('vcs-history/ReadFocus', { args: {}, success: VcsHistoryMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.map(IslandParams, params => () => Effect.succeed(VcsHistoryMessage.FocusAsked({ revision: params['revision'] ?? '' }))),
   )
 }
 
@@ -153,39 +163,6 @@ export class RunWrite extends Command.Service<RunWrite>()('vcs-history/RunWrite'
     }),
   )
 }
-
-const strokes = [
-  css.class({ stroke: 'accent' }),
-  css.class({ stroke: 'graph-1' }),
-  css.class({ stroke: 'graph-2' }),
-  css.class({ stroke: 'graph-3' }),
-  css.class({ stroke: 'graph-4' }),
-  css.class({ stroke: 'graph-5' }),
-  css.class({ stroke: 'graph-6' }),
-]
-const fills = [
-  css.class({ fill: 'accent' }),
-  css.class({ fill: 'graph-1' }),
-  css.class({ fill: 'graph-2' }),
-  css.class({ fill: 'graph-3' }),
-  css.class({ fill: 'graph-4' }),
-  css.class({ fill: 'graph-5' }),
-  css.class({ fill: 'graph-6' }),
-]
-const strokeOf = (color: number) => strokes[color % strokes.length] ?? ''
-const fillOf = (color: number) => fills[color % fills.length] ?? ''
-
-/** The graph cell is as wide as its lanes: 16 px a lane, 11 px in a narrow pane; past eight lanes they squeeze. */
-const laneWidths = [
-  css.class({ width: '16px', paneNarrow: { width: '11px' } }),
-  css.class({ width: '32px', paneNarrow: { width: '22px' } }),
-  css.class({ width: '48px', paneNarrow: { width: '33px' } }),
-  css.class({ width: '64px', paneNarrow: { width: '44px' } }),
-  css.class({ width: '80px', paneNarrow: { width: '55px' } }),
-  css.class({ width: '96px', paneNarrow: { width: '66px' } }),
-  css.class({ width: '112px', paneNarrow: { width: '77px' } }),
-  css.class({ width: '128px', paneNarrow: { width: '88px' } }),
-]
 
 const styles = {
   panel: css.class({ containerType: 'inline-size', display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%', color: 'fg' }),
@@ -276,31 +253,7 @@ const styles = {
     phone: { minHeight: '44px' },
     touch: { minHeight: '44px' },
   }),
-  graph: css.class({ position: 'relative', flex: 'none', alignSelf: 'stretch' }),
-  layer: css.class({ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible' }),
   body: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, flex: '1 1 auto', minWidth: 0, paddingBlock: 0.5 }),
-  badges: css.class({ display: 'flex', gap: 0.5, flex: '0 1 auto', minWidth: 0, overflow: 'hidden' }),
-  badge: css.class({
-    flex: 'none',
-    maxWidth: '180px',
-    paddingInline: 0.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'fg-subtle',
-    borderRadius: 'xs',
-    fontFamily: 'mono',
-    fontSize: '2xs',
-    lineHeight: 'tight',
-    color: 'fg',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-    '&[data-remote]': { borderStyle: 'dashed', borderColor: 'border-strong', color: 'fg-muted' },
-    '&[data-workspace]': { borderRadius: 'sm', borderColor: 'border-strong', fontFamily: 'sans', color: 'fg-muted' },
-    paneNarrow: { maxWidth: '96px' },
-  }),
-  text: css.class({ flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
-  muted: css.class({ color: 'fg-subtle' }),
   age: css.class({ flex: 'none', marginLeft: 'auto', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
   detail: css.class({
     display: 'flex',
@@ -324,9 +277,6 @@ const styles = {
     '&[data-status="added"]': { color: 'success-ink' },
     '&[data-status="deleted"]': { color: 'danger-ink' },
   }),
-  stub: css.class({ strokeDasharray: '1 3', strokeOpacity: 0.6 }),
-  conflict: css.class({ stroke: 'danger', fill: 'bg' }),
-  hollow: css.class({ fill: 'bg' }),
 }
 
 /** A file's status as the one letter jj and git print. */
@@ -376,6 +326,8 @@ const VcsHistoryModel = Schema.Struct({
   confirmingPush: Schema.Boolean,
   writing: Schema.NullOr(Write),
   notice: Schema.String,
+  /** The revision the panel was opened on, until a log that holds it selects it; `''` once done or for none. */
+  focus: Schema.String,
 })
 type VcsHistoryModel = typeof VcsHistoryModel.Type
 
@@ -383,130 +335,10 @@ const VcsHistoryDef = Html.component({ name: 'VcsHistory', model: VcsHistoryMode
 
 const rowRef = (changeId: string) => Html.ref(`VcsRow-${changeId}`, 'button')
 
-/**
- * The three SVG elements the graph draws. `h` has HTML tags only, while the renderer creates these three in the SVG
- * namespace (`@effect/ui`'s `svgTags`), so the builders are made once here from the same `Html.Element` `h` uses.
- */
-type Msg = typeof VcsHistoryMessage.Type
-const svg = new Html.Element<Msg, never, Html.EventsOf<'svg'>, SVGSVGElement, 'svg'>('svg')
-const path = new Html.Element<Msg, never, Html.EventsOf<'path'>, SVGPathElement, 'path'>('path')
-const circle = new Html.Element<Msg, never, Html.EventsOf<'circle'>, SVGCircleElement, 'circle'>('circle')
+/** The revisions around one: what the panel reads when the revision it was opened on is not in the current view. */
+const aroundRevset = (vcs: VcsKind, revision: string) => (vcs === 'jj' ? `ancestors(${revision}, 8) | descendants(${revision}, 8)` : revision)
 
-/** A lane in the row's own coordinates: 10 units a lane, 20 units tall, the node in the middle; lanes turn at 15. */
-const laneX = (lane: number) => lane * 10 + 5
-const lanePath = (from: number, to: number, top: number, turn: number, bottom: number): string => {
-  const fromX = laneX(from)
-  const toX = laneX(to)
-  if (fromX === toX) return `M ${fromX} ${top} V ${bottom}`
-  const direction = toX > fromX ? 1 : -1
-  const radius = Math.min(3, Math.abs(toX - fromX) / 2, turn - top, bottom - turn)
-  return `M ${fromX} ${top} V ${turn - radius} Q ${fromX} ${turn} ${fromX + direction * radius} ${turn} H ${toX - direction * radius} Q ${toX} ${turn} ${toX} ${turn + radius} V ${bottom}`
-}
-
-/**
- * The row's lanes, stretched to its box (`preserveAspectRatio="none"`, strokes kept at 2 px), and its node drawn in a
- * second layer in percentages, so a circle stays round whatever height the row takes (28 px, 44 px on touch).
- */
-const graphCell = VcsHistoryDef.fragment((h, revision: VcsRevision) => {
-  const graph = revision.graph
-  const lanes = Math.max(1, graph.laneCount)
-  const nodeX = `${((graph.lane + 0.5) / lanes) * 100}%`
-  const link = (key: string, link: VcsGraphLink, d: string) =>
-    path
-      .key(key)
-      .attr('d', d)
-      .attr('vector-effect', 'non-scaling-stroke')
-      .class(link.terminal ? `${strokeOf(link.color)} ${styles.stub}` : strokeOf(link.color))
-  const nodeColor = graph.color
-  const node = () => {
-    if (revision.conflict)
-      return [
-        circle.key('ring').attr('cx', nodeX).attr('cy', '50%').attr('r', '5').attr('stroke-width', '2').class(styles.conflict),
-        svg
-          .key('cross')
-          .attr('x', nodeX)
-          .attr('y', '50%')
-          .attr('overflow', 'visible')
-          .children(
-            path.attr('d', 'M -2.5 -2.5 L 2.5 2.5 M 2.5 -2.5 L -2.5 2.5').attr('stroke-width', '1.75').attr('stroke-linecap', 'round').class(styles.conflict),
-          ),
-      ]
-    if (revision.workingCopy)
-      return [
-        circle.key('halo').attr('cx', nodeX).attr('cy', '50%').attr('r', '7').attr('stroke-width', '1.5').attr('fill', 'none').class(strokeOf(nodeColor)),
-        circle.key('dot').attr('cx', nodeX).attr('cy', '50%').attr('r', '4.5').class(fillOf(nodeColor)),
-      ]
-    if (revision.workspaces.length > 0) return [circle.key('dot').attr('cx', nodeX).attr('cy', '50%').attr('r', '5').class(fillOf(nodeColor))]
-    return [
-      circle
-        .key('ring')
-        .attr('cx', nodeX)
-        .attr('cy', '50%')
-        .attr('r', '4.5')
-        .attr('stroke-width', '2')
-        .attr('stroke-opacity', revision.immutable ? '0.6' : '1')
-        .class(`${styles.hollow} ${strokeOf(nodeColor)}`),
-    ]
-  }
-  return h.span
-    .attr('data-graph-lanes', String(graph.laneCount))
-    .attr('data-graph-lane', String(graph.lane))
-    .class(`${styles.graph} ${laneWidths[Math.min(lanes, laneWidths.length) - 1] ?? ''}`)
-    .children(
-      svg
-        .attr('aria-hidden', 'true')
-        .attr('viewBox', `0 0 ${lanes * 10} 20`)
-        .attr('preserveAspectRatio', 'none')
-        .attr('fill', 'none')
-        .attr('stroke-width', '2')
-        .attr('stroke-linecap', 'round')
-        .class(styles.layer)
-        .children(
-          ...graph.passing.map((pass, index) => link(`pass-${index}`, pass, lanePath(pass.from, pass.to, 0, 15, 20))),
-          ...graph.incoming.map((incoming, index) => link(`in-${index}`, incoming, `M ${laneX(incoming.from)} 0 V 10`)),
-          ...graph.outgoing.map((out, index) =>
-            link(`out-${index}`, out, out.terminal ? `M ${laneX(graph.lane)} 10 V 17` : lanePath(graph.lane, out.to, 10, 15, 20)),
-          ),
-        ),
-      svg
-        .attr('aria-hidden', 'true')
-        .class(styles.layer)
-        .children(...node()),
-    )
-})
-
-/** Workspace pills, then local bookmarks boxed, then remote ones dashed with their remote. */
-const badges = VcsHistoryDef.fragment((h, revision: VcsRevision) =>
-  h.span
-    .class(styles.badges)
-    .children(
-      ...revision.workspaces.map(name =>
-        h.span.key(`ws-${name}`).attr('data-workspace', name).attr('title', `Workspace ${name}`).class(styles.badge).children(name),
-      ),
-      ...revision.bookmarks.map(ref =>
-        ref.remote === null
-          ? h.span.key(`b-${ref.name}`).attr('data-bookmark', ref.name).class(styles.badge).children(ref.name)
-          : h.span
-              .key(`r-${ref.name}@${ref.remote}`)
-              .attr('data-bookmark', `${ref.name}@${ref.remote}`)
-              .attr('data-remote', ref.remote)
-              .class(styles.badge)
-              .children(`${ref.name}@${ref.remote}`),
-      ),
-      ...revision.tags.map(tag => h.span.key(`t-${tag}`).attr('data-tag', tag).class(styles.badge).children(tag)),
-    ),
-)
-
-/** What the row says: the first line, or a muted "No description"; an empty revision adds a muted "No changes". */
-const summary = VcsHistoryDef.fragment((h, revision: VcsRevision) =>
-  h.span
-    .attr('data-description', '')
-    .class(styles.text)
-    .children(
-      revision.description === '' ? h.span.class(styles.muted).children(revision.empty ? 'wip' : 'No description') : revision.description,
-      revision.empty ? h.span.class(styles.muted).children(' · No changes') : [],
-    ),
-)
+const focusedOn = (revision: VcsRevision, focus: string) => revision.changeId.startsWith(focus) || revision.commitId.startsWith(focus)
 
 const detailView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: VcsRevision) => {
   const detail = model.detail?.changeId === revision.changeId ? model.detail : null
@@ -564,12 +396,12 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
         .class(styles.row)
         .on('click', () => VcsHistoryMessage.ClickedRow({ changeId: revision.changeId }))
         .children(
-          graphCell(h, revision),
+          RevisionRow.graph(h, revision),
           h.span
             .class(styles.body)
             .children(
-              badges(h, revision),
-              summary(h, revision),
+              RevisionRow.badges(h, revision),
+              RevisionRow.summary(h, revision),
               h.span
                 .attr('data-age', '')
                 .attr('title', new Date(revision.timestamp).toISOString())
@@ -701,6 +533,27 @@ const fields = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => [
 
 const vcsTitle = { jj: 'Jujutsu', git: 'Git' } satisfies Record<typeof VcsKind.Type, string>
 
+type Step = Component.Step<VcsHistoryModel, typeof VcsHistoryMessage.Type, IslandEvents, any, any>
+
+/**
+ * Selects the revision the panel was opened on, reads it and scrolls to it. One the current view leaves out reads the
+ * revisions around it instead (the Filter shows that revset); a revision that view still lacks says so.
+ */
+const focusOn = (step: Step, focus: string): Step => {
+  const model = step.model
+  const log = model.log
+  if (log === null) return step
+  const found = log.revisions.find(revision => focusedOn(revision, focus))
+  if (found !== undefined)
+    return step.evolve({ focus: '', selected: found.changeId, detail: null, detailProblem: null, query: '' }).run(
+      ShowRevision.make({ root: log.root, changeId: found.changeId }),
+      HtmlCommand.scrollIntoView(rowRef(found.changeId), () => VcsHistoryMessage.Scrolled(), { block: 'center' }),
+    )
+  const around = aroundRevset(log.vcs, focus)
+  if (model.revset === around) return step.evolve({ focus: '', notice: `Revision ${focus} is not in this repository` })
+  return step.evolve({ revset: around, filtering: true, loading: true }).run(LoadLog.make({ root: model.root, revset: around }))
+}
+
 export const VcsHistoryNoDeps = VcsHistoryDef.make({
   init: $ =>
     $.set({
@@ -720,11 +573,18 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       confirmingPush: false,
       writing: null,
       notice: '',
-    }).run(LoadLog.make({ root: null, revset: '' }), LoadRoots.make()),
+      focus: '',
+    }).run(LoadLog.make({ root: null, revset: '' }), LoadRoots.make(), ReadFocus.make()),
   update: {
     Loaded: ($, { log, now }) => {
       const selected = log.revisions.some(revision => revision.changeId === $.model.selected) ? $.model.selected : null
-      return $.evolve({ log, now, loading: false, problem: null, selected, detail: selected === null ? null : $.model.detail })
+      const next = $.evolve({ log, now, loading: false, problem: null, selected, detail: selected === null ? null : $.model.detail })
+      return $.model.focus === '' ? next : focusOn(next, $.model.focus)
+    },
+    FocusAsked: ($, { revision }) => {
+      if (revision === '') return $.evolve({})
+      const next = $.evolve({ focus: revision })
+      return $.model.log === null ? next : focusOn(next, revision)
     },
     LoadFailed: ($, { problem }) => $.evolve({ loading: false, problem }),
     RootsLoaded: ($, { roots }) => $.evolve({ roots }),
@@ -836,11 +696,14 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
 export const VcsHistoryEvents = IslandEvents
 
 /** The History panel on Effect UI: its Commands read and write through the page's own connection. */
-export const VcsHistory = VcsHistoryNoDeps.pipe(Component.provide([LoadLog.layer, LoadRoots.layer, ShowRevision.layer, RunWrite.layer], { local: true }))
+export const VcsHistory = VcsHistoryNoDeps.pipe(
+  Component.provide([LoadLog.layer, LoadRoots.layer, ReadFocus.layer, ShowRevision.layer, RunWrite.layer], { local: true }),
+)
 
 export default {
   component: VcsHistory,
   events: VcsHistoryEvents,
   // The thread as this plugin's URL parameter (`p.vcs-history.threadId`): a link opens on that thread's workspace.
-  urlParams: PluginUrl.declare({ threadId: Schema.String }),
+  // `revision`: the revision a link opens the panel on, selected once the log holds it.
+  urlParams: PluginUrl.declare({ threadId: Schema.String, revision: Schema.String }),
 } satisfies IslandModule

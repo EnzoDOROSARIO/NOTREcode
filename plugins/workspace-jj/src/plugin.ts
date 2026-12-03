@@ -12,12 +12,15 @@ import { jjWorkspaceLeftovers } from './jj-leftovers.ts'
 import { workspaceLeftovers } from './leftovers.ts'
 import { shellTrailerContributions } from './shell-trailers.ts'
 import { makeRecipeStore, makeStore, migrations } from './store.ts'
-import { pullRequestPanel, vcsHistoryPanel, workspaceChip } from './ui-metadata.ts'
+import { pullRequestPanel, revisionChip, vcsHistoryPanel, workspaceChip } from './ui-metadata.ts'
 
-/** What this plugin adds to `ui.contributions`: everything when no slot is asked, its header chip for the thread header. */
+/**
+ * What this plugin adds to `ui.contributions`: everything when no slot is asked, else its items in that slot (the header
+ * chip, the timeline's `jj:` revision chip).
+ */
 const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
-  if (input.slot === undefined) return [...input.entries, pullRequestPanel, vcsHistoryPanel, workspaceChip]
-  return input.slot === workspaceChip.slot ? [...input.entries, workspaceChip] : input.entries
+  if (input.slot === undefined) return [...input.entries, pullRequestPanel, vcsHistoryPanel, workspaceChip, revisionChip]
+  return [...input.entries, ...[workspaceChip, revisionChip].filter(item => item.slot === input.slot)]
 }
 import { vcsHistoryContributions } from './vcs-history.ts'
 import { type AutoWorkspace, workspaceContributions } from './workspaces.ts'

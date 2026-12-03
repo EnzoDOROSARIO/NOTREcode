@@ -1,0 +1,43 @@
+// @vitest-environment happy-dom
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { describe, it } from '@effect/vitest'
+import { Effect } from 'effect'
+import { ImageGallery } from '../src/web/views/image-gallery-component.ts'
+
+/**
+ * DSH's gallery strip (owner round 5, r5-img3): under the open image, one thumbnail per image the thread holds — sent or
+ * named in a message — the open one marked; a press jumps there as a step by the distance, which the thread view owns.
+ * An image still being read is an empty frame, never a broken image.
+ */
+
+const images = [
+  { uri: 'artifact:first', name: 'first.png', src: 'data:image/png;base64,AAAA' },
+  { uri: 'shots/second.png', name: 'second.png', src: 'data:image/png;base64,BBBB' },
+  { uri: 'shots/third.png', name: 'third.png', src: '' },
+]
+
+const thumb = (uri: string) => Locator.attr('data-gallery-thumb', uri)
+
+describe('the image gallery’s strip', () => {
+  it.effect('draws a thumbnail per image, marks the open one, and a press steps to its image', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ImageGallery, { images, index: 1 })
+      s.expect(Locator.attr('data-gallery-thumb')).toHaveCount(3)
+      s.expect(thumb('shots/second.png')).toHaveAttribute('aria-current', 'true')
+      s.expect(thumb('artifact:first')).toHaveAttribute('aria-label', 'first.png')
+      s.expect(Locator.attr('data-part', 'gallery-count')).toHaveText('2 of 3 · second.png')
+      s.click(thumb('artifact:first')).emitted({ _tag: 'Stepped', delta: -1 })
+      s.click(thumb('shots/third.png')).emitted({ _tag: 'Stepped', delta: 1 })
+    }),
+  )
+
+  it.effect('an image still being read is an empty frame, and one image draws no strip', () =>
+    Effect.gen(function* () {
+      const reading = yield* HtmlScene.make(ImageGallery, { images, index: 2 })
+      reading.expect(Locator.attr('data-gallery-image', 'shots/third.png')).toHaveText('Reading the image…')
+      const one = yield* HtmlScene.make(ImageGallery, { images: images.slice(0, 1), index: 0 })
+      one.expect(Locator.attr('data-part', 'gallery-strip')).toBeAbsent()
+    }),
+  )
+})

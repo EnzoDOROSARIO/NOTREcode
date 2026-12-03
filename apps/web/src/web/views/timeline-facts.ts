@@ -17,12 +17,17 @@ export const TimelineFacts = Schema.Struct({
   earlier: Schema.Boolean,
   /** Tool rows the reader opened. */
   expanded: Schema.Array(Schema.String),
-  /** Image thumbnails of sent attachments by `artifact:` URI; `''` while loading or when unavailable. */
+  /**
+   * Image thumbnails by uri: sent attachments (`artifact:`) and the images a message names once read (a workspace path);
+   * `''` while loading or when unavailable.
+   */
   thumbs: Schema.Record(Schema.String, Schema.String),
+  /** Images a message names that could not be read, by uri: why, in the page's words. */
+  unreadable: Schema.Record(Schema.String, Schema.String),
 })
 export type TimelineFacts = typeof TimelineFacts.Type
 
-const emptyFacts: TimelineFacts = { scope: '', threadId: '', items: [], earlier: false, expanded: [], thumbs: {} }
+const emptyFacts: TimelineFacts = { scope: '', threadId: '', items: [], earlier: false, expanded: [], thumbs: {}, unreadable: {} }
 
 const sameFacts = (left: TimelineFacts, right: TimelineFacts): boolean =>
   left.scope === right.scope &&
@@ -30,7 +35,8 @@ const sameFacts = (left: TimelineFacts, right: TimelineFacts): boolean =>
   left.items === right.items &&
   left.earlier === right.earlier &&
   left.expanded === right.expanded &&
-  left.thumbs === right.thumbs
+  left.thumbs === right.thumbs &&
+  left.unreadable === right.unreadable
 
 /** One channel per thread tab, by the layout's panel id. */
 export const timelineChannels = makePanelChannels({ empty: emptyFacts, same: sameFacts })

@@ -4,6 +4,7 @@ import type { Html } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
 import { copyText } from '../clipboard.ts'
 import { srOnly } from '../design/common.ts'
+import { type InlineRef, InlineRefs } from '../inline-refs.ts'
 import {
   type Block,
   cell,
@@ -13,10 +14,8 @@ import {
   codeSpan,
   headerCell,
   headingStyle,
-  inlineToken,
   linkStyle,
   linkTarget,
-  linkToken,
   MermaidDocument,
   parseBlocks,
   tableFrame,
@@ -100,17 +99,48 @@ const listenForCopies = (document: Document) => {
   })
 }
 
+/**
+ * How the page draws what a message names (`markdown-blocks.ts` `InlineRef`): a `<scheme>:<value>` token as the items a
+ * plugin put in `markdown.inline:<scheme>` (`null` when none did: the text stays), and an image as its preview's
+ * trigger around `label`. Without it, refs are plain text and code, as anywhere Markdown is drawn without a thread.
+ */
+export interface MarkdownRefs<Msg> {
+  readonly token: (token: Extract<InlineRef, { _tag: 'Token' }>) => View.Children<Msg> | null
+  readonly image: (image: Extract<InlineRef, { _tag: 'Image' }>, label: View.Children<Msg>) => View.Children<Msg>
+}
+
+/** One ref drawn by `refs`, around what the text showed for it (`shown`): an unclaimed token keeps `shown`. */
+const refNode = <Msg>(refs: MarkdownRefs<Msg>, ref: InlineRef, shown: View.Children<Msg>): View.Children<Msg> =>
+  ref._tag === 'Image' ? refs.image(ref, shown) : (refs.token(ref) ?? shown)
+
+/** Plain text with its bare refs drawn (`refs`): `jj:kxqp`, `shots/a.png`. A person's message is drawn with this too. */
+export const refNodes = <Msg>(text: string, refs: MarkdownRefs<Msg> | undefined): View.Children<Msg> => {
+  if (refs === undefined) return [text]
+  return text.split(InlineRefs.bare).flatMap<View.Children<Msg>[number]>((part, index) => {
+    if (part === '') return []
+    // `split` puts the captured refs at the odd indexes.
+    const ref = index % 2 === 1 ? InlineRefs.of(part) : null
+    return ref === null ? [part] : refNode(refs, ref, [part])
+  })
+}
+
 /** Inline code, `**strong**` and safe links; everything else stays text, so a payload in the answer stays text. */
-const inline = <Msg>(h: Html.H<Msg>, text: string, links = true): View.Children<Msg> =>
+const inline = <Msg>(h: Html.H<Msg>, text: string, refs: MarkdownRefs<Msg> | undefined, links = true): View.Children<Msg> =>
   text
-    .split(inlineToken)
+    .split(InlineRefs.inline)
     .filter(piece => piece !== '')
-    .flatMap(piece => {
-      if (piece.length > 2 && piece.startsWith('`') && piece.endsWith('`')) return [h.code.class(codeSpan).children(piece.slice(1, -1))]
+    .flatMap<View.Children<Msg>[number]>(piece => {
+      if (piece.length > 2 && piece.startsWith('`') && piece.endsWith('`')) {
+        const code = h.code.class(codeSpan).children(piece.slice(1, -1))
+        const ref = refs === undefined ? null : InlineRefs.of(piece.slice(1, -1))
+        return refs === undefined || ref === null ? [code] : refNode(refs, ref, [code])
+      }
       if (piece.length > 4 && piece.startsWith('**') && piece.endsWith('**')) return [h.strong.children(piece.slice(2, -2))]
-      const link = links ? linkToken.exec(piece) : null
-      if (link === null) return [piece]
-      const label = inline(h, link[1] ?? '', false)
+      const link = links ? InlineRefs.link.exec(piece) : null
+      if (link === null) return refNodes(piece, refs)
+      const label = inline(h, link[1] ?? '', undefined, false)
+      const image = refs === undefined ? null : InlineRefs.imageOf(link[2] ?? '')
+      if (refs !== undefined && image !== null) return refs.image(image, label)
       const target = linkTarget(link[2] ?? '')
       if (target._tag === 'External')
         return [
@@ -147,7 +177,7 @@ const codeFrameOf = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Code' }>
       h.span.class(srOnly).attr('role', 'status').attr('aria-live', 'polite').attr('data-copy-status', '').children(''),
     )
 
-const table = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Table' }>) =>
+const table = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Table' }>, refs: MarkdownRefs<Msg> | undefined) =>
   h.div
     .class(tableFrame)
     .attr('data-markdown-table-frame', '')
@@ -164,7 +194,7 @@ const table = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Table' }>) =>
                   return h.th
                     .class(headerCell[align])
                     .attr('data-align', align)
-                    .children(...inline(h, text))
+                    .children(...inline(h, text, refs))
                 }),
               ),
             ),
@@ -176,7 +206,7 @@ const table = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Table' }>) =>
                     return h.td
                       .class(cell[align])
                       .attr('data-align', align)
-                      .children(...inline(h, text))
+                      .children(...inline(h, text, refs))
                   }),
                 ),
               ),
@@ -185,14 +215,14 @@ const table = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'Table' }>) =>
         ),
     )
 
-const block = <Msg>(h: Html.H<Msg>, item: Block) => {
+const block = <Msg>(h: Html.H<Msg>, item: Block, refs: MarkdownRefs<Msg> | undefined) => {
   switch (item._tag) {
     case 'Paragraph':
-      return h.p.children(...inline(h, item.text))
+      return h.p.children(...inline(h, item.text, refs))
     case 'Heading':
-      return h.p.class(item.level === 1 ? topHeadingStyle : headingStyle).children(...inline(h, item.text))
+      return h.p.class(item.level === 1 ? topHeadingStyle : headingStyle).children(...inline(h, item.text, refs))
     case 'List':
-      return (item.ordered ? h.ol : h.ul).children(...item.items.map(entry => h.li.children(...inline(h, entry))))
+      return (item.ordered ? h.ol : h.ul).children(...item.items.map(entry => h.li.children(...inline(h, entry, refs))))
     case 'Code':
       return item.language.toLowerCase() === 'mermaid' && item.open !== true
         ? h.iframe
@@ -206,14 +236,14 @@ const block = <Msg>(h: Html.H<Msg>, item: Block) => {
             .onMount(MermaidDiagram({ source: item.text }).pipe(Mount.map(() => Component.noop)))
         : codeFrameOf(h, item)
     case 'Quote':
-      return h.blockquote.children(...inline(h, item.text))
+      return h.blockquote.children(...inline(h, item.text, refs))
     case 'Table':
-      return table(h, item)
+      return table(h, item, refs)
   }
 }
 
-/** Markdown as elements, for a `prose` container. */
-export const markdownNodes = <Msg>(h: Html.H<Msg>, source: string) => {
+/** Markdown as elements, for a `prose` container; `refs` draws what the message names (revisions, images). */
+export const markdownNodes = <Msg>(h: Html.H<Msg>, source: string, refs?: MarkdownRefs<Msg>) => {
   if (globalThis.document !== undefined) listenForCopies(globalThis.document)
-  return parseBlocks(source).map(item => block(h, item))
+  return parseBlocks(source).map(item => block(h, item, refs))
 }

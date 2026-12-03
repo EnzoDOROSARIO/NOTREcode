@@ -242,6 +242,9 @@ const onThreadViewOut = (model: ThreadPanelModel, out: ThreadViewOut): ThreadPan
       return { ...model, outbox: { _tag: 'Created', threadId: out.threadId, title: model.threadView.title } }
     case 'StartedRun':
       return { ...model, runControl: RunControlPart.init(out.runId), reviewCard: ReviewCardPart.forThread(model.reviewCard, model.threadView.threadId) }
+    // A plugin's item in the timeline (a revision chip) opens its panel beside the thread.
+    case 'OpenPanel':
+      return { ...model, outbox: { _tag: 'OpenPanel', kind: out.kind, params: out.params } }
   }
 }
 

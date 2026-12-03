@@ -46,6 +46,11 @@ const Timeline = Component.lazy('Timeline', () => import('../../views/timeline-c
 /** File reading and thumbnails load with their own chunk on first use. */
 const attachmentIo = loadChunk(() => import('./attachment-io.ts'))
 
+/** What a message names (`inline-refs.ts`): read with the first gallery opened, so the page's entry carries none of it. */
+const inlineRefs = loadChunk(() => import('../../inline-refs.ts'))
+
+const NamedImage = Schema.Struct({ uri: Schema.String, name: Schema.String })
+
 /** A picked effort the agent loop accepts; anything else (the provider's default, `''`) sends none. */
 const decodeEffort = Schema.decodeUnknownOption(Schema.Literals(['low', 'medium', 'high']))
 
@@ -124,8 +129,15 @@ export const ThreadViewModel = Schema.Struct({
   askedNames: Schema.Array(Schema.String),
   /** Files picked, dropped or pasted, sent with the next message. */
   pending: Schema.Array(Pending),
-  /** Image thumbnails of sent attachments by `artifact:` URI; `''` while loading or when unavailable. */
+  /**
+   * Image thumbnails by uri: sent attachments (`artifact:`) and the images messages name once read (a workspace path or
+   * an artifact); `''` while loading or when unavailable.
+   */
   thumbs: Schema.Record(Schema.String, Schema.String),
+  /** Images messages name that could not be read, by uri: why, in the page's words. */
+  unreadable: Schema.Record(Schema.String, Schema.String),
+  /** The images the messages name, in order, read when the gallery opens: the gallery walks them after the attachments. */
+  named: Schema.Array(NamedImage),
   /** Threads this panel showed, newest first: a reopened one draws them at once (`recent-threads.ts`). */
   recent: Schema.Array(RecentThread),
   /** Bumped by every open: each open reads a fresh `messages.watch` (a kept one already spent its snapshot). */
@@ -208,12 +220,23 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   AddedFiles: { items: Schema.Array(Pending), tooLarge: Schema.Array(Schema.String) },
   RemovedFile: { index: Schema.Number },
   LoadedThumb: { uri: Schema.String, dataUrl: Schema.String },
+  /** An image a message names was hovered or focused: read it for its preview if it is not yet. */
+  PreviewedImage: { uri: Schema.String },
+  /** The images the messages name, read as the gallery opens on `open`. */
+  ReceivedNamedImages: { images: Schema.Array(NamedImage), open: Schema.String },
+  /** An image a message names could not be read (outside the workspace, missing, too large). */
+  UnreadableImage: { uri: Schema.String, reason: Schema.String },
+  /** A plugin's item in the timeline (a revision chip) asked for a panel: the thread panel passes it to the shell. */
+  OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
   /** `/` on an empty draft: the command list, the same one the Commands chip and ⌘K open. */
 })
 export type ThreadViewMessage = typeof ThreadViewMessage.Type
 
 /** What the thread view tells the thread panel: a new turn started, or a thread was created. */
-export type ThreadViewOut = { readonly _tag: 'StartedRun'; readonly runId: string } | { readonly _tag: 'ThreadCreated'; readonly threadId: string }
+export type ThreadViewOut =
+  | { readonly _tag: 'StartedRun'; readonly runId: string }
+  | { readonly _tag: 'ThreadCreated'; readonly threadId: string }
+  | { readonly _tag: 'OpenPanel'; readonly kind: string; readonly params: Readonly<Record<string, string>> }
 
 const idleStep: LiveStep = { runId: '', step: 0, text: '', reasoning: '', calls: [] }
 
@@ -288,19 +311,35 @@ const ReadFiles = Command.make('ReadFiles', { args: { files: Schema.Array(Picked
   ),
 )
 
-class LoadThumb extends Command.Service<LoadThumb>()('LoadThumb', { args: { uri: Schema.String }, success: ThreadViewMessage }) {
+/**
+ * One image as a data URL: a sent attachment's thumbnail or an image a message names, read with `artifacts.get` or, for a
+ * path, `fs.readImage` in the thread's workspace (nothing outside it). An http(s) image needs no read: the page draws its
+ * URL. A refusal says why, for the preview.
+ */
+class LoadThumb extends Command.Service<LoadThumb>()('LoadThumb', { args: { uri: Schema.String, threadId: Schema.String }, success: ThreadViewMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ uri }) =>
+      return ({ uri, threadId }) =>
         attachmentIo.pipe(
-          Effect.flatMap(io => io.loadThumb(client, uri)),
-          Effect.orElseSucceed(() => ''),
+          Effect.flatMap(io => io.loadImage(client, { uri, threadId })),
           Effect.map(dataUrl => ThreadViewMessage.LoadedThumb({ uri, dataUrl })),
+          Effect.catch(error => Effect.succeed(ThreadViewMessage.UnreadableImage({ uri, reason: describeError(error) }))),
         )
     }),
   )
 }
+
+/** The images the thread's messages name, in the order they are named, once each; then the gallery opens on `open`. */
+const ReadNamedImages = Command.make('ReadNamedImages', { args: { texts: Schema.Array(Schema.String), open: Schema.String } }, ({ texts, open }) =>
+  inlineRefs.pipe(
+    Effect.map(refs => {
+      const images = new Map(texts.flatMap(text => refs.InlineRefs.imagesOf(text)).map(image => [image.uri, image.name]))
+      return ThreadViewMessage.ReceivedNamedImages({ images: [...images].map(([uri, name]) => ({ uri, name })), open })
+    }),
+    Effect.orElseSucceed(() => ThreadViewMessage.ReceivedNamedImages({ images: [], open })),
+  ),
+)
 
 /** The first message of a new thread names it; the thread is created before the message is sent. */
 class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
@@ -463,7 +502,7 @@ const withThumbs = (model: ThreadViewModel, messages: ReadonlyArray<ThreadMessag
   const uris = missingThumbs(model.thumbs, messages)
   return {
     model: { ...model, thumbs: { ...model.thumbs, ...Object.fromEntries(uris.map(uri => [uri, ''])) } },
-    commands: uris.map(uri => LoadThumb.make({ uri })),
+    commands: uris.map(uri => LoadThumb.make({ uri, threadId: model.threadId })),
   }
 }
 
@@ -678,8 +717,27 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return only({ ...model, queued: model.queued + 1 })
     case 'ReceivedPreferences':
       return only({ ...model, foldsOpen: message.foldsOpen, busyEnter: message.busyEnter })
-    case 'OpenedImage':
-      return only({ ...model, gallery: imagesOf(model).some(image => image.uri === message.uri) ? message.uri : model.gallery })
+    // The gallery walks every image the thread holds: the named ones not read yet are read as it opens.
+    // The gallery walks every image the thread holds: the ones its messages name are read as it opens, then loaded.
+    case 'OpenedImage': {
+      const texts = model.messages.flatMap(item => item.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
+      const known = imagesOf(model).some(image => image.uri === message.uri)
+      return { model: known ? { ...model, gallery: message.uri } : model, commands: [ReadNamedImages.make({ texts, open: message.uri })] }
+    }
+    case 'ReceivedNamedImages': {
+      const next = { ...model, named: message.images }
+      const open = next.gallery === '' && imagesOf(next).some(image => image.uri === message.open) ? { ...next, gallery: message.open } : next
+      return readNamed(
+        open,
+        message.images.map(image => image.uri),
+      )
+    }
+    case 'PreviewedImage':
+      return readNamed(model, [message.uri])
+    case 'UnreadableImage':
+      return only({ ...model, unreadable: { ...model.unreadable, [message.uri]: message.reason } })
+    case 'OpenedPanel':
+      return { model, commands: [], out: { _tag: 'OpenPanel', kind: message.kind, params: message.params } }
     case 'SteppedImage': {
       const images = imagesOf(model)
       const at = images.findIndex(image => image.uri === model.gallery)
@@ -933,6 +991,8 @@ const emptyModel: ThreadViewModel = {
   askedNames: [],
   pending: [],
   thumbs: {},
+  unreadable: {},
+  named: [],
   recent: [],
   opened: 0,
   shown: timelinePage,
@@ -1011,6 +1071,7 @@ const timelineFactsOf = (model: ThreadViewModel): TimelineFacts => {
     earlier: visible.earlier > 0 || model.earlier !== null,
     expanded: model.expanded,
     thumbs: model.thumbs,
+    unreadable: model.unreadable,
   }
 }
 
@@ -1054,6 +1115,10 @@ const fromTimeline = (event: typeof TimelineEvents.Type): ThreadViewMessage => {
       return ThreadViewMessage.ShowedEarlier()
     case 'OpenedImage':
       return ThreadViewMessage.OpenedImage({ uri: event.uri })
+    case 'PreviewedImage':
+      return ThreadViewMessage.PreviewedImage({ uri: event.uri })
+    case 'OpenedPanel':
+      return ThreadViewMessage.OpenedPanel({ kind: event.kind, params: event.params })
   }
 }
 
@@ -1061,16 +1126,37 @@ const fromTimeline = (event: typeof TimelineEvents.Type): ThreadViewMessage => {
 /** A file still in the composer, as the gallery names it: it has no artifact uri until it is sent. */
 const pendingUri = (index: number) => `pending:${index}`
 
-/** Every image the gallery steps through: the thread's, then the ones attached to the draft (DSH's strip opens it too). */
-const imagesOf = (model: ThreadViewModel) => [
-  ...model.messages.flatMap(message =>
+const httpImage = /^https?:\/\//iu
+
+/** Reads the named images not read, being read or refused yet; an http(s) one needs no read. */
+const readNamed = (model: ThreadViewModel, uris: ReadonlyArray<string>): ThreadViewStep => {
+  const missing = [...new Set(uris)].filter(uri => !httpImage.test(uri) && !(uri in model.thumbs) && !(uri in model.unreadable))
+  return {
+    model: missing.length === 0 ? model : { ...model, thumbs: { ...model.thumbs, ...Object.fromEntries(missing.map(uri => [uri, ''])) } },
+    commands: missing.map(uri => LoadThumb.make({ uri, threadId: model.threadId })),
+  }
+}
+
+/**
+ * Every image the gallery steps through: the thread's attachments, then the images its messages name (DSH's strip, an
+ * empty frame until read), then the ones attached to the draft.
+ */
+const imagesOf = (model: ThreadViewModel) => {
+  const attached = model.messages.flatMap(message =>
     message.parts.flatMap(part => {
       const src = part._tag === 'AttachmentRef' && Attachments.isImage(part.mediaType) ? model.thumbs[part.uri] : undefined
       return part._tag !== 'AttachmentRef' || src === undefined || src === '' ? [] : [{ uri: part.uri, name: part.name ?? part.uri, src }]
     }),
-  ),
-  ...model.pending.flatMap((file, index) => (Attachments.isImage(file.mediaType) ? [{ uri: pendingUri(index), name: file.name, src: file.dataUrl }] : [])),
-]
+  )
+  const named = model.named
+    .filter(image => !attached.some(sent => sent.uri === image.uri))
+    .map(image => ({ uri: image.uri, name: image.name, src: httpImage.test(image.uri) ? image.uri : (model.thumbs[image.uri] ?? '') }))
+  return [
+    ...attached,
+    ...named,
+    ...model.pending.flatMap((file, index) => (Attachments.isImage(file.mediaType) ? [{ uri: pendingUri(index), name: file.name, src: file.dataUrl }] : [])),
+  ]
+}
 
 /** The gallery over the timeline, drawn only while an image is open: its chunk loads with the first one. */
 const galleryView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {

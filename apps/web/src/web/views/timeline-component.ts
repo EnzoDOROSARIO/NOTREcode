@@ -1,6 +1,7 @@
 import { Command, Subscription, UiSchema, type View } from '@effect/ui'
 import { ToolViews } from '@maocode/runtime-contracts/tool-view'
 import { Html } from '@effect/ui/html'
+import { PreviewCard, type PreviewCardTriggerElement } from '@effect/ui-kit'
 import { Clock, Effect, Queue, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
@@ -13,7 +14,7 @@ import type { FileRef, Item, SteerStatus, ToolRow } from '../timeline.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { copyText } from '../clipboard.ts'
 import { Attachments } from './attachments.ts'
-import { markdownNodes } from './markdown-view.ts'
+import { type MarkdownRefs, markdownNodes, refNodes } from './markdown-view.ts'
 import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
 
 /**
@@ -41,6 +42,13 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   /** Copy on a message: its text onto the clipboard, the row says "Copied" until another copy. */
   Copied: { key: Schema.String, text: Schema.String },
   CopyAnswered: { key: Schema.String, copied: Schema.Boolean },
+  /** The pointer or focus reached an image a message names: the preview card shows that one. */
+  HoveredImage: { uri: Schema.String },
+  /** The preview card asked to open, for the trigger it names, or to close. */
+  RequestedPreview: { trigger: Schema.NullOr(Schema.String) },
+  ClosedPreview: {},
+  /** A plugin's inline item (a revision chip) asked for a panel. */
+  OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
 })
 
 /** The clipboard write behind a message's Copy: typed, so a replay or a test reads which message it copied. */
@@ -52,8 +60,12 @@ export const CopyMessage = Command.make('CopyMessage', { args: { key: Schema.Str
 export const TimelineEvents = UiSchema.TaggedEnum({
   ToggledTool: { callId: Schema.String },
   ShowedEarlier: {},
-  /** A sent image's thumbnail was pressed: the thread view opens it in the gallery. */
+  /** A sent image's thumbnail, or an image a message names, was pressed: the thread view opens it in the gallery. */
   OpenedImage: { uri: Schema.String },
+  /** An image a message names is about to be previewed: the thread view reads it if it has not yet. */
+  PreviewedImage: { uri: Schema.String },
+  /** A plugin's inline item asked for a panel (`IslandEvents.OpenPanel`): the shell opens it beside the thread. */
+  OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
 })
 
 const statusWords = {
@@ -224,6 +236,55 @@ const styles = {
     color: 'fg-muted',
   }),
   chipName: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
+  /** An image a message names (DSH's r5-img2): link-coloured, a dotted underline, its glyph before the label. */
+  imageRef: css.class({
+    display: 'inline-flex',
+    alignItems: 'baseline',
+    gap: 0.5,
+    color: 'accent-ink',
+    textDecoration: 'underline',
+    textDecorationStyle: 'dotted',
+    textUnderlineOffset: '3px',
+    cursor: 'zoom-in',
+    '& code': { color: 'inherit' },
+    '& > [data-part="image-ref-icon"]': { alignSelf: 'center', width: '14px', height: '14px' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '1px', borderRadius: 'xs' },
+  }),
+  previewPositioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', outline: 'none' }),
+  previewPopup: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.75,
+    width: 'min(344px, 90vw)',
+    padding: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'xl',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+    outline: 'none',
+  }),
+  previewImage: css.class({
+    display: 'block',
+    width: '100%',
+    maxHeight: '240px',
+    objectFit: 'contain',
+    borderRadius: 'md',
+    backgroundColor: 'bg-muted',
+  }),
+  previewEmpty: css.class({
+    display: 'grid',
+    placeItems: 'center',
+    height: '180px',
+    paddingInline: 2,
+    borderRadius: 'md',
+    backgroundColor: 'bg-muted',
+    color: 'fg-muted',
+    fontSize: 'sm',
+    textAlign: 'center',
+  }),
+  previewName: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   chipMeta: css.class({ flex: 'none', whiteSpace: 'nowrap' }),
   /** Under a message: its time and Copy, quiet until the message is hovered or focused (always on touch and the last answer). */
   actions: css.class({
@@ -359,7 +420,16 @@ const dividerOf = (at: number, now: number): string => {
   return /^\d/u.test(clock) ? `Today ${clock}` : clock
 }
 
-const TimelineModel = Schema.Struct({ facts: TimelineFacts, now: Schema.Number, copied: Schema.String, registry: Schema.Number })
+/** The image preview card: the image it shows, whether it is open and the trigger it is placed against. */
+const Preview = Schema.Struct({ uri: Schema.String, open: Schema.Boolean, trigger: Schema.NullOr(Schema.String) })
+
+const TimelineModel = Schema.Struct({ facts: TimelineFacts, now: Schema.Number, copied: Schema.String, registry: Schema.Number, preview: Preview })
+
+/** An http(s) image is drawn from its address; a workspace path or an artifact from what the thread view read. */
+const sourceOf = (facts: TimelineFacts, uri: string): string => (/^https?:\/\//iu.test(uri) ? uri : (facts.thumbs[uri] ?? ''))
+
+/** A DOM id from a row key and a counter: keys hold `:`, which a selector would have to escape. */
+const domId = (text: string) => text.replaceAll(/[^\w-]/gu, '-')
 
 /** Every registration on the page's registry: plugin UI loads after the first frame, and the rows redraw with it. */
 const registryChanges = Stream.callback<typeof TimelineMessage.Type>(queue =>
@@ -381,7 +451,14 @@ const TimelineDef = Html.component({
 })
 
 export const Timeline = TimelineDef.make({
-  init: $ => $.set({ facts: timelineChannels.of($.props.panel).current(), now: Date.now(), copied: '', registry: pageRegistry.version() }),
+  init: $ =>
+    $.set({
+      facts: timelineChannels.of($.props.panel).current(),
+      now: Date.now(),
+      copied: '',
+      registry: pageRegistry.version(),
+      preview: { uri: '', open: false, trigger: null },
+    }),
   subscriptions: $ => [
     Subscription.make('registry', registryChanges),
     Subscription.make('facts', timelineChannels.of($.props.panel).changes.pipe(Stream.map(facts => TimelineMessage.Received({ facts })))),
@@ -401,11 +478,81 @@ export const Timeline = TimelineDef.make({
     CopyAnswered: ($, { key, copied }) => $.evolve({ copied: copied ? key : '' }),
     ToggledTool: ($, { callId }) => $.emit(TimelineEvents.ToggledTool({ callId })),
     ShowedEarlier: $ => $.emit(TimelineEvents.ShowedEarlier()),
-    OpenedImage: ($, { uri }) => $.emit(TimelineEvents.OpenedImage({ uri })),
+    OpenedImage: ($, { uri }) => $.evolve({ preview: { ...$.model.preview, open: false } }).emit(TimelineEvents.OpenedImage({ uri })),
+    HoveredImage: ($, { uri }) =>
+      $.model.preview.uri === uri ? $.evolve({}) : $.evolve({ preview: { ...$.model.preview, uri } }).emit(TimelineEvents.PreviewedImage({ uri })),
+    RequestedPreview: ($, { trigger }) => $.evolve({ preview: { ...$.model.preview, open: $.model.preview.uri !== '', trigger } }),
+    ClosedPreview: $ => $.evolve({ preview: { ...$.model.preview, open: false } }),
+    OpenedPanel: ($, { kind, params }) => $.emit(TimelineEvents.OpenedPanel({ kind, params })),
   },
   view: (h, model) => {
     const facts = model.facts
     const id = (base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
+
+    /** One of the preview card's triggers, by its DOM id: the card is placed against the one it opens for. */
+    type Trigger = (triggerId: string) => PreviewCardTriggerElement<typeof TimelineMessage.Type>
+
+    /**
+     * What one message names, drawn (`markdown-view.ts` `MarkdownRefs`): a token as the items plugins put in
+     * `markdown.inline:<scheme>` (the revision chip), an image as its preview's trigger. Each ref takes the message's key
+     * and its place in the message, so a ref keeps its instance while the answer streams.
+     */
+    const refsOf = (itemKey: string, triggerOf: Trigger): MarkdownRefs<typeof TimelineMessage.Type> => {
+      let index = 0
+      return {
+        token: ({ scheme, value }) => {
+          index += 1
+          const items = slotItems(h, {
+            slot: `markdown.inline:${scheme}`,
+            params: { threadId: facts.threadId, value },
+            key: `${itemKey}:ref-${index}`,
+            inline: true,
+            onEmit: event =>
+              TimelineMessage.OpenedPanel({
+                kind: event.kind,
+                params: Object.fromEntries(
+                  Object.entries(event.params).map(([name, value]) => [name, typeof value === 'string' ? value : JSON.stringify(value)]),
+                ),
+              }),
+          })
+          return items.length === 0 ? null : items
+        },
+        image: (image, label) => {
+          index += 1
+          return [
+            triggerOf(domId(`${id('image-ref')}-${itemKey}-${index}`))
+              .attr('role', 'button')
+              .attr('tabindex', '0')
+              .attr('data-image-ref', image.uri)
+              .attr('aria-label', `Open ${image.name}`)
+              .class(styles.imageRef)
+              .on('mouseenter', TimelineMessage.HoveredImage({ uri: image.uri }))
+              .on('focus', TimelineMessage.HoveredImage({ uri: image.uri }))
+              .on('click', TimelineMessage.OpenedImage({ uri: image.uri }))
+              .on('keydown', ({ key }) => (key === 'Enter' || key === ' ' ? TimelineMessage.OpenedImage({ uri: image.uri }) : undefined))
+              .children(h.span.class(iconMasks.image).attr('data-part', 'image-ref-icon').attr('aria-hidden', 'true'), ...label),
+          ]
+        },
+      }
+    }
+
+    /** The image the preview card shows (DSH's r5-img2): in ~320 px, its name under it; why when it could not be read. */
+    const previewBody = () => {
+      const uri = model.preview.uri
+      const src = uri === '' ? '' : sourceOf(facts, uri)
+      const problem = facts.unreadable[uri]
+      const name =
+        uri
+          .replace(/[?#].*$/u, '')
+          .split('/')
+          .at(-1) ?? uri
+      const image = () => {
+        if (problem !== undefined) return h.div.class(styles.previewEmpty).attr('role', 'alert').children(problem)
+        if (src === '') return h.div.class(styles.previewEmpty).attr('aria-busy', 'true').children('Reading the image…')
+        return h.img.class(styles.previewImage).attr('src', src).attr('alt', name)
+      }
+      return [image(), h.p.class(styles.previewName).attr('data-part', 'image-preview-name').children(name)]
+    }
 
     const steerView = (steer: SteerStatus) =>
       h.p
@@ -560,7 +707,7 @@ export const Timeline = TimelineDef.make({
         .children(...(side === 'user' ? [...clock, copy] : [copy, ...clock]))
     }
 
-    const itemView = (item: Item): View.Children<typeof TimelineMessage.Type> => {
+    const itemView = (item: Item, triggerOf: Trigger): View.Children<typeof TimelineMessage.Type> => {
       switch (item._tag) {
         case 'User':
           return [
@@ -572,7 +719,7 @@ export const Timeline = TimelineDef.make({
               .children(
                 ...(item.author === undefined ? [] : [h.p.class(styles.author).children(item.author)]),
                 ...(item.files.length === 0 ? [] : [filesView(item.files)]),
-                ...(item.text === '' ? [] : [h.div.class(styles.bubble).children(item.text)]),
+                ...(item.text === '' ? [] : [h.div.class(styles.bubble).children(...refNodes(item.text, refsOf(item.key, triggerOf)))]),
                 ...(item.steer === undefined ? [] : [steerView(item.steer)]),
                 ...(item.text === '' ? [] : [actionsView(item, 'user')]),
               ),
@@ -587,7 +734,7 @@ export const Timeline = TimelineDef.make({
               .attr('aria-busy', item.live ? 'true' : undefined)
               .children(
                 ...(item.author === undefined ? [] : [h.p.class(styles.author).children(item.author)]),
-                h.div.class(classes(prose, item.live && styles.liveCaret)).children(...markdownNodes(h, item.text)),
+                h.div.class(classes(prose, item.live && styles.liveCaret)).children(...markdownNodes(h, item.text, refsOf(item.key, triggerOf))),
                 ...(item.live ? [] : [actionsView(item, 'agent')]),
               ),
           ]
@@ -659,28 +806,49 @@ export const Timeline = TimelineDef.make({
       }
     }
 
-    return h.div
-      .attr('id', id('messages'))
-      .class(styles.timeline)
-      .attr('role', 'log')
-      .attr('aria-label', 'Conversation')
-      .children(
-        ...(facts.earlier
-          ? [
-              h.div
-                .key('earlier')
-                .class(classes(styles.earlier, phoneTargets))
-                .children(
-                  h.button
-                    .attr('type', 'button')
-                    .attr('id', id('timeline-earlier'))
-                    .class(buttonClasses.secondarySm)
-                    .on('click', TimelineMessage.ShowedEarlier())
-                    .children('Show earlier messages'),
-                ),
-            ]
-          : []),
-        ...facts.items.flatMap(itemView),
-      )
+    // One preview card for every image the rows name: each is one of its triggers.
+    return PreviewCard(h, {
+      key: 'image-preview',
+      props: { open: model.preview.open, triggerId: model.preview.trigger, side: 'top', align: 'start', sideOffset: 6, collisionPadding: 8 },
+      onEmit: {
+        RequestedOpen: ({ triggerId }) => TimelineMessage.RequestedPreview({ trigger: triggerId }),
+        RequestedClose: () => TimelineMessage.ClosedPreview(),
+        Settled: () => undefined,
+      },
+      view: card => {
+        const triggerOf: Trigger = triggerId => card.trigger({ element: h.a.attr('id', triggerId) })
+        return h.div
+          .attr('id', id('messages'))
+          .class(styles.timeline)
+          .attr('role', 'log')
+          .attr('aria-label', 'Conversation')
+          .children(
+            ...(facts.earlier
+              ? [
+                  h.div
+                    .key('earlier')
+                    .class(classes(styles.earlier, phoneTargets))
+                    .children(
+                      h.button
+                        .attr('type', 'button')
+                        .attr('id', id('timeline-earlier'))
+                        .class(buttonClasses.secondarySm)
+                        .on('click', TimelineMessage.ShowedEarlier())
+                        .children('Show earlier messages'),
+                    ),
+                ]
+              : []),
+            ...facts.items.flatMap(item => itemView(item, triggerOf)),
+            card.portal(h.div)?.children(
+              card.positioner(h.div.class(styles.previewPositioner)).children(
+                card
+                  .popup(h.div.class(styles.previewPopup))
+                  .attr('data-image-preview', model.preview.uri)
+                  .children(...previewBody()),
+              ),
+            ),
+          )
+      },
+    })
   },
 })

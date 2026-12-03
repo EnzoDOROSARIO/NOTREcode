@@ -13,7 +13,8 @@
     "./cli/workspaces": "./src/cli/workspaces.ts",
     "./tui/pull-requests": "./src/tui/pull-requests.ts",
     "./tui/workspaces": "./src/tui/workspaces.ts",
-    "./ui/workspace-chip": "./src/ui/workspace-chip.ts"
+    "./ui/workspace-chip": "./src/ui/workspace-chip.ts",
+    "./ui/revision-chip": "./src/ui/revision-chip.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

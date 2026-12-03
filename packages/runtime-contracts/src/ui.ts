@@ -10,6 +10,8 @@ import { Effect, Schema } from 'effect'
 /**
  * A named slot plugins put UI in. The well-known names are below; `<area>.<part>` names and `timeline.card:<type>`
  * (one slot per timeline card type) are open, so a plugin can declare a slot of its own and others can fill it.
+ * `markdown.inline:<scheme>` draws a `<scheme>:<value>` token a message writes (`jj:kxqpmzvw`) inside its line: the item
+ * gets `{ threadId, value }`, and a token no item claims stays text.
  */
 export const SlotName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*(\.[a-z][a-zA-Z0-9-]*)+(:[A-Za-z0-9._-]+)?$/))
 export type SlotName = typeof SlotName.Type
@@ -21,6 +23,7 @@ export const knownSlots = [
   'thread.composer.end',
   'timeline.card:<type>',
   'timeline.tool.body:<tool>',
+  'markdown.inline:<scheme>',
   'sidebar.sections',
   'settings.sections',
   'palette.actions',
