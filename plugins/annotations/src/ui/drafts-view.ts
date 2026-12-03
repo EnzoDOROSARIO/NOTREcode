@@ -420,7 +420,9 @@ export const makeDraftsView = (options: { readonly name: string; readonly frame:
         if (event._tag === 'Reveal') return $.evolve({ threadId })
         const annotations = event.annotations
         const editing = $.model.editing !== null && annotations.some(annotation => annotation.id === $.model.editing?.id) ? $.model.editing : null
-        return $.evolve({ threadId, annotations, editing, open: $.model.open && annotations.length > 0 })
+        const next = $.evolve({ threadId, annotations, editing, open: $.model.open && annotations.length > 0 })
+        // The chip is the composer's attachment: the drafts alone are a message, so Send works on an empty draft.
+        return options.frame === 'chip' ? next.emit(IslandEvents.SendableChanged({ count: annotations.length })) : next
       },
       WatchFailed: ($, { message }) => $.evolve({ error: message }),
       Toggled: $ => $.evolve({ open: !$.model.open, editing: null }),

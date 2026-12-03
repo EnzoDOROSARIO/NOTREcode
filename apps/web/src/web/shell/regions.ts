@@ -4,7 +4,9 @@ import type { UiContribution } from '@maocode/runtime-contracts/ui'
 import { resolveSlot } from '@maocode/docklayout/order'
 import type { Panel } from '@maocode/docklayout/tree'
 import type { SlotItem } from '@maocode/docklayout/ui/body'
+import type { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { makeLayoutView } from '@maocode/docklayout/ui/view'
+import type { Schema } from 'effect'
 import { css } from '../design/css.ts'
 import type { KernelClient } from '../kernel-client.ts'
 import type { CommandItem } from './chrome.ts'
@@ -127,6 +129,11 @@ export interface RegionOptions {
    * foot's 30 px square, the phone menu's row. A region with none draws no command item.
    */
   readonly command?: (item: CommandItem) => Content
+  /**
+   * What the region makes of an event a plugin's item emitted (the attachment row's `SendableChanged`); `undefined`
+   * hands it to the layout, which opens the panel an `OpenPanel` names.
+   */
+  readonly onItemEvent?: ((item: string, event: Schema.Json) => ShellMessage | undefined) | undefined
 }
 
 /**
@@ -149,7 +156,9 @@ export const makeRegion = (options: { readonly registry: ShellRegistry }) => {
           const drawn = () => {
             if (content !== undefined) return content()
             if (command !== undefined) return input.command?.({ id: item.id, title: item.title, icon: item.icon, command }) ?? null
-            return itemView(h, model.panels, { wrap: toPanels, slot: { name: input.name, input: input.input, key: input.key, item: item.id } })
+            const wrap = (message: LayoutMessage) =>
+              (message._tag === 'BodyEmitted' ? input.onItemEvent?.(item.id, message.event) : undefined) ?? toPanels(message)
+            return itemView(h, model.panels, { wrap, slot: { name: input.name, input: input.input, key: input.key, item: item.id } })
           }
           return h.div.key(item.id).class(styles.contents).attr('data-ui-item', item.id).children(drawn())
         }),

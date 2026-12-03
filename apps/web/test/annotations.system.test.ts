@@ -147,5 +147,66 @@ describe('web: annotations', () => {
       // Justified: one dev process, two pages, four scripted turns and the plugin's island chunks' first compile.
       240_000,
     )
+
+    it.effect(
+      'drafts survive a reload, an empty draft sends them alone with no text bubble, and a reload after shows none left',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession(script)
+          if (globalThis.process?.env.MAOCODE_SCREENSHOTS === '1')
+            yield* (yield* FileSystem.FileSystem).makeDirectory(`${paths.artifacts}/annotations`, { recursive: true })
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const shoot = (name: string) => paths.shoot(page, `annotations/${name}-${viewport.name}.png`)
+            const answered = Effect.gen(function* () {
+              yield* seeText(page, '#messages [data-turn="agent"][data-message-id]', 'then the job is marked failed')
+              yield* Effect.promise(() => page.locator('[data-annotations="layer"]').waitFor({ state: 'attached', timeout: 30_000 }))
+            })
+            yield* fill(page, '#message-draft', `How does the retry work (${viewport.name})?`)
+            yield* press(page, '#message-draft', 'Enter')
+            yield* answered
+            yield* Effect.promise(() => page.locator('#thread-working').waitFor({ state: 'detached', timeout: 30_000 }))
+            yield* selectPassage(page, viewport)
+            yield* seeVisible(page, '[data-annotations="annotate"]', 30_000)
+            yield* Effect.promise(() => page.locator('[data-annotations="annotate"]').click())
+            yield* fill(page, '[data-annotations="comment-field"]', 'Make the count configurable')
+            yield* press(page, '[data-annotations="comment-field"]', 'Enter')
+            yield* seeText(page, '[data-annotations="open"]', '1 annotation')
+
+            // The drafts live on the server: a reload draws the chip and the marks again.
+            yield* Effect.promise(() => page.reload())
+            yield* answered
+            yield* seeText(page, '[data-annotations="open"]', '1 annotation')
+            yield* Effect.promise(() => page.waitForFunction(() => CSS.highlights.has('mao-quote')))
+            if (viewport.touch !== true) yield* seeVisible(page, '[data-annotation-pin="1"]')
+
+            // No words, only the annotation: Send is on, and Enter sends it.
+            assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').inputValue()), '')
+            yield* Effect.promise(() => page.locator('#send:not([disabled])').waitFor({ state: 'visible', timeout: 10_000 }))
+            yield* shoot('06-quote-only-draft')
+            yield* press(page, '#message-draft', 'Enter')
+            const sent = page.locator('#messages [data-turn="user"]').filter({ has: page.locator('[data-part="message-quote"]') })
+            yield* Effect.promise(() => sent.waitFor({ state: 'visible', timeout: 30_000 }))
+            yield* seeText(page, '#messages', 'Noted, I will make it configurable.')
+            yield* Effect.promise(() => page.locator('[data-annotations="open"]').waitFor({ state: 'detached' }))
+            assert.isFalse(yield* highlighted(page, 'mao-quote'), 'a sent draft is no longer marked')
+            // Only the quote, its number and comment: no empty text bubble beside it.
+            const unnamed = yield* Effect.promise(() => sent.evaluate(turn => turn.querySelectorAll(':scope > :not([data-part])').length))
+            assert.strictEqual(unnamed, 0, 'the sent message draws no text bubble')
+            assert.isTrue(yield* Effect.promise(() => page.locator('#send').isDisabled()), 'nothing left to send')
+            yield* shoot('06-quote-only-sent')
+
+            yield* Effect.promise(() => page.reload())
+            yield* answered
+            yield* Effect.promise(() => sent.waitFor({ state: 'visible', timeout: 30_000 }))
+            assert.strictEqual(yield* Effect.promise(() => page.locator('[data-annotations="open"]').count()), 0, 'no draft left after the send')
+            assert.isFalse(yield* highlighted(page, 'mao-quote'))
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page or console error')
+        }).pipe(Effect.scoped),
+      // Justified: one dev process, two pages, two reloads each, four scripted turns and the plugin's chunks' first compile.
+      240_000,
+    )
   })
 })

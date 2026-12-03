@@ -319,8 +319,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * `timeline-facts` chunk, +270 B) and the group's two messages (`thread-view-part`, +260 B) are initial. Tried first,
  * measured: the group's two glyphs moved out of the page's icons into the lazy timeline, and the reveal's DOM work into
  * a lazy `call-reveal.ts` loaded on the first reveal (824 → 541 B), one tool item schema shared (→ 521 B).
+ *
+ * Entry 54 650 → 54 700 and initial 348 800 → 349 050 for sending annotations alone (j1b): entry 54 636 → 54 673 and
+ * initial 348 780 → 349 009 B gz measured with `node apps/web/src/bundle-size.ts`. The first frame's Send must know
+ * whether the attachment row holds something to send without words: the `SendableChanged` island event, the region's
+ * item-event hook and the thread view's per-thread count. Tried first, measured: moving the event's decode from the
+ * shell view (entry) into the thread panel took entry from 54 808 to 54 696.
+ * With K6 below it, the two together: entry 54 671 and initial 349 539 B gz measured (budget 349 600).
  */
-export const webBudgets = { entryGzipBytes: 54_650, initialGzipBytes: 349_350 } as const
+export const webBudgets = { entryGzipBytes: 54_700, initialGzipBytes: 349_600 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

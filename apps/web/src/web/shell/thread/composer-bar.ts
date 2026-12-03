@@ -3,7 +3,7 @@ import { classes, phoneTargets, srOnly } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { scopedId } from '../../id-scope.ts'
 import { iconMasks } from '../../icons.ts'
-import { ThreadViewMessage, type ThreadViewModel } from './thread-view-part.ts'
+import { ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from './thread-view-part.ts'
 
 /**
  * The composer card's own control: the send seat at the row's end (the `+` menu is `views/thread-context-component.ts`). Each is a binding to
@@ -102,7 +102,7 @@ const send = <M>(h: Html.H<M>, model: ThreadViewModel, wrap: (message: ThreadVie
         label: 'Send',
         icon: iconMasks.send,
         tone: styles.send,
-        disabled: empty && model.pending.length === 0,
+        disabled: empty && model.pending.length === 0 && !ThreadViewPart.sendsAlone(model),
         message: ThreadViewMessage.Submitted({}),
       }),
     ]

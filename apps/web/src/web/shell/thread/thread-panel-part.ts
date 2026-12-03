@@ -1,6 +1,7 @@
 import type { Message as ThreadMessage } from '@maocode/threads/contracts'
 import { Command, Component, Mount, type Subscription, UiSchema, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
+import { IslandEvents } from '@maocode/web-plugin'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
@@ -211,6 +212,8 @@ interface ThreadPanelStep {
 const fromRunControl = (message: RunControlMessage) => ThreadPanelMessage.GotRunControlMessage({ message })
 const fromReviewCard = (message: ReviewCardMessage) => ThreadPanelMessage.GotReviewCardMessage({ message })
 const fromThreadView = (message: ThreadViewMessage) => ThreadPanelMessage.GotThreadViewMessage({ message })
+
+const decodeIslandEvent = Schema.decodeUnknownOption(IslandEvents)
 const headerAsked = (ask: ThreadHeaderAsk) => ThreadPanelMessage.HeaderAsked({ ask })
 
 const wrapped = <A, R, B>(commands: ReadonlyArray<Command.Command<A, R>>, wrap: (message: A) => B): ReadonlyArray<Command.Command<B, R>> =>
@@ -573,6 +576,8 @@ interface ThreadPanelInputs<M, RS = never> {
   readonly region: (
     name: ThreadRegionName,
     core: Readonly<Record<string, () => View.Content<M, RS | KernelClient> | null>>,
+    /** What the panel makes of an event a plugin's item in the region emitted; `undefined` hands it to the layout. */
+    onItemEvent?: (item: string, event: Schema.Json) => M | undefined,
   ) => View.Content<M, RS | KernelClient>
   /** The layout's panel id: every child's facts travel on this tab's own channels. */
   readonly panel: string
@@ -750,9 +755,19 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                     .class(styles.attachments)
                     .attr('data-part', 'composer-attachments')
                     .children(
-                      inputs.region(ThreadRegions.composerAttachments, {
-                        'core:files': () => ThreadViewPart.view(h, model.threadView, { part: 'files', panel: inputs.panel, wrap: toThreadView }),
-                      }),
+                      inputs.region(
+                        ThreadRegions.composerAttachments,
+                        { 'core:files': () => ThreadViewPart.view(h, model.threadView, { part: 'files', panel: inputs.panel, wrap: toThreadView }) },
+                        // An item says what it holds that a message carries without words: Send reads it.
+                        (item, event) =>
+                          Option.match(decodeIslandEvent(event), {
+                            onNone: () => undefined,
+                            onSome: decoded =>
+                              decoded._tag === 'SendableChanged'
+                                ? toThreadView(ThreadViewMessage.ChangedSendable({ threadId: model.threadView.threadId, item, count: decoded.count }))
+                                : undefined,
+                          }),
+                      ),
                     ),
                   ThreadViewPart.view(h, model.threadView, { part: 'composer', panel: inputs.panel, wrap: toThreadView }),
                   h.div

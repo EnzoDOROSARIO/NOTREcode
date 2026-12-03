@@ -33,7 +33,7 @@
     {
       "id": "send",
       "title": "The next message carries the annotations to the agent as quotes",
-      "summary": "A messages.send contribution adds the sender's drafts as quote parts and settles them once the message is written (a failed send keeps them); the agent's prompt reads each quote with its comment, the sent message draws them as quote blocks and a transcript prints them.",
+      "summary": "A messages.send contribution adds the sender's drafts as quote parts and settles them once the message is written (a failed send keeps them); with drafts waiting, Send and Enter work on an empty draft and the message carries the quotes alone. The agent's prompt reads each quote with its comment, the sent message draws them as quote blocks and a transcript prints them.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["messages.send"],
       "settings": [],
@@ -44,9 +44,19 @@
           "test": "the next message carries the drafts as quotes, settles them, and the model reads quote and comment"
         },
         {
+          "kind": "unit",
+          "file": "plugins/annotations/test/annotations.test.ts",
+          "test": "a message with no words sends the drafts alone, and with no drafts it is still refused"
+        },
+        {
           "kind": "system",
           "file": "apps/web/test/annotations.system.test.ts",
           "test": "select text, Annotate with a comment, the chip counts it, the sent message quotes it and its quote shows the passage"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/annotations.system.test.ts",
+          "test": "drafts survive a reload, an empty draft sends them alone with no text bubble, and a reload after shows none left"
         },
         {
           "kind": "cli",
@@ -56,6 +66,16 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/annotations/05-sent-quote-desktop.png",
           "phone": "apps/web/artifacts/annotations/05-sent-quote-phone.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/annotations/06-quote-only-draft-desktop.png",
+          "phone": "apps/web/artifacts/annotations/06-quote-only-draft-phone.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/annotations/06-quote-only-sent-desktop.png",
+          "phone": "apps/web/artifacts/annotations/06-quote-only-sent-phone.png"
         }
       ]
     },

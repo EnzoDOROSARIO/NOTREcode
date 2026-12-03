@@ -9,6 +9,7 @@ import { AnnotationsLayerNoDeps, LayerMessage, WriteDraft } from '../src/ui/laye
 import { AnnotationsPanelNoDeps } from '../src/ui/panel.ts'
 import { Surface } from '../src/ui/surface.ts'
 import { composerChip, pageCommands, selectionLayer } from '../src/ui-metadata.ts'
+import { IslandEvents } from '@maocode/web-plugin'
 import { Effect } from 'effect'
 
 /**
@@ -44,12 +45,14 @@ describe('the composer chip', () => {
     )
   })
 
-  it.effect('draws nothing while there are no drafts, then "2 annotations"', () =>
+  it.effect('draws nothing while there are no drafts, then "2 annotations", and tells the composer what it can send alone', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AnnotationsChipNoDeps, {})
       s.subscription('drafts', drafts([]))
+      s.emitted(IslandEvents.SendableChanged({ count: 0 }))
       s.expect(chip).toBeAbsent()
       s.subscription('drafts', drafts([annotation(1), annotation(2)]))
+      s.emitted(IslandEvents.SendableChanged({ count: 2 }))
       s.expect(chip).toHaveText('2 annotations')
       s.expect(popover).toBeAbsent()
     }),
@@ -59,6 +62,7 @@ describe('the composer chip', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AnnotationsChipNoDeps, {})
       s.subscription('drafts', drafts([annotation(1), annotation(2, { comment: '' })]))
+      s.emitted(IslandEvents.SendableChanged({ count: 2 }))
       s.click(chip)
       s.expectMount(Dismiss({}))
       s.expect(popover).toExist()
@@ -83,6 +87,7 @@ describe('the composer chip', () => {
       s.expectHas(CallDrafts.make({ threadId: 't1', action: 'remove', id: 'a2', comment: '' }))
       s.resolve(CallDrafts, DraftsMessage.Answered())
       s.subscription('drafts', drafts([annotation(1)]))
+      s.emitted(IslandEvents.SendableChanged({ count: 1 }))
       s.expect(rows).toHaveCount(1)
       s.expect(chip).toHaveText('1 annotation')
 

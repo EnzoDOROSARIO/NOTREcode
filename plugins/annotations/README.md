@@ -22,7 +22,8 @@ them as quote blocks in the sent message; `mao threads messages` prints them.
 
 The web UI is three islands: the timeline layer (`thread.body`: the Annotate button, the comment box, the drafts'
 underlines with a numbered margin pin and one popover each, the reveal), the composer chip (`thread.composer.attachments`,
-beside the images: "N annotations", its list, ×) and the Annotations panel (`page.annotations.list`). Every action is a
+beside the images: "N annotations", its list, ×; it emits `IslandEvents.SendableChanged`, so Send and Enter send the
+drafts alone from an empty draft) and the Annotations panel (`page.annotations.list`). Every action is a
 page command: `page.annotations.add`, `.edit`, `.remove`, `.list`, `.reveal`.
 
 Delta from DSH: the underline marks the quoted words themselves (CSS Custom Highlights, no element wraps the text), one

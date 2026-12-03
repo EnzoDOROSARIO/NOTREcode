@@ -15,6 +15,7 @@
     "@maocode/models": "workspace:*",
     "@maocode/runtime": "workspace:*",
     "@maocode/threads": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

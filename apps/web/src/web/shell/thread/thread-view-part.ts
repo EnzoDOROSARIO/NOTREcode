@@ -132,6 +132,11 @@ export const ThreadViewModel = Schema.Struct({
   /** Files picked, dropped or pasted, sent with the next message. */
   pending: Schema.Array(Pending),
   /**
+   * What the attachment row's plugin items hold that a message carries without words (the annotations' drafts), by
+   * thread and item (`IslandEvents.SendableChanged`): while this thread's count is above 0, Send works on an empty draft.
+   */
+  sendable: Schema.Array(Schema.Struct({ threadId: Schema.String, item: Schema.String, count: Schema.Number })),
+  /**
    * Image thumbnails by uri: sent attachments (`artifact:`) and the images messages name once read (a workspace path or
    * an artifact); `''` while loading or when unavailable.
    */
@@ -236,6 +241,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   UnreadableImage: { uri: Schema.String, reason: Schema.String },
   /** A plugin's item in the timeline (a revision chip) asked for a panel: the thread panel passes it to the shell. */
   OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
+  /** An item of the composer's attachment row now holds `count` things a message carries without words. */
+  ChangedSendable: { threadId: Schema.String, item: Schema.String, count: Schema.Number },
   /** `/` on an empty draft: the command list, the same one the Commands chip and ⌘K open. */
 })
 export type ThreadViewMessage = typeof ThreadViewMessage.Type
@@ -601,9 +608,12 @@ const itemsOf = (model: ThreadViewModel) =>
 
 const only = (model: ThreadViewModel): ThreadViewStep => ({ model, commands: [] })
 
+/** This thread's attachment row holds something a message carries without words: an empty draft sends it alone. */
+const sendsAlone = (model: ThreadViewModel) => model.sendable.some(entry => entry.threadId === model.threadId && entry.count > 0)
+
 const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewStep => {
   const text = model.draft.trim()
-  if ((text === '' && (model.busy || model.pending.length === 0)) || (model.busy && model.runId === '')) return only(model)
+  if ((text === '' && (model.busy || (model.pending.length === 0 && !sendsAlone(model)))) || (model.busy && model.runId === '')) return only(model)
   if (model.busy)
     return { model: { ...model, draft: '', error: '' }, commands: [SteerTurn.make({ runId: model.runId, text, mode: 'next-step', correlationId })] }
   // A new thread keeps its files pending until it exists; `CreatedThread` sends them.
@@ -713,6 +723,13 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       })
     case 'RemovedFile':
       return only({ ...model, pending: model.pending.filter((_, at) => at !== message.index) })
+    case 'ChangedSendable': {
+      const others = model.sendable.filter(entry => entry.threadId !== message.threadId || entry.item !== message.item)
+      return only({
+        ...model,
+        sendable: message.count > 0 ? [...others, { threadId: message.threadId, item: message.item, count: message.count }] : others,
+      })
+    }
     case 'LoadedThumb':
       return only({ ...model, thumbs: { ...model.thumbs, [message.uri]: message.dataUrl } })
     case 'StartedRun':
@@ -1021,6 +1038,7 @@ const emptyModel: ThreadViewModel = {
   names: {},
   askedNames: [],
   pending: [],
+  sendable: [],
   thumbs: {},
   unreadable: {},
   named: [],
@@ -1051,6 +1069,8 @@ export const openThread = (
     ...emptyModel,
     draft: kept?.draft ?? '',
     pending: kept?.pending ?? [],
+    // By thread: a reopened thread whose row items stay mounted says nothing again.
+    sendable: current.sendable,
     messages: shown?.messages ?? [],
     thumbs: shown?.thumbs ?? {},
     recent,
@@ -1337,6 +1357,7 @@ export class ThreadViewPart {
   static readonly layer = layer
   static readonly init = init
   static readonly update = update
+  static readonly sendsAlone = sendsAlone
   static readonly subscriptions = subscriptions
   static readonly view = view
 }

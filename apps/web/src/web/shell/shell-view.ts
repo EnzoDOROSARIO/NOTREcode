@@ -5,6 +5,7 @@ import { Layouts } from '@maocode/docklayout/tree'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import type { makeLayoutView } from '@maocode/docklayout/ui/view'
 import { ModelChanges } from '@maocode/threads/contracts'
+import type { Schema } from 'effect'
 import { classes, phoneTargets, settingsNote, settingsPanel } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { shellChannel } from '../effect-ui/shell-channel.ts'
@@ -327,8 +328,11 @@ export const makeShellView = (options: ShellViewOptions) => {
       showStarters: setup !== 'host' && model.onboarding.placed > 0 && !model.onboarding.visible,
       // The panel's three regions: settled by `resolveSlot` over the panel's own items, keyed by tab and thread so two
       // tabs keep their own plugin items' state.
-      region: (name: ThreadRegionName, core: Readonly<Record<string, () => Content | null>>): Content =>
-        region(h, model, { name, input: { threadId }, key: `${panel}:${threadId}`, core }),
+      region: (
+        name: ThreadRegionName,
+        core: Readonly<Record<string, () => Content | null>>,
+        onItemEvent?: (item: string, event: Schema.Json) => ShellMessage | undefined,
+      ): Content => region(h, model, { name, input: { threadId }, key: `${panel}:${threadId}`, core, onItemEvent }),
     }
   }
 

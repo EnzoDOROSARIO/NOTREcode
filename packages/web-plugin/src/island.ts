@@ -19,6 +19,11 @@ export const IslandEvents = UiSchema.TaggedEnum({
     replace: Schema.optionalKey(Schema.Boolean),
   },
   TitleChanged: { title: Schema.String },
+  /**
+   * An item of the composer's attachment row (`thread.composer.attachments`) now holds `count` things the next message
+   * carries without words (the annotations' drafts): while any item holds one, Send works on an empty draft.
+   */
+  SendableChanged: { count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) },
 })
 export type IslandEvents = typeof IslandEvents.Type
 
