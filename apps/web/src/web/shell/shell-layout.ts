@@ -27,6 +27,8 @@ const threadOf = (panel: Pick<Panel, 'params'>): string => {
 /** The named slots the shell draws; a plugin adds items with `contributeUi` (packages/docklayout README, "Slots"). */
 export const shellSlots = {
   threadHeader: 'thread.header.actions',
+  /** DSH's top bar, start group: what the thread is doing (its plan's progress, the ports its processes listen on). */
+  threadHeaderLead: 'thread.header.lead',
   settings: 'settings.sections',
   sidebar: 'sidebar.sections',
   statusbar: 'statusbar.items',

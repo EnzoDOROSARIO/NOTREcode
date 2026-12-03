@@ -413,9 +413,13 @@ const styles = {
     minHeight: '44px',
     paddingBlock: 0,
     paddingInline: 2,
-    // A wide header draws no title (the tab names the thread): what it holds sits at the row's end, as DSH's does.
+    // A wide header draws no title (the tab names the thread): the plugins' lead chips start the row and the rest sits
+    // at its end, as DSH's does. A pane too narrow for both groups wraps the end group under the start one instead of
+    // pushing it out of the pane.
+    flexWrap: 'wrap',
+    rowGap: 0.5,
     wide: { justifyContent: 'flex-end' },
-    phone: { minHeight: '52px', paddingInline: 1, flexWrap: 'wrap', rowGap: 0.5 },
+    phone: { minHeight: '52px', paddingInline: 1 },
   }),
   // The tab names the thread on a wide screen; a phone shows one panel and no strip, so the title is drawn there only.
   title: css.class({
@@ -427,6 +431,18 @@ const styles = {
     // On a wide screen the tab names the thread: the heading stays for screen readers only.
     wide: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' },
     phone: { minWidth: '96px' },
+  }),
+  // The start group: its auto margin sends what follows to the row's end on a wide header, and gives way to a phone
+  // title that grows (a growing item takes the free width before an auto margin does).
+  headerLead: css.class({
+    display: 'flex',
+    flex: '0 1 auto',
+    marginRight: 'auto',
+    alignItems: 'center',
+    gap: 0.5,
+    minWidth: 0,
+    overflowX: 'auto',
+    scrollbarWidth: 'none',
   }),
   runState: css.class({ display: 'inline-flex', flex: 'none', alignItems: 'center', gap: 0.75, color: 'fg-muted', fontSize: 'xs', whiteSpace: 'nowrap' }),
   // A phone header has no room for the words: the dot carries the state, the words stay for screen readers.
@@ -535,6 +551,8 @@ interface ThreadPanelInputs<M, RS = never> {
   readonly model: () => View.Content<M, RS>
   readonly budget: () => View.Content<M, RS> | null
   readonly headerSlot: () => View.Content<M, RS> | null
+  /** The plugins' chips at the bar's start (`thread.header.lead`): DSH's plan progress and ports. */
+  readonly headerLead: () => View.Content<M, RS> | null
   /** The first-run checklist, on the empty page only. */
   readonly onboarding: () => View.Content<M, RS> | null
   /** The threads to resume, on a phone's empty page only. */
@@ -587,6 +605,8 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
   return h.header.class(classes(styles.header, phoneTargets)).children(
     inputs.region(ThreadRegions.header, {
       'core:lead': () => inputs.lead(),
+      // The start group, then everything after it at the bar's end as DSH's does.
+      'core:lead-actions': () => h.div.class(styles.headerLead).attr('data-part', 'header-lead').children(inputs.headerLead()),
       'core:trail': () => inputs.trail(),
       'core:title': () =>
         h.h1

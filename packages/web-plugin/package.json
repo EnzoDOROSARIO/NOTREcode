@@ -12,6 +12,7 @@
     "./client": "./src/client.ts",
     "./design": "./src/design.ts",
     "./button-classes": "./src/button-classes.ts",
+    "./header-chip": "./src/header-chip.ts",
     "./module": "./src/module.ts",
     "./errors": "./src/errors.ts",
     "./chunk-load": "./src/chunk-load.ts",

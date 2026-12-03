@@ -15,6 +15,7 @@ export const SlotName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*(\
 export type SlotName = typeof SlotName.Type
 
 export const knownSlots = [
+  'thread.header.lead',
   'thread.header.actions',
   'thread.composer.start',
   'thread.composer.end',

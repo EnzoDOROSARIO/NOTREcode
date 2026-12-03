@@ -26,7 +26,7 @@ const looks: ReadonlyArray<{ readonly id: string; readonly viewport: Viewport; r
 const script = JSON.stringify(looks.map(look => ({ text: [`Answered (${look.id}).`] })))
 
 const regions = {
-  'thread.header': ['core:lead', 'core:title', 'core:budget', 'core:actions', 'core:run-state', 'core:trail'],
+  'thread.header': ['core:lead', 'core:lead-actions', 'core:title', 'core:budget', 'core:actions', 'core:run-state', 'core:trail'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control', 'core:review', 'core:holds'],
   'thread.composer': ['core:notices', 'core:composer'],
   'thread.composer.start': ['core:attach', 'core:plan'],
@@ -55,6 +55,7 @@ const conform = (page: Page) =>
         panelHeight: panel.getBoundingClientRect().height,
         chip: panel.querySelector('[data-part="composer-card"] [data-ui-item="core:model"] button')?.getBoundingClientRect() ?? null,
         runState: panel.querySelector('[data-ui-item="core:run-state"] > *')?.getBoundingClientRect() ?? null,
+        trail: panel.querySelector('[data-ui-item="core:trail"] [id^="thread-menu"]')?.getBoundingClientRect() ?? null,
         composer: panel.querySelector('[data-ui-region="thread.composer"] [data-composer-island]')?.getBoundingClientRect() ?? null,
       }
     })
@@ -115,9 +116,14 @@ describe('the thread panel’s regions on the real page', () => {
             assert.isNotNull(state.runState, 'the run state drew')
             if (state.header === null || state.chip === null || state.runState === null) continue
             assert.isAtLeast(Math.round(state.header.height), look.phone ? 52 : 44, 'the header keeps its height')
-            // DSH's layout: the model chip sits in the composer card under the header, and the run state ends the header row.
+            // DSH's layout: the model chip sits in the composer card under the header; the run state sits at the header
+            // row's end, right before DSH's trail (the thread's ⋯ and the right panel's toggle, owner round 4).
             assert.isAbove(Math.round(state.chip.top), Math.round(state.header.bottom), 'the chip is below the header, in the composer')
-            if (!look.phone) assert.isBelow(Math.round(state.header.right - state.runState.right), 24, 'the run state ends the header row')
+            if (!look.phone && state.trail !== null) {
+              assert.isAtMost(Math.round(state.runState.right), Math.round(state.trail.left), 'the run state comes before the trail')
+              assert.isBelow(Math.round(state.trail.left - state.runState.right), 24, 'the run state sits at the row’s end, before the trail')
+            }
+            if (!look.phone) assert.isNotNull(state.trail, 'the header ends with the trail')
             yield* paths.shoot(page, `${look.id}.png`)
             yield* Effect.promise(() => page.close())
           }

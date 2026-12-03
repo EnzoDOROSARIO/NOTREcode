@@ -49,18 +49,20 @@ const coreItem = (slot: ThreadRegionName, id: string, rank: number): ThreadSlotI
 
 /**
  * The panel's own content, as the items it stands in for. `rank` is the order the panel draws them in: the lead control,
- * the title, the budget and goal chips, the plugins' actions and the run state in the header; the first-run card and the
+ * the plugins' lead chips, the title, the budget and goal chips, the plugins' actions and the run state in the header; the first-run card and the
  * landing list above the timeline, the run's card, the review and the archive holds; the composer card, whose control row
  * is two regions of its own (attach and plan mode at the start, the model, the context ring and Send at the end).
  */
 export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.header, 'core:lead', 100),
-  coreItem(ThreadRegions.header, 'core:title', 200),
-  coreItem(ThreadRegions.header, 'core:budget', 300),
-  coreItem(ThreadRegions.header, 'core:actions', 400),
-  coreItem(ThreadRegions.header, 'core:run-state', 500),
+  // DSH's top bar starts with what the thread is doing (plan progress, ports): the `thread.header.lead` slot.
+  coreItem(ThreadRegions.header, 'core:lead-actions', 200),
+  coreItem(ThreadRegions.header, 'core:title', 300),
+  coreItem(ThreadRegions.header, 'core:budget', 400),
+  coreItem(ThreadRegions.header, 'core:actions', 500),
+  coreItem(ThreadRegions.header, 'core:run-state', 600),
   // DSH's top bar ends with the right panel's toggle (owner round 4, r4-img8).
-  coreItem(ThreadRegions.header, 'core:trail', 600),
+  coreItem(ThreadRegions.header, 'core:trail', 700),
   coreItem(ThreadRegions.body, 'core:landing', 100),
   coreItem(ThreadRegions.body, 'core:onboarding', 200),
   coreItem(ThreadRegions.body, 'core:timeline', 300),

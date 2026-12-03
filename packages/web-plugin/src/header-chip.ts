@@ -1,0 +1,101 @@
+import { css } from '@maocode/design/css'
+
+/**
+ * DSH's top-bar chip (owner round 5, r5-img6), as YumCSS class strings: the thread header's quiet 28 px control, an icon
+ * and a few muted words, a hover fill, a chevron when it opens a list. The plugins that fill `thread.header.lead` and
+ * `thread.header.actions` (plan progress, ports, diff stat, workspace) share it, so their chips read as one bar.
+ *
+ * An icon is the chip's `icon` box joined with the plugin's own class that sets only `maskImage`.
+ */
+const chipBase = {
+  display: 'inline-flex',
+  flex: 'none',
+  alignItems: 'center',
+  gap: 0.75,
+  boxSizing: 'border-box',
+  height: '28px',
+  paddingInline: 1,
+  borderWidth: '1px',
+  borderStyle: 'solid',
+  borderRadius: 'md',
+  backgroundColor: 'transparent',
+  color: 'fg-muted',
+  fontFamily: 'sans',
+  fontSize: 'sm',
+  fontWeight: 'normal',
+  lineHeight: 'none',
+  textDecoration: 'none',
+  whiteSpace: 'nowrap',
+  cursor: 'pointer',
+  _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+  '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+  touch: { height: '44px' },
+  phone: { height: '44px' },
+} as const
+
+const mask = {
+  display: 'inline-flex',
+  flex: 'none',
+  backgroundColor: 'currentColor',
+  maskRepeat: 'no-repeat',
+  maskPosition: 'center',
+  maskSize: 'contain',
+} as const
+
+export const headerChip = {
+  /** A quiet chip: no border until hovered. */
+  chip: css.class(chipBase, { borderColor: 'transparent' }),
+  /** A chip that names a thing (the diff, the workspace): DSH draws these outlined. */
+  outlined: css.class(chipBase, { borderColor: 'border' }),
+  /** The icon box, 14 px, painted with the text colour. */
+  icon: css.class(mask, { width: '14px', height: '14px' }),
+  /** DSH's chevron after a chip that opens a list. */
+  chevron: css.class(mask, {
+    width: '12px',
+    height: '12px',
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")`,
+  }),
+  /** The words that carry the chip's state, a step brighter than the rest. */
+  strong: css.class({ color: 'fg' }),
+  muted: css.class({ color: 'fg-muted' }),
+  /** The list a chip opens: a menu's positioner and its card. */
+  positioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', outline: 'none' }),
+  popup: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: '240px',
+    maxWidth: 'min(360px, calc(100vw - 16px))',
+    maxHeight: '60vh',
+    overflowY: 'auto',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+    outline: 'none',
+  }),
+  /** The card's heading: what the list is, and its one-line summary under it. */
+  head: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, paddingInline: 1.25, paddingBlock: 0.75, fontSize: 'sm' }),
+  title: css.class({ fontWeight: 'medium', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  separator: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
+  /** One row of the card: an entry a person picks, highlighted as the keyboard reaches it. */
+  entry: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '32px',
+    paddingInline: 1.25,
+    borderRadius: 'md',
+    color: 'fg',
+    fontSize: 'sm',
+    textDecoration: 'none',
+    cursor: 'pointer',
+    outline: 'none',
+    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
+    touch: { minHeight: '44px' },
+    phone: { minHeight: '44px' },
+  }),
+} as const

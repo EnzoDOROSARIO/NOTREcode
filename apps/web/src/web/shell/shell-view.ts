@@ -291,6 +291,8 @@ export const makeShellView = (options: ShellViewOptions) => {
       // Plugin header actions (`thread.header.actions`), ordered by their before/after; slot keys name the panel too.
       headerSlot: (): Content | null =>
         threadId === '' ? null : slot(h, model, { name: shellSlots.threadHeader, input: { threadId }, key: `${panel}:${threadId}` }),
+      headerLead: (): Content | null =>
+        threadId === '' ? null : slot(h, model, { name: shellSlots.threadHeaderLead, input: { threadId }, key: `${panel}:${threadId}` }),
       // The first-run checklist sits on the empty page of the current New thread tab only; another machine's browser
       // gets the one line naming the command only the host can run, and only while the installation has work left.
       onboarding: (): Content | null => {

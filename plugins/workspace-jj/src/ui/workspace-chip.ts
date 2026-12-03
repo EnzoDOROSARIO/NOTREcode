@@ -3,13 +3,14 @@ import { Html } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
+import { headerChip } from '@maocode/web-plugin/header-chip'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { Effect, Schema } from 'effect'
 import { workspacesStatus } from '../contracts.ts'
 
 /**
  * DSH's workspace chip in the main view's top bar (owner round 4, r4-img8): where the focused thread works, as
- * "Own workspace ⌄". Its menu names the workspace and how far it is from its base, and opens the Version control panel
+ * "Own workspace · 4 to land ⌄" (owner round 5, r5-img6: the revisions with changes above the base). Its menu names the workspace and how far it is from its base, and opens the Version control panel
  * on it. A thread with no workspace of its own (it works in the project) shows nothing: the meter line under the
  * composer says so.
  */
@@ -50,58 +51,10 @@ export class Load extends Command.Service<Load>()('workspace-chip/Load', { args:
   )
 }
 
-const styles = {
-  chip: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 0.5,
-    height: '28px',
-    paddingInline: 1,
-    border: 0,
-    borderRadius: 'md',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    whiteSpace: 'nowrap',
-    cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
-    touch: { minHeight: '44px' },
-  }),
-  positioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', outline: 'none' }),
-  popup: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    minWidth: '240px',
-    padding: 0.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    color: 'fg',
-    boxShadow: 'popover',
-    outline: 'none',
-  }),
-  head: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, paddingInline: 1.25, paddingBlock: 0.75, fontSize: 'sm' }),
-  name: css.class({ fontWeight: 'medium', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
-  muted: css.class({ color: 'fg-muted' }),
-  separator: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
-  entry: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 1,
-    minHeight: '32px',
-    paddingInline: 1.25,
-    borderRadius: 'md',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    outline: 'none',
-    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
-    touch: { minHeight: '44px' },
-  }),
-}
+/** DSH's workspace mark: a folder with a branch. */
+const workspaceIcon = css.class({
+  maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5'/%3E%3Ccircle cx='13' cy='12' r='2'/%3E%3Cpath d='M18 19c-2.8 0-5-2.2-5-5v8'/%3E%3Ccircle cx='20' cy='19' r='2'/%3E%3C/svg%3E")`,
+})
 
 const Model = Schema.Struct({ thread: Schema.String, where: Schema.NullOr(Where), loaded: Schema.Boolean, open: Schema.Boolean })
 
@@ -143,19 +96,25 @@ export const WorkspaceChipNoDeps = Def.make({
             .attr('aria-label', `Own workspace ${where.name}, ${distance}`)
             .attr('data-tip', `${where.name} · ${distance}`)
             .attr('data-tip-side', 'bottom')
-            .class(styles.chip)
-            .children('Own workspace', h.span.attr('aria-hidden', 'true').children('⌄')),
+            .class(headerChip.outlined)
+            .children(
+              h.span.class(headerChip.icon, workspaceIcon).attr('aria-hidden', 'true'),
+              h.span.class(headerChip.strong).children('Own workspace'),
+              // DSH's "4 to land": the revisions with changes above the base, what landing the workspace would bring.
+              where.ahead === 0 ? null : h.span.attr('data-to-land', String(where.ahead)).children(`${where.ahead} to land`),
+              h.span.class(headerChip.chevron).attr('aria-hidden', 'true'),
+            ),
           menu
-            .positioner(h.div.class(styles.positioner))
+            .positioner(h.div.class(headerChip.positioner))
             .children(
               menu
-                .popup(h.div.class(styles.popup))
+                .popup(h.div.class(headerChip.popup))
                 .children(
                   h.div
-                    .class(styles.head)
-                    .children(h.span.class(styles.name).children(where.name), h.span.class(styles.muted).children(`${where.vcs} · ${distance}`)),
-                  h.div.class(styles.separator),
-                  menu.item({ element: h.div, value: 'history' }).class(styles.entry).attr('data-workspace-action', 'history').children('Open history'),
+                    .class(headerChip.head)
+                    .children(h.span.class(headerChip.title).children(where.name), h.span.class(headerChip.muted).children(`${where.vcs} · ${distance}`)),
+                  h.div.class(headerChip.separator),
+                  menu.item({ element: h.div, value: 'history' }).class(headerChip.entry).attr('data-workspace-action', 'history').children('Open history'),
                 ),
             ),
         ),
