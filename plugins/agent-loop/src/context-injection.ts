@@ -2,10 +2,11 @@ import { contribute, Kernel, type Invocation, Verdict, withInvocation } from '@m
 import type { Message } from '@maocode/threads/contracts'
 import { Context, Effect, Option, Schema } from 'effect'
 import { agentContextInject, ContextInjection } from './context-injection-contracts.ts'
+import { ContextReminder } from './context-reminder.ts'
 import { postOnce } from './engine.ts'
 
 const authorId = 'agent-loop/context-injection'
-const partKind = 'agent-loop.context-injection'
+const partKind = ContextReminder.partKind
 const Identity = Schema.Struct({ kind: ContextInjection.fields.kind, key: Schema.String })
 const Delta = Schema.Struct({ agent: Schema.String, changed: Schema.Array(ContextInjection), removed: Schema.Array(Identity) })
 const decodeDelta = Schema.decodeUnknownOption(Delta)

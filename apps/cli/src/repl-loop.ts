@@ -1,5 +1,6 @@
 /* oxlint-disable antislop/no-export-bag -- the REPL's three seams: the loop itself, the `/status` renderer and the trigger supervisor. `commands/repl.ts` and `commands/repl-loop`'s own tests name them by name, and a namespace class would only put a level between the test and the four lines it asserts. */
 import { type AgentInfo, agentInterrupt, agentSteer, agentsList, contextCompact } from '@maocode/agent-loop/contracts'
+import { ContextReminder } from '@maocode/agent-loop/context-reminder'
 import { agentMode, agentPlanApprove } from '@maocode/agent-loop/modes'
 import { checkpointsList, checkpointsRewind } from '@maocode/checkpoints/contracts'
 import { inboxList } from '@maocode/inbox/contracts'
@@ -294,6 +295,12 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           const page = yield* calls.invoke(messagesList, { thread: thread.id, limit: 10, order: 'desc' }).pipe(Effect.mapError(cliErrors.renderError))
           yield* out.status(`[thread ${thread.id}: ${thread.title}]`)
           for (const message of [...page.messages].reverse()) {
+            // The loop's context reminder is for its agent: one quiet line, never its `<system-reminder>` text.
+            const reminder = ContextReminder.lineFor(message.parts)
+            if (reminder !== undefined) {
+              yield* out.status(reminder)
+              continue
+            }
             const text = message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join(' ')
             if (text.length > 0) yield* out.line(`${message.author.kind}: ${text}`)
           }

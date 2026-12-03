@@ -1,4 +1,5 @@
 // Ported from apps/web/src/web/timeline.ts (this repository, MIT): the TUI and the web build the same rows from a thread.
+import { ContextReminder } from '@maocode/agent-loop/context-reminder'
 import { type Message as ThreadMessage, ModelChanges, modelChangePartKind } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
 import type { Style } from '../render/style.ts'
@@ -146,6 +147,12 @@ const postedItemsOf = (input: TimelineInput, results: Results): ReadonlyArray<It
       continue
     }
     const author = nameOf(message.author.id, input.names)
+    // The loop's context reminder is for its agent: one quiet line, never its `<system-reminder>` text.
+    const reminder = ContextReminder.lineFor(message.parts)
+    if (reminder !== undefined) {
+      items.push({ _tag: 'Notice', key: message.id, text: reminder })
+      continue
+    }
     message.parts.forEach((part, index) => {
       const key = `${message.id}:${index}`
       if (part._tag === 'Text' && part.text.trim() !== '') items.push({ _tag: 'Prose', key, author, text: part.text, live: false })

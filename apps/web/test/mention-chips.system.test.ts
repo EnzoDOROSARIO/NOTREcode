@@ -113,11 +113,14 @@ describe('web: picked @ references are chips', () => {
                   `every chip resolved: ${JSON.stringify(drawn)}`,
                 )
                 yield* seeText(page, `${chips} [data-mention-chip="thread"]`, 'Fix the login flow')
+                // The room the thread's token leaves after its title holds its short id.
+                yield* seeText(page, `${chips} [data-mention-chip="thread"]`, other.id.slice(0, 8))
                 yield* seeText(page, `${chips} [data-mention-chip="file"]`, 'mention-chips.ts')
                 assert.strictEqual(yield* Effect.promise(() => page.locator(field).getAttribute('data-chips')), 'true')
                 // The raw tokens are not what the person sees: the field's own text is transparent over its chips.
                 assert.strictEqual(yield* Effect.promise(() => page.locator(field).evaluate(node => getComputedStyle(node).color)), 'rgba(0, 0, 0, 0)')
                 yield* shoot('01-composer')
+                yield* paths.shoot(page, `follow-ups/01-thread-chip-${viewport.name}.png`)
 
                 // Backspace at the end takes the file chip and the space after it, whole; Undo puts it back.
                 yield* press(page, field, 'Backspace')
@@ -151,7 +154,14 @@ describe('web: picked @ references are chips', () => {
                   ['thread', 'skill', 'agent', 'file'],
                 )
                 yield* seeText(page, '#messages', 'Read them all.')
+                // The skill's reminder to the agent is one quiet closed row, not its <system-reminder> text.
+                const updated = '#messages [data-part="context-updated"]'
+                yield* seeText(page, updated, 'skill release-notes')
+                assert.notInclude(yield* Effect.promise(() => page.locator('#messages').innerText()), 'system-reminder')
                 yield* shoot('02-sent')
+                yield* Effect.promise(() => page.locator(updated).click())
+                yield* Effect.promise(() => page.locator('#messages [data-part="context-updated-body"]:not([hidden])').waitFor({ timeout: 10_000 }))
+                yield* paths.shoot(page, `follow-ups/02-context-updated-${viewport.name}.png`)
 
                 // A thread chip opens the thread it names.
                 yield* Effect.promise(() => page.locator(`${sent} [data-mention-chip="thread"]`).last().click())

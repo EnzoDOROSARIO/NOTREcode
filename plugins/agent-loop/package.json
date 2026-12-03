@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./context": "./src/context-contracts.ts",
+    "./context-reminder": "./src/context-reminder.ts",
     "./modes": "./src/mode-contracts.ts",
     "./notification": "./src/notification.ts",
     "./questions": "./src/question-contracts.ts",
@@ -15,11 +16,14 @@
     "./settings": "./src/settings-contracts.ts",
     "./thread-settings": "./src/thread-settings.ts",
     "./cli/threads": "./src/cli/threads.ts",
-    "./queue": "./src/queue-contracts.ts"
+    "./queue": "./src/queue-contracts.ts",
+    "./ui/context-row": "./src/ui/context-row.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/docklayout": "workspace:*",
     "@maocode/events-bus": "workspace:*",
     "@maocode/instructions": "workspace:*",
@@ -33,6 +37,7 @@
     "@maocode/storage": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "xstate": "catalog:"
   },

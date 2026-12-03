@@ -275,8 +275,42 @@
           "test": "reads each turn of a thread back from its messages and journal: the line, and when each tool call started and how long it took"
         },
         {
+          "kind": "unit",
+          "file": "apps/web/test/agent-loop-cards.effect.test.ts",
+          "test": "a row the timeline says ended never shows the running read another row cached before it ended"
+        },
+        {
           "kind": "cli",
           "recording": "apps/cli/artifacts/turns-summary.txt"
+        }
+      ]
+    },
+    {
+      "id": "context-updated",
+      "title": "See a context reminder as one quiet \"Context updated\" row",
+      "summary": "When the agent's runtime context changes (a skill mentioned, a file changed, the time), the loop posts its agent a <system-reminder>. The web timeline draws it from its agent-loop.context-injection part through the timeline.part slot as one closed row, \"Context updated · skill release-notes\", which opens on what the agent read; the terminal transcript and the REPL's history print the same one line, never the reminder text.",
+      "surfaces": ["web", "cli"],
+      "operations": ["agent.run"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agent-loop/test/context-row.effect.test.ts",
+          "test": "is one closed row naming what changed; open, what the agent read"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/timeline-notices.test.ts",
+          "test": "is one quiet line naming what changed, never its <system-reminder> text"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/mention-chips.system.test.ts",
+          "test": "picks a thread, a skill, an agent and a file as chips; Backspace and Undo; a reload; the sent message draws the same chips"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/follow-ups/02-context-updated-desktop.png",
+          "phone": "apps/web/artifacts/follow-ups/02-context-updated-phone.png"
         }
       ]
     }

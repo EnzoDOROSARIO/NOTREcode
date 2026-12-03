@@ -63,6 +63,15 @@ const timelineViews = (
           label: 'Ask',
           summary: ['{input.question}'],
         },
+        // The reminder the loop posts when its runtime context changed: one quiet "Context updated" row, not its raw text.
+        {
+          _tag: 'SlotItem' as const,
+          plugin: 'agent-loop',
+          slot: 'timeline.part:agent-loop.context-injection',
+          id: 'agent-loop.context-updated',
+          title: 'Context updated',
+          source: { _tag: 'Island' as const, module: '@maocode/agent-loop/ui/context-row' },
+        },
         ...loaded.entries.map(entry => ({
           _tag: 'SlotItem' as const,
           plugin: 'agent-loop',

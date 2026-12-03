@@ -1,0 +1,143 @@
+import { Command, Component, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { css } from '@maocode/design/css'
+import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
+import { classes, truncate } from '@maocode/web-plugin/design'
+import { stackIcons } from '@maocode/web-plugin/stack-card'
+import { Effect, Option, Schema } from 'effect'
+import { ContextReminder } from '../context-reminder.ts'
+
+/**
+ * The reminder the loop posts its agent when its runtime context changed (a skill loaded, a file changed, the time):
+ * drawn from its `agent-loop.context-injection` part (`timeline.part:agent-loop.context-injection`) in place of its
+ * `<system-reminder>` text, as one quiet closed row, "Context updated · skill release-notes", the way DSH and Claude Code
+ * keep system reminders out of the conversation. Open, each entry's text as the agent read it.
+ *
+ * Everything it draws travels with the slot (`IslandParams`: the part's `data`): it reads nothing.
+ */
+
+const decodeDelta = Schema.decodeUnknownOption(Schema.fromJsonString(ContextReminder.Delta))
+const labelOf = ContextReminder.labelOf
+
+const Entry = Schema.Struct({ label: Schema.String, text: Schema.String })
+
+export const ContextRowMessage = UiSchema.TaggedEnum({
+  Loaded: { entries: Schema.Array(Entry) },
+  Toggled: {},
+})
+
+/** The part's entries in a person's words; none for a part it cannot read, which still draws the quiet row. */
+const entriesOf = (data: string): ReadonlyArray<typeof Entry.Type> =>
+  Option.match(decodeDelta(data), {
+    onNone: () => [],
+    onSome: delta => [
+      ...delta.changed.map(entry => ({ label: labelOf(entry), text: entry.text })),
+      ...delta.removed.map(entry => ({ label: labelOf(entry), text: 'No longer supplied.' })),
+    ],
+  })
+
+/** The part this row stands for, from the slot's params: decoded once, at mount. */
+export class ReadContext extends Command.Service<ReadContext>()('context-row/Read', { args: {}, success: ContextRowMessage }) {
+  static readonly entriesOf = entriesOf
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const params = yield* IslandParams
+      return () => Effect.succeed(ContextRowMessage.Loaded({ entries: entriesOf(params['data'] ?? '') }))
+    }),
+  )
+}
+
+const styles = {
+  head: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    maxWidth: '100%',
+    minHeight: '28px',
+    marginLeft: '-1',
+    paddingBlock: 0.25,
+    paddingInline: 1,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg-muted' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    '& > [data-part="context-chevron"]': { flex: 'none', width: '14px', height: '14px', transform: 'rotate(90deg)' },
+    '&[aria-expanded="true"] > [data-part="context-chevron"]': { transform: 'rotate(-90deg)' },
+    phone: { minHeight: '44px' },
+  }),
+  title: css.class({ minWidth: 0 }),
+  body: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    marginTop: 0.5,
+    marginBottom: 1,
+    $raw: { marginLeft: '6px' },
+    paddingLeft: 2,
+    borderLeftWidth: '1px',
+    borderLeftStyle: 'solid',
+    borderLeftColor: 'border',
+  }),
+  label: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
+  text: css.class({
+    maxHeight: '320px',
+    margin: 0,
+    overflow: 'auto',
+    color: 'fg-muted',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    lineHeight: 'normal',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'anywhere',
+  }),
+}
+
+const ContextRowModel = Schema.Struct({ entries: Schema.Array(Entry), open: Schema.Boolean })
+
+const Def = Html.component({ name: 'ContextUpdated', model: ContextRowModel, message: ContextRowMessage, events: IslandEvents })
+
+export const ContextRowNoDeps = Def.make({
+  init: $ => $.set({ entries: [], open: false }).run(ReadContext.make()),
+  update: {
+    Loaded: ($, { entries }) => $.evolve({ entries }),
+    Toggled: $ => $.evolve({ open: !$.model.open }),
+  },
+  view: (h, model) => {
+    const labels = [...new Set(model.entries.map(entry => entry.label))].join(', ')
+    return h.div.attr('data-context-updated', String(model.entries.length)).children(
+      h.button
+        .attr('type', 'button')
+        .class(styles.head)
+        .attr('data-part', 'context-updated')
+        .attr('aria-expanded', model.open ? 'true' : 'false')
+        .attr('aria-label', labels === '' ? 'Context updated' : `Context updated: ${labels}`)
+        .on('click', ContextRowMessage.Toggled())
+        .children(
+          h.span.class(classes(styles.title, truncate)).children(labels === '' ? 'Context updated' : `Context updated · ${labels}`),
+          h.span.class(stackIcons.chevron).attr('data-part', 'context-chevron').attr('aria-hidden', 'true'),
+        ),
+      model.open
+        ? h.div
+            .class(styles.body)
+            .attr('data-part', 'context-updated-body')
+            .children(
+              ...model.entries.flatMap((entry, index) => [
+                h.p.key(`label:${index}`).class(styles.label).children(entry.label),
+                h.pre.key(`text:${index}`).class(styles.text).attr('tabindex', '0').children(entry.text),
+              ]),
+            )
+        : h.div.attr('data-part', 'context-updated-body').attr('hidden', ''),
+    )
+  },
+})
+
+/** Each row reads its own slot's params (`local`): a shared layer would read the first row's for all. */
+export const ContextRow = ContextRowNoDeps.pipe(Component.provide([ReadContext.layer], { local: true }))
+
+export default { component: ContextRow, events: IslandEvents } satisfies IslandModule

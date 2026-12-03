@@ -92,6 +92,32 @@ describe('a failed turn in the transcript', () => {
   )
 })
 
+describe('the loop’s context reminder in the transcript', () => {
+  it.effect('is one quiet line naming what changed, never its <system-reminder> text', () =>
+    Effect.sync(() => {
+      const reminder: Message = {
+        ...message(
+          { id: 'agent-loop/context-injection', kind: 'service', installation: null },
+          '<system-reminder>\nskill-loaded (release-notes):\nGroup by area.\n</system-reminder>',
+        ),
+        parts: [
+          { _tag: 'Text', text: '<system-reminder>\nskill-loaded (release-notes):\nGroup by area.\n</system-reminder>' },
+          {
+            _tag: 'Extension',
+            kind: 'agent-loop.context-injection',
+            data: { agent: 'agent:default', changed: [{ kind: 'skill-loaded', key: 'release-notes', text: 'Group by area.', source: 'skills' }], removed: [] },
+          },
+        ],
+      }
+      const model = { ...session(null), messages: [message(local, 'use @skill:release-notes'), reminder, message(agent, 'Grouped.')] }
+      const text = drawn(model).join('\n')
+      assert.include(text, 'Context updated · skill release-notes')
+      assert.notInclude(text, 'system-reminder')
+      assert.notInclude(text, 'Group by area.', 'the reminder body is for the agent')
+    }),
+  )
+})
+
 /** Thread ids and durations are minted per run: the snapshots keep the frame's shape, at its own width. */
 const clean = (text: string) =>
   text
