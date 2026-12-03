@@ -89,15 +89,23 @@ describe('thread row actions and the archive toast', () => {
           assert.strictEqual(yield* Effect.promise(() => menuRename.inputValue()), 'Renamed from the row', 'the menu renames from the current title')
           yield* Effect.promise(() => menuRename.press('Escape'))
           yield* Effect.promise(() => rowActions(page, 'Renamed from the row').click())
-          yield* Effect.promise(() => menuItem(page, 'Open to the side').waitFor({ timeout: 0 }))
-          yield* Effect.promise(() => menuItem(page, 'Fork').click())
+          yield* Effect.promise(() => menuItem(page, 'Show in thread panel').waitFor({ timeout: 0 }))
+          yield* Effect.promise(() =>
+            menuItem(page, 'More')
+              .click()
+              .then(() => menuItem(page, 'Fork').click()),
+          )
           yield* seeText(page, '#threads', '(fork)')
           yield* seeText(page, '[data-wb-tab]', '(fork)')
           yield* paths.shoot(page, 'thread-actions-desktop-02-forked.png')
 
           // Archive: a toast with Undo, and the archived thread's tab closes (QA #13).
           yield* Effect.promise(() => rowActions(page, '(fork)').click())
-          yield* Effect.promise(() => menuItem(page, 'Archive').click())
+          yield* Effect.promise(() =>
+            menuItem(page, 'More')
+              .click()
+              .then(() => menuItem(page, 'Archive').click()),
+          )
           yield* seeText(page, '#toast', 'Archived')
           yield* seeAttached(page, '#toast-undo')
           // The tab closes on the list's own report (`ArchivedThread`), one update after the toast: wait for it
@@ -130,6 +138,7 @@ describe('thread row actions and the archive toast', () => {
           const actions = phoneRow.locator('[data-row-actions]')
           assert.strictEqual(yield* Effect.promise(() => actions.isVisible()), true, 'the row actions show on a phone without hover')
           yield* Effect.promise(() => actions.click())
+          yield* Effect.promise(() => mobile.getByRole('menuitem', { name: 'More', exact: true }).click())
           yield* Effect.promise(() => mobile.getByRole('menuitem', { name: 'Archive', exact: true }).waitFor({ timeout: 0 }))
           yield* paths.shoot(mobile, 'thread-actions-phone-01-menu.png')
           yield* Effect.promise(() => mobile.getByRole('menuitem', { name: 'Archive', exact: true }).click())

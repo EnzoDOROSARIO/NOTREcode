@@ -42,6 +42,8 @@ const settled = (page: Page, selector: string) =>
 const archive = (page: Page) =>
   Effect.gen(function* () {
     yield* Effect.promise(() => page.locator('#threads [data-thread] [data-row-actions]').first().click())
+    // DSH's menu keeps Archive under More ›.
+    yield* Effect.promise(() => page.getByRole('menuitem', { name: 'More', exact: true }).click())
     yield* Effect.promise(() => page.getByRole('menuitem', { name: 'Archive', exact: true }).click())
     yield* seeText(page, '#toast', 'Archived')
     yield* seeAttached(page, '#toast-undo')

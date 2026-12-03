@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import type { AttentionItem } from '@maocode/inbox/contracts'
 import type { Thread } from '@maocode/threads/contracts'
-import { HtmlCommand } from '@effect/ui/html'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
 import { shellChannel } from '../src/web/effect-ui/shell-channel.ts'
 import { iconMasks } from '../src/web/icons.ts'
@@ -77,6 +77,17 @@ const loadedScene = (threads: ReadonlyArray<Thread>) =>
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
     return s
   })
+
+type LoadedScene = Effect.Success<ReturnType<typeof loadedScene>>
+
+/**
+ * Picks a row-menu entry as a person does: the row's `⋯` opens the menu for that row, and the menu (ui-kit's, a child a
+ * scene does not run) reports the pick. What the menu draws and its keys are the browser tests' (`thread-list-archived`).
+ */
+const pick = (s: LoadedScene, threadId: string, value: string) => {
+  s.click(Locator.attr('data-row-actions', threadId))
+  s.childEmit(Menu, 'row-menu', MenuEvents.Picked({ value }))
+}
 
 describe('the thread list pages and searches', () => {
   it.effect('replaces the first page, appends the next one without duplicates, and reads the clock after each', () =>
@@ -215,9 +226,7 @@ describe('the thread list rows', () => {
       s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 2)], next: null, append: false }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
-      s.click(Locator.attr('data-row-actions', 'a'))
-      s.expect(HtmlLocator.role('menuitem', { name: 'Rename' })).toExist()
-      s.click(HtmlLocator.role('menuitem', { name: 'Rename' }))
+      pick(s, 'a', 'rename')
       s.expect(Locator.attr('id', 'rename-a')).toExist()
       s.expect(Locator.attr('id', 'rename-a')).toHaveValue('a')
       s.type(Locator.attr('id', 'rename-a'), '   ')
@@ -231,22 +240,24 @@ describe('the thread list rows', () => {
   it.effect('scene: the row menu pins, marks done, snoozes and marks unread through threads.mark; hover Done is one press', () =>
     Effect.gen(function* () {
       const s = yield* loadedScene([thread('a', 2)])
-      for (const [label, mark] of [
-        ['Pin', 'pin'],
-        ['Mark done', 'done'],
-        ['Snooze an hour', 'snooze-hour'],
-        ['Snooze until tomorrow', 'snooze-tomorrow'],
-        ['Mark unread', 'unread'],
+      for (const mark of ['pin', 'done', 'snooze-hour', 'snooze-tomorrow', 'unread'] as const) {
+        pick(s, 'a', mark)
+        s.expectExact(MarkThread.make({ threadId: 'a', mark })).resolve(MarkThread, ThreadListMessage.Marked({ threadId: 'a' }))
+      }
+      // The keys a focused row answers (DSH's P, E, H, U) send the same marks.
+      for (const [key, mark] of [
+        ['p', 'pin'],
+        ['e', 'done'],
+        ['h', 'snooze-hour'],
+        ['u', 'unread'],
       ] as const) {
-        s.click(Locator.attr('data-row-actions', 'a'))
-        s.click(HtmlLocator.role('menuitem', { name: label }))
+        s.keydown(Locator.attr('id', 'select-a'), key)
         s.expectExact(MarkThread.make({ threadId: 'a', mark })).resolve(MarkThread, ThreadListMessage.Marked({ threadId: 'a' }))
       }
       // Hover Done is the same mark in one press.
       s.click(Locator.attr('data-row-done', 'a'))
       s.expectExact(MarkThread.make({ threadId: 'a', mark: 'done' })).resolve(MarkThread, ThreadListMessage.Marked({ threadId: 'a' }))
-      s.click(Locator.attr('data-row-actions', 'a'))
-      s.click(HtmlLocator.role('menuitem', { name: 'Copy link' }))
+      pick(s, 'a', 'copy-link')
       s.expectExact(CopyLink.make({ threadId: 'a' })).resolve(CopyLink, ThreadListMessage.CopiedLink({ copied: true }))
       s.resolve(ExpireToast, ThreadListMessage.ToastExpired({ id: 1 }))
     }),
@@ -504,11 +515,8 @@ describe('the thread list archived view', () => {
       s.expect(Locator.attr('data-thread', 'open')).toBeAbsent()
       // An archived row cannot be archived again, and cannot be picked for a batch: it offers its one way back.
       s.expect(Locator.attr('id', 'thread-select')).toBeAbsent()
-      s.click(Locator.attr('data-row-actions', 'gone'))
-      s.expect(HtmlLocator.role('menuitem', { name: 'Restore' })).toExist()
-      s.expect(HtmlLocator.role('menuitem', { name: 'Archive' })).toBeAbsent()
-      s.click(HtmlLocator.role('menuitem', { name: 'Restore' }))
-        .expectExact(UnarchiveThread.make({ threadId: 'gone' }))
+      pick(s, 'gone', 'restore')
+      s.expectExact(UnarchiveThread.make({ threadId: 'gone' }))
         .resolve(UnarchiveThread, ThreadListMessage.Unarchived({ threadId: 'gone' }))
         .expectExact(LoadThreadsPage.make({ append: false, includeArchived: true }))
         .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('open', 2)], next: null, append: false }))
@@ -558,43 +566,6 @@ describe('the thread list archived view', () => {
         .check(current => assert.strictEqual(current.model.toast, null))
       // The kept timer settles last, and finds nothing left to dismiss.
       s.resolve(ExpireToast, ThreadListMessage.ToastExpired({ id: 1 }))
-    }),
-  )
-})
-
-/**
- * The row menu is a menu for a keyboard too: Enter on the row's own control opens it, Enter on an item runs that item, and
- * Escape closes it and hands focus back to the control that opened it, so a person without a pointer keeps their place.
- */
-describe('the thread list row menu from the keyboard', () => {
-  it.effect('scene: Enter opens the menu, Enter on Restore runs it once, and Escape returns focus to the row', () =>
-    Effect.gen(function* () {
-      const s = yield* loadedScene([])
-      s.change(Locator.attr('id', 'thread-filter'), 'archived')
-        .expectExact(LoadThreadsPage.make({ append: false, includeArchived: true }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('gone', 1, 900)], next: null, append: false }))
-        .expectExact(ReadClock.make())
-        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
-      const actions = Locator.attr('data-row-actions', 'gone')
-      // The same control a click opens: Enter and Space are what a keyboard sends.
-      s.expect(HtmlLocator.role('menuitem', { name: 'Restore' })).toBeAbsent()
-      s.keydown(actions, 'Enter')
-      s.expect(HtmlLocator.role('menuitem', { name: 'Restore' })).toExist()
-      // Escape closes the menu and puts focus back on the row's control, not at the top of the page.
-      s.keydown(actions, 'Escape')
-      s.expect(HtmlLocator.role('menuitem', { name: 'Restore' })).toBeAbsent()
-      // That the focus lands on this row's own control is what the browser test reads from `document.activeElement`.
-      s.expectHas(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
-      // And an item runs from the keyboard exactly as it runs from a click.
-      s.keydown(actions, 'Enter')
-      s.keydown(HtmlLocator.role('menuitem', { name: 'Restore' }), 'Enter')
-        .expectExact(UnarchiveThread.make({ threadId: 'gone' }))
-        .resolve(UnarchiveThread, ThreadListMessage.Unarchived({ threadId: 'gone' }))
-        .expectExact(LoadThreadsPage.make({ append: false, includeArchived: true }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false }))
-        .expectExact(ReadClock.make())
-        .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
-      s.expect(Locator.attr('data-thread', 'gone')).toBeAbsent()
     }),
   )
 })

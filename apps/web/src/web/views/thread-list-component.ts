@@ -2,7 +2,7 @@ import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Button } from '@effect/ui-kit'
+import { Button, Menu, MenuTrigger } from '@effect/ui-kit'
 import { AgentEvent, agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { InboxEvent, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
 import {
@@ -140,6 +140,9 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   ToggledRowMenu: { threadId: Schema.String },
   ClosedRowMenu: {},
+  /** The row menu's Snooze › or More › submenu opened, or closed. */
+  OpenedSubmenu: { submenu: Schema.Literals(['snooze', 'more']) },
+  ClosedSubmenu: {},
   BeganRename: { threadId: Schema.String, title: Schema.String },
   TypedRename: { value: Schema.String },
   CommittedRename: { threadId: Schema.String },
@@ -236,6 +239,8 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
     project: Schema.optionalKey(Schema.String),
   },
   success: ThreadListMessage,
+  // The latest read answers: a page asked for before an archive must not land after it and draw the archived row again.
+  mode: 'switch',
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -865,6 +870,63 @@ const styles = {
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
   }),
+  // The row menu floats in the top layer: the positioner is a bare popover, the popup is the card.
+  menuPositioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', zIndex: 20 }),
+  menuPopup: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'px',
+    minWidth: '220px',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+    outline: 'none',
+  }),
+  menuEntry: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.25,
+    minHeight: '32px',
+    paddingInline: 1.25,
+    borderRadius: 'md',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    userSelect: 'none',
+    outline: 'none',
+    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
+    phone: { minHeight: '44px' },
+  }),
+  menuLabel: css.class({ flex: 1, minWidth: 0 }),
+  menuKey: css.class({
+    flex: 'none',
+    minWidth: '20px',
+    paddingInline: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    textAlign: 'center',
+  }),
+  menuSeparator: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
+  rowIcon: css.class({
+    display: 'grid',
+    placeItems: 'center',
+    minWidth: '28px',
+    minHeight: '28px',
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
+  }),
   quickDone: css.class({
     minWidth: '28px',
     minHeight: '28px',
@@ -1035,6 +1097,95 @@ const rowClass = classes('group')
 /** A thread another installation hosts carries its owner key in its id, as an owner-keyed `mao://…` resource. */
 const isRemoteThread = (threadId: string): boolean => threadId.startsWith('mao://')
 
+/** One row-menu entry: what it does, its words, its icon and the key that does it on a focused row. */
+interface RowMenuEntry {
+  readonly value: string
+  readonly label: string
+  readonly icon: keyof typeof iconMasks
+  readonly key?: string
+}
+
+type RowMenuParts = Component.Headless.Parts<typeof Menu>
+
+/**
+ * DSH's row menu for one thread: Pin, Done and Snooze › with their keys (P, E, H), Rename, Show in thread panel, Copy
+ * thread link, then More › (Mark unread U, Fork, Archive or Restore, Purge on an archived row). An archived row has no
+ * marks: its way back is Restore.
+ */
+const rowMenuPlan = (thread: Thread, facts: Facts | undefined) => {
+  const archived = thread.archivedAt !== null
+  const marks: ReadonlyArray<RowMenuEntry> = archived
+    ? []
+    : [
+        facts?.pinned === true ? { value: 'unpin', label: 'Unpin', icon: 'pin', key: 'P' } : { value: 'pin', label: 'Pin', icon: 'pin', key: 'P' },
+        facts?.done === true
+          ? { value: 'undone', label: 'Not done', icon: 'circleCheck', key: 'E' }
+          : { value: 'done', label: 'Done', icon: 'circleCheck', key: 'E' },
+      ]
+  const snoozed = (facts?.snoozedUntil ?? null) !== null
+  return {
+    main: [
+      // An archived row's way back comes first: it has no marks to offer.
+      // Purge is permanent, so it is offered only on an archived row, and it asks first: one row, never a batch.
+      ...(archived
+        ? [
+            { value: 'restore', label: 'Restore', icon: 'archive' } satisfies RowMenuEntry,
+            { value: 'purge', label: 'Purge…', icon: 'close' } satisfies RowMenuEntry,
+          ]
+        : []),
+      ...marks,
+      { value: 'rename', label: 'Rename', icon: 'pencil' },
+      { value: 'side', label: 'Show in thread panel', icon: 'panel' },
+      { value: 'copy-link', label: 'Copy thread link', icon: 'link' },
+    ] satisfies ReadonlyArray<RowMenuEntry>,
+    snooze: archived ? null : ({ value: 'snooze', label: 'Snooze', icon: 'clock', key: 'H' } satisfies RowMenuEntry),
+    snoozeEntries: [
+      ...(snoozed ? [{ value: 'wake', label: 'Wake now', icon: 'bell' } satisfies RowMenuEntry] : []),
+      { value: 'snooze-hour', label: 'For an hour', icon: 'clock' },
+      { value: 'snooze-tomorrow', label: 'Until tomorrow 9:00', icon: 'clock' },
+    ] satisfies ReadonlyArray<RowMenuEntry>,
+    more: { value: 'more', label: 'More', icon: 'dots' } satisfies RowMenuEntry,
+    moreEntries: [
+      ...(archived ? [] : [{ value: 'unread', label: 'Mark unread', icon: 'mail', key: 'U' } satisfies RowMenuEntry]),
+      { value: 'fork', label: 'Fork', icon: 'branch' },
+      ...(archived ? [] : [{ value: 'archive', label: 'Archive', icon: 'archive' } satisfies RowMenuEntry]),
+    ] satisfies ReadonlyArray<RowMenuEntry>,
+  }
+}
+
+const rowMarks: ReadonlyArray<string> = ['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread']
+const isRowMark = (value: string): value is RowMark => rowMarks.includes(value)
+
+/** What a row-menu entry (or its key) sends: the same message each of these always sent. */
+const rowAction = (thread: Thread, value: string): ThreadListMessage | undefined => {
+  if (isRowMark(value)) return ThreadListMessage.MarkThread({ threadId: thread.id, mark: value })
+  switch (value) {
+    case 'rename':
+      return ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title })
+    case 'side':
+      return ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true })
+    case 'copy-link':
+      return ThreadListMessage.CopyLink({ threadId: thread.id })
+    case 'fork':
+      return ThreadListMessage.ForkThread({ threadId: thread.id })
+    case 'archive':
+      return ThreadListMessage.ArchiveThread({ threadId: thread.id })
+    case 'restore':
+      return ThreadListMessage.RestoreThread({ threadId: thread.id })
+    case 'purge':
+      return ThreadListMessage.BeganPurge({ threadId: thread.id, title: thread.title })
+    default:
+      return undefined
+  }
+}
+
+/** The keys a focused row answers (DSH's): P pins, E marks done, H snoozes an hour, U marks unread. */
+const rowKey = (thread: Thread, facts: Facts | undefined, key: string): ThreadListMessage | undefined => {
+  if (thread.archivedAt !== null) return undefined
+  const value = { p: facts?.pinned === true ? 'unpin' : 'pin', e: facts?.done === true ? 'undone' : 'done', h: 'snooze-hour', u: 'unread' }[key.toLowerCase()]
+  return value === undefined ? undefined : rowAction(thread, value)
+}
+
 /** DSH's sections, in the order the list draws them; Done and Archived start folded. */
 type Section = 'pinned' | 'active' | 'idle' | 'done' | 'archived'
 const sectionOrder: ReadonlyArray<Section> = ['pinned', 'active', 'idle', 'done', 'archived']
@@ -1095,6 +1246,8 @@ const ThreadListDef = Html.component({
     activity: Schema.Array(ThreadActivity),
     opened: Schema.String,
     menu: Schema.String,
+    /** The row menu's open submenu, `''` when none. */
+    submenu: Schema.Literals(['', 'snooze', 'more']),
     renaming: Schema.NullOr(Schema.Struct({ threadId: Schema.String, title: Schema.String })),
     toast: Schema.NullOr(Schema.Struct({ id: Schema.Int, message: Schema.String, unarchive: Schema.optionalKey(Schema.String) })),
     toastSeq: Schema.Int,
@@ -1150,6 +1303,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
       activity: [],
       opened: '',
       menu: '',
+      submenu: '',
       renaming: null,
       toast: null,
       toastSeq: 0,
@@ -1437,8 +1591,11 @@ export const ThreadListNoDeps = ThreadListDef.make({
       return ThreadRow.refreshesOn(event) ? next.run(LoadThreadsPage.make(pageRequest($.model.filter, $.model.project))) : next
     },
     Failed: ($, { message }) => $.evolve({ searching: false, loadingMore: false, menu: '', renaming: null, error: message }),
-    ToggledRowMenu: ($, { threadId }) => $.evolve({ menu: $.model.menu === threadId ? '' : threadId, renaming: null }),
-    ClosedRowMenu: $ => ($.model.menu === '' ? $.evolve({}) : $.evolve({ menu: '' }).run(returnFocus($.model.menu))),
+    ToggledRowMenu: ($, { threadId }) => $.evolve({ menu: $.model.menu === threadId ? '' : threadId, submenu: '', renaming: null }),
+    // The menu hands focus back to the row's `⋯` itself (its trigger), so closing it only forgets which row it was for.
+    ClosedRowMenu: $ => $.evolve({ menu: '', submenu: '' }),
+    OpenedSubmenu: ($, { submenu }) => $.evolve({ submenu }),
+    ClosedSubmenu: $ => $.evolve({ submenu: '' }),
     BeganRename: ($, { threadId, title }) => $.evolve({ menu: '', renaming: { threadId, title } }),
     TypedRename: ($, { value }) => ($.model.renaming === null ? $.evolve({}) : $.evolve({ renaming: { ...$.model.renaming, title: value } })),
     CommittedRename: ($, { threadId }) => {
@@ -1567,19 +1724,6 @@ export const ThreadListNoDeps = ThreadListDef.make({
           ]
     }
 
-    /**
-     * One row of the menu. Its own `keydown` runs the item on Enter and Space and cancels the browser's default, so the
-     * keyboard and the pointer reach exactly the same message once.
-     */
-    const menuItem = (thread: Thread, label: string, message: ThreadListMessage) =>
-      h.button
-        .attr('type', 'button')
-        .attr('role', 'menuitem')
-        .class(styles.menuItem)
-        .on('click', message)
-        .on('keydown', ({ key }) => closesOnEscape(thread.id, key) ?? (key === 'Enter' || key === ' ' ? message : undefined), { preventDefault: true })
-        .children(label)
-
     const projectPicker = () => {
       const label = model.project === '' ? 'All projects' : ThreadRow.projectLabel(model.project)
       const query = model.projectQuery.trim().toLowerCase()
@@ -1648,40 +1792,82 @@ export const ThreadListNoDeps = ThreadListDef.make({
       )
     }
 
-    /** DSH's marks, each the reader's own: Pin, Mark done, Snooze (an hour, until tomorrow, or Wake), Mark unread. */
-    const markItems = (thread: Thread) => {
-      if (thread.archivedAt !== null) return []
-      const facts = model.facts[thread.id]
-      const mark = (label: string, value: RowMark) => menuItem(thread, label, ThreadListMessage.MarkThread({ threadId: thread.id, mark: value }))
-      return [
-        facts?.pinned === true ? mark('Unpin', 'unpin') : mark('Pin', 'pin'),
-        facts?.done === true ? mark('Not done', 'undone') : mark('Mark done', 'done'),
-        ...((facts?.snoozedUntil ?? null) === null
-          ? [mark('Snooze an hour', 'snooze-hour'), mark('Snooze until tomorrow', 'snooze-tomorrow')]
-          : [mark('Wake', 'wake')]),
-        mark('Mark unread', 'unread'),
+    /**
+     * DSH's row menu, one for the list: the open row's actions with their icons and keys, Snooze › and More › as
+     * submenus. The `⋯` of every row is its trigger (`MenuTrigger`), so the popup floats over the list instead of pushing
+     * its rows down, and focus goes back to that row's `⋯` when it closes.
+     */
+    const rowMenu = () => {
+      const thread = model.threads.find(each => each.id === model.menu) ?? model.hits.find(hit => hit.thread.id === model.menu)?.thread
+      const plan = thread === undefined ? null : rowMenuPlan(thread, model.facts[thread.id])
+      const pick = (value: string) => (thread === undefined ? undefined : rowAction(thread, value))
+      const events = {
+        Picked: ({ value }: { readonly value: string }) => pick(value),
+        Highlighted: () => undefined,
+        RequestedQuery: () => undefined,
+        Settled: () => undefined,
+      }
+      const entry = (menu: RowMenuParts, item: RowMenuEntry) =>
+        menu
+          .item({ element: h.div, value: item.value })
+          .class(styles.menuEntry)
+          .attr('data-row-menu-item', item.value)
+          .children(...entryBody(item))
+      const entryBody = (item: RowMenuEntry) => [
+        h.span.class(iconMasks[item.icon]).attr('aria-hidden', 'true'),
+        h.span.class(classes(styles.menuLabel, truncate)).children(item.label),
+        ...(item.key === undefined ? [] : [h.span.class(styles.menuKey).attr('aria-hidden', 'true').children(item.key)]),
       ]
+      const submenu = (menu: RowMenuParts, name: 'snooze' | 'more', item: RowMenuEntry, entries: ReadonlyArray<RowMenuEntry>) =>
+        Menu(h, {
+          key: `row-menu-${name}`,
+          props: { open: model.submenu === name, items: entries.map(each => ({ value: each.value, label: each.label })), parentItem: item.value },
+          onEmit: {
+            ...events,
+            RequestedOpen: () => ThreadListMessage.OpenedSubmenu({ submenu: name }),
+            RequestedClose: () => ThreadListMessage.ClosedSubmenu(),
+          },
+          view: (sub: RowMenuParts) =>
+            h.div.children(
+              menu
+                .item({ element: sub.submenuTrigger(h.div), value: item.value })
+                .class(styles.menuEntry)
+                .attr('data-row-menu-item', item.value)
+                .children(...entryBody(item), h.span.class(iconMasks.chevron).attr('aria-hidden', 'true')),
+              sub
+                .positioner(h.div.class(styles.menuPositioner))
+                .children(sub.popup(h.div.class(styles.menuPopup)).children(...entries.map(each => entry(sub, each)))),
+            ),
+        })
+      return Menu(h, {
+        key: 'row-menu',
+        props: {
+          open: plan !== null,
+          id: 'thread-row-menu',
+          triggerId: plan === null ? null : `row-actions-${model.menu}`,
+          items: plan === null ? [] : [...plan.main, plan.snooze, plan.more].flatMap(each => (each === null ? [] : [{ value: each.value, label: each.label }])),
+          side: 'bottom',
+          align: 'end',
+        },
+        onEmit: { ...events, RequestedOpen: () => undefined, RequestedClose: () => ThreadListMessage.ClosedRowMenu() },
+        view: (menu: RowMenuParts) =>
+          menu.positioner(h.div.class(styles.menuPositioner)).children(
+            menu
+              .popup(h.div.class(styles.menuPopup))
+              .attr('aria-label', thread === undefined ? 'Thread actions' : `Actions for ${thread.title}`)
+              .children(
+                ...(plan === null
+                  ? []
+                  : [
+                      ...plan.main.map(item => entry(menu, item)),
+                      ...(plan.snooze === null ? [] : [submenu(menu, 'snooze', plan.snooze, plan.snoozeEntries)]),
+                      menu.separator(h.div.class(styles.menuSeparator)),
+                      submenu(menu, 'more', plan.more, plan.moreEntries),
+                    ]),
+              ),
+          ),
+      })
     }
-
-    /** The row's `⋯` menu: the marks, Copy link, Rename (inline), Fork, Archive (Restore on an archived row), Open to the side. */
-    const rowMenu = (thread: Thread) =>
-      h.div
-        .attr('role', 'menu')
-        .attr('aria-label', `Actions for ${thread.title}`)
-        .class(styles.menu)
-        .children(
-          ...markItems(thread),
-          menuItem(thread, 'Copy link', ThreadListMessage.CopyLink({ threadId: thread.id })),
-          menuItem(thread, 'Rename', ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title })),
-          menuItem(thread, 'Fork', ThreadListMessage.ForkThread({ threadId: thread.id })),
-          // An archived thread cannot be archived again: in the Archived view its own way back is Restore.
-          thread.archivedAt === null
-            ? menuItem(thread, 'Archive', ThreadListMessage.ArchiveThread({ threadId: thread.id }))
-            : menuItem(thread, 'Restore', ThreadListMessage.RestoreThread({ threadId: thread.id })),
-          menuItem(thread, 'Open to the side', ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true })),
-          // Permanent, so it is offered only where it can apply and it asks first: one row, never a batch.
-          ...(thread.archivedAt === null ? [] : [menuItem(thread, 'Purge', ThreadListMessage.BeganPurge({ threadId: thread.id, title: thread.title }))]),
-        )
 
     const rowBody = (thread: Thread) => {
       if (model.renaming?.threadId === thread.id)
@@ -1724,9 +1910,10 @@ export const ThreadListNoDeps = ThreadListDef.make({
           )
           .on(
             'keydown',
-            ({ key, meta, ctrl }) =>
+            ({ key, meta, ctrl, alt, shift }) =>
               closesOnEscape(thread.id, key) ??
-              (key === 'Enter' && (meta || ctrl) ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true }) : undefined),
+              (key === 'Enter' && (meta || ctrl) ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true }) : undefined) ??
+              (meta || ctrl || alt || shift ? undefined : rowKey(thread, model.facts[thread.id], key)),
             { preventDefault: true },
           )
           .children(
@@ -1768,6 +1955,11 @@ export const ThreadListNoDeps = ThreadListDef.make({
         .attr('data-open', model.menu === thread.id ? 'true' : 'false')
         .attr('data-thread', thread.id)
         .on('keydown', ({ key }) => (key === 'Escape' && model.menu === thread.id ? ThreadListMessage.ClosedRowMenu() : undefined), { preventDefault: true })
+        // A right click opens the same menu, against the row's `⋯` (DSH's context menu). Archived rows in a batch keep
+        // the browser's own menu: the row has nothing more to offer there.
+        .on('contextmenu', () => (model.renaming?.threadId === thread.id ? undefined : ThreadListMessage.ToggledRowMenu({ threadId: thread.id })), {
+          preventDefault: true,
+        })
         .children(
           h.div.class(styles.rowMain).children(
             // The batch's own control: a real checkbox, so a keyboard and a screen reader reach it, named by the row, and
@@ -1802,30 +1994,23 @@ export const ThreadListNoDeps = ThreadListDef.make({
                           .attr('data-row-done', thread.id)
                           .attr('aria-label', model.facts[thread.id]?.done === true ? `Not done: ${thread.title}` : `Done: ${thread.title}`)
                           .on('click', ThreadListMessage.MarkThread({ threadId: thread.id, mark: model.facts[thread.id]?.done === true ? 'undone' : 'done' }))
-                          .children(model.facts[thread.id]?.done === true ? '↺' : '✓'),
+                          .attr('title', model.facts[thread.id]?.done === true ? 'Not done' : 'Done')
+                          .children(h.span.class(iconMasks.circleCheck).attr('aria-hidden', 'true')),
                       ]),
-                  h.button
-                    .attr('type', 'button')
-                    .class(styles.rowActions)
-                    .attr('aria-label', `Thread actions for ${thread.title}`)
-                    .attr('aria-haspopup', 'menu')
-                    .attr('aria-expanded', model.menu === thread.id ? 'true' : 'false')
-                    .attr('data-row-actions', thread.id)
-                    .ref(rowActionsRef(thread.id))
-                    .on('click', ThreadListMessage.ToggledRowMenu({ threadId: thread.id }))
-                    // Enter, Space and ↓ open it from the keyboard; the default is cancelled so the browser's own
-                    // activation cannot toggle the menu a second time.
-                    .on(
-                      'keydown',
-                      ({ key }) =>
-                        closesOnEscape(thread.id, key) ??
-                        (key === 'Enter' || key === ' ' || key === 'ArrowDown' ? ThreadListMessage.ToggledRowMenu({ threadId: thread.id }) : undefined),
-                      { preventDefault: true },
-                    )
-                    .children('⋯'),
+                  MenuTrigger(h, {
+                    element: h.button
+                      .attr('type', 'button')
+                      .attr('id', `row-actions-${thread.id}`)
+                      .class(classes(styles.rowActions, styles.rowIcon))
+                      .attr('aria-label', `Thread actions for ${thread.title}`)
+                      .attr('title', 'More actions')
+                      .attr('data-row-actions', thread.id)
+                      .ref(rowActionsRef(thread.id)),
+                    props: { open: model.menu === thread.id, popupId: 'thread-row-menu' },
+                    onPress: ThreadListMessage.ToggledRowMenu({ threadId: thread.id }),
+                  }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
                 ]),
           ),
-          ...(model.menu === thread.id ? [rowMenu(thread)] : []),
         )
 
     const hitRow = (hit: ThreadSearchHit) =>
@@ -2131,6 +2316,7 @@ export const ThreadListNoDeps = ThreadListDef.make({
         ...selectionBar(),
         ...batchView(),
         listView(),
+        rowMenu(),
         ...toastView(),
       )
   },

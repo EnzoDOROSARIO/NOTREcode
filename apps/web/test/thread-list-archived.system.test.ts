@@ -57,7 +57,11 @@ describe('the thread list archived view', () => {
           // Archive the second row from its own menu, as a person does: the row leaves, one toast offers Undo.
           const archivedRow = rowOf(page, 'Archived thread')
           yield* Effect.promise(() => archivedRow.locator('[data-row-actions]').click())
-          yield* Effect.promise(() => menuItem(page, 'Archive').click())
+          yield* Effect.promise(() =>
+            menuItem(page, 'More')
+              .click()
+              .then(() => menuItem(page, 'Archive').click()),
+          )
           yield* seeText(page, '#toast', 'Archived “Archived thread”')
           yield* Effect.promise(() => archivedRow.waitFor({ state: 'detached', timeout: 0 }))
           yield* seeText(page, '#threads [data-thread]', 'Kept thread')
@@ -71,7 +75,17 @@ describe('the thread list archived view', () => {
           const actions = rowOf(page, 'Archived thread').locator('[data-row-actions]')
           yield* Effect.promise(() => actions.click())
           yield* Effect.promise(() => menuItem(page, 'Restore').waitFor({ state: 'visible', timeout: 5_000 }))
-          assert.strictEqual(yield* count(page, '#threads [role="menuitem"]'), 6, 'Copy link, Rename, Fork, Restore, Open to the side and Purge')
+          assert.strictEqual(
+            yield* count(page, '#thread-row-menu [role="menuitem"]:visible'),
+            6,
+            'Restore, Purge…, Rename, Show in thread panel, Copy thread link and More',
+          )
+          // The menu floats against the row's `⋯`: placed once its anchor is measured, a frame after it opened.
+          yield* Effect.promise(() =>
+            page.waitForFunction(() => document.getElementById('thread-row-menu')?.parentElement?.style.getPropertyValue('--anchor-width') === '28px', null, {
+              timeout: 5_000,
+            }),
+          )
           yield* paths.shoot(page, 'thread-list-archived-desktop-02-menu.png')
 
           // The filter is in the URL, so a reload comes back to the Archived view rather than to All: the control reads
@@ -115,7 +129,11 @@ describe('the thread list archived view', () => {
 
           // One row archived again, so the phone sees the view with a row in it rather than an empty list.
           yield* Effect.promise(() => rowOf(page, 'Kept thread').locator('[data-row-actions]').click())
-          yield* Effect.promise(() => menuItem(page, 'Archive').click())
+          yield* Effect.promise(() =>
+            menuItem(page, 'More')
+              .click()
+              .then(() => menuItem(page, 'Archive').click()),
+          )
           yield* Effect.promise(() => rowOf(page, 'Kept thread').waitFor({ state: 'detached', timeout: 0 }))
 
           // The same view at 390 px: the filter is the way in, and Restore is on the row's own menu.

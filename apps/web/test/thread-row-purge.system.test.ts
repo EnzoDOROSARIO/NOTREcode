@@ -44,6 +44,8 @@ const openMenuOf = (page: Page, title: string) => Effect.promise(() => rowOf(pag
 const runItem = (page: Page, title: string, name: string) =>
   Effect.gen(function* () {
     yield* openMenuOf(page, title)
+    // DSH's menu keeps Archive under More ›.
+    if (name === 'Archive') yield* Effect.promise(() => menuItem(page, 'More').click())
     yield* Effect.promise(() => menuItem(page, name).click())
   })
 
@@ -88,7 +90,7 @@ describe('purge from an archived row', () => {
           yield* filterTo(setup, 'archived')
           yield* seeText(setup, '#threads [data-thread]', 'Archived thread')
           yield* openMenuOf(setup, 'Archived thread')
-          yield* Effect.promise(() => menuItem(setup, 'Purge').waitFor({ state: 'visible', timeout: 5_000 }))
+          yield* Effect.promise(() => menuItem(setup, 'Purge…').waitFor({ state: 'visible', timeout: 5_000 }))
           yield* paths.shoot(setup, 'g2-thread-purge-desktop-01-menu.png')
           yield* Effect.promise(() => setup.keyboard.press('Escape'))
           yield* filterTo(setup, 'all')
@@ -101,18 +103,18 @@ describe('purge from an archived row', () => {
           // Only an archived row offers Purge: a live row's menu has no such item to press.
           yield* seeText(page, '#threads [data-thread]', 'Kept thread')
           yield* openMenuOf(page, 'Kept thread')
-          assert.strictEqual(yield* Effect.promise(() => menuItem(page, 'Purge').count()), 0, 'a live thread offers no Purge')
+          assert.strictEqual(yield* Effect.promise(() => menuItem(page, 'Purge…').count()), 0, 'a live thread offers no Purge')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
           yield* filterTo(page, 'archived')
           yield* seeText(page, '#threads [data-thread]', 'Archived thread')
           assert.strictEqual(yield* count(page, '#threads [data-thread]'), 2, 'both archived rows are drawn')
           yield* openMenuOf(page, 'Archived thread')
-          yield* Effect.promise(() => menuItem(page, 'Purge').waitFor({ state: 'visible', timeout: 5_000 }))
+          yield* Effect.promise(() => menuItem(page, 'Purge…').waitFor({ state: 'visible', timeout: 5_000 }))
           yield* paths.shoot(page, 'g2-thread-purge-phone-01-menu.png')
 
           // The confirmation names the row it deletes, says what goes with it, and says there is no Undo. Its caret
           // starts on Cancel, never on the control that deletes.
-          yield* Effect.promise(() => menuItem(page, 'Purge').click())
+          yield* Effect.promise(() => menuItem(page, 'Purge…').click())
           yield* seeVisible(page, '#page-dialog')
           const confirmText = yield* Effect.promise(() => page.locator('#page-dialog').innerText())
           assert.match(confirmText, /Archived thread/u, 'the confirmation names the row')
@@ -139,7 +141,7 @@ describe('purge from an archived row', () => {
 
           // Escape is a Cancel too: the question closes and nothing is purged.
           yield* openMenuOf(page, 'Archived thread')
-          yield* Effect.promise(() => menuItem(page, 'Purge').click())
+          yield* Effect.promise(() => menuItem(page, 'Purge…').click())
           yield* seeVisible(page, '#page-dialog')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
           yield* Effect.promise(() => page.locator('#page-dialog').waitFor({ state: 'detached', timeout: 5_000 }))
@@ -147,7 +149,7 @@ describe('purge from an archived row', () => {
 
           // Confirm runs `threads.purge` for that id alone: exactly that row goes, and nothing offers an Undo for it.
           yield* openMenuOf(page, 'Archived thread')
-          yield* Effect.promise(() => menuItem(page, 'Purge').click())
+          yield* Effect.promise(() => menuItem(page, 'Purge…').click())
           yield* seeVisible(page, '#page-dialog')
           assert.strictEqual(yield* focusOnCancel(page), 'page-dialog-cancel', 'asked again in the same page, the caret starts on Cancel again')
           yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
@@ -162,7 +164,7 @@ describe('purge from an archived row', () => {
           // The archived row was restored from another client between the two answers: confirming skips it, so a live
           // thread is never deleted, and the list says what happened instead of pretending it went.
           yield* openMenuOf(page, 'Skipped thread')
-          yield* Effect.promise(() => menuItem(page, 'Purge').click())
+          yield* Effect.promise(() => menuItem(page, 'Purge…').click())
           yield* seeVisible(page, '#page-dialog')
           yield* filterTo(setup, 'archived')
           yield* seeText(setup, '#threads [data-thread]', 'Skipped thread')

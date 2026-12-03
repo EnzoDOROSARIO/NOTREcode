@@ -199,8 +199,11 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Initial 337 500 → 337 600 for DSH's thread list and status bar: measured 337 437 (row menu) → 337 448 (project
  * picker) → 337 469 (account chips, an island) → 337 524 B gz (the shell's status bar region across the window's
  * bottom). The list's facts contract and the chips load lazily; what remains is the list's own view and the region.
+ *
+ * Initial 337 600 → 337 700 for DSH's row menu on ui-kit's Menu (L1): 337 518 → 337 659 B gz, the menu plan, its two
+ * submenus and nine icon masks; ui-kit's Menu itself was already in the initial chunks.
  */
-export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 337_600 } as const
+export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 337_700 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

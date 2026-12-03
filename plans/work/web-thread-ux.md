@@ -199,3 +199,38 @@ purpose: improve's Dismiss (a form: it stores the reason typed), portals' Extend
 no), and workspace-jj's pull request review (a review screen whose Confirm sends exactly the title and body shown, byte
 for byte; a clamped plain-text body cannot promise that). mcp-servers and policies already asked the page dialog; pools
 and compositions have no confirm.
+
+## Thread list (owner, 2026-12-03 00:30; DSH screenshots r2-img2..8)
+
+The rows below compare DSH's sidebar thread list with maocode's after TL1–TL5 and SB1–SB3 (`plans/work/thread-list.md`).
+Every fact is an operation the owning plugin answers; every action is a page command; DSH's call is taken where the owner
+left it open ("not every menu item is required; improve where it makes sense").
+
+| DSH feature (placement) | maocode today | Plan | Slice |
+| ----------------------- | ------------- | ---- | ----- |
+| Search threads, full width, bordered field | ✓ grey filled field | Bordered field like DSH's | L4 |
+| "All projects ▾" picker with search, All / No project / projects | ✓ searchable, projects the list has seen | Add "No project"; read the project list from the server (`threads.projects`), not the loaded pages | L3 |
+| "All threads" filters button → popover: Presets with counts (All threads 1364, Working 2, Done 28), Board, Thread list settings, Sidebar settings | Three selects (sort, group by, show) and a Select threads button | One filters button beside the picker; the popover holds presets with server counts (All, Working, Unread, Done, Archived), sort and group as list settings, Select threads; the selects go. Board and Sidebar settings are the shell's own commands, listed when present | L2 |
+| Sections Pinned / Active / Idle / Done / Archived with a count pill and a chevron, Idle and Done folded | ✓ sections, counts of the loaded page, plain count | Counts from the server (`threads.counts`, each plugin fills its part like the facts); count in a pill | L2, L4 |
+| Row line 1: state glyph (spinner while working, ✓ done, ✕ failed), title, "N notified", age | ✓ (pulse instead of a spinner: DESIGN allows the pulse loop only) | Done rows' title muted, as DSH | L4 |
+| Row line 2: project avatar, live activity ("Running timeout 900…", "Thinking", "Using wait agent"), workspace branch icon, "· 1 job", "2 subagents ⌄" | ✓ avatar, activity, jobs, subagents (counts only) | Host (🖥 machine) on idle rows; the workspace icon when the thread runs in its own workspace; "N subagents ⌄" expands the children under the row | L3 |
+| Subagent threads nested under their parent; "Parent thread unavailable: 6065bf1e (9) — 9 finished" groups orphans in Archived | Child threads listed as top-level rows | `threads.facts` carries the parent (`threads.link`); children nest under the parent's expand, orphans group by missing parent with an Archive-all | L3 |
+| "Empty drafts (4)" group with Archive all | Empty threads are ordinary rows | Threads with no message group at the end, folded, with Archive all | L3 |
+| Current row outlined (border), not filled | Filled `bg-active` | Outline the current row | L4 |
+| Hover: Done (circle-check icon, tooltip) and "…" | ✓ ✓/↺ glyph and ⋯ | Icon buttons with tooltips | L1 |
+| Menu as a floating popover by "…" or right-click, icons and key hints: Unpin P, Done E, Snooze H, Rename, Show in thread panel, Copy thread link, Open in ›, Copy ›, More › | Inline menu that pushes the rows down, text only; snooze as two items | Floating menu (right-click too), icons, key hints that work on the focused row (P, E, H, U), Snooze › submenu, More › submenu | L1 |
+| More ›: @Mention thread, Follow-up in a new thread, Mute ›, Mark unread U, Notify when finished ›, Mark done when idle ›, Move to group ›, Referenced by ›, Export…, Archive | Mark unread, Fork, Archive, Purge (archived) | More ›: @Mention thread (writes the thread token into the composer), Fork ("Follow-up in a new thread" is a fork with the last answer quoted: Fork is maocode's), Mark unread, Export… (`threads.export`), Archive | L1 |
+| Open in ›, Copy › (id, title, markdown) | Open to the side | Open in › = this panel / a new tab (Open to the side); Copy › = link, id, title | L1 |
+| Mute, Notify when finished, Mark done when idle, Move to group, Referenced by | — | `DEFERRED` (plans/31): Mute and notify need inbox per-thread rules; mark-done-when-idle needs a server trigger on turn end; groups are a new concept; referenced-by needs a backlink index | — |
+
+Calls made (DSH's, the owner asleep):
+
+1. The row menu is ui-kit's `Menu` (one for the list, each row's `⋯` its `MenuTrigger`), floating in the top layer; a right click opens it against the row's `⋯`. Main: Pin, Done, Snooze ›, Rename, Show in thread panel, Copy thread link, then More › (Mark unread, Fork, Archive). An archived row leads with its two real actions, Restore and Purge…, and offers no marks.
+2. DSH's "Open in ›" and "Copy ›" fold into Show in thread panel and Copy thread link (maocode opens a thread in this panel or a new one, and its link is the one thing worth copying). @Mention thread and Export… wait: the first needs the list to write into the focused composer (a page command), the second a download path for `threads.export`.
+3. P, E, H and U act on the focused row, as DSH's keys do; H snoozes for an hour.
+
+| Slice | State | Branch | Notes |
+| ----- | ----- | ------ | ----- |
+| L1    | ◐     | `tl-l1-row-menu` | The floating row menu above, with icons and key hints; hover Done is a circle-check icon with its tooltip. `LoadThreadsPage` became a switch: a page read before an archive could land after it and draw the archived row again (`thread-list-archived` failed 2 runs in 6, then 8 of 8 passed). |
+
+Resume here: L2 (filters popover with server counts).
