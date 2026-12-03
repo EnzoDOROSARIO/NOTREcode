@@ -1,5 +1,5 @@
 import type { ModelMessage, ToolSpec, UserAttachment } from '@maocode/models/contracts'
-import { type Message, type MessagePart, ModelRef } from '@maocode/threads/contracts'
+import { type Message, type MessagePart, ModelRef, Quotes } from '@maocode/threads/contracts'
 import { Option, Schema } from 'effect'
 import { StoredContextInjection } from './context-injection.ts'
 import { toolNameOf } from './tools.ts'
@@ -137,6 +137,9 @@ const userText = (message: Message): string | undefined => {
     if (part._tag === 'AttachmentRef') return [`[attached ${part.name ?? part.uri} (${part.mediaType})]`]
     return []
   })
+  // The passages a person quoted with their comments (annotations) follow what they wrote, so the model reads both.
+  const quotes = Quotes.of(message.parts)
+  if (quotes.length > 0) pieces.push(Quotes.prompt(quotes))
   if (pieces.length === 0) return undefined
   const text = pieces.join('\n')
   return message.author.kind === 'agent' ? `[${message.author.id}] ${text}` : text

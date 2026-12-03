@@ -1,0 +1,50 @@
+import { Option, Schema } from 'effect'
+
+/**
+ * The message extension a person's message carries for each passage of the thread it quotes, with what they said about
+ * it (DSH's annotations: select text, Annotate, comment). Every channel reads the same parts: the web timeline draws them
+ * as quote blocks in the sent message, the agent loop gives them to the model as quote + comment, a transcript prints
+ * them. The annotations plugin writes them when a message is sent with draft annotations; any plugin may write one.
+ */
+export const quotePartKind = 'quote'
+
+export const Quote = Schema.Struct({
+  /** The quoted passage, as the person selected it. */
+  text: Schema.String,
+  /** What they said about it; `''` for a bare quote. */
+  comment: Schema.String,
+  /** The message the passage was selected in; `''` when unknown, and a reader then finds the passage by its text. */
+  messageId: Schema.String,
+})
+export type Quote = typeof Quote.Type
+
+const decodeQuote = Schema.decodeUnknownOption(Quote)
+
+interface PartLike {
+  readonly _tag: string
+  readonly kind?: string
+  readonly data?: unknown
+}
+
+/** Every quote a message's parts carry, in order. */
+const of = (parts: ReadonlyArray<PartLike>): ReadonlyArray<Quote> =>
+  parts.flatMap(part => (part._tag === 'Extension' && part.kind === quotePartKind ? Option.toArray(decodeQuote(part.data)) : []))
+
+/** The quotes as the model reads them: each one numbered, the passage as a Markdown quote, then the comment. */
+const prompt = (quotes: ReadonlyArray<Quote>): string =>
+  quotes
+    .map((quote, index) => {
+      const passage = quote.text
+        .split('\n')
+        .map(line => `> ${line}`)
+        .join('\n')
+      const head = `Annotation ${String(index + 1)} on an earlier message of this thread:`
+      return quote.comment === '' ? `${head}\n${passage}` : `${head}\n${passage}\nComment: ${quote.comment}`
+    })
+    .join('\n\n')
+
+/** Reading the quotes a message carries, and wording them for a model. */
+export class Quotes {
+  static readonly of = of
+  static readonly prompt = prompt
+}

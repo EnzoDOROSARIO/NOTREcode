@@ -4,6 +4,7 @@ import { Schema } from 'effect'
 import { ModelChange, ModelRef } from './model-changes.ts'
 
 export { ModelChange, ModelChanges, modelChangePartKind, ModelRef } from './model-changes.ts'
+export { Quote, quotePartKind, Quotes } from './quotes.ts'
 
 export const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const satisfies ReadonlyArray<ParticipantKind>
 
