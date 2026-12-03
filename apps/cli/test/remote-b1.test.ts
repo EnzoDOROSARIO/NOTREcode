@@ -54,11 +54,12 @@ const cases: ReadonlyArray<{ readonly name: string; readonly args: ReadonlyArray
 
 /**
  * The same cases after `mao config set server.port 8081`: a modified setting is where the diff, the one-key detail and
- * the unset reset print their extra lines, so the baseline covers both states.
+ * the unset reset print their extra lines, so the baseline covers both states. The one-key detail prints the layer's
+ * file, inside the temp home, in a row it wraps at the terminal width (`printsRoot`).
  */
-const afterWrite: ReadonlyArray<{ readonly name: string; readonly args: ReadonlyArray<string> }> = [
+const afterWrite: ReadonlyArray<{ readonly name: string; readonly args: ReadonlyArray<string>; readonly printsRoot?: true }> = [
   { name: 'b1-config-diff', args: ['config', 'diff'] },
-  { name: 'b1-config-get-modified', args: ['config', 'get', 'server.port'] },
+  { name: 'b1-config-get-modified', args: ['config', 'get', 'server.port'], printsRoot: true },
   { name: 'b1-config-unset', args: ['config', 'unset', 'server.port'] },
   { name: 'b1-config-unset-again', args: ['config', 'unset', 'server.port'] },
 ]
@@ -79,7 +80,7 @@ describe('B1 config and usage commands keep their hand-written output', () => {
         assert.match(identity.stdout, /^did:key:[A-Za-z0-9]+\nhttp:\/\//u)
         const written = yield* mao(dirs, ['config', 'set', 'server.port', '8081'])
         assert.isTrue(written.success, written.output)
-        for (const each of afterWrite) yield* check(each.name, each.args)
+        for (const each of afterWrite) yield* check(each.name, each.args, {}, { printsRoot: each.printsRoot === true })
         assert.deepStrictEqual(parity.mismatches, [])
       }),
     // Each case boots a full CLI profile in this process: twenty-one boots read the fixture home's SQLite file.

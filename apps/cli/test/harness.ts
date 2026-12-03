@@ -218,6 +218,8 @@ export interface CliRunOptions {
   readonly input?: Queue.Queue<string, Terminal.QuitError> | undefined
   /** Compose only these built-in entry ids (`ProfileBuiltins`): a render baseline pins a fixed, minimal set. */
   readonly builtins?: ReadonlyArray<string>
+  /** The terminal's width (80 when absent): what a command lays its rows out against. */
+  readonly columns?: number | undefined
 }
 
 export interface CliResult {
@@ -236,7 +238,7 @@ export interface CliResult {
  * A line-mode terminal fed from a list: `readLine` returns each line, then fails like a closed stdin. `live` turns it
  * into a queue the test writes to, for a command that asks while it runs (a help session's y / a / n and its stop key).
  */
-const scriptedTerminal = (lines: ReadonlyArray<string>, keepOpen = false, live?: Queue.Queue<string, Terminal.QuitError>) =>
+const scriptedTerminal = (lines: ReadonlyArray<string>, keepOpen = false, live?: Queue.Queue<string, Terminal.QuitError>, columns = 80) =>
   Layer.effect(
     Terminal.Terminal,
     Effect.gen(function* () {
@@ -246,7 +248,7 @@ const scriptedTerminal = (lines: ReadonlyArray<string>, keepOpen = false, live?:
         if (!keepOpen) yield* Queue.fail(queue, new Terminal.QuitError({}))
       }
       return Terminal.make({
-        columns: Effect.succeed(80),
+        columns: Effect.succeed(columns),
         rows: Effect.succeed(24),
         size: Effect.die('not a terminal'),
         readInput: Effect.die('not a terminal'),
@@ -279,7 +281,7 @@ const environment = (options: CliRunOptions) =>
       stdinIsTerminal: Effect.succeed(options.terminal ?? false),
       stdoutIsTerminal: Effect.succeed(options.terminal ?? false),
     }),
-    scriptedTerminal(options.lines ?? [], options.keepOpen ?? false, options.input),
+    scriptedTerminal(options.lines ?? [], options.keepOpen ?? false, options.input, options.columns),
     options.builtins === undefined ? Layer.empty : Layer.succeed(ProfileBuiltins, options.builtins),
     // A recording is compared line for line: its wall clock is the recording's, not how long the machine took.
     (options.env?.MAOCODE_SCREENSHOTS ?? globalThis.process?.env.MAOCODE_SCREENSHOTS) === '1' ? Layer.succeed(Clock.Clock, recordingClock()) : Layer.empty,

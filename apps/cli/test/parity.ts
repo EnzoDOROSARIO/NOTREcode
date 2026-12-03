@@ -81,6 +81,12 @@ const captureMode = Config.option(Config.String('MAOCODE_RENDER_BASELINE')).pipe
   Effect.orElseSucceed(() => ''),
 )
 
+/**
+ * The terminal width at which a row holding the temp root wraps exactly where it would at 80 columns with `<root>` in its
+ * place: the root's length depends on TMPDIR, and the baseline records `<root>`.
+ */
+const widthAsRecorded = (dirs: Scratch) => 80 + dirs.root.length - '<root>'.length
+
 /** Records (`MAOCODE_RENDER_BASELINE=1`) or compares one command's transcript; mismatches are collected, not thrown. */
 export const parityRecorder = (dirs: Scratch, env: Readonly<Record<string, string>> = {}, options: { readonly builtins?: ReadonlyArray<string> } = {}) =>
   Effect.gen(function* () {
@@ -91,12 +97,14 @@ export const parityRecorder = (dirs: Scratch, env: Readonly<Record<string, strin
     yield* fs.makeDirectory(directory, { recursive: true })
     const mismatches: Array<string> = []
     const pinned: Pick<CliRunOptions, 'builtins'> = options.builtins === undefined ? {} : { builtins: options.builtins }
-    const check = (name: string, args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}) =>
+    /** `layout.printsRoot`: the command lays out a row holding the temp root, so it runs at `widthAsRecorded`. */
+    const check = (name: string, args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}, layout: { readonly printsRoot?: boolean } = {}) =>
       Effect.gen(function* () {
         const result: CliResult = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
           args,
+          columns: layout.printsRoot === true ? widthAsRecorded(dirs) : undefined,
           env: { ...env, ...extra },
           ...pinned,
         })
