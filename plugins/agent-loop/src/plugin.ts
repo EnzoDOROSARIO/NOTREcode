@@ -430,6 +430,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         // DSH's `/plan` and `/compact` in the composer's menus.
         contributeUi({
           plugin: 'agent-loop',
+          part: 'commands',
           entries: [
             {
               _tag: 'ComposerCommand',

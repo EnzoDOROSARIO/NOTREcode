@@ -289,10 +289,15 @@ export const uiContributions = defineOperation({
  * Adds a plugin's UI entries to `ui.contributions` (a finalize contribution, like `exposeTools`). Guarded by
  * `whenLoaded`, so a kernel without the layout plugin skips the declaration and still loads the plugin.
  */
-export const contributeUi = (options: { readonly plugin: string; readonly entries: ReadonlyArray<UiContribution> }) =>
+export const contributeUi = (options: {
+  readonly plugin: string
+  readonly entries: ReadonlyArray<UiContribution>
+  /** A second contribution of one plugin names its part, so `before` / `after` naming `ui-<plugin>` stay unambiguous. */
+  readonly part?: string
+}) =>
   whenLoaded(
     contribute(uiContributions).finalize({
-      name: `ui-${options.plugin}`,
+      name: options.part === undefined ? `ui-${options.plugin}` : `ui-${options.plugin}-${options.part}`,
       map: (entries, input) =>
         Effect.succeed([...entries, ...options.entries.filter(entry => input.slot === undefined || (entry._tag === 'SlotItem' && entry.slot === input.slot))]),
     }),
