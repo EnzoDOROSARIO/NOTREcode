@@ -86,6 +86,8 @@ const gitProjectWithRemote = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-git-project-' })
+  // A thread workspace defaults to the sibling `<root>-threads`, which the scoped temporary directory does not cover.
+  yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   const remote = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-git-remote-' }), 'remote.git')
   yield* fs.makeDirectory(remote, { recursive: true })
   yield* git(['init', '--bare', remote], root)
