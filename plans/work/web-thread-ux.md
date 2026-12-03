@@ -113,4 +113,6 @@ Owner review 2026-12-03 (DSH screenshots): three more slices.
 
 | 15    | ◐     | `web-ux-18-plan-row` | Todos/plans at DSH parity: agent-plan's dock item is a full-width row ("Step 2 of 4 · step · time", a drawn disclosure mark) whose steps open in place and push the card down, instead of a pill whose list floated over the composer; the dock stretches its items. With slice 17 (islands read their own params) the row reads the created thread instead of "Plan unavailable — retry". |
 
-Resume here: background jobs and subagents (the live line), then the rail/minimap, the thread automations part; owner answer on Enter = queue or steer; the other plugins' tool views (goals, skills, delegation, questions, memory, artifacts); then queued messages, the `web.thread.toolCalls` setting, "since you left".
+| 16    | ◐     | `web-ux-19-live-work` | Background jobs and subagents at DSH parity: the dock's live line is one row per kind that opens in place, each job with its command, how long it has run and Stop (`processes.stop`), each subagent with its state, Open (its own thread in a tab) and Stop (`agent.interrupt`); Stop asks the page dialog. Missing: a browser shot of a real job (no CLI path sets a job's thread; the scene test covers the rows). |
+
+Resume here: the rail/minimap, the thread automations part; owner answer on Enter = queue or steer; the other plugins' tool views (goals, skills, delegation, questions, memory, artifacts); then queued messages, the `web.thread.toolCalls` setting, "since you left".
