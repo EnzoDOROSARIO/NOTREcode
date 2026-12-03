@@ -394,6 +394,16 @@ export const adminOperations: ReadonlyArray<string> = [
   'vcs.fetch',
   'vcs.push',
   'vcs.undo',
+  // The panel's right-click menu and its drops rewrite the history: owner only, like integrating.
+  'vcs.describe',
+  'vcs.edit',
+  'vcs.new',
+  'vcs.duplicate',
+  'vcs.revert',
+  'vcs.rebase',
+  'vcs.bookmark.set',
+  'vcs.tag.set',
+  'vcs.abandon',
   // Opening a pull request publishes the workspace branch on the forge: a write on a remote repository, and one
   // everyone with repository access sees, so it stays with the owner like integrating.
   'thread.pullRequest.open',

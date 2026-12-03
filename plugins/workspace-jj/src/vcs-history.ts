@@ -1,4 +1,4 @@
-import { contribute, type Contribution, CurrentInvocation, Kernel, withInvocation } from '@maocode/kernel'
+import { contribute, type Contribution, CurrentInvocation, Kernel, type OperationDef, withInvocation } from '@maocode/kernel'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { Effect, Exit, Option, type Path, Schema } from 'effect'
 import { GitCommandFailed } from './command-errors.ts'
@@ -16,7 +16,16 @@ import {
   vcsFetch,
   vcsLog,
   vcsPush,
+  vcsAbandon,
+  vcsBookmarkSet,
+  vcsDescribe,
   vcsDiff,
+  vcsDuplicate,
+  vcsEdit,
+  vcsNew,
+  vcsRebase,
+  vcsRevert,
+  vcsTagSet,
   vcsShow,
   vcsUndo,
 } from './vcs-contracts.ts'
@@ -91,6 +100,13 @@ const remoteRef = (text: string): VcsRef => {
 type Unplaced = Omit<VcsRevision, 'graph'>
 
 const lines = (output: string) => output.split('\n').filter(line => line.trim().length > 0)
+
+/** What every repository write answers, and how it fails: the same for each `vcs.*` write. */
+type WriteOf<T> = T extends OperationDef<infer _Input, infer Output, infer _Error, 'mutation'> ? Output : never
+type ErrorOf<T> = T extends OperationDef<infer _Input, infer _Output, infer Error, 'mutation'> ? Error : never
+
+/** `vcs.rebase`'s `what` as jj's flag. */
+const rebaseFlag = { revision: '-r', source: '-s', branch: '-b' } as const
 
 /** The most patch `vcs.diff` returns, and the most `vcs.show` reads to count lines. */
 const patchBytes = 512 * 1024
@@ -396,6 +412,29 @@ export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencie
           ),
     )
 
+  /**
+   * One jj write the Version control panel's menu or a drop runs, as its own operation: the jj arguments it means, each
+   * value a decoded revision or name after the flag that takes it. A git repository refuses with the way to do it there.
+   */
+  const jjWrite = <I extends { readonly root?: string; readonly thread?: string }>(
+    operation: OperationDef<I, WriteOf<typeof vcsEdit>, ErrorOf<typeof vcsEdit>, 'mutation'>,
+    argsOf: (input: I) => ReadonlyArray<string>,
+  ) =>
+    contribute(operation).impl({
+      name: `vcs-${operation.id.slice('vcs.'.length).replace('.', '-')}`,
+      run: input =>
+        Effect.gen(function* () {
+          const located = yield* locate(input)
+          if (located.vcs === 'git')
+            return yield* new VcsUnsupported({
+              vcs: 'git',
+              message: `${operation.id} rewrites a Jujutsu history; this repository is git.`,
+              hint: 'Run the matching git command in a terminal, or colocate the repository with `jj git init --colocate`.',
+            })
+          return written(located, yield* jj.report(['--color=never', ...argsOf(input)], { cwd: located.root }))
+        }),
+    })
+
   const written = (located: { readonly root: string; readonly vcs: VcsKind }, output: string) => ({ root: located.root, vcs: located.vcs, output })
 
   return [
@@ -473,6 +512,15 @@ export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencie
           return written(located, yield* gitReport(['push', '--no-color', ...branch], located.root))
         }),
     }),
+    jjWrite(vcsDescribe, input => ['describe', '-r', input.revision, '-m', input.message]),
+    jjWrite(vcsEdit, input => ['edit', '-r', input.revision]),
+    jjWrite(vcsNew, input => ['new', '-r', input.revision]),
+    jjWrite(vcsDuplicate, input => ['duplicate', '-r', input.revision]),
+    jjWrite(vcsRevert, input => ['revert', '-r', input.revision, '-o', '@']),
+    jjWrite(vcsRebase, input => ['rebase', rebaseFlag[input.what ?? 'source'], input.revision, '-o', input.onto]),
+    jjWrite(vcsBookmarkSet, input => ['bookmark', 'set', '--allow-backwards', '-r', input.revision, '--', input.name]),
+    jjWrite(vcsTagSet, input => ['tag', 'set', '--allow-move', '-r', input.revision, '--', input.name]),
+    jjWrite(vcsAbandon, input => ['abandon', '-r', input.revision]),
     contribute(vcsUndo).impl({
       name: 'vcs-undo',
       run: input =>

@@ -177,6 +177,39 @@ describe('Version control panel', () => {
             yield* Effect.promise(() => panel.locator('[data-vcs-file="src/graph.ts"] > button').click())
             yield* seeVisible(page, `${panelIn(scope)} [data-vcs-patch="Patch of src/graph.ts"] [data-line="add"]`, 30_000)
             yield* paths.shoot(page, `vcs-history/${viewport.name}-03-patch.png`)
+            if (!phone) {
+              // Owner round 8 (item 3): DSH's right-click menu. Set bookmark… names the trunk's revision, jj writes it.
+              yield* Effect.promise(() => panel.locator('[data-vcs-landmark="trunk"]').click())
+              const trunk = panel.locator('[data-vcs-revision] > button[aria-selected="true"]').first()
+              const at = yield* Effect.promise(async () => {
+                const box = await trunk.boundingBox()
+                return { x: Math.round((box?.x ?? 0) + 120), y: Math.round((box?.y ?? 0) + (box?.height ?? 0) / 2) }
+              })
+              yield* Effect.promise(() => page.mouse.click(at.x, at.y, { button: 'right' }))
+              yield* seeVisible(page, '[data-vcs-row-menu] [data-vcs-menu-item="bookmark"]')
+              // It opens at the pointer, once its positioner has measured where that is.
+              const menuBox = yield* Effect.promise(async () => {
+                const menu = page.locator('[data-vcs-row-menu]:not([data-vcs-row-menu=""])')
+                await page
+                  .waitForFunction(
+                    () => {
+                      const popup = document.querySelector('[data-vcs-row-menu]:not([data-vcs-row-menu=""])')?.getBoundingClientRect()
+                      return popup !== undefined && popup.top > 0
+                    },
+                    undefined,
+                    { timeout: 5_000 },
+                  )
+                  .catch(() => undefined)
+                return await menu.boundingBox()
+              })
+              assert.isAtMost(Math.abs((menuBox?.x ?? 0) - at.x), 24, 'the menu opens at the pointer, horizontally')
+              assert.isAtMost(Math.abs((menuBox?.y ?? 0) - at.y), 24, 'the menu opens at the pointer, vertically')
+              yield* paths.shoot(page, `vcs-history/${viewport.name}-04-row-menu.png`)
+              yield* Effect.promise(() => page.locator('[data-vcs-row-menu] [data-vcs-menu-item="bookmark"]').click())
+              yield* Effect.promise(() => panel.locator('[data-vcs-draft="bookmark"] input').fill('picked-by-menu'))
+              yield* Effect.promise(() => panel.locator('[data-vcs-action="save-draft"]').click())
+              yield* seeVisible(page, `${panelIn(scope)} [data-bookmark="picked-by-menu"]`, 30_000)
+            }
 
             if (phone) {
               // A phone keeps every row a 44 px target and never pans sideways.

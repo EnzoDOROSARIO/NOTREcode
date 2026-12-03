@@ -1,6 +1,23 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Exit, FileSystem, Path } from 'effect'
-import { vcsDiff, vcsFetch, vcsLog, vcsPush, vcsShow, vcsUndo, type VcsRevision } from '../src/vcs-contracts.ts'
+import {
+  vcsAbandon,
+  vcsBookmarkSet,
+  vcsDescribe,
+  vcsDuplicate,
+  vcsEdit,
+  vcsNew,
+  vcsRebase,
+  vcsRevert,
+  vcsTagSet,
+  vcsDiff,
+  vcsFetch,
+  vcsLog,
+  vcsPush,
+  vcsShow,
+  vcsUndo,
+  type VcsRevision,
+} from '../src/vcs-contracts.ts'
 import { initGitRepo, initRepo, services, testGit, workspaceKernel } from './harness.ts'
 
 /**
@@ -150,6 +167,67 @@ describe('vcs history', () => {
         yield* fs.makeDirectory(path.join(root, 'nested', 'deeper'), { recursive: true })
         const nested = yield* kernel.invoke(vcsLog, { root: path.join(root, 'nested', 'deeper'), limit: 1 })
         assert.strictEqual(nested.root, canonical)
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
+    'jj: the menu and drop writes describe, start, duplicate, rebase, bookmark, tag and abandon revisions; git refuses them',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        yield* fs.writeFileString(path.join(root, 'a.txt'), 'a\n')
+        yield* jj.text(['describe', '-m', 'a'], { cwd: root })
+        yield* jj.text(['new', 'main', '-m', 'b'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'b.txt'), 'b\n')
+        // Every revision but jj's root: a head no bookmark names is outside the default view.
+        const read = () => kernel.invoke(vcsLog, { root, revset: '~root()' })
+        const a = byDescription((yield* read()).revisions, 'a')
+        const b = byDescription((yield* read()).revisions, 'b')
+
+        yield* kernel.invoke(vcsDescribe, { root, revision: a.changeId, message: 'a, described' })
+        assert.strictEqual(byDescription((yield* read()).revisions, 'a, described').changeId, a.changeId)
+
+        // Rebase moves b (with its descendants) onto a.
+        yield* kernel.invoke(vcsRebase, { root, revision: b.changeId, onto: a.changeId })
+        const rebased = yield* read()
+        assert.deepStrictEqual(byDescription(rebased.revisions, 'b').parents, [byDescription(rebased.revisions, 'a, described').commitId])
+
+        yield* kernel.invoke(vcsBookmarkSet, { root, name: 'feature', revision: b.changeId })
+        yield* kernel.invoke(vcsTagSet, { root, name: 'v1', revision: a.changeId })
+        const marked = yield* read()
+        assert.deepInclude(byDescription(marked.revisions, 'b').bookmarks, { name: 'feature', remote: null })
+        assert.include(byDescription(marked.revisions, 'a, described').tags, 'v1')
+        // A bookmark moves backwards too, as a drop onto an older revision asks.
+        yield* kernel.invoke(vcsBookmarkSet, { root, name: 'feature', revision: a.changeId })
+        assert.deepInclude(byDescription((yield* read()).revisions, 'a, described').bookmarks, { name: 'feature', remote: null })
+
+        yield* kernel.invoke(vcsDuplicate, { root, revision: b.changeId })
+        assert.strictEqual((yield* read()).revisions.filter(revision => revision.description === 'b').length, 2)
+        yield* kernel.invoke(vcsNew, { root, revision: a.changeId })
+        const started = (yield* read()).revisions.find(revision => revision.workingCopy)
+        assert.deepStrictEqual(started?.parents, [byDescription((yield* read()).revisions, 'a, described').commitId])
+        yield* kernel.invoke(vcsEdit, { root, revision: b.changeId })
+        assert.strictEqual((yield* read()).revisions.find(revision => revision.workingCopy)?.changeId, b.changeId)
+        yield* kernel.invoke(vcsRevert, { root, revision: b.changeId })
+        assert.isDefined((yield* read()).revisions.find(revision => revision.description.startsWith('Revert')))
+
+        // A tag makes a revision immutable in jj: abandoning it is refused with jj's reason; a plain copy goes.
+        const protectedOne = yield* kernel.invoke(vcsAbandon, { root, revision: a.changeId, confirm: true }).pipe(Effect.exit)
+        assert.include(JSON.stringify(protectedOne), 'immutable')
+        const copy = (yield* read()).revisions.find(revision => revision.description === 'b' && revision.changeId !== b.changeId)
+        assert.isDefined(copy)
+        yield* kernel.invoke(vcsAbandon, { root, revision: copy?.changeId ?? '', confirm: true })
+        assert.strictEqual((yield* read()).revisions.filter(revision => revision.description === 'b').length, 1)
+
+        const gitRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-git-' })
+        yield* initGitRepo(gitRoot)
+        const refused = yield* kernel.invoke(vcsEdit, { root: gitRoot, revision: 'HEAD' }).pipe(Effect.exit)
+        assert.isTrue(Exit.isFailure(refused))
+        assert.include(JSON.stringify(refused), 'VcsUnsupported')
       }).pipe(Effect.provide(services)),
     60_000,
   )

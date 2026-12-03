@@ -7,8 +7,10 @@ import { vcsHistoryPanel } from '../src/ui-metadata.ts'
 import VcsHistoryIsland, {
   LoadLog,
   LoadRoots,
+  AskAbandon,
   ReachEnd,
   ReadPatch,
+  RunRewrite,
   ReadFocus,
   RunWrite,
   ShowRevision,
@@ -288,6 +290,60 @@ describe('History panel on Effect UI', () => {
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
       s.send(VcsHistoryMessage.ReachedEnd())
       assert.strictEqual(s.model.limit, 400, 'a whole view reads nothing more')
+    }),
+  )
+
+  it.effect('story: a right click opens the row menu at the pointer; Describe… edits under the row and saves through vcs.describe', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(VcsHistoryNoDeps, {})
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+        .emitted(VcsHistoryEvents.TitleChanged({ title: 'Jujutsu' }))
+        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+        .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
+      s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'mmmmmmmm', x: 200, y: 120 }))
+      assert.deepStrictEqual(s.model.rowMenu, { changeId: 'mmmmmmmm', x: 200, y: 120 })
+      s.send(VcsHistoryMessage.PickedRowAction({ action: 'describe' }))
+      assert.isNull(s.model.rowMenu)
+      assert.deepStrictEqual(s.model.draft, { kind: 'describe', changeId: 'mmmmmmmm', text: 'merge a and b' })
+      s.send(VcsHistoryMessage.TypedDraft({ text: 'merge: a and b, described' }))
+        .send(VcsHistoryMessage.SubmittedDraft())
+        .expectExact(RunRewrite.make({ root, rewrite: { _tag: 'Describe', revision: 'mmmmmmmm', message: 'merge: a and b, described' } }))
+      s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: 'Working copy now at: mmmmmmmm' })).expectExact(
+        LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }),
+      )
+      assert.strictEqual(s.model.notice, 'Working copy now at: mmmmmmmm')
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      // The trunk is immutable: the writes that would rewrite it are off.
+      s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'kkkkkkkk', x: 0, y: 0 }))
+      s.send(VcsHistoryMessage.PickedRowAction({ action: 'bookmark' }))
+      assert.deepStrictEqual(s.model.draft, { kind: 'bookmark', changeId: 'kkkkkkkk', text: '' })
+      s.send(VcsHistoryMessage.SubmittedDraft())
+      assert.strictEqual(s.model.notice, 'Name the bookmark first.')
+    }),
+  )
+
+  it.effect('story: Rebase branch onto… takes the next row pressed; Abandon… asks the page dialog first', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(VcsHistoryNoDeps, {})
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+        .emitted(VcsHistoryEvents.TitleChanged({ title: 'Jujutsu' }))
+        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+        .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
+      s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'aaaaaaaa', x: 0, y: 0 })).send(VcsHistoryMessage.PickedRowAction({ action: 'rebase' }))
+      assert.strictEqual(s.model.picking, 'aaaaaaaa')
+      s.send(VcsHistoryMessage.ClickedRow({ changeId: 'bbbbbbbb' })).expectExact(
+        RunRewrite.make({ root, rewrite: { _tag: 'Rebase', revision: 'aaaaaaaa', onto: 'bbbbbbbb', what: 'branch' } }),
+      )
+      assert.isNull(s.model.picking)
+      s.resolve(RunRewrite, VcsHistoryMessage.RewriteFailed({ problem: { message: 'conflict', hint: '' } }))
+      s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'bbbbbbbb', x: 0, y: 0 }))
+        .send(VcsHistoryMessage.PickedRowAction({ action: 'abandon' }))
+        .expectExact(AskAbandon.make({ changeId: 'bbbbbbbb', label: 'bbbb “fix: b”' }))
+      s.resolve(AskAbandon, VcsHistoryMessage.AnsweredAbandon({ changeId: 'bbbbbbbb', confirmed: true })).expectExact(
+        RunRewrite.make({ root, rewrite: { _tag: 'Abandon', revision: 'bbbbbbbb' } }),
+      )
+      s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).expectHas(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
     }),
   )
 

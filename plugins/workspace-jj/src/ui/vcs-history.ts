@@ -1,6 +1,6 @@
 import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Button } from '@effect/ui-kit'
+import { Button, Menu } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams, PluginUrl } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
@@ -8,9 +8,31 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { inlineError, phoneTargets, settingsNote, srOnly, truncate } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { SelectField } from '@maocode/web-plugin/select-field'
-import { Clock, Effect, Option, Queue, Schema, Stream } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
+import { headerChip } from '@maocode/web-plugin/header-chip'
+import { Clock, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { workspacesList } from '../contracts.ts'
-import { VcsFileChange, VcsKind, VcsLandmark, VcsRevision, vcsDiff, vcsFetch, vcsLog, vcsPush, vcsShow, vcsUndo } from '../vcs-contracts.ts'
+import {
+  VcsFileChange,
+  VcsKind,
+  VcsLandmark,
+  VcsRevision,
+  vcsAbandon,
+  vcsBookmarkSet,
+  vcsDescribe,
+  vcsDiff,
+  vcsDuplicate,
+  vcsEdit,
+  vcsFetch,
+  vcsLog,
+  vcsNew,
+  vcsPush,
+  vcsRebase,
+  vcsRevert,
+  vcsShow,
+  vcsUndo,
+} from '../vcs-contracts.ts'
 import { patchView } from './patch-view.ts'
 import { RevisionRow } from './revision-rows.ts'
 
@@ -86,7 +108,34 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   Patched: { changeId: Schema.String, path: Schema.String, patch: Schema.String, truncated: Schema.Boolean },
   PatchFailed: { changeId: Schema.String, path: Schema.String, problem: Problem },
   ToggledTree: {},
+  /** DSH's right-click menu on a row, at the pointer. */
+  OpenedRowMenu: { changeId: Schema.String, x: Schema.Number, y: Schema.Number },
+  ClosedRowMenu: {},
+  PickedRowAction: { action: Schema.String },
+  /** The inline Describe… and Set bookmark… forms under a row. */
+  TypedDraft: { text: Schema.String },
+  SubmittedDraft: {},
+  CancelledDraft: {},
+  /** Rebase branch onto…: the next row pressed is the destination; Cancel or Escape leaves. */
+  CancelledPick: {},
+  AnsweredAbandon: { changeId: Schema.String, confirmed: Schema.Boolean },
+  Rewrote: { output: Schema.String },
+  RewriteFailed: { problem: Problem },
+  Copied: { id: Schema.String, copied: Schema.Boolean },
 })
+
+/** One history rewrite the menu or a drop asks for, as the `vcs.*` write that runs it. */
+const Rewrite = Schema.Union([
+  Schema.TaggedStruct('Describe', { revision: Schema.String, message: Schema.String }),
+  Schema.TaggedStruct('Edit', { revision: Schema.String }),
+  Schema.TaggedStruct('New', { revision: Schema.String }),
+  Schema.TaggedStruct('Duplicate', { revision: Schema.String }),
+  Schema.TaggedStruct('Revert', { revision: Schema.String }),
+  Schema.TaggedStruct('Abandon', { revision: Schema.String }),
+  Schema.TaggedStruct('Rebase', { revision: Schema.String, onto: Schema.String, what: Schema.Literals(['revision', 'source', 'branch']) }),
+  Schema.TaggedStruct('Bookmark', { name: Schema.String, revision: Schema.String }),
+])
+type Rewrite = typeof Rewrite.Type
 
 /** A patch the panel read: which revision and file (`''` for the whole revision), and its text once it answered. */
 const Patch = Schema.Struct({
@@ -184,6 +233,82 @@ export class ReadPatch extends Command.Service<ReadPatch>()('vcs-history/ReadPat
           Effect.map(diff => VcsHistoryMessage.Patched({ changeId, path, patch: diff.patch, truncated: diff.truncated })),
           Effect.catch(error => Effect.succeed(VcsHistoryMessage.PatchFailed({ changeId, path, problem: problemOf(error) }))),
         )
+    }),
+  )
+}
+
+/** A menu pick or a drop, run as its `vcs.*` write; the answer is what jj printed, or why it refused. */
+export class RunRewrite extends Command.Service<RunRewrite>()('vcs-history/RunRewrite', {
+  args: { root: Schema.String, rewrite: Rewrite },
+  success: VcsHistoryMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const run = (root: string, rewrite: Rewrite) => {
+        switch (rewrite._tag) {
+          case 'Describe':
+            return client.invoke(vcsDescribe, { root, revision: rewrite.revision, message: rewrite.message })
+          case 'Edit':
+            return client.invoke(vcsEdit, { root, revision: rewrite.revision })
+          case 'New':
+            return client.invoke(vcsNew, { root, revision: rewrite.revision })
+          case 'Duplicate':
+            return client.invoke(vcsDuplicate, { root, revision: rewrite.revision })
+          case 'Revert':
+            return client.invoke(vcsRevert, { root, revision: rewrite.revision })
+          case 'Abandon':
+            return client.invoke(vcsAbandon, { root, revision: rewrite.revision, confirm: true })
+          case 'Rebase':
+            return client.invoke(vcsRebase, { root, revision: rewrite.revision, onto: rewrite.onto, what: rewrite.what })
+          case 'Bookmark':
+            return client.invoke(vcsBookmarkSet, { root, name: rewrite.name, revision: rewrite.revision })
+        }
+      }
+      return ({ root, rewrite }: { readonly root: string; readonly rewrite: Rewrite }) =>
+        run(root, rewrite).pipe(
+          Effect.map(written => VcsHistoryMessage.Rewrote({ output: written.output })),
+          Effect.catch(error => Effect.succeed(VcsHistoryMessage.RewriteFailed({ problem: problemOf(error) }))),
+        )
+    }),
+  )
+}
+
+/** Abandon… asks in the page dialog first: the revision leaves the history (Undo brings it back). */
+export class AskAbandon extends Command.Service<AskAbandon>()('vcs-history/AskAbandon', {
+  args: { changeId: Schema.String, label: Schema.String },
+  success: VcsHistoryMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({ changeId, label }: { readonly changeId: string; readonly label: string }) =>
+        askPerson<typeof VcsHistoryMessage.Type>(dialogs, {
+          plugin: 'workspace-jj',
+          title: `Abandon ${label}?`,
+          body: 'It leaves the history and its children move onto its parent. Undo brings it back.',
+          confirmLabel: 'Abandon',
+          tone: 'danger',
+          yes: VcsHistoryMessage.AnsweredAbandon({ changeId, confirmed: true }),
+          no: VcsHistoryMessage.AnsweredAbandon({ changeId, confirmed: false }),
+          busy: message => VcsHistoryMessage.RewriteFailed({ problem: { message, hint: '' } }),
+        })
+    }),
+  )
+}
+
+/** Copy revision ID: the change id onto the clipboard, when the browser allows it. */
+export class CopyId extends Command.Service<CopyId>()('vcs-history/CopyId', { args: { id: Schema.String }, success: VcsHistoryMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ id }: { readonly id: string }) => {
+      const clipboard = globalThis.navigator?.clipboard
+      if (clipboard === undefined) return Effect.succeed(VcsHistoryMessage.Copied({ id, copied: false }))
+      return Effect.promise(() =>
+        clipboard.writeText(id).then(
+          () => true,
+          () => false,
+        ),
+      ).pipe(Effect.map(copied => VcsHistoryMessage.Copied({ id, copied })))
     }),
   )
 }
@@ -380,6 +505,37 @@ const styles = {
   filesTitle: css.class({ fontWeight: 'medium' }),
   segmented: css.class({ display: 'inline-flex', gap: 0.25, '& > [aria-pressed="true"]': { backgroundColor: 'bg-active' } }),
   fold: css.class({ fontSize: 'sm' }),
+  menuEntry: css.class({ '&[aria-disabled="true"]': { opacity: 0.45, cursor: 'default' } }),
+  draft: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, paddingBlock: 1, paddingInline: 2, backgroundColor: 'bg-raised' }),
+  textarea: css.class({
+    minHeight: '88px',
+    paddingInline: 1,
+    paddingBlock: 0.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    color: 'fg',
+    fontFamily: 'mono',
+    fontSize: 'sm',
+    resize: 'vertical',
+    phone: { fontSize: 'base' },
+  }),
+  pick: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    marginInline: 1.5,
+    marginBlock: 0.5,
+    paddingBlock: 0.5,
+    paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'accent',
+    borderRadius: 'md',
+    fontSize: 'sm',
+  }),
   foldSummary: css.class({ cursor: 'pointer', color: 'fg-muted', paddingBlock: 0.5, phone: { minHeight: '44px', display: 'flex', alignItems: 'center' } }),
   fileStatus: css.class({
     flex: 'none',
@@ -446,6 +602,11 @@ const VcsHistoryModel = Schema.Struct({
   patches: Schema.Array(Patch),
   /** Changed files as a folder tree instead of a flat list. */
   tree: Schema.Boolean,
+  rowMenu: Schema.NullOr(Schema.Struct({ changeId: Schema.String, x: Schema.Number, y: Schema.Number })),
+  draft: Schema.NullOr(Schema.Struct({ kind: Schema.Literals(['describe', 'bookmark']), changeId: Schema.String, text: Schema.String })),
+  /** Rebase branch onto…: the revision whose branch moves, until a destination row is pressed. */
+  picking: Schema.NullOr(Schema.String),
+  rewriting: Schema.Boolean,
 })
 type VcsHistoryModel = typeof VcsHistoryModel.Type
 
@@ -632,8 +793,11 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
         .attr('data-empty', String(revision.empty))
         .attr('data-working-copy', String(revision.workingCopy))
         .attr('title', revision.description === '' ? revision.shortId : `${revision.shortId} ${revision.description}`)
+        .attr('data-vcs-picking', model.picking === null ? undefined : String(model.picking === revision.changeId))
         .class(styles.row)
         .on('click', () => VcsHistoryMessage.ClickedRow({ changeId: revision.changeId }))
+        // DSH's right-click menu, opened at the pointer.
+        .on('contextmenu', ({ x, y }) => VcsHistoryMessage.OpenedRowMenu({ changeId: revision.changeId, x, y }), { preventDefault: true })
         .children(
           RevisionRow.graph(h, revision),
           h.span
@@ -648,8 +812,121 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
                 .children(relativeAge(model.now, revision.timestamp)),
             ),
         ),
+      model.draft?.changeId === revision.changeId ? draftForm(h, model, model.draft) : null,
       selected ? detailView(h, model, revision) : [],
     )
+})
+
+/** Describe… and Set bookmark… under their row: the text, Save and Cancel; Escape cancels. */
+const draftForm = VcsHistoryDef.fragment((h, model: VcsHistoryModel, draft: NonNullable<VcsHistoryModel['draft']>) => {
+  const describe = draft.kind === 'describe'
+  const typed = ({ value }: { readonly value: string }) => VcsHistoryMessage.TypedDraft({ text: value })
+  const escape = ({ key }: { readonly key: string }) => (key === 'Escape' ? VcsHistoryMessage.CancelledDraft() : undefined)
+  const field = describe
+    ? h.textarea
+        .attr('rows', '4')
+        .attr('aria-label', 'Description')
+        .attr('autofocus', '')
+        .class(styles.textarea)
+        .value(draft.text)
+        .on('input', typed)
+        .on('keydown', escape)
+    : h.input
+        .attr('type', 'text')
+        .attr('aria-label', 'Bookmark name')
+        .attr('placeholder', 'Bookmark name')
+        .attr('autofocus', '')
+        .class(styles.field)
+        .value(draft.text)
+        .on('input', typed)
+        .on('keydown', escape)
+  return h.form
+    .attr('data-vcs-draft', draft.kind)
+    .class(styles.draft)
+    .on('submit', () => VcsHistoryMessage.SubmittedDraft())
+    .children(
+      field,
+      h.span.class(styles.detailActions).children(
+        Button(h, { props: { type: 'submit', disabled: model.rewriting } })
+          .attr('data-vcs-action', 'save-draft')
+          .class(buttonClasses.primarySm)
+          .children(describe ? 'Save description' : 'Set bookmark'),
+        Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.CancelledDraft() })
+          .attr('data-vcs-action', 'cancel-draft')
+          .class(buttonClasses.secondarySm)
+          .children('Cancel'),
+      ),
+    )
+})
+
+/** DSH's row menu. Writes need Jujutsu and a mutable revision; each that cannot run says why it is off. */
+const rowMenuEntries = (log: Log, revision: VcsRevision) => {
+  const jj = log.vcs === 'jj'
+  const mutable = jj && !revision.immutable
+  return [
+    [
+      { value: 'full-diff', label: 'Show full diff', disabled: false },
+      { value: 'focus', label: 'Focus history leading here', disabled: !jj },
+    ],
+    [
+      { value: 'describe', label: 'Describe…', disabled: !mutable },
+      { value: 'edit', label: 'Edit this change', disabled: !mutable },
+      { value: 'new', label: 'New change here', disabled: !jj },
+      { value: 'duplicate', label: 'Duplicate', disabled: !jj },
+      { value: 'revert', label: 'Revert onto @', disabled: !jj },
+      { value: 'rebase', label: 'Rebase branch onto…', disabled: !mutable },
+      { value: 'bookmark', label: 'Set bookmark…', disabled: !jj },
+    ],
+    [
+      { value: 'copy', label: 'Copy revision ID', disabled: false },
+      { value: 'abandon', label: 'Abandon…', disabled: !mutable },
+    ],
+  ] as const
+}
+
+const rowMenu = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
+  const open = model.rowMenu
+  const log = model.log
+  const revision = open === null ? undefined : log?.revisions.find(each => each.changeId === open.changeId)
+  const groups = log === null || revision === undefined ? [] : rowMenuEntries(log, revision)
+  return Menu(h, {
+    key: 'vcs-row-menu',
+    props: {
+      open: groups.length > 0,
+      items: groups.flat().map(entry => ({ value: entry.value, label: entry.label, disabled: entry.disabled })),
+      anchor: { x: open?.x ?? 0, y: open?.y ?? 0, width: 0, height: 0 },
+      side: 'bottom',
+      align: 'start',
+    },
+    onEmit: {
+      Picked: ({ value }) => VcsHistoryMessage.PickedRowAction({ action: value }),
+      Highlighted: () => undefined,
+      RequestedQuery: () => undefined,
+      Settled: () => undefined,
+      RequestedOpen: () => undefined,
+      RequestedClose: () => VcsHistoryMessage.ClosedRowMenu(),
+    },
+    view: menu =>
+      menu.positioner(h.div.class(headerChip.positioner)).children(
+        menu
+          .popup(h.div.class(headerChip.popup))
+          .attr('data-vcs-row-menu', revision?.changeId ?? '')
+          .attr('aria-label', revision === undefined ? 'Revision actions' : `Actions for ${revision.shortId}`)
+          .children(
+            ...groups.flatMap((group, index) => [
+              index === 0 ? null : h.div.class(headerChip.separator),
+              ...group.map(entry =>
+                menu
+                  .item({ element: h.div, value: entry.value })
+                  .class(headerChip.entry, styles.menuEntry)
+                  .attr('data-vcs-menu-item', entry.value)
+                  .attr('aria-disabled', entry.disabled ? 'true' : undefined)
+                  .children(entry.label),
+              ),
+            ]),
+          ),
+      ),
+  })
 })
 
 const writeLabel = { fetch: 'Fetch', push: 'Push', undo: 'Undo' } satisfies Record<Write, string>
@@ -792,6 +1069,49 @@ const vcsTitle = { jj: 'Jujutsu', git: 'Git' } satisfies Record<typeof VcsKind.T
 
 type Step = Component.Step<VcsHistoryModel, typeof VcsHistoryMessage.Type, IslandEvents, any, any>
 
+/** Runs one rewrite, once at a time: a second pick while jj works waits for its answer. */
+const rewrite = (step: Step, root: string, change: Rewrite): Step =>
+  step.model.rewriting ? step : step.evolve({ rewriting: true, notice: '', problem: null }).run(RunRewrite.make({ root, rewrite: change }))
+
+/** What a pick in the row menu does: a read, a form under the row, a pick of the destination, or a write. */
+const rowAction = (step: Step, root: string, revision: VcsRevision, action: string): Step => {
+  const changeId = revision.changeId
+  switch (action) {
+    case 'full-diff':
+      return step
+        .evolve({ selected: changeId, detail: null, detailProblem: null, patches: [{ changeId, path: '', patch: null, truncated: false, problem: null }] })
+        .run(ShowRevision.make({ root, changeId }), ReadPatch.make({ root, changeId, path: '' }))
+    case 'focus': {
+      const revset = `::${changeId}`
+      return step
+        .evolve({ revset, filtering: true, loading: true })
+        .run(LoadLog.make({ root: step.model.root, revset, hideEmpty: step.model.hideEmpty, limit: step.model.limit }))
+    }
+    case 'describe': {
+      const whole = step.model.detail?.changeId === changeId ? step.model.detail.description : revision.description
+      return step.evolve({ draft: { kind: 'describe', changeId, text: whole } })
+    }
+    case 'bookmark':
+      return step.evolve({ draft: { kind: 'bookmark', changeId, text: '' } })
+    case 'rebase':
+      return step.evolve({ picking: changeId, notice: '' })
+    case 'copy':
+      return step.run(CopyId.make({ id: changeId }))
+    case 'abandon':
+      return step.run(AskAbandon.make({ changeId, label: revision.description === '' ? revision.shortId : `${revision.shortId} “${revision.description}”` }))
+    case 'edit':
+      return rewrite(step, root, { _tag: 'Edit', revision: changeId })
+    case 'new':
+      return rewrite(step, root, { _tag: 'New', revision: changeId })
+    case 'duplicate':
+      return rewrite(step, root, { _tag: 'Duplicate', revision: changeId })
+    case 'revert':
+      return rewrite(step, root, { _tag: 'Revert', revision: changeId })
+    default:
+      return step
+  }
+}
+
 /**
  * Selects the revision the panel was opened on, reads it and scrolls to it. One the current view leaves out reads the
  * revisions around it instead (the Filter shows that revset); a revision that view still lacks says so.
@@ -837,6 +1157,10 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       limit: pageSize,
       patches: [],
       tree: false,
+      rowMenu: null,
+      draft: null,
+      picking: null,
+      rewriting: false,
     }).run(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: pageSize }), LoadRoots.make(), ReadFocus.make()),
   update: {
     Loaded: ($, { log, now }) => {
@@ -861,6 +1185,11 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       ),
     ClickedRow: ($, { changeId }) => {
       const root = $.model.log?.root
+      const picking = $.model.picking
+      if (picking !== null && root !== undefined)
+        return picking === changeId
+          ? $.evolve({ picking: null, notice: 'A branch cannot be rebased onto itself: pick another revision.' })
+          : rewrite($, root, { _tag: 'Rebase', revision: picking, onto: changeId, what: 'branch' }).evolve({ picking: null })
       if ($.model.selected === changeId || root === undefined) return $.evolve({ selected: null, detail: null, detailProblem: null, patches: [] })
       return $.evolve({ selected: changeId, detail: null, detailProblem: null, patches: [] }).run(ShowRevision.make({ root, changeId }))
     },
@@ -907,6 +1236,40 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
     PatchFailed: ($, { changeId, path, problem }) =>
       $.evolve({ patches: $.model.patches.map(open => (open.changeId === changeId && open.path === path ? { ...open, problem } : open)) }),
     ToggledTree: $ => $.evolve({ tree: !$.model.tree }),
+    OpenedRowMenu: ($, { changeId, x, y }) => $.evolve({ rowMenu: { changeId, x, y } }),
+    ClosedRowMenu: $ => $.evolve({ rowMenu: null }),
+    PickedRowAction: ($, { action }) => {
+      const changeId = $.model.rowMenu?.changeId
+      const log = $.model.log
+      const closed = $.evolve({ rowMenu: null })
+      const revision = log?.revisions.find(each => each.changeId === changeId)
+      if (log === null || revision === undefined) return closed
+      return rowAction(closed, log.root, revision, action)
+    },
+    TypedDraft: ($, { text }) => ($.model.draft === null ? $.evolve({}) : $.evolve({ draft: { ...$.model.draft, text } })),
+    CancelledDraft: $ => $.evolve({ draft: null }),
+    SubmittedDraft: $ => {
+      const draft = $.model.draft
+      const root = $.model.log?.root
+      if (draft === null || root === undefined) return $.evolve({})
+      if (draft.kind === 'bookmark' && draft.text.trim() === '') return $.evolve({ notice: 'Name the bookmark first.' })
+      const step = $.evolve({ draft: null })
+      return draft.kind === 'describe'
+        ? rewrite(step, root, { _tag: 'Describe', revision: draft.changeId, message: draft.text })
+        : rewrite(step, root, { _tag: 'Bookmark', name: draft.text.trim(), revision: draft.changeId })
+    },
+    CancelledPick: $ => $.evolve({ picking: null }),
+    AnsweredAbandon: ($, { changeId, confirmed }) => {
+      const root = $.model.log?.root
+      return !confirmed || root === undefined ? $.evolve({}) : rewrite($, root, { _tag: 'Abandon', revision: changeId })
+    },
+    Rewrote: ($, { output }) =>
+      $.evolve({ rewriting: false, loading: true, notice: output === '' ? 'Done' : output }).run(
+        LoadLog.make({ root: $.model.root, revset: $.model.revset, hideEmpty: $.model.hideEmpty, limit: $.model.limit }),
+      ),
+    RewriteFailed: ($, { problem }) => $.evolve({ rewriting: false, problem }),
+    Copied: ($, { id, copied }) =>
+      copied ? $.evolve({ notice: `Copied ${id}` }) : $.evolve({ problem: { message: 'The browser refused the clipboard here.', hint: id } }),
     ToggledEmpty: $ => {
       const hideEmpty = !$.model.hideEmpty
       return $.evolve({ hideEmpty, loading: true }).run(LoadLog.make({ root: $.model.root, revset: $.model.revset, hideEmpty, limit: $.model.limit }))
@@ -972,6 +1335,21 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
         model.notice === '' ? [] : h.p.attr('role', 'status').attr('data-vcs-notice', '').class(styles.status).children(model.notice),
         chipsRow(h, model),
         fields(h, model),
+        model.picking === null
+          ? null
+          : h.div
+              .attr('role', 'status')
+              .attr('data-vcs-pick', model.picking)
+              .class(styles.pick)
+              .on('keydown', ({ key }) => (key === 'Escape' ? VcsHistoryMessage.CancelledPick() : undefined))
+              .children(
+                h.span.children(`Press the revision to rebase ${model.picking.slice(0, 8)}'s branch onto.`),
+                Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.CancelledPick() })
+                  .attr('data-vcs-action', 'cancel-pick')
+                  .class(buttonClasses.secondarySm)
+                  .children('Cancel'),
+              ),
+        rowMenu(h, model),
         log === null
           ? h.p.class(styles.status).children(model.loading ? 'Reading the history…' : '')
           : h.ul
@@ -999,7 +1377,20 @@ export const VcsHistoryEvents = IslandEvents
 
 /** The History panel on Effect UI: its Commands read and write through the page's own connection. */
 export const VcsHistory = VcsHistoryNoDeps.pipe(
-  Component.provide([LoadLog.layer, LoadRoots.layer, ReadFocus.layer, ShowRevision.layer, ReadPatch.layer, RunWrite.layer], { local: true }),
+  Component.provide(
+    [
+      LoadLog.layer,
+      LoadRoots.layer,
+      ReadFocus.layer,
+      ShowRevision.layer,
+      ReadPatch.layer,
+      RunWrite.layer,
+      RunRewrite.layer,
+      CopyId.layer,
+      AskAbandon.layer.pipe(Layer.provide(PageDialog.layer)),
+    ],
+    { local: true },
+  ),
 )
 
 export default {

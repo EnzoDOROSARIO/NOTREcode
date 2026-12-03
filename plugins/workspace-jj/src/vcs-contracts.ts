@@ -220,4 +220,133 @@ export const vcsDiff = defineOperation({
   error: VcsError,
 })
 
-export const vcsOperations = [vcsLog, vcsShow, vcsDiff, vcsFetch, vcsPush, vcsUndo] as const
+/** A name a bookmark or a tag takes: what jj accepts, never a flag. */
+const RefName = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200), Schema.isPattern(/^[^-\s][^\s]*$/)).annotate({
+  description: 'A bookmark or tag name, such as `main` or `v1.2`.',
+})
+
+const OneRevision = Schema.Struct({ root: Root, thread: Thread, revision: RevisionRef })
+
+/** DSH's Describe…: a revision's whole description, replaced. */
+export const vcsDescribe = defineOperation({
+  id: 'vcs.describe',
+  kind: 'mutation',
+  description: `Replaces the description of one jj revision (\`jj describe\`); \`vcs.undo\` reverts it. ${mutates}`,
+  input: Schema.Struct({
+    root: Root,
+    thread: Thread,
+    revision: RevisionRef,
+    message: Schema.String.check(Schema.isMaxLength(20_000)).annotate({ description: 'The whole new description; an empty one clears it.' }),
+  }),
+  output: WriteOutput,
+  error: VcsError,
+})
+
+/** DSH's Edit this change: the working copy moves onto the revision itself. */
+export const vcsEdit = defineOperation({
+  id: 'vcs.edit',
+  kind: 'mutation',
+  description: `Makes one jj revision the working copy, so file edits amend it (\`jj edit\`); \`vcs.undo\` moves back. ${mutates}`,
+  input: OneRevision,
+  output: WriteOutput,
+  error: VcsError,
+})
+
+/** DSH's New change here: an empty child the working copy moves to. */
+export const vcsNew = defineOperation({
+  id: 'vcs.new',
+  kind: 'mutation',
+  description: `Starts an empty jj revision on top of one revision and moves the working copy to it (\`jj new\`). ${mutates}`,
+  input: OneRevision,
+  output: WriteOutput,
+  error: VcsError,
+})
+
+/** DSH's Duplicate: a copy of the revision beside it, on the same parents. */
+export const vcsDuplicate = defineOperation({
+  id: 'vcs.duplicate',
+  kind: 'mutation',
+  description: `Copies one jj revision onto the same parents (\`jj duplicate\`); the original stays. ${mutates}`,
+  input: OneRevision,
+  output: WriteOutput,
+  error: VcsError,
+})
+
+/** DSH's Revert onto @: a new revision that undoes this one's changes, on top of the working copy. */
+export const vcsRevert = defineOperation({
+  id: 'vcs.revert',
+  kind: 'mutation',
+  description: `Adds a revision that undoes one jj revision's changes, on top of the working copy (\`jj revert -o @\`). ${mutates}`,
+  input: OneRevision,
+  output: WriteOutput,
+  error: VcsError,
+})
+
+/** DSH's Rebase branch onto… and a dropped revision: what moves is the revision, it with its descendants, or its whole branch. */
+export const vcsRebase = defineOperation({
+  id: 'vcs.rebase',
+  kind: 'mutation',
+  description: `Moves jj revisions onto another (\`jj rebase\`): \`revision\` alone (its children stay on its parent), \`source\` it with its descendants, or \`branch\` every revision of its branch not on the destination. Conflicts stay recorded in the revisions. ${mutates}`,
+  input: Schema.Struct({
+    root: Root,
+    thread: Thread,
+    revision: RevisionRef,
+    onto: RevisionRef,
+    what: Schema.optionalKey(Schema.Literals(['revision', 'source', 'branch'])).annotate({ description: 'What moves; default `source`.' }),
+  }),
+  output: WriteOutput,
+  error: VcsError,
+})
+
+/** DSH's Set bookmark… and a dropped bookmark: creates the bookmark or moves it, backwards and sideways too. */
+export const vcsBookmarkSet = defineOperation({
+  id: 'vcs.bookmark.set',
+  kind: 'mutation',
+  description: `Creates a jj bookmark on one revision or moves it there, also backwards or sideways (\`jj bookmark set --allow-backwards\`). ${mutates}`,
+  input: Schema.Struct({ root: Root, thread: Thread, name: RefName, revision: RevisionRef }),
+  output: WriteOutput,
+  error: VcsError,
+})
+
+/** A dropped tag: creates the tag or moves it (`jj tag set --allow-move`). */
+export const vcsTagSet = defineOperation({
+  id: 'vcs.tag.set',
+  kind: 'mutation',
+  description: `Creates a jj tag on one revision or moves it there (\`jj tag set --allow-move\`). ${mutates}`,
+  input: Schema.Struct({ root: Root, thread: Thread, name: RefName, revision: RevisionRef }),
+  output: WriteOutput,
+  error: VcsError,
+})
+
+/** DSH's Abandon…: the revision leaves the history, its children move onto its parent. */
+export const vcsAbandon = defineOperation({
+  id: 'vcs.abandon',
+  kind: 'mutation',
+  description: `Abandons one jj revision: it leaves the history and its children move onto its parent (\`jj abandon\`); \`vcs.undo\` brings it back. Requires \`confirm: true\`. ${mutates}`,
+  input: Schema.Struct({
+    root: Root,
+    thread: Thread,
+    revision: RevisionRef,
+    confirm: Schema.Literal(true).annotate({ description: 'Required: abandoning rewrites the history.' }),
+  }),
+  output: WriteOutput,
+  error: VcsError,
+})
+
+export const vcsOperations = [
+  vcsLog,
+  vcsShow,
+  vcsDiff,
+  vcsFetch,
+  vcsPush,
+  vcsUndo,
+  vcsDescribe,
+  vcsEdit,
+  vcsNew,
+  vcsDuplicate,
+  vcsRevert,
+  vcsRebase,
+  vcsBookmarkSet,
+  vcsTagSet,
+  vcsAbandon,
+] as const
