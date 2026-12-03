@@ -7,7 +7,9 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
-import { Effect, Schema } from 'effect'
+import { Effect, Layer, Schema } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { KindReport, Leftover, leftoversList, leftoversRemove, Outcome } from '../contracts.ts'
 
 /**
@@ -59,6 +61,29 @@ export class LoadLeftovers extends Command.Service<LoadLeftovers>()('leftovers/L
  * `leftovers.remove`, one id at a time: it is the destructive call, so the page only ever sends the id a person
  * confirmed, with `confirm: true`, and draws the owner's answer per id instead of assuming the removal happened.
  */
+/** Removal asks a person first, in the page dialog: a yes is `Confirmed`, the one call with the one id asked about. */
+export class AskRemove extends Command.Service<AskRemove>()('leftovers/AskRemove', {
+  args: { body: Schema.String },
+  success: LeftoversMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({ body }: { readonly body: string }) =>
+        askPerson<typeof LeftoversMessage.Type>(dialogs, {
+          plugin: 'leftovers',
+          title: 'Remove this leftover? This cannot be undone.',
+          body,
+          confirmLabel: 'Remove',
+          tone: 'danger',
+          yes: LeftoversMessage.Confirmed(),
+          no: LeftoversMessage.Cancelled(),
+          busy: message => LeftoversMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
 export class RemoveLeftovers extends Command.Service<RemoveLeftovers>()('leftovers/Remove', {
   args: { ids: Schema.Array(Schema.String) },
   success: LeftoversMessage,
@@ -115,19 +140,6 @@ const styles = {
   // Why the owner refuses, in the owner's words: never hidden behind a tooltip, never shortened.
   blocker: css.class({ margin: 0, fontSize: '2xs', color: 'danger-ink', overflowWrap: 'anywhere' }),
   when: css.class({ flex: '0 0 auto', fontFamily: 'mono', fontSize: '2xs', color: 'fg-muted' }),
-  confirm: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1.5,
-    padding: 2,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'danger',
-    borderRadius: 'md',
-  }),
-  confirmTitle: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'medium' }),
-  confirming: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, paddingInline: 1.5, listStyle: 'disc' }),
-  confirmLine: css.class({ fontSize: '2xs', color: 'fg-muted', overflowWrap: 'anywhere' }),
   actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap' }),
   outcomes: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
   outcome: css.class({ margin: 0, fontSize: '2xs', overflowWrap: 'anywhere' }),
@@ -206,7 +218,13 @@ export const LeftoversNoDeps = LeftoversDef.make({
     // The preview the removal asked from is stale the moment it answers: one re-read, and the outcome stays visible.
     Removed: ($, { outcomes }) => $.evolve({ outcomes: [...outcomes], pending: null, busy: false, error: '' }).run(LoadLeftovers.make()),
     Failed: ($, { message }) => $.evolve({ error: message, busy: false, pending: null }),
-    Asked: ($, { id }) => $.evolve({ pending: id, error: '' }),
+    Asked: ($, { id }) => {
+      const item = $.model.items.find(each => each.id === id)
+      if (item === undefined) return $.evolve({})
+      // One row, named with its detail: what goes is what a person read before pressing.
+      const body = [`${item.title} — ${item.detail}`, item.blocker].filter(line => line !== null).join('\n')
+      return $.evolve({ pending: id, error: '' }).run(AskRemove.make({ body }))
+    },
     Cancelled: $ => $.evolve({ pending: null }),
     Confirmed: $ => ($.model.pending === null ? $.evolve({ busy: false }) : $.evolve({ busy: true }).run(RemoveLeftovers.make({ ids: [$.model.pending] }))),
     Refreshed: $ => $.evolve({ busy: true, error: '' }).run(LoadLeftovers.make()),
@@ -215,7 +233,6 @@ export const LeftoversNoDeps = LeftoversDef.make({
     const groups = groupsOf(model.items)
     const removable = model.items.filter(item => item.removable)
     const unread = model.kinds.filter(kind => kind.state !== 'ok' || kind.message !== null)
-    const pending = model.pending === null ? undefined : model.items.find(item => item.id === model.pending)
     const row = (item: Leftover) =>
       h.li
         .key(item.id)
@@ -253,33 +270,6 @@ export const LeftoversNoDeps = LeftoversDef.make({
             .children(model.busy ? 'Refreshing…' : 'Refresh'),
         ),
         model.error === '' ? [] : h.p.attr('role', 'alert').class(classes(settingsNote, inlineError)).children(model.error),
-        // One row, named with its detail: what goes is what a person read before pressing.
-        pending === undefined
-          ? []
-          : h.div
-              .attr('data-leftovers-confirm', '')
-              .attr('role', 'group')
-              .attr('aria-label', `Remove ${pending.title}`)
-              .class(styles.confirm)
-              .children(
-                h.p.class(styles.confirmTitle).children('Remove this leftover? This cannot be undone.'),
-                h.ul
-                  .class(styles.confirming)
-                  .children(
-                    h.li.key(pending.id).class(styles.confirmLine).children(`${pending.title} — ${pending.detail}`),
-                    pending.blocker === null ? [] : h.li.class(styles.confirmLine).children(pending.blocker),
-                  ),
-                h.div.class(styles.actions).children(
-                  Button(h, { props: { disabled: model.busy }, onPress: LeftoversMessage.Cancelled() })
-                    .attr('data-leftovers-confirm-action', 'cancel')
-                    .class(buttonClasses.ghostSm)
-                    .children('Cancel'),
-                  Button(h, { props: { disabled: model.busy }, onPress: LeftoversMessage.Confirmed() })
-                    .attr('data-leftovers-confirm-action', 'remove')
-                    .class(buttonClasses.danger)
-                    .children(model.busy ? 'Removing…' : 'Remove 1'),
-                ),
-              ),
         model.outcomes.length === 0
           ? []
           : h.div.class(styles.outcomes).children(
@@ -341,7 +331,9 @@ export const LeftoversNoDeps = LeftoversDef.make({
 })
 
 /** The section on Effect UI: every read and the removal go through the page's own connection, as the kernel checks it. */
-export const Leftovers = LeftoversNoDeps.pipe(Component.provide([LoadLeftovers.layer, RemoveLeftovers.layer]))
+export const Leftovers = LeftoversNoDeps.pipe(
+  Component.provide([LoadLeftovers.layer, RemoveLeftovers.layer, AskRemove.layer.pipe(Layer.provide(PageDialog.layer))]),
+)
 
 /** What the section tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
 export const LeftoversEvents = IslandEvents

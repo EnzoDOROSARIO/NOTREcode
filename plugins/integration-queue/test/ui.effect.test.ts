@@ -11,7 +11,7 @@ import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Path } from 'effect'
 import type { IntegrationEntry } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
-import { CancelIntegration, LoadQueue, QueueMessage, QueueNoDeps } from '../src/ui/queue.ts'
+import { AskCancel, CancelIntegration, LoadQueue, QueueMessage, QueueNoDeps } from '../src/ui/queue.ts'
 import Island from '../src/ui/queue.ts'
 
 /**
@@ -196,24 +196,16 @@ describe('Landing queue on Effect UI', () => {
     Effect.gen(function* () {
       const queued = three[1]!
       const s = yield* opened(three)
-      s.expect(Locator.attr('data-queue-confirm', queued.id))
-        .toBeAbsent()
-        .click(inEntry(queued.id, Locator.attr('data-queue-action', 'cancel')))
-        // Asking: the confirmation is drawn, and nothing was sent — no `expectExact` step here is the point.
-        .expect(Locator.attr('data-queue-confirm', queued.id))
-        .toExist()
-        .expect(Locator.attr('data-queue-action', 'confirm-cancel'))
-        .toHaveText('Cancel the entry')
-        .expect(inEntry(queued.id, Locator.attr('data-queue-action', 'cancel')))
-        .toBeAbsent()
-      // Keeping it puts the row back without a call.
-      s.click(Locator.attr('data-queue-action', 'keep'))
-        .expect(Locator.attr('data-queue-confirm', queued.id))
-        .toBeAbsent()
+      s.click(inEntry(queued.id, Locator.attr('data-queue-action', 'cancel')))
+        // Asking a person in the page dialog: nothing was sent.
+        .expectExact(AskCancel.make({ id: queued.id }))
+      // Keeping it sends nothing and says so.
+      s.resolve(AskCancel, QueueMessage.ClickedKeep())
+        .expectNone()
         .expect(Locator.attr('id', 'queue-notice'))
         .toHaveText('Kept: the entry is still in the queue.')
         .click(inEntry(queued.id, Locator.attr('data-queue-action', 'cancel')))
-        .click(Locator.attr('data-queue-action', 'confirm-cancel'))
+        .resolve(AskCancel, QueueMessage.ConfirmedCancel({ id: queued.id }))
         // One call, with the id the row names: a second would fail the exactness.
         .expectExact(CancelIntegration.make({ id: queued.id }))
         .resolve(CancelIntegration, QueueMessage.Cancelled({ entry: { ...queued, status: 'cancelled', settledAt: queuedAt + 3_600_000 } }))
@@ -259,15 +251,15 @@ describe('Landing queue on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: two panels keep their own confirmation, so one arms without the other (writing plugins, rule 7)', () =>
+  it.effect('scene: two panels keep their own question, so one asks without the other (writing plugins, rule 7)', () =>
     Effect.gen(function* () {
       const queued = three[1]!
       const one = yield* opened(three)
       const two = yield* opened(three)
-      one.click(inEntry(queued.id, Locator.attr('data-queue-action', 'cancel')))
-      one.expect(Locator.attr('data-queue-confirm', queued.id)).toExist()
-      two.expect(Locator.attr('data-queue-confirm', queued.id)).toBeAbsent()
+      one.click(inEntry(queued.id, Locator.attr('data-queue-action', 'cancel'))).expectExact(AskCancel.make({ id: queued.id }))
+      two.expectNone()
       two.expect(inEntry(queued.id, Locator.attr('data-queue-action', 'cancel'))).toExist()
+      one.resolve(AskCancel, QueueMessage.ClickedKeep())
     }),
   )
 })

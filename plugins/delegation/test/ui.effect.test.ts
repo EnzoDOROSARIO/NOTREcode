@@ -6,7 +6,7 @@ import { IslandEvents } from '@maocode/web-plugin'
 import { Effect } from 'effect'
 import type { ChildStatus } from '../src/contracts.ts'
 import { subagentsPanel } from '../src/ui-metadata.ts'
-import subagentsIsland, { LoadChildren, StopChild, Subagents, SubagentsEvents, SubagentsMessage, SubagentsNoDeps } from '../src/ui/children.ts'
+import subagentsIsland, { AskStop, LoadChildren, StopChild, Subagents, SubagentsEvents, SubagentsMessage, SubagentsNoDeps } from '../src/ui/children.ts'
 
 /**
  * The Subagents panel: the children a coordinator thread delegated to, each with its agent, its run state, whether it
@@ -94,15 +94,11 @@ describe('Subagents on Effect UI', () => {
       const s = yield* HtmlScene.make(SubagentsNoDeps, {})
       s.resolve(LoadChildren, loaded('thread-coordinator', [child('run_aaaaaaaa')]))
         .fire(Locator.attr('data-child-stop', 'run_aaaaaaaa'), 'click')
+        // Asked in the page dialog: a no interrupts nothing.
+        .resolve(AskStop, SubagentsMessage.ClickedKeep())
         .expectNone()
-        .expect(Locator.attr('data-child-confirm', 'run_aaaaaaaa'))
-        .toExist()
-        .fire(Locator.attr('data-child-cancel', 'run_aaaaaaaa'), 'click')
-        .expectNone()
-        .expect(Locator.attr('data-child-confirm', 'run_aaaaaaaa'))
-        .toBeAbsent()
         .fire(Locator.attr('data-child-stop', 'run_aaaaaaaa'), 'click')
-        .fire(Locator.attr('data-child-confirm', 'run_aaaaaaaa'), 'click')
+        .resolve(AskStop, SubagentsMessage.ConfirmedStop({ runId: 'run_aaaaaaaa' }))
         .expectExact(StopChild.make({ runId: 'run_aaaaaaaa' }))
         .resolve(StopChild, SubagentsMessage.Stopped({ runId: 'run_aaaaaaaa', state: 'cancelled' }))
         .expect(Locator.attr('data-child', 'run_aaaaaaaa'))

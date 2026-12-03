@@ -9,7 +9,9 @@ import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/de
 import { describeError } from '@maocode/web-plugin/errors'
 import { runsWatch } from '@maocode/runs'
 import { messagesWatch } from '@maocode/threads/contracts'
-import { Effect, Result, Schema, Stream } from 'effect'
+import { Effect, Layer, Result, Schema, Stream } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { agentChildren, ChildStatus } from '../contracts.ts'
 
 /**
@@ -92,6 +94,29 @@ export class LoadChildren extends Command.Service<LoadChildren>()('subagents-isl
  * delegation (a coordinator can be driven by an external agent runtime), and a kernel without it answers the call as
  * unexposed, which the notice names.
  */
+/** Stopping a child is a person's decision, asked in the page dialog: a yes is `ConfirmedStop`, a no keeps it running. */
+export class AskStop extends Command.Service<AskStop>()('subagents-island/AskStop', {
+  args: { runId: Schema.String, title: Schema.String },
+  success: SubagentsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({ runId, title }: { readonly runId: string; readonly title: string }) =>
+        askPerson<typeof SubagentsMessage.Type>(dialogs, {
+          plugin: 'delegation',
+          title: `Stop “${title}”?`,
+          body: 'It ends cancelled at its next step, and its thread keeps what it wrote.',
+          confirmLabel: 'Stop the child',
+          tone: 'danger',
+          yes: SubagentsMessage.ConfirmedStop({ runId }),
+          no: SubagentsMessage.ClickedKeep(),
+          busy: message => SubagentsMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
 export class StopChild extends Command.Service<StopChild>()('subagents-island/StopChild', {
   args: { runId: Schema.String },
   success: SubagentsMessage,
@@ -127,17 +152,6 @@ const styles = {
   task: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   result: css.class({ margin: 0, fontSize: 'sm', fontFamily: 'mono', overflowWrap: 'anywhere' }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
-  confirm: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 1.5,
-    paddingBlock: 1.25,
-    paddingInline: 1.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'danger',
-    borderRadius: 'md',
-  }),
 }
 
 const SubagentsModel = Schema.Struct({
@@ -186,21 +200,6 @@ const rowView = SubagentsDef.fragment((h, model: SubagentsModel, row: ChildStatu
               .class(buttonClasses.secondarySm)
               .children('Stop'),
       ),
-      model.confirming === row.runId
-        ? h.div.class(styles.confirm).children(
-            h.p.class(settingsNote).children(`Stop “${row.title}”? It ends cancelled at its next step, and its thread keeps what it wrote.`),
-            h.div.class(styles.actions).children(
-              Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SubagentsMessage.ConfirmedStop({ runId: row.runId }) })
-                .attr('data-child-confirm', row.runId)
-                .class(buttonClasses.danger)
-                .children('Stop the child'),
-              Button(h, { props: { type: 'button' }, onPress: SubagentsMessage.ClickedKeep() })
-                .attr('data-child-cancel', row.runId)
-                .class(buttonClasses.secondarySm)
-                .children('Keep running'),
-            ),
-          )
-        : [],
     ),
 )
 
@@ -212,7 +211,10 @@ export const SubagentsNoDeps = SubagentsDef.make({
     ClickedOpen: ($, { threadId }) =>
       // The shell's thread kind: the child's thread opens in a thread tab, or focuses the one it already has.
       $.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId } })),
-    ClickedStop: ($, { runId }) => $.evolve({ confirming: runId, notice: '', error: '' }),
+    ClickedStop: ($, { runId }) => {
+      const title = $.model.children.find(child => child.runId === runId)?.title ?? runId
+      return $.evolve({ confirming: runId, notice: '', error: '' }).run(AskStop.make({ runId, title }))
+    },
     ClickedKeep: $ => $.evolve({ confirming: null }),
     ConfirmedStop: ($, { runId }) => $.evolve({ confirming: null, busy: true, notice: '', error: '' }).run(StopChild.make({ runId })),
     Stopped: ($, { runId, state }) =>
@@ -308,6 +310,8 @@ export const SubagentsNoDeps = SubagentsDef.make({
 export const SubagentsEvents = IslandEvents
 
 /** Subagents on Effect UI: its read, its interrupt and its navigation all run through the page's connection. */
-export const Subagents = SubagentsNoDeps.pipe(Component.provide([LoadChildren.layer, StopChild.layer], { local: true }))
+export const Subagents = SubagentsNoDeps.pipe(
+  Component.provide([LoadChildren.layer, StopChild.layer, AskStop.layer.pipe(Layer.provide(PageDialog.layer))], { local: true }),
+)
 
 export default { component: Subagents, events: SubagentsEvents } satisfies IslandModule

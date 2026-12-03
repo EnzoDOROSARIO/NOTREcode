@@ -4,7 +4,15 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { KindReport, Leftover } from '../src/contracts.ts'
 import { leftoversSettingsSection } from '../src/ui-metadata.ts'
-import LeftoversIsland, { Leftovers, LeftoversEvents, LeftoversMessage, LeftoversNoDeps, LoadLeftovers, RemoveLeftovers } from '../src/ui/leftovers.ts'
+import LeftoversIsland, {
+  AskRemove,
+  Leftovers,
+  LeftoversEvents,
+  LeftoversMessage,
+  LeftoversNoDeps,
+  LoadLeftovers,
+  RemoveLeftovers,
+} from '../src/ui/leftovers.ts'
 
 /**
  * Settings › Leftovers (`src/ui-metadata.ts`): the leftovers grouped by the owner that started them, with Remove on the
@@ -112,23 +120,14 @@ describe('Settings › Leftovers', () => {
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(inRow(provable.id, Locator.attr('data-leftover-action', 'remove')))
-        // Asked, not removed: nothing is sent before the confirm.
-        .expectNone()
-        .expect(Locator.attr('data-leftovers-confirm', ''))
-        .toExist()
-        .expect(Locator.text('Remove this leftover? This cannot be undone.'))
-        .toExist()
-        // The confirm names the row and what removing it does, so what goes is what a person read.
-        .expect(Locator.attr('data-leftovers-confirm', ''))
-        .toHaveText(/turbo dev server — A server this installation started on port 3000; removing stops it\./)
+        // Asked in the page dialog, not removed: the question names the row and what removing it does.
+        .expectExact(AskRemove.make({ body: 'turbo dev server — A server this installation started on port 3000; removing stops it.' }))
         // Cancel leaves it alone.
-        .click(Locator.attr('data-leftovers-confirm-action', 'cancel'))
-        .expect(Locator.attr('data-leftovers-confirm', ''))
-        .toBeAbsent()
+        .resolve(AskRemove, LeftoversMessage.Cancelled())
         .expectNone()
         // Confirmed: exactly one call, with the one id that was asked about.
         .click(inRow(provable.id, Locator.attr('data-leftover-action', 'remove')))
-        .click(Locator.attr('data-leftovers-confirm-action', 'remove'))
+        .resolve(AskRemove, LeftoversMessage.Confirmed())
         .expectExact(RemoveLeftovers.make({ ids: [provable.id] }))
         .resolve(
           RemoveLeftovers,
@@ -152,7 +151,7 @@ describe('Settings › Leftovers', () => {
     Effect.gen(function* () {
       const s = yield* opened()
       s.click(inRow(provable.id, Locator.attr('data-leftover-action', 'remove')))
-        .click(Locator.attr('data-leftovers-confirm-action', 'remove'))
+        .resolve(AskRemove, LeftoversMessage.Confirmed())
         .expectExact(RemoveLeftovers.make({ ids: [provable.id] }))
         .resolve(
           RemoveLeftovers,

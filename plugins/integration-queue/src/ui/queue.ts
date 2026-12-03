@@ -7,7 +7,9 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Layer, Schema, Stream } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { IntegrationEntry, integrationsCancel, integrationsList, integrationsWatch, isCancellable } from '../contracts.ts'
 
 /**
@@ -60,6 +62,29 @@ export class LoadQueue extends Command.Service<LoadQueue>()('queue-island/LoadQu
 }
 
 /** `integrations.cancel`: the person confirmed, so this is the one call the panel makes. */
+/** Cancel is a person's decision, asked in the page dialog: a yes is `ConfirmedCancel`, a no keeps the entry. */
+export class AskCancel extends Command.Service<AskCancel>()('queue-island/AskCancel', {
+  args: { id: Schema.String },
+  success: QueueMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({ id }: { readonly id: string }) =>
+        askPerson<typeof QueueMessage.Type>(dialogs, {
+          plugin: 'integration-queue',
+          title: 'Cancel this entry?',
+          body: 'Nothing it holds is landed, and the thread stays as it is; queue it again to land it later.',
+          confirmLabel: 'Cancel the entry',
+          tone: 'danger',
+          yes: QueueMessage.ConfirmedCancel({ id }),
+          no: QueueMessage.ClickedKeep(),
+          busy: message => QueueMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
 export class CancelIntegration extends Command.Service<CancelIntegration>()('queue-island/CancelIntegration', {
   args: { id: Schema.String },
   success: QueueMessage,
@@ -202,32 +227,12 @@ const rowView = QueueDef.fragment((h, model: QueueModel, entry: QueueEntry, batc
             .class(parked(entry) ? styles.reason : settingsNote)
             .children(entry.note),
       isCancellable(entry.status)
-        ? model.confirming === entry.id
-          ? h.div
-              .attr('data-queue-confirm', entry.id)
-              .attr('role', 'group')
-              .attr('aria-label', 'Cancel this integration')
-              .children(
-                h.p
-                  .class(styles.confirm)
-                  .children('Cancel this entry? Nothing it holds is landed, and the thread stays as it is; queue it again to land it later.'),
-                h.div.class(styles.actions).children(
-                  Button(h, { props: { type: 'button', disabled: model.busy }, onPress: QueueMessage.ConfirmedCancel({ id: entry.id }) })
-                    .attr('data-queue-action', 'confirm-cancel')
-                    .class(buttonClasses.danger)
-                    .children('Cancel the entry'),
-                  Button(h, { props: { type: 'button' }, onPress: QueueMessage.ClickedKeep() })
-                    .attr('data-queue-action', 'keep')
-                    .class(buttonClasses.ghostSm)
-                    .children('Keep it'),
-                ),
-              )
-          : h.div.class(styles.actions).children(
-              Button(h, { props: { type: 'button', disabled: model.busy }, onPress: QueueMessage.ClickedCancel({ id: entry.id }) })
-                .attr('data-queue-action', 'cancel')
-                .class(buttonClasses.secondarySm)
-                .children('Cancel'),
-            )
+        ? h.div.class(styles.actions).children(
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: QueueMessage.ClickedCancel({ id: entry.id }) })
+              .attr('data-queue-action', 'cancel')
+              .class(buttonClasses.secondarySm)
+              .children('Cancel'),
+          )
         : [],
     ),
 )
@@ -257,7 +262,7 @@ export const QueueNoDeps = QueueDef.make({
     },
     Failed: ($, { message }) => $.evolve({ busy: false, confirming: '', error: message }),
     // Asking first: the click arms the confirmation and sends nothing.
-    ClickedCancel: ($, { id }) => $.evolve({ confirming: id, notice: '', error: '' }),
+    ClickedCancel: ($, { id }) => $.evolve({ confirming: id, notice: '', error: '' }).run(AskCancel.make({ id })),
     ClickedKeep: $ => $.evolve({ confirming: '', notice: 'Kept: the entry is still in the queue.' }),
     ConfirmedCancel: ($, { id }) => $.evolve({ busy: true, confirming: '', notice: '', error: '' }).run(CancelIntegration.make({ id })),
     Cancelled: ($, { entry }) =>
@@ -322,6 +327,6 @@ export const QueueNoDeps = QueueDef.make({
 export const QueueEvents = IslandEvents
 
 /** The Landing queue on Effect UI: its read, its watch and its one write all run through the page's connection. */
-export const Queue = QueueNoDeps.pipe(Component.provide([LoadQueue.layer, CancelIntegration.layer]))
+export const Queue = QueueNoDeps.pipe(Component.provide([LoadQueue.layer, CancelIntegration.layer, AskCancel.layer.pipe(Layer.provide(PageDialog.layer))]))
 
 export default { component: Queue, events: QueueEvents } satisfies IslandModule

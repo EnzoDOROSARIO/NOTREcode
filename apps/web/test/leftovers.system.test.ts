@@ -69,9 +69,9 @@ describe('web: Settings › Leftovers', () => {
             yield* seeAttached(page, `${section} [data-leftover] [data-leftover-action="remove"]`)
             yield* shoot('01-settings')
             yield* Effect.promise(() => page.locator(`${section} [data-leftover] [data-leftover-action="remove"]`).first().click())
-            yield* seeText(page, section, 'Remove this leftover? This cannot be undone.')
+            yield* seeText(page, '#page-dialog', 'Remove this leftover? This cannot be undone.')
             yield* shoot('02-confirm')
-            yield* Effect.promise(() => page.getByRole('button', { name: 'Cancel', exact: true }).click())
+            yield* Effect.promise(() => page.locator('#page-dialog-cancel').click())
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])
