@@ -12,7 +12,7 @@
 │ │   ● activity             builtin · 0.1.0 · 1 op                          │ │
 │ │   ● Plugin manager       builtin · 0.1.0 · 29 ops                        │ │
 │ │   ● models               builtin · 1.0.0 · 5 ops                         │ │
-│ │   ● agent-loop           builtin · 0.2.0 · 19 ops                        │ │
+│ │   ● agent-loop           builtin · 0.2.0 · 23 ops                        │ │
 │ │   ○ instructions         builtin · no version · 0 ops                    │ │
 │ │   ○ memory               builtin · no version · 0 ops                    │ │
 │ │   ● hello                hot · 1.1.0+9f61bd9dbc26 · 1 op                 │ │
