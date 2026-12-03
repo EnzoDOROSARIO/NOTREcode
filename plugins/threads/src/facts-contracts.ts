@@ -1,0 +1,42 @@
+import { defineOperation } from '@maocode/kernel'
+import { Schema } from 'effect'
+import { ReadError } from './contracts.ts'
+
+/**
+ * What a thread list row says about each thread, read for a whole page at once (DSH's thread list): the threads plugin
+ * answers `unread` from the caller's place (`threads.seen`), and the plugins that own the other facts fill theirs in a
+ * `finalize` of this operation — the agent loop the state and what it is doing, the inbox how many notices it holds for
+ * the caller, processes its running jobs, delegation its subagents. A fact nobody fills keeps its default.
+ */
+
+const ThreadState = Schema.Literals(['idle', 'working', 'waiting', 'failed'])
+
+export const ThreadFacts = Schema.Struct({
+  thread: Schema.String,
+  /** Someone else posted after the caller last read it. */
+  unread: Schema.Boolean,
+  /** `working` while a turn runs, `waiting` while one waits on a person or a timer, `failed` when the last turn failed. */
+  state: ThreadState,
+  /** What the running turn is doing now, in a few words (`Thinking`, `Using fs.read`); `''` when nothing runs. */
+  activity: Schema.String,
+  /** The caller's unread inbox notices about the thread. */
+  notified: Schema.Number,
+  /** Background jobs the thread started that still run. */
+  jobs: Schema.Number,
+  /** Subagents the thread delegated to. */
+  subagents: Schema.Number,
+})
+export type ThreadFacts = typeof ThreadFacts.Type
+
+export const threadsFacts = defineOperation({
+  id: 'threads.facts',
+  kind: 'query',
+  description:
+    "A thread list row's facts for up to 100 threads at once: unread for the caller, state and activity, the caller's notices, running jobs and subagents. Read-only.",
+  input: Schema.Struct({ threads: Schema.Array(Schema.String).check(Schema.isMaxLength(100)) }),
+  output: Schema.Struct({ facts: Schema.Array(ThreadFacts) }),
+  error: ReadError,
+})
+
+/** A fact with nothing known yet: what each contributing plugin starts from. */
+export const emptyFacts = (thread: string): ThreadFacts => ({ thread, unread: false, state: 'idle', activity: '', notified: 0, jobs: 0, subagents: 0 })

@@ -585,6 +585,8 @@ export const uiOperations: ReadonlyArray<string> = [
   // The reader's place in a thread: the "Since you left" line reads it, the open thread moves it forward.
   'threads.seen',
   'threads.see',
+  // The thread list's row facts, one read per page.
+  'threads.facts',
   // The thread's message queue: the dock lists it, the composer queues, a row sends now or is removed.
   'agent.queue.list',
   'agent.queue.add',

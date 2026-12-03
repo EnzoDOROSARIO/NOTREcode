@@ -1,4 +1,4 @@
-import { contribute, type Contribution, CurrentInvocation, invoke } from '@maocode/kernel'
+import { contribute, type Contribution, CurrentInvocation, type EachContribution, invoke } from '@maocode/kernel'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { Cause, Clock, Duration, Effect, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
 import {
@@ -20,6 +20,7 @@ import { scanOsc } from '@maocode/inbox/osc'
 import { leftoversDisown, leftoversOwn, ownerOf } from '@maocode/leftovers'
 import type { Attention } from './attention.ts'
 import { readLogFrom, readLogTail } from './log.ts'
+import { threadFactsContribution } from './thread-facts.ts'
 import { movableScratchContributions } from './movable-scratch.ts'
 import { portEnvironment, type SupervisorClient } from './supervisor/client.ts'
 
@@ -184,7 +185,7 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
         return stopped
       })
 
-    const contributions: ReadonlyArray<Contribution> = [
+    const contributions: ReadonlyArray<Contribution | EachContribution> = [
       contribute(processesStart).impl({
         name: 'supervisor',
         strength: 'default',
@@ -207,6 +208,7 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
           }),
       }),
 
+      threadFactsContribution,
       contribute(processesList).impl({
         name: 'supervisor',
         strength: 'default',

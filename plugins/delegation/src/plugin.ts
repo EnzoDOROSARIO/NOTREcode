@@ -1,4 +1,5 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { threadFactsContribution } from './thread-facts.ts'
 import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, withInvocation, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { runsGet, runsList } from '@maocode/runs'
@@ -527,6 +528,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         contribute(agentDelegate).impl({ name: 'threads', run: delegate }),
         contribute(delegationReport).impl({ name: 'threads', run: report }),
         contribute(agentChildren).impl({ name: 'threads', run: children }),
+        threadFactsContribution,
         // The delegate tool's timeline row: how many tasks it handed out, and to how many children.
         contributeUi({
           plugin: 'delegation',

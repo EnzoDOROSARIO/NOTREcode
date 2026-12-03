@@ -10,6 +10,7 @@ import {
   withInvocation,
 } from '@maocode/kernel'
 import { reportHealth } from '@maocode/observability/health'
+import { threadFactsContribution } from './thread-facts.ts'
 import { migrate } from '@maocode/storage'
 import {
   type NotificationEvent,
@@ -797,6 +798,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           strength: 'default',
           run: input => changeSelected(input.ids, { _tag: 'Snooze', snooze: input.snooze }),
         }),
+        threadFactsContribution,
         contribute(inboxList).impl({
           name: 'sqlite',
           strength: 'default',

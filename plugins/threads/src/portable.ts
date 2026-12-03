@@ -40,6 +40,7 @@ import {
   ThreadsStorageFailure,
 } from './contracts.ts'
 import { seenOperations, threadsSee, threadsSeen } from './seen-contracts.ts'
+import { emptyFacts, threadsFacts } from './facts-contracts.ts'
 import { ThreadLineage } from './lineage.ts'
 import { ThreadModels } from './thread-model.ts'
 import { Housekeeping, type ThreadsHousekeepingOptions } from './housekeeping.ts'
@@ -129,7 +130,7 @@ export const makePortableThreadsPlugin = (
   definePlugin({
     id: 'threads',
     version: '0.3.0',
-    operations: [...operations, ...seenOperations],
+    operations: [...operations, ...seenOperations, threadsFacts],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'threads', migrations })
@@ -185,6 +186,24 @@ export const makePortableThreadsPlugin = (
               const invocation = yield* CurrentInvocation
               const seen = yield* store.seenOf({ thread: thread.id, participant: invocation.participant.id })
               return { thread: thread.id, ...seen }
+            }),
+        }),
+        // A row's facts: unread is this plugin's own (the caller's place against the newest message someone else posted);
+        // the other plugins fill theirs in a finalize. A thread that is gone answers nothing rather than failing the page.
+        contribute(threadsFacts).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const invocation = yield* CurrentInvocation
+              const facts = yield* Effect.forEach(input.threads, thread =>
+                Effect.gen(function* () {
+                  const seen = yield* store.seenOf({ thread, participant: invocation.participant.id })
+                  const newest = yield* store.latestMessages({ thread, after: seen.seq, limit: 20 })
+                  return { ...emptyFacts(thread), unread: seen.seq > 0 && newest.some(message => message.author.id !== invocation.participant.id) }
+                }).pipe(Effect.orElseSucceed(() => emptyFacts(thread))),
+              )
+              return { facts }
             }),
         }),
         contribute(threadsSee).impl({
