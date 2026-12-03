@@ -354,3 +354,25 @@ Resume here: round 5 built and queued for landing (`r5-e123`, the lander host m1
 
 Resume here: F1 (lead); F2, F3 and the F4 audit delegated.
 
+## Owner round 7 (2026-12-03, screenshots r7-img1..9, the owner's text in `r7-brief.md`)
+
+| #   | Owner says | DSH | maocode now | Slice |
+| --- | --- | --- | --- | --- |
+| 1   | A tab dropped on the sidebar can take half of it, vertically | side areas hold stacked panels | a side area is one group: the drop adds a tab | G1 |
+| 2   | Drop the thread list's \"New thread\" row | — (the sidebar head has it) | a row under the filters (r7-img2) | G2 |
+| 3   | DSH's AI accounts panel, 100 %, with its tabs and folded parts | r7-img3 (list with marks and status, detail with Models / Settings / Usage, per-model effort, context, show, source, quota recovery) | a smaller accounts view | G3 |
+| 4   | DSH's Agent directory panel, 100 % | r7-img4 (handles, glyph, colour, instructions, model, reasoning, tool preset, threads, events) | agents live in agent-loop's config | G4 |
+| 5   | DSH's Agent toolkit panel, 100 % | r7-img5 (a thread's tools by source: native, plugins, MCP, memory, skills; filter) | none | G5 |
+| 6   | Settings like DSH's: All / DSH / Plugins, grouped sections, search, Modified, inherit/override marks, plugins render their own sections and reusable parts (a provider card, a model picker for a setting); opens as a tab by default, configurable; a section can be kept in the sidebar or moved to a rail folder | r7-img6..9 | a dialog with fixed sections | G6 |
+
+| Slice | State | Branch | Notes |
+| ----- | ----- | ------ | ----- |
+| G1    | ○     | | Side areas hold two stacked groups; a drop on a side area's top or bottom half splits it (helper). |
+| G2    | ○     | | Remove the thread list's New thread row (lead). |
+| G3    | ○     | | DSH's AI accounts panel in the ai-accounts plugin (helper). |
+| G4    | ○     | | DSH's Agent directory in its own plugin (helper). |
+| G5    | ○     | | DSH's Agent toolkit in its own plugin (helper). |
+| G6    | ○     | | DSH's Settings, plugin-rendered sections and shared parts, a tab by default (after W0's contracts land). |
+
+Resume here: G2 (lead); G1, G3, G4, G5 delegated; G6 after W0; F2, F3, W0, B4 still running.
+

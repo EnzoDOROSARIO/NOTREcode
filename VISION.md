@@ -335,6 +335,9 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 79. ○ Folded, the sidebar keeps its head row (toggle, back, forward, new thread, palette) over the stage, and the rail's foot is a slot each plugin fills with its own control. missing: all of it.
 80. ○ Above the composer, each running process and each subagent of the thread has its own row: what it runs, how long, its last output or step, and ways to open it and stop it. missing: all of it.
 81. ○ Every web UI piece is drawn by the plugin that owns its data, through slots and operations, never hard-wired into the shell. missing: an audit and its fixes.
+82. ○ A side area holds two panels stacked, and a tab dropped on its top or bottom half splits it. missing: all of it.
+83. ○ The AI accounts, Agent directory and Agent toolkit panels work like DSH's, each drawn by the plugin that owns it. missing: all of it.
+84. ○ Settings work like DSH's: a tab by default with All, harness and plugin sections, search, a Modified filter and inherit or override marks; plugins draw their own sections and share parts (a provider card, a model picker) other pages reuse. missing: all of it.
 
 ## 11. Distribution: federation, fleet, relay and pools
 
