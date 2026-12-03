@@ -33,6 +33,7 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   Received: { facts: TimelineFacts },
   ToggledTool: { callId: Schema.String },
   ShowedEarlier: {},
+  OpenedImage: { uri: Schema.String },
   /** A second passed while the turn works: the "Working for 12s" clock reads it. */
   Ticked: { now: Schema.Number },
   /** The page's plugin UI changed (a tool view or a card arrived): the rows read the registry again. */
@@ -51,6 +52,8 @@ export const CopyMessage = Command.make('CopyMessage', { args: { key: Schema.Str
 export const TimelineEvents = UiSchema.TaggedEnum({
   ToggledTool: { callId: Schema.String },
   ShowedEarlier: {},
+  /** A sent image's thumbnail was pressed: the thread view opens it in the gallery. */
+  OpenedImage: { uri: Schema.String },
 })
 
 const statusWords = {
@@ -190,6 +193,7 @@ const styles = {
   steerStatus: css.class({ margin: 0, marginTop: 0.25, color: 'fg-subtle', fontSize: 'xs', '&[data-state="applied"]': { color: 'success-ink' } }),
   earlier: css.class({ display: 'flex', justifyContent: 'center' }),
   files: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'flex-end', gap: 1, marginBottom: 0.5 }),
+  imageButton: css.class({ display: 'block', padding: 0, border: 0, borderRadius: 'lg', backgroundColor: 'transparent', cursor: 'zoom-in' }),
   image: css.class({
     display: 'block',
     maxWidth: 'min(240px, 70vw)',
@@ -397,6 +401,7 @@ export const Timeline = TimelineDef.make({
     CopyAnswered: ($, { key, copied }) => $.evolve({ copied: copied ? key : '' }),
     ToggledTool: ($, { callId }) => $.emit(TimelineEvents.ToggledTool({ callId })),
     ShowedEarlier: $ => $.emit(TimelineEvents.ShowedEarlier()),
+    OpenedImage: ($, { uri }) => $.emit(TimelineEvents.OpenedImage({ uri })),
   },
   view: (h, model) => {
     const facts = model.facts
@@ -421,7 +426,14 @@ export const Timeline = TimelineDef.make({
             if (Attachments.isImage(file.mediaType))
               return thumb === undefined || thumb === ''
                 ? h.div.key(file.uri).class(styles.placeholder).attr('aria-label', file.name).attr('data-part', 'file-loading')
-                : h.img.key(file.uri).class(styles.image).attr('src', thumb).attr('alt', file.name).attr('title', file.name).attr('data-part', 'file-image')
+                : h.button
+                    .key(file.uri)
+                    .attr('type', 'button')
+                    .class(styles.imageButton)
+                    .attr('data-part', 'file-image')
+                    .attr('aria-label', `Open ${file.name}`)
+                    .on('click', TimelineMessage.OpenedImage({ uri: file.uri }))
+                    .children(h.img.class(styles.image).attr('src', thumb).attr('alt', file.name).attr('title', file.name))
             return h.span
               .key(file.uri)
               .class(styles.chip)

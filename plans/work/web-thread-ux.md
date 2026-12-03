@@ -165,7 +165,13 @@ Lead's order (2026-12-03): thread items first (since you left, @ and / menus in 
 
 | 23    | ◐     | `web-ux-28-slash` | The `@` and `/` menus sit on the composer card, as wide as it, and follow it when the page above moves. `/name` loads a skill: the skills plugin supplies each skill a person invoked in the thread as a `skill-loaded` runtime context entry (`agent.context.inject`, selected by id: no cycle; `slash: false` turns it off). The island reads a draft typed before its chunk loaded. |
 
-Resume here: an image gallery for attachments.
+| 24    | ◐     | `web-ux-29-gallery` | The image gallery: a sent image's thumbnail opens it at full size in a plain dialog; ← → and the side buttons walk the thread's images in the order they were sent, "2 of 5 · name", Close, Escape or a press outside shut it; `page.thread.image.{open,step,close}` and an `items.gallery` snapshot row. Found: two separate pastes can reach the message in either order (each file is read on its own); the test pastes both in one event. |
+
+| 25    | ◐     | `web-ux-picker-sheet` | On a phone the composer's agent, model and effort picker is a bottom sheet (DSH): the whole width on the bottom edge over a dimmed page, rounded top, room for the home bar, a head with its name and a 44 px Close (the same close Escape sends); rows and efforts stay 44 px. A touch screen does not focus the search on open. Desktop popover unchanged; every pick and close is still the picker's page command. Proof: picker-sheet.system (390 px touch and desktop). |
+
+The lead's thread list is done: every row of the parity review is at DSH parity or deferred with its reason (plans/31), and the in-row confirms below ask the page dialog.
+
+Resume here: the owner's DSH thread list (brief.md, "Owner, 2026-12-03 00:30", item 1), then the bottom status bar (item 2).
 
 ## In-row confirms → page dialog (confirms lane, 2026-12-03)
 
@@ -181,8 +187,8 @@ Alert (danger) when the answer ends or destroys something, plain otherwise (deci
 | 4 | prompt-stash Remove | `d3e31ecfc` stack |
 | 5 | spaces Restore revision, Remove media | `d3e31ecfc` stack |
 | 6 | project-checks Run again | `d3e31ecfc` stack |
-| 7 | best-of Keep (discard the others), Cancel the attempts | local |
-| 8 | harnesses Update, Update all, Update all machines | local |
+| 7 | best-of Keep (discard the others), Cancel the attempts | `9c0cbe4c7` |
+| 8 | harnesses Update, Update all, Update all machines | `9c0cbe4c7` |
 
 Calls made (DSH's): a list in a question is plain-text lines in the dialog body (`pre-wrap`, ≤ 2000 characters; a longer
 harness plan keeps its head and names the panel), so the dialog needs no list or quote variant. Left in the row, on

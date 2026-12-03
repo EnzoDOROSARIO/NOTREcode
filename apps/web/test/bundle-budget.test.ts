@@ -31,6 +31,7 @@ const lazyComponents = [
   'page-dialog-view',
   'column-handle-component',
   'queue-component',
+  'image-gallery-component',
 ]
 
 describe('web bundle budget', () => {

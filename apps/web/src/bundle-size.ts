@@ -188,8 +188,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * (its three messages, `SeeThread`, the page-visibility follower), the timeline's `Since` row and its accent style.
  * Tried first: `threads.seen` and `threads.see` live in their own contract module (`@maocode/threads/seen`), loaded
  * with the first opened thread (−134 B gz).
+ *
+ * Initial 337 100 → 337 400 for the image gallery (slice 24): 336 985 → 337 370 B gz, the thumbnail's button, the thread
+ * view's open image and its three messages, `page.thread.image.{open,step,close}` and their snapshot row. The gallery's
+ * dialog itself is a lazy component (`views/image-gallery-component.ts`), loaded with the first opened image.
+ *
+ * Initial 337 400 → 337 500 rebased on the phone picker sheet (landed alongside): 337 370 → 337 410 B gz, the sheet's
+ * phone styles and its head in the eager picker.
  */
-export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 337_100 } as const
+export const webBudgets = { entryGzipBytes: 49_100, initialGzipBytes: 337_500 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

@@ -76,6 +76,10 @@ const specs = {
   // A tool row's head: it opens on the focused thread, and the frame lists the open ones (`items.tools`).
   'timeline.tool.toggle': { affects: [`items.${WebItems.tools}`], when: focused },
   // "Show earlier messages": the frame carries the row only while a page before the loaded ones is left to read.
+  // The gallery's open image is one `items.gallery` row: opening, stepping and closing move it.
+  'thread.image.open': { affects: [`items.${WebItems.gallery}`], when: focused },
+  'thread.image.step': { affects: [`items.${WebItems.gallery}`], when: listed(WebItems.gallery) },
+  'thread.image.close': { affects: [`items.${WebItems.gallery}`], when: listed(WebItems.gallery) },
   'timeline.earlier': { affects: [`items.${WebItems.timeline}`], when: shows(WebItems.timeline, earlierRow) },
   'budget.resume': { affects: [`items.${WebItems.runs}`] },
   // One held run, and the confirm the island's own Resume or Retry button puts before it: the button is this command's binding.

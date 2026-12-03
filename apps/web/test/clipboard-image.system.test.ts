@@ -109,7 +109,7 @@ describe('web: an image pasted from the real clipboard', () => {
             // is the pasted data URL because that is what was stored, not the tray's copy still in memory.
             yield* seeVisible(page, '#messages [data-part="message-files"] [data-part="file-image"]')
             yield* seeText(page, '#messages', 'A blue chart titled build times')
-            assert.strictEqual(yield* srcOf(page, '#messages [data-part="file-image"]'), pasted, 'the artifact the turn sent is the image that was pasted')
+            assert.strictEqual(yield* srcOf(page, '#messages [data-part="file-image"] img'), pasted, 'the artifact the turn sent is the image that was pasted')
             assert.strictEqual(yield* count(page, '#attachment-tray [data-part="pending-file"]', ''), 0, 'the tray empties once sent')
             yield* shoot('02-timeline')
             yield* Effect.promise(() => page.close())

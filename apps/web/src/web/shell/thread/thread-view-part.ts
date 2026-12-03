@@ -32,6 +32,7 @@ import { type TimelineFacts, timelineChannels } from '../../views/timeline-facts
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
 const Composer = Component.lazy('Composer', () => import('../../views/composer-component.ts').then(module => module.Composer))
+const ImageGallery = Component.lazy('ImageGallery', () => import('../../views/image-gallery-component.ts').then(module => module.ImageGallery))
 const Timeline = Component.lazy('Timeline', () => import('../../views/timeline-component.ts').then(module => module.Timeline))
 
 /**
@@ -108,6 +109,8 @@ export const ThreadViewModel = Schema.Struct({
   queued: Schema.Number,
   /** `web.toolCalls: open`: a finished turn's work starts open instead of folded (Settings, `mao config set`). */
   foldsOpen: Schema.Boolean,
+  /** The image the gallery shows (its attachment uri); `''` while it is closed. */
+  gallery: Schema.String,
   /** Where the reader had read this thread when it opened (`threads.seen`): the "Since you left" line stays there. */
   seen: Schema.Struct({ thread: Schema.String, seq: Schema.Number }),
   /** The newest seq this page told the server it showed (`threads.see`). */
@@ -170,6 +173,10 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** `web.toolCalls` now, and after every settings change from any client. */
   ReceivedFoldPreference: { open: Schema.Boolean },
   ReceivedSeen: { thread: Schema.String, seq: Schema.Number },
+  /** The gallery: an image opened (a thumbnail, `page.thread.image.open`), the next or previous one, or closed. */
+  OpenedImage: { uri: Schema.String },
+  SteppedImage: { delta: Schema.Number },
+  ClosedImage: {},
   /** The page came back into view: what arrived while it was hidden is read now. */
   Returned: {},
   Saw: { seq: Schema.Number },
@@ -668,6 +675,16 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return only({ ...model, queued: model.queued + 1 })
     case 'ReceivedFoldPreference':
       return only({ ...model, foldsOpen: message.open })
+    case 'OpenedImage':
+      return only({ ...model, gallery: imagesOf(model).some(image => image.uri === message.uri) ? message.uri : model.gallery })
+    case 'SteppedImage': {
+      const images = imagesOf(model)
+      const at = images.findIndex(image => image.uri === model.gallery)
+      const next = images[Math.max(0, Math.min(images.length - 1, at + message.delta))]
+      return only(at === -1 || next === undefined ? model : { ...model, gallery: next.uri })
+    }
+    case 'ClosedImage':
+      return only({ ...model, gallery: '' })
     case 'ReceivedSeen':
       return reportSeen({ ...model, seen: { thread: message.thread, seq: message.seq }, reported: message.seq })
     case 'Returned':
@@ -897,6 +914,7 @@ const emptyModel: ThreadViewModel = {
   foldsOpen: false,
   seen: { thread: '', seq: 0 },
   reported: 0,
+  gallery: '',
   names: {},
   askedNames: [],
   pending: [],
@@ -1014,7 +1032,39 @@ const fromTimeline = (event: typeof TimelineEvents.Type): ThreadViewMessage => {
       return ThreadViewMessage.ToggledTool({ callId: event.callId })
     case 'ShowedEarlier':
       return ThreadViewMessage.ShowedEarlier()
+    case 'OpenedImage':
+      return ThreadViewMessage.OpenedImage({ uri: event.uri })
   }
+}
+
+/** The thread's images the page has loaded, in the order they were sent: what the gallery walks. */
+const imagesOf = (model: ThreadViewModel) =>
+  model.messages.flatMap(message =>
+    message.parts.flatMap(part => {
+      const src = part._tag === 'AttachmentRef' && Attachments.isImage(part.mediaType) ? model.thumbs[part.uri] : undefined
+      return part._tag !== 'AttachmentRef' || src === undefined || src === '' ? [] : [{ uri: part.uri, name: part.name ?? part.uri, src }]
+    }),
+  )
+
+/** The gallery over the timeline, drawn only while an image is open: its chunk loads with the first one. */
+const galleryView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {
+  if (model.gallery === '') return []
+  const images = imagesOf(model)
+  return [
+    h.div.key(`gallery:${inputs.panel}`).children(
+      ImageGallery(h, {
+        key: `gallery:${inputs.panel}`,
+        props: {
+          images,
+          index: Math.max(
+            0,
+            images.findIndex(image => image.uri === model.gallery),
+          ),
+        },
+        onEmit: event => inputs.wrap(event._tag === 'Closed' ? ThreadViewMessage.ClosedImage() : ThreadViewMessage.SteppedImage({ delta: event.delta })),
+      }),
+    ),
+  ]
 }
 
 const fromComposer = (event: typeof ComposerEvents.Type): ThreadViewMessage => {
@@ -1053,7 +1103,10 @@ const timelineView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
   return h.div
     .key(`timeline:${inputs.panel}`)
     .attr('data-timeline-island', '')
-    .children(Timeline(h, { key: `timeline:${inputs.panel}`, props: { panel: inputs.panel }, onEmit: event => inputs.wrap(fromTimeline(event)) }))
+    .children(
+      Timeline(h, { key: `timeline:${inputs.panel}`, props: { panel: inputs.panel }, onEmit: event => inputs.wrap(fromTimeline(event)) }),
+      ...galleryView(h, model, inputs),
+    )
 }
 
 /** Above the card: the empty thread's starter tasks (VISION §2.14) and the last send's error. */

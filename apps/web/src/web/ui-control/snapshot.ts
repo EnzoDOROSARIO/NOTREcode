@@ -49,6 +49,7 @@ interface WebThreadTab {
     readonly expanded: ReadonlyArray<string>
     /** The seq of the page before the oldest loaded message, or null once the thread's first message is loaded. */
     readonly earlier: number | null
+    readonly gallery: string
     /** The reasoning effort picked for this thread (`''` follows the provider): the `effort` row. */
     readonly effort: string
   }
@@ -90,6 +91,8 @@ export class WebItems {
   static readonly dialog = 'dialog'
   /** The open question's answers, by choice id, then `cancel`. */
   static readonly dialogChoices = 'dialog.choices'
+  /** The image gallery: one row named by the open image's attachment uri, while it is open (`page.thread.image.*`). */
+  static readonly gallery = 'gallery'
 }
 
 /** The timeline row that reads the page before the loaded ones (`page.timeline.earlier`). */
@@ -139,6 +142,7 @@ const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> =>
       WebItems.attachments,
       threadView.pending.map((_, index) => String(index)),
     ),
+    ...(threadView.gallery === '' ? [] : rows(WebItems.gallery, [threadView.gallery])),
     ...(threadView.threadId === ''
       ? rows(
           WebItems.starters,

@@ -492,6 +492,42 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
+    name: 'thread.image.open',
+    webmcpLocal: true,
+    title: 'Open an image in the gallery',
+    description:
+      "Opens the focused thread's sent image `uri` (an `artifact:` attachment) at full size in the gallery, as a press on its thumbnail does. Nothing is sent.",
+    input: Schema.Struct({ uri: Schema.String.check(Schema.isNonEmpty()) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      return typeof thread === 'string' ? thread : toThreadView(call, [ThreadViewMessage.OpenedImage({ uri: call.input.uri })])
+    },
+  }),
+  action({
+    name: 'thread.image.step',
+    webmcpLocal: true,
+    title: 'Show the next or previous image',
+    description: "Moves the open gallery to the thread's next image (`delta: 1`) or previous one (`delta: -1`), as → and ← do. Nothing is sent.",
+    input: Schema.Struct({ delta: Schema.Literals([-1, 1]) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (thread.threadView.gallery === '') return 'No image is open: page.thread.image.open opens one.'
+      return toThreadView(call, [ThreadViewMessage.SteppedImage({ delta: call.input.delta })])
+    },
+  }),
+  action({
+    name: 'thread.image.close',
+    webmcpLocal: true,
+    title: 'Close the image gallery',
+    description: 'Closes the focused thread’s image gallery, as Close, Escape or a press outside it do.',
+    input: noInput,
+    run: call => {
+      const thread = currentThread(call.model)
+      return typeof thread === 'string' ? thread : toThreadView(call, [ThreadViewMessage.ClosedImage()])
+    },
+  }),
+  action({
     name: 'timeline.earlier',
     webmcpLocal: true,
     title: 'Show earlier messages',
@@ -829,6 +865,9 @@ export const paletteless = {
   'composer.sendnow': 'the message box has its own interrupt-and-send button, and ⌘/Ctrl+Enter',
   'timeline.tool.toggle': 'each tool row’s head is the toggle',
   'timeline.earlier': 'the timeline lists its own Show earlier messages row',
+  'thread.image.open': 'each sent image’s thumbnail opens it',
+  'thread.image.step': 'the gallery has its own previous and next buttons, and ← and →',
+  'thread.image.close': 'the gallery has its own Close button, and Escape',
   'settings.expand': 'the Settings dialog has its own Expand button',
   'settings.section': 'the palette lists each island’s Settings row, which runs it',
   'webmcp.hide': 'the strip has its own Hide button, and a palette row would fold a row the person is already looking at',
