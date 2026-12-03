@@ -189,9 +189,9 @@ describe('Spaces panel', () => {
             yield* seeVisible(page, '[data-page-history]', 30_000)
             yield* seeVisible(page, '[data-revision-restore="1"]')
             yield* clickOn(page, '[data-revision-restore="1"]')
-            yield* seeVisible(page, '[data-restore-confirm="1"]')
+            yield* seeVisible(page, '#page-dialog')
             yield* paths.shoot(page, `${viewport.name}-spaces-04-restore.png`)
-            yield* clickOn(page, '[data-restore-confirm-yes="1"]')
+            yield* clickOn(page, '#page-dialog-confirm')
             yield* seeNotice(page, /Restored: revision \d+ carries the old text as a new edit\./)
             assert.strictEqual(yield* pageText(page), 'Ship the launch.')
 

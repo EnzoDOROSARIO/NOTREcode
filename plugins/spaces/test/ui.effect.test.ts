@@ -9,18 +9,19 @@ import { PageChangedSinceRead, type PageRevision, type PageSummary, SpacesStorag
 import { spacesList } from '../src/contracts.ts'
 import { spacesPanel } from '../src/ui-metadata.ts'
 import spacesIsland, {
-  conflictNote,
+  AskSpaces,
   LoadHistory,
   LoadSpaces,
   LoadTree,
   OpenPage,
   RestorePage,
   SavePage,
-  saveOutcome,
   Spaces,
   SpacesEvents,
   SpacesMessage,
   SpacesNoDeps,
+  conflictNote,
+  saveOutcome,
 } from '../src/ui/spaces.ts'
 import { database, plugins } from './harness.ts'
 
@@ -205,19 +206,23 @@ describe('Spaces panel', () => {
         .resolve(LoadHistory, SpacesMessage.LoadedHistory({ revisions: [revision(3, 'agent', 'Ship the launch.\n'), revision(1, 'human', 'Draft.\n')] }))
         .expect(Locator.attr('data-revision'))
         .toHaveCount(2)
-        // One press names the revision; it rewinds nothing yet.
+        // One press asks a person, in the page dialog, naming the revision; it rewinds nothing yet.
         .click(Locator.attr('data-revision-restore', '1'))
-        .expect(Locator.attr('data-restore-confirm', '1'))
-        .toHaveText(/Restore revision 1\?/)
-        .click(Locator.attr('data-restore-confirm-yes', '1'))
+        .expectExact(
+          AskSpaces.make({
+            kind: 'restore',
+            title: 'Restore revision 1?',
+            body: "The page's text becomes that revision as a new edit, and anyone reading it now sees the rewind.",
+            confirmLabel: 'Restore revision 1',
+          }),
+        )
+        .resolve(AskSpaces, SpacesMessage.ClickedRestoreConfirmed())
         .expectExact(RestorePage.make({ page: 'launch/plan', rev: 1 }))
         .resolve(RestorePage, SpacesMessage.Restored({ text: 'Draft.\n', rev: 4 }))
         .expect(Locator.attr('data-spaces-notice'))
         .toHaveText(/Restored: revision 4/)
         .expect(Locator.attr('data-page-text'))
         .toHaveText(/^Draft\.$/)
-        .expect(Locator.attr('data-restore-confirm', '1'))
-        .toBeAbsent()
     }),
   )
 

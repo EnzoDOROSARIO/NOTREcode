@@ -199,13 +199,12 @@ describe('Spaces panel: media', () => {
             yield* shoot('03-preview')
             yield* Effect.promise(() => page.locator('[data-page-preview-toggle]').click())
 
-            // Remove asks first; the confirm edits the line out of the body, and the row goes with it.
+            // Remove asks first, in the page dialog; a yes edits the line out of the body, and the row goes with it.
             const row = page.locator('[data-media]').filter({ hasText: 'logo.png' })
             yield* Effect.promise(() => row.locator('[data-media-remove]').click())
-            yield* seeVisible(page, '[data-media-remove-confirm]', 30_000)
-            yield* Effect.promise(() => page.locator('[data-media-remove-confirm]').first().scrollIntoViewIfNeeded())
+            yield* seeVisible(page, '#page-dialog', 30_000)
             yield* shoot('04-remove-confirm')
-            yield* Effect.promise(() => page.locator('[data-media-remove-confirm-yes]').click())
+            yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
             yield* Effect.promise(() => row.waitFor({ state: 'detached', timeout: 30_000 }))
             const body = yield* Effect.promise(() => page.locator('[data-page-text]').first().innerText())
             assert.notInclude(body, 'logo.png', 'the Markdown line that pointed at it is gone')

@@ -7,7 +7,9 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
-import { Effect, Schema } from 'effect'
+import { Effect, Layer, Schema } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import {
   PageRevision,
   PageSummary,
@@ -396,6 +398,42 @@ export class LoadHistory extends Command.Service<LoadHistory>()('spaces-island/L
 }
 
 /** One revision applied again as a new edit (`spaces.page.restore`): only after the sheet's second press. */
+/**
+ * Restoring a revision and removing a page's media ask a person first, in the page dialog (a plain one: both are a new
+ * edit the history keeps): a yes is the confirmed message of the question asked, a no its cancel.
+ */
+export class AskSpaces extends Command.Service<AskSpaces>()('spaces-island/AskSpaces', {
+  args: { kind: Schema.Literals(['restore', 'media']), title: Schema.String, body: Schema.String, confirmLabel: Schema.String },
+  success: SpacesMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({
+        kind,
+        title,
+        body,
+        confirmLabel,
+      }: {
+        readonly kind: 'restore' | 'media'
+        readonly title: string
+        readonly body: string
+        readonly confirmLabel: string
+      }) =>
+        askPerson<typeof SpacesMessage.Type>(dialogs, {
+          plugin: 'spaces',
+          title,
+          body,
+          confirmLabel,
+          tone: 'primary',
+          yes: kind === 'restore' ? SpacesMessage.ClickedRestoreConfirmed() : SpacesMessage.ClickedRemoveMediaConfirmed(),
+          no: kind === 'restore' ? SpacesMessage.CancelledRestore() : SpacesMessage.CancelledRemoveMedia(),
+          busy: message => SpacesMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
 export class RestorePage extends Command.Service<RestorePage>()('spaces-island/RestorePage', {
   args: { page: Schema.String, rev: Schema.Int },
   success: SpacesMessage,
@@ -546,7 +584,6 @@ const styles = {
   }),
   revisions: css.class({ margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 0.5, listStyle: 'none' }),
   revision: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }),
-  confirm: css.class({ display: 'flex', flexDirection: 'column', gap: 1, color: 'fg', fontSize: 'sm' }),
   /** The media sheet: one row per line a page's body names, each with the picture its handle serves. */
   mediaSheet: css.class({
     display: 'flex',
@@ -692,28 +729,6 @@ const historySheet = SpacesDef.fragment((h, model: SpacesModel) =>
             .attr('data-history-list', '')
             .class(styles.revisions)
             .children(...model.history.map(revision => revisionRow(h, model, revision))),
-      model.confirmRev === null
-        ? []
-        : h.div
-            .attr('data-restore-confirm', String(model.confirmRev))
-            .class(styles.confirm)
-            .children(
-              h.p
-                .class(settingsNote)
-                .children(
-                  `Restore revision ${model.confirmRev}? The page's text becomes that revision as a new edit, and anyone reading it now sees the rewind.`,
-                ),
-              h.div.class(styles.actions).children(
-                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SpacesMessage.ClickedRestoreConfirmed() })
-                  .attr('data-restore-confirm-yes', String(model.confirmRev))
-                  .class(buttonClasses.primarySm)
-                  .children(`Restore revision ${model.confirmRev}`),
-                Button(h, { props: { type: 'button' }, onPress: SpacesMessage.CancelledRestore() })
-                  .attr('data-restore-cancel', '')
-                  .class(buttonClasses.secondarySm)
-                  .children('Cancel'),
-              ),
-            ),
       h.div.class(styles.actions).children(
         Button(h, { props: { type: 'button' }, onPress: SpacesMessage.ClosedHistory() })
           .attr('data-history-close', '')
@@ -749,26 +764,6 @@ const mediaRowView = SpacesDef.fragment((h, model: SpacesModel, item: PageMedia)
         .attr('aria-label', `Remove ${item.name} from the page`)
         .class(buttonClasses.secondarySm)
         .children('Remove'),
-      model.confirmMedia !== item.uri
-        ? []
-        : h.div
-            .attr('data-media-remove-confirm', item.uri)
-            .class(styles.confirm)
-            .children(
-              h.p
-                .class(settingsNote)
-                .children(`Remove ${item.name} from the page? The line that shows it goes; the bytes stay held by the page until the page itself goes.`),
-              h.div.class(styles.actions).children(
-                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SpacesMessage.ClickedRemoveMediaConfirmed() })
-                  .attr('data-media-remove-confirm-yes', item.uri)
-                  .class(buttonClasses.primarySm)
-                  .children(`Remove ${item.name}`),
-                Button(h, { props: { type: 'button' }, onPress: SpacesMessage.CancelledRemoveMedia() })
-                  .attr('data-media-remove-cancel', '')
-                  .class(buttonClasses.secondarySm)
-                  .children('Cancel'),
-              ),
-            ),
     ),
 )
 
@@ -949,7 +944,15 @@ export const SpacesNoDeps = SpacesDef.make({
     },
     LoadedHistory: ($, { revisions }) => $.evolve({ history: [...revisions], busy: false }),
     ClosedHistory: $ => $.evolve({ historyOpen: false, confirmRev: null }),
-    ClickedRestore: ($, { rev }) => $.evolve({ confirmRev: rev }),
+    ClickedRestore: ($, { rev }) =>
+      $.evolve({ confirmRev: rev }).run(
+        AskSpaces.make({
+          kind: 'restore',
+          title: `Restore revision ${rev}?`,
+          body: "The page's text becomes that revision as a new edit, and anyone reading it now sees the rewind.",
+          confirmLabel: `Restore revision ${rev}`,
+        }),
+      ),
     CancelledRestore: $ => $.evolve({ confirmRev: null }),
     ClickedRestoreConfirmed: $ => {
       const page = openPage($.model)
@@ -995,7 +998,17 @@ export const SpacesNoDeps = SpacesDef.make({
         conflict: '',
         notice: `Attached ${name}: the page is at revision ${rev}.`,
       }),
-    ClickedRemoveMedia: ($, { uri }) => $.evolve({ confirmMedia: uri }),
+    ClickedRemoveMedia: ($, { uri }) => {
+      const name = $.model.media.find(item => item.uri === uri)?.name ?? uri
+      return $.evolve({ confirmMedia: uri }).run(
+        AskSpaces.make({
+          kind: 'media',
+          title: `Remove ${name} from the page?`,
+          body: 'The line that shows it goes; the bytes stay held by the page until the page itself goes.',
+          confirmLabel: `Remove ${name}`,
+        }),
+      )
+    },
     CancelledRemoveMedia: $ => $.evolve({ confirmMedia: '' }),
     ClickedRemoveMediaConfirmed: $ => {
       const page = openPage($.model)
@@ -1095,6 +1108,7 @@ export const Spaces = SpacesNoDeps.pipe(
     RestorePage.layer,
     PutMedia.layer,
     RemoveMedia.layer,
+    AskSpaces.layer.pipe(Layer.provide(PageDialog.layer)),
   ]),
 )
 

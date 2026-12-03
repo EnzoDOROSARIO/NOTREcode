@@ -5,16 +5,17 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import type { PageSummary, SpaceSummary } from '../src/contracts.ts'
 import {
+  AskSpaces,
   LoadSpaces,
   LoadTree,
-  maxMediaBytes,
   OpenPage,
-  type PageMedia,
   PageMediaText,
   PutMedia,
   RemoveMedia,
   SpacesMessage,
   SpacesNoDeps,
+  maxMediaBytes,
+  type PageMedia,
 } from '../src/ui/spaces.ts'
 
 /**
@@ -248,7 +249,7 @@ describe('Spaces panel: media and preview', () => {
       scene
         .type(Locator.attr('data-page-draft'), `${body}And tell the team.\n`)
         .click(Locator.attr('data-media-remove', stored.uri))
-        .click(Locator.attr('data-media-remove-confirm-yes', stored.uri))
+        .resolve(AskSpaces, SpacesMessage.ClickedRemoveMediaConfirmed())
         // The write carries the draft minus the line: the unsaved sentence is in it, so the save keeps it.
         .expectExact(RemoveMedia.make({ page: 'launch/plan', text: without, baseVersion: 7 }))
         .resolve(RemoveMedia, SpacesMessage.RemovedMedia({ text: without, version: 8, rev: 4, media: [] }))
@@ -268,11 +269,16 @@ describe('Spaces panel: media and preview', () => {
         .expect(Locator.attr('data-media'))
         .toHaveCount(1)
         .click(Locator.attr('data-media-remove', stored.uri))
-        // One press names the media; nothing is written yet, and no delete operation exists to call.
-        .expect(Locator.attr('data-media-remove-confirm', stored.uri))
-        .toHaveText(/the bytes stay held by the page until the page itself goes/)
-        .expectNone()
-        .click(Locator.attr('data-media-remove-confirm-yes', stored.uri))
+        // One press asks a person, in the page dialog, naming the media; nothing is written yet.
+        .expectExact(
+          AskSpaces.make({
+            kind: 'media',
+            title: `Remove ${stored.name} from the page?`,
+            body: 'The line that shows it goes; the bytes stay held by the page until the page itself goes.',
+            confirmLabel: `Remove ${stored.name}`,
+          }),
+        )
+        .resolve(AskSpaces, SpacesMessage.ClickedRemoveMediaConfirmed())
         .expectHas(RemoveMedia.make({ page: 'launch/plan', text: 'Ship the launch.\n', baseVersion: 7 }))
         .resolve(RemoveMedia, SpacesMessage.RemovedMedia({ text: 'Ship the launch.\n', version: 8, rev: 4, media: [] }))
         .expect(Locator.attr('data-media'))
@@ -281,8 +287,6 @@ describe('Spaces panel: media and preview', () => {
         .toExist()
         .expect(Locator.attr('data-spaces-notice'))
         .toHaveText(/The bytes stay held by the page until the page goes/)
-        .expect(Locator.attr('data-media-remove-confirm', stored.uri))
-        .toBeAbsent()
       // Removing is one body edit: the line goes, the rest of the page and every other line stay.
       assert.strictEqual(PageMediaText.without(body, stored.uri), 'Ship the launch.\n')
       assert.strictEqual(
