@@ -94,6 +94,8 @@ const specs = {
   'zen.toggle': { affects: ['layout.zen'] },
   'panel.open': { affects: ['layout.panels'] },
   'palette.open': { affects: [Overlays] },
+  'history.back': { affects: [Place, Tabs] },
+  'history.forward': { affects: [Place, Tabs] },
   'palette.tool': { affects: [Overlays] },
   'overlays.dismiss': { affects: [Overlays], when: snapshot => snapshot.overlays.length > 0 },
   'menu.toggle': { affects: [Overlays] },

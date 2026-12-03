@@ -362,7 +362,71 @@ const budgetIndicator = <M>(h: Html.H<M>, budgets: BudgetsModel, threadId: strin
 }
 
 /** The shell's own controls, drawn by its view, the drawer and the Settings dialog. */
+const topStyles = {
+  bar: css.class({ display: 'flex', alignItems: 'center', gap: 0.25, width: '100%' }),
+  spacer: css.class({ flex: 1 }),
+}
+
+/** One of the sidebar head's icon buttons: its words are its accessible name and DSH's tip under it. */
+const topButton = <M>(h: Html.H<M>, options: { readonly id: string; readonly label: string; readonly icon: keyof typeof iconMasks; readonly onClick: M }) =>
+  h.button
+    .key(options.id)
+    .attr('type', 'button')
+    .attr('id', options.id)
+    .attr('aria-label', options.label)
+    .attr('data-tip', options.label)
+    .attr('data-tip-side', 'bottom')
+    .class(buttonClasses.iconHeader)
+    .on('click', options.onClick)
+    .children(h.span.class(iconMasks[options.icon]).attr('aria-hidden', 'true'))
+
+/**
+ * DSH's sidebar head (owner round 4, r4-img5): Hide or Show the sidebar at the left; Back, Forward, New thread and the
+ * command palette at the right. Folded, the head keeps only Show, as wide as the rail. Each button is a page command
+ * (`history.back`, `history.forward`, `thread.new`, `palette.open`), as a key or the palette runs it.
+ */
+const sidebarTop = <M>(h: Html.H<M>, options: { readonly collapsed: boolean; readonly toggle: M; readonly wrap: (message: ShellMessage) => M }) =>
+  h.div
+    .class(topStyles.bar)
+    .attr('data-sidebar-top', '')
+    .children(
+      topButton(h, { id: 'sidebar-toggle', label: options.collapsed ? 'Show the sidebar' : 'Hide the sidebar', icon: 'sidebar', onClick: options.toggle }).attr(
+        'aria-expanded',
+        String(!options.collapsed),
+      ),
+      ...(options.collapsed
+        ? []
+        : [
+            h.span.class(topStyles.spacer),
+            topButton(h, {
+              id: 'history-back',
+              label: 'Back',
+              icon: 'arrowLeft',
+              onClick: options.wrap(ShellMessage.PaletteCommandRan({ command: { id: 'page.history.back', input: {} } })),
+            }),
+            topButton(h, {
+              id: 'history-forward',
+              label: 'Forward',
+              icon: 'arrowRight',
+              onClick: options.wrap(ShellMessage.PaletteCommandRan({ command: { id: 'page.history.forward', input: {} } })),
+            }),
+            topButton(h, {
+              id: 'sidebar-new-thread',
+              label: 'New thread',
+              icon: 'compose',
+              onClick: options.wrap(ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } })),
+            }),
+            topButton(h, {
+              id: 'sidebar-palette',
+              label: 'Command palette (⌘K)',
+              icon: 'command',
+              onClick: options.wrap(ShellMessage.OpenedPalette({ from: '' })),
+            }),
+          ]),
+    )
+
 export class ShellChrome {
+  static readonly sidebarTop = sidebarTop
   static readonly button = shellButton
   static readonly appControls = appControls
   static readonly drawerButton = drawerButton

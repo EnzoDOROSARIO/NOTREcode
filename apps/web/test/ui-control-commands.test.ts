@@ -136,6 +136,9 @@ describe('the web command catalog', () => {
       'composer.type',
       // An agent answers the page dialog only where the question lets anyone answer; page.dialog.answer stays a person's.
       'dialog.choose',
+      // DSH's sidebar head: Back and Forward through the page's own history.
+      'history.back',
+      'history.forward',
       'menu.toggle',
       'overlays.dismiss',
       'palette.open',

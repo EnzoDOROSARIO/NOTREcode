@@ -5,7 +5,8 @@ import { fill, openSession, platform, press, seeText, type Viewport } from './de
 /**
  * DSH's minimap on the thread's right edge (owner round 3, r3-img14): a mark per turn on a pill, the turn in view marked;
  * hovering a mark opens its card (what the turn did, the person's words, the start of the answer), ↑ ↓ step between
- * turns, and a press scrolls the transcript to one, which becomes the turn in view. The column edge shows its grip.
+ * turns, and a press scrolls the transcript to one, which becomes the turn in view. The column's width handle sits on
+ * its left edge and shows only near it.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -84,20 +85,45 @@ describe('web: the turn rail (minimap)', () => {
           yield* Effect.promise(() => page.mouse.move(10, 10))
           yield* paths.shoot(page, 'turn-rail/desktop-02-jumped.png')
 
-          // The column edge shows its grip while the pointer is on the thread, so it can be found and dragged.
+          // The column edge sits left of the conversation (owner round 4) and shows only near it: not on a thread hover,
+          // only with the pointer on the handle; dragging it outwards widens the column.
+          const lineOf = () =>
+            Effect.promise(() =>
+              page.evaluate(() => {
+                const handle = document.querySelector('[id^="column-handle"]')
+                return handle === null ? '' : getComputedStyle(handle.querySelector('[data-part="column-line"]') ?? handle).backgroundColor
+              }),
+            )
+          const handleBox = yield* Effect.promise(() => page.locator('[id^="column-handle"]').boundingBox())
+          const column = yield* Effect.promise(() => page.locator('#messages').boundingBox())
+          assert.isAtMost((handleBox?.x ?? 0) + (handleBox?.width ?? 0), (column?.x ?? 0) + 1, 'the handle sits left of the conversation')
           yield* Effect.promise(() => page.locator('#messages').hover())
+          assert.match(yield* lineOf(), /rgba\(0, 0, 0, 0\)|transparent/u, 'a thread hover alone shows no line')
+          yield* Effect.promise(() => page.locator('[id^="column-handle"]').hover())
           yield* Effect.promise(() =>
             page.waitForFunction(
               () => {
-                // Opaque once the grip's fade-in has ended: `rgb(…)`, never the transparent or half-faded `rgba(…)`.
+                // Opaque once the line's fade-in has ended: `rgb(…)`, never the transparent or half-faded `rgba(…)`.
                 const handle = document.querySelector('[id^="column-handle"]')
-                return handle !== null && getComputedStyle(handle, '::after').backgroundColor.startsWith('rgb(')
+                const line = handle?.querySelector('[data-part="column-line"]')
+                return line !== null && line !== undefined && getComputedStyle(line).backgroundColor.startsWith('rgb(')
               },
               null,
               { timeout: 5_000 },
             ),
           )
           yield* paths.shoot(page, 'turn-rail/desktop-03-column-grip.png')
+          const before = column?.width ?? 0
+          const start = { x: (handleBox?.x ?? 0) + (handleBox?.width ?? 0) / 2, y: (handleBox?.y ?? 0) + (handleBox?.height ?? 0) / 2 }
+          yield* Effect.promise(async () => {
+            await page.mouse.move(start.x, start.y)
+            await page.mouse.down()
+            await page.mouse.move(start.x - 60, start.y, { steps: 6 })
+            await page.mouse.up()
+          })
+          yield* Effect.promise(() =>
+            page.waitForFunction(width => (document.querySelector('#messages')?.getBoundingClientRect().width ?? 0) > width + 40, before, { timeout: 5_000 }),
+          )
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process and Chromium, four scripted turns.

@@ -4,7 +4,8 @@ import { Effect, Queue, Schema, Stream } from 'effect'
 import { css } from '../design/css.ts'
 
 /**
- * DSH's width handle as a lazy component: a separator on the conversation column's right edge. Drag it (the column is
+ * DSH's width handle as a lazy component: a separator on the conversation column's left edge (owner round 4), drawn
+ * only while the pointer is near it. Drag it (the column is
  * centred, so its width is twice the pointer's distance from the panel's centre), nudge it with the arrow keys, or
  * double-click it (or press Home) to go back to the default. The thread panel keeps the width; this reports moves.
  */
@@ -45,30 +46,28 @@ const DragColumn = Mount.makeStream('DragColumn', { args: {} }, (handle: HTMLEle
 )
 
 const styles = {
-  // A strip wider than its line, so it is easy to hit; the line shows on hover and focus.
+  // A strip wider than its line, so it is easy to hit; the line shows only while the pointer is on the strip. The strip
+  // is the line's hover group: YumCSS cannot yet nest `&::after` under `_hover` (it writes an empty `:is()`).
   handle: css.class({
     position: 'absolute',
     inset: 0,
     cursor: 'col-resize',
     touchAction: 'none',
-    '&::after': {
-      content: '""',
-      position: 'absolute',
-      top: 'calc(50% - 20px)',
-      bottom: 'calc(50% - 20px)',
-      left: '4px',
-      width: '4px',
-      borderRadius: 'full',
-      backgroundColor: 'transparent',
-      transitionProperty: 'background-color, top, bottom',
-      transitionDuration: 'fast',
-    },
-    // DSH's edge is found before it is grabbed: a grip shows while the pointer is anywhere on the thread, and the whole
-    // edge lights once it is on the handle itself.
-    _groupHover: { '&::after': { backgroundColor: 'border-strong' } },
-    _hover: { '&::after': { top: 0, bottom: 0, backgroundColor: 'fg-subtle' } },
     borderRadius: 'sm',
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', '&::after': { backgroundColor: 'focus' } },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+  }),
+  line: css.class({
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: '11px',
+    width: '2px',
+    borderRadius: 'full',
+    backgroundColor: 'transparent',
+    pointerEvents: 'none',
+    transitionProperty: 'background-color',
+    transitionDuration: 'fast',
+    _groupHover: { backgroundColor: 'border-strong' },
   }),
 }
 
@@ -88,7 +87,7 @@ export const ColumnHandle = ColumnHandleDef.make({
   view: h =>
     h.div
       .attr('id', h.props.id)
-      .class(styles.handle)
+      .class(`${styles.handle} group`)
       .attr('data-part', 'column-handle')
       .attr('role', 'separator')
       .attr('aria-orientation', 'vertical')
@@ -99,14 +98,15 @@ export const ColumnHandle = ColumnHandleDef.make({
       .attr('tabindex', '0')
       .attr('title', 'Drag to resize the conversation; double-click to reset')
       .onMount(DragColumn({}).pipe(Mount.map(width => ColumnHandleMessage.Resized({ width }))))
+      .children(h.span.class(styles.line).attr('data-part', 'column-line').attr('aria-hidden', 'true'))
       .on('dblclick', ColumnHandleMessage.Resized({ width: null }))
       .on(
         'keydown',
         ({ key }) => {
-          // Arrows move the edge 32 px; Home goes back to the default width.
+          // Arrows move the left edge 32 px (left widens the centred column); Home goes back to the default width.
           if (key === 'Home') return ColumnHandleMessage.Resized({ width: null })
-          if (key === 'ArrowRight') return ColumnHandleMessage.Resized({ width: h.props.width + 32 })
-          if (key === 'ArrowLeft') return ColumnHandleMessage.Resized({ width: h.props.width - 32 })
+          if (key === 'ArrowLeft') return ColumnHandleMessage.Resized({ width: h.props.width + 32 })
+          if (key === 'ArrowRight') return ColumnHandleMessage.Resized({ width: h.props.width - 32 })
           return undefined
         },
         { preventDefault: true },

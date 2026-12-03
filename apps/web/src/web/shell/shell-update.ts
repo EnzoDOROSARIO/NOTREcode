@@ -78,6 +78,11 @@ const lifted = <A, R>(commands: ReadonlyArray<Command.Command<A | Component.Noop
 
 const step = (model: ShellModel, commands: ReadonlyArray<ShellCommand> = []): ShellStep => ({ model, commands })
 
+/** The browser's history moves; its `popstate` brings the page the URL it lands on (`ChangedUrl`). */
+const StepHistory = Command.make('StepHistory', { args: { delta: Schema.Number } }, ({ delta }) =>
+  Effect.sync(() => globalThis.history.go(delta)).pipe(Effect.as(Component.noop)),
+)
+
 const PromptInstall = Command.make('PromptInstall', { args: {} }, () => Effect.map(promptInstall, outcome => ShellMessage.AnsweredInstall({ outcome })))
 
 const toPanels = (message: LayoutMessage) => ShellMessage.GotPanelsMessage({ message })
@@ -523,6 +528,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       }
       case 'OpenedPalette':
         return step(model.palette.open ? model : openPalette(model, message.from))
+      case 'SteppedHistory':
+        return step(model, [StepHistory.make({ delta: message.delta })])
       case 'ClosedPalette':
         return closePalette(model)
       case 'PressedShortcut':

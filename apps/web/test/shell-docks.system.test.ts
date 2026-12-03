@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Locator, Page } from '@playwright/test'
+import { semanticColors } from '@maocode/design/tokens'
 import { Effect, FileSystem } from 'effect'
 import { openSession, platform, type Viewport } from './dev-session.ts'
 
@@ -116,7 +117,10 @@ describe('the shell as docklayout areas', () => {
           yield* wait(page.locator('#theme-switch[data-theme-mode="dark"]'), 'attached')
           assert.strictEqual(yield* attribute(page, 'data-scheme'), 'dark')
           const background = yield* Effect.promise(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
-          assert.strictEqual(background, 'rgb(20, 20, 21)', 'the dark page background')
+          // The dark page background is the preset's `bg` (DSH's palette since round 4), read from the tokens, not copied.
+          const dark = semanticColors.dark.bg
+          const rgb = `rgb(${[1, 3, 5].map(at => Number.parseInt(dark.slice(at, at + 2), 16)).join(', ')})`
+          assert.strictEqual(background, rgb, 'the dark page background')
           yield* shoot('05-dark')
 
           // The palette's theme actions: a query lists them.

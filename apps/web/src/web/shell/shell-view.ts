@@ -604,6 +604,11 @@ export const makeShellView = (options: ShellViewOptions) => {
                         }),
                     },
                   }),
+                // DSH's sidebar head over the left rail and the thread list: hide or show it, back, forward, new, palette.
+                dockTop: (side, state) =>
+                  side === 'left'
+                    ? ShellChrome.sidebarTop(h, { collapsed: state.collapsed, toggle: toPanels(LayoutMessage.ToggledDock({ side: 'left' })), wrap: identity })
+                    : null,
                 // The left rail's foot: the app's own controls (Settings, theme, Install, Board, connection).
                 railFoot: side =>
                   side === 'left'

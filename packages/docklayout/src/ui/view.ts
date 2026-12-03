@@ -328,7 +328,9 @@ const styles = {
     alignItems: 'stretch',
     gap: 0.25,
     flex: '0 0 auto',
-    width: '64px',
+    // DSH's labelled rail (owner round 4): 60 px, border included.
+    boxSizing: 'border-box',
+    width: '60px',
     paddingBlock: 1,
     paddingInline: 0.5,
     backgroundColor: 'bg-sidebar',
@@ -365,6 +367,23 @@ const styles = {
   railIcon: css.class({ display: 'inline-flex', color: 'inherit', '& svg': { width: '18px', height: '18px' } }),
   railLabel: css.class({ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   railFoot: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.5, marginTop: 'auto', paddingTop: 1 }),
+  // A dock with a top bar (DSH's sidebar head): the bar across the rail and the list, then the two side by side.
+  dockColumn: css.class({ display: 'flex', flexDirection: 'column', flex: '0 0 auto', minHeight: 0, backgroundColor: 'bg-sidebar' }),
+  dockTop: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    flex: '0 0 auto',
+    boxSizing: 'border-box',
+    minHeight: '36px',
+    paddingInline: 1,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    borderRightWidth: '1px',
+    borderRightStyle: 'solid',
+    borderRightColor: 'border',
+  }),
+  dockRow: css.class({ display: 'flex', flex: '1 1 auto', minHeight: 0 }),
   dockList: css.class({
     position: 'relative',
     display: 'flex',
@@ -574,6 +593,11 @@ export interface LayoutViewInputs<M, RV = never> {
   readonly emptyMain?: () => LayoutChild<M, RV>
   /** Drawn at the foot of a dock's rail (the shell's Settings button and connection dot on the left). */
   readonly railFoot?: (side: 'left' | 'right') => LayoutChild<M, RV> | null
+  /**
+   * A bar across the top of a side area, over its rail and its list (DSH's sidebar head: collapse, back, forward, new
+   * thread, palette). It stays while the area is collapsed, as wide as the rail; it then owns the area's show button.
+   */
+  readonly dockTop?: (side: 'left' | 'right', state: { readonly collapsed: boolean }) => LayoutChild<M, RV> | null
   /** Draws one slot's items instead of the layout. */
   readonly slot?: {
     readonly name: string
@@ -1110,7 +1134,22 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           foot === null ? null : h.div.class(styles.railFoot).children(foot),
         )
       const shown = group === undefined ? undefined : model.layout.panels[group.active]
-      if (group === undefined || shown === undefined || dock.collapsed) return h.div.key(`dock-${side}`).class(styles.contents).children(rail)
+      const top = inputs.dockTop?.(side, { collapsed: group === undefined || shown === undefined || dock.collapsed }) ?? null
+      /** The rail and the list under the area's top bar, when the shell gives one. */
+      const topped = (row: ReadonlyArray<Out>) =>
+        top === null
+          ? row
+          : [
+              h.div
+                .class(styles.dockColumn)
+                .attr('data-wb-dock-column', side)
+                .children(h.div.class(styles.dockTop).attr('data-wb-dock-top', side).children(top), h.div.class(styles.dockRow).children(...row)),
+            ]
+      if (group === undefined || shown === undefined || dock.collapsed)
+        return h.div
+          .key(`dock-${side}`)
+          .class(styles.contents)
+          .children(...topped([rail]))
       const title = titleOf(shown)
       const menuKey = `menu:${group.id}`
       const list = h.section
@@ -1134,14 +1173,17 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                 .attr('data-wb-menu', group.id)
                 .on('click', wrap(LayoutMessage.ToggledMenu({ menu: menuKey })))
                 .children(glyph('more')),
-              h.button
-                .attr('type', 'button')
-                .class(styles.iconButton)
-                .attr('aria-label', side === 'left' ? 'Hide the left sidebar' : 'Hide the right sidebar')
-                .attr('title', 'Ctrl+Alt+B')
-                .attr('data-wb-dock-toggle', side)
-                .on('click', wrap(LayoutMessage.ToggledDock({ side })))
-                .children(glyph('sidebar')),
+              // The area's top bar, when there is one, owns the hide button (DSH draws one, at the top left).
+              top === null
+                ? h.button
+                    .attr('type', 'button')
+                    .class(styles.iconButton)
+                    .attr('aria-label', side === 'left' ? 'Hide the left sidebar' : 'Hide the right sidebar')
+                    .attr('title', 'Ctrl+Alt+B')
+                    .attr('data-wb-dock-toggle', side)
+                    .on('click', wrap(LayoutMessage.ToggledDock({ side })))
+                    .children(glyph('sidebar'))
+                : null,
               model.menu === menuKey
                 ? h.div
                     .attr('role', 'menu')
@@ -1200,7 +1242,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       return h.div
         .key(`dock-${side}`)
         .class(styles.contents)
-        .children(side === 'left' ? [rail, list, splitterView] : [splitterView, list, rail])
+        .children(...(side === 'left' ? [...topped([rail, list]), splitterView] : [splitterView, ...topped([list, rail])]))
     }
 
     const notice = (): Out => (model.notice === '' ? null : h.p.class(styles.notice).attr('role', 'status').attr('data-wb-notice', '').children(model.notice))

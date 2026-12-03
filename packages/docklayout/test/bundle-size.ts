@@ -54,8 +54,11 @@ const pureCalls = [
  * 2026-12-03: a thread row dragged from the list into the dock (owner round 4): 21 284 → 21 651 B (+367 B), the external
  * drag source in the same gesture machine as tabs (its press, the drop that opens the panel, the floating title). It
  * runs on every pointer press, so it cannot load lazily; the budget is the measurement plus ~0.2 %.
+ *
+ * 2026-12-03: a side area's top bar (`dockTop`, DSH's sidebar head over the rail and the list): 21 651 → 21 797 B, the
+ * column wrapper and the hide button moving into the bar. Drawn with the dock on the first frame.
  */
-export const layoutBudgets = { eagerGzipBytes: 21_700 } as const
+export const layoutBudgets = { eagerGzipBytes: 21_850 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

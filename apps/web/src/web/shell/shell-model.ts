@@ -168,6 +168,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PickerFailed: { message: Schema.String },
   /** `from` is the control that opened it (`''` when a command did): where Cancel puts the focus back. */
   OpenedPalette: { from: Schema.String },
+  /** Back (-1) or Forward (1) through the page's own history: the threads and views it showed (DSH's ← →). */
+  SteppedHistory: { delta: Schema.Number },
   ClosedPalette: {},
   /** ⌘K or Escape (`keys`): `from` is the focused control, so a palette ⌘K opened returns the focus to it on close. */
   PressedShortcut: { keys: Schema.String, from: Schema.String },
