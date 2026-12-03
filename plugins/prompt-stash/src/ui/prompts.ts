@@ -7,7 +7,9 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
-import { Effect, Schema } from 'effect'
+import { Effect, Layer, Schema } from 'effect'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
 import { PromptMutation, promptsList, promptsRemove, promptsSave, SavedPrompt } from '../contracts.ts'
 
 /**
@@ -104,6 +106,29 @@ export class SavePrompt extends Command.Service<SavePrompt>()('prompts-island/Sa
 }
 
 /** One prompt deleted at the revision this panel read (`prompts.remove`), only after the second press. */
+/** Removal asks a person first, in the page dialog: a yes is `ClickedRemoveConfirmed`, a no keeps the prompt. */
+export class AskRemove extends Command.Service<AskRemove>()('prompts-island/AskRemove', {
+  args: { id: Schema.String, title: Schema.String },
+  success: PromptsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({ id, title }: { readonly id: string; readonly title: string }) =>
+        askPerson<typeof PromptsMessage.Type>(dialogs, {
+          plugin: 'prompt-stash',
+          title: `Remove “${title}”?`,
+          body: 'The body is gone for good, and no read brings it back.',
+          confirmLabel: 'Remove it',
+          tone: 'danger',
+          yes: PromptsMessage.ClickedRemoveConfirmed({ id }),
+          no: PromptsMessage.CancelledRemove(),
+          busy: message => PromptsMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
 export class RemovePrompt extends Command.Service<RemovePrompt>()('prompts-island/RemovePrompt', {
   args: { id: Schema.String, revision: Schema.String },
   success: PromptsMessage,
@@ -218,7 +243,6 @@ const styles = {
     fontSize: 'sm',
   }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
-  confirm: css.class({ display: 'flex', flexDirection: 'column', gap: 1, fontSize: 'sm' }),
 }
 
 const PromptsModel = Schema.Struct({
@@ -294,26 +318,6 @@ const promptRow = PromptsDef.fragment((h, model: PromptsModel, prompt: SavedProm
     ),
 )
 
-/** The removal confirm: the prompt by title, and nothing deleted until the second press. */
-const confirmView = PromptsDef.fragment((h, model: PromptsModel, prompt: SavedPrompt) =>
-  h.div
-    .attr('data-prompt-confirm', prompt.id)
-    .class(styles.confirm)
-    .children(
-      h.p.class(settingsNote).children(`Remove “${prompt.title}”? The body is gone for good, and no read brings it back.`),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PromptsMessage.ClickedRemoveConfirmed({ id: prompt.id }) })
-          .attr('data-prompt-action', 'remove-confirm')
-          .class(buttonClasses.danger)
-          .children('Remove it'),
-        Button(h, { props: { type: 'button' }, onPress: PromptsMessage.CancelledRemove() })
-          .attr('data-prompt-action', 'remove-cancel')
-          .class(buttonClasses.secondarySm)
-          .children('Keep it'),
-      ),
-    ),
-)
-
 /** The Save form: a title the library fills from the first line when it is left empty, and the body itself. */
 const saveForm = PromptsDef.fragment((h, model: PromptsModel) =>
   h.div
@@ -384,7 +388,10 @@ export const PromptsNoDeps = PromptsDef.make({
             error: '',
           })
         : $.evolve({ prompts: [...mutation.prompts], busy: false, notice: mutationNote(mutation.kind), error: '' }),
-    ClickedRemove: ($, { id }) => $.evolve({ confirmId: id, notice: '', error: '' }),
+    ClickedRemove: ($, { id }) => {
+      const prompt = promptOf($.model, id)
+      return prompt === undefined ? $.evolve({}) : $.evolve({ confirmId: id, notice: '', error: '' }).run(AskRemove.make({ id, title: prompt.title }))
+    },
     CancelledRemove: $ => $.evolve({ confirmId: '' }),
     ClickedRemoveConfirmed: ($, { id }) => {
       const prompt = promptOf($.model, id)
@@ -405,7 +412,6 @@ export const PromptsNoDeps = PromptsDef.make({
   },
   view: (h, model) => {
     const open = promptOf(model, model.openId)
-    const confirming = promptOf(model, model.confirmId)
     const filtered = model.query.trim() !== ''
     return h.section
       .attr('id', 'prompts-panel')
@@ -448,7 +454,6 @@ export const PromptsNoDeps = PromptsDef.make({
               .class(styles.list)
               .children(...model.prompts.map(prompt => promptRow(h, model, prompt))),
         open === undefined ? [] : openView(h, model, open),
-        confirming === undefined ? [] : confirmView(h, model, confirming),
         saveForm(h, model),
       )
   },
@@ -458,6 +463,8 @@ export const PromptsNoDeps = PromptsDef.make({
 export const PromptsEvents = IslandEvents
 
 /** Prompts on Effect UI: every read and write goes through the page's own connection. */
-export const Prompts = PromptsNoDeps.pipe(Component.provide([LoadPrompts.layer, SavePrompt.layer, RemovePrompt.layer, CopyPrompt.layer]))
+export const Prompts = PromptsNoDeps.pipe(
+  Component.provide([LoadPrompts.layer, SavePrompt.layer, RemovePrompt.layer, CopyPrompt.layer, AskRemove.layer.pipe(Layer.provide(PageDialog.layer))]),
+)
 
 export default { component: Prompts, events: PromptsEvents } satisfies IslandModule

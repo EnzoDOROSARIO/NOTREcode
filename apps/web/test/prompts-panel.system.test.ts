@@ -168,13 +168,13 @@ describe('Prompts panel', () => {
             yield* Effect.promise(() => waitFor(page.locator('#prompts-list [data-prompt]')).toHaveCount(3))
             yield* paths.shoot(page, `${viewport.name}-prompts-04-saved.png`)
 
-            // Remove asks first: one press draws the confirm and deletes nothing.
+            // Remove asks first, in the page dialog: one press deletes nothing.
             yield* clickRow(page, 'Standup notes', 'remove')
-            yield* seeVisible(page, '[data-prompt-confirm]')
-            assert.include(yield* textOf(page, '[data-prompt-confirm]'), 'Remove “Standup notes”?')
+            yield* seeVisible(page, '#page-dialog')
+            assert.include(yield* textOf(page, '#page-dialog'), 'Remove “Standup notes”?')
             assert.strictEqual(yield* countOf(page, '#prompts-list [data-prompt]'), 3, 'the first press removed nothing')
             yield* paths.shoot(page, `${viewport.name}-prompts-05-confirm.png`)
-            yield* clickOn(page, '[data-prompt-action="remove-confirm"]')
+            yield* clickOn(page, '#page-dialog-confirm')
             yield* seeVisible(page, '#prompts-notice')
             assert.include(yield* textOf(page, '#prompts-notice'), 'Removed: no read brings that prompt back.')
             yield* Effect.promise(() => waitFor(page.locator('#prompts-list [data-prompt]')).toHaveCount(2))

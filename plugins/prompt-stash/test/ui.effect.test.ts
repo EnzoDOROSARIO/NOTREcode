@@ -6,17 +6,18 @@ import { Effect, Schema } from 'effect'
 import { type SavedPrompt } from '../src/contracts.ts'
 import { promptStashPlugin } from '../src/index.ts'
 import PromptsIsland, {
-  clipboardHint,
+  AskRemove,
   CopyPrompt,
-  copiedNote,
   LoadPrompts,
-  mutationNote,
   Prompts,
   PromptsEvents,
   PromptsMessage,
   PromptsNoDeps,
   RemovePrompt,
   SavePrompt,
+  clipboardHint,
+  copiedNote,
+  mutationNote,
 } from '../src/ui/prompts.ts'
 import { promptsPanel } from '../src/ui-metadata.ts'
 import { database } from './harness.ts'
@@ -200,27 +201,23 @@ describe('Prompts panel', () => {
       const s = yield* HtmlScene.make(PromptsNoDeps, {})
       listed(s, library)
         .click(Locator.inside(Locator.attr('data-prompt', notes.id), Locator.attr('data-prompt-action', 'remove')))
-        // One press only asks: the row is still there, and nothing was sent.
-        .expect(Locator.attr('data-prompt-confirm', notes.id))
-        .toHaveText(/Remove “Release notes”\? The body is gone for good/u)
+        // One press only asks a person, in the page dialog, naming the prompt: the row is still there, and nothing was sent.
+        .expectExact(AskRemove.make({ id: notes.id, title: 'Release notes' }))
         .expect(Locator.attr('data-prompt'))
         .toHaveCount(2)
-        .click(Locator.attr('data-prompt-action', 'remove-confirm'))
+        .resolve(AskRemove, PromptsMessage.ClickedRemoveConfirmed({ id: notes.id }))
         .expectExact(RemovePrompt.make({ id: notes.id, revision: notes.revision }))
         .resolve(RemovePrompt, PromptsMessage.Removed({ mutation: { kind: 'applied', revision: 1_700_000_300_000, prompts: [review] } }))
         .expect(Locator.attr('data-prompts-notice'))
         .toHaveText(/Removed: no read brings that prompt back/u)
         .expect(Locator.attr('data-prompt', notes.id))
         .toBeAbsent()
-        .expect(Locator.attr('data-prompt-confirm', notes.id))
-        .toBeAbsent()
       // Keep it cancels the removal the first press asked for.
       const kept = yield* HtmlScene.make(PromptsNoDeps, {})
       listed(kept, library)
         .click(Locator.inside(Locator.attr('data-prompt', notes.id), Locator.attr('data-prompt-action', 'remove')))
-        .click(Locator.attr('data-prompt-action', 'remove-cancel'))
-        .expect(Locator.attr('data-prompt-confirm', notes.id))
-        .toBeAbsent()
+        .resolve(AskRemove, PromptsMessage.CancelledRemove())
+        .expectNone()
         .expect(Locator.attr('data-prompt'))
         .toHaveCount(2)
     }),
