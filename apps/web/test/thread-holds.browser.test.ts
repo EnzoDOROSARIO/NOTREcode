@@ -19,7 +19,7 @@ describe('web: thread archive holds', () => {
           const page = yield* open(viewport)
           yield* fill(page, '#message-draft', 'Work on the release notes')
           yield* press(page, '#message-draft', 'Enter')
-          yield* seeAttached(page, '#goal-chip')
+          yield* seeAttached(page, '[data-goal-row]')
           const { call } = yield* pairedTools(page, viewport)
           const result = yield* call('page.thread.holds')
           assert.isFalse(result.isError, result.content[0]?.text ?? '')

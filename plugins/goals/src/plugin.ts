@@ -38,7 +38,7 @@ import { goalExposures } from './exposures.ts'
 import { GoalRules } from './rules.ts'
 import { goalTurnsSource } from './source.ts'
 import { makeStore, migrations, type StoredGoal } from './store.ts'
-import { goalsPanel } from './ui-metadata.ts'
+import { goalRowItem, goalsPanel } from './ui-metadata.ts'
 
 /** The plugin configuration (`plugins.builtin.goals.config`). Every field is optional; the defaults follow DSH. */
 export const GoalsOptions = Schema.Struct({
@@ -63,7 +63,7 @@ export type GoalsOptions = typeof GoalsOptions.Type
  * the shell loads when the panel is first opened. Guarded by `whenLoaded`, so a kernel without the layout plugin still
  * loads this one.
  */
-const goalsUi = contributeUi({ plugin: 'goals', entries: [goalsPanel] })
+const goalsUi = contributeUi({ plugin: 'goals', entries: [goalsPanel, goalRowItem] })
 
 const activeStates: ReadonlyArray<RunState> = ['queued', 'running', 'waitingApproval', 'waiting', 'paused']
 const triggerPrefix = 'goal-'

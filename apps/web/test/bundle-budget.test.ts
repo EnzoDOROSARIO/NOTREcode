@@ -20,7 +20,6 @@ const lazyComponents = [
   'composer-component',
   'review-card-component',
   'run-control-component',
-  'goal-chip-component',
   'thread-context-component',
   'thread-holds-component',
   'turn-rail-component',

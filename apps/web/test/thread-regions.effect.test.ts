@@ -28,7 +28,7 @@ const regions = {
   'thread.composer': ['core:notices', 'core:composer'],
   'thread.composer.start': ['core:attach', 'core:plan'],
   'thread.composer.end': ['core:more', 'core:model', 'core:running', 'core:context', 'core:send'],
-  'thread.composer.dock': ['core:live', 'core:goal', 'core:reminders', 'core:queue'],
+  'thread.composer.dock': ['core:live', 'core:reminders', 'core:queue'],
   'thread.composer.meter': ['core:meter'],
   'thread.rail': ['core:rail'],
 } as const
@@ -200,7 +200,11 @@ describe('the thread panel’s region items as data', () => {
     const summary = (items: ReadonlyArray<{ readonly slot: string; readonly id: string; readonly rank?: number | undefined }>) =>
       items.map(item => `${item.slot} ${item.id} ${String(item.rank)}`).sort()
     // The rank is the order the panel drew them in: lowest first, one core item per step.
-    const expected = Object.entries(regions).flatMap(([slot, ids]) => ids.map((id, index) => ({ slot, id, rank: 100 * (index + 1) })))
+    // The dock leaves 200 to the goals plugin's row (`goals.row`), between the Working row and the reminders.
+    const ranks = new Map([['thread.composer.dock', [100, 300, 400]]])
+    const expected = Object.entries(regions).flatMap(([slot, ids]) =>
+      ids.map((id, index) => ({ slot, id, rank: ranks.get(slot)?.[index] ?? 100 * (index + 1) })),
+    )
     assert.deepStrictEqual(summary(slots), summary(expected))
   })
 })

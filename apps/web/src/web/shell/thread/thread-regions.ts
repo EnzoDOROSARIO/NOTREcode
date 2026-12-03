@@ -80,7 +80,6 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.composerEnd, 'core:context', 400),
   coreItem(ThreadRegions.composerEnd, 'core:send', 500),
   coreItem(ThreadRegions.composerDock, 'core:live', 100),
-  coreItem(ThreadRegions.composerDock, 'core:goal', 200),
   coreItem(ThreadRegions.composerDock, 'core:reminders', 300),
   coreItem(ThreadRegions.composerDock, 'core:queue', 400),
   coreItem(ThreadRegions.composerMeter, 'core:meter', 100),

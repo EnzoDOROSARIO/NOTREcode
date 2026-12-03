@@ -77,7 +77,7 @@ describe('the thread panel part drawn by an Effect UI host', () => {
       for (const control of ['[data-context-island="plus"]', '[data-context-island="plan"]', '#model-chip', '[data-context-island="meter"]', '#send']) {
         yield* appeared(element, `[data-part="composer-bar"] ${control}`)
       }
-      yield* appeared(element, '[data-goal-chip-island]')
+      yield* appeared(element, '[data-part="composer-dock"]')
       for (const gone of ['#wake-button', '[data-branches-island]', '#open-palette']) assert.isNull(element.querySelector(gone), `${gone} left the header`)
       assert.strictEqual(threadHeaderChannels.of(panel).current().threadId, 't1')
 
@@ -86,7 +86,7 @@ describe('the thread panel part drawn by an Effect UI host', () => {
       other.click()
       assert.strictEqual((yield* appeared(element, '#thread-title', 'Other')).textContent, 'Other')
       yield* appeared(element, '[data-thread-panel="t2"]')
-      assert.strictEqual(threadHeaderChannels.of(panel).current().threadId, 't2', 'the goal chip and the context meter read another thread')
+      assert.strictEqual(threadHeaderChannels.of(panel).current().threadId, 't2', 'the context meter reads another thread')
       element.remove()
     }).pipe(Effect.scoped),
   )

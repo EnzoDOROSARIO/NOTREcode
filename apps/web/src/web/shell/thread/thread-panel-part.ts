@@ -26,7 +26,6 @@ const RunningTool = Component.lazy('RunningTool', () => import('../../views/runn
 const ColumnHandle = Component.lazy('ColumnHandle', () => import('../../views/column-handle-component.ts').then(module => module.ColumnHandle))
 const MeterLine = Component.lazy('MeterLine', () => import('../../views/meter-line-component.ts').then(module => module.MeterLine))
 const TurnRail = Component.lazy('TurnRail', () => import('../../views/turn-rail-component.ts').then(module => module.TurnRail))
-const GoalChip = Component.lazy('GoalChip', () => import('../../views/goal-chip-component.ts').then(module => module.GoalChip))
 const ThreadContext = Component.lazy('ThreadContext', () => import('../../views/thread-context-component.ts').then(module => module.ThreadContext))
 
 /**
@@ -683,7 +682,8 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
             .attr('data-part', 'composer-dock')
             .children(
               inputs.region(ThreadRegions.composerDock, {
-                // DSH's stack, top to bottom: what the turn does now, the goal, the reminders, then the queue on the card.
+                // DSH's stack, top to bottom: what the turn does now, the reminders, then the queue on the card; the goals plugin's
+                // row sits between them (`goals.row`, rank 200).
                 'core:live': () =>
                   model.threadView.threadId === ''
                     ? null
@@ -694,13 +694,6 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                           onEmit: event => inputs.wrap(ThreadPanelMessage.OpenedPanel({ kind: event.kind, params: event.params })),
                         }),
                       ),
-                'core:goal': () =>
-                  model.threadView.threadId === ''
-                    ? null
-                    : h.div
-                        .key(`goal-chip:${inputs.panel}`)
-                        .attr('data-goal-chip-island', '')
-                        .children(GoalChip(h, { key: `goal-chip:${inputs.panel}`, props: { panel: inputs.panel } })),
                 'core:reminders': () =>
                   model.threadView.threadId === ''
                     ? null

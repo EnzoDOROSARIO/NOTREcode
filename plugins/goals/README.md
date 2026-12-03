@@ -11,9 +11,9 @@ Ported from DSH's goal domain and tools (`@deepseek-ai/dsh-tool-goal` through th
 (MIT): the phases, the 3-round blocked rule, evidence-based completion, bounded extension (1–32 rounds, 256 total) and
 the stall pause; reimplemented against maocode contracts.
 
-| Web header, paused after a stall (desktop)               | Phone, complete                                          |
-| -------------------------------------------------------- | -------------------------------------------------------- |
-| ![](../../apps/web/artifacts/desktop-goal-01-paused.png) | ![](../../apps/web/artifacts/phone-goal-02-complete.png) |
+| Web, the Ongoing Goal row paused after a stall (desktop)        | Phone, complete                                                 |
+| --------------------------------------------------------------- | --------------------------------------------------------------- |
+| ![](../../apps/web/artifacts/goal-banner/desktop-01-paused.png) | ![](../../apps/web/artifacts/goal-banner/phone-04-complete.png) |
 
 Recorded CLI session: [`apps/cli/artifacts/goals-session.txt`](../../apps/cli/artifacts/goals-session.txt). TUI status
 line: [`apps/tui/test/__screens__/thread-goal-100x30.txt`](../../apps/tui/test/__screens__/thread-goal-100x30.txt).
@@ -22,7 +22,7 @@ line: [`apps/tui/test/__screens__/thread-goal-100x30.txt`](../../apps/tui/test/_
 
 Every operation but the two internal ones is exposed (`exposeTools`): an agent tool (`goals_get`, `goals_complete`, …),
 an MCP tool, a `mao goals …` command with a render spec, and a web palette action. `goals.get/list/watch/pause/resume`
-are in the runtime's `@default` client exposure (the header chip).
+are in the runtime's `@default` client exposure (the goal row above the composer, `goals.row`).
 
 | Operation        | Kind         | What                                                                                                                                                                                                                      |
 | ---------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -35,7 +35,7 @@ are in the runtime's `@default` client exposure (the header chip).
 | `goals.complete` | mutation     | `evidence` is required (12–4000 characters): the goal is complete and its trigger stops.                                                                                                                                  |
 | `goals.block`    | mutation     | `reason` is required. A person blocks at once. An agent's report is recorded, and the goal blocks only once the agent reported in `blockedAfterRounds` (3) **consecutive rounds**; the output says `reports/needed`.      |
 | `goals.extend`   | mutation     | `{ rounds: 1–32, justification }`, never past 256 and never changing the objective. An agent may extend only on its last round or once blocked by the round limit; that reopens the goal and starts a round.              |
-| `goals.watch`    | subscription | The thread's goal, then the goal again on each change (the header chip).                                                                                                                                                  |
+| `goals.watch`    | subscription | The thread's goal, then the goal again on each change (the goal row above the composer, `goals.row`).                                                                                                                     |
 | `goals.continue` | mutation     | Internal (the goal trigger's action): account the turn that ended, then start the next round or stop.                                                                                                                     |
 | `goals.progress` | query        | Internal seam: `{ fingerprint, signals }` of what a round produced; the default reads the round's agent messages. Another plugin adds a diff or a test run with a `finalize`.                                             |
 

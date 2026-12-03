@@ -15,7 +15,7 @@ says so in its `missing` list; the generated data is never edited by hand.
 ```markdown
 ---
 readme: plugins/goals/README.md
-screenshots: apps/web/artifacts/desktop-goal-01-paused.png, apps/web/artifacts/phone-goal-01-paused.png
+screenshots: apps/web/artifacts/goal-banner/desktop-01-paused.png, apps/web/artifacts/goal-banner/phone-01-paused.png
 recordings: apps/cli/artifacts/goals-session.txt
 ---
 

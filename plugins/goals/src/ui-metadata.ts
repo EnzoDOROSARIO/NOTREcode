@@ -17,3 +17,17 @@ export const goalsPanel = {
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/goals/ui/goals' },
 } satisfies UiContribution
+
+/**
+ * DSH's Ongoing Goal row in the stack above the composer (owner rounds 6 and 10): the thread's goal with edit, stop and
+ * pause / resume. In `thread.composer.dock` under the subagents (120) and above the reminders (300).
+ */
+export const goalRowItem = {
+  _tag: 'SlotItem',
+  plugin: 'goals',
+  slot: 'thread.composer.dock',
+  id: 'goals.row',
+  rank: 200,
+  title: 'Goal',
+  source: { _tag: 'Island', module: '@maocode/goals/ui/goal-row' },
+} satisfies UiContribution

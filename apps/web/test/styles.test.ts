@@ -301,7 +301,7 @@ describe('web styles', () => {
           )
           yield* Effect.promise(() => server.transformRequest('yumcss:css'))
           // A view importing `css` registers the preset as a composition, which HMR reloads on a change.
-          yield* Effect.promise(() => server.transformRequest('/src/web/views/goal-chip-component.ts'))
+          yield* Effect.promise(() => server.transformRequest('/src/web/views/queue-component.ts'))
           const pushed = (file: string) =>
             Effect.tryPromise(() => extractor.handleHotUpdate({ file: path.join(root, file), modules: [], server })).pipe(
               Effect.map(modules => (modules ?? []).map(module => module.id)),

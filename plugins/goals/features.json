@@ -39,11 +39,54 @@
           "file": "plugins/goals/test/ui.effect.test.ts",
           "test": "scene: a refused goals.create keeps the objective and the picked thread, and says what to do next"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/goals-session.txt" },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/goals-session.txt"
+        },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-goal-01-paused.png",
-          "phone": "apps/web/artifacts/phone-goal-01-paused.png"
+          "desktop": "apps/web/artifacts/goal-banner/desktop-01-paused.png",
+          "phone": "apps/web/artifacts/goal-banner/phone-01-paused.png"
+        }
+      ]
+    },
+    {
+      "id": "goal-row",
+      "title": "The thread's goal above the composer: edit, stop, pause and resume",
+      "summary": "The goals plugin's slot item of `thread.composer.dock` (`goals.row`) draws DSH's Ongoing Goal row for the thread's goal: its phase, the objective on one line and its rounds. It follows `goals.watch`, so it changes as rounds run, with no polling. The pencil edits the objective in place (`goals.update`, a person only), the trash stops the goal once the page dialog says yes (`goals.block`, reversed by resume), and pause / resume run `goals.pause` / `goals.resume`. A cut objective reads whole without editing: a pointer's tip on a wide screen, a tap on a phone or a keyboard's focus unfolds it in place.",
+      "surfaces": ["web"],
+      "operations": ["goals.update", "goals.block", "goals.pause", "goals.resume"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goal-row.effect.test.ts",
+          "test": "shows the objective on one line, readable in full without editing: focusable, its tip the whole text while cut"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goal-row.effect.test.ts",
+          "test": "edits the objective in place with goals.update, and Escape keeps it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goal-row.effect.test.ts",
+          "test": "the trash stops the goal only through the page dialog; a no keeps it"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/goals/test/goal-row.effect.test.ts",
+          "test": "a paused goal resumes; an active one pauses; a failure keeps the goal and says why"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/goals.system.test.ts",
+          "test": "the stack’s goal row shows the goal’s rounds and phase, edits its objective, reads a cut objective whole, asks before stopping it, and resumes it"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/goal-banner/desktop-02-hover.png",
+          "phone": "apps/web/artifacts/goal-banner/phone-02-tapped.png"
         }
       ]
     },
@@ -100,7 +143,10 @@
           "file": "plugins/goals/test/goals.test.ts",
           "test": "an agent may extend only on its last round; nobody passes the 256-round ceiling"
         },
-        { "kind": "cli", "recording": "apps/cli/artifacts/goals-session.txt" }
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/goals-session.txt"
+        }
       ]
     },
     {
@@ -133,8 +179,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/desktop-goal-02-complete.png",
-          "phone": "apps/web/artifacts/phone-goal-02-complete.png"
+          "desktop": "apps/web/artifacts/goal-banner/desktop-04-complete.png",
+          "phone": "apps/web/artifacts/goal-banner/phone-04-complete.png"
         }
       ]
     },

@@ -10,7 +10,7 @@ export const planStepChip = {
   plugin: 'agent-plan',
   slot: 'thread.composer.dock',
   id: 'agent-plan.pinned-step',
-  before: ['core:goal'],
+  before: ['goals.row'],
   title: 'Plan',
   source: { _tag: 'Island', module: '@maocode/agent-plan/ui/plan' },
 } satisfies UiContribution

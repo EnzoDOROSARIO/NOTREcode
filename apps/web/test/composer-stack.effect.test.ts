@@ -4,14 +4,12 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { EditGoal, GoalChipMessage, GoalChipNoDeps, type GoalRow, StopGoal } from '../src/web/views/goal-chip-component.ts'
 import { LiveWork, LiveWorkEvents, LiveWorkMessage } from '../src/web/views/live-work-component.ts'
 import { DragQueued, Queue, QueueEvents, QueueMessage } from '../src/web/views/queue-component.ts'
-import { threadHeaderChannels } from '../src/web/views/thread-header-facts.ts'
 
 /**
- * DSH's stack above the composer card (owner round 5): the Working row of the running turn, the Ongoing Goal row and
- * the queue. Each row's action is its own message or Command: a queued row emits the `QueueChange` the panel runs as
+ * DSH's stack above the composer card (owner round 5): the Working row of the running turn and the queue (the goals
+ * plugin's Ongoing Goal row is `plugins/goals/test/goal-row.effect.test.ts`). Each row's action is its own message or Command: a queued row emits the `QueueChange` the panel runs as
  * `page.thread.queue`, so a click, a key, a drag and a driver change the queue the same way.
  */
 
@@ -134,58 +132,6 @@ describe('the Working row', () => {
       const s = yield* HtmlScene.make(LiveWork, { threadId: 't1', runId: 'r1', busy: false })
       s.expect(Locator.attr('data-part', 'working')).toBeAbsent()
       assert.deepStrictEqual(s.subscriptions, [Subscription.keyOf('calls', ['t1'])])
-    }),
-  )
-})
-
-const goal = (seed: Partial<GoalRow> = {}): GoalRow => ({
-  id: 'g1',
-  objective: 'Ship the queue',
-  phase: 'active',
-  rounds: 2,
-  maxRounds: 5,
-  reason: null,
-  ...seed,
-})
-
-const goalRow = (panel: string) =>
-  Effect.gen(function* () {
-    threadHeaderChannels.of(panel).publish({ scope: '', threadId: 't1', runId: '', runActive: false })
-    const s = yield* HtmlScene.make(GoalChipNoDeps, { panel })
-    s.subscription(Subscription.keyOf('goal', 't1'), GoalChipMessage.Watched({ goal: goal() }))
-    return s
-  })
-
-describe('the Ongoing Goal row', () => {
-  it.effect('shows the objective on one line, edits it in place with goals.update, and Escape keeps it', () =>
-    Effect.gen(function* () {
-      const s = yield* goalRow('stack-edit')
-      s.expect(Locator.attr('id', 'goal-chip')).toHaveText(/Ongoing Goal.*Ship the queue.*2\/5/u)
-      s.click(Locator.attr('data-goal-action', 'edit'))
-      s.expect(Locator.attr('id', 'goal-objective')).toHaveValue('Ship the queue')
-      s.keydown(Locator.attr('id', 'goal-objective'), 'Escape')
-      s.expect(Locator.attr('id', 'goal-objective')).toBeAbsent()
-      s.click(Locator.attr('data-goal-action', 'edit'))
-        .type(Locator.attr('id', 'goal-objective'), 'Ship the queue and the stack')
-        .keydown(Locator.attr('id', 'goal-objective'), 'Enter')
-        .expectHas(EditGoal.make({ id: 'g1', objective: 'Ship the queue and the stack' }))
-        .resolve(EditGoal, GoalChipMessage.Answered({ goal: goal({ objective: 'Ship the queue and the stack' }) }))
-      s.expect(Locator.attr('data-part', 'goal-objective')).toHaveText('Ship the queue and the stack')
-    }),
-  )
-
-  it.effect('the trash stops the goal only through the page dialog; a no keeps it', () =>
-    Effect.gen(function* () {
-      const s = yield* goalRow('stack-stop')
-      s.click(Locator.attr('data-goal-action', 'stop')).expectHas(StopGoal.make({ id: 'g1', objective: 'Ship the queue' }))
-      s.resolve(StopGoal, GoalChipMessage.KeptGoal())
-      s.expect(Locator.attr('data-goal-action', 'stop')).toBeDisabled(false)
-      s.click(Locator.attr('data-goal-action', 'stop')).resolve(
-        StopGoal,
-        GoalChipMessage.Answered({ goal: goal({ phase: 'blocked', reason: { code: 'person', message: 'Stopped by the person from the thread.' } }) }),
-      )
-      s.expect(Locator.attr('id', 'goal-chip')).toHaveAttribute('data-phase', 'blocked')
-      s.expect(Locator.attr('data-goal-action', 'stop')).toBeAbsent()
     }),
   )
 })

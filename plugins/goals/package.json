@@ -10,6 +10,7 @@
     "./notification": "./src/notification.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/goals": "./src/ui/goals.ts",
+    "./ui/goal-row": "./src/ui/goal-row.ts",
     "./tui/goals": "./src/tui/goals.ts"
   },
   "dependencies": {

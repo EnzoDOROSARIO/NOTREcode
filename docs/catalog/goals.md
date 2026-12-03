@@ -1,6 +1,6 @@
 ---
 readme: plugins/goals/README.md
-screenshots: apps/web/artifacts/desktop-goal-01-paused.png, apps/web/artifacts/desktop-goal-02-complete.png, apps/web/artifacts/phone-goal-01-paused.png, apps/web/artifacts/phone-goal-02-complete.png
+screenshots: apps/web/artifacts/goal-banner/desktop-01-paused.png, apps/web/artifacts/goal-banner/desktop-04-complete.png, apps/web/artifacts/goal-banner/phone-01-paused.png, apps/web/artifacts/goal-banner/phone-04-complete.png
 recordings: apps/cli/artifacts/goals-session.txt
 ---
 

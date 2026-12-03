@@ -1,0 +1,136 @@
+import { Subscription } from '@effect/ui'
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { IslandEvents } from '@maocode/web-plugin'
+import { Effect } from 'effect'
+import { goalRowItem } from '../src/ui-metadata.ts'
+import goalRowIsland, { EditGoal, GoalRow, GoalRowMessage, GoalRowNoDeps, StartGoalRow, StopGoal, ToggleGoal } from '../src/ui/goal-row.ts'
+
+/**
+ * DSH's Ongoing Goal row in the stack above the composer (owner rounds 6 and 10, r10-img6), the goals plugin's slot item:
+ * it follows the thread's goal (`goals.watch`), edits the objective in place (`goals.update`), stops it through the page
+ * dialog (`goals.block`) and pauses or resumes it; a cut objective reads whole on hover, a tap or a keyboard's focus.
+ */
+
+type Fields = Extract<typeof GoalRowMessage.Type, { readonly _tag: 'Answered' }>['goal']
+
+const goal = (seed: Partial<Fields> = {}): Fields => ({
+  id: 'g1',
+  objective: 'Ship the queue',
+  phase: 'active',
+  rounds: 2,
+  maxRounds: 5,
+  reason: null,
+  ...seed,
+})
+
+const row = Locator.attr('data-goal-row')
+const part = (name: string) => Locator.attr('data-goal-part', name)
+const action = (name: string) => Locator.attr('data-goal-action', name)
+const watched = Subscription.keyOf('goal', 't1')
+
+const started = Effect.gen(function* () {
+  const s = yield* HtmlScene.make(GoalRowNoDeps, {})
+  s.expectHas(StartGoalRow.make()).resolve(StartGoalRow, GoalRowMessage.Started({ threadId: 't1' }))
+  return s
+})
+
+const withGoal = (seed: Partial<Fields> = {}) =>
+  Effect.gen(function* () {
+    const s = yield* started
+    s.subscription(watched, GoalRowMessage.Watched({ goal: goal(seed) }))
+    return s
+  })
+
+describe('the Ongoing Goal row of the composer stack', () => {
+  it.effect('its slot item sits in the dock between the subagents and the reminders, and the module is the provided component', () =>
+    Effect.sync(() => {
+      assert.deepStrictEqual(goalRowItem, {
+        _tag: 'SlotItem',
+        plugin: 'goals',
+        slot: 'thread.composer.dock',
+        id: 'goals.row',
+        rank: 200,
+        title: 'Goal',
+        source: { _tag: 'Island', module: '@maocode/goals/ui/goal-row' },
+      })
+      assert.strictEqual(goalRowIsland.component, GoalRow)
+      assert.strictEqual(goalRowIsland.events, IslandEvents)
+    }),
+  )
+
+  it.effect('draws nothing until the thread has a goal, and watches that thread only once it knows it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(GoalRowNoDeps, {})
+      assert.deepStrictEqual([...s.subscriptions], [])
+      s.resolve(StartGoalRow, GoalRowMessage.Started({ threadId: 't1' }))
+      assert.deepStrictEqual([...s.subscriptions], [watched])
+      s.expect(row).toHaveAttribute('hidden')
+      s.subscription(watched, GoalRowMessage.Watched({ goal: null }))
+      s.expect(action('edit')).toBeAbsent()
+    }),
+  )
+
+  it.effect('shows the objective on one line, readable in full without editing: focusable, its tip the whole text while cut', () =>
+    Effect.gen(function* () {
+      const s = yield* withGoal()
+      s.expect(row).toHaveText(/Ongoing Goal.*Ship the queue.*2\/5/u)
+      s.expect(part('objective')).toHaveAttribute('tabindex', '0')
+      s.expect(part('objective')).toHaveAttribute('data-tip', 'Ship the queue')
+      s.expect(part('objective')).toHaveAttribute('data-tip-when', 'cut')
+    }),
+  )
+
+  it.effect('edits the objective in place with goals.update, and Escape keeps it', () =>
+    Effect.gen(function* () {
+      const s = yield* withGoal()
+      s.click(action('edit'))
+      s.expect(part('field')).toHaveValue('Ship the queue')
+      s.keydown(part('field'), 'Escape')
+      s.expect(part('field')).toBeAbsent()
+      s.click(action('edit'))
+        .type(part('field'), 'Ship the queue and the stack')
+        .keydown(part('field'), 'Enter')
+        .expectHas(EditGoal.make({ id: 'g1', objective: 'Ship the queue and the stack' }))
+        .resolve(EditGoal, GoalRowMessage.Answered({ goal: goal({ objective: 'Ship the queue and the stack' }) }))
+      s.expect(part('objective')).toHaveText('Ship the queue and the stack')
+    }),
+  )
+
+  it.effect('the trash stops the goal only through the page dialog; a no keeps it', () =>
+    Effect.gen(function* () {
+      const s = yield* withGoal()
+      s.click(action('stop')).expectHas(StopGoal.make({ id: 'g1', objective: 'Ship the queue' }))
+      s.resolve(StopGoal, GoalRowMessage.KeptGoal())
+      s.expect(action('stop')).toBeDisabled(false)
+      s.click(action('stop')).resolve(
+        StopGoal,
+        GoalRowMessage.Answered({ goal: goal({ phase: 'blocked', reason: { code: 'person', message: 'Stopped by the person from the thread.' } }) }),
+      )
+      s.expect(row).toHaveAttribute('data-phase', 'blocked')
+      s.expect(part('objective')).toHaveAttribute('data-tip', 'Ship the queue — person: Stopped by the person from the thread.')
+      s.expect(action('stop')).toBeAbsent()
+      s.expect(action('resume')).toBeAbsent()
+    }),
+  )
+
+  it.effect('a paused goal resumes; an active one pauses; a failure keeps the goal and says why', () =>
+    Effect.gen(function* () {
+      const s = yield* withGoal({ phase: 'paused', rounds: 4 })
+      s.expect(row).toHaveText(/Goal paused.*4\/5/u)
+      s.click(action('resume')).expectHas(ToggleGoal.make({ id: 'g1', pause: false }))
+      s.expect(action('resume')).toBeDisabled()
+      s.resolve(ToggleGoal, GoalRowMessage.Answered({ goal: goal({ phase: 'active', rounds: 4 }) }))
+      s.click(action('pause')).expectHas(ToggleGoal.make({ id: 'g1', pause: true }))
+      s.resolve(ToggleGoal, GoalRowMessage.Failed({ message: 'The kernel is gone.' }))
+      s.expect(action('pause')).toBeDisabled(false)
+      s.expect(part('error')).toHaveText('The kernel is gone.')
+      // A complete goal has nothing to press.
+      s.subscription(watched, GoalRowMessage.Watched({ goal: goal({ phase: 'complete', rounds: 5 }) }))
+      s.expect(row).toHaveText(/Goal done.*5\/5/u)
+      s.expect(action('edit')).toBeAbsent()
+      s.expect(action('pause')).toBeAbsent()
+    }),
+  )
+})
