@@ -347,6 +347,11 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 91. ○ Selected text in a thread can be annotated from a button beside the selection, on a phone too; the annotations ride with the next message and each quote leads back to its text. missing: all of it.
 92. ○ A thread with a goal shows it above the composer with edit, pause and delete, and any banner there shows its full text without editing. missing: all of it.
 93. ○ Long user messages fold to a few lines with Show all, every message and tool call can show its time, and a long thread loads older messages as the person scrolls up. missing: all of it.
+94. ○ The left rail groups its views into folders the person makes by dragging one view onto another, as phone apps do, with a view to organize them, and its add button offers views without squeezing a page into the rail. missing: all of it.
+95. ○ The composer shows each @ reference as a chip with the thread, skill, agent or file it names, and sent messages show the same chips. missing: all of it.
+96. ○ The thread header names the effort too, and lists every account and model the thread used with when; the bell opens a notification center like Linear's. missing: all of it.
+97. ○ Agents can fetch a public X post with its media, quotes and thread, and read the timing and key frames of a video or GIF animation. missing: all of it.
+98. ○ The Version control panel matches DSH's look, and every move it makes in the history asks first in a card under the row. missing: the look and the inline confirms.
 
 ## 11. Distribution: federation, fleet, relay and pools
 

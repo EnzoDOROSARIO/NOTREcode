@@ -442,3 +442,18 @@ Answers: a new agent starts with `@default`'s tools (DECIDED); Notifications cou
 
 Resume here: integrate G5 (running), then a1-a3; then G1 and G6.
 
+## Owner round 11 (2026-12-03 ~22:40, screenshots r11-img1..9, the owner's text in `r11-brief.md`)
+
+Answers: rail folders are wanted (DECIDED), made by dragging one rail item onto another as phone apps do, plus a view to organize them; the cut-off line was lazy loading of older messages (as A2 does). DECIDED (owner): UI work without an explicit owner decision borrows from good related software first (AGENTS.md, Writing plugins 9), with DSH's small radii.
+
+| Slice | State | Branch | Notes |
+| ----- | ----- | ------ | ----- |
+| K1    | ○     | | Route chip shows effort, a popover of every account and model the thread used with its time range; the bell opens a Linear-like notification center; the thread-list column loses its border and narrows; corner radii brought to DSH's scale; the WebMCP bar redesigned (helper c1). |
+| K2    | ○     | | Version control to DSH's look; every history move asks in an inline card under the row (helper c2). |
+| K3    | ○     | | @ references as chips in the composer and in sent messages (helper c3). |
+| K4    | ○     | | Port `@dshfiles/tweet-context`: X posts with media, quotes and thread; video / GIF timing and key frames (helper c4). |
+| K5    | ○     | | Rail folders (drag onto another to group, rename, a view to organize), and a better rail `+` than the launcher squeezed into the sidebar; with G6 Settings. |
+| K6    | ○     | | Timeline: "Ran N commands" groups that expand and scroll to the command; "Subagent run completed" notices that expand. Not there today (checked). After A2. |
+
+Resume here: integrate a1-a3 and c1-c4 as they report; then K5 with G6, K6, G1.
+
