@@ -8,24 +8,31 @@
  * Everything here works at the end of the draft, where the caret follows a person typing a mention. A mention typed in
  * the middle of a message is completed once the draft ends with it.
  *
- * A draft that starts with `/` (DSH's slash menu) lists the installation's skills instead (`skills.list`): a pick writes
- * `/<name> `, which loads that skill into the turn the message starts (the skills plugin's `slash.ts`).
+ * A draft that starts with `/` (DSH's slash menu), or the composer's `+`, lists DSH's sections instead: This thread,
+ * Commands and MCP servers (the `ComposerCommand`s plugins contribute to `ui.contributions`, and the page's own `/file`
+ * and `/model`), then the installation's skills (`skills.list`). A command runs; a skill writes `/<name> `, which loads
+ * that skill into the turn the message starts (the skills plugin's `slash.ts`).
  */
 import { agentsList } from '@maocode/agent-loop/contracts'
 import { Mentions, mentionKinds } from '@maocode/runtime-contracts/mention-tokens'
+import { type ComposerCommand, uiContributions } from '@maocode/runtime-contracts/ui'
 import { threadsList } from '@maocode/threads/contracts'
 import { skillsList } from '@maocode/skills/contracts'
 import { fsMentions } from '@maocode/tools-core/contracts'
-import { Effect } from 'effect'
+import { Clock, Effect } from 'effect'
 import { describeError } from '../errors.ts'
+import { Format } from '../format.ts'
 import { fuzzyRank } from '../fuzzy.ts'
 import { KernelClient } from '../kernel-client.ts'
 
 /** The kinds a row names, in the order the list offers them. */
 type MentionKind = (typeof mentionKinds)[number]
 
-/** A row is a mention, or a skill the slash menu offers. */
-type RowKind = MentionKind | 'skill'
+/** A row is a mention, or a command or a skill the slash menu offers. */
+type RowKind = MentionKind | 'skill' | 'command'
+
+/** What a command row runs: a page command, or an operation on the focused thread (`{threadId}` in its input). */
+export type CommandRun = ComposerCommand['run']
 
 /** What a draft that is only `/` and a name asks the slash menu for (`/rev` → `rev`); `null` for any other draft. */
 const slashQueryOf = (draft: string): string | null => /^\/([\w.-]*)$/u.exec(draft)?.[1] ?? null
@@ -36,18 +43,58 @@ const queryOf = (draft: string): string | null => {
   return slash === null ? Mentions.queryOf(draft) : `/${slash}`
 }
 
-/** One row of the `@` list: what it draws and what its token points at. */
+/** One row of the menu: what it draws on its one line, where it sits, and what a pick does. */
 export interface MentionRow {
   /** Stable across reloads: the kind and the target name the row. */
   readonly key: string
   readonly kind: RowKind
-  /** What the menu draws: the path, the title, the agent id. */
+  /** The section head it sits under: `Commands`, `Skills`, `Threads and files`… */
+  readonly group: string
+  /** An `iconMasks` name, drawn before the label. */
+  readonly icon: string
+  /** What the menu draws first: the file's name, the title, the agent id, the command's title. */
   readonly label: string
-  /** The row's second line: the file's directory, or what the thread or agent is. */
+  /** A command's `/handle`, muted after the label; `''` for the others. */
+  readonly handle: string
+  /** The muted rest of the line: the file's folder, the thread's project and age, what an agent or command does. */
   readonly detail: string
   /** What the inserted token points at. */
   readonly target: string
+  /** A command's run; `null` for a row that inserts a token. */
+  readonly run: CommandRun | null
 }
+
+/** DSH's sections of the slash menu, in its order. */
+const commandGroups = { thread: 'This thread', commands: 'Commands', mcp: 'MCP servers' } satisfies Readonly<Record<ComposerCommand['section'], string>>
+
+/**
+ * The page's own composer commands: the file picker and the model picker are the page's, not a plugin's (golden rule 12:
+ * each is the page command the palette runs too).
+ */
+const pageCommands: ReadonlyArray<ComposerCommand> = [
+  {
+    _tag: 'ComposerCommand',
+    plugin: 'web',
+    id: 'web.file',
+    slash: 'file',
+    title: 'File',
+    description: 'Attach files to the message',
+    icon: 'attach',
+    section: 'commands',
+    run: { _tag: 'Page', command: 'page.composer.pickfiles', input: {} },
+  },
+  {
+    _tag: 'ComposerCommand',
+    plugin: 'web',
+    id: 'web.model',
+    slash: 'model',
+    title: 'Model',
+    description: 'Select the model for this conversation',
+    icon: 'model',
+    section: 'commands',
+    run: { _tag: 'Page', command: 'page.picker.open', input: {} },
+  },
+]
 
 /** Rows per kind: a menu, not a listing; `fs.mentions` ranks the files itself. */
 const perKind = 6
@@ -65,10 +112,24 @@ const typedKind = (query: string): MentionKind | null => {
 interface MentionSources {
   readonly query: string
   readonly threadId: string
+  readonly now: number
   readonly files: ReadonlyArray<string>
-  readonly threads: ReadonlyArray<{ readonly id: string; readonly title: string }>
+  readonly threads: ReadonlyArray<{ readonly id: string; readonly title: string; readonly project: string | null; readonly updatedAt: number }>
   readonly agents: ReadonlyArray<{ readonly id: string; readonly description: string }>
 }
+
+/** `~/dev/maocode`'s last two folders, as a row's muted caption names a project. */
+const projectCaption = (project: string | null) =>
+  project === null
+    ? ''
+    : project
+        .split('/')
+        .filter(part => part !== '')
+        .slice(-2)
+        .join('/')
+
+/** The `@` list's shared head, as DSH titles its threads and files together. */
+const threadsAndFiles = 'Threads and files'
 
 /**
  * The rows for what was typed after the `@`: `@file:` (or a bare `@`) offers files, `@thread:` threads, `@agent:`
@@ -83,9 +144,13 @@ const rank = (input: MentionSources): ReadonlyArray<MentionRow> => {
     .map((file): MentionRow => ({
       key: `mention:file:${file}`,
       kind: 'file',
-      label: file,
-      detail: file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : 'workspace root',
+      group: threadsAndFiles,
+      icon: 'file',
+      label: file.includes('/') ? file.slice(file.lastIndexOf('/') + 1) : file,
+      handle: '',
+      detail: file.includes('/') ? file.slice(0, file.lastIndexOf('/')) : '',
       target: file,
+      run: null,
     }))
   const threadRows =
     input.threadId === ''
@@ -99,27 +164,85 @@ const rank = (input: MentionSources): ReadonlyArray<MentionRow> => {
           .map((thread): MentionRow => ({
             key: `mention:thread:${thread.id}`,
             kind: 'thread',
+            group: threadsAndFiles,
+            icon: 'chat',
             label: thread.title === '' ? thread.id : thread.title,
-            detail: 'thread',
+            handle: '',
+            detail: [projectCaption(thread.project), Format.relativeTime({ now: input.now, at: thread.updatedAt })].filter(part => part !== '').join(' · '),
             target: thread.id,
+            run: null,
           }))
   const agentRows = fuzzyRank(input.agents, typed, agent => `${agent.id} ${agent.description}`)
     .slice(0, perKind)
     .map((agent): MentionRow => ({
       key: `mention:agent:${agent.id}`,
       kind: 'agent',
+      group: 'Agents',
+      icon: 'bot',
       label: agent.id,
-      detail: agent.description === '' ? 'agent' : agent.description,
+      handle: '',
+      detail: agent.description,
       target: agent.id,
+      run: null,
     }))
   const byKind = { file: fileRows, thread: threadRows, agent: agentRows } satisfies Readonly<Record<MentionKind, ReadonlyArray<MentionRow>>>
-  const offered = kind === null ? [...fileRows, ...threadRows, ...agentRows] : byKind[kind]
+  const offered = kind === null ? [...threadRows, ...fileRows, ...agentRows] : byKind[kind]
   return offered.slice(0, maxRows)
 }
 
-/** The draft with the mention being typed replaced by the picked token and a space after it; a skill is the whole `/name `. */
-const insert = (input: { readonly draft: string; readonly kind: RowKind; readonly target: string }): string =>
-  input.kind === 'skill' ? `/${input.target} ` : Mentions.replace({ text: input.draft, mention: { kind: input.kind, target: input.target }, tail: ' ' })
+/**
+ * The draft a pick leaves: the mention being typed replaced by the token and a space after it; a skill is `/name ` before
+ * whatever the draft held besides the slash query; a command clears its own `/query` and leaves the rest.
+ */
+const insert = (input: { readonly draft: string; readonly kind: RowKind; readonly target: string }): string => {
+  const rest = slashQueryOf(input.draft) === null ? input.draft : ''
+  if (input.kind === 'command') return rest
+  if (input.kind === 'skill') return `/${input.target} ${rest}`
+  return Mentions.replace({ text: input.draft, mention: { kind: input.kind, target: input.target }, tail: ' ' })
+}
+
+/**
+ * The slash menu's rows for a query: the commands of each section in DSH's order, then the skills. A command that acts on
+ * the thread is left out of a new thread's menu. `query` is what follows the `/`, `''` for the `+` menu.
+ */
+const commandRows = (input: {
+  readonly query: string
+  readonly threadId: string
+  readonly commands: ReadonlyArray<ComposerCommand>
+  readonly skills: ReadonlyArray<{ readonly name: string; readonly description: string }>
+}): ReadonlyArray<MentionRow> => {
+  const usable = input.commands.filter(command => input.threadId !== '' || command.needsThread !== true)
+  const sections = (['thread', 'commands', 'mcp'] as const).flatMap(section =>
+    fuzzyRank(
+      usable.filter(command => command.section === section),
+      input.query,
+      // A command is found by what it is called: a word of its description would rank it above the skill typed.
+      command => `${command.slash} ${command.title}`,
+    ).map((command): MentionRow => ({
+      key: `command:${command.id}`,
+      kind: 'command',
+      group: commandGroups[section],
+      icon: command.icon ?? 'dots',
+      label: command.title,
+      handle: `/${command.slash}`,
+      detail: command.description ?? '',
+      target: command.id,
+      run: command.run,
+    })),
+  )
+  const skills = fuzzyRank(input.skills, input.query, skill => `${skill.name} ${skill.description}`).map((skill): MentionRow => ({
+    key: `skill:${skill.name}`,
+    kind: 'skill',
+    group: 'Skills',
+    icon: 'skill',
+    label: skill.name,
+    handle: '',
+    detail: skill.description,
+    target: skill.name,
+    run: null,
+  }))
+  return [...sections, ...skills]
+}
 
 /** One source, or the note saying it could not be listed: a failure names what failed, never an empty workspace. */
 const listed = <Found>(
@@ -141,16 +264,25 @@ const listed = <Found>(
  * What the menu offers for a draft: `query: null` means the draft holds no mention being typed, so the menu closes. The
  * three sources are independent, so they are read at once and each one's failure keeps its meaning.
  */
-const load = Effect.fn('mentions load')(function* (input: { readonly draft: string; readonly threadId: string }) {
-  const slash = slashQueryOf(input.draft)
+const load = Effect.fn('mentions load')(function* (input: { readonly draft: string; readonly threadId: string; readonly browse?: boolean }) {
+  // The `+` menu asks for every command with no draft of its own; a draft of `/` and a name asks for the ones it names.
+  const slash = input.browse === true ? '' : slashQueryOf(input.draft)
   if (slash !== null) {
     const client = yield* KernelClient
     const notes: Array<string> = []
-    const skills = yield* listed('skills', notes, client.invoke(skillsList, {}))
-    const rows = fuzzyRank(skills ?? [], slash, skill => `${skill.name} ${skill.description}`)
-      .slice(0, maxRows)
-      .map((skill): MentionRow => ({ key: `skill:${skill.name}`, kind: 'skill', label: `/${skill.name}`, detail: skill.description, target: skill.name }))
-    return { query: `/${slash}`, rows, error: notes.join(' · ') }
+    const [skills, contributed] = yield* Effect.all(
+      [
+        listed('skills', notes, client.invoke(skillsList, {})),
+        listed(
+          'commands',
+          notes,
+          client.invoke(uiContributions, {}).pipe(Effect.map(entries => entries.flatMap(entry => (entry._tag === 'ComposerCommand' ? [entry] : [])))),
+        ),
+      ],
+      { concurrency: 2 },
+    )
+    const rows = commandRows({ query: slash, threadId: input.threadId, commands: [...pageCommands, ...(contributed ?? [])], skills: skills ?? [] })
+    return { query: input.browse === true ? '+' : `/${slash}`, rows, error: notes.join(' · ') }
   }
   const query = Mentions.queryOf(input.draft)
   if (query === null) return { query: null, rows: [], error: '' }
@@ -176,7 +308,8 @@ const load = Effect.fn('mentions load')(function* (input: { readonly draft: stri
     ],
     { concurrency: 3 },
   )
-  const rows = rank({ query, threadId: input.threadId, files: files ?? [], threads: threads ?? [], agents: agents ?? [] })
+  const now = yield* Clock.currentTimeMillis
+  const rows = rank({ query, threadId: input.threadId, now, files: files ?? [], threads: threads ?? [], agents: agents ?? [] })
   return { query, rows, error: notes.join(' · ') }
 })
 
@@ -186,4 +319,5 @@ export class MentionRows {
   static readonly insert = insert
   static readonly load = load
   static readonly queryOf = queryOf
+  static readonly commandRows = commandRows
 }

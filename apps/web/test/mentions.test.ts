@@ -12,34 +12,83 @@ import { MentionRows } from '../src/web/views/mention-rows.ts'
 const mention = (kind: 'file' | 'thread' | 'agent', target: string) => ({
   key: `mention:${kind}:${target}`,
   kind,
+  group: kind,
+  icon: kind,
   label: target,
+  handle: '',
   detail: kind,
+  run: null,
   target,
 })
 
+const now = Date.UTC(2100, 0, 1)
 const sources = {
   threadId: 't1',
+  now,
   files: ['src/main.ts', 'README.md'],
   threads: [
-    { id: 't1', title: 'here' },
-    { id: 't2', title: 'the other one' },
+    { id: 't1', title: 'here', project: null, updatedAt: now },
+    { id: 't2', title: 'the other one', project: '/home/alex/dev/maocode', updatedAt: now - 3 * 3_600_000 },
   ],
   agents: [{ id: 'reviewer', description: 'Reviews a diff' }],
 }
 
 describe('the mentions the composer offers', () => {
-  it('a bare @ offers files, then threads, then agents, and never the thread it is typed in', () => {
+  it('a bare @ offers threads and files under one head, then agents, and never the thread it is typed in', () => {
     const rows = MentionRows.rank({ ...sources, query: '' })
     assert.deepStrictEqual(
       rows.map(row => row.kind),
-      ['file', 'file', 'thread', 'agent'],
+      ['thread', 'file', 'file', 'agent'],
     )
     assert.deepStrictEqual(
       rows.map(row => row.target),
-      ['src/main.ts', 'README.md', 't2', 'reviewer'],
+      ['t2', 'src/main.ts', 'README.md', 'reviewer'],
     )
-    // The second line says where a path lives, so two same-named files read apart.
-    assert.strictEqual(rows[0]?.detail, 'src')
+    assert.deepStrictEqual(
+      rows.map(row => row.group),
+      ['Threads and files', 'Threads and files', 'Threads and files', 'Agents'],
+    )
+    // DSH's muted caption: a thread's project and age, a file's folder beside its name.
+    assert.strictEqual(rows[0]?.detail, 'dev/maocode · 3h')
+    assert.deepStrictEqual([rows[1]?.label, rows[1]?.detail], ['main.ts', 'src'])
+  })
+
+  it('the slash menu lists This thread, Commands and MCP servers in that order, then skills; a new thread gets no thread command', () => {
+    const command = (id: string, section: 'thread' | 'commands' | 'mcp', needsThread: boolean) => ({
+      _tag: 'ComposerCommand' as const,
+      plugin: 'p',
+      id,
+      slash: id,
+      title: id,
+      section,
+      run: { _tag: 'Page' as const, command: `page.${id}`, input: {} },
+      needsThread,
+    })
+    const commands = [
+      command('mcp-servers', 'mcp', false),
+      command('plan', 'commands', true),
+      command('btw', 'thread', true),
+      command('file', 'commands', false),
+    ]
+    const skills = [{ name: 'review', description: 'Reviews a diff' }]
+    const rows = MentionRows.commandRows({ query: '', threadId: 't1', commands, skills })
+    assert.deepStrictEqual(
+      rows.map(row => [row.group, row.handle || row.label]),
+      [
+        ['This thread', '/btw'],
+        ['Commands', '/plan'],
+        ['Commands', '/file'],
+        ['MCP servers', '/mcp-servers'],
+        ['Skills', 'review'],
+      ],
+    )
+    assert.deepStrictEqual(
+      MentionRows.commandRows({ query: '', threadId: '', commands, skills }).map(row => row.target),
+      ['file', 'mcp-servers', 'review'],
+    )
+    // A command leaves the draft without its `/query`; a skill writes its `/name` in front of the rest.
+    assert.strictEqual(MentionRows.insert({ draft: '/pl', kind: 'command', target: 'plan' }), '')
+    assert.strictEqual(MentionRows.insert({ draft: 'fix it', kind: 'skill', target: 'review' }), '/review fix it')
   })
 
   it('a typed kind lists that kind only, and a target nothing matches lists nothing', () => {

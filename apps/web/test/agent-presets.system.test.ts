@@ -61,21 +61,9 @@ describe('web: the agent preset picker', () => {
             yield* seeAttached(page, '[data-agent-preset="reviewer"]')
             yield* seeText(page, '[data-thread-tools]', 'Reviewer')
 
-            // DSH's `+` is a menu: Plan mode turns read-only planning on, shown as a chip whose × leaves it.
-            yield* Effect.promise(() => page.locator('[data-context-island="plus"] button[aria-haspopup="menu"]').click())
-            yield* seeAttached(page, '[data-plus-action="plan"]:not([data-disabled])')
-            yield* Effect.promise(() =>
-              page.waitForFunction(
-                () =>
-                  !['', '0px'].includes(
-                    document.querySelector('[data-plus-action]')?.closest('[role="menu"]')?.parentElement?.style.getPropertyValue('--anchor-width') ?? '',
-                  ),
-                null,
-                { timeout: 5_000 },
-              ),
-            )
-            yield* paths.shoot(page, `composer-${viewport.name}-01-plus.png`)
-            yield* Effect.promise(() => page.locator('[data-plus-action="plan"]').click())
+            // DSH's `+` opens the composer's commands: /plan turns read-only planning on, shown as a chip whose × leaves it.
+            yield* Effect.promise(() => page.locator('[data-context-island="plus"] button').click())
+            yield* Effect.promise(() => page.locator('[data-mention="command"]', { hasText: '/plan' }).click())
             yield* seeAttached(page, '[data-context-island="plan"] [data-mode="plan"]')
             yield* paths.shoot(page, `composer-${viewport.name}-02-planning.png`)
             yield* Effect.promise(() => page.locator('[data-context-island="plan"] button[aria-label="Leave plan mode"]').click())

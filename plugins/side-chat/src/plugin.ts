@@ -1,3 +1,4 @@
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { agentRun } from '@maocode/agent-loop/contracts'
 import { contribute, definePlugin, Kernel, type KernelShape, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
@@ -385,6 +386,24 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
         ],
       })
 
-      return [open, ask, promote, forgetPurged, whenLoaded(exposures)]
+      // DSH's `/btw`: a side question about this thread, which stays untouched.
+      const command = contributeUi({
+        plugin: 'side-chat',
+        entries: [
+          {
+            _tag: 'ComposerCommand',
+            plugin: 'side-chat',
+            id: 'side-chat.btw',
+            slash: 'btw',
+            title: 'Ask a side question',
+            description: 'About this thread, which stays untouched',
+            icon: 'chat',
+            section: 'thread',
+            run: { _tag: 'Page', command: 'page.panel.open', input: { kind: 'side-chat' } },
+            needsThread: true,
+          },
+        ],
+      })
+      return [open, ask, promote, forgetPurged, whenLoaded(exposures), command]
     }),
   })

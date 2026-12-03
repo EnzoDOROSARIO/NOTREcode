@@ -1,3 +1,4 @@
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { type AnyOperation, contribute, type Contribution, contributeEach, CurrentInvocation, Kernel, type Plugin, Verdict } from '@maocode/kernel'
 import { ApprovalMode, ApprovalModes } from '@maocode/runtime-contracts/approvals'
 import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
@@ -364,7 +365,24 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
         contribute(eventsPublish).impl({ name: 'hub', run: events.publish }),
         ...bindings.map(binding => binding.contribution),
       ]
-      return options.callerWrites === 'guards' ? contributions : [...contributions, callerWritesAsk(standing)]
+      const serversCommand = contributeUi({
+        plugin: 'mcp',
+        entries: [
+          {
+            _tag: 'ComposerCommand',
+            plugin: 'mcp',
+            id: 'mcp.servers',
+            slash: 'mcp-servers',
+            title: 'MCP servers',
+            description: 'View and control configured MCP servers.',
+            icon: 'plug',
+            section: 'mcp',
+            run: { _tag: 'Page', command: 'page.panel.open', input: { kind: 'mcp-servers' } },
+          },
+        ],
+      })
+      // DSH's `/mcp-servers` in the composer's menus opens the servers' panel.
+      return options.callerWrites === 'guards' ? [...contributions, serversCommand] : [...contributions, callerWritesAsk(standing), serversCommand]
     }),
   }
 }

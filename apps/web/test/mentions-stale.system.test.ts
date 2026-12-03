@@ -30,8 +30,12 @@ declare global {
 const mention = (kind: 'file' | 'thread' | 'agent', target: string) => ({
   key: `mention:${kind}:${target}`,
   kind,
+  group: kind,
+  icon: kind,
   label: target,
+  handle: '',
   detail: kind,
+  run: null,
   target,
 })
 

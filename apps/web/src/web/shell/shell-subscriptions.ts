@@ -7,6 +7,7 @@ import { threadsList, threadsWatch } from '@maocode/threads/contracts'
 import { Effect, Option, Queue, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { installEvents } from '../install.ts'
+import { composerRequests } from '../views/composer-requests.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { PageUrl } from '../url-state.ts'
 import { loadPaletteTools } from '../views/palette-tools.ts'
@@ -239,6 +240,13 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       // An archived thread's tab closes once: the list asks, the update finds the tab showing it.
       Subscription.make('closed-thread', model.closedThread ?? '', thread => once(thread === '' ? null : ShellMessage.ClosedThreadTab({ thread }))),
       Subscription.make('install', installEvents.pipe(Stream.map(event => ShellMessage.ChangedInstall({ event })))),
+      // A composer menu's command row runs the page command it names, as a palette row does.
+      Subscription.make(
+        'composer-requests',
+        composerRequests.pipe(
+          Stream.flatMap(request => (request._tag === 'RunPage' ? Stream.make(ShellMessage.PaletteCommandRan({ command: request.command })) : Stream.empty)),
+        ),
+      ),
       // The layout opened, closed, retargeted or focused a thread tab: the live panels follow it.
       Subscription.make('thread-panels', ShellRead.threadSyncDue(model), due => once(due === '' ? null : ShellMessage.SyncedThreadPanels())),
       // The place the page shows is what a link carries; the layout has to have restored first.

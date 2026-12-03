@@ -70,7 +70,7 @@ describe('the thread browser panel kind', () => {
       const kernel = yield* makeKernel([layoutBase, browserPlugin()], {})
       const entries = yield* kernel.invoke(uiContributions, {})
       const panels = entries.flatMap(entry =>
-        entry.plugin === 'agent-browser' && entry._tag !== 'ToolView'
+        entry.plugin === 'agent-browser' && (entry._tag === 'PanelKind' || entry._tag === 'SlotItem')
           ? [
               [
                 entry.id,

@@ -1,6 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Button, Menu, MenuTrigger } from '@effect/ui-kit'
+import { Button } from '@effect/ui-kit'
 import { agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { agentContext } from '@maocode/agent-loop/context'
 import { agentMode, agentPlanApprove } from '@maocode/agent-loop/modes'
@@ -12,13 +12,15 @@ import { iconMasks } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { makePanelChannels } from '../effect-ui/panel-channel.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
+import { composerRequest, composerRequests } from './composer-requests.ts'
 import { headerId, ThreadHeaderFacts, threadHeaderChannels } from './thread-header-facts.ts'
 
 /**
  * The thread's context as an Effect UI component (`agent.context`, `agent.mode`, `agent.plan.approve`), drawn twice per
  * tab in the composer's control row: `meter` is the context ring beside Send and its popover (DSH's composer meter: the
- * share used, the window, where the tokens go, when compaction runs); `plus` is DSH's `+` menu at the row's start (Attach
- * files, Plan mode); `plan` is drawn only while the thread plans: the Plan chip that leaves it, and Approve. The meter reads the context when the thread opens and after every finished turn; each read reaches the
+ * share used, the window, where the tokens go, when compaction runs); `plus` is DSH's `+` at the row's start, which opens
+ * the composer's menu of commands and skills (`mention-composer.ts`); `plan` is drawn only while the thread plans: the Plan
+ * chip that leaves it, and Approve. The meter reads the context when the thread opens and after every finished turn; each read reaches the
  * plan part through the thread's report channel, so a tab reads once.
  */
 
@@ -67,18 +69,14 @@ const ThreadContextMessage = UiSchema.TaggedEnum({
   SwitchedMode: { mode: Schema.Literals(['build', 'plan']) },
   ApprovedPlan: {},
   Approved: { runId: Schema.NullOr(Schema.String) },
-  /** DSH's `+` menu opened or closed, and the entry picked in it. */
-  ToggledPlus: { open: Schema.Boolean },
-  PickedPlus: { value: Schema.String },
+  /** DSH's `+`: the composer's menu of commands opens. */
+  PressedPlus: {},
+  Opened: {},
 })
 type ThreadContextMessage = typeof ThreadContextMessage.Type
 
 /** What plan mode tells the panel: approving the plan started the build turn, which the header follows. */
-const ThreadContextEvents = UiSchema.TaggedEnum({
-  StartedRun: { runId: Schema.String },
-  /** The `+` menu's Attach files: the thread view opens the file picker (`page.composer.pickfiles`). */
-  AttachFiles: {},
-})
+const ThreadContextEvents = UiSchema.TaggedEnum({ StartedRun: { runId: Schema.String } })
 
 const ThreadContextModel = Schema.Struct({
   facts: ThreadHeaderFacts,
@@ -86,7 +84,6 @@ const ThreadContextModel = Schema.Struct({
   report: Schema.NullOr(Report),
   busy: Schema.Boolean,
   error: Schema.String,
-  plusOpen: Schema.Boolean,
 })
 type ThreadContextModel = typeof ThreadContextModel.Type
 
@@ -157,6 +154,20 @@ class ApprovePlan extends Command.Service<ApprovePlan>()('thread-context/Approve
     }),
   )
 }
+
+/** The `+`'s request: the composer menu named `menuId` opens (`composer-requests.ts`). */
+class OpenCommands extends Command.Service<OpenCommands>()('thread-context/OpenCommands', { args: { menuId: Schema.String }, success: ThreadContextMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ menuId }) => Effect.sync(() => (composerRequest({ _tag: 'OpenCommands', menuId }), ThreadContextMessage.Opened()))),
+  )
+}
+
+/** `/plan` from the composer's menu switched this thread's mode: the chip reads the context again. */
+const commandsRan = (threadId: string) =>
+  composerRequests.pipe(
+    Stream.filter(request => request._tag === 'Ran' && request.threadId === threadId && request.operation === 'agent.mode'),
+    Stream.map(() => ThreadContextMessage.Refresh()),
+  )
 
 /** Each part's meter: Escape and Close give focus back to the one that opened the sheet. */
 const MeterButton = Html.ref('ContextMeter', 'button')
@@ -266,39 +277,6 @@ const styles = {
     phone: { width: '44px', height: '44px' },
     touch: { width: '44px', height: '44px' },
   }),
-  menuPositioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible' }),
-  menuPopup: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'px',
-    minWidth: '220px',
-    padding: 0.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    color: 'fg',
-    boxShadow: 'popover',
-    outline: 'none',
-  }),
-  menuEntry: css.class({
-    display: 'flex',
-    alignItems: 'center',
-    gap: 1.25,
-    minHeight: '34px',
-    paddingInline: 1.25,
-    borderRadius: 'md',
-    fontSize: 'md',
-    cursor: 'pointer',
-    userSelect: 'none',
-    outline: 'none',
-    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
-    '&[data-disabled]': { color: 'fg-subtle', cursor: 'default' },
-    phone: { minHeight: '44px' },
-  }),
-  menuLabel: css.class({ flex: 1, minWidth: 0 }),
-  menuHint: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
   // While planning: a quiet accent chip in the row, its × leaving plan mode.
   planChip: css.class({
     display: 'inline-flex',
@@ -471,75 +449,16 @@ const meter = (h: View, model: ThreadContextModel) => {
     )
 }
 
-type PlusParts = Component.Headless.Parts<typeof Menu>
-
-/**
- * DSH's `+` at the row's start: a menu, not the file picker itself. Attach files opens the picker (the thread view's
- * own `page.composer.pickfiles`); Plan mode turns read-only planning on or off (`agent.mode`), once the thread exists.
- */
-const plusMenu = (h: Html.H<ThreadContextMessage>, model: ThreadContextModel) => {
-  const planning = model.report?.mode === 'plan'
-  const canPlan = model.facts.threadId !== '' && model.report !== null && !model.busy
-  const menuId = `${headerId(model.facts, 'plus-menu')}`
-  const triggerId = headerId(model.facts, 'attach')
-  return Menu(h, {
-    key: 'plus-menu',
-    props: {
-      open: model.plusOpen,
-      id: menuId,
-      triggerId: model.plusOpen ? triggerId : null,
-      items: [
-        { value: 'attach', label: 'Attach files' },
-        { value: 'plan', label: 'Plan mode', disabled: !canPlan },
-      ],
-      side: 'top',
-      align: 'start',
-    },
-    onEmit: {
-      Picked: ({ value }) => ThreadContextMessage.PickedPlus({ value }),
-      Highlighted: () => undefined,
-      RequestedQuery: () => undefined,
-      Settled: () => undefined,
-      RequestedOpen: () => ThreadContextMessage.ToggledPlus({ open: true }),
-      RequestedClose: () => ThreadContextMessage.ToggledPlus({ open: false }),
-    },
-    view: (menu: PlusParts) =>
-      h.span.class(styles.anchor).children(
-        MenuTrigger(h, {
-          element: h.button
-            .attr('type', 'button')
-            .attr('id', triggerId)
-            .attr('aria-label', 'Add files and more')
-            .attr('title', 'Add files and more')
-            .class(classes(styles.plus, phoneTargets)),
-          props: { open: model.plusOpen, popupId: menuId },
-          onPress: ThreadContextMessage.ToggledPlus({ open: !model.plusOpen }),
-        }).children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true')),
-        menu.positioner(h.div.class(styles.menuPositioner)).children(
-          menu
-            .popup(h.div.class(styles.menuPopup))
-            .attr('aria-label', 'Add to the message')
-            .children(
-              menu
-                .item({ element: h.div, value: 'attach' })
-                .class(styles.menuEntry)
-                .attr('data-plus-action', 'attach')
-                .children(h.span.class(iconMasks.attach).attr('aria-hidden', 'true'), h.span.class(styles.menuLabel).children('Attach files')),
-              menu
-                .checkboxItem({ element: h.div, value: 'plan', checked: planning })
-                .class(styles.menuEntry)
-                .attr('data-plus-action', 'plan')
-                .children(
-                  h.span.class(iconMasks.plan).attr('aria-hidden', 'true'),
-                  h.span.class(styles.menuLabel).children('Plan mode'),
-                  h.span.class(styles.menuHint).children(canPlan ? 'read-only' : 'after the first message'),
-                  menu.checkboxItemIndicator({ element: h.span.class(iconMasks.check), value: 'plan' }) ?? false,
-                ),
-            ),
-        ),
-      ),
-  })
-}
+/** DSH's `+` at the row's start: it opens this composer's menu of commands and skills, the one `/` opens too. */
+const plusButton = (h: Html.H<ThreadContextMessage>, model: ThreadContextModel) =>
+  h.button
+    .attr('type', 'button')
+    .attr('id', headerId(model.facts, 'attach'))
+    .attr('aria-label', 'Commands, skills and files')
+    .attr('title', 'Commands, skills and files')
+    .class(classes(styles.plus, phoneTargets))
+    .on('click', ThreadContextMessage.PressedPlus())
+    .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'))
 
 const loadFor = (threadId: string) => (threadId === '' ? [] : [LoadContext.make({ threadId })])
 
@@ -552,7 +471,6 @@ const ThreadContextNoDeps = ThreadContextDef.make({
       report: facts.threadId === '' ? null : contextReports.of(facts.threadId).current(),
       busy: false,
       error: '',
-      plusOpen: false,
     })
     return $.props.part === 'meter' ? started.run(...loadFor(facts.threadId)) : started
   },
@@ -562,6 +480,7 @@ const ThreadContextNoDeps = ThreadContextDef.make({
       Subscription.make('facts', threadHeaderChannels.of($.props.panel).changes.pipe(Stream.map(facts => ThreadContextMessage.Received({ facts })))),
       threadId === '' ? false : Subscription.make('reports', threadId, reportsOf),
       threadId === '' || $.props.part !== 'meter' ? false : Subscription.make('turns', threadId, finishedTurns),
+      threadId === '' || $.props.part !== 'meter' ? false : Subscription.make('commands', threadId, commandsRan),
     ]
   },
   update: {
@@ -573,7 +492,6 @@ const ThreadContextNoDeps = ThreadContextDef.make({
         report: facts.threadId === '' ? null : contextReports.of(facts.threadId).current(),
         busy: false,
         error: '',
-        plusOpen: false,
       })
       return $.props.part === 'meter' ? next.run(...loadFor(facts.threadId)) : next
     },
@@ -599,18 +517,11 @@ const ThreadContextNoDeps = ThreadContextDef.make({
       )
       return runId === null ? next : next.emit(ThreadContextEvents.StartedRun({ runId }))
     },
-    ToggledPlus: ($, { open }) => $.evolve({ plusOpen: open }),
-    PickedPlus: ($, { value }) => {
-      const closed = $.evolve({ plusOpen: false })
-      if (value === 'attach') return closed.emit(ThreadContextEvents.AttachFiles())
-      if (value !== 'plan' || $.model.busy || $.model.facts.threadId === '' || $.model.report === null) return closed
-      return closed
-        .evolve({ busy: true, error: '' })
-        .run(SetAgentMode.make({ threadId: $.model.facts.threadId, mode: $.model.report.mode === 'plan' ? 'build' : 'plan' }))
-    },
+    PressedPlus: $ => $.run(OpenCommands.make({ menuId: headerId($.model.facts, 'mentions') })),
+    Opened: $ => $,
   },
   view: (h, model) => {
-    if (h.props.part === 'plus') return plusMenu(h, model)
+    if (h.props.part === 'plus') return plusButton(h, model)
     if (model.facts.threadId === '') return h.span
     const report = model.report
     if (h.props.part === 'meter')
@@ -659,4 +570,5 @@ export const ThreadContext = ThreadContextNoDeps.pipe(
   Component.provide(LoadContext.layer),
   Component.provide(SetAgentMode.layer),
   Component.provide(ApprovePlan.layer),
+  Component.provide(OpenCommands.layer),
 )

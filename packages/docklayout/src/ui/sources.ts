@@ -377,7 +377,7 @@ const registerContributions = <R>(options: {
   const read = (plugin: string, path: string) =>
     // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- the registry's loaders are Promises: the kernel call leaves Effect here.
     Effect.runPromise(options.invoke(uiModule, { plugin, path }).pipe(Effect.map(file => file.source)))
-  const loader = (entry: Exclude<UiContribution, { readonly _tag: 'ToolView' }>) => (): Promise<Body<R | IslandParams>> => {
+  const loader = (entry: Extract<UiContribution, { readonly _tag: 'PanelKind' | 'SlotItem' }>) => (): Promise<Body<R | IslandParams>> => {
     const source = entry.source
     switch (source._tag) {
       case 'Builtin': {
@@ -437,13 +437,13 @@ const registerContributions = <R>(options: {
     const mask = iconOf(icon)
     return mask === undefined ? item : { ...item, icon: mask }
   }
-  const disposers = options.entries.map(entry =>
-    entry._tag === 'PanelKind'
-      ? options.registry.registerKind(kindOf(entry))
-      : entry._tag === 'ToolView'
-        ? options.registry.registerToolView(entry)
-        : options.registry.registerSlotItem(itemOf(entry)),
-  )
+  // A composer command is data the composer's menus read from `ui.contributions` themselves: nothing to register here.
+  const disposers = options.entries.flatMap(entry => {
+    if (entry._tag === 'PanelKind') return [options.registry.registerKind(kindOf(entry))]
+    if (entry._tag === 'ToolView') return [options.registry.registerToolView(entry)]
+    if (entry._tag === 'SlotItem') return [options.registry.registerSlotItem(itemOf(entry))]
+    return []
+  })
   return () => {
     for (const dispose of disposers) dispose()
   }

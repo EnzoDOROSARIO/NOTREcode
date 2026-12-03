@@ -9,8 +9,8 @@ export const agentMode = defineOperation({
   id: 'agent.mode',
   kind: 'mutation',
   description:
-    "Switches a thread between `build` (every tool) and `plan` (read-only: queries only, the agent answers with a plan). Writes the thread's `agent-loop.mode` setting; the next turn applies it. Without `mode` it reports the current one. Runs only when the user asked.",
-  input: Schema.Struct({ threadId: Schema.String, mode: Schema.optionalKey(AgentMode) }),
+    "Switches a thread between `build` (every tool) and `plan` (read-only: queries only, the agent answers with a plan). Writes the thread's `agent-loop.mode` setting; the next turn applies it. `toggle` switches to the other mode. Without `mode` it reports the current one. Runs only when the user asked.",
+  input: Schema.Struct({ threadId: Schema.String, mode: Schema.optionalKey(Schema.Union([AgentMode, Schema.Literal('toggle')])) }),
   output: Schema.Struct({ threadId: Schema.String, mode: AgentMode, previous: AgentMode }),
   error: Schema.Union([AgentLoopFailure, ...ThreadErrors]),
 })

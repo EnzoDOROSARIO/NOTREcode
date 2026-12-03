@@ -755,7 +755,25 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
         contribute(messagesSend).prepare({ name: 'review-comments', map: attachComments }),
         contribute(messagesSend).finalize({ name: 'review-comments-sent', map: markSent }),
         // The panel that lists what waits for a decision (`plans/work/plugin-ui.md` §4, row G).
-        contributeUi({ plugin: 'reviews', entries: [pendingReviewsPanel] }),
+        contributeUi({
+          plugin: 'reviews',
+          entries: [
+            pendingReviewsPanel,
+            // DSH's `/diffs`: this thread's changes, in the review panel.
+            {
+              _tag: 'ComposerCommand',
+              plugin: 'reviews',
+              id: 'reviews.diffs',
+              slash: 'diffs',
+              title: 'Diffs',
+              description: "Review this thread's changes",
+              icon: 'branch',
+              section: 'commands',
+              run: { _tag: 'Page', command: 'page.panel.open', input: { kind: 'review' } },
+              needsThread: true,
+            },
+          ],
+        }),
         ...[
           exposeTools({
             name: 'reviews',

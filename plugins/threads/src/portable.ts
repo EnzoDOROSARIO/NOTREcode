@@ -1,3 +1,4 @@
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { contribute, CurrentInvocation, delegationChain, definePlugin, Kernel, KernelHandle, type Participant, whenLoaded } from '@maocode/kernel'
 import { leftoverFailure, leftoversOwnerGone } from '@maocode/leftovers'
 import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
@@ -153,6 +154,24 @@ export const makePortableThreadsPlugin = (
         Clock.currentTimeMillis.pipe(Effect.flatMap(change), Effect.flatMap(publishThread), Semaphore.withPermit(live.writes))
 
       return [
+        // DSH's `/archive` in the composer's menus.
+        contributeUi({
+          plugin: 'threads',
+          entries: [
+            {
+              _tag: 'ComposerCommand',
+              plugin: 'threads',
+              id: 'threads.archive',
+              slash: 'archive',
+              title: 'Archive',
+              description: 'Archive this thread without stopping any running work.',
+              icon: 'archive',
+              section: 'commands',
+              run: { _tag: 'Operation', operation: 'threads.archive', input: { thread: '{threadId}' } },
+              needsThread: true,
+            },
+          ],
+        }),
         contribute(threadsCreate).impl({
           name: 'sqlite',
           strength: 'default',

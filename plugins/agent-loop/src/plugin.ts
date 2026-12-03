@@ -1,3 +1,4 @@
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import {
   claimApprovalIssuer,
   contribute,
@@ -418,6 +419,36 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         ...(queue?.contributions ?? []),
         failedTurnHold,
         ...threadListContributions,
+        // DSH's `/plan` and `/compact` in the composer's menus.
+        contributeUi({
+          plugin: 'agent-loop',
+          entries: [
+            {
+              _tag: 'ComposerCommand',
+              plugin: 'agent-loop',
+              id: 'agent-loop.plan',
+              slash: 'plan',
+              title: 'Plan',
+              description: 'Enter or leave plan mode',
+              icon: 'plan',
+              section: 'commands',
+              run: { _tag: 'Operation', operation: 'agent.mode', input: { threadId: '{threadId}', mode: 'toggle' } },
+              needsThread: true,
+            },
+            {
+              _tag: 'ComposerCommand',
+              plugin: 'agent-loop',
+              id: 'agent-loop.compact',
+              slash: 'compact',
+              title: 'Compact',
+              description: 'Compact older conversation history',
+              icon: 'compact',
+              section: 'commands',
+              run: { _tag: 'Operation', operation: 'context.compact', input: { threadId: '{threadId}' } },
+              needsThread: true,
+            },
+          ],
+        }),
         ...runKind({
           kind: turnRunKind,
           description: 'One native agent turn: model calls and tool calls on a thread until the model stops.',
@@ -562,9 +593,10 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               const kernel = yield* Kernel
               yield* kernel.invoke(threadsGet, { thread: input.threadId })
               const previous = ThreadSettings.modeFor(settings, yield* ThreadSettings.overrides(input.threadId))
-              if (input.mode === undefined || input.mode === previous) return { threadId: input.threadId, mode: previous, previous }
-              yield* setThreadMode(input.threadId, input.mode)
-              return { threadId: input.threadId, mode: input.mode, previous }
+              const mode = input.mode === 'toggle' ? (previous === 'plan' ? 'build' : 'plan') : input.mode
+              if (mode === undefined || mode === previous) return { threadId: input.threadId, mode: previous, previous }
+              yield* setThreadMode(input.threadId, mode)
+              return { threadId: input.threadId, mode, previous }
             }),
         }),
         contribute(agentPlanApprove).impl({

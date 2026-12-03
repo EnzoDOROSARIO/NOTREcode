@@ -92,15 +92,37 @@ export const UiContribution = Schema.Union([
     summary: Schema.optionalKey(Schema.Array(Schema.String)),
     result: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
+  /**
+   * A command the composer's `/` and `+` menus offer (DSH's slash commands): `/<slash>` with its title and a line on what
+   * it does, under its `section` (`thread`: about this thread, beside it; `commands`; `mcp`: MCP servers). It runs a page
+   * command (`page.*`, as the palette runs one) or an operation whose input names the focused thread as `{threadId}`.
+   */
+  Schema.TaggedStruct('ComposerCommand', {
+    plugin: Schema.NonEmptyString,
+    id: Schema.NonEmptyString,
+    slash: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/)),
+    title: Schema.NonEmptyString,
+    description: Schema.optionalKey(Schema.String),
+    /** An icon name the page knows (`iconMasks`: `plan`, `chat`, `archive`…); a generic mark otherwise. */
+    icon: Schema.optionalKey(Schema.String),
+    section: Schema.Literals(['thread', 'commands', 'mcp']),
+    run: Schema.Union([
+      Schema.TaggedStruct('Page', { command: Schema.NonEmptyString, input: Schema.Record(Schema.String, Schema.Json) }),
+      Schema.TaggedStruct('Operation', { operation: Schema.NonEmptyString, input: Schema.Record(Schema.String, Schema.Json) }),
+    ]),
+    /** `true`: offered only once the thread exists (an operation on it); a new thread's menu leaves it out. */
+    needsThread: Schema.optionalKey(Schema.Boolean),
+  }),
 ])
 export type UiContribution = typeof UiContribution.Type
 export type ToolView = Extract<UiContribution, { readonly _tag: 'ToolView' }>
+export type ComposerCommand = Extract<UiContribution, { readonly _tag: 'ComposerCommand' }>
 
 export const uiContributions = defineOperation({
   id: 'ui.contributions',
   kind: 'query',
   description:
-    'The UI plugins contribute: panel kinds (dockable views) and slot items (named places such as thread.header.actions or statusbar.items), with their order constraints and where their code loads from. Plugins add entries with `contributeUi`. Read-only.',
+    "The UI plugins contribute: panel kinds (dockable views), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, and the composer's `/` commands. Plugins add entries with `contributeUi`. Read-only.",
   input: Schema.Struct({ slot: Schema.optionalKey(SlotName) }),
   output: Schema.Array(UiContribution),
 })

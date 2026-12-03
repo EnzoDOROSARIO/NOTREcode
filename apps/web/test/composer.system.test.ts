@@ -56,7 +56,7 @@ const printedHints = (page: Page) =>
 describe('web: the composer is an Effect UI body the thread view hosts', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'Shift+Enter keeps typing, Enter sends and clears the field, `/` on an empty field opens the palette',
+      'Shift+Enter keeps typing, Enter sends and clears the field, `/` on an empty field opens the commands',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(script)
@@ -82,9 +82,9 @@ describe('web: the composer is an Effect UI body the thread view hosts', () => {
             yield* shoot('02-sent')
 
             yield* Effect.promise(() => page.locator('#message-draft').focus())
-            // `/` is typed, and the card's slash menu offers the skills (none on a fresh home: it says so).
+            // `/` is typed, and the card's slash menu offers DSH's commands (a fresh home has no skills).
             yield* pressKey(page, '/')
-            yield* seeText(page, '[role="listbox"][aria-label="Mentions"]', 'No match')
+            yield* seeText(page, '[role="listbox"][aria-label="Mentions and commands"]', '/file')
             assert.strictEqual(yield* draft(page), '/', 'the slash is a character the field keeps')
             yield* pressKey(page, 'Escape')
             yield* Effect.promise(() => page.close())

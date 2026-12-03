@@ -15,8 +15,11 @@
  */
 import { Effect, Fiber, Queue, Stream } from 'effect'
 import { css } from '../design/css.ts'
+import { describeError } from '../errors.ts'
+import { iconMasks, isMask } from '../icons.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { type MentionRow, MentionRows } from './mention-rows.ts'
+import { composerRequest, composerRequests } from './composer-requests.ts'
+import { type CommandRun, type MentionRow, MentionRows } from './mention-rows.ts'
 
 /** The open list: the rows for the mention being typed, the active one, and what could not be listed. */
 export interface MentionList {
@@ -46,9 +49,10 @@ export class MentionCompletion {
    * when the answer lands, so a read that started before the person typed on does not paint over what they type, and a
    * read that says the draft holds no mention closes it.
    */
-  static readonly arrived = (input: { readonly draft: string; readonly answer: MentionAnswer }): MentionList | null => {
+  static readonly arrived = (input: { readonly draft: string; readonly answer: MentionAnswer; readonly browse?: boolean }): MentionList | null => {
     const { query, rows, error } = input.answer
-    if (query === null || MentionCompletion.asked(input.draft) !== query) return null
+    // The `+` menu answers for no draft: it stays the list until the person types a mention or a slash of their own.
+    if (query === null || (input.browse === true ? query !== '+' : MentionCompletion.asked(input.draft) !== query)) return null
     return { query, rows, active: 0, error }
   }
 
@@ -72,41 +76,83 @@ export class MentionCompletion {
   }
 }
 
+/** The row icons only these menus draw, kept in this lazy chunk rather than the page's shared set. */
+const menuMaskBase = {
+  display: 'inline-flex',
+  flex: 'none',
+  width: '16px',
+  height: '16px',
+  backgroundColor: 'currentColor',
+  maskRepeat: 'no-repeat',
+  maskPosition: 'center',
+  maskSize: 'contain',
+} as const
+
+const menuIcons = {
+  file: css.class(menuMaskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z'/%3E%3Cpath d='M14 3v5h5'/%3E%3Cpath d='M9 13h6'/%3E%3Cpath d='M9 17h4'/%3E%3C/svg%3E")`,
+  }),
+  folder: css.class(menuMaskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/%3E%3C/svg%3E")`,
+  }),
+  bot: css.class(menuMaskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='8' width='16' height='12' rx='2'/%3E%3Cpath d='M12 4v4'/%3E%3Cpath d='M9 13v2'/%3E%3Cpath d='M15 13v2'/%3E%3C/svg%3E")`,
+  }),
+  skill: css.class(menuMaskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='4' width='16' height='16' rx='2'/%3E%3Cpath d='m9 15 6-6'/%3E%3C/svg%3E")`,
+  }),
+  plug: css.class(menuMaskBase, {
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3v5'/%3E%3Cpath d='M15 3v5'/%3E%3Cpath d='M6 8h12v3a6 6 0 0 1-12 0z'/%3E%3Cpath d='M12 17v4'/%3E%3C/svg%3E")`,
+  }),
+} satisfies Readonly<Record<string, string>>
+
+/** A row's icon: one of these, then one of the page's, then a generic mark. */
+const iconClass = (name: string): string => {
+  const own = Object.entries(menuIcons).find(([key]) => key === name)?.[1]
+  if (own !== undefined) return own
+  return isMask(name) ? iconMasks[name] : iconMasks.dots
+}
+
 const styles = {
   /**
-   * The list floats over the page above the field, anchored by `place()` from the field's own box: fixed, so no pane that
-   * scrolls or clips moves it, opaque, so the timeline never reads through the rows, and scrollable within the room the
-   * visible viewport leaves above the keyboard.
+   * The list floats over the page above the composer card, as wide as it (DSH's menus), anchored by `place()` from the
+   * card's own box: fixed, so no pane that scrolls or clips moves it, opaque, so the timeline never reads through the
+   * rows, and scrollable within the room the visible viewport leaves above the keyboard.
    */
   menu: css.class({
     position: 'fixed',
     zIndex: 30,
+    boxSizing: 'border-box',
     display: 'flex',
     flexDirection: 'column',
+    gap: 'px',
+    padding: 0.5,
     overflowY: 'auto',
     overscrollBehavior: 'contain',
     borderWidth: '1px',
     borderStyle: 'solid',
-    borderColor: 'border-strong',
-    borderRadius: 'md',
+    borderColor: 'border',
+    borderRadius: 'lg',
     backgroundColor: 'bg-raised',
-    boxShadow: 'raised',
+    boxShadow: 'popover',
   }),
-  group: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.25, color: 'fg-subtle', fontSize: 'xs' }),
+  group: css.class({ margin: 0, paddingInline: 1.25, paddingTop: 1, paddingBottom: 0.5, color: 'fg-muted', fontSize: 'sm' }),
+  hint: css.class({ margin: 0, paddingInline: 1.25, paddingBottom: 0.5, color: 'fg-subtle', fontSize: 'xs' }),
+  // DSH's row: one line, an icon, the name, then the muted handle and caption cut with an ellipsis.
   row: css.class({
     display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    gap: 0,
-    minHeight: '32px',
-    paddingBlock: 0.25,
+    flex: 'none',
+    alignItems: 'center',
+    gap: 1.25,
+    minWidth: 0,
+    minHeight: '34px',
     paddingInline: 1.25,
     border: 0,
-    borderRadius: 'sm',
+    borderRadius: 'md',
     backgroundColor: 'transparent',
     color: 'fg',
     font: 'inherit',
-    fontSize: 'sm',
+    fontSize: 'md',
     textAlign: 'left',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
@@ -115,13 +161,15 @@ const styles = {
     touch: { minHeight: '44px' },
     phone: { minHeight: '44px' },
   }),
-  label: css.class({ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: 'mono', fontSize: 'xs' }),
-  detail: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
-  empty: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.5, color: 'fg-subtle', fontSize: 'xs' }),
+  icon: css.class({ flex: 'none', color: 'fg-muted' }),
+  label: css.class({ flex: 'none', maxWidth: '60%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  handle: css.class({ flex: 'none', color: 'fg-muted', whiteSpace: 'nowrap' }),
+  detail: css.class({ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg-muted', fontSize: 'sm' }),
+  empty: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.75, color: 'fg-subtle', fontSize: 'sm' }),
 }
 
-/** The head a row's kind gets once, so the list groups files, threads and agents the way it offers them. */
-const groupOf = { file: 'Files', thread: 'Threads', agent: 'Agents', skill: 'Skills' } satisfies Readonly<Record<MentionRow['kind'], string>>
+/** DSH's line under the `@` list's shared head: the prefixes that narrow it to one kind. */
+const narrowHint = 'Narrow it: @thread: threads, @file: files, @agent: agents'
 
 const paragraph = (text: string, className: string) => {
   const node = document.createElement('p')
@@ -139,13 +187,20 @@ const rowButton = (input: { readonly row: MentionRow; readonly active: boolean; 
   button.dataset.active = input.active ? 'true' : 'false'
   button.setAttribute('role', 'option')
   button.setAttribute('aria-selected', String(input.active))
+  const icon = document.createElement('span')
+  icon.className = `${iconClass(input.row.icon)} ${styles.icon}`
+  icon.setAttribute('aria-hidden', 'true')
   const label = document.createElement('span')
   label.className = styles.label
   label.textContent = input.row.label
+  const handle = document.createElement('span')
+  handle.className = styles.handle
+  handle.textContent = input.row.handle
   const detail = document.createElement('span')
   detail.className = styles.detail
   detail.textContent = input.row.detail
-  button.append(label, detail)
+  button.title = [input.row.label, input.row.handle, input.row.detail].filter(part => part !== '').join(' · ')
+  button.append(icon, label, ...(input.row.handle === '' ? [] : [handle]), ...(input.row.detail === '' ? [] : [detail]))
   button.addEventListener('click', input.pick)
   return button
 }
@@ -155,13 +210,14 @@ const drawn = (state: MentionList, pick: (key: string) => void): ReadonlyArray<N
   const built: Array<Node> = []
   let group = ''
   for (const [index, row] of state.rows.entries()) {
-    if (row.kind !== group) {
-      group = row.kind
-      built.push(paragraph(groupOf[row.kind], styles.group))
+    if (row.group !== group) {
+      group = row.group
+      built.push(paragraph(row.group, styles.group))
+      if (row.group === 'Threads and files' && !/^@?(file|thread|agent):/u.test(state.query)) built.push(paragraph(narrowHint, styles.hint))
     }
     built.push(rowButton({ row, active: index === state.active, pick: () => pick(row.key) }))
   }
-  if (state.rows.length === 0) built.push(paragraph('No match', styles.empty))
+  if (state.rows.length === 0 && state.error === '') built.push(paragraph('No match', styles.empty))
   if (state.error !== '') {
     const failure = paragraph(state.error, styles.empty)
     failure.setAttribute('role', 'alert')
@@ -179,6 +235,10 @@ type OpenEvent =
   | { readonly _tag: 'Keyed'; readonly key: string }
   | { readonly _tag: 'Picked'; readonly row: string; readonly generation: number }
   | { readonly _tag: 'Closed' }
+  /** The composer's `+`: every command and skill, for no draft of the person's own. */
+  | { readonly _tag: 'Browse' }
+  /** A command row's operation failed once the list had closed: the list comes back to say why. */
+  | { readonly _tag: 'RunFailed'; readonly error: string }
   | {
       readonly _tag: 'Answered'
       readonly generation: number
@@ -213,7 +273,7 @@ export const compose = (host: Host) =>
       menu.id = mode.dataset.menuId ?? 'mentions'
       menu.className = styles.menu
       menu.setAttribute('role', 'listbox')
-      menu.setAttribute('aria-label', 'Mentions')
+      menu.setAttribute('aria-label', 'Mentions and commands')
       /**
        * The list generation: bumped by every edit and every close, so an answer or a tap that belongs to an earlier list
        * is recognised and dropped. A tap names the generation of the rows it landed on, never a position in a later list.
@@ -334,7 +394,34 @@ export const compose = (host: Host) =>
       )
 
       /** The rows the draft's mention asks for: the same sources every other view reads, on the page's one connection. */
-      const read = (draft: string) => MentionRows.load({ draft, threadId: mode.dataset.thread ?? '' })
+      const read = (draft: string, browse: boolean) => MentionRows.load({ draft, threadId: mode.dataset.thread ?? '', browse })
+      /** Whether the list on screen is the `+` menu's, which answers no draft. */
+      let browse = false
+
+      // The `+` beside this composer opens its list: requests name the menu by its host's id.
+      yield* composerRequests.pipe(
+        Stream.runForEach(request =>
+          Effect.sync(() => (request._tag === 'OpenCommands' && request.menuId === menu.id ? Queue.offerUnsafe(events, { _tag: 'Browse' }) : undefined)),
+        ),
+        Effect.forkScoped,
+      )
+
+      /**
+       * A command row's run: a page command goes to the shell as a palette row's does; an operation runs on the focused
+       * thread (`{threadId}` in its input) on its own fiber, and a refusal brings the list back to say why.
+       */
+      const runCommand = (run: CommandRun) => {
+        if (run._tag === 'Page') return Effect.sync(() => composerRequest({ _tag: 'RunPage', command: { id: run.command, input: run.input } }))
+        const threadId = mode.dataset.thread ?? ''
+        const input = Object.fromEntries(Object.entries(run.input).map(([key, value]) => [key, value === '{threadId}' ? threadId : value]))
+        return KernelClient.use(client => client.invokeById(run.operation, input)).pipe(
+          Effect.tap(() => Effect.sync(() => composerRequest({ _tag: 'Ran', threadId, operation: run.operation }))),
+          Effect.catch(error => Queue.offer(events, { _tag: 'RunFailed', error: describeError(error) })),
+          Effect.asVoid,
+          Effect.forkScoped,
+          Effect.asVoid,
+        )
+      }
 
       /**
        * Writes a picked token into the field and closes the list. The new draft is reported as a real `input` event, the
@@ -353,8 +440,17 @@ export const compose = (host: Host) =>
         generation += 1
         list = null
         speaking = null
+        browse = false
         paint(null, generation)
       }
+
+      /** A picked row: a command runs and leaves the draft without its `/query`; any other row writes its token. */
+      const chose = (row: MentionRow | undefined, value: string | null) =>
+        Effect.gen(function* () {
+          if (row === undefined || value === null) return
+          take(value)
+          if (row.run !== null) yield* runCommand(row.run)
+        })
 
       while (true) {
         const event = yield* Queue.take(events)
@@ -369,7 +465,7 @@ export const compose = (host: Host) =>
           // A read answers for the generation it was started for and the thread it read: a draft that moved on, or a
           // thread the person switched to, is a list this answer cannot speak for.
           if (event.generation !== generation || event.threadId !== (mode.dataset.thread ?? '')) continue
-          const next = MentionCompletion.arrived({ draft: field.value, answer: event.answer })
+          const next = MentionCompletion.arrived({ draft: field.value, answer: event.answer, browse })
           if (next === null) {
             close()
             continue
@@ -383,9 +479,10 @@ export const compose = (host: Host) =>
           // A tap takes the row it landed on, and only from the list it landed on: a list the next draft replaced inserts
           // nothing, instead of handing the row of its own that moved into that position.
           if (event.generation !== generation || list === null) continue
-          const value = MentionCompletion.chosen({ draft: field.value, list, key: event.row })
-          if (value === null) continue
-          take(value)
+          yield* chose(
+            list.rows.find(row => row.key === event.row),
+            MentionCompletion.chosen({ draft: field.value, list, key: event.row }),
+          )
           continue
         }
         if (event._tag === 'Keyed') {
@@ -398,9 +495,29 @@ export const compose = (host: Host) =>
             paint(list, generation)
             continue
           }
-          const value = MentionCompletion.picked({ draft: field.value, list: current, index: current.active })
-          if (value === null) continue
-          take(value)
+          yield* chose(current.rows[current.active], MentionCompletion.picked({ draft: field.value, list: current, index: current.active }))
+          continue
+        }
+        if (event._tag === 'RunFailed') {
+          generation += 1
+          list = { query: '', rows: [], active: 0, error: event.error }
+          paint(list, generation)
+          continue
+        }
+        if (event._tag === 'Browse') {
+          if (lookup !== null) yield* Fiber.interrupt(lookup)
+          generation += 1
+          browse = true
+          speaking = field.value
+          field.focus()
+          const threadId = mode.dataset.thread ?? ''
+          // oxlint-disable-next-line antislop/no-passthrough-variable -- a required snapshot: the answer names the generation the read started in
+          const answered = generation
+          lookup = yield* read(field.value, true).pipe(
+            Effect.flatMap(answer => Queue.offer(events, { _tag: 'Answered' as const, generation: answered, threadId, answer })),
+            Effect.asVoid,
+            Effect.forkScoped,
+          )
           continue
         }
         // Drafted: the field holds a draft no read has answered yet, so the read still out is interrupted and its rows
@@ -408,6 +525,8 @@ export const compose = (host: Host) =>
         // as long as the draft still asks for a mention: the list must not flicker shut and open on every keystroke.
         const draft = field.value
         if (draft === speaking) continue
+        // Typing leaves the `+` menu: the draft decides again whether a mention or a slash is asked for.
+        browse = false
         if (lookup !== null) yield* Fiber.interrupt(lookup)
         lookup = null
         if (MentionCompletion.asked(draft) === null) {
@@ -424,7 +543,7 @@ export const compose = (host: Host) =>
         const threadId = mode.dataset.thread ?? ''
         // oxlint-disable-next-line antislop/no-passthrough-variable -- a required snapshot: the answer names the generation the read started in, not the one the field is in when it lands
         const answered = generation
-        lookup = yield* read(draft).pipe(
+        lookup = yield* read(draft, false).pipe(
           Effect.flatMap(answer => Queue.offer(events, { _tag: 'Answered' as const, generation: answered, threadId, answer })),
           Effect.asVoid,
           Effect.forkScoped,

@@ -3,8 +3,9 @@ import { Effect, FileSystem, Path } from 'effect'
 import { fill, openSession, platform, press, seeText, type Viewport } from './dev-session.ts'
 
 /**
- * DSH's slash menu, on the composer card: a draft that starts with `/` lists the installation's skills (`skills.list`),
- * and a pick writes `/<name> `, which loads the skill into the turn (`plugins/agent-loop/test/slash-skill.test.ts`).
+ * DSH's slash menu, on the composer card: a draft that starts with `/` (or the card's `+`) lists This thread, Commands and
+ * MCP servers (the `ComposerCommand`s plugins contribute) and the installation's skills (`skills.list`). A command runs; a
+ * skill pick writes `/<name> `, which loads the skill into the turn (`plugins/agent-loop/test/slash-skill.test.ts`).
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -12,15 +13,19 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
 
-const menu = '[role="listbox"][aria-label="Mentions"]'
+const menu = '[role="listbox"][aria-label="Mentions and commands"]'
+
+/** The section heads the open menu draws, in order. */
+const heads = (page: import('@playwright/test').Page) =>
+  Effect.promise(() => page.locator(`${menu} > p`).evaluateAll(found => found.map(head => head.textContent ?? '')))
 
 describe('web: the slash menu', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'lists the skills a typed `/` names on the card and writes the picked one',
+      "lists the skills a typed `/` names, DSH's sections in a thread, runs a command, and opens from the `+`",
       () =>
         Effect.gen(function* () {
-          const { open, home, pageErrors, paths } = yield* openSession('[]')
+          const { open, home, pageErrors, paths } = yield* openSession(JSON.stringify([{ text: ['Hello.'] }]))
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const folder = path.join(home, 'skills', 'release-notes')
@@ -29,7 +34,7 @@ describe('web: the slash menu', () => {
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             yield* fill(page, '#message-draft', '/rel')
-            yield* seeText(page, menu, '/release-notes')
+            yield* seeText(page, menu, 'release-notes')
             yield* seeText(page, menu, 'Write release notes by area.')
             // The list sits on the card, as wide as it, and follows it while the page above settles.
             yield* Effect.promise(() =>
@@ -51,10 +56,36 @@ describe('web: the slash menu', () => {
             yield* Effect.promise(() => page.locator(menu).waitFor({ state: 'detached', timeout: 5_000 }))
             yield* Effect.promise(() => page.close())
           }
+
+          // In a thread: DSH's sections, the commands plugins contribute, and a command that runs instead of inserting.
+          const page = yield* open(viewports[0] ?? { name: 'desktop', width: 1280, height: 800 })
+          yield* fill(page, '#message-draft', 'Hello')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* seeText(page, '#messages', 'Hello.')
+          yield* fill(page, '#message-draft', '/')
+          yield* seeText(page, menu, 'Ask a side question/btw')
+          assert.deepStrictEqual(yield* heads(page), ['This thread', 'Commands', 'MCP servers', 'Skills'])
+          for (const handle of ['/file', '/plan', '/compact', '/model', '/archive', '/diffs', '/mcp-servers']) yield* seeText(page, menu, handle)
+          yield* paths.shoot(page, 'web-thread-ux/slash-commands-desktop.png')
+          yield* fill(page, '#message-draft', '/pla')
+          yield* seeText(page, `${menu} [data-active="true"]`, 'Plan/plan')
+          yield* press(page, '#message-draft', 'Enter')
+          // `/plan` ran agent.mode: the draft is empty again and the row shows the Plan chip.
+          yield* Effect.promise(() => page.locator('[data-context-island="plan"] [data-mode="plan"]').waitFor({ timeout: 10_000 }))
+          assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').inputValue()), '')
+
+          // The `+` opens the same menu for no draft; File opens the file picker.
+          yield* Effect.promise(() => page.locator('[data-context-island="plus"] button').click())
+          yield* seeText(page, menu, 'File/file')
+          yield* paths.shoot(page, 'web-thread-ux/plus-menu-desktop.png')
+          const chooser = page.waitForEvent('filechooser', { timeout: 10_000 })
+          yield* Effect.promise(() => page.locator(`${menu} [data-mention="command"]`, { hasText: '/file' }).click())
+          yield* Effect.promise(() => chooser)
+          yield* Effect.promise(() => page.locator(menu).waitFor({ state: 'detached', timeout: 5_000 }))
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
-      // Justified: one dev process and Chromium at two viewports.
-      90_000,
+      // Justified: one dev process and Chromium at two viewports, then one scripted turn.
+      120_000,
     )
   })
 })
