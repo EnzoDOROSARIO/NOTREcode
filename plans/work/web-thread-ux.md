@@ -371,7 +371,7 @@ Resume here: F1 (lead); F2, F3 and the F4 audit delegated.
 | G2    | ◐     | `r7-g2` | The thread list's New thread row draws only on a phone (no sidebar head there); a wide page starts a thread from the head. |
 | G3    | ◐     | `r9-g3` | See I6. |
 | G4    | ◐     | `r9-g4` | DSH's agent directory in the new `plugins/agents` (agents.save / enable / remove / threads / events; agents stay in `agent-loop.agents`): list, editor with Settings / Threads / Events, icon glyphs, six colours, brief, model, effort, tool preset; Start thread runs the agent (proven by `agents.threads`). Open: a new agent gets the loop's default tools, not `@default`'s. |
-| G5    | ○     | | DSH's Agent toolkit in its own plugin (helper). |
+| G5    | ◐     | `r10-g5` | DSH's Agent toolkit in `plugins/agent-toolkit` (on by default): `toolkit.describe` (tools with source, owner, access; plugins, skills, MCP servers, memory, next-turn files, gaps naming the plugin to enable), the panel on the shared parts with six tabs and a filter, `mao toolkit describe`. Open: it opens on the given thread else the newest, not the focused one; DSH's APIs section and per-plugin settings button not ported. |
 | G6    | ○     | | DSH's Settings, plugin-rendered sections and shared parts, a tab by default (after W0's contracts land). |
 
 ### Owner answers (2026-12-03, annotations)
