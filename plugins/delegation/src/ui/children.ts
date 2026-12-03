@@ -277,14 +277,12 @@ export const SubagentsNoDeps = SubagentsDef.make({
         model.notice === ''
           ? []
           : h.p.attr('id', 'subagents-notice').attr('data-subagents-notice', '').attr('role', 'status').class(settingsNote).children(model.notice),
-        // A panel the palette opened has no thread to read, and the recovery is the command that gives it one.
+        // A panel restored without its thread has none to read, and the recovery is the way that gives it one.
         model.threadId === ''
           ? h.p
               .attr('data-subagents-untargeted', '')
               .class(settingsNote)
-              .children(
-                'This panel shows one thread’s subagents. Open it for a thread with the page command page.layout.open (kind subagents, params.threadId): the palette row opens it without one.',
-              )
+              .children('This panel shows one thread’s subagents: open a thread, then ⌘K “Open Subagents” opens them beside it.')
           : model.children.length === 0
             ? model.error === ''
               ? h.p

@@ -21,6 +21,8 @@ export const pullRequestPanel = {
   title: 'Pull request',
   icon: 'branch',
   multiple: true,
+  // One thread workspace's pull request: the palette opens it on the focused thread, the launcher leaves it to threads.
+  params: ['threadId'],
   source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/pull-request' },
 } satisfies UiContribution
 

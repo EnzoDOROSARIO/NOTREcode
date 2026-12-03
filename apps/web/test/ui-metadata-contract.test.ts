@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { browserPanel } from '@maocode/agent-browser/ui-metadata'
 import { boardLauncher } from '@maocode/backlog/ui-metadata'
 import { bestOfPanel } from '@maocode/best-of/ui-metadata'
 import { subagentsPanel } from '@maocode/delegation/ui-metadata'
@@ -75,6 +76,12 @@ describe('ui-metadata entries', () => {
       assert.strictEqual(entry.slot, 'shell.rail-foot')
       assert.match(entry.source.command, /^page\./u, `${plugin}'s launcher runs a page command`)
     }
+  })
+
+  // Owner round 9: a view of one thread that does not say so opens from the palette and the new tab's launcher with no
+  // thread, and draws only "open it for a thread". Declaring the param makes the palette fill the focused thread.
+  it('declare threadId on the panels that show one thread, so they open on the focused thread', () => {
+    for (const entry of [subagentsPanel, pullRequestPanel, browserPanel]) assert.deepStrictEqual(entry.params, ['threadId'], entry.id)
   })
 
   it('refuse a command on a panel kind and a command that is not a page command', () => {

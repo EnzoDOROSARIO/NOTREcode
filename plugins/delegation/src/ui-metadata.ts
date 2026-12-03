@@ -18,6 +18,8 @@ export const subagentsPanel = {
   title: 'Subagents',
   icon: 'users',
   multiple: true,
+  // One coordinator thread's children: the palette opens it on the focused thread, the launcher leaves it to threads.
+  params: ['threadId'],
   source: { _tag: 'Island', module: '@maocode/delegation/ui/children' },
 } satisfies UiContribution
 

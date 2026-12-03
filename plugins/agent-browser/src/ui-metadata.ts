@@ -11,7 +11,7 @@ import { contributeUi } from '@maocode/runtime-contracts/ui'
  * their own URL, frame and holder (writing plugins, rule 7). Open it from the palette (⌘K, "Open Thread browser") or
  * with a thread: the shell opens one per thread beside the one it is about.
  */
-const browserPanel = {
+export const browserPanel = {
   _tag: 'PanelKind',
   plugin: 'agent-browser',
   id: 'agent-browser',
@@ -19,6 +19,8 @@ const browserPanel = {
   // A screen, the thing this panel is: the mask the shell draws before the entry.
   icon: 'monitor',
   multiple: true,
+  // The browser of one thread: the palette opens it on the focused thread, the launcher leaves it to threads.
+  params: ['threadId'],
   source: { _tag: 'Island', module: '@maocode/agent-browser/ui/browser-panel' },
 } satisfies UiContribution
 

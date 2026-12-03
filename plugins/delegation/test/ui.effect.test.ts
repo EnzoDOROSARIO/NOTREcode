@@ -43,6 +43,7 @@ describe('Subagents on Effect UI', () => {
         title: 'Subagents',
         icon: 'users',
         multiple: true,
+        params: ['threadId'],
         source: { _tag: 'Island', module: '@maocode/delegation/ui/children' },
       }),
     ),
@@ -131,7 +132,7 @@ describe('Subagents on Effect UI', () => {
       const s = yield* HtmlScene.make(SubagentsNoDeps, {})
       s.resolve(LoadChildren, loaded('', []))
         .expect(Locator.attr('data-subagents-untargeted'))
-        .toHaveText(/page\.layout\.open/)
+        .toHaveText(/Open Subagents/)
         .expect(Locator.attr('data-subagents-empty'))
         .toBeAbsent()
     }),
