@@ -779,6 +779,10 @@ export const uiOperations: ReadonlyArray<string> = [
   'docklayout.presets.save',
   'ui.contributions',
   'ui.module',
+  // Inspect (off by default): why a region item is there, the mode it reads, and hiding one item through web.regions.
+  'ui.provenance',
+  'inspect.mode',
+  'inspect.hide',
   // The thread composer's `@` completion: the workspace paths a mention offers, ranked. Not a tool (`fs.glob` is the
   // agent's read, and this one skips the ledger and the pattern), and nothing it returns is outside the workspace root.
   'fs.mentions',

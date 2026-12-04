@@ -1,0 +1,31 @@
+{
+  "plugin": "inspect",
+  "features": [
+    {
+      "id": "why-is-this-here",
+      "title": "See which plugin put an item on the page, and switch it off",
+      "summary": "Alt+click any item (or long-press it on a phone in inspect mode) to open a card naming the plugin, its version and surface hash, the config layer that turned it on, the ui.contributions contribution that placed it and how web.regions arranges it; hide the item, disable the plugin with Undo, or open its settings. ui.provenance answers the same on every channel.",
+      "surfaces": ["web", "cli", "mcp"],
+      "operations": ["ui.provenance", "inspect.hide", "inspect.mode"],
+      "settings": ["inspect.outlines"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/inspect/test/provenance.test.ts",
+          "test": "names the goals plugin, its version and hash, and the ui.contributions contribution behind thread.composer.dock"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/inspect.system.test.ts",
+          "test": "names the plugin behind an item, disables it from the card and undoes it, and opens the card with a long press on a phone"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/inspect-provenance.txt" },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/poc-2026-12-05/inspect/desktop-01-card.png",
+          "phone": "apps/web/artifacts/poc-2026-12-05/inspect/phone-01-long-press.png"
+        }
+      ]
+    }
+  ]
+}

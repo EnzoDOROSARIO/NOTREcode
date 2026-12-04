@@ -44,6 +44,7 @@
     "@maocode/drop": "workspace:*",
     "@maocode/goals": "workspace:*",
     "@maocode/inbox": "workspace:*",
+    "@maocode/inspect": "workspace:*",
     "@maocode/instructions": "workspace:*",
     "@maocode/integration-queue": "workspace:*",
     "@maocode/invites": "workspace:*",

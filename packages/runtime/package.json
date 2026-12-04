@@ -61,6 +61,7 @@
     "@maocode/handoff": "workspace:*",
     "@maocode/host": "workspace:*",
     "@maocode/inbox": "workspace:*",
+    "@maocode/inspect": "workspace:*",
     "@maocode/integration-queue": "workspace:*",
     "@maocode/invites": "workspace:*",
     "@maocode/keep-awake": "workspace:*",

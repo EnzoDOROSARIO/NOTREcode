@@ -965,6 +965,9 @@ importers:
       '@maocode/inbox':
         specifier: workspace:*
         version: link:../../plugins/inbox
+      '@maocode/inspect':
+        specifier: workspace:*
+        version: link:../../plugins/inspect
       '@maocode/instructions':
         specifier: workspace:*
         version: link:../../plugins/instructions
@@ -1797,6 +1800,9 @@ importers:
       '@maocode/inbox':
         specifier: workspace:*
         version: link:../../plugins/inbox
+      '@maocode/inspect':
+        specifier: workspace:*
+        version: link:../../plugins/inspect
       '@maocode/integration-queue':
         specifier: workspace:*
         version: link:../../plugins/integration-queue
@@ -4737,6 +4743,60 @@ importers:
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+
+  plugins/inspect:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/inspect/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/config':
+        specifier: workspace:*
+        version: link:../../config
+      '@maocode/inspect':
+        specifier: workspace:*
+        version: link:..
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../../packages/kernel/test
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
 
   plugins/instructions:
     dependencies:
