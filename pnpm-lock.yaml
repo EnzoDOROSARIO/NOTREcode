@@ -273,6 +273,9 @@ catalogs:
     xstate:
       specifier: 6.0.0-beta.5
       version: 6.0.0-beta.5
+    yaml:
+      specifier: 2.9.1
+      version: 2.9.1
     yumcss:
       specifier: 0.0.0
       version: 0.0.0
@@ -2829,6 +2832,9 @@ importers:
       xstate:
         specifier: 'catalog:'
         version: 6.0.0-beta.5
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
     devDependencies:
       '@maocode/drop':
         specifier: workspace:*
@@ -4194,7 +4200,7 @@ importers:
         specifier: 'catalog:'
         version: 4.1.5
       yaml:
-        specifier: 2.9.1
+        specifier: 'catalog:'
         version: 2.9.1
 
   plugins/dsh-compat/test:

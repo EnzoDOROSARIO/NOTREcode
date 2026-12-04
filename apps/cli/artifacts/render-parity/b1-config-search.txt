@@ -31,6 +31,11 @@ server.port                        7340                   default
   The port `mao serve` binds; 0 picks a free one.
 agent-plan.stepTiming              (plugin default)       default
   Report how long each step took. Default on.
+ai-accounts.dshCredentials         true                   default
+  Resolve a `secret:NAME` nothing else holds from the keys DSH saved (`refs` in
+  `$DSH_HOME/.credentials.yaml`, else `~/.dsh`), read at call time and never
+  copied: what an account imported from DSH with an API key uses. Default true;
+  false stops reading DSH's file.
 ai-accounts.exhaustedCooldownMs    (plugin default)       default
   How long a runtime-reported exhaustion lasts when the provider reported no
   reset. Default 15 minutes.
@@ -122,5 +127,5 @@ webmcp.origins                     (plugin default)       default
   matches any port). Replaces the defaults: loopback, and the origins this
   installation serves (server.host:server.port, a wildcard bind’s LAN addresses,
   federation.publicUrl). Add a hosted or foreign origin here.
-36 settings found
+37 settings found
 

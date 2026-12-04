@@ -41,7 +41,8 @@
     "@maocode/triggers": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:",
-    "xstate": "catalog:"
+    "xstate": "catalog:",
+    "yaml": "catalog:"
   },
   "devDependencies": {
     "@maocode/drop": "workspace:*",

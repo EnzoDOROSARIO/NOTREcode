@@ -16,6 +16,7 @@ import { exposeTools } from '@maocode/mcp/contracts'
 import { Secrets } from '@maocode/models'
 import { modelsLimits, modelsList } from '@maocode/models/contracts'
 import { RuntimeProfile } from '@maocode/runtime-contracts/profile'
+import { registerSecretBackend } from '@maocode/runtime-contracts/secret-backends'
 import { migrate } from '@maocode/storage'
 import { Clock, Config, Context, Effect, FileSystem, Layer, Option, Path, Ref, Schema, Scope } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
@@ -26,6 +27,7 @@ import { accountModelsExposures, makeAccountModels, modelsCaller } from './accou
 import { type AccountsSettings, makeAccounts } from './accounts.ts'
 import { accountsImportFrom } from './import-contracts.ts'
 import { importFromDsh, importFromExposure } from './import-dsh.ts'
+import { dshCredentialsBackend, dshCredentialsFile } from './dsh-credentials.ts'
 import {
   type Account,
   accountsAdd,
@@ -865,6 +867,8 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
             : Effect.succeed({ account: null, environment: {} }),
       })
 
+      // The keys DSH saved, read at call time for a `secret:NAME` nothing else holds (an account imported from DSH).
+      const dshCredentials = decoded.dshCredentials === false ? undefined : Option.getOrUndefined(yield* dshCredentialsFile)
       return [
         // The status bar's account chips: a kernel without the layout plugin skips them (`contributeUi` is guarded).
         contributeUi({ plugin: 'ai-accounts', entries: [accountStatusChips, routeChip, accountsPanel, accountsSettingsSection, harnessesSettingsSection] }),
@@ -960,6 +964,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         ...harnessInstallContributions(install),
         ...agentIntegration,
         whenLoaded(exposeTools({ name: 'ai-accounts', entries: [...accountModelsExposures, importFromExposure] })),
+        ...(dshCredentials === undefined ? [] : registerSecretBackend(dshCredentialsBackend({ file: dshCredentials, fs }))),
         subscriptionRoute({ agents, list: accounts.list({ host: localHost }), status: accounts.status }),
         ...accountQuotaSource.map(whenLoaded),
       ]

@@ -135,6 +135,11 @@ export const AiAccountsOptions = Schema.Struct({
     description:
       "Also lease accounts whose CLI profile lives on a fleet worker (`accounts.add { host }`); the turn then runs on that worker, through `fleet.exec`. Off by default: it needs a connected worker, and it spends that machine's time.",
   }),
+  dshCredentials: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      "Resolve a `secret:NAME` nothing else holds from the keys DSH saved (`refs` in `$DSH_HOME/.credentials.yaml`, else `~/.dsh`), read at call time and never copied: what an account imported from DSH with an API key uses. Default true; false stops reading DSH's file.",
+    default: true,
+  }),
   /**
    * The id this installation answers as in maintenance grants and fleet plans. Default: created once under
    * `$MAOCODE_HOME/harness-maintenance/machine-id` and kept, so a grant issued here names this machine and a copied grant
