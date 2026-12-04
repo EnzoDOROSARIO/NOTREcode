@@ -469,7 +469,7 @@ export const PaletteNoDeps = PaletteDef.make({
       query,
       active: '',
       scope: everything,
-      scoped: { scopes: [], rows: {}, error: '' },
+      scoped: { scopes: PaletteScopes.known($.props.context.threadId), rows: {}, error: '' },
       scopedQuery: '',
       prefixes: false,
       pageTitle: '',

@@ -93,6 +93,14 @@ const readScope = Effect.fn('palette scope read')(function* (input: {
   })
 })
 
+const forThread = (scopes: ReadonlyArray<PaletteScope>, threadId: string) => scopes.filter(scope => scope.needsThread !== true || threadId !== '')
+
+/**
+ * The tabs the last read offered, kept for the page's life: the next open draws them in its first frame, as Raycast's
+ * and Linear's palettes keep their filters, instead of Everything alone until its read answers. The read replaces them.
+ */
+let known: ReadonlyArray<PaletteScope> = []
+
 /**
  * Every scope on offer and its rows for a query, read at once: the scopes come from `ui.contributions` at each read, so
  * a plugin turned on or off while the palette is open changes its tabs. A scope that needs a thread is left out while
@@ -101,10 +109,10 @@ const readScope = Effect.fn('palette scope read')(function* (input: {
 const read = Effect.fn('palette scopes read')(function* (input: { readonly query: string; readonly threadId: string }) {
   const client = yield* KernelClient
   const notes: Array<string> = []
-  const contributions = (yield* settled('Tabs', notes, client.invoke(uiContributions, {}))) ?? []
-  const scopes = contributions
-    .flatMap(entry => (entry._tag === 'PaletteScope' && (entry.needsThread !== true || input.threadId !== '') ? [entry] : []))
-    .toSorted((left, right) => left.rank - right.rank)
+  const contributions = yield* settled('Tabs', notes, client.invoke(uiContributions, {}))
+  const offered = (contributions ?? []).flatMap(entry => (entry._tag === 'PaletteScope' ? [entry] : [])).toSorted((left, right) => left.rank - right.rank)
+  if (contributions !== null) known = offered
+  const scopes = forThread(offered, input.threadId)
   const rows = yield* Effect.forEach(
     scopes,
     scope => readScope({ scope, query: input.query, threadId: input.threadId, notes }).pipe(Effect.map(found => [scope.id, found] as const)),
@@ -126,4 +134,6 @@ const prefixed = (query: string, scopes: ReadonlyArray<PaletteScope>): { readonl
 export class PaletteScopes {
   static readonly read = read
   static readonly prefixed = prefixed
+  /** The tabs the last read offered, for a thread or none: what an open draws before its own read answers. */
+  static readonly known = (threadId: string): ReadonlyArray<PaletteScope> => forThread(known, threadId)
 }
