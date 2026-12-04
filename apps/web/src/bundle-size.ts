@@ -359,8 +359,16 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * `settings-groups` chunk). Tried first, measured: moving the section listing into the shared chunk left the entry at
  * 56 949; the list itself and every form stay lazy children.
  * With L2 below it, the two together: entry 57 256 and initial 359 162 B gz measured (budgets 57 300 / 359 200).
+ *
+ * Entry 57 300 → 58 100 and initial 359 200 → 361 400 for the round-12 message chrome (owner round 12, M3): 57 042 →
+ * 57 945 and 358 944 → 360 635 B gz measured with `node apps/web/src/bundle-size.ts` on this Mac (Node 24.11). What has to
+ * be at boot: the reconnect bar with its countdown and Retry now (a chunk fetched lazily cannot load while the server
+ * that serves it is down), the shell's reconnect state and the failed-view retry, the thread tab's busy spinner (the
+ * layout, +158 B, see `packages/docklayout/test/bundle-size.ts`) and the thread view's image-menu state. The menu, its
+ * actions (clipboard, download, `artifacts.reveal`'s contract) and the bubble's chip rendering stay lazy chunks. Tried
+ * first, measured: one command service for the three image actions instead of three commands (entry 57 955, +10, reverted).
  */
-export const webBudgets = { entryGzipBytes: 57_300, initialGzipBytes: 359_200 } as const
+export const webBudgets = { entryGzipBytes: 58_100, initialGzipBytes: 361_400 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

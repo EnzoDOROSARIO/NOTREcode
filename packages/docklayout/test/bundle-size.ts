@@ -94,8 +94,13 @@ const pureCalls = [
  * 2026-12-04: Settings sections as a contribution of their own (G6): 28 860 → 28 900 B, measured 28 879 B (+19 B over the
  * budget, +74 B over 28 805) with the script above on this Mac: the registry keeps each plugin's `SettingsSection` beside
  * its body (`ui/body.ts`, `ui/sources.ts`). Registration runs when the page reads `ui.contributions`, so it cannot be lazy.
+ *
+ * 2026-12-04: a busy tab's spinner (`busy` input, owner round 12, r12-img3) and the failed bodies retried on reconnect
+ * (`RetriedBodies`): 28 879 → 29 037 B (+158 B), measured with the script above on this Mac (Node 24.11). The tab draws on
+ * the first frame and the retry answers the shell's first reconnect, so neither can load lazily; the budget is the
+ * measurement plus ~0.2 %.
  */
-export const layoutBudgets = { eagerGzipBytes: 28_900 } as const
+export const layoutBudgets = { eagerGzipBytes: 29_100 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
