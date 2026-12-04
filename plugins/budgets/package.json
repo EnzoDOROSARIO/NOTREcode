@@ -13,6 +13,7 @@
     "./amount": "./src/amount.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/budgets": "./src/ui/budgets.ts",
+    "./ui/chip": "./src/ui/chip.ts",
     "./resume-notes": "./src/ui/budget-notes.ts"
   },
   "dependencies": {

@@ -408,7 +408,6 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       ),
       ...ThemePart.subscriptions(model.theme, message => ShellMessage.GotThemeMessage({ message })),
       ...ChromeParts.shortcutsSubscriptions(model.shortcuts, message => ShellMessage.GotShortcutsMessage({ message })),
-      ...ChromeParts.budgetsSubscriptions(message => ShellMessage.GotBudgetsMessage({ message })),
     ]
   }
 }

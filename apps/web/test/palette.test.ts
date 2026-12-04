@@ -29,7 +29,6 @@ const context: PaletteContext = {
   runFailed: false,
   pendingApproval: { runId: 'run-1', approval: 'approval-1' },
   pendingReview: null,
-  heldBudgets: [],
   composerOpen: true,
   canSend: false,
   canAttach: false,
@@ -116,11 +115,11 @@ describe('command palette rows', () => {
     assert.notInclude(keys({ canAttach: false }, 'attach'), 'action:composer.pickfiles')
   })
 
-  it('offers the pending review decision, the resume of each budget holding runs, and nothing on a new thread', () => {
+  it('offers the pending review decision, and nothing on a new thread', () => {
     const rows = rowsOf({
       query: '',
       hits: [],
-      context: { ...context, busy: false, pendingApproval: null, pendingReview: { reviewId: 'review-1' }, heldBudgets: [{ budgetId: 'daily', runs: 2 }] },
+      context: { ...context, busy: false, pendingApproval: null, pendingReview: { reviewId: 'review-1' } },
     })
     assert.deepStrictEqual(
       rows.slice(3).map(row => [row.key, row.label, row.action]),
@@ -128,7 +127,6 @@ describe('command palette rows', () => {
         ['action:review.accept', 'Accept review', { _tag: 'Page', name: 'review.accept', input: {} }],
         ['action:review.requestchanges', 'Request changes', { _tag: 'Page', name: 'review.requestchanges', input: {} }],
         ['action:review.reject', 'Reject review', { _tag: 'Page', name: 'review.reject', input: { confirm: true } }],
-        ['action:budget.resume:daily', 'Resume runs held by daily', { _tag: 'Page', name: 'budget.resume', input: { budgetId: 'daily' } }],
         ['action:thread.holds', 'Archive holds', { _tag: 'Page', name: 'thread.holds', input: {} }],
         ['action:shortcuts.open', 'Keyboard shortcuts', { _tag: 'Page', name: 'shortcuts.open', input: {} }],
         ['action:island.discover', 'Open Discover', { _tag: 'Page', name: 'island.discover', input: {} }],

@@ -6,7 +6,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { BudgetEntry, BudgetStatus } from '../src/contracts.ts'
 import { Effect, Schema } from 'effect'
 import scenes from '../ui/scenes.ts'
-import { AskResume, BudgetsEvents, BudgetsMessage, BudgetsNoDeps, LoadBudget, RemoveBudget, ResumeBudget, SaveBudget } from '../src/ui/budgets.ts'
+import { AskResume, BudgetsMessage, BudgetsNoDeps, LoadBudget, RemoveBudget, ResumeBudget, SaveBudget } from '../src/ui/budgets.ts'
 
 /**
  * The Budgets section (`plans/sandbox.md` chunk A, `plans/ui-parity.md`): every budget's spend in its window, the runs a
@@ -89,7 +89,6 @@ describe('Budgets on Effect UI', () => {
         // Resuming spends, so a person is asked first in the page dialog: nothing runs before their yes.
         .resolve(AskResume, BudgetsMessage.ResumeConfirmed({ id: 'monthly-spend', runId: null, mode: null }))
         .expectExact(ResumeBudget.make({ id: 'monthly-spend' }))
-        .emitted(BudgetsEvents.Changed())
         // Resumed: the run is no longer held, so the row drops its button and the scene's other two rows stay.
         .resolve(
           ResumeBudget,
@@ -109,7 +108,6 @@ describe('Budgets on Effect UI', () => {
       s.resolve(LoadBudget, loaded('budgets-populated'))
         .click(Locator.attr('id', 'remove-agent-calls'))
         .expectExact(RemoveBudget.make({ id: 'agent-calls' }))
-        .emitted(BudgetsEvents.Changed())
         .resolve(RemoveBudget, BudgetsMessage.Failed({ message: errorOf('budgets-error') }))
         .expect(HtmlLocator.role('alert'))
         .toHaveText(errorOf('budgets-error'))
@@ -136,7 +134,6 @@ describe('Budgets on Effect UI', () => {
         .send(BudgetsMessage.Drafted({ field: 'limit', value: '100000' }))
         .send(BudgetsMessage.Saved())
         .expectExact(SaveBudget.make({ draft: { id: 'held-tokens', scope: 'thread', metric: 'costMicros', window: 'day', limit: '100000' } }))
-        .emitted(BudgetsEvents.Changed())
         .resolve(SaveBudget, loaded('budgets-populated'))
       assert.strictEqual(s.model.statuses.length, 3)
       s.send(BudgetsMessage.Refresh()).expectExact(LoadBudget)

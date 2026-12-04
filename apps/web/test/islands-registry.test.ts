@@ -60,7 +60,6 @@ const everything = {
   runFailed: false,
   pendingApproval: null,
   pendingReview: null,
-  heldBudgets: [],
   composerOpen: false,
   canSend: false,
   canAttach: false,

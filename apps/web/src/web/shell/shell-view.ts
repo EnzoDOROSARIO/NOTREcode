@@ -305,7 +305,6 @@ export const makeShellView = (options: ShellViewOptions) => {
             ),
           isCurrent ? picker(h, model, scopedId('')) : null,
         ),
-      budget: (): Content => ShellChrome.budgetIndicator(h, model.budgets, threadId),
       // Plugin header actions (`thread.header.actions`), ordered by their before/after; slot keys name the panel too.
       headerSlot: (): Content | null =>
         threadId === '' ? null : slot(h, model, { name: shellSlots.threadHeader, input: { threadId }, key: `${panel}:${threadId}` }),
@@ -462,7 +461,6 @@ export const makeShellView = (options: ShellViewOptions) => {
       runFailed: item?.runControl.state === 'failed' && runId !== '',
       pendingApproval: pending === null || runId === '' ? null : { runId, approval: pending.key },
       pendingReview: review?.status === 'pending' ? { reviewId: review.id } : null,
-      heldBudgets: model.budgets.statuses.flatMap(status => (status.held.length === 0 ? [] : [{ budgetId: status.id, runs: status.held.length }])),
       composerOpen: item !== undefined,
       canSend: item !== undefined && (item.threadView.draft.trim() !== '' || (!item.threadView.busy && item.threadView.pending.length > 0)),
       canAttach: item !== undefined && !item.threadView.busy && item.threadView.pending.length < maxPending,

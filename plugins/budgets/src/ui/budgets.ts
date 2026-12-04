@@ -27,6 +27,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { amount } from '../amount.ts'
 import { resumedNote, resumedRunNote } from './budget-notes.ts'
+import { SpendChanges } from './spend-changes.ts'
 
 /** The form's draft, and the field a `Drafted` message moves; the shell has no copy of it. */
 const Draft = Schema.Struct({ id: Schema.String, scope: BudgetScope, metric: BudgetMetric, window: BudgetWindow, limit: Schema.String })
@@ -37,8 +38,8 @@ type DraftField = typeof DraftField.Type
 /**
  * Settings › Budgets, the budgets plugin's `SettingsSection` (listed while the plugin is on): every budget's spend in its
  * window, held runs, and the form that creates or changes one, over `budgets.list`, `budgets.status`, `budgets.set`,
- * `budgets.remove` and `budgets.resume`. It reads and writes through the page's connection, and tells the page when a
- * write moved what its header chip shows (`IslandEvents.Changed`).
+ * `budgets.remove` and `budgets.resume`. It reads and writes through the page's connection, and tells the header chip when a
+ * write moved what it shows (`SpendChanges`, page-local).
  */
 export const BudgetsMessage = UiSchema.TaggedEnum({
   Loaded: { entries: Schema.Array(BudgetEntry), statuses: Schema.Array(BudgetStatus), note: Schema.optionalKey(Schema.String) },
@@ -54,7 +55,7 @@ export const BudgetsMessage = UiSchema.TaggedEnum({
   Refresh: {},
 })
 
-/** What the island tells the page: a write moved the spend (`Changed`), so its header chip reads the statuses again. */
+/** What the island tells the page: the generic island events (a write tells the chip through `SpendChanges`). */
 export const BudgetsEvents = IslandEvents
 
 export class LoadBudget extends Command.Service<LoadBudget>()('budgets-island/LoadBudget', {
@@ -79,6 +80,7 @@ export class LoadBudget extends Command.Service<LoadBudget>()('budgets-island/Lo
 /** One write, then the same read the init does; a failure names its reason. */
 const writeThenLoad = <A, E>(client: Context.Service.Shape<typeof KernelClient>, write: Effect.Effect<A, E>) =>
   write.pipe(
+    Effect.tap(() => SpendChanges.announce),
     Effect.andThen(Effect.all([client.invoke(budgetsList, {}), client.invoke(budgetsStatus, {})])),
     Effect.match({
       onSuccess: ([entries, statuses]) => BudgetsMessage.Loaded({ entries, statuses }),
@@ -119,6 +121,7 @@ export class RemoveBudget extends Command.Service<RemoveBudget>()('budgets-islan
 /** One resume, then the same read the init does: what it did is the note the panel says inline, a failure names its reason. */
 const resumeThenLoad = <A, E>(client: Context.Service.Shape<typeof KernelClient>, write: Effect.Effect<A, E>, note: (value: A) => string) =>
   write.pipe(
+    Effect.tap(() => SpendChanges.announce),
     Effect.map(note),
     Effect.andThen(note =>
       Effect.all([client.invoke(budgetsList, {}), client.invoke(budgetsStatus, {})]).pipe(
@@ -434,10 +437,8 @@ export const BudgetsNoDeps = BudgetsDef.make({
     Saved: $ =>
       $.model.busy || $.model.draft.id.trim() === '' || $.model.draft.limit.trim() === ''
         ? $.evolve({ error: $.model.busy ? $.model.error : 'Give the budget an id and a limit.' })
-        : $.evolve({ busy: true, error: '' })
-            .run(SaveBudget.make({ draft: $.model.draft }))
-            .emit(BudgetsEvents.Changed()),
-    Removed: ($, { id }) => ($.model.busy ? $ : $.evolve({ busy: true }).run(RemoveBudget.make({ id })).emit(BudgetsEvents.Changed())),
+        : $.evolve({ busy: true, error: '' }).run(SaveBudget.make({ draft: $.model.draft })),
+    Removed: ($, { id }) => ($.model.busy ? $ : $.evolve({ busy: true }).run(RemoveBudget.make({ id }))),
     ResumeAsked: ($, { id, runId, mode }) => {
       const status = $.model.statuses.find(each => each.id === id)
       return $.model.busy || status === undefined ? $ : $.run(AskResume.make({ id, runId, mode, question: resumeAsk(status, runId) }))
@@ -447,9 +448,10 @@ export const BudgetsNoDeps = BudgetsDef.make({
     ResumeConfirmed: ($, { id, runId, mode }) =>
       $.model.busy
         ? $
-        : (runId === null || mode === null ? $.run(ResumeBudget.make({ id })) : $.run(ResumeHeldRun.make({ id, runId, mode })))
-            .evolve({ busy: true, note: '' })
-            .emit(BudgetsEvents.Changed()),
+        : (runId === null || mode === null ? $.run(ResumeBudget.make({ id })) : $.run(ResumeHeldRun.make({ id, runId, mode }))).evolve({
+            busy: true,
+            note: '',
+          }),
     AddAsked: $ => $.run(HtmlCommand.focus(BudgetIdField, () => BudgetsMessage.FormFocused())),
     FormFocused: $ => $,
   },

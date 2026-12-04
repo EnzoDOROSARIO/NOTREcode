@@ -9,8 +9,6 @@ import { PaletteCommand } from '../ui-control/palette-command.ts'
 import { PaletteAction, PaletteState } from '../views/palette.ts'
 import { PickerState } from '../views/picker.ts'
 import {
-  BudgetsMessage,
-  BudgetsModel,
   ConfigMessage,
   EmptyModel,
   IslandHostMessage,
@@ -151,7 +149,6 @@ export const ShellModel = Schema.Struct({
   plugins: EmptyModel,
   onboarding: OnboardingModel,
   shortcuts: ShortcutsModel,
-  budgets: BudgetsModel,
   theme: ThemeModel,
   look: PageLook,
   accounts: EmptyModel,
@@ -252,7 +249,6 @@ export const ShellMessage = UiSchema.TaggedEnum({
   GotPluginsMessage: { message: PluginsMessage },
   GotOnboardingMessage: { message: OnboardingMessage },
   GotShortcutsMessage: { message: ShortcutsMessage },
-  GotBudgetsMessage: { message: BudgetsMessage },
   GotThemeMessage: { message: ThemeMessage },
   GotPanelsMessage: { message: LayoutMessage },
   /** An entry of a tab's menu (`shell/tab-menu-view.ts`): the page command it stands for, run as a palette row runs one. */

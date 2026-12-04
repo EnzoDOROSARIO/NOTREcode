@@ -120,9 +120,6 @@ const specs = {
   'thread.image.download': { affects: ['download'], when: focused },
   'thread.image.reveal': { affects: ['files'], when: focused },
   'timeline.earlier': { affects: [`items.${WebItems.timeline}`], when: shows(WebItems.timeline, earlierRow) },
-  'budget.resume': { affects: [`items.${WebItems.runs}`] },
-  // One held run, and the confirm the island's own Resume or Retry button puts before it: the button is this command's binding.
-  'budget.resumerun': { affects: [`items.${WebItems.runs}`] },
   'thread.width': { affects: [`items.${WebItems.column}`], when: focused },
   // A queued message's row: the dock's queue part reads the queue again, and an edit fills the message box.
   'thread.queue': { affects: ['thread.queue', Composer], when: focused },
@@ -224,14 +221,6 @@ const rowBindings = {
   Approve: () => ({ id: WebCommands.id('approval.approve'), input: {} }),
   Reject: () => ({ id: WebCommands.id('approval.reject'), input: {} }),
   Interrupt: () => ({ id: WebCommands.id('run.interrupt'), input: {} }),
-  ResumeBudget: (action: Extract<PaletteAction, { _tag: 'ResumeBudget' }>) => ({
-    id: WebCommands.id('budget.resume'),
-    input: { budgetId: action.budgetId },
-  }),
-  ResumeRun: (action: Extract<PaletteAction, { _tag: 'ResumeRun' }>) => ({
-    id: WebCommands.id('budget.resumerun'),
-    input: { budgetId: action.budgetId, runId: action.runId, mode: action.mode },
-  }),
   OpenTool: (action: Extract<PaletteAction, { _tag: 'OpenTool' }>) => ({ id: WebCommands.id('palette.tool'), input: { operation: action.operation } }),
   RunTool: () => 'A tool form runs its operation itself; `page.palette.tool` is what opens that form, from its operation id.',
   Operation: () => 'A plugin page command runs its operation itself; its palette row names that command (`page.<plugin>.<name>`).',

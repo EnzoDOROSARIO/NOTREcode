@@ -1,4 +1,6 @@
+import { PageCommands } from '@maocode/runtime-contracts/page-commands'
 import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { Schema } from 'effect'
 
 /** Settings › Budgets: spend limits per window and the runs they hold. Listed while budgets is on. */
 export const budgetsSettingsSection = {
@@ -13,3 +15,60 @@ export const budgetsSettingsSection = {
   description: 'Spend limits per window, and the runs they hold.',
   source: { _tag: 'Island', module: '@maocode/budgets/ui/budgets' },
 } satisfies UiContribution
+
+/**
+ * The thread header's budget chip: in the header region itself, at the rank the shell's own chip held (after the title,
+ * before the actions), so it never folds behind the actions' `⋯`.
+ */
+export const budgetChipItem = {
+  _tag: 'SlotItem',
+  plugin: 'budgets',
+  slot: 'thread.header',
+  id: 'budgets.chip',
+  title: 'Budget',
+  rank: 400,
+  source: { _tag: 'Island', module: '@maocode/budgets/ui/chip' },
+} satisfies UiContribution
+
+const BudgetIdInput = Schema.Struct({ budgetId: Schema.NonEmptyString })
+const HeldRunInput = Schema.Struct({ budgetId: Schema.NonEmptyString, runId: Schema.NonEmptyString })
+
+/**
+ * Resuming what a budget holds spends against a budget that is probably still exhausted: a person decides it (Settings ›
+ * Budgets asks first). Each is one operation, so the palette's answer, WebMCP and a replay say what it did.
+ */
+export const budgetPageCommands = [
+  {
+    _tag: 'PageCommand',
+    plugin: 'budgets',
+    id: 'page.budgets.resume',
+    title: 'Resume the runs a budget holds',
+    description:
+      'Resumes every run the budget `budgetId` paused or refused (`budgets.status` lists them); their next call is checked against it again. Run only when the user asked.',
+    input: PageCommands.input(BudgetIdInput),
+    authority: 'human',
+    run: { _tag: 'Operation', operation: 'budgets.resume', input: { id: '{input.budgetId}' } },
+  },
+  {
+    _tag: 'PageCommand',
+    plugin: 'budgets',
+    id: 'page.budgets.resumerun',
+    title: 'Resume one run a budget paused',
+    description:
+      'Resumes the run `runId` the budget `budgetId` paused (`budgets.status` lists each held run and its mode); its next call is checked again. Run only when the user asked.',
+    input: PageCommands.input(HeldRunInput),
+    authority: 'human',
+    run: { _tag: 'Operation', operation: 'runs.resume', input: { runId: '{input.runId}' } },
+  },
+  {
+    _tag: 'PageCommand',
+    plugin: 'budgets',
+    id: 'page.budgets.retryrun',
+    title: 'Retry the call a budget refused',
+    description:
+      'Retries the call the budget `budgetId` refused in the run `runId` (a `refused` held run in `budgets.status`); it is checked again. Run only when the user asked.',
+    input: PageCommands.input(HeldRunInput),
+    authority: 'human',
+    run: { _tag: 'Operation', operation: 'runs.retry', input: { runId: '{input.runId}' } },
+  },
+] satisfies ReadonlyArray<UiContribution>

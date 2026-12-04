@@ -465,8 +465,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     switch (decoded?._tag) {
       case 'RunCommand':
         return runCommand({ ...model, settings: { ...model.settings, isOpen: false } }, { id: pageCommandId(decoded.command), input: decoded.input })
-      case 'Changed':
-        return update(model, ShellMessage.GotBudgetsMessage({ message: ChromeParts.budgetsRefresh() }))
       case 'LookAsked':
         return step({ ...model, look: { owner: decoded.owner, theme: decoded.theme, layout: decoded.layout } })
       default:
@@ -731,13 +729,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, onboarding: ChromeParts.onboardingUpdate(model.onboarding, message.message) })
       case 'GotShortcutsMessage':
         return step({ ...model, shortcuts: ChromeParts.shortcutsUpdate(model.shortcuts, message.message) })
-      case 'GotBudgetsMessage': {
-        const next = ChromeParts.budgetsUpdate(model.budgets, message.message)
-        return step(
-          { ...model, budgets: next.model },
-          lifted(next.commands, inner => ShellMessage.GotBudgetsMessage({ message: inner })),
-        )
-      }
       case 'GotThemeMessage': {
         const next = ThemePart.update(model.theme, message.message)
         return step(
@@ -866,8 +857,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'Approve':
       case 'Reject':
       case 'Interrupt':
-      case 'ResumeBudget':
-      case 'ResumeRun':
       case 'Operation':
         return step({ ...model, paletteRequest: action, palette: paletteInitial })
       // The drawer's own row opens it: the page it opens is behind the drawer, so the drawer closes here too.
@@ -942,7 +931,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       plugins: {},
       onboarding: ChromeParts.onboardingInitial,
       shortcuts: { open: false },
-      budgets: { statuses: [] },
       theme: theme.model,
       look: ChromeParts.lookInitial,
       accounts: {},
@@ -955,7 +943,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     }
     const started: ReadonlyArray<ShellCommand> = [
       ...lifted([ChromeParts.loadOnboarding({})], message => ShellMessage.GotOnboardingMessage({ message })),
-      ...lifted([ChromeParts.loadBudgets({})], message => ShellMessage.GotBudgetsMessage({ message })),
       ...lifted(theme.commands, message => ShellMessage.GotThemeMessage({ message })),
       ...lifted(panels.commands, toPanels),
     ]

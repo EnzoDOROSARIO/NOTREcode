@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { BudgetEntry, BudgetStatus } from '../src/contracts.ts'
 import { Effect, Schema } from 'effect'
-import { AskResume, BudgetsEvents, BudgetsMessage, BudgetsNoDeps, LoadBudget, ResumeBudget, ResumeHeldRun } from '../src/ui/budgets.ts'
+import { AskResume, BudgetsMessage, BudgetsNoDeps, LoadBudget, ResumeBudget, ResumeHeldRun } from '../src/ui/budgets.ts'
 
 /**
  * The held runs of Settings › Budgets (`plans/17-verification-debt.md` row W8): a budget pause or refusal leaves a run
@@ -121,7 +121,6 @@ describe('Settings › Budgets: holding and resuming runs', () => {
         .expectExact(AskResume.make({ id: 'monthly-spend', runId: 'run-parked', mode: 'paused', question: runConfirm }))
         .resolve(AskResume, BudgetsMessage.ResumeConfirmed({ id: 'monthly-spend', runId: 'run-parked', mode: 'paused' }))
         .expectExact(ResumeHeldRun.make({ id: 'monthly-spend', runId: 'run-parked', mode: 'paused' }))
-        .emitted(BudgetsEvents.Changed())
         .resolve(ResumeHeldRun, loaded(statuses, 'run-parked resumed — its next call is checked against monthly-spend again.'))
         .expect(HtmlLocator.role('status'))
         .toHaveText('run-parked resumed — its next call is checked against monthly-spend again.')
@@ -135,7 +134,6 @@ describe('Settings › Budgets: holding and resuming runs', () => {
         .click(Locator.attr('id', 'resume-run-run-refused'))
         .resolve(AskResume, BudgetsMessage.ResumeConfirmed({ id: 'monthly-spend', runId: 'run-refused', mode: 'refused' }))
         .expectExact(ResumeHeldRun.make({ id: 'monthly-spend', runId: 'run-refused', mode: 'refused' }))
-        .emitted(BudgetsEvents.Changed())
         .resolve(ResumeHeldRun, loaded(statuses, 'run-refused retried — its next call is checked against monthly-spend again.'))
         .expect(HtmlLocator.role('status'))
         .toHaveText('run-refused retried — its next call is checked against monthly-spend again.')
@@ -150,7 +148,6 @@ describe('Settings › Budgets: holding and resuming runs', () => {
         .expectExact(AskResume.make({ id: 'monthly-spend', runId: null, mode: null, question: budgetConfirm }))
         .resolve(AskResume, BudgetsMessage.ResumeConfirmed({ id: 'monthly-spend', runId: null, mode: null }))
         .expectExact(ResumeBudget.make({ id: 'monthly-spend' }))
-        .emitted(BudgetsEvents.Changed())
         .resolve(
           ResumeBudget,
           loaded(

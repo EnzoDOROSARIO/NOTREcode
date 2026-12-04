@@ -63,7 +63,6 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   // DSH's top bar starts with what the thread is doing (plan progress, ports): the `thread.header.lead` slot.
   coreItem(ThreadRegions.header, 'core:lead-actions', 200),
   coreItem(ThreadRegions.header, 'core:title', 300),
-  coreItem(ThreadRegions.header, 'core:budget', 400),
   coreItem(ThreadRegions.header, 'core:actions', 500),
   coreItem(ThreadRegions.header, 'core:run-state', 600),
   // DSH's top bar ends with the right panel's toggle (owner round 4, r4-img8).

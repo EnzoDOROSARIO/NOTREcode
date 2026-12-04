@@ -1,6 +1,5 @@
 import { Component, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { amount } from '@maocode/budgets/amount'
 import type { BadgeCount } from '@maocode/docklayout/ui/view'
 import { CountBadge } from '@maocode/web-plugin/count-badge'
 import { identity, type Schema } from 'effect'
@@ -10,7 +9,6 @@ import { css } from '../design/css.ts'
 import { scopedId } from '../id-scope.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { themeFacts } from '../views/theme-facts.ts'
-import type { BudgetsModel } from './chrome-parts.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { ThemeMessage } from './theme-part.ts'
 
@@ -338,41 +336,6 @@ const drawerButton = <M>(h: Html.H<M>, model: ShellModel, options: { readonly id
     .attr('aria-expanded', String(model.sidebarOpen))
     .attr('aria-controls', 'sidebar')
 
-const budgetChip = css.class({
-  display: 'inline-flex',
-  flex: 'none',
-  alignItems: 'center',
-  gap: 0.5,
-  height: '30px',
-  paddingInline: 1,
-  borderRadius: 'md',
-  borderWidth: '1px',
-  borderStyle: 'solid',
-  borderColor: 'border',
-  color: 'fg-muted',
-  fontSize: 'xs',
-  fontVariantNumeric: 'tabular-nums',
-  phone: { paddingInline: 0.75 },
-  '&[data-state="alert"]': { borderColor: 'warning', color: 'fg' },
-  '&[data-state="exhausted"]': { borderColor: 'danger', color: 'danger-ink' },
-})
-
-/**
- * The thread header's chip: the fullest budget a call on this thread counts against (the installation's, or the
- * thread's own), as a percent. Nothing shows while no budget covers the thread.
- */
-const budgetIndicator = <M>(h: Html.H<M>, budgets: BudgetsModel, threadId: string) => {
-  const covering = budgets.statuses.filter(status => status.scope === 'installation' || (status.scope === 'thread' && status.subject === threadId))
-  const fullest = covering.toSorted((left, right) => right.percent - left.percent)[0]
-  if (fullest === undefined || threadId === '') return h.span.attr('id', scopedId('budget-indicator')).attr('hidden', '')
-  return h.span
-    .attr('id', scopedId('budget-indicator'))
-    .class(budgetChip)
-    .attr('data-state', fullest.state)
-    .attr('title', `Budget ${fullest.id}: ${amount(fullest.metric, fullest.spent)} of ${amount(fullest.metric, fullest.limit)} this ${fullest.window}`)
-    .children(`${fullest.percent}%`)
-}
-
 /** The shell's own controls, drawn by its view, the drawer and the Settings dialog. */
 const topStyles = {
   bar: css.class({ display: 'flex', alignItems: 'center', gap: 0.25, width: '100%' }),
@@ -475,5 +438,4 @@ export class ShellChrome {
   static readonly footControls = footControls
   static readonly commandButton = commandButton
   static readonly drawerButton = drawerButton
-  static readonly budgetIndicator = budgetIndicator
 }

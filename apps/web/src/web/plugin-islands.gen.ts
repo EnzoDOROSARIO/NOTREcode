@@ -21,6 +21,7 @@ export const pluginIslands = {
   '@maocode/backlog/ui/ready': () => import('@maocode/backlog/ui/ready'),
   '@maocode/best-of/ui/best-of': () => import('@maocode/best-of/ui/best-of'),
   '@maocode/budgets/ui/budgets': () => import('@maocode/budgets/ui/budgets'),
+  '@maocode/budgets/ui/chip': () => import('@maocode/budgets/ui/chip'),
   '@maocode/checkpoints/ui/checkpoints': () => import('@maocode/checkpoints/ui/checkpoints'),
   '@maocode/code-intel/ui/problems': () => import('@maocode/code-intel/ui/problems'),
   '@maocode/compositions/ui/compositions': () => import('@maocode/compositions/ui/compositions'),

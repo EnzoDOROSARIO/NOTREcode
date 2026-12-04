@@ -1,5 +1,4 @@
 import { agentInterrupt } from '@maocode/agent-loop/contracts'
-import { budgetsResume } from '@maocode/budgets/contracts'
 import { toolsList } from '@maocode/mcp/contracts'
 import { RenderFormatterOutput, renderedFromFormatter, renderOutput } from '@maocode/runtime-contracts/render'
 import { type FieldSpec, fieldsOf } from '@maocode/runtime-contracts/schema-fields'
@@ -7,10 +6,9 @@ import { PageCommandRuns } from '@maocode/runtime-contracts/ui'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import type { TransportClient } from '@maocode/transport/client'
 import { Effect, Option, Schema } from 'effect'
-import { runsApprove, runsReject, runsResume, runsRetry } from '@maocode/runs/contracts'
+import { runsApprove, runsReject } from '@maocode/runs/contracts'
 import type { PaletteAction } from './palette.ts'
 import { describeError } from '../errors.ts'
-import { resumedNote, resumedRunNote } from '@maocode/budgets/resume-notes'
 import type { PaletteTool, ToolForm, ToolResult } from './palette-tools.ts'
 
 /**
@@ -211,18 +209,6 @@ const answer = (client: TransportClient, request: PaletteAction) =>
       case 'Interrupt': {
         const result = yield* client.invoke(agentInterrupt, { runId: request.runId }, correlated(request))
         return answered(result.state)
-      }
-      case 'ResumeBudget': {
-        const outcome = yield* client.invoke(budgetsResume, { id: request.budgetId }, correlated(request))
-        return answered(resumedNote(outcome))
-      }
-      case 'ResumeRun': {
-        // One held run: the mode the island's button names is the command that continues it, and the same note says so.
-        const resumed = { budgetId: request.budgetId, runId: request.runId, mode: request.mode }
-        yield* request.mode === 'paused'
-          ? client.invoke(runsResume, { runId: request.runId }, correlated(request))
-          : client.invoke(runsRetry, { runId: request.runId }, correlated(request))
-        return answered(resumedRunNote(resumed))
       }
       // A plugin's page command (`PageCommand.run`): the operation by id, decoded and checked on the server as any call.
       case 'Operation': {

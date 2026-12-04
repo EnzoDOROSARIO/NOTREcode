@@ -4,22 +4,20 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { BudgetStatus } from '@maocode/budgets/contracts'
 import { resumedNote, resumedRunNote } from '@maocode/budgets/resume-notes'
-import { AskResume, BudgetsEvents, BudgetsMessage, BudgetsNoDeps, LoadBudget, ResumeBudget } from '@maocode/budgets/ui/budgets'
+import { AskResume, BudgetsMessage, BudgetsNoDeps, LoadBudget, ResumeBudget } from '@maocode/budgets/ui/budgets'
+import { budgetChipItem, budgetPageCommands } from '@maocode/budgets/ui-metadata'
+import { UiContribution } from '@maocode/runtime-contracts/ui'
 import { Effect, Schema } from 'effect'
-import { ShellMessage } from '../src/web/shell/shell-model.ts'
-import { WebCommands } from '../src/web/ui-control/commands.ts'
-import { WebItems } from '../src/web/ui-control/snapshot.ts'
 import { loadShellActions } from '../src/web/views/palette.ts'
-import { bootModel } from './fixtures/shell-root.ts'
 
 /**
  * Resuming a held run is one action, said one way (`plans/work/night-review-2026-11-30.md` row 38). Budget resume used
  * to exist twice: the palette invoked `budgets.resume` with no confirm and reported its own "N resumed", while Settings ›
  * Budgets asked first and said what came of every run it released or could not continue. Settings › Budgets now holds the
- * one note formatter both surfaces use, and the per-run resume/retry — which the palette never had — is the page command
- * `page.budget.resumerun`, with the run, its budget and the mode the island's button names.
+ * one note formatter both surfaces use. The commands are the budgets plugin's own `PageCommand`s (`page.budgets.resume`,
+ * `page.budgets.resumerun` for a paused run, `page.budgets.retryrun` for a refused call), not the shell's.
  *
- * The command stays human-only: continuing a run spends against a budget that is probably still exhausted, and the confirm
+ * Each command stays human-only: continuing a run spends against a budget that is probably still exhausted, and the confirm
  * that says so is a person's answer, never an agent's.
  */
 
@@ -55,41 +53,31 @@ const outcome = {
 } as const
 
 const actions = (await Effect.runPromise(loadShellActions))()
-const declared = WebCommands.of(actions)
-const byId = new Map(declared.map(command => [command.id, command]))
+const decodeContribution = Schema.decodeUnknownSync(UiContribution)
 
-describe('page.budget.resumerun: one held run, one command', () => {
-  it('is a declared human command over the run a budget holds, with the run, its budget and its mode', () => {
-    const command = byId.get(WebCommands.id('budget.resumerun'))
-    assert.isDefined(command, 'page.budget.resumerun is a command of this page')
-    assert.equal(command?.authority, 'human', 'resuming spends, so a person answers the confirm')
-    assert.deepEqual(command?.affects, [`items.${WebItems.runs}`])
+describe('the budgets plugin owns its resume commands', () => {
+  const commands = new Map(budgetPageCommands.map(command => [command.id, command]))
 
-    const action = actions.find(candidate => candidate.name === 'budget.resumerun')
-    assert.isDefined(action)
-    assert.isFalse(action?.webmcpLocal ?? true, 'never an agent tool: the confirm is the person’s')
-    assert.deepEqual(
-      action?.run({ m: ShellMessage, model: bootModel(), correlationId: '', input: { budgetId: 'monthly-spend', runId: 'run-parked', mode: 'paused' } }),
-      [ShellMessage.PaletteRan({ action: { _tag: 'ResumeRun', budgetId: 'monthly-spend', runId: 'run-parked', mode: 'paused' } })],
+  it('each held-run action is one human page command over one operation, and the page names none of them', () => {
+    for (const command of budgetPageCommands) {
+      assert.doesNotThrow(() => decodeContribution(command), `${command.id} is a valid PageCommand`)
+      assert.equal(command.authority, 'human', `${command.id}: resuming spends, so a person answers the confirm`)
+      assert.match(command.description, /Run only when the user asked/u)
+    }
+    assert.deepEqual(commands.get('page.budgets.resume')?.run, { _tag: 'Operation', operation: 'budgets.resume', input: { id: '{input.budgetId}' } })
+    // A paused run resumes and a refused one retries its call: two commands, so neither takes a mode it could mistype.
+    assert.deepEqual(commands.get('page.budgets.resumerun')?.run, { _tag: 'Operation', operation: 'runs.resume', input: { runId: '{input.runId}' } })
+    assert.deepEqual(commands.get('page.budgets.retryrun')?.run, { _tag: 'Operation', operation: 'runs.retry', input: { runId: '{input.runId}' } })
+    assert.notInclude(
+      actions.map(action => action.name),
+      'budget.resume',
+      'the shell keeps no budget command of its own',
     )
-    // The mode is the island's two answers, not free text: a typo is refused before anything spends.
-    const refused = action?.run({
-      m: ShellMessage,
-      model: bootModel(),
-      correlationId: '',
-      input: { budgetId: 'monthly-spend', runId: 'run-parked', mode: 'resume' },
-    })
-    assert.isString(refused)
   })
 
-  it('keeps the runs a budget itself holds on the budget-wide command, which needs no run', () => {
-    const command = byId.get(WebCommands.id('budget.resume'))
-    assert.isDefined(command)
-    assert.equal(command?.authority, 'human')
-    const action = actions.find(candidate => candidate.name === 'budget.resume')
-    assert.deepEqual(action?.run({ m: ShellMessage, model: bootModel(), correlationId: '', input: { budgetId: 'monthly-spend' } }), [
-      ShellMessage.PaletteRan({ action: { _tag: 'ResumeBudget', budgetId: 'monthly-spend' } }),
-    ])
+  it("the header chip is the budgets plugin's item in the thread header, where the shell's own chip was", () => {
+    assert.doesNotThrow(() => decodeContribution(budgetChipItem))
+    assert.deepInclude(budgetChipItem, { slot: 'thread.header', rank: 400, source: { _tag: 'Island', module: '@maocode/budgets/ui/chip' } })
   })
 })
 
@@ -122,7 +110,6 @@ describe('one resume, one note', () => {
         .click(Locator.attr('id', 'resume-monthly-spend'))
         .resolve(AskResume, BudgetsMessage.ResumeConfirmed({ id: 'monthly-spend', runId: null, mode: null }))
         .expectExact(ResumeBudget.make({ id: 'monthly-spend' }))
-        .emitted(BudgetsEvents.Changed())
         .resolve(ResumeBudget, BudgetsMessage.Loaded({ entries: [], statuses: [], note: resumedNote(outcome) }))
         .expect(HtmlLocator.role('status'))
         .toHaveText(resumedNote(outcome))

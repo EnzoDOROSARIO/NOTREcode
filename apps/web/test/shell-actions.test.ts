@@ -18,7 +18,6 @@ const everything: PaletteQuery = {
   runFailed: true,
   pendingApproval: { runId: 'run-1', approval: 'a1' },
   pendingReview: { reviewId: 'r1' },
-  heldBudgets: [{ budgetId: 'daily', runs: 1 }],
   composerOpen: true,
   canSend: true,
   canAttach: true,
@@ -120,7 +119,6 @@ describe('shell actions: one list for the palette and WebMCP', () => {
       'review.requestchanges',
       'review.reject',
       'composer.send',
-      'budget.resume',
       'run.interrupt',
       'theme.choose',
     ]) {

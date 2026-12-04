@@ -23,7 +23,7 @@ import { bootShell, shellRegistry, until } from './fixtures/shell-root.ts'
 
 /** The regions, in the panel's own words: each region's built-in items, in the order they are drawn. */
 const regions = {
-  'thread.header': ['core:lead', 'core:lead-actions', 'core:title', 'core:budget', 'core:actions', 'core:run-state', 'core:trail'],
+  'thread.header': ['core:lead', 'core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:trail'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control', 'core:review', 'core:holds'],
   'thread.composer': ['core:notices', 'core:composer'],
   'thread.composer.start': ['core:attach', 'core:plan', 'core:folder'],
@@ -202,7 +202,11 @@ describe('the thread panel’s region items as data', () => {
       items.map(item => `${item.slot} ${item.id} ${String(item.rank)}`).sort()
     // The rank is the order the panel drew them in: lowest first, one core item per step.
     // The dock leaves 200 to the goals plugin's row (`goals.row`), between the Working row and the reminders.
-    const ranks = new Map([['thread.composer.dock', [100, 300, 400]]])
+    // The header leaves 400 to the budgets plugin's chip (`budgets.chip`), between the title and the actions.
+    const ranks = new Map([
+      ['thread.composer.dock', [100, 300, 400]],
+      ['thread.header', [100, 200, 300, 500, 600, 700]],
+    ])
     const expected = Object.entries(regions).flatMap(([slot, ids]) =>
       ids.map((id, index) => ({ slot, id, rank: ranks.get(slot)?.[index] ?? 100 * (index + 1) })),
     )

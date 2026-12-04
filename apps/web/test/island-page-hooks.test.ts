@@ -7,10 +7,9 @@ import { pageCommandId } from '../src/web/ui-control/palette-command.ts'
 import { bootModel, shellUpdate } from './fixtures/shell-root.ts'
 
 /**
- * What a plugin's island may ask of the page beyond the layout's own events (`IslandEvents`): run a page command, have
- * the page read what it wrote again, or apply a look. Each reaches the shell as the layout's `BodyEmitted`, so the shell
- * names no plugin: Usage and Traces start a thread, Settings › Budgets refreshes the header chip, Settings › Profile
- * repaints the page.
+ * What a plugin's island may ask of the page beyond the layout's own events (`IslandEvents`): run a page command or
+ * apply a look. Each reaches the shell as the layout's `BodyEmitted`, so the shell names no plugin: Usage and Traces
+ * start a thread, Settings › Profile repaints the page. (Settings › Budgets tells its own header chip, page-locally.)
  */
 
 const shell = shellUpdate()
@@ -28,14 +27,6 @@ describe('web: a plugin island asks the page through IslandEvents', () => {
     const next = shell.update(open, emitted({ _tag: 'RunCommand', command: 'thread.new', input: {} }))
     assert.deepStrictEqual(next.model.pageRun, { id: pageCommandId('thread.new'), input: {} })
     assert.isFalse(next.model.settings.isOpen)
-  })
-
-  it('Changed makes the shell read the budgets its header chip shows again', () => {
-    const next = shell.update(bootModel(), emitted({ _tag: 'Changed' }))
-    assert.deepStrictEqual(
-      next.commands.map(command => command.name),
-      ['LoadBudgets'],
-    )
   })
 
   it('LookAsked is the look the page applies, and its owner keys the once-per-browser preset', () => {

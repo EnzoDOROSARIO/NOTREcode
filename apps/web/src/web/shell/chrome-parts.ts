@@ -1,7 +1,5 @@
 import { Command, Subscription, UiSchema } from '@effect/ui'
-import { BudgetStatus, budgetsStatus } from '@maocode/budgets/contracts'
-import { runsWatch } from '@maocode/runs/contracts'
-import { Effect, Layer, Schema, Stream } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { editable } from './key-sequence.ts'
@@ -78,57 +76,6 @@ const shortcutsSubscriptions = <M>(model: ShortcutsModel, wrap: (message: Shortc
         }
         return Stream.empty
       }),
-    ),
-  ),
-]
-
-/** The spend of every budget that covers a thread: what the header chip and the palette's held budgets show. */
-export const BudgetsModel = Schema.Struct({ statuses: Schema.Array(BudgetStatus) })
-export type BudgetsModel = typeof BudgetsModel.Type
-export const BudgetsMessage = UiSchema.TaggedEnum({
-  Refresh: {},
-  Loaded: { statuses: Schema.Array(BudgetStatus) },
-  Off: {},
-})
-export type BudgetsMessage = typeof BudgetsMessage.Type
-
-/** The statuses; a missing `budgets.status` means the budgets plugin is off, and nothing covers a thread. */
-class LoadBudgets extends Command.Service<LoadBudgets>()('LoadBudgets', { args: {}, success: BudgetsMessage }) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const client = yield* KernelClient
-      return () =>
-        client.invoke(budgetsStatus, {}).pipe(
-          Effect.map(statuses => BudgetsMessage.Loaded({ statuses })),
-          Effect.catch(() => Effect.succeed(BudgetsMessage.Off())),
-        )
-    }),
-  )
-}
-
-const budgetsUpdate = (model: BudgetsModel, message: BudgetsMessage) => {
-  switch (message._tag) {
-    case 'Refresh':
-      return { model, commands: [LoadBudgets.make()] }
-    case 'Loaded':
-      return { model: { statuses: message.statuses }, commands: [] }
-    case 'Off':
-      return { model: { statuses: [] }, commands: [] }
-  }
-}
-
-/** Spend lands with each model step a run commits; that, and every state a run reaches (a pause), reads the statuses again. */
-const budgetsSubscriptions = <M>(wrap: (message: BudgetsMessage) => M): ReadonlyArray<Subscription.Subscription<M, KernelClient>> => [
-  Subscription.make(
-    'budgets-refresh',
-    Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(runsWatch, { fromNow: true })))).pipe(
-      Stream.filter(
-        watched =>
-          watched.event._tag === 'Lifecycle' ||
-          (watched.event._tag === 'Activity' && watched.event.status === 'committed' && watched.event.name.endsWith(':model')),
-      ),
-      Stream.map(() => wrap(BudgetsMessage.Refresh())),
-      Stream.catch(() => Stream.empty),
     ),
   ),
 ]
@@ -220,17 +167,12 @@ export type PageLook = typeof PageLook.Type
 
 export class ChromeParts {
   /** What the children's Commands need: the page's connection. */
-  static readonly layer = Layer.mergeAll(LoadBudgets.layer, LoadOnboarding.layer)
-  static readonly loadBudgets = LoadBudgets.make
+  static readonly layer = LoadOnboarding.layer
   static readonly loadOnboarding = LoadOnboarding.make
   static readonly onboardingInitial: OnboardingModel = { placed: 0, report: 'null', dismissed: false, visible: false, blocking: null, error: '' }
   static readonly lookInitial: PageLook = { owner: '', theme: null, layout: null }
   static readonly pluginManagerUpdate = pluginManagerUpdate
   static readonly shortcutsUpdate = shortcutsUpdate
   static readonly shortcutsSubscriptions = shortcutsSubscriptions
-  static readonly budgetsUpdate = budgetsUpdate
-  static readonly budgetsSubscriptions = budgetsSubscriptions
-  /** An island wrote state (`IslandEvents.Changed`, Settings › Budgets saving one): the chip reads the statuses again. */
-  static readonly budgetsRefresh = () => BudgetsMessage.Refresh()
   static readonly onboardingUpdate = onboardingUpdate
 }

@@ -44,7 +44,6 @@ const Host = Html.component({ name: 'ThreadPanelHost', model: ThreadPanelModel, 
           .on('click', HostMessage.Showed({ threadId: 't2', title: 'Other' }))
           .children('Other'),
       model: () => h.span.attr('id', 'model-chip').children('scripted'),
-      budget: () => null,
       headerSlot: () => null,
       headerLead: () => null,
       onboarding: () => null,

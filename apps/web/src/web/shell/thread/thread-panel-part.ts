@@ -580,7 +580,6 @@ interface ThreadPanelInputs<M, RS = never> {
   readonly trail: () => View.Content<M, RS>
   /** The model and effort chip in the composer's control row: it opens the shell's picker. */
   readonly model: () => View.Content<M, RS>
-  readonly budget: () => View.Content<M, RS> | null
   readonly headerSlot: () => View.Content<M, RS> | null
   /** The plugins' chips at the bar's start (`thread.header.lead`): DSH's plan progress and ports. */
   readonly headerLead: () => View.Content<M, RS> | null
@@ -646,7 +645,6 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
           .attr('id', scopedId('thread-title'))
           .class(classes(styles.title, truncate))
           .children(threadView.threadId === '' ? '' : threadView.title),
-      'core:budget': () => inputs.budget(),
       'core:actions': () => inputs.headerSlot(),
       'core:run-state': () =>
         h.span

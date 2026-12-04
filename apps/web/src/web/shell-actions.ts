@@ -906,38 +906,6 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
-    name: 'budget.resume',
-    title: 'Resume the runs a budget holds',
-    description: 'Resumes the runs the budget `budgetId` paused or refused (budgets.status lists them). Run only when the user asked.',
-    input: Schema.Struct({ budgetId: Schema.String.check(Schema.isNonEmpty()) }),
-    run: call => [call.m.PaletteRan({ action: { _tag: 'ResumeBudget', budgetId: call.input.budgetId, ...correlation(call) } })],
-    palette: query =>
-      query.heldBudgets.map(held => ({
-        key: held.budgetId,
-        label: `Resume runs held by ${held.budgetId}`,
-        description: `${held.runs} run${held.runs === 1 ? '' : 's'} held`,
-        keywords: 'budget continue unpause spend',
-        input: { budgetId: held.budgetId },
-      })),
-  }),
-  action({
-    name: 'budget.resumerun',
-    title: 'Resume one run a budget holds',
-    // The mode is the island's own answer: a paused run continues with runs.resume, a refused one retries the refused call.
-    description:
-      'Continues one run the budget `budgetId` holds (`budgets.status` lists each held run and its mode): a `paused` run resumes, a `refused` one retries the call that was refused. Resuming spends again, so Settings › Budgets asks first. Run only when the user asked.',
-    input: Schema.Struct({
-      budgetId: Schema.String.check(Schema.isNonEmpty()),
-      runId: Schema.String.check(Schema.isNonEmpty()),
-      mode: Schema.Literals(['paused', 'refused']),
-    }),
-    run: call => [
-      call.m.PaletteRan({
-        action: { _tag: 'ResumeRun', budgetId: call.input.budgetId, runId: call.input.runId, mode: call.input.mode, ...correlation(call) },
-      }),
-    ],
-  }),
-  action({
     name: 'dialog.answer',
     title: 'Answer dialog',
     description:
@@ -1505,8 +1473,6 @@ export const paletteless = {
   'thread.mark': 'it needs a thread id: a thread tab’s Change status › and the thread list’s row menu run it',
   'thread.copy': 'it needs a thread id: a thread tab’s Copy › runs it',
   'thread.mention': 'it needs a thread id: a thread tab’s @Mention thread runs it, and the message box completes `@thread:`',
-  'budget.resumerun':
-    'a held run’s Resume or Retry button in Settings › Budgets asks first, then continues that run: the palette has no row that would spend without that confirm',
   'palette.open': 'the palette is open already',
   'dialog.answer': 'a question in the page dialog holds the focus: its own buttons answer it, and the palette cannot open over it',
   'dialog.choose': 'the agent’s way to answer the page dialog (WebMCP); a person answers with the dialog’s own buttons',
