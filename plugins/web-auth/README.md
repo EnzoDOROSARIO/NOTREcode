@@ -50,7 +50,8 @@ redeems a minute per address.
 Even with web-auth on, a server bound to loopback lets the page at this machine in without signing in (owner,
 2026-12-04: "no sign-in friction when local"). `GET /web/local` hands the page the same per-process owner credential as
 below, but only for a request at a loopback `Host` with no proxy header (`Forwarded`, `X-Forwarded-For`,
-`X-Forwarded-Host`, `X-Real-IP`); a loopback request from another site's `Origin` is refused with 403. Everyone else
+`X-Forwarded-Host`, `X-Real-IP`); a request whose `Origin` is not exactly this server's own (another site, or a page on
+another loopback port such as a dev server) is refused with 403. Everyone else
 (a tailnet proxy, a rebinding page, an invitation, a pairing link, a remote client) signs in exactly as before, and a
 login or invitation link opened here still signs that browser in as the link says. `localSignIn: true` asks for
 sign-in here too, and setting `publicUrl` (a proxy forwards other machines to this bind) does the same.
@@ -69,7 +70,8 @@ and Docker Desktop's dashboards behave on localhost:
   `127.0.0.0/8`, `::1`) with "turn sign-in on with `mao plugins enable web-auth`, or `mao config set server.host
   127.0.0.1`"; a LAN, tailnet or `0.0.0.0` bind needs sign-in. And every request must name a loopback `Host` and, when
   it carries one, a loopback `Origin`: a page that rebinds its own DNS name to 127.0.0.1 is refused with 403 before any
-  route, the transport included.
+  route, the transport included. `/web/local` itself also needs the `Origin`, when sent, to be this server's own
+  (same host and port), so a page on another loopback port gets no credential.
 - `server.tokens` keep working as before for the CLI, MCP clients and peers.
 
 ## Configuration

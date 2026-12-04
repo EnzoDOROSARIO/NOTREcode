@@ -269,17 +269,15 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     const path = request.url.split('?')[0] ?? ''
     const fallbackPort = options.config.server.port
     if (live.localMode === 'no-sign-in') {
-      const refused = LocalSignIn.foreignRequest({ request, fallbackPort, mode: live.localMode })
+      const refused = LocalSignIn.foreignRequest({ request, fallbackPort, mode: live.localMode, exactOrigin: false })
       if (refused !== undefined) return refused
     }
     if (path === '/web/local' && request.method === 'GET') {
-      if (live.local === undefined) return LocalSignIn.none()
-      if (live.localMode === 'local-page') {
-        // Another machine (a tailnet proxy, a rebinding page) signs in; another site's script here is refused.
-        if (!LocalSignIn.fromThisMachine(request)) return LocalSignIn.none()
-        const refused = LocalSignIn.foreignRequest({ request, fallbackPort, mode: live.localMode })
-        if (refused !== undefined) return refused
-      }
+      if (live.local === undefined || live.localMode === 'sign-in') return LocalSignIn.none()
+      // Another machine (a tailnet proxy, a rebinding page) signs in; another site's or another port's script is refused.
+      if (live.localMode === 'local-page' && !LocalSignIn.fromThisMachine(request)) return LocalSignIn.none()
+      const refused = LocalSignIn.foreignRequest({ request, fallbackPort, mode: live.localMode, exactOrigin: true })
+      if (refused !== undefined) return refused
       return LocalSignIn.session(live.local)
     }
     const mounted = live.routes.find(route => path.startsWith(route.prefix))

@@ -121,6 +121,31 @@ describe('browser sign-in on a loopback server', () => {
       timeout,
     )
 
+    for (const [label, plugins] of [
+      ['on', {}],
+      ['off', { plugins: { builtin: { 'web-auth': { enabled: false } } } }],
+    ] as const)
+      it.effect(
+        `with web-auth ${label} a page served at another loopback port is refused the credential`,
+        () =>
+          withOwnerHome(
+            ownerConfig(plugins),
+            Effect.gen(function* () {
+              const running = Option.getOrThrow((yield* Runtime).server)
+              const url = new URL(running.url)
+              const otherPort = String(Number(url.port) === 65_535 ? 1024 : Number(url.port) + 1)
+              const neighbour = yield* request({ method: 'GET', url: `${running.url}/web/local`, headers: { origin: `http://127.0.0.1:${otherPort}` } })
+              assert.strictEqual(neighbour.status, 403, 'a dev server on another port is another origin')
+              assert.notInclude(neighbour.body, '"token"')
+              const otherName = yield* request({ method: 'GET', url: `${running.url}/web/local`, headers: { origin: `http://localhost:${url.port}` } })
+              assert.strictEqual(otherName.status, 403, 'the Origin must name the host the request reached')
+              const own = yield* request({ method: 'GET', url: `${running.url}/web/local`, headers: { origin: running.url } })
+              assert.strictEqual(own.status, 200, own.body)
+            }),
+          ),
+        timeout,
+      )
+
     for (const [setting, webAuth] of [
       ['web-auth.localSignIn', { localSignIn: true }],
       ['web-auth.publicUrl', { publicUrl: 'https://studio.example.com' }],

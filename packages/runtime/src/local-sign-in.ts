@@ -15,8 +15,9 @@ import { OwnerTokens } from './owner-token.ts'
  *    loopback host and come from a loopback origin (`foreignRequest`), so a page that rebinds its own DNS name to
  *    127.0.0.1 is refused before it reaches any route.
  * 2. `local-page` (`web-auth` on, loopback bind): only `/web/local` checks where the request came from. A loopback Host
- *    with no proxy header gets the credential, a foreign Origin is refused, and every other request (a tailnet proxy, a
- *    rebinding page, an invitation) signs in as before.
+ *    with no proxy header gets the credential, an Origin other than this server's own (another site or another
+ *    loopback port) is refused, and every other request (a tailnet proxy, a rebinding page, an invitation) signs in as
+ *    before.
  */
 export interface LocalCredential {
   readonly token: string
@@ -46,6 +47,13 @@ const loopbackOrigin = (origin: string): boolean => {
   if (!URL.canParse(origin)) return false
   const url = new URL(origin)
   return (url.protocol === 'http:' || url.protocol === 'https:') && OwnerTokens.isLoopbackHost(url.hostname)
+}
+
+/** The page this server serves sends its own origin: the Host it reached, over plain HTTP, and no other loopback port. */
+const ownOrigin = (origin: string, host: string): boolean => {
+  if (!URL.canParse(origin)) return false
+  const url = new URL(origin)
+  return url.protocol === 'http:' && url.host === host
 }
 
 /**
@@ -102,16 +110,20 @@ export class LocalSignIn {
 
   /**
    * The DNS-rebinding guard: a request whose `Host` is not a loopback name, or whose `Origin` is another site, was not
-   * made by a page this machine opened at its own address. `undefined` lets the request through.
+   * made by a page this machine opened at its own address. `undefined` lets the request through. `exactOrigin` (for
+   * `/web/local`) also refuses a page on another loopback port, such as a dev server on this machine.
    */
   static readonly foreignRequest = (options: {
     readonly request: HttpServerRequest.HttpServerRequest
     readonly fallbackPort: number
     readonly mode: Exclude<LocalMode, 'sign-in'>
+    readonly exactOrigin: boolean
   }): HttpServerResponse.HttpServerResponse | undefined => {
-    const host = splitHost(options.request.headers['host'] ?? '')
+    const hostHeader = options.request.headers['host'] ?? ''
+    const host = splitHost(hostHeader)
     const origin = options.request.headers['origin']
-    if (OwnerTokens.isLoopbackHost(host.name) && (origin === undefined || loopbackOrigin(origin))) return undefined
+    const originAllowed = origin === undefined || (options.exactOrigin ? ownOrigin(origin, hostHeader) : loopbackOrigin(origin))
+    if (OwnerTokens.isLoopbackHost(host.name) && originAllowed) return undefined
     // The port the browser reached is this server's, whatever name it used to get here.
     const port = host.port === '' ? String(options.fallbackPort) : host.port
     const open = `Open http://127.0.0.1:${port} or http://localhost:${port} on this machine`
