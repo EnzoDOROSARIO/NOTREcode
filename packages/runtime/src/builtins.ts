@@ -677,6 +677,8 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     id: 'decisions',
     description: 'decisions.recent: the last guard refusals, and sampled admissions when `allowed` is set.',
     enabledByDefault: true,
+    // Settings names it apart from the judge's section (Decisions, the decide plugin): this one is the guard log.
+    manifest: { name: 'Decision log', capabilities: { operations: ['decisions.recent'] } },
     config: DecisionsConfig,
     load: async config => {
       const { makeDecisionsPlugin } = await loadPlugin('@maocode/observability')

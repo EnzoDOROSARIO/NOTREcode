@@ -1,5 +1,7 @@
 import { contribute, contributeEach, definePlugin, Kernel, Verdict, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { decisionsSettingsSection } from './ui-metadata.ts'
 import { modelsInvoke, modelsRecommend } from '@maocode/models'
 import { Context, Effect, Layer, Schema, Stream } from 'effect'
 import { FetchHttpClient, type HttpClient } from 'effect/http'
@@ -196,6 +198,7 @@ const decideEntriesOf = (options: DecideOptions) => {
     }),
     ...gateContributions(options.gates ?? []),
     ...[exposeTools({ name: 'decide', entries: decideExposures })].map(whenLoaded),
+    contributeUi({ plugin: 'decide', entries: [decisionsSettingsSection] }),
   ]
 }
 

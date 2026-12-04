@@ -1208,12 +1208,18 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Open a Settings section',
     description:
-      'Opens Settings on one section: `general`, `plugins`, one island panel’s own tab as `island:<id>`, or a plugin’s section as `plugin:<id>` (`plugin:usage`). The section ids are the ones Settings lists.',
-    input: Schema.Struct({ section: Schema.String.check(Schema.isNonEmpty()) }),
+      'Opens Settings on one section: `general`, `plugins`, one island panel’s own tab as `island:<id>`, or a plugin’s section as `plugin:<id>` (`plugin:usage`). The section ids are the ones Settings lists. `query` then searches the settings for it, as the search field does: a setting key (`backlog.readinessAdvice`) shows that one setting.',
+    input: Schema.Struct({
+      section: Schema.String.check(Schema.isNonEmpty()),
+      query: Schema.optionalKey(Schema.String).annotate({ description: 'Search the settings for this after opening: a key shows that one setting.' }),
+    }),
     // A phone pushes the section past the list, as its own palette row does: the row names the section.
     run: call => [
       call.m.OpenedSettings(),
       call.m.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Opened({ value: call.input.section, push: call.model.panels.phone }) }),
+      ...(call.input.query === undefined
+        ? []
+        : [call.m.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Filtered({ value: call.input.query }) })]),
     ],
     // A plugin's own Settings section (`SettingsSection`) is found by name, as a built-in Settings island is, while its
     // plugin is on; never listed at rest, so the strip keeps its tabs.

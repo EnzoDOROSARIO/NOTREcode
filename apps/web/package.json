@@ -34,6 +34,7 @@
     "@maocode/code-intel": "workspace:*",
     "@maocode/compositions": "workspace:*",
     "@maocode/config": "workspace:*",
+    "@maocode/decide": "workspace:*",
     "@maocode/delegation": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/discover-ui": "workspace:*",

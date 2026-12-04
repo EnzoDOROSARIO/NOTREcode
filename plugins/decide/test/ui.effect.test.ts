@@ -1,0 +1,90 @@
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator } from '@effect/ui/testing'
+import { assert, describe, it } from '@effect/vitest'
+import { IslandEvents } from '@maocode/web-plugin'
+import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
+import { Effect } from 'effect'
+import { decisionsSettingsSection } from '../src/ui-metadata.ts'
+import DecisionsIsland, { Decisions, DecisionsMessage, DecisionsNoDeps, LoadDecisions, SetJudgeModel } from '../src/ui/decisions.ts'
+
+/**
+ * Settings › Decisions (owner round 18, img2): the judge model is a picker over the models this installation calls, and
+ * every place that asks the judge is listed, searchable, with its state and a jump to its setting.
+ */
+const loaded = DecisionsMessage.Loaded({
+  callers: [
+    {
+      id: 'readiness',
+      plugin: 'backlog',
+      operation: 'backlog.start',
+      question: 'Is this backlog item specified enough to start?',
+      setting: 'backlog.readinessAdvice',
+      active: false,
+    },
+    { id: 'judge-step', plugin: 'plans', operation: 'plans.start', question: 'Does a Judge step’s condition hold against its evidence?', active: true },
+  ],
+  models: ['deepseek/deepseek-chat', 'openai/gpt-5-mini'],
+  recommended: 'deepseek/deepseek-chat',
+  judge: null,
+  jev: false,
+})
+
+const caller = (id: string) => Locator.attr('data-decision-caller', id)
+
+const opened = Effect.gen(function* () {
+  const s = yield* HtmlScene.make(DecisionsNoDeps, {})
+  return s.resolve(LoadDecisions, loaded)
+})
+
+describe('Settings › Decisions', () => {
+  it('is a Settings section of the decide plugin, under Agents & models, drawn by its own island', () => {
+    assert.deepInclude(decisionsSettingsSection, {
+      plugin: 'decide',
+      title: 'Decisions',
+      category: 'models',
+      source: { _tag: 'Island', module: '@maocode/decide/ui/decisions' },
+    })
+    assert.strictEqual(DecisionsIsland.component, Decisions)
+  })
+
+  it.effect('scene: names the judge and lists every caller with its state', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.expect(Locator.attr('data-decisions-answered-by', ''))
+        .toHaveText('Answered by a model turn (decide/judge-turn) with deepseek/deepseek-chat.')
+        .expect(Locator.attr('data-decisions-count', ''))
+        .toHaveText('1 on · 2')
+        .expect(Locator.inside(caller('backlog/readiness'), Locator.attr('data-on', 'false')))
+        .toHaveText('Off')
+        .expect(Locator.inside(caller('plans/judge-step'), Locator.attr('data-on', 'true')))
+        .toHaveText('On')
+    }),
+  )
+
+  it.effect('scene: the search narrows the callers by operation, and Setting opens that one setting', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.type(Locator.attr('id', 'decisions-callers-search'), 'backlog.start')
+        .expect(caller('plans/judge-step'))
+        .toBeAbsent()
+        .click(Locator.attr('data-decision-setting', 'backlog.readinessAdvice'))
+        .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'general', query: 'backlog.readinessAdvice' } }))
+    }),
+  )
+
+  it.effect('scene: picking a judge model writes it, and Default takes it back out', () =>
+    Effect.gen(function* () {
+      const s = yield* opened
+      s.childEmit(SelectField, 'decisions-judge-model', SelectFieldEvents.Changed({ value: 'openai/gpt-5-mini' }))
+        .expectExact(SetJudgeModel.make({ model: 'openai/gpt-5-mini' }))
+        .resolve(SetJudgeModel, DecisionsMessage.Saved())
+        .resolve(LoadDecisions, DecisionsMessage.Loaded({ ...loaded, judge: 'openai/gpt-5-mini' }))
+        .expect(Locator.attr('data-decisions-answered-by', ''))
+        .toHaveText('Answered by a model turn (decide/judge-turn) with openai/gpt-5-mini.')
+        .childEmit(SelectField, 'decisions-judge-model', SelectFieldEvents.Changed({ value: '' }))
+        .expectExact(SetJudgeModel.make({ model: '' }))
+        .resolve(SetJudgeModel, DecisionsMessage.Saved())
+        .resolve(LoadDecisions, loaded)
+    }),
+  )
+})

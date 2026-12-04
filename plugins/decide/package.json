@@ -7,13 +7,18 @@
   "exports": {
     ".": "./src/index.ts",
     "./config": "./src/config.ts",
-    "./contracts": "./src/contracts.ts"
+    "./contracts": "./src/contracts.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/decisions": "./src/ui/decisions.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/models": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   }
 }
