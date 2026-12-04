@@ -86,13 +86,23 @@ export const argsOf = (command: string): ReadonlyArray<string> => {
   return args
 }
 
+/**
+ * A path as a pattern that also matches it wrapped: a key/value screen breaks a value past its width onto an indented
+ * next line, and the temporary directory's length (long under macOS's /private/var/folders) decides whether it does.
+ */
+const wrappable = (path: string) =>
+  new RegExp(
+    [...path].map(character => character.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join(String.raw`(?:\n[ \t]*)?`),
+    'gu',
+  )
+
 /** Ids, paths and durations change every run: they become the placeholders `apps/cli/artifacts/README.md` names. */
 export const normalize = (text: string, dirs: Scratch): string =>
   text
     // `mao trust` prints the real path, which macOS prefixes with /private.
-    .replaceAll(`/private${dirs.project}`, '<project>')
-    .replaceAll(dirs.home, '<home>')
-    .replaceAll(dirs.project, '<project>')
+    .replace(wrappable(`/private${dirs.project}`), '<project>')
+    .replace(wrappable(dirs.home), '<home>')
+    .replace(wrappable(dirs.project), '<project>')
     .replace(/^maocode local · boot \d+ ms$/gmu, 'maocode local · boot <ms> ms')
     .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gu, '<id>')
     // `mao runs list` prints the first 8 characters of the run and thread ids (e98d80a5f).
