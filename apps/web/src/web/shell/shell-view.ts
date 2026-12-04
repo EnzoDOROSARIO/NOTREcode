@@ -106,6 +106,7 @@ const styles = {
   mainRegions: css.class({
     '& > [data-ui-region] > [data-ui-item] > *': { flex: 1, width: '100%', minWidth: 0, minHeight: 0 },
     '& > [data-ui-region] > [data-ui-item] > [data-webmcp-pairing]': { flex: '0 0 auto' },
+    '& > [data-ui-region] > [data-ui-item] > #connection-notice': { flex: '0 0 auto' },
   }),
 }
 
@@ -637,7 +638,12 @@ export const makeShellView = (options: ShellViewOptions) => {
                 input: {},
                 key: 'notices',
                 core: {
-                  'core:connection': () => connectionNotice(h, model.status),
+                  'core:connection': () =>
+                    connectionNotice(
+                      h,
+                      { status: model.status, nextAttempt: model.nextAttempt, now: model.connectionNow, reconnected: model.reconnected },
+                      ShellMessage.RetriedConnection(),
+                    ),
                   'core:webmcp': () => webmcpStrip(h, model),
                 },
               }),

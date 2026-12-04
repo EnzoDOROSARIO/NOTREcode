@@ -1348,6 +1348,15 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => [{ label: 'Keyboard shortcuts', keywords: 'keys help sheet bindings ?', input: empty }],
   }),
   action({
+    name: 'connection.retry',
+    webmcpLocal: true,
+    title: 'Reconnect now',
+    description:
+      'While the page is reconnecting, dials the server at once instead of waiting out the delay, as the reconnect bar’s Retry now does; once the connection gave up, reloads the page, as its Reload does. Nothing is sent.',
+    input: noInput,
+    run: call => (call.model.status === 'connected' ? 'The page is connected: there is nothing to retry.' : [call.m.RetriedConnection()]),
+  }),
+  action({
     name: 'webmcp.hide',
     webmcpLocal: true,
     title: 'Hide the WebMCP strip',
@@ -1448,6 +1457,7 @@ export const paletteless = {
   'thread.queue': 'it needs a queued message’s id: each row of the queue above the composer runs it, by button, drag or Alt+↑/↓',
   'settings.expand': 'the Settings dialog has its own Expand button',
   'settings.section': 'the palette lists each island’s Settings row, which runs it',
+  'connection.retry': 'the reconnect bar has its own Retry now, and shows only while the page is not connected',
   'webmcp.hide': 'the strip has its own Hide button, and a palette row would fold a row the person is already looking at',
   'webmcp.show': 'the chip’s own Show the pairing button brings the row back',
   'webmcp.menu': 'the chip opens and closes its own menu',

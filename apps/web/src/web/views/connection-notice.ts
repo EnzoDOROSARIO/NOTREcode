@@ -1,72 +1,94 @@
 import type { Html } from '@effect/ui/html'
 import { css } from '../design/css.ts'
+import { iconMasks } from '../icons.ts'
+import { buttonClasses } from '../ui/button-classes.ts'
 
 /**
- * One line under the panel header while the page is not connected (plan: WW6). The rail's dot is a colour nobody reads
- * from across a room, and it says nothing about what a drop costs; this strip says it in words, once, and stays away
- * while the connection is up.
+ * One calm bar above the layout while the page is not connected (owner round 12, item 7: the old two-sentence amber
+ * strip read like an error page). Slack's and Linear's offline bars, adopted: a glyph, one word for the state, the
+ * countdown to the next attempt and one action, on the sidebar's quiet tone; it sits in the page's flow, so it pushes
+ * the layout down instead of covering it. Back online, it says so once and fades.
  *
- * Copy rules: name the way back (it reconnects on its own, or the person reloads), then what stays (the thread, the
- * draft). It never offers to send or retry: a write that never left is the transport's to resume, and a person's draft
- * is theirs until they press Send.
+ * It draws from the shell's Model only and lives in the entry chunk: a bar fetched lazily could not load while the
+ * server that serves the chunk is down.
  */
 
 const styles = {
-  strip: css.class({
+  bar: css.class({
+    boxSizing: 'border-box',
     display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'baseline',
-    gap: 0.5,
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '36px',
     paddingInline: 1.5,
-    paddingBlock: 1,
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
+    backgroundColor: 'bg-sidebar',
     color: 'fg',
-    fontSize: 'xs',
+    fontSize: 'sm',
+    animation: 'fade 160ms ease-out',
+    '&[data-status="connected"]': { color: 'fg-muted', animation: 'fade 600ms ease-out 1.6s reverse forwards' },
+    phone: { minHeight: '44px', paddingInline: 1 },
   }),
-  reconnecting: css.class({ backgroundColor: 'warning-subtle' }),
-  closed: css.class({ backgroundColor: 'danger-subtle' }),
-  heading: css.class({ fontWeight: 'semibold' }),
-  detail: css.class({ color: 'fg-muted' }),
+  spinner: css.class({
+    flex: 'none',
+    boxSizing: 'border-box',
+    width: '12px',
+    height: '12px',
+    borderWidth: '1.5px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderTopColor: 'fg-muted',
+    borderRadius: 'full',
+    animation: 'spin 0.9s linear infinite',
+  }),
+  glyph: css.class({ display: 'inline-flex', flex: 'none' }),
+  closedGlyph: css.class({ display: 'inline-flex', flex: 'none', color: 'danger-ink' }),
+  connectedGlyph: css.class({ display: 'inline-flex', flex: 'none', color: 'success-ink' }),
+  word: css.class({ flex: 'none', fontWeight: 'medium' }),
+  detail: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg-muted', fontVariantNumeric: 'tabular-nums' }),
+  spacer: css.class({ flex: '1 1 auto' }),
 }
 
-interface Notice {
-  /** `warning-subtle` while the page finds its way back, `danger-subtle` once it gave up. */
-  readonly tone: string
-  readonly heading: string
-  readonly detail: string
+/** What the bar draws from: the shell's connection state and the clock its countdown reads. */
+export interface ConnectionState {
+  readonly status: string
+  readonly nextAttempt: { readonly attempt: number; readonly at: number } | null
+  readonly now: number
+  readonly reconnected: boolean
 }
 
-const notices = new Map<string, Notice>(
-  Object.entries({
-    connecting: {
-      tone: styles.reconnecting,
-      heading: 'Connecting to the server…',
-      detail: 'This thread and anything you typed stay on the page, and send once it is back.',
-    },
-    reconnecting: {
-      tone: styles.reconnecting,
-      heading: 'Reconnecting to the server…',
-      detail: 'Reconnecting happens on its own. This thread and anything you typed stay on the page, and send once it is back.',
-    },
-    closed: {
-      tone: styles.closed,
-      heading: 'Disconnected from the server.',
-      detail: 'This thread and anything you typed stay on the page. Reload the page to reconnect.',
-    },
-  }),
-)
+/** "retrying in 4s", or "retrying…" while the attempt dials or before the clock ticked. */
+const retryWords = (state: ConnectionState) => {
+  if (state.nextAttempt === null || state.now === 0) return 'Retrying…'
+  const seconds = Math.max(0, Math.ceil((state.nextAttempt.at - state.now) / 1000))
+  return seconds === 0 ? 'Retrying…' : `Retrying in ${seconds}s`
+}
 
-/** The strip for a status, or nothing while the page is connected. */
-export const connectionNotice = <M>(h: Html.H<M>, status: string) => {
-  const notice = notices.get(status)
-  if (status === 'connected' || notice === undefined) return null
-  return h.div
-    .attr('id', 'connection-notice')
-    .attr('data-status', status)
-    .attr('role', 'status')
-    .class(styles.strip)
-    .class(notice.tone)
-    .children(h.span.class(styles.heading).children(notice.heading), h.span.class(styles.detail).children(notice.detail))
+/** The bar for the connection's state, or nothing while it is up and settled. */
+export const connectionNotice = <M>(h: Html.H<M>, state: ConnectionState, retry: M) => {
+  const bar = (status: string) => h.div.attr('id', 'connection-notice').attr('data-status', status).attr('role', 'status').class(styles.bar)
+  if (state.status === 'connected')
+    return state.reconnected
+      ? bar('connected').children(
+          h.span.class(styles.connectedGlyph).attr('aria-hidden', 'true').children(h.span.class(iconMasks.check)),
+          h.span.class(styles.word).children('Connected'),
+        )
+      : null
+  if (state.status === 'closed')
+    return bar('closed').children(
+      h.span.class(styles.closedGlyph).attr('aria-hidden', 'true').children(h.span.class(iconMasks.close)),
+      h.span.class(styles.word).children('Disconnected'),
+      h.span.class(styles.detail).children('Your draft stays on this page'),
+      h.span.class(styles.spacer),
+      h.button.attr('type', 'button').attr('data-connection-retry', '').class(buttonClasses.secondarySm).on('click', retry).children('Reload'),
+    )
+  return bar(state.status).children(
+    h.span.class(styles.spinner).attr('aria-hidden', 'true'),
+    h.span.class(styles.word).children(state.status === 'connecting' ? 'Connecting…' : 'Reconnecting…'),
+    h.span.class(styles.detail).attr('data-connection-countdown', '').children(retryWords(state)),
+    h.span.class(styles.spacer),
+    h.button.attr('type', 'button').attr('data-connection-retry', '').class(buttonClasses.ghostSm).on('click', retry).children('Retry now'),
+  )
 }

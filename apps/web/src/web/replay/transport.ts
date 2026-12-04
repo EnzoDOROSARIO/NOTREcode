@@ -90,6 +90,8 @@ export const replayTransport = (options: ReplayTransportOptions): TransportClien
   // A recording has no connection to report on: no generation to follow, no status to show, no window to fill.
   generations: Stream.empty,
   status: Stream.empty,
+  nextAttempt: Stream.empty,
+  retryNow: Effect.void,
   protocol: Effect.succeed(0),
   backlog: Effect.succeed({ streams: 0, queued: 0 }),
 })

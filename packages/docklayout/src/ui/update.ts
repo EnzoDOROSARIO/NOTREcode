@@ -856,6 +856,11 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       }
       case 'FailedBody':
         return step({ ...model, failed: { ...model.failed, [message.key]: message.message } })
+      case 'RetriedBodies':
+        return step(
+          { ...model, failed: {} },
+          Object.keys(model.failed).map(key => LoadBody.make({ key })),
+        )
       case 'BodyEmitted': {
         // A body naming its own tab: the panel keeps the title with the layout, and the kind's comes back with `''`.
         const title = Bodies.panelTitleOf(message.event)

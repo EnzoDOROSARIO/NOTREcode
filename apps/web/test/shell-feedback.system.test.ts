@@ -98,20 +98,38 @@ describe('the shell across a dropped connection and around the palette', () => {
           yield* seeVisible(page, '#connection-notice')
           assert.strictEqual(yield* Effect.promise(() => page.locator('#connection-notice').count()), 1, 'one strip, not one per surface')
           const shown = yield* Effect.promise(() => page.locator('#connection-notice').innerText())
-          assert.match(shown, /Reconnect|reconnect/u, `the strip names the way back: ${shown}`)
-          assert.match(shown, /stay/u, `the strip says what stays: ${shown}`)
+          assert.match(shown, /Reconnecting…/u, `the bar names the state: ${shown}`)
+          assert.match(shown, /Retrying/u, `the bar counts down to the next attempt: ${shown}`)
+          yield* seeVisible(page, '#connection-notice [data-connection-retry]')
           // Nothing is thrown away and nothing is sent on its own.
           assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').inputValue()), draft, 'the draft stays')
           assert.strictEqual(yield* Effect.promise(() => page.getByText('Done.').count()), answered, 'the thread stays')
           yield* paths.shoot(page, 'shell-feedback-01-offline.png')
+          yield* paths.shoot(page, 'messages-chrome/reconnect-desktop-01-reconnecting.png')
 
-          // The network comes back; the transport dials again on its own and the strip goes away when it is connected.
+          // The network comes back; Retry now dials at once, the bar says Connected for a moment, then goes.
           yield* disconnect(page, false)
+          yield* Effect.promise(() => page.locator('#connection-notice [data-connection-retry]').click())
           yield* seeAttached(page, '#connection[data-status="connected"]')
+          // Screenshots run finite animations to their end, so the moment the bar says Connected is read, not shot.
+          const back = yield* Effect.promise(() => page.locator('#connection-notice[data-status="connected"]').textContent())
+          assert.strictEqual(back, 'Connected', 'the bar says the page is back before it fades')
           yield* Effect.promise(() => page.locator('#connection-notice').waitFor({ state: 'detached', timeout: 20_000 }))
           assert.strictEqual(yield* Effect.promise(() => page.locator('#message-draft').inputValue()), draft, 'the draft survived the reconnect')
           assert.strictEqual(yield* Effect.promise(() => page.getByText(draft).count()), 0, 'nothing was sent on its own')
+          // A view whose code was fetched while the network was down loads again once it is back, instead of keeping the failure.
+          yield* Effect.promise(() => page.getByText('could not load').first().waitFor({ state: 'detached', timeout: 15_000 }))
           yield* paths.shoot(page, 'shell-feedback-02-back.png')
+
+          // The same bar at phone width: one row, its Retry now a 44 px target.
+          yield* Effect.promise(() => page.setViewportSize({ width: 390, height: 844 }))
+          yield* disconnect(page, true)
+          yield* seeVisible(page, '#connection-notice[data-status="reconnecting"]')
+          const retryBox = yield* Effect.promise(() => page.locator('#connection-notice [data-connection-retry]').boundingBox())
+          assert.isAtLeast(retryBox?.height ?? 0, 44, 'Retry now is a touch target on a phone')
+          yield* paths.shoot(page, 'messages-chrome/reconnect-phone-01-reconnecting.png')
+          yield* disconnect(page, false)
+          yield* seeAttached(page, '#connection[data-status="connected"]')
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())

@@ -6,6 +6,7 @@ import { layoutCommands, makeLayoutPart, type SourceDrop } from '@maocode/dockla
 import { Effect, Layer, Schema } from 'effect'
 import { EmptyActions } from '../empty-actions.ts'
 import { promptInstall } from '../install.ts'
+import { KernelClient } from '../kernel-client.ts'
 import type { PageActions } from '../shell-actions.ts'
 import { type PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
 import type * as PageCommands from '../ui-control/run-command.ts'
@@ -31,8 +32,18 @@ import { showThread, type ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPa
 /** The key the per-thread agent choices use for a thread that does not exist yet. */
 const newThreadChoiceKey = 'new'
 
+/** The reconnect bar's Retry now: the transport dials at once (`TransportClient.retryNow`) and nothing waits any more. */
+class RetryConnection extends Command.Service<RetryConnection>()('RetryConnection', { args: {}, success: ShellMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () => Effect.as(client.retryNow, ShellMessage.ReceivedNextAttempt({ next: null }))
+    }),
+  )
+}
+
 /** What every shell Command needs, provided once by the root: the page's connection and the layout's store. */
-export const shellCommands = Layer.mergeAll(ThreadPanelPart.layer, ThemePart.layer, ChromeParts.layer, TabMenu.layer, layoutCommands)
+export const shellCommands = Layer.mergeAll(ThreadPanelPart.layer, ThemePart.layer, ChromeParts.layer, TabMenu.layer, layoutCommands, RetryConnection.layer)
 
 type ShellServices = Layer.Success<typeof shellCommands>
 type ShellCommand = Command.Command<ShellMessage | Component.Noop, ShellServices>
@@ -112,6 +123,9 @@ const OpenThreadPanel = Command.make(
 )
 
 /** Settings reads its sections when it opens, not at boot: an open always shows fresh values. */
+/** The bar's Reload once the transport gave up (a refused token or protocol): a fresh page dials, or shows sign-in. */
+const ReloadPage = Command.make('ReloadPage', { args: {} }, () => Effect.sync(() => globalThis.location.reload()).pipe(Effect.as(Component.noop)))
+
 const LoadSettings = Command.make('LoadSettings', { args: {} }, () => Effect.succeed(ShellMessage.GotConfigMessage({ message: { _tag: 'Load' } })))
 const LoadPluginManager = Command.make('LoadPluginManager', { args: {} }, () =>
   Effect.succeed(ShellMessage.GotPluginManagerMessage({ message: { _tag: 'Load' } })),
@@ -433,10 +447,30 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
 
   const update = (model: ShellModel, message: ShellMessage): ShellStep => {
     switch (message._tag) {
-      case 'ReceivedStatus':
-        return message.status === 'connected'
-          ? step({ ...model, status: message.status })
-          : step({ ...model, status: message.status, webmcpRequested: false, webmcpPairing: null })
+      case 'ReceivedStatus': {
+        if (message.status !== 'connected') return step({ ...model, status: message.status, reconnected: false, webmcpRequested: false, webmcpPairing: null })
+        // Back after a drop: the views whose code failed to load while it was down ask for it again.
+        const retried = layout.layoutUpdate(model.panels, LayoutMessage.RetriedBodies())
+        return step(
+          {
+            ...model,
+            status: message.status,
+            nextAttempt: null,
+            reconnected: model.status === 'reconnecting' || model.status === 'closed',
+            panels: retried.model,
+          },
+          lifted(retried.commands, toPanels),
+        )
+      }
+      case 'ReceivedNextAttempt':
+        return step({ ...model, nextAttempt: message.next })
+      case 'ConnectionTicked':
+        return step({ ...model, connectionNow: message.now })
+      case 'RetriedConnection':
+        if (model.status === 'connected') return step(model)
+        return step({ ...model, nextAttempt: null }, [model.status === 'closed' ? ReloadPage.make() : RetryConnection.make()])
+      case 'SettledReconnect':
+        return step({ ...model, reconnected: false })
       case 'ReceivedThreadTitles':
         return step({ ...model, threadTitles: message.threads })
       // The browser landed on another URL: Back, Forward, a reload, a link. The page follows the address bar.
@@ -793,6 +827,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     const theme = ThemePart.init()
     const model: ShellModel = {
       status: 'connecting',
+      nextAttempt: null,
+      connectionNow: 0,
+      reconnected: false,
       webmcpRequested: false,
       webmcpPairing: null,
       webmcpError: '',

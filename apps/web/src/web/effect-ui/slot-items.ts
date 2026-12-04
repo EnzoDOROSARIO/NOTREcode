@@ -32,19 +32,29 @@ const decodeEvent = Schema.decodeUnknownOption(IslandEvents)
 /** One lazy child per item and input: the component loads once, and its input is its own. */
 const children = new Map<string, ReturnType<typeof childOf>>()
 
-const childOf = (slot: string, id: string, params: Readonly<Record<string, string>>) =>
+/**
+ * A load that failed (the connection dropped while the chunk was fetched) forgets its child, so the next draw (the
+ * registry registers the page's plugin UI again once reconnected) loads it again instead of keeping the failure.
+ */
+const childOf = (key: string, slot: string, id: string, params: Readonly<Record<string, string>>) =>
   Component.lazy(`Slot:${id}`, () =>
-    registry.load(slotItemKey({ slot, id })).then(body => {
-      if (body === undefined) throw new SlotItemGone(id)
-      return body.component.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of(params))]))
-    }),
+    registry.load(slotItemKey({ slot, id })).then(
+      body => {
+        if (body === undefined) throw new SlotItemGone(id)
+        return body.component.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of(params))]))
+      },
+      (error: unknown) => {
+        children.delete(key)
+        throw error
+      },
+    ),
   )
 
 const cachedChild = (slot: string, id: string, params: Readonly<Record<string, string>>) => {
   const key = `${slot}\u0000${id}\u0000${JSON.stringify(params)}`
   const known = children.get(key)
   if (known !== undefined) return known
-  const made = childOf(slot, id, params)
+  const made = childOf(key, slot, id, params)
   children.set(key, made)
   return made
 }

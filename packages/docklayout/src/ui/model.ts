@@ -144,6 +144,8 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   ShownBody: { key: Schema.String },
   LoadedBody: { key: Schema.String },
   FailedBody: { key: Schema.String, message: Schema.String },
+  /** The host's connection came back: every body whose load failed asks for its code again. */
+  RetriedBodies: {},
   /** A hosted body's event, encoded by its own events Schema; `panelRequest` may turn it into navigation. */
   BodyEmitted: { instance: Schema.String, body: Schema.String, event: Schema.Json },
   ResetLayout: {},

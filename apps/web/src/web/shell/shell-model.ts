@@ -59,6 +59,12 @@ const SettingsIndexSchema = Schema.Struct({
 
 export const ShellModel = Schema.Struct({
   status: Schema.String,
+  /** The reconnect attempt waiting out its delay (the bar counts down to `at`), or null while connected or dialing. */
+  nextAttempt: Schema.NullOr(Schema.Struct({ attempt: Schema.Number, at: Schema.Number })),
+  /** The clock the reconnect countdown reads, moved once a second while an attempt waits. */
+  connectionNow: Schema.Number,
+  /** The connection came back after a drop: the bar says so for a moment, then fades. */
+  reconnected: Schema.Boolean,
   webmcpRequested: Schema.Boolean,
   /** The tab's pairing, with the moment the server ends it (epoch ms), which the strip counts down to. */
   webmcpPairing: Schema.NullOr(Schema.Struct({ id: Schema.String, origin: Schema.String, participant: Schema.String, expiresAt: Schema.Number })),
@@ -164,6 +170,12 @@ export const ShellMessage = UiSchema.TaggedEnum({
   /** The host took the answer, or said why not (the dialog closed meanwhile). */
   DialogAnswered: { error: Schema.String },
   ReceivedStatus: { status: Schema.String },
+  ReceivedNextAttempt: { next: Schema.NullOr(Schema.Struct({ attempt: Schema.Number, at: Schema.Number })) },
+  ConnectionTicked: { now: Schema.Number },
+  /** The reconnect bar's Retry now (`page.connection.retry`): dial at once instead of waiting out the delay. */
+  RetriedConnection: {},
+  /** The "Connected again" moment ended: the bar goes away. */
+  SettledReconnect: {},
   WebMcpPairRequested: {},
   WebMcpPaired: { id: Schema.String, origin: Schema.String, participant: Schema.String, expiresAt: Schema.Number },
   /** The strip's own controls: they move shell state so a page command, a click and a driver reach the same update. */

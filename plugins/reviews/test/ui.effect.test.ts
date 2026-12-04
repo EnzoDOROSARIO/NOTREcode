@@ -73,6 +73,8 @@ const connection = (all: ReadonlyArray<ReviewSummary>) => {
     stream: () => Stream.empty,
     generations: Stream.empty,
     status: Stream.empty,
+    nextAttempt: Stream.empty,
+    retryNow: Effect.void,
     protocol: Effect.succeed(2),
     backlog: Effect.succeed({ streams: 0, queued: 0 }),
   }

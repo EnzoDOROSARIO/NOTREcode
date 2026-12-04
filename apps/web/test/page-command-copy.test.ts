@@ -34,6 +34,8 @@ const client = (kernel: KernelShape): TransportClient => ({
   stream: (operation, input) => kernel.stream(operation, input),
   generations: Stream.empty,
   status: Stream.empty,
+  nextAttempt: Stream.empty,
+  retryNow: Effect.void,
   protocol: Effect.succeed(2),
   backlog: Effect.succeed({ streams: 0, queued: 0 }),
 })

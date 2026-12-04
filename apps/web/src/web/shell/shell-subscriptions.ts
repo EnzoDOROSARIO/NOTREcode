@@ -6,7 +6,7 @@ import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { modelsList } from '@maocode/models/contracts'
 import { threadsList, threadsWatch } from '@maocode/threads/contracts'
 import { loadChunk } from '@maocode/web-plugin/chunk-load'
-import { Effect, Option, Queue, Stream } from 'effect'
+import { Clock, Effect, Option, Queue, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { installEvents } from '../install.ts'
 import { composerRequests } from '../views/composer-requests.ts'
@@ -22,6 +22,8 @@ import { type Place, ShellRead } from './shell-read.ts'
 import type { ShellActions, ShellUpdate } from './shell-update.ts'
 import { ThemeMessage, ThemePart } from './theme-part.ts'
 import { ThreadPanelPart } from './thread/thread-panel-part.ts'
+
+const connectionClock = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => ShellMessage.ConnectionTicked({ now }))))
 
 /**
  * The Effect UI shell root's Subscriptions (`main.ts`'s `ownSubscriptions` and its children's): each Foldkit entry's
@@ -252,6 +254,19 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
           Stream.map(status => ShellMessage.ReceivedStatus({ status })),
           Stream.catch(() => Stream.make(ShellMessage.ReceivedStatus({ status: 'closed' }))),
         ),
+      ),
+      Subscription.make(
+        'next-attempt',
+        Stream.unwrap(KernelClient.use(client => Effect.succeed(client.nextAttempt))).pipe(
+          Stream.map(next => ShellMessage.ReceivedNextAttempt({ next: next ?? null })),
+          Stream.catch(() => Stream.empty),
+        ),
+      ),
+      // The reconnect countdown's clock runs only while an attempt waits; a connected page costs no timer.
+      Subscription.make('connection-clock', model.nextAttempt !== null, on => (on ? connectionClock : Stream.empty)),
+      // "Connected" shows for a moment after a drop, then the bar goes.
+      Subscription.make('reconnected', model.reconnected, on =>
+        on ? Stream.fromEffect(Effect.as(Effect.sleep('2200 millis'), ShellMessage.SettledReconnect())) : Stream.empty,
       ),
       Subscription.make('url', urlChanges),
       Subscription.make(

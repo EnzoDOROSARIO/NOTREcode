@@ -136,6 +136,8 @@ const specs = {
   'overlays.dismiss': { affects: [Overlays], when: snapshot => snapshot.overlays.length > 0 },
   'menu.toggle': { affects: [Overlays] },
   'shortcuts.open': { affects: [Overlays] },
+  // The reconnect bar's Retry now (or Reload once the transport gave up): it moves the connection, not the frame.
+  'connection.retry': { affects: ['connection'] },
   // The WebMCP strip's own controls: the frame lists the strip's `hidden` and `menu` rows while a tab is paired.
   'webmcp.hide': { affects: [`items.${WebItems.webmcp}`] },
   'webmcp.show': { affects: [`items.${WebItems.webmcp}`] },

@@ -146,6 +146,8 @@ export class SceneKernel {
       stream: () => emptyStream(),
       generations: emptyStream(),
       status: emptyStream(),
+      nextAttempt: emptyStream(),
+      retryNow: Effect.void,
       // A still kernel: the protocol and the backlog are the connection's, so a scene reports nothing rather than a number.
       protocol: Effect.succeed(0),
       backlog: Effect.succeed({ streams: 0, queued: 0 }),

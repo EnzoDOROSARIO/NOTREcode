@@ -14,7 +14,7 @@ import {
   type UnaryKind,
   type WireError,
 } from '@maocode/kernel'
-import { Cause, Deferred, Duration, Effect, Latch, Predicate, Queue, Schedule, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
+import { Cause, Clock, Deferred, Duration, Effect, Latch, Predicate, Queue, Schedule, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
 import { Socket } from 'effect/socket'
 import { contractFingerprint } from './contracts.ts'
 import { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
@@ -37,6 +37,12 @@ export { supportedProtocol, type ProtocolRange } from './protocol.ts'
 export type ClientError = InvokeError | Disconnected | Unauthenticated | ProtocolError
 
 export type ConnectionStatus = 'connected' | 'reconnecting' | 'closed'
+
+/** The reconnect attempt waiting out its delay after a drop: its number (1 for the first retry) and when it dials (epoch ms). */
+export interface NextAttempt {
+  readonly attempt: number
+  readonly at: number
+}
 
 export interface RequestOptions {
   readonly correlationId?: string
@@ -83,6 +89,10 @@ export interface TransportClient {
   /** The server's current kernel generation, then every change. */
   readonly generations: Stream.Stream<GenerationInfo>
   readonly status: Stream.Stream<ConnectionStatus>
+  /** The reconnect attempt waiting out its delay, then every change; `undefined` while connected or dialing. */
+  readonly nextAttempt: Stream.Stream<NextAttempt | undefined>
+  /** Dials now instead of waiting out the current reconnect delay; nothing while connected. */
+  readonly retryNow: Effect.Effect<void>
   /** The protocol version negotiated with the server on the current (or last) connection. */
   readonly protocol: Effect.Effect<number>
   /** Elements received and not yet consumed: bounded by `streamWindow` per stream. */
@@ -206,6 +216,9 @@ export const connect = Effect.fn('client connect')(function* (
   const welcomed = yield* Deferred.make<{ readonly participant: Participant }, Disconnected | Unauthenticated | ProtocolError>()
   const generation = yield* SubscriptionRef.make<GenerationInfo | undefined>(undefined)
   const status = yield* SubscriptionRef.make<ConnectionStatus>('reconnecting')
+  const nextAttempt = yield* SubscriptionRef.make<NextAttempt | undefined>(undefined)
+  // Each press of Retry now bumps it; a delay waiting on the schedule ends at the next bump.
+  const retries = yield* SubscriptionRef.make(0)
   let current: Connection | undefined
   let terminal: Unauthenticated | ProtocolError | Disconnected | undefined
   let nextId = 0
@@ -403,6 +416,7 @@ export const connect = Effect.fn('client connect')(function* (
     yield* Effect.forEach(Array.from(subscriptions.values()), subscription => subscribeOn(connection, subscription), { discard: true })
     current = connection
     yield* ready.open
+    yield* SubscriptionRef.set(nextAttempt, undefined)
     yield* SubscriptionRef.set(status, 'connected')
     yield* Deferred.succeed(welcomed, { participant: first.participant })
     const routeAll = (raws: ReadonlyArray<string>) =>
@@ -426,7 +440,20 @@ export const connect = Effect.fn('client connect')(function* (
     )
   }).pipe(Effect.scoped)
 
-  const reconnect = options.reconnect ?? defaultReconnect
+  // The schedule's delay is waited out here, where Retry now can end it, and published for a countdown; the schedule
+  // itself then sleeps zero.
+  const reconnect = (options.reconnect ?? defaultReconnect).pipe(
+    Schedule.modifyDelay(({ attempt, duration }) =>
+      Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis
+        yield* SubscriptionRef.set(nextAttempt, { attempt, at: now + Duration.toMillis(duration) })
+        const pressed = SubscriptionRef.changes(retries).pipe(Stream.drop(1), Stream.runHead)
+        yield* Effect.raceFirst(Effect.sleep(duration), pressed)
+        yield* SubscriptionRef.set(nextAttempt, undefined)
+        return Duration.zero
+      }),
+    ),
+  )
   const end = (error: Disconnected | Unauthenticated | ProtocolError) =>
     Effect.gen(function* () {
       terminal = error
@@ -438,6 +465,7 @@ export const connect = Effect.fn('client connect')(function* (
         Queue.failCauseUnsafe(subscription.queue, Cause.fail(error))
       }
       yield* Deferred.fail(welcomed, error)
+      yield* SubscriptionRef.set(nextAttempt, undefined)
       yield* SubscriptionRef.set(status, 'closed')
       yield* ready.open
     })
@@ -560,6 +588,8 @@ export const connect = Effect.fn('client connect')(function* (
     stream,
     generations: SubscriptionRef.changes(generation).pipe(Stream.filter(Predicate.isNotUndefined)),
     status: SubscriptionRef.changes(status),
+    nextAttempt: SubscriptionRef.changes(nextAttempt),
+    retryNow: SubscriptionRef.update(retries, count => count + 1),
     protocol: Effect.sync(() => negotiated),
     backlog: Effect.sync(() => {
       let queued = 0
