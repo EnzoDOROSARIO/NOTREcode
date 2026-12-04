@@ -8,7 +8,8 @@ import { css } from '../design/css.ts'
  * `data-tip-side` names (`right`, `left`, `top`, `bottom`; `top` by default). The bubble is a manual popover, so it sits
  * in the top layer above every pane and is never clipped by a scroll box. The control keeps its own `aria-label`; the
  * bubble only shows it to a pointer. A long text wraps, so a cut line's tip reads whole; `data-tip-when="cut"` shows it
- * only while its element's text is cut (`stackText`, `@maocode/web-plugin/stack-card`).
+ * only while its element's text is cut (`stackText`, `@maocode/web-plugin/stack-card`). A tip that changes under the
+ * pointer or the focus shows its new words at once (GitHub's and DSH's copy buttons): a press on Copy reads "Copied".
  */
 
 /** DSH's delay before a hover tip shows; focus shows it at once. */
@@ -69,6 +70,8 @@ export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) 
         host.append(tip)
         let timer: ReturnType<typeof globalThis.setTimeout> | undefined
         let shownFor: Element | null = null
+        /** The tipped element under the pointer, kept across a press (which hides the bubble but not the hover). */
+        let hovered: HTMLElement | null = null
         const hide = () => {
           globalThis.clearTimeout(timer)
           shownFor = null
@@ -87,6 +90,7 @@ export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) 
         const targetOf = (event: Event) => (event.target instanceof Element ? event.target.closest<HTMLElement>('[data-tip]') : null)
         const onOver = (event: Event) => {
           const target = targetOf(event)
+          hovered = target
           if (target === shownFor) return
           hide()
           if (target === null) return
@@ -100,6 +104,18 @@ export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) 
           show(target)
         }
         const onKey = (event: KeyboardEvent) => (event.key === 'Escape' ? hide() : undefined)
+        // A control that answers a press by renaming itself (Copy → Copied) says so in its tip at once.
+        const renamed = new MutationObserver(records => {
+          for (const record of records) {
+            const target = record.target
+            if (!(target instanceof HTMLElement) || target.dataset['tip'] === record.oldValue) continue
+            if (target === hovered || target === document.activeElement) {
+              hide()
+              show(target)
+            }
+          }
+        })
+        renamed.observe(document.body, { subtree: true, attributes: true, attributeFilter: Array.of('data-tip'), attributeOldValue: true })
         document.addEventListener('pointerover', onOver, { passive: true })
         document.addEventListener('pointerdown', hide, { passive: true, capture: true })
         document.addEventListener('focusin', onFocus)
@@ -108,6 +124,7 @@ export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) 
         document.addEventListener('keydown', onKey)
         return () => {
           hide()
+          renamed.disconnect()
           document.removeEventListener('pointerover', onOver)
           document.removeEventListener('pointerdown', hide, { capture: true })
           document.removeEventListener('focusin', onFocus)

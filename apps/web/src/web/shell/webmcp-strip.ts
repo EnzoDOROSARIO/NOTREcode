@@ -13,8 +13,8 @@ import { buttonClasses } from '../ui/button-classes.ts'
  *
  * Chrome's "is being controlled by automated test software" bar (owner rounds 11 and 13, r11-img9, r13-img5): one quiet
  * line, "An agent can drive this page · who paired", Revoke as a quiet button and × to hide. No countdown: the pairing
- * lasts while this tab is open (its polls renew it on the server). The pairing id is not printed: a copy control writes
- * it, and a refused copy reveals it. Hidden, the strip folds into a chip that holds Revoke behind one more press, so a
+ * lasts while this tab is open (its polls renew it on the server). The pairing id is not printed: an icon-only copy
+ * control writes it and answers "Copied" in its tip, and a refused copy reveals it. Hidden, the strip folds into a chip that holds Revoke behind one more press, so a
  * mis-tap on a phone cannot end the pairing.
  */
 
@@ -218,7 +218,8 @@ export const WebMcpStrip = WebMcpStripDef.make({
           .children(pairing.id),
         h.span.class(styles.spacer),
         iconButton(h, {
-          label: model.copied ? 'Pairing id copied' : 'Copy pairing id',
+          // GitHub's and DSH's copy button: the glyph turns to a check and the tip says Copied at once (`tips.ts`).
+          label: model.copied ? 'Copied' : 'Copy pairing id',
           icon: model.copied ? 'check' : 'copy',
           onClick: WebMcpStripMessage.CopyPressed(),
         }),

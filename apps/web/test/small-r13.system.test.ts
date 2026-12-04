@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem } from 'effect'
-import { fill, openSession, openSettings, platform, press, seeText, seeVisible, settingsTab, type Viewport } from './dev-session.ts'
+import { fill, openSession, openSettings, platform, press, seeText, seeVisible, settingsTab, webmcpBrowser, type Viewport } from './dev-session.ts'
+import { pairedTools } from './paired-page.ts'
 
 /**
  * Owner round 13, the lead's four small answers (R13-K): `web.fontSize` sizes the conversation only, with a live preview
@@ -131,5 +132,34 @@ describe('web: owner round 13, the four small answers', () => {
       120_000,
     )
 
+    it.effect(
+      'the WebMCP bar copies the pairing id from an icon whose tip says Copied',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession('[]', { browserArgs: webmcpBrowser })
+          yield* prepare(paths)
+          const page = yield* open(desktop)
+          yield* pairedTools(page, desktop)
+          const copy = page.locator('[data-webmcp-pairing] button[data-tip]').first()
+          assert.strictEqual(yield* Effect.promise(() => copy.innerText()), '', 'icon-only: no words on the bar')
+          assert.strictEqual(yield* Effect.promise(() => copy.getAttribute('aria-label')), 'Copy pairing id')
+          yield* Effect.promise(() => copy.hover())
+          yield* seeText(page, '[data-shell-tip]', 'Copy pairing id')
+          yield* Effect.promise(() => copy.click())
+          yield* seeText(page, '[data-shell-tip]', 'Copied')
+          assert.strictEqual(yield* Effect.promise(() => copy.getAttribute('aria-label')), 'Copied')
+          yield* paths.shoot(page, 'small-r13/webmcp-desktop-01-copied.png')
+
+          const small = yield* open(phone)
+          yield* pairedTools(small, phone)
+          const tap = small.locator('[data-webmcp-pairing] button[data-tip]').first()
+          yield* Effect.promise(() => tap.tap())
+          yield* seeText(small, '[data-shell-tip]', 'Copied')
+          yield* paths.shoot(small, 'small-r13/webmcp-phone-01-copied.png')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }),
+      // Justified: one dev process and one Chromium, two pairings.
+      120_000,
+    )
   })
 })
