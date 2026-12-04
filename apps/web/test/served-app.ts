@@ -1,6 +1,7 @@
 import { Cause, Deferred, Effect, FileSystem, Option, Path, Queue, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { inject } from 'vitest'
+import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 
 /**
  * A real `mao serve` from a built CLI bundle, for the browser proofs that need the owner's own view: the owner signs in
@@ -142,6 +143,7 @@ export const startServe = (options: {
         : undefined
     const base = { ...options.env, HOME: options.home, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0' }
     const env = owner === undefined ? base : { ...base, MAOCODE_TEST_OWNER_PIPE: '1' }
+    yield* stopSupervisorOnClose({ home: options.home, cli: options.bundle })
     // The suites written against the Settings dialog keep it (a tab is the default), as the dev sessions do.
     const preference = yield* spawn({ args: [options.bundle, 'config', 'set', 'web.settingsOpensIn', 'overlay'], cwd: options.cwd, env: base })
     yield* preference.stdout.pipe(Stream.runDrain, Effect.forkScoped)
@@ -215,6 +217,7 @@ export const startServeThroughLauncher = (options: {
   readonly env: Readonly<Record<string, string>>
 }) =>
   Effect.gen(function* () {
+    yield* stopSupervisorOnClose({ home: options.home, cli: options.bundle })
     const child = yield* spawn({
       args: ['--input-type=module', '-e', launcherProgram, options.bundle, options.cwd],
       cwd: repoRoot,

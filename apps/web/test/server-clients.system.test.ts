@@ -5,6 +5,7 @@ import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { openSession, platform, seeAttached, seeText, webmcpBrowser, type Viewport } from './dev-session.ts'
 import { pairedTools } from './paired-page.ts'
+import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 import { writeScreenshotReported } from './screenshot-write.ts'
 
 /**
@@ -208,6 +209,8 @@ describe('web: server clients', () => {
           const secrets = { MAOCODE_SECRET_WEB: webToken, MAOCODE_SECRET_REMOTE: remoteToken }
           yield* fs.makeDirectory(serveHome, { recursive: true })
           yield* fs.makeDirectory(cliHome, { recursive: true })
+          yield* stopSupervisorOnClose({ home: serveHome })
+          yield* stopSupervisorOnClose({ home: cliHome })
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),
             `${JSON.stringify(

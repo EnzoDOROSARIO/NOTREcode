@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { chromium, firefox, type Locator, type Page, webkit } from '@playwright/test'
 import { Console, Effect, Fiber, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 import { writeScreenshotReported } from './screenshot-write.ts'
 
 const Ready = Schema.fromJsonString(Schema.Struct({ url: Schema.String, wsUrl: Schema.String, home: Schema.String }))
@@ -131,6 +132,7 @@ export const openSession = (
     const home = path.join(scratch, 'home')
     const scriptFile = path.join(scratch, 'turns.json')
     yield* fs.makeDirectory(home, { recursive: true })
+    yield* stopSupervisorOnClose({ home })
     yield* fs.writeFileString(scriptFile, script)
     if (screenshots) yield* fs.makeDirectory(paths.artifacts, { recursive: true })
 

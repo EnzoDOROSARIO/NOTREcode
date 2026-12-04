@@ -3,6 +3,7 @@ import { chromium, type Browser, type Page } from '@playwright/test'
 import { Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { platform } from './dev-session.ts'
+import { stopSupervisorOnClose } from './scratch-supervisor.ts'
 import { servedBundle } from './served-app.ts'
 
 /**
@@ -207,6 +208,8 @@ describe('web: the Invite panel', () => {
           )
 
           const bundle = path.join(yield* servedBundle, 'mao.mjs')
+          yield* stopSupervisorOnClose({ home: serveHome, cli: bundle })
+          yield* stopSupervisorOnClose({ home: remoteHome })
           const serve = yield* Effect.acquireRelease(
             startServe({ bundle, home: serveHome, outside, env: { MAOCODE_SECRET_OWNER: ownerToken, MAOCODE_SECRET_MAC: macToken } }),
             ({ child }) => child.kill().pipe(Effect.ignore),
