@@ -773,8 +773,13 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
             .map(group => group.active)
             .join(' ')
         const opened = message.message._tag === 'BodyEmitted' && shown(next.model) !== shown(model.panels)
+        // A Settings row dragged out of the dialog: the modal backdrop takes the presses a drop target needs, so the
+        // dialog closes once the press becomes a drag and the layout's own drop zones show through.
+        const draggedFromSettings =
+          next.model.gesture.value === 'dragging' && next.model.gesture.context.source?.kind === shellKinds.settingsSection && model.settings.isOpen
+        const base = draggedFromSettings ? closeSettings(model) : model
         return step(
-          { ...model, panels: next.model, tabSubmenu: submenu, sidebarOpen: opened ? false : model.sidebarOpen, railUndo },
+          { ...base, panels: next.model, tabSubmenu: submenu, sidebarOpen: opened ? false : base.sidebarOpen, railUndo },
           lifted(next.commands, toPanels),
         )
       }

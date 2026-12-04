@@ -1664,6 +1664,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           h.div.class(styles.dockHeader).children(
             h.span
               .class(styles.grow)
+              .attr('aria-hidden', 'true')
               .on('pointerdown', pointer =>
                 pointer.button === 0 ? wrap(LayoutMessage.PressedTab({ panel: shown.id, x: pointer.x, y: pointer.y, button: 0 })) : undefined,
               )

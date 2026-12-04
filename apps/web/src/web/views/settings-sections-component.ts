@@ -23,6 +23,8 @@ export const SettingsSectionsMessage = UiSchema.TaggedEnum({
   Chose: { value: Schema.String },
   BackPressed: {},
   FocusMoved: {},
+  /** A row was pressed with a mouse or pen: the layout drags it over its drop targets, and a drop opens its panel there. */
+  PressedRow: { kind: Schema.String, section: Schema.String, title: Schema.String, x: Schema.Number, y: Schema.Number },
   /** A row's ⋯ was pressed (or its row got the context-menu key): its menu opens, or closes when it was open. */
   MenuToggled: { value: Schema.String },
   /** The ⋯ button's box, measured once it is pressed: the popup sits under it, right-aligned. */
@@ -48,6 +50,8 @@ export const SettingsSectionsEvents = UiSchema.TaggedEnum({
   /** The layout's `layout.open` and `layout.close`, as the page's tools run them: a panel opened (on the left rail when `docked`) or closed. */
   OpenedPanel: { kind: Schema.String, section: Schema.String, title: Schema.String, docked: Schema.Boolean },
   ClosedPanel: { panel: Schema.String },
+  /** A row pressed: the shell starts the layout's own press, so a drop opens the section where it lands. */
+  PressedSource: { kind: Schema.String, section: Schema.String, title: Schema.String, x: Schema.Number, y: Schema.Number },
 })
 
 const SettingsSectionsModel = Schema.Struct({
@@ -345,6 +349,7 @@ export const SettingsSections = SettingsSectionsDef.make({
       return next.evolve({ returning: false }).run(HtmlCommand.focus(sectionRef(facts.focused), () => SettingsSectionsMessage.FocusMoved()))
     },
     ChoseOrigin: ($, { origin }) => $.emit(SettingsSectionsEvents.ChoseOrigin({ origin })),
+    PressedRow: ($, row) => $.emit(SettingsSectionsEvents.PressedSource(row)),
     Moved: ($, { value }) =>
       $.evolve({ facts: { ...$.model.facts, focused: value } })
         .run(HtmlCommand.focus(sectionRef(value), () => SettingsSectionsMessage.FocusMoved()))
@@ -446,6 +451,17 @@ export const SettingsSections = SettingsSectionsDef.make({
                         .attr('data-settings-section', section.value)
                         .class(styles.section)
                         .on('click', () => choose(section))
+                        .on('pointerdown', pointer =>
+                          pointer.button === 0 && pointer.pointerType !== 'touch'
+                            ? SettingsSectionsMessage.PressedRow({
+                                kind: section.opens === '' ? 'settings-section' : section.opens,
+                                section: section.value,
+                                title: section.label,
+                                x: pointer.x,
+                                y: pointer.y,
+                              })
+                            : undefined,
+                        )
                         .on(
                           'keydown',
                           ({ key }) => {

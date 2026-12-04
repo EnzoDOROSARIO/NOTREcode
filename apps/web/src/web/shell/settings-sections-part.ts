@@ -496,6 +496,18 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
                 }
                 case 'ClosedPanel':
                   return inputs.layout(LayoutMessage.ClosedTab({ panel: event.panel }))
+                case 'PressedSource':
+                  // The row starts the chunk's own gesture; a drop opens the section, or the page the row opens, there.
+                  return inputs.layout(
+                    LayoutMessage.PressedSource({
+                      source:
+                        event.kind === 'settings-section'
+                          ? { kind: event.kind, params: { section: event.section }, title: event.title }
+                          : { kind: event.kind, params: {}, title: event.title },
+                      x: event.x,
+                      y: event.y,
+                    }),
+                  )
               }
             },
           }),

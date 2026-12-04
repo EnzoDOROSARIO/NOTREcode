@@ -476,9 +476,10 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Raised 58 000 → 58 200 on 2026-12-04 (PP1, drag from anywhere), measured with `node apps/web/src/bundle-size.ts` on
  * this Mac: entry 58 066. The drop-target reading stays lazy (`packages/docklayout/src/dom.ts`); what the page keeps is the
  * press that starts the gesture (a header grip, a launcher tile), because the first pointerdown opens it and a lazy
- * listener would miss that press. Initial stays 362 100 (measured 362 087).
+ * listener would miss that press. Initial 362 100 → 362 200 measured 362 119 after rebasing onto main (the same 153 B
+ * of press handling lands in initial chunks too).
  */
-export const webBudgets = { entryGzipBytes: 58_200, initialGzipBytes: 362_100 } as const
+export const webBudgets = { entryGzipBytes: 58_200, initialGzipBytes: 362_200 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
