@@ -446,7 +446,9 @@ const styles = {
     flexWrap: 'wrap',
     rowGap: 0.5,
     wide: { justifyContent: 'flex-end' },
-    phone: { minHeight: '52px', paddingInline: 1 },
+    // A phone puts the drawer and the title on the first row and the panel's controls on the second (`title`'s basis
+    // makes the long title fill that row), so the controls sit at its end.
+    phone: { minHeight: '52px', paddingInline: 1, justifyContent: 'flex-end' },
   }),
   // The tab names the thread on a wide screen; a phone shows one panel and no strip, so the title is drawn there only.
   title: css.class({
@@ -457,7 +459,10 @@ const styles = {
     fontWeight: 'semibold',
     // On a wide screen the tab names the thread: the heading stays for screen readers only.
     wide: { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' },
-    phone: { minWidth: '96px' },
+    // A phone's first row is the drawer button (a 44 px target) and this title: the title's own width decides whether
+    // the controls still fit beside it, and no longer sharing the row with them it reads instead of truncating to a stub
+    // (DESIGN.md rule 7, `test/thread-header.system.test.ts`). The 52 px is the drawer and the header's 8 px gap.
+    phone: { flex: '1 1 auto', minWidth: '96px', maxWidth: 'calc(100% - 52px)' },
   }),
   // The start group: its auto margin sends what follows to the row's end on a wide header, and gives way to a phone
   // title that grows (a growing item takes the free width before an auto margin does).
@@ -468,6 +473,9 @@ const styles = {
     alignItems: 'center',
     gap: 0.5,
     minWidth: 0,
+    // A thread with no lead chip (no plan, no ports) draws no group: its items are hidden, and an empty group would
+    // still take a gap on the phone's first row (the dock's own `:has` test).
+    '&:not(:has(:is(button, a, p, li, [role])))': { display: 'none' },
     overflowX: 'auto',
     scrollbarWidth: 'none',
   }),
