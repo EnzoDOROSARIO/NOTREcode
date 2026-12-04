@@ -219,6 +219,8 @@ const runtimeDispatch = (file: string, argument: string) =>
   // A panel kind's count pill (`PanelKind.badge`): the query its plugin names, checked on the server as any call.
   // A plugin island's client: it forwards whatever operation the island names, checked on the server as any call.
   (file === 'apps/web/src/web/shell/plugin-island.ts' && argument === 'operation') ||
+  // A reference chip's lookup: the operation its plugin's `MentionSource.chip.read` names (R13-D), checked on the server.
+  (file === 'apps/web/src/web/views/mention-labels.ts' && argument === 'read.operation') ||
   (file === 'apps/web/src/web/shell/panel-badge-counts.ts' && (argument === 'source.badge.operation' || argument.startsWith('encodedOperation(watch')))
 
 const workspaceSources = Effect.gen(function* () {
