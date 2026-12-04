@@ -155,6 +155,34 @@ const lazyOnly = [
 ]
 const vendorModule = (id: string) => id.includes('/node_modules/') && !lazyOnly.some(path => id.includes(path))
 
+/** `<workspace package> > <dependency>` names a dependency apps/web itself does not list (Vite's nested form). */
+const pageDependencies = [
+  '@effect/platform-browser/BrowserSocket',
+  '@effect/ui',
+  '@effect/ui-devtools',
+  '@effect/ui-kit',
+  '@effect/ui/html',
+  '@effect/ui/html/Markdown',
+  '@effect/ui/html/MarkdownParser',
+  '@maocode/webmcp > @mcp-b/global',
+  'effect',
+  'effect/crypto',
+  'effect/crypto/Digest',
+  'effect/encoding',
+  'effect/http',
+  'effect/socket',
+  'effect/sql',
+  'pele/lazy',
+  '@maocode/invites > uqr',
+  '@maocode/docklayout > xstate',
+  '@maocode/docklayout > xstate/fsm',
+  '@maocode/runs > xstate/persist',
+  '@maocode/compositions > yaml',
+  'yjs',
+  'yumcss/css',
+  'yumcss/preset',
+]
+
 /** Set to `1` in the dev server's environment to turn the islands' Effect UI devtools on; anything else leaves them off. */
 const devtoolsEnv = 'MAOCODE_EFFECT_UI_DEVTOOLS'
 
@@ -206,9 +234,10 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
     configFile: false,
     logLevel: 'warn',
     plugins: [narrowEffectUiBarrels(), cssExtractor(), stylesheetContentHash(), ...(devtools === undefined ? [] : [devtools])],
-    // The dev server prebundles what the transport client uses: without these the page fetches hundreds of raw Effect
-    // modules on every load instead of prebundled chunks.
-    optimizeDeps: { include: ['effect', 'effect/http', 'effect/socket', '@effect/ui', '@effect/ui/html', '@effect/ui-kit'] },
+    // Every dependency the page imports, its lazy chunks included, prebundled once at startup and never discovered later:
+    // a dependency found after the first load re-optimizes the prebundle, and the page's requests for the old one
+    // answer `504 Outdated Optimize Dep`. `test/vite-optimize-deps.test.ts` asks Vite's scanner for the list.
+    optimizeDeps: { include: pageDependencies, noDiscovery: true },
     build: {
       // One atomic stylesheet: the lazily loaded view bodies use the same `yumcss:css` classes as the page.
       cssCodeSplit: false,
