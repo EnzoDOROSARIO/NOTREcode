@@ -6,7 +6,7 @@ const stripAnsi = (text: string): string => text.replace(new RegExp(`${String.fr
 
 describe('cli presentation vocabulary', () => {
   it('keeps a status readable as a word with colour off, because the colour repeats what the word already says', () => {
-    const roles: ReadonlyArray<StatusRole> = ['ok', 'warning', 'error', 'info', 'idle', 'running', 'waiting']
+    const roles: ReadonlyArray<StatusRole> = ['ok', 'warning', 'error', 'info', 'idle', 'pending', 'running', 'waiting', 'cancelled']
     for (const role of roles) {
       const plain = presentation.statusLabel(role)
       // NO_COLOR, a pipe, `--no-color`: the stripped text is the same text, glyph for glyph.

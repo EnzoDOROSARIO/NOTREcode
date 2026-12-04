@@ -40,7 +40,7 @@ export interface ErrorBlock {
 }
 
 /** What a state means, never how it looks: the word carries the meaning and the glyph and colour only repeat it. */
-export type StatusRole = 'ok' | 'warning' | 'error' | 'info' | 'idle' | 'running' | 'waiting'
+export type StatusRole = 'ok' | 'warning' | 'error' | 'info' | 'idle' | 'pending' | 'running' | 'waiting' | 'cancelled'
 
 interface StatusLabelOptions {
   /** Default on: `✓ ok`. A surface with no room for a glyph reads `ok`. */
@@ -188,9 +188,12 @@ const keyValues = (rows: ReadonlyArray<KeyValue>, options: KeyValueOptions = {})
   return lines
 }
 
-const glyphs = { ok: '✓', warning: '!', error: '✗', info: '›', idle: '·', running: '●', waiting: '◐' } satisfies Record<StatusRole, string>
+const glyphs = { ok: '✓', warning: '!', error: '✗', info: '›', idle: '·', pending: '○', running: '●', waiting: '◐', cancelled: '✗' } satisfies Record<
+  StatusRole,
+  string
+>
 
-const colors = { ok: 32, warning: 33, error: 31, info: 36, idle: 2, running: 36, waiting: 33 } satisfies Record<StatusRole, number>
+const colors = { ok: 32, warning: 33, error: 31, info: 36, idle: 2, pending: 2, running: 36, waiting: 33, cancelled: 2 } satisfies Record<StatusRole, number>
 
 /** The glyph alone, for a row that prints the word elsewhere. */
 const statusGlyph = (role: StatusRole): string => glyphs[role]

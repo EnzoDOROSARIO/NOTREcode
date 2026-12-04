@@ -266,7 +266,7 @@ describe('a followed run prints one block a person reads', () => {
     const cancelled = followRun({ runId, kind: 'agent.turn', threadId, createdAt: started })
     assert.deepStrictEqual(cancelled.lines(lifecycle(61_000, 'cancelled')), [
       'run 6fa197dc · agent.turn · thread c5c38cc0',
-      `${clock(started + 61_000)}  · cancelled in 1m 01s`,
+      `${clock(started + 61_000)}  ✗ cancelled in 1m 01s`,
     ])
   })
 

@@ -9,7 +9,7 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │              ┌─ Runs · 3 ─────────────────────────────────────────────────────────────────────────────┐              │
-│              │ › · fixture.hold · cancelled  cancelled · run-held · no thread · since <at> │              │
+│              │ › ✗ fixture.hold · cancelled  cancelled · run-held · no thread · since <at> │              │
 │              │   ✓ fixture.gated · completed run-gate · no thread · since <at>            │              │
 │              │   ✗ fixture.ship · failed     Error: exit status 3: the compiler rejected line 3 · ru… │              │
 │              │                                                                                        │              │

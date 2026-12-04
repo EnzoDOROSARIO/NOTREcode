@@ -3,14 +3,14 @@ import type { RunState } from './contracts.ts'
 
 /** What each run state means to a reader, so the CLI and the TUI draw a run with the same icon. */
 const roles = {
-  queued: 'idle',
+  queued: 'pending',
   running: 'running',
   waitingApproval: 'waiting',
   waiting: 'waiting',
   paused: 'waiting',
   completed: 'ok',
   failed: 'error',
-  cancelled: 'idle',
+  cancelled: 'cancelled',
 } satisfies Record<RunState, StatusRole>
 
 /** A run state's role, icon and label from the shared status vocabulary: `● running`, `◐ waiting`, `✓ completed`. */

@@ -18,4 +18,4 @@ error: run <run-2> is waitingApproval, and stopping it ends work another process
 hint: Pass --yes to stop it: mao runs stop <run-2> --yes.
 
 $ MAOCODE_HOME=<scratch> mao runs stop <run> --yes
-stopped run <run-2> · cancelled
+stopped run <run-2> ✗ cancelled
