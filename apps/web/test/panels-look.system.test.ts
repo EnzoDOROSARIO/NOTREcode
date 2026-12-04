@@ -20,7 +20,19 @@ const phoneKinds = ['access-requests', 'activity', 'server-clients.clients', 'co
  * Views that draw a whole surface of their own instead of a list page (AI accounts and Agents: DSH's list and detail;
  * the backlog's board: Linear's board, columns under a capture toolbar).
  */
-const ownSurface = new Set(['thread', 'draft', 'settings', 'threads', 'side-chat', 'browser', 'launcher', 'ai-accounts', 'agents', 'backlog.board'])
+const ownSurface = new Set([
+  'thread',
+  'draft',
+  'settings',
+  'threads',
+  'side-chat',
+  'browser',
+  'launcher',
+  'ai-accounts',
+  'agents',
+  'backlog.board',
+  'rail-organize',
+])
 
 const Plugins = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String }))
 
@@ -59,11 +71,14 @@ const openLauncher = (page: Page) =>
     yield* Effect.promise(() => page.locator('[data-launcher-view]:visible').first().waitFor({ state: 'visible', timeout: 60_000 }))
   })
 
-/** The view drew past its first read: nothing in the open panel still says it is busy. */
+/** The view drew past its first read: nothing on screen still says it is busy. */
 const settled = (page: Page) =>
   Effect.promise(() =>
     page
-      .waitForFunction(() => document.querySelectorAll('[data-wb-loading], [aria-busy="true"]').length === 0, undefined, { timeout: 15_000 })
+      // Only what is on screen: a background tab or a hidden skeleton left busy must not cost each view the full wait.
+      .waitForFunction(() => [...document.querySelectorAll('[data-wb-loading], [aria-busy="true"]')].every(node => !node.checkVisibility()), undefined, {
+        timeout: 15_000,
+      })
       .then(
         () => undefined,
         () => undefined,

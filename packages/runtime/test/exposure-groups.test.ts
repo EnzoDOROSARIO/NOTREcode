@@ -196,6 +196,8 @@ const runtimeDispatch = (file: string, argument: string) =>
   // A plugin's page command (`PageCommand.run`): the operation its contribution names, checked on the server as any call.
   (file === 'apps/web/src/web/views/palette-tools-body.ts' && argument === 'request.operation') ||
   // A panel kind's count pill (`PanelKind.badge`): the query its plugin names, checked on the server as any call.
+  // A plugin island's client: it forwards whatever operation the island names, checked on the server as any call.
+  (file === 'apps/web/src/web/shell/plugin-island.ts' && argument === 'operation') ||
   (file === 'apps/web/src/web/shell/panel-badge-counts.ts' && (argument === 'source.badge.operation' || argument.startsWith('encodedOperation(watch')))
 
 const workspaceSources = Effect.gen(function* () {

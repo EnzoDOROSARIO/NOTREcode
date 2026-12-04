@@ -177,7 +177,8 @@ describe('the Notifications panel', () => {
       empty
         .resolve(Load, InboxMessage.Loaded({ items: [] }))
         .expect(Locator.attr('id', 'inbox-empty'))
-        .toHaveText('No unread notifications.')
+        // The shared empty state: its title, then the one line under it.
+        .toHaveText(/^No unread notifications\./u)
         .expect(Locator.attr('data-inbox-item'))
         .toHaveCount(0)
         .expect(HtmlLocator.role('alert'))
@@ -186,8 +187,9 @@ describe('the Notifications panel', () => {
       // cursor without the end check, because the read this panel waits on is the whole point of the state.
       const loading = HtmlScene.start(inboxOn('inbox-loading'), {})
       loading
-        .expect(Locator.attr('data-part', 'loading'))
-        .toHaveText('Loading…')
+        // The shared loading state: skeleton rows in a status named for screen readers.
+        .expect(Locator.attr('aria-label', 'Loading…'))
+        .toExist()
         .expect(Locator.attr('id', 'inbox-empty'))
         .toBeAbsent()
         .expect(HtmlLocator.role('alert'))
