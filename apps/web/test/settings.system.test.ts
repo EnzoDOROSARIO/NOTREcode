@@ -46,6 +46,8 @@ describe('Settings as a tab', () => {
           assert.strictEqual(yield* Effect.promise(() => page.locator(section('plugin:traces')).count()), 0, 'no Traces while tracing is off')
           yield* seeVisible(page, `${panel} #settings-section-title`)
           yield* seeAttached(page, `${panel} #config-count[aria-busy="false"]`)
+          // A wide screen opens Settings with the caret in its search (dogfood #15).
+          yield* Effect.promise(() => page.waitForFunction(() => document.activeElement?.id === 'config-search', undefined, { timeout: 10_000 }))
           yield* shoot('01-general')
 
           // The search reads every setting's description: these words are only in web.busyEnter's.
@@ -58,7 +60,20 @@ describe('Settings as a tab', () => {
 
           // A changed setting: Modified lists it, Reset puts it back to its default and out of the list.
           yield* maoCli(home, ['config', 'set', 'web.toolCalls', 'open'])
+          // Modified sits on the search's own surface until pressed, then takes the toggles' active fill (dogfood #16).
+          const fills = () =>
+            Effect.promise(() =>
+              page.evaluate(() => ({
+                search: getComputedStyle(document.querySelector('#config-search') ?? document.body).backgroundColor,
+                modified: getComputedStyle(document.querySelector('#config-modified') ?? document.body).backgroundColor,
+              })),
+            )
+          const resting = yield* fills()
+          assert.strictEqual(resting.modified, resting.search, 'unpressed Modified reads as part of the search row')
           yield* Effect.promise(() => page.locator('#config-modified').click())
+          yield* seeAttached(page, '#config-modified[aria-pressed="true"]')
+          yield* Effect.promise(() => page.mouse.move(0, 0))
+          assert.notStrictEqual((yield* fills()).modified, resting.modified, 'pressed Modified fills differently from the search row')
           yield* seeVisible(page, `${row('web.toolCalls')}[data-modified="true"]`, 20_000)
           // The list keeps the sections holding a changed setting: General holds the web UI's.
           yield* seeVisible(page, section('general'), 20_000)

@@ -215,10 +215,12 @@ const OpenSettingsFrame = Command.make('OpenSettingsFrame', { args: {} }, () =>
  * is open already.
  */
 const openSettings = (model: ShellModel): ShellStep => {
+  // A wide screen puts the caret in Settings' search; a phone keeps its keyboard closed.
+  const focus = model.panels.phone ? [] : [SettingsSectionsPart.focusSearch({})]
   if (model.settingsOpensIn === 'tab' || Object.values(model.panels.layout.panels).some(panel => panel.kind === shellKinds.settings))
-    return step(model, [OpenSettingsPanel.make({}), ...loadingSettings()])
-  if (!model.settingsShown) return step({ ...model, settingsShown: true, settingsOpening: true }, [OpenSettingsFrame.make({}), ...loadingSettings()])
-  return step({ ...model, settings: { ...model.settings, isOpen: true } }, loadingSettings())
+    return step(model, [OpenSettingsPanel.make({}), ...loadingSettings(), ...focus])
+  if (!model.settingsShown) return step({ ...model, settingsShown: true, settingsOpening: true }, [OpenSettingsFrame.make({}), ...loadingSettings(), ...focus])
+  return step({ ...model, settings: { ...model.settings, isOpen: true } }, [...loadingSettings(), ...focus])
 }
 
 const closeSettings = (model: ShellModel): ShellModel => ({

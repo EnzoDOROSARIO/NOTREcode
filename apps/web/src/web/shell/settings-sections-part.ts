@@ -56,6 +56,36 @@ const FocusPanel = Command.make('FocusSettingsPanel', { args: {} }, () =>
   }),
 )
 
+/** A frame: the Settings frame and its sections draw on the renders after the open, so the search may not be there yet. */
+const nextFrame = Effect.promise(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())))
+
+/** Where the opening itself puts the focus (the new Settings tab, the dialog's frame): the search may take it back. */
+const openingFocus = (active: Element | null) => active === null || active === document.body || active.matches('[data-wb-tab], [role="dialog"]')
+
+/**
+ * Settings opened on a wide screen: the caret goes to its search, so typing finds a setting (VS Code's settings editor,
+ * DSH's settings page). The search draws some frames after the open, and the opened tab or dialog then takes the focus
+ * once: the search takes it back from those, never from a control the person moved to. A phone never runs this, so no
+ * keyboard opens.
+ */
+const FocusSearch = Command.make('FocusSettingsSearch', { args: {} }, () =>
+  Effect.gen(function* () {
+    let settled = 0
+    for (let frame = 0; frame < 300 && settled < 10; frame += 1) {
+      const element = document.querySelector('#config-search')
+      if (element instanceof HTMLElement) {
+        if (document.activeElement !== element) {
+          if (settled > 0 && !openingFocus(document.activeElement)) return Component.noop
+          element.focus()
+        }
+        settled += 1
+      }
+      yield* nextFrame
+    }
+    return Component.noop
+  }),
+)
+
 const WriteFilters = Command.make(
   'WriteSettingsFilters',
   { args: { query: Schema.String, modified: Schema.Boolean, origin: SettingsOrigin } },
@@ -277,7 +307,8 @@ const styles = {
     '&::placeholder': { color: 'fg-subtle' },
     phone: { height: '44px' },
   }),
-  // DSH's Modified: a quiet button beside the search, pressed while only changed settings are listed.
+  // DSH's Modified: a quiet button beside the search, on the search's own surface, pressed (the toggles' active fill, the
+  // strong border, the text at full weight) while only changed settings are listed.
   modified: css.class({
     flex: 'none',
     height: '36px',
@@ -286,13 +317,13 @@ const styles = {
     borderStyle: 'solid',
     borderColor: 'border',
     borderRadius: 'md',
-    backgroundColor: 'bg-hover',
+    backgroundColor: 'bg-raised',
     color: 'fg-muted',
     font: 'inherit',
     fontSize: 'md',
     cursor: 'pointer',
-    _hover: { color: 'fg' },
-    '&[aria-pressed="true"]': { backgroundColor: 'bg-active', borderColor: 'border-strong', color: 'fg', fontWeight: 'medium' },
+    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
+    '&[aria-pressed="true"]': { backgroundColor: 'bg-active', borderColor: 'border-strong', color: 'fg', fontWeight: 'semibold' },
     phone: { height: '44px' },
   }),
 }
@@ -447,4 +478,5 @@ export class SettingsSectionsPart {
   static readonly update = update
   static readonly view = view
   static readonly sections = allSections
+  static readonly focusSearch = FocusSearch.make
 }
