@@ -1,8 +1,5 @@
-import type { ThreadSearchHit } from '@maocode/threads/contracts'
 import { Effect, Schema } from 'effect'
-import { fuzzyRank } from '../fuzzy.ts'
-import type { PaletteTool } from './palette-tools.ts'
-import type { PageActions, PaletteQuery, ShellAction } from '../shell-actions.ts'
+import type { PageActions, ShellAction } from '../shell-actions.ts'
 
 let loadedActions: PageActions | undefined
 
@@ -97,123 +94,16 @@ export interface PaletteRow {
   readonly description: string
   readonly keywords: string
   readonly action: PaletteAction
+  /** The heading the row sits under: consecutive rows of one group share it. */
+  readonly group: string
+  /** A scope row's state word (`working`, `failed`…), drawn as its mark; `''` for none. */
+  readonly state?: string
 }
 
-const wordsStart = (query: string, text: string) => {
-  const words = text.toLowerCase().split(/[^a-z0-9]+/u)
-  return query
-    .toLowerCase()
-    .split(/[^a-z0-9]+/u)
-    .filter(part => part !== '')
-    .every(part => words.some(word => word.startsWith(part)))
-}
-
-/**
- * The shell actions' rows for this context. A row marked `onQuery` (the theme switch, the profile picker) is listed
- * only for a query whose every word starts one of its own ("dark", "theme", "profile"): a subsequence would offer
- * "Theme: follow the system" for most queries, and the resting list stays short.
- */
-const actionRows = (actions: ReadonlyArray<ShellAction>, query: PaletteQuery, queried: Readonly<Record<string, Schema.Json>>): ReadonlyArray<PaletteRow> =>
-  actions.flatMap(action =>
-    [...action.palette(query), ...(action.rows?.listed(query, queried[action.name]) ?? [])]
-      .filter(entry => entry.onQuery !== true || (query.query.trim() !== '' && wordsStart(query.query.trim(), `${entry.label} ${entry.keywords}`)))
-      .map(entry => ({
-        key: `action:${action.name}${entry.key === undefined ? '' : `:${entry.key}`}`,
-        label: entry.label,
-        description: entry.description ?? '',
-        keywords: entry.keywords,
-        action: { _tag: 'Page', name: action.name, input: entry.input },
-      })),
-  )
-
-const readableWords = (id: string) => id.replace(/([a-z0-9])([A-Z])/gu, '$1 $2').replace(/[._-]+/gu, ' ')
-const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
-
-const toolTitle = (operation: string) =>
-  operation
-    .split('.')
-    .map(part => capitalize(readableWords(part)))
-    .join(': ')
-
-const toolDescription = (tool: PaletteTool): string => {
-  if (tool.description === tool.operation) return ''
-  const first = tool.description.split(/(?<=\.)\s+|\bRuns only when\b/iu)[0]?.trim() ?? ''
-  return first.length <= 120 ? first : `${first.slice(0, 117).replace(/\s+\S*$/u, '')}…`
-}
-
-const toolRows = (tools: ReadonlyArray<PaletteTool>): ReadonlyArray<PaletteRow> =>
-  tools.map(tool => ({
-    key: `tool:${tool.operation}`,
-    label: tool.title ?? toolTitle(tool.operation),
-    description: toolDescription(tool),
-    keywords: readableWords(tool.operation),
-    action: { _tag: 'OpenTool', operation: tool.operation },
-  }))
-
-/**
- * The tools a query names: a word of the query starts a word of the row's label or of its operation id, the id it
- * matches exactly first. A description is a fallback for a word no label starts, not a way in for every row: the
- * subsequence match that fills the mention surfaces lists every operation that spells a query out letter by letter.
- */
-const rankTools = (rows: ReadonlyArray<PaletteRow>, query: string, inThread: boolean): ReadonlyArray<PaletteRow> => {
-  const normalized = readableWords(query).toLowerCase()
-  const rank = (row: PaletteRow) => {
-    if (row.keywords.toLowerCase() === normalized) return 3
-    if (!wordsStart(normalized, `${row.label} ${row.keywords}`)) return 0
-    return inThread && row.key.startsWith('tool:threads.') ? 2 : 1
-  }
-  const named = rows.filter(row => wordsStart(normalized, `${row.label} ${row.keywords}`))
-  if (named.length > 0) return [...named].sort((left, right) => rank(right) - rank(left))
-  return rows.filter(row => wordsStart(normalized, row.description))
-}
-
-const threadRows = (hits: ReadonlyArray<ThreadSearchHit>): ReadonlyArray<PaletteRow> =>
-  hits.map(hit => ({
-    key: `thread:${hit.thread.id}`,
-    label: hit.thread.title,
-    description: hit.snippet,
-    keywords: '',
-    action: { _tag: 'Page', name: 'thread.open', input: { threadId: hit.thread.id, title: hit.thread.title } },
-  }))
-
-/** The palette's rows and keyboard order: its actions, fuzzy-ranked, then the threads `threads.search` found. */
+/** The palette's seed: opening it, or reseeding the open one. Its rows are `palette-rows.ts`, in the palette's own chunk. */
 export class Palette {
-  /**
-   * What the palette lists for a query. A thread row only exists while there is a query, so the resting palette stays a
-   * short list of actions.
-   */
-  static rows(input: {
-    readonly query: string
-    readonly hits: ReadonlyArray<ThreadSearchHit>
-    readonly context: PaletteContext
-    readonly tools?: ReadonlyArray<PaletteTool>
-    /** The shell actions (`shell-actions.ts`), once their chunk is here. */
-    readonly actions?: ReadonlyArray<ShellAction>
-    /** The answers of the commands' row queries read at this open, by action name. */
-    readonly queried?: Readonly<Record<string, Schema.Json>>
-  }): ReadonlyArray<PaletteRow> {
-    const query = input.query.trim()
-    const actions = fuzzyRank(
-      actionRows(input.actions ?? [], { ...input.context, query: input.query }, input.queried ?? {}),
-      query,
-      row => `${row.label} ${row.keywords}`,
-    )
-    if (query === '') return actions
-    // The curated actions stay on top; every exposed operation follows, then the threads.
-    const tools = rankTools(toolRows(input.tools ?? []), query, input.context.threadId !== '')
-    return [...actions, ...tools, ...threadRows(input.hits)]
-  }
-
   /** Opens the palette, or reseeds the open one: a new revision is a fresh body with this seed. */
   static seeded(state: PaletteState, seed: { readonly query?: string; readonly tool?: string; readonly error?: string }): PaletteState {
     return { open: true, query: seed.query ?? '', tool: seed.tool ?? '', error: seed.error ?? '', revision: state.revision + 1 }
-  }
-
-  /** The key the next arrow press lands on, wrapping; empty when nothing is listed. */
-  static nextKey(rows: ReadonlyArray<PaletteRow>, active: string, delta: number): string {
-    if (rows.length === 0) return ''
-    const current = rows.findIndex(row => row.key === active)
-    const index = current === -1 ? (delta > 0 ? 0 : rows.length - 1) : (current + delta + rows.length) % rows.length
-    return rows[index]?.key ?? ''
   }
 }

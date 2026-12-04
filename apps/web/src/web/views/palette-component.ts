@@ -1,17 +1,20 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import type { FieldSpec } from '@maocode/runtime-contracts/schema-fields'
-import { ThreadSearchHit, threadsSearch } from '@maocode/threads/contracts'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { Duration, Effect, Queue, Schema, Stream } from 'effect'
 import { classes, inlineError, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
+import { fuzzyMatches } from '../fuzzy.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
 import { pageRegistry } from '../shell/page-registry.ts'
 import { overlayStyles } from './overlay-styles.ts'
-import { loadedShellActions, loadShellActions, Palette, PaletteContext } from './palette.ts'
+import { loadedShellActions, loadShellActions, PaletteContext } from './palette.ts'
+import { commandsOnly, everything, PaletteRows } from './palette-rows.ts'
+import { PaletteScopes, ScopesRead } from './palette-scopes.ts'
+import { isApple, keyLabel, shortcutFor } from './shortcuts-list.ts'
 import { type BoundPaletteRow, WebCommands } from '../ui-control/commands.ts'
 import { PaletteCommand } from '../ui-control/palette-command.ts'
 import { loadedPaletteTools, loadPaletteTools, PaletteTool, toolFormFor, ToolForm, ToolResult } from './palette-tools.ts'
@@ -39,7 +42,10 @@ export const PaletteMessage = UiSchema.TaggedEnum({
   Moved: { key: Schema.String },
   Ran: { command: PaletteCommand },
   Closed: {},
-  FoundHits: { hits: Schema.Array(ThreadSearchHit) },
+  /** A tab chosen by a click, a typed prefix, or Backspace in an empty field (back to Everything). */
+  ScopeChosen: { scope: Schema.String },
+  PrefixesToggled: {},
+  ScopesFound: { query: Schema.String, read: ScopesRead },
   ToolsLoaded: { tools: Schema.Array(PaletteTool) },
   ActionsLoaded: {},
   RowsRead: { name: Schema.String, answer: Schema.Json },
@@ -102,19 +108,23 @@ export class ReadRows extends Command.Service<ReadRows>()('palette/ReadRows', {
   )
 }
 
-/** Typing restarts the run, so the delay debounces: only the query that rests for 150 ms reaches the kernel. */
-export class SearchThreads extends Command.Service<SearchThreads>()('palette/SearchThreads', {
-  args: { query: Schema.String },
+/**
+ * The scopes' rows for a query (`palette-scopes.ts`): typing restarts the run, so the delay debounces and only the query
+ * that rests for 150 ms reaches the kernel; the rows at rest (Recent threads) are read at once.
+ */
+export class ReadScopes extends Command.Service<ReadScopes>()('palette/ReadScopes', {
+  args: { query: Schema.String, threadId: Schema.String },
   success: PaletteMessage,
   mode: 'switch',
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ query }: { readonly query: string }) =>
-        Effect.sleep(Duration.millis(150)).pipe(
-          Effect.andThen(client.invoke(threadsSearch, { query, limit: 6 })),
-          Effect.map(result => PaletteMessage.FoundHits({ hits: result.hits })),
+      return ({ query, threadId }: { readonly query: string; readonly threadId: string }) =>
+        (query === '' ? Effect.void : Effect.sleep(Duration.millis(150))).pipe(
+          Effect.andThen(PaletteScopes.read({ query, threadId })),
+          Effect.provideService(KernelClient, client),
+          Effect.map(read => PaletteMessage.ScopesFound({ query, read })),
           Effect.catch(error => Effect.succeed(PaletteMessage.Failed({ message: describeError(error) }))),
         )
     }),
@@ -183,9 +193,8 @@ const styles = {
   list: css.class({ minHeight: 0, padding: 0.75, overflowY: 'auto' }),
   row: css.class({
     display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'flex-start',
-    gap: 'px',
+    alignItems: 'center',
+    gap: 1.25,
     width: '100%',
     minHeight: '36px',
     $raw: { padding: '7px 10px' },
@@ -200,7 +209,120 @@ const styles = {
     '&[data-active="true"]': { backgroundColor: 'bg-active' },
     phone: { minHeight: '44px' },
   }),
+  lines: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', flex: 1, minWidth: 0 }),
+  label: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  match: css.class({ backgroundColor: 'transparent', color: 'accent-ink', fontWeight: 'semibold' }),
   description: css.class({ maxWidth: '100%', color: 'fg-subtle', fontSize: 'xs' }),
+  // DSH's thread marks: a ring while it works, a dot while it waits on someone, × when it failed, ✓ when done.
+  state: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '14px',
+    height: '14px',
+    boxSizing: 'border-box',
+    borderRadius: 'full',
+    color: 'fg-subtle',
+    fontSize: 'sm',
+    lineHeight: 1,
+    '&[data-state="idle"], &[data-state="none"]': { borderWidth: '1.5px', borderStyle: 'solid', borderColor: 'border-strong' },
+    '&[data-state="working"]': { borderWidth: '1.5px', borderStyle: 'solid', borderColor: 'accent', borderTopColor: 'transparent' },
+    '&[data-state="waiting"]': {
+      borderWidth: '3px',
+      borderStyle: 'solid',
+      borderColor: 'transparent',
+      backgroundColor: 'warning',
+      backgroundClip: 'padding-box',
+    },
+    '&[data-state="failed"]': { color: 'danger-ink' },
+    '&[data-state="done"]': { color: 'success-ink' },
+  }),
+  keys: css.class({ display: 'inline-flex', flex: 'none', gap: 0.5 }),
+  key: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: '20px',
+    height: '20px',
+    paddingInline: 0.5,
+    boxSizing: 'border-box',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    backgroundColor: 'bg-muted',
+    color: 'fg-muted',
+    fontFamily: 'inherit',
+    fontSize: 'xs',
+  }),
+  tabsRow: css.class({ display: 'flex', flex: 'none', alignItems: 'center', gap: 1, paddingInline: 1.25, paddingBlock: 0.75 }),
+  tabs: css.class({ display: 'flex', flex: 1, minWidth: 0, gap: 0.25, overflowX: 'auto', scrollbarWidth: 'none' }),
+  tab: css.class({
+    flex: 'none',
+    minHeight: '28px',
+    paddingInline: 1.25,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+    '&[aria-selected="true"]': { backgroundColor: 'bg-active', color: 'fg', fontWeight: 'medium' },
+    phone: { minHeight: '44px' },
+  }),
+  prefixesButton: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 0.75,
+    minHeight: '28px',
+    paddingInline: 0.75,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+    phone: { minHeight: '44px', minWidth: '44px', justifyContent: 'center' },
+  }),
+  hideOnPhone: css.class({ phone: { display: 'none' } }),
+  prefixList: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'auto 1fr',
+    alignItems: 'center',
+    columnGap: 1.25,
+    rowGap: 0.5,
+    flex: 'none',
+    margin: 0,
+    paddingInline: 2,
+    paddingBlock: 1,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    fontSize: 'sm',
+    '& dt, & dd': { margin: 0 },
+  }),
+  prefixTitle: css.class({ color: 'fg-muted' }),
+  footer: css.class({
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 2,
+    paddingInline: 1.75,
+    paddingBlock: 0.75,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    phone: { display: 'none' },
+  }),
+  hint: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5 }),
   form: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, minHeight: 0, padding: 1.75, overflowY: 'auto' }),
   title: css.class({ margin: 0, fontSize: 'base', fontWeight: 'semibold' }),
   formDescription: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
@@ -241,7 +363,13 @@ const PaletteModel = Schema.Struct({
   query: Schema.String,
   /** The row the keys highlight; empty means the first one. */
   active: Schema.String,
-  hits: Schema.Array(ThreadSearchHit),
+  /** The tab: Everything (`''`), the commands alone (`>`) or a scope's id. */
+  scope: Schema.String,
+  /** The scopes' last read: the tabs on offer and their rows for `scopedQuery`. */
+  scoped: ScopesRead,
+  scopedQuery: Schema.String,
+  /** The `?` list of prefixes is open. */
+  prefixes: Schema.Boolean,
   loading: Schema.Boolean,
   error: Schema.String,
   /** What `tools.list` offered at this open: one generated row per exposed operation. */
@@ -269,12 +397,21 @@ const PaletteDef = Html.component({
 
 /**
  * What the palette lists for its model and the shell's current context: the same ranking the shell's rows always had
- * (`Palette.rows`). The context is the live prop, never a copy taken at open: a plugin panel that registers while the
+ * (`PaletteRows.rows`). The context is the live prop, never a copy taken at open: a plugin panel that registers while the
  * palette is open (the plugins' UI loads after boot) gets its row without the query changing.
  */
 export const paletteRows = (model: PaletteModel, context: PaletteContext): ReadonlyArray<BoundPaletteRow> =>
   WebCommands.rows(
-    Palette.rows({ query: model.query, hits: model.hits, context, tools: model.tools, actions: loadedShellActions() ?? [], queried: model.queried }),
+    PaletteRows.rows({
+      query: model.query,
+      context,
+      tools: model.tools,
+      actions: loadedShellActions() ?? [],
+      queried: model.queried,
+      // A read for an older query lists nothing: its rows would run for words no longer typed.
+      scoped: model.scopedQuery === model.query.trim() ? model.scoped : { scopes: model.scoped.scopes, rows: {} },
+      scope: model.scope,
+    }),
   )
 
 /** The row queries a query names now and this open has not read: each command's, once. */
@@ -306,7 +443,10 @@ export const PaletteNoDeps = PaletteDef.make({
     const seeded = $.set({
       query,
       active: '',
-      hits: [],
+      scope: everything,
+      scoped: { scopes: [], rows: {}, error: '' },
+      scopedQuery: '',
+      prefixes: false,
       loading: query.trim() !== '',
       error: $.props.error,
       tools: [],
@@ -320,7 +460,7 @@ export const PaletteNoDeps = PaletteDef.make({
     const rows = rowReads(seeded.model, $.props.context)
     const opened = seeded.evolve({ asked: rows.asked })
     const reads = [LoadTools.make(), ...(loadedShellActions() === undefined ? [LoadActions.make()] : []), ...rows.commands]
-    const search = query.trim() === '' ? [] : [SearchThreads.make({ query: query.trim() })]
+    const search = [ReadScopes.make({ query: query.trim(), threadId: $.props.context.threadId })]
     // A form opened by a command takes its own focus as it mounts; the rows start in the query field.
     return $.props.tool === ''
       ? opened.run(
@@ -331,18 +471,32 @@ export const PaletteNoDeps = PaletteDef.make({
       : opened.run(...reads, ...search)
   },
   update: {
+    // A typed `t:` or `>` opens that tab and leaves the rest in the field, as DSH's prefixes and VS Code's `>` do.
     Typed: ($, { value }) => {
-      const typed = $.evolve({ query: value, active: '', hits: [], loading: value.trim() !== '', error: '' })
+      const prefixed = PaletteScopes.prefixed(value, $.model.scoped.scopes)
+      const query = prefixed?.rest ?? value
+      const typed = $.evolve({ query, scope: prefixed?.scope ?? $.model.scope, active: '', loading: query.trim() !== '', error: '', prefixes: false })
       const rows = rowReads(typed.model, $.props.context)
-      const next = typed.evolve({ asked: rows.asked }).run(...rows.commands)
-      return value.trim() === '' ? next : next.run(SearchThreads.make({ query: value.trim() }))
+      return typed.evolve({ asked: rows.asked }).run(...rows.commands, ReadScopes.make({ query: query.trim(), threadId: $.props.context.threadId }))
     },
+    ScopeChosen: ($, { scope }) => $.evolve({ scope, active: '', prefixes: false }).run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused())),
+    PrefixesToggled: $ => $.evolve({ prefixes: !$.model.prefixes }),
     Moved: ($, { key }) => $.evolve({ active: key }),
     // A row is the command it names (`ui-control/commands.ts`): the shell runs it through the page's controller, so a
     // row that opens an operation's form is `page.palette.tool` and this body remounts on the seed with the form.
     Ran: ($, { command }) => $.emit(PaletteEvents.Ran({ command })),
     Closed: $ => $.emit(PaletteEvents.Closed()),
-    FoundHits: ($, { hits }) => $.evolve({ hits, loading: false, error: '' }),
+    // A tab whose plugin went off while the palette was open falls back to Everything.
+    ScopesFound: ($, { query, read }) =>
+      $.evolve({
+        scoped: read,
+        scopedQuery: query,
+        loading: false,
+        // A refusal the shell seeded stays until the person types; a scope that could not be read says so.
+        error: read.error === '' ? $.model.error : read.error,
+        scope:
+          $.model.scope === everything || $.model.scope === commandsOnly || read.scopes.some(scope => scope.id === $.model.scope) ? $.model.scope : everything,
+      }),
     ToolsLoaded: ($, { tools }) => $.evolve({ tools }),
     ActionsLoaded: $ => {
       const ready = $.evolve({ actionsReady: true })
@@ -383,12 +537,44 @@ export const PaletteNoDeps = PaletteDef.make({
     const rows = paletteRows(model, h.props.context)
     const active = activeKey(model, rows)
     const move = (delta: number) => {
-      const key = Palette.nextKey(rows, active, delta)
+      const key = PaletteRows.nextKey(rows, active, delta)
       return key === '' ? undefined : PaletteMessage.Moved({ key })
     }
     const ranOf = (key: string) => {
       const command = rows.find(row => row.key === key)?.command
       return command === undefined ? undefined : PaletteMessage.Ran({ command })
+    }
+
+    const apple = isApple()
+    const typed = model.query.trim()
+
+    /** The label with the characters the query matched marked, as Linear's menu highlights them. */
+    const labelView = (label: string) => {
+      const hits = new Set(typed === '' ? [] : fuzzyMatches(typed, label))
+      if (hits.size === 0) return h.span.class(styles.label).children(label)
+      return h.span
+        .class(styles.label)
+        .children(...[...label].map((character, index) => (hits.has(index) ? h.mark.class(styles.match).children(character) : character)))
+    }
+
+    /** A scope row's state, as DSH's thread rows draw it: a ring while working, a dot while waiting, × failed, ✓ done. */
+    const stateView = (state: string) =>
+      h.span
+        .class(styles.state)
+        .attr('data-state', state === '' ? 'none' : state)
+        .attr('aria-hidden', 'true')
+        .children(state === 'failed' ? '×' : state === 'done' ? '✓' : '')
+
+    const keysView = (row: BoundPaletteRow) => {
+      const shortcut = shortcutFor(row.command.id)
+      return shortcut === undefined
+        ? []
+        : [
+            h.span
+              .class(styles.keys)
+              .attr('aria-label', `Shortcut ${shortcut.keys.join(shortcut.sequence === true ? ' then ' : ' ')}`)
+              .children(...shortcut.keys.map(key => h.kbd.class(styles.key).children(keyLabel(key, apple)))),
+          ]
     }
 
     const rowView = (row: BoundPaletteRow) =>
@@ -397,45 +583,106 @@ export const PaletteNoDeps = PaletteDef.make({
         .attr('type', 'button')
         .class(styles.row)
         .attr('role', 'option')
+        .attr('id', `palette-row-${row.key}`)
         .attr('data-value', row.key)
         .attr('data-active', row.key === active ? 'true' : 'false')
         .attr('aria-selected', row.key === active ? 'true' : 'false')
         .on('click', PaletteMessage.Ran({ command: row.command }))
         .children(
-          h.span.children(row.label),
-          ...(row.description === '' ? [] : [h.span.class(classes(styles.description, truncate)).children(row.description)]),
+          ...(row.state === undefined ? [] : [stateView(row.state)]),
+          h.span
+            .class(styles.lines)
+            .children(labelView(row.label), ...(row.description === '' ? [] : [h.span.class(classes(styles.description, truncate)).children(row.description)])),
+          ...keysView(row),
         )
 
-    const section = (heading: string, listed: ReadonlyArray<BoundPaletteRow>) =>
-      listed.length === 0 ? [] : [h.p.class(overlayStyles.heading).children(heading), h.div.class(overlayStyles.group).children(...listed.map(rowView))]
+    /** Consecutive rows of one group under one heading, in the rows' own (keyboard) order. */
+    const sections = rows.reduce<Array<{ readonly heading: string; readonly rows: Array<BoundPaletteRow> }>>((found, row) => {
+      const last = found.at(-1)
+      if (last !== undefined && last.heading === row.group) last.rows.push(row)
+      else found.push({ heading: row.group, rows: [row] })
+      return found
+    }, [])
+
+    const scopes = model.scoped.scopes
+    const chosenScope = scopes.find(scope => scope.id === model.scope)
+    const emptyText = () => {
+      if (model.loading) return 'Searching…'
+      if (chosenScope !== undefined && typed === '') return `Type to search ${chosenScope.title.toLowerCase()}.`
+      return chosenScope === undefined ? 'No commands or threads match.' : `No ${chosenScope.title.toLowerCase()} match.`
+    }
 
     const listView = () =>
       h.div
         .attr('id', 'palette-list')
         .class(styles.list)
         .attr('role', 'listbox')
-        .attr('aria-label', 'Commands')
+        .attr('aria-label', chosenScope?.title ?? 'Commands')
         .children(
-          ...section(
-            'Actions',
-            rows.filter(row => row.key.startsWith('action:')),
+          ...sections.flatMap(section => [
+            h.p.class(overlayStyles.heading).children(section.heading),
+            h.div.class(overlayStyles.group).children(...section.rows.map(rowView)),
+          ]),
+          ...(rows.length === 0 ? [h.p.attr('id', 'palette-empty').class(overlayStyles.empty).children(emptyText())] : []),
+        )
+
+    /** DSH's tabs over the rows: Everything, then each scope a plugin contributes, in its rank order. */
+    const tab = (id: string, title: string) =>
+      h.button
+        .key(`tab:${id}`)
+        .attr('type', 'button')
+        .attr('role', 'tab')
+        .attr('id', `palette-tab-${id === '' ? 'everything' : id === commandsOnly ? 'commands' : id.replace(/[^A-Za-z0-9_-]/gu, '-')}`)
+        .attr('aria-selected', model.scope === id ? 'true' : 'false')
+        .attr('aria-controls', 'palette-list')
+        .class(styles.tab)
+        .on('click', PaletteMessage.ScopeChosen({ scope: id }))
+        .children(title)
+
+    const tabsView = () =>
+      h.div.class(styles.tabsRow).children(
+        h.div
+          .attr('role', 'tablist')
+          .attr('aria-label', 'Search in')
+          .class(styles.tabs)
+          .children(
+            tab(everything, 'Everything'),
+            ...scopes.map(scope => tab(scope.id, scope.title)),
+            ...(model.scope === commandsOnly ? [tab(commandsOnly, 'Commands')] : []),
           ),
-          ...section(
-            'Operations',
-            rows.filter(row => row.key.startsWith('tool:')),
-          ),
-          ...section(
-            'Threads',
-            rows.filter(row => row.key.startsWith('thread:')),
-          ),
-          ...(rows.length === 0
-            ? [
-                h.p
-                  .attr('id', 'palette-empty')
-                  .class(overlayStyles.empty)
-                  .children(model.loading ? 'Searching…' : 'No commands or threads match.'),
-              ]
-            : []),
+        h.button
+          .attr('type', 'button')
+          .attr('id', 'palette-prefixes')
+          .class(styles.prefixesButton)
+          .attr('aria-expanded', model.prefixes ? 'true' : 'false')
+          .attr('aria-controls', 'palette-prefix-list')
+          .on('click', PaletteMessage.PrefixesToggled())
+          .children(h.kbd.class(styles.key).children('?'), h.span.class(styles.hideOnPhone).children('Prefixes')),
+      )
+
+    /** What each prefix opens, typed at the start of the field: the scopes' own letters, and `>` for the commands. */
+    const prefixesView = () =>
+      h.dl
+        .attr('id', 'palette-prefix-list')
+        .class(styles.prefixList)
+        .children(
+          ...[
+            { prefix: '>', title: 'Commands' },
+            ...scopes.flatMap(scope => (scope.prefix === undefined ? [] : [{ prefix: `${scope.prefix}:`, title: scope.title }])),
+          ].flatMap(entry => [h.dt.children(h.kbd.class(styles.key).children(entry.prefix)), h.dd.class(styles.prefixTitle).children(entry.title)]),
+        )
+
+    /** The keys this list answers, as DSH's footer names them. */
+    const footerView = () =>
+      h.div
+        .attr('id', 'palette-footer')
+        .class(styles.footer)
+        .attr('aria-hidden', 'true')
+        .children(
+          h.span.class(styles.hint).children(h.kbd.class(styles.key).children('↑'), h.kbd.class(styles.key).children('↓'), 'Navigate'),
+          h.span.class(styles.hint).children(h.kbd.class(styles.key).children('Enter'), 'Open'),
+          ...(model.scope === everything ? [] : [h.span.class(styles.hint).children(h.kbd.class(styles.key).children('⌫'), 'Everything')]),
+          h.span.class(styles.hint).children(h.kbd.class(styles.key).children('Esc'), 'Close'),
         )
 
     const controlOf = (form: ToolForm, field: FieldSpec) => {
@@ -550,8 +797,12 @@ export const PaletteNoDeps = PaletteDef.make({
             .attr('id', 'palette-input')
             .class(styles.input)
             .attr('type', 'text')
-            .attr('aria-label', 'Search commands and threads')
-            .attr('placeholder', 'Search commands or threads')
+            .attr('aria-label', chosenScope === undefined ? 'Search commands and threads' : `Search ${chosenScope.title.toLowerCase()}`)
+            .attr('role', 'combobox')
+            .attr('aria-expanded', 'true')
+            .attr('aria-controls', 'palette-list')
+            .attr('aria-activedescendant', active === '' ? '' : `palette-row-${active}`)
+            .attr('placeholder', chosenScope === undefined ? 'Search threads, messages and commands…' : `Search ${chosenScope.title.toLowerCase()}…`)
             .value(model.query)
             .on('input', ({ value }) => PaletteMessage.Typed({ value }))
             .on(
@@ -561,18 +812,23 @@ export const PaletteNoDeps = PaletteDef.make({
                 if (key === 'ArrowUp') return move(-1)
                 if (key === 'Enter') return ranOf(active)
                 if (key === 'Escape') return PaletteMessage.Closed()
+                // Backspace in an empty field leaves the tab for Everything, as Raycast and Linear leave a nested page.
+                if (key === 'Backspace' && model.query === '' && model.scope !== everything) return PaletteMessage.ScopeChosen({ scope: everything })
                 return undefined
               },
               { preventDefault: true },
             ),
         ),
-        model.form !== null && chosen !== undefined ? formView(model.form, chosen) : listView(),
+        ...(model.form !== null && chosen !== undefined
+          ? [formView(model.form, chosen)]
+          : [tabsView(), ...(model.prefixes ? [prefixesView()] : []), listView()]),
         model.error === ''
           ? h.p.attr('id', 'palette-error').children('')
           : h.p.attr('id', 'palette-error').class(inlineError).attr('role', 'alert').children(model.error),
+        footerView(),
       )
   },
 })
 
 /** The palette on Effect UI: its Commands read through the page's connection, provided by the island at mount. */
-export const PaletteBody = PaletteNoDeps.pipe(Component.provide([LoadActions.layer, LoadTools.layer, SearchThreads.layer, RunTool.layer, ReadRows.layer]))
+export const PaletteBody = PaletteNoDeps.pipe(Component.provide([LoadActions.layer, LoadTools.layer, ReadScopes.layer, RunTool.layer, ReadRows.layer]))

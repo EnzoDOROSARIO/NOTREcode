@@ -24,6 +24,12 @@ describe('web: the command palette is an Effect UI body the shell opens', () => 
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `palette-${viewport.name}-${name}.png`)
             yield* seeAttached(page, '#message-draft')
+            // A thread of its own first (the desktop pass makes it): the palette opens on it under Recent threads.
+            if (viewport.name === 'desktop') {
+              yield* Effect.promise(() => page.locator('#message-draft').first().fill('Plan the palette redesign'))
+              yield* pressKey(page, 'Enter')
+              yield* seeAttached(page, 'text=Done.')
+            }
             yield* Effect.promise(() => page.locator('#message-draft').first().focus())
 
             yield* pressKey(page, 'ControlOrMeta+k')
@@ -35,7 +41,22 @@ describe('web: the command palette is an Effect UI body the shell opens', () => 
             assert.notStrictEqual(second, first, 'ArrowDown moves the highlight')
             yield* pressKey(page, 'ArrowUp')
             assert.strictEqual(yield* activeRow(page), first, 'ArrowUp moves it back')
+            // DSH's tabs over the rows, the plugins' scopes after Everything; the thread just made is a recent row.
+            yield* seeAttached(page, '#palette-tab-everything[aria-selected="true"]')
+            yield* seeAttached(page, '#palette-tab-threads-threads')
+            yield* seeAttached(page, '#palette-list [data-value^="scope:threads.threads:"]')
             yield* shoot('01-open')
+
+            // `t:` opens the Threads tab with what follows as its query; Backspace in the empty field goes back.
+            yield* waitFocused(page, 'palette-input')
+            yield* Effect.promise(() => page.keyboard.type('t:'))
+            yield* seeAttached(page, '#palette-tab-threads-threads[aria-selected="true"]')
+            yield* Effect.promise(() => page.keyboard.type('palette'))
+            yield* seeAttached(page, '#palette-list [data-value^="scope:threads.threads:"] mark')
+            yield* shoot('03-threads-tab')
+            yield* Effect.promise(() => page.locator('#palette-input').fill(''))
+            yield* pressKey(page, 'Backspace')
+            yield* seeAttached(page, '#palette-tab-everything[aria-selected="true"]')
 
             // Escape closes it and the composer it was opened from has the focus again.
             yield* pressKey(page, 'Escape')

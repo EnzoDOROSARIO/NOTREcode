@@ -6,7 +6,7 @@ import { Schema } from 'effect'
 import { css } from '../design/css.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { overlayStyles } from './overlay-styles.ts'
-import { bindingOf, shortcutGroups, type Shortcut, type ShortcutGroup } from './shortcuts-list.ts'
+import { bindingOf, isApple, keyLabel, shortcutGroups, type Shortcut, type ShortcutGroup } from './shortcuts-list.ts'
 
 /**
  * The keyboard shortcut sheet (`plans/onboarding.md`, chunk G) as an Effect UI component: the bindings the shell really
@@ -30,17 +30,6 @@ const touchScreen = (): boolean => globalThis.matchMedia?.('(hover: none)').matc
 
 const SheetDialog = Html.ref('ShortcutsDialog', 'section')
 const SheetSearch = Html.ref('ShortcutsSearch', 'input')
-
-const isApple = (): boolean => /mac|iphone|ipad/iu.test(`${navigator.platform} ${navigator.userAgent}`)
-
-/** One key, as the user's keyboard prints it: `Mod` resolves to ⌘ or Ctrl, the arrows to their glyphs. */
-const keyLabel = (key: string, apple: boolean): string => {
-  if (key === 'Mod') return apple ? '⌘' : 'Ctrl'
-  if (key === 'ArrowUp') return '↑'
-  if (key === 'ArrowDown') return '↓'
-  if (key === 'Shift') return '⇧'
-  return key
-}
 
 // A sequence reads as the two keys in turn: "G then N", never "G+N", which would name a chord nobody presses.
 const keysLabel = (shortcut: Shortcut, apple: boolean): string =>

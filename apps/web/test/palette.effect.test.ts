@@ -4,7 +4,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { OperationDenied } from '@maocode/kernel'
-import type { Thread } from '@maocode/threads/contracts'
+import type { PaletteScope } from '@maocode/runtime-contracts/ui'
 import { Effect } from 'effect'
 import {
   FocusFirstField,
@@ -14,8 +14,8 @@ import {
   PaletteNoDeps,
   type PaletteProps,
   paletteRows,
+  ReadScopes,
   RunTool,
-  SearchThreads,
 } from '../src/web/views/palette-component.ts'
 import { loadShellActions, type PaletteContext } from '../src/web/views/palette.ts'
 import { loadPaletteTools, type PaletteTool } from '../src/web/views/palette-tools.ts'
@@ -53,17 +53,25 @@ const notesAdd: PaletteTool = {
   outputSchema: {},
 }
 
-const thread: Thread = {
-  id: 'th-9',
-  title: 'Release notes',
-  project: null,
-  createdBy: { id: 'web-dev', kind: 'human', installation: null },
-  createdAt: 1,
-  updatedAt: 2,
-  archivedAt: null,
-  forkedFrom: null,
-  importedFrom: null,
+const threadsScope: PaletteScope = {
+  _tag: 'PaletteScope',
+  plugin: 'threads',
+  id: 'threads.threads',
+  title: 'Threads',
+  prefix: 't',
+  rank: 10,
+  search: { operation: 'threads.search', input: { query: '{query}' }, list: 'hits', target: 'thread.id', label: ['{thread.title}'] },
+  recent: { title: 'Recent threads', operation: 'threads.list', input: {}, list: 'threads', target: 'id', label: ['{title}'] },
+  state: ['{facts.state}'],
+  open: { command: 'page.thread.open', input: { threadId: '{target}' } },
 }
+
+/** The scopes' read for a query: the threads tab and one thread row, working. */
+const found = (query: string, rows: ReadonlyArray<{ readonly target: string; readonly label: string }> = []) =>
+  PaletteMessage.ScopesFound({
+    query,
+    read: { scopes: [threadsScope], rows: { [threadsScope.id]: rows.map(row => ({ ...row, detail: 'Working · 10m', state: 'working' })) }, error: '' },
+  })
 
 const input = Locator.attr('id', 'palette-input')
 
@@ -73,7 +81,10 @@ const restingRows = () =>
     {
       query: '',
       active: '',
-      hits: [],
+      scope: '',
+      scoped: { scopes: [], rows: {}, error: '' },
+      scopedQuery: '',
+      prefixes: false,
       loading: false,
       error: '',
       tools: [notesAdd],
@@ -94,6 +105,7 @@ const opened = (seed: Partial<PaletteProps> = {}) =>
     yield* loadPaletteTools
     const s = yield* HtmlScene.make(PaletteNoDeps, props(seed))
     s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [notesAdd] }))
+    s.resolve(ReadScopes, found(''))
     return s
   })
 
@@ -106,6 +118,7 @@ describe('the palette lists and runs', () => {
         .expectHas(HtmlCommand.Focus)
         .resolve(HtmlCommand.Focus, { found: true })
         .resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [notesAdd] }))
+        .resolve(ReadScopes, found(''))
         .check(current => {
           const rows = paletteRows(current.model, context)
           assert.isAbove(rows.length, 0)
@@ -141,16 +154,55 @@ describe('the palette lists and runs', () => {
     }),
   )
 
-  it.effect('a query searches the threads once it rests, and Enter on a thread hit opens it', () =>
+  it.effect('a query reads the scopes once it rests, and Enter on a thread row opens it', () =>
     Effect.gen(function* () {
       const s = yield* opened()
       s.resolve(HtmlCommand.Focus, { found: true })
       s.type(input, 'zzz release')
-      s.expectExact(SearchThreads.make({ query: 'zzz release' }))
+      s.expectExact(ReadScopes.make({ query: 'zzz release', threadId: 't1' }))
       s.expect(Locator.attr('id', 'palette-empty')).toHaveText('Searching…')
-      s.resolve(SearchThreads, PaletteMessage.FoundHits({ hits: [{ thread, snippet: 'the release', matches: 1 }] }))
-      s.expect(Locator.attr('data-value', 'thread:th-9')).toExist()
-      s.keydown(input, 'Enter').emitted(PaletteEvents.Ran({ command: { id: 'page.thread.open', input: { threadId: 'th-9', title: 'Release notes' } } }))
+      s.resolve(ReadScopes, found('zzz release', [{ target: 'th-9', label: 'Release notes' }]))
+      s.expect(Locator.attr('data-value', 'scope:threads.threads:th-9')).toExist()
+      s.expect(Locator.inside(Locator.attr('data-value', 'scope:threads.threads:th-9'), Locator.attr('data-state'))).toHaveAttribute('data-state', 'working')
+      s.keydown(input, 'Enter').emitted(PaletteEvents.Ran({ command: { id: 'page.thread.open', input: { threadId: 'th-9' } } }))
+    }),
+  )
+
+  it.effect('opens on the recent threads, which a click on Threads lists alone, and t: opens that tab with the rest typed', () =>
+    Effect.gen(function* () {
+      yield* loadShellActions
+      const s = yield* HtmlScene.make(PaletteNoDeps, props())
+      s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] })).resolve(HtmlCommand.Focus, { found: true })
+      s.resolve(ReadScopes, found('', [{ target: 'th-1', label: 'Lead roadmap' }]))
+      s.expect(Locator.attr('data-value', 'scope:threads.threads:th-1')).toExist()
+      s.expect(Locator.attr('id', 'palette-tab-threads-threads')).toHaveAttribute('aria-selected', 'false')
+      s.click(Locator.attr('id', 'palette-tab-threads-threads')).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('id', 'palette-tab-threads-threads')).toHaveAttribute('aria-selected', 'true')
+      s.expect(Locator.attr('data-value', 'action:thread.new')).toBeAbsent()
+      // Backspace in the empty field goes back to Everything, as Raycast leaves a nested page.
+      s.keydown(input, 'Backspace').resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('id', 'palette-tab-everything')).toHaveAttribute('aria-selected', 'true')
+      s.type(input, 't')
+      s.type(input, 't:')
+      s.expect(Locator.attr('id', 'palette-tab-threads-threads')).toHaveAttribute('aria-selected', 'true')
+      s.type(input, 'lead')
+      s.expect(Locator.attr('id', 'palette-tab-threads-threads')).toHaveAttribute('aria-selected', 'true')
+      s.expectExact(ReadScopes.make({ query: 'lead', threadId: 't1' }))
+      s.resolve(ReadScopes, found('lead', [{ target: 'th-1', label: 'Lead roadmap' }]))
+      s.expect(Locator.attr('data-value', 'scope:threads.threads:th-1')).toExist()
+    }),
+  )
+
+  it.effect('marks the characters a query matched, and prints a row’s key beside it', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.resolve(HtmlCommand.Focus, { found: true })
+      const newThread = Locator.attr('data-value', 'action:thread.new')
+      s.expect(Locator.inside(newThread, Locator.attr('aria-label', 'Shortcut G then N'))).toExist()
+      s.expect(Locator.inside(newThread, Locator.tag('kbd'))).toHaveCount(2)
+      s.type(input, 'nth')
+      s.resolve(ReadScopes, found('nth'))
+      s.expect(Locator.inside(newThread, Locator.tag('mark'))).toHaveCount(3)
     }),
   )
 
@@ -168,9 +220,9 @@ describe('the palette lists and runs', () => {
       s.resolve(HtmlCommand.Focus, { found: true })
       s.expect(HtmlLocator.role('alert')).toHaveText('the run is already finished')
       s.type(input, 'new')
-      s.expectExact(SearchThreads.make({ query: 'new' }))
+      s.expectExact(ReadScopes.make({ query: 'new', threadId: 't1' }))
       s.expect(Locator.attr('id', 'palette-error')).toHaveText('')
-      s.resolve(SearchThreads, PaletteMessage.FoundHits({ hits: [] }))
+      s.resolve(ReadScopes, found('new'))
     }),
   )
 })
@@ -181,7 +233,7 @@ describe("the palette's generated forms", () => {
       const listed = yield* opened()
       listed.resolve(HtmlCommand.Focus, { found: true })
       listed.type(input, 'notes add')
-      listed.resolve(SearchThreads, PaletteMessage.FoundHits({ hits: [] }))
+      listed.resolve(ReadScopes, found('notes add'))
       listed
         .click(Locator.attr('data-value', 'tool:notes.add'))
         .emitted(PaletteEvents.Ran({ command: { id: 'page.palette.tool', input: { operation: 'notes.add' } } }))

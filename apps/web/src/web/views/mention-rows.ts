@@ -20,6 +20,7 @@ import { describeError } from '../errors.ts'
 import { fuzzyRank } from '../fuzzy.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { MentionTemplating } from './mention-templates.ts'
+import { SourceReads } from './source-reads.ts'
 
 /** A row is a mention (its source's kind), a folder the `@` list steps into, or a command or a skill the slash menu offers. */
 type RowKind = string
@@ -313,16 +314,6 @@ const commandRows = (input: {
   return [...sections, ...skills]
 }
 
-/**
- * Whether a failure says the source's plugin is off (its operation unregistered, or not exposed to this page): the list
- * leaves that section out, as DSH has no Backlog without its plugin, instead of reporting an error.
- */
-const OffFailure = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal('UnknownOperation') }),
-  Schema.Struct({ _tag: Schema.Literals(['OperationDenied', 'UnknownOperation']) }),
-])
-const pluginOff = Schema.is(OffFailure)
-
 /** One source, or the note saying it could not be listed: a failure names what failed, never an empty workspace. */
 const listed = <Found>(
   name: string,
@@ -330,7 +321,8 @@ const listed = <Found>(
   effect: Effect.Effect<Found, unknown, KernelClient>,
 ): Effect.Effect<Found | null, never, KernelClient> =>
   effect.pipe(
-    Effect.catchIf(pluginOff, () => Effect.succeed(null)),
+    // The source's plugin is off: the list leaves that section out, as DSH has no Backlog without its plugin.
+    Effect.catchIf(SourceReads.pluginOff, () => Effect.succeed(null)),
     Effect.match({
       onSuccess: (found: Found | null) => found,
       onFailure: error => {
@@ -340,14 +332,7 @@ const listed = <Found>(
     }),
   )
 
-/** A source's `input` with `{query}`, `{threadId}` and `{limit}` filled. */
-const inputOf = (template: Readonly<Record<string, Schema.Json>>, values: { readonly query: string; readonly threadId: string; readonly limit: number }) =>
-  Object.fromEntries(
-    Object.entries(template).map(([key, value]): [string, Schema.Json] => {
-      if (value === '{limit}') return [key, values.limit]
-      return [key, typeof value === 'string' ? value.replaceAll('{query}', values.query).replaceAll('{threadId}', values.threadId) : value]
-    }),
-  )
+const inputOf = SourceReads.inputOf
 
 const sourcesOf = (entries: ReadonlyArray<UiContribution>) => entries.flatMap(entry => (entry._tag === 'MentionSource' ? [entry] : []))
 

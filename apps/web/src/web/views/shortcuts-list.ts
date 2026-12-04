@@ -7,7 +7,8 @@
  * `test/shortcuts-commands.test.ts` fails when a row names one the controller does not register. The list cannot drift
  * from the handlers or from the command catalog without a red test.
  *
- * Own module because only the sheet's chunk reads it: the host (`shortcuts.ts`) is in the entry, this list is not.
+ * Own module because only the sheet's and the palette's chunks read it: the host (`shortcuts.ts`) is in the entry, this
+ * list is not. The palette prints a row's key beside it from here, as Linear's command menu does.
  */
 export interface Shortcut {
   /** The keys pressed together, in the shell's own grammar: `Mod` is ⌘ on Apple and Ctrl elsewhere. */
@@ -73,6 +74,21 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
  * one after the other. The shell sends exactly this string, so the sheet and the key table compare equal.
  */
 export const bindingOf = (shortcut: Shortcut): string => shortcut.keys.join(shortcut.sequence === true ? ' ' : '+')
+
+export const isApple = (): boolean => /mac|iphone|ipad/iu.test(`${navigator.platform} ${navigator.userAgent}`)
+
+/** One key, as the user's keyboard prints it: `Mod` resolves to ⌘ or Ctrl, the arrows to their glyphs. */
+export const keyLabel = (key: string, apple: boolean): string => {
+  if (key === 'Mod') return apple ? '⌘' : 'Ctrl'
+  if (key === 'ArrowUp') return '↑'
+  if (key === 'ArrowDown') return '↓'
+  if (key === 'Shift') return '⇧'
+  return key
+}
+
+/** The shortcut whose key runs exactly this page command, the one a palette row prints beside its label. */
+export const shortcutFor = (command: string): Shortcut | undefined =>
+  shortcutGroups.flatMap(group => group.shortcuts).find(shortcut => shortcut.commands.length === 1 && shortcut.commands[0] === command)
 
 /** Whether the sheet already names a binding the shell hands it, in the shell's `Mod+K` grammar. */
 export const listsBinding = (binding: string): boolean => shortcutGroups.some(group => group.shortcuts.some(shortcut => bindingOf(shortcut) === binding))

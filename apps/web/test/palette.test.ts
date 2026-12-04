@@ -1,25 +1,29 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ThreadSearchHit } from '@maocode/threads/contracts'
+import type { PaletteScope } from '@maocode/runtime-contracts/ui'
 import { pageActions, shellActions } from '../src/web/shell-actions.ts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
-import { Palette, type PaletteContext } from '../src/web/views/palette.ts'
+import type { PaletteContext } from '../src/web/views/palette.ts'
+import { commandsOnly, PaletteRows, type ScopedRows } from '../src/web/views/palette-rows.ts'
 import { type PaletteTool, toolFormFor } from '../src/web/views/palette-tools.ts'
 import { PaletteTools } from '../src/web/views/palette-tools-body.ts'
 
-const hit = (id: string, title: string): ThreadSearchHit => ({
-  thread: {
-    id,
-    title,
-    project: null,
-    createdBy: { id: 'web-dev', kind: 'human', installation: null },
-    createdAt: 1,
-    updatedAt: 2,
-    archivedAt: null,
-    forkedFrom: null,
-    importedFrom: null,
-  },
-  snippet: `${title} snippet`,
-  matches: 1,
+/** A plugin's palette tab, as the threads plugin contributes it: recent threads at rest, a search for a query. */
+const threadsScope: PaletteScope = {
+  _tag: 'PaletteScope',
+  plugin: 'threads',
+  id: 'threads.threads',
+  title: 'Threads',
+  prefix: 't',
+  rank: 10,
+  search: { operation: 'threads.search', input: { query: '{query}' }, list: 'hits', target: 'thread.id', label: ['{thread.title}'] },
+  recent: { title: 'Recent threads', operation: 'threads.list', input: {}, list: 'threads', target: 'id', label: ['{title}'] },
+  open: { command: 'page.thread.open', input: { threadId: '{target}' } },
+}
+
+/** What the scopes' read answered: one thread row, in the given state. */
+const threadRow = (id: string, title: string, state = 'idle'): ScopedRows => ({
+  scopes: [threadsScope],
+  rows: { [threadsScope.id]: [{ target: id, label: title, detail: `${state} · 4h`, state }] },
 })
 
 const context: PaletteContext = {
@@ -37,30 +41,32 @@ const context: PaletteContext = {
 }
 
 /** The palette's rows with the shell actions loaded, as the page has them from right after boot. */
-const rowsOf = (input: Omit<Parameters<typeof Palette.rows>[0], 'actions'>) => Palette.rows({ ...input, actions: shellActions })
+const rowsOf = (input: Omit<Parameters<typeof PaletteRows.rows>[0], 'actions'>) => PaletteRows.rows({ ...input, actions: shellActions })
 
 describe('command palette rows', () => {
   it('lists the page actions at rest, adding the pending and running ones', () => {
-    const rows = rowsOf({ query: '', hits: [hit('t2', 'Other thread')], context })
+    const rows = rowsOf({ query: '', scoped: threadRow('t2', 'Other thread'), context })
+    // Linear's order: what the focused thread can do now, then DSH's recent threads, then the other actions.
     assert.deepStrictEqual(
-      rows.map(row => row.key),
+      rows.map(row => [row.group, row.key]),
       [
-        'action:thread.new',
-        'action:picker.open',
-        'action:settings.open',
-        'action:approval.approve',
-        'action:approval.reject',
-        'action:run.interrupt',
-        'action:thread.holds',
-        'action:shortcuts.open',
-        'action:island.discover',
+        ['This thread', 'action:approval.approve'],
+        ['This thread', 'action:approval.reject'],
+        ['This thread', 'action:run.interrupt'],
+        ['Recent threads', 'scope:threads.threads:t2'],
+        ['Actions', 'action:thread.new'],
+        ['Actions', 'action:picker.open'],
+        ['Actions', 'action:settings.open'],
+        ['Actions', 'action:thread.holds'],
+        ['Actions', 'action:shortcuts.open'],
+        ['Actions', 'action:island.discover'],
       ],
     )
-    assert.deepStrictEqual(rows[0]?.action, { _tag: 'Page', name: 'thread.new', input: {} })
+    assert.deepStrictEqual(rows[4]?.action, { _tag: 'Page', name: 'thread.new', input: {} })
   })
 
   it('only offers Processes while its contributed panel is registered, from the generic opener', () => {
-    const labels = () => Palette.rows({ query: 'Open Processes', hits: [], context, actions: pageActions() }).map(row => row.label)
+    const labels = () => PaletteRows.rows({ query: 'Open Processes', context, actions: pageActions() }).map(row => row.label)
     assert.notInclude(labels(), 'Open Processes')
     const remove = pageRegistry.registerKind({ id: 'processes', title: 'Processes', plugin: 'processes', multiple: false })
     try {
@@ -72,7 +78,7 @@ describe('command palette rows', () => {
   })
 
   it('finds a panel by the words its kind declares, not only its title (dogfood 2026-12-04 #10)', () => {
-    const keys = (query: string) => Palette.rows({ query, hits: [], context, actions: pageActions() }).map(row => row.key)
+    const keys = (query: string) => PaletteRows.rows({ query, context, actions: pageActions() }).map(row => row.key)
     const remove = pageRegistry.registerKind({ id: 'test.graph', title: 'VCS graph', plugin: 'test', keywords: 'jj git revisions commits' })
     try {
       for (const query of ['graph', 'revisions', 'commits', 'git']) assert.include(keys(query), 'action:panel.open:test.graph', query)
@@ -82,7 +88,7 @@ describe('command palette rows', () => {
   })
 
   it('leaves out a plugin’s Settings section while plugins.list reports its plugin off, and lists it before plugins.list answers', () => {
-    const labels = (query: string, over: Partial<PaletteContext>) => rowsOf({ query, hits: [], context: { ...context, ...over } }).map(row => row.label)
+    const labels = (query: string, over: Partial<PaletteContext>) => rowsOf({ query, context: { ...context, ...over } }).map(row => row.label)
     const remove = pageRegistry.registerSettingsSection({ plugin: 'memory', id: 'memory', title: 'Memory', group: 'harness' })
     try {
       assert.notInclude(labels('Settings: Memory', { pluginsLoaded: true, enabledPlugins: [] }), 'Settings: Memory')
@@ -97,9 +103,9 @@ describe('command palette rows', () => {
   })
 
   it('lists nothing before the shell actions arrive, and every row runs a declared page action', () => {
-    assert.deepStrictEqual(Palette.rows({ query: '', hits: [], context }), [])
+    assert.deepStrictEqual(PaletteRows.rows({ query: '', context }), [])
     const names = new Set(shellActions.map(action => action.name))
-    for (const row of rowsOf({ query: 'theme', hits: [], context })) {
+    for (const row of rowsOf({ query: 'theme', context })) {
       assert.strictEqual(row.action._tag, 'Page')
       if (row.action._tag === 'Page') assert.isTrue(names.has(row.action.name), row.action.name)
     }
@@ -107,7 +113,7 @@ describe('command palette rows', () => {
 
   it('offers sending and attaching only while the message box can take them', () => {
     const keys = (over: Partial<typeof context>, query = '') =>
-      rowsOf({ query, hits: [], context: { ...context, busy: false, pendingApproval: null, ...over } }).map(row => row.key)
+      rowsOf({ query, context: { ...context, busy: false, pendingApproval: null, ...over } }).map(row => row.key)
     assert.notInclude(keys({}), 'action:composer.send')
     assert.include(keys({ canSend: true }), 'action:composer.send')
     assert.notInclude(keys({ canAttach: true }), 'action:composer.pickfiles', 'attaching is listed for a query only')
@@ -118,24 +124,24 @@ describe('command palette rows', () => {
   it('offers the pending review decision, and nothing on a new thread', () => {
     const rows = rowsOf({
       query: '',
-      hits: [],
       context: { ...context, busy: false, pendingApproval: null, pendingReview: { reviewId: 'review-1' } },
     })
     assert.deepStrictEqual(
-      rows.slice(3).map(row => [row.key, row.label, row.action]),
+      rows.slice(0, 3).map(row => [row.key, row.label, row.action]),
       [
         ['action:review.accept', 'Accept review', { _tag: 'Page', name: 'review.accept', input: {} }],
         ['action:review.requestchanges', 'Request changes', { _tag: 'Page', name: 'review.requestchanges', input: {} }],
         ['action:review.reject', 'Reject review', { _tag: 'Page', name: 'review.reject', input: { confirm: true } }],
-        ['action:thread.holds', 'Archive holds', { _tag: 'Page', name: 'thread.holds', input: {} }],
-        ['action:shortcuts.open', 'Keyboard shortcuts', { _tag: 'Page', name: 'shortcuts.open', input: {} }],
-        ['action:island.discover', 'Open Discover', { _tag: 'Page', name: 'island.discover', input: {} }],
       ],
+    )
+    assert.deepStrictEqual(
+      rows.slice(-3).map(row => row.key),
+      ['action:thread.holds', 'action:shortcuts.open', 'action:island.discover'],
     )
   })
 
   it('leaves out approval and interrupt when no run waits on them', () => {
-    const rows = rowsOf({ query: '', hits: [], context: { ...context, busy: false, pendingApproval: null } })
+    const rows = rowsOf({ query: '', context: { ...context, busy: false, pendingApproval: null } })
     assert.notInclude(
       rows.map(row => row.key),
       'action:approval.approve',
@@ -147,45 +153,44 @@ describe('command palette rows', () => {
   })
 
   it('offers Retry only while the thread’s last turn failed (dogfood 2026-12-04 #5)', () => {
-    const keys = (runFailed: boolean) =>
-      rowsOf({ query: '', hits: [], context: { ...context, busy: false, pendingApproval: null, runFailed } }).map(row => row.key)
+    const keys = (runFailed: boolean) => rowsOf({ query: '', context: { ...context, busy: false, pendingApproval: null, runFailed } }).map(row => row.key)
     assert.notInclude(keys(false), 'action:run.retry')
     assert.include(keys(true), 'action:run.retry')
   })
 
   it('fuzzy-filters actions by label or keyword', () => {
-    const rows = rowsOf({ query: 'stop', hits: [], context })
+    const rows = rowsOf({ query: 'stop', context })
     assert.deepStrictEqual(
       rows.map(row => row.key),
       ['action:run.interrupt'],
     )
-    const settings = rowsOf({ query: 'sett', hits: [], context })
+    const settings = rowsOf({ query: 'sett', context })
     assert.deepStrictEqual(
       settings.map(row => row.key),
       ['action:settings.open', 'action:settings.tab', 'action:island.health', 'action:island.backup'],
     )
     // A registered Settings island is listed for a query naming it, and never at rest: the strip has enough tabs.
     assert.deepStrictEqual(
-      rowsOf({ query: 'backup', hits: [], context }).map(row => [row.key, row.label]),
+      rowsOf({ query: 'backup', context }).map(row => [row.key, row.label]),
       [['action:island.backup', 'Settings: Backup']],
     )
-    assert.deepStrictEqual(rowsOf({ query: 'dark', hits: [], context }).map(row => row.key)[0], 'action:theme.choose:dark')
+    assert.deepStrictEqual(rowsOf({ query: 'dark', context }).map(row => row.key)[0], 'action:theme.choose:dark')
   })
 
   it('finds a plugin’s own Settings section by name while its plugin is on, never at rest', () => {
     const remove = pageRegistry.registerSettingsSection({ plugin: 'members', id: 'members', title: 'Members', group: 'harness', keywords: 'roles invite' })
     try {
       assert.deepStrictEqual(
-        rowsOf({ query: 'members', hits: [], context }).map(row => [row.key, row.label, row.action]),
+        rowsOf({ query: 'members', context }).map(row => [row.key, row.label, row.action]),
         [['action:settings.section:plugin:members', 'Settings: Members', { _tag: 'Page', name: 'settings.section', input: { section: 'plugin:members' } }]],
       )
       assert.notInclude(
-        rowsOf({ query: '', hits: [], context }).map(row => row.key),
+        rowsOf({ query: '', context }).map(row => row.key),
         'action:settings.section:plugin:members',
       )
       const off = { ...context, pluginsLoaded: true, enabledPlugins: ['threads'] }
       assert.deepStrictEqual(
-        rowsOf({ query: 'members', hits: [], context: off }).map(row => row.key),
+        rowsOf({ query: 'members', context: off }).map(row => row.key),
         [],
       )
     } finally {
@@ -193,27 +198,41 @@ describe('command palette rows', () => {
     }
   })
 
-  it('lists threads from threads.search only while there is a query', () => {
-    const rows = rowsOf({ query: 'other thread', hits: [hit('t2', 'Other thread')], context: { ...context, composerOpen: false } })
+  it('lists what a plugin’s scope found under its title, each row running the page command the scope names', () => {
+    const rows = rowsOf({ query: 'other thread', scoped: threadRow('t2', 'Other thread', 'working'), context: { ...context, composerOpen: false } })
     assert.deepStrictEqual(
-      rows.map(row => row.key),
-      ['thread:t2'],
+      rows.map(row => [row.group, row.key, row.state]),
+      [['Threads', 'scope:threads.threads:t2', 'working']],
     )
-    assert.deepStrictEqual(rows[0]?.action, { _tag: 'Page', name: 'thread.open', input: { threadId: 't2', title: 'Other thread' } })
+    assert.deepStrictEqual(rows[0]?.action, { _tag: 'Page', name: 'thread.open', input: { threadId: 't2' } })
+  })
+
+  it('lists one scope alone in its tab, and the commands alone for `>`', () => {
+    const scoped = threadRow('t2', 'Other thread')
     assert.deepStrictEqual(
-      Palette.rows({ query: '', hits: [hit('t2', 'Other thread')], context }).filter(row => row.key.startsWith('thread:')),
-      [],
+      rowsOf({ query: '', scoped, scope: threadsScope.id, context }).map(row => row.key),
+      ['scope:threads.threads:t2'],
+      'the tab at rest lists its recent rows, no command',
+    )
+    const commands = rowsOf({ query: 'stop', scoped, scope: commandsOnly, context }).map(row => row.key)
+    assert.deepStrictEqual(commands, ['action:run.interrupt'])
+    assert.deepStrictEqual(
+      rowsOf({ query: '', scoped: { scopes: [], rows: {} }, scope: threadsScope.id, context })
+        .map(row => row.key)
+        .slice(0, 1),
+      ['action:approval.approve'],
+      'a tab whose plugin is off is no tab: Everything lists',
     )
   })
 
   it('wraps the highlight through every row', () => {
-    const rows = rowsOf({ query: '', hits: [], context: { ...context, busy: false, pendingApproval: null } })
-    assert.strictEqual(Palette.nextKey(rows, '', 1), 'action:thread.new')
-    assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', 1), 'action:picker.open')
-    assert.strictEqual(Palette.nextKey(rows, 'action:thread.holds', 1), 'action:shortcuts.open')
-    assert.strictEqual(Palette.nextKey(rows, 'action:shortcuts.open', 1), 'action:island.discover')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.discover', 1), 'action:thread.new')
-    assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', -1), 'action:island.discover')
+    const rows = rowsOf({ query: '', context: { ...context, busy: false, pendingApproval: null } })
+    assert.strictEqual(PaletteRows.nextKey(rows, '', 1), 'action:thread.new')
+    assert.strictEqual(PaletteRows.nextKey(rows, 'action:thread.new', 1), 'action:picker.open')
+    assert.strictEqual(PaletteRows.nextKey(rows, 'action:thread.holds', 1), 'action:shortcuts.open')
+    assert.strictEqual(PaletteRows.nextKey(rows, 'action:shortcuts.open', 1), 'action:island.discover')
+    assert.strictEqual(PaletteRows.nextKey(rows, 'action:island.discover', 1), 'action:thread.new')
+    assert.strictEqual(PaletteRows.nextKey(rows, 'action:thread.new', -1), 'action:island.discover')
   })
 })
 
@@ -246,22 +265,22 @@ describe('generated palette actions', () => {
   ]
 
   it('every exposed operation is a row once there is a query, after the curated actions and before the threads', () => {
-    const rows = rowsOf({ query: 'new', hits: [hit('t9', 'new ideas')], context, tools })
+    const rows = rowsOf({ query: 'new', scoped: threadRow('t9', 'new ideas'), context, tools })
     assert.deepStrictEqual(
       rows.filter(row => !row.key.startsWith('action:')).map(row => row.key),
-      ['thread:t9'],
+      ['scope:threads.threads:t9'],
     )
-    const notes = rowsOf({ query: 'notes', hits: [hit('t9', 'notes')], context, tools })
+    const notes = rowsOf({ query: 'notes', scoped: threadRow('t9', 'notes'), context, tools })
     // Curated actions the query happens to match stay first.
     const firstTool = notes.findIndex(row => row.key.startsWith('tool:'))
     assert.isTrue(notes.slice(0, firstTool).every(row => row.key.startsWith('action:')))
     assert.deepStrictEqual(
       notes.slice(firstTool).map(row => row.key),
-      ['tool:notes.add', 'tool:notes.remove', 'thread:t9'],
+      ['tool:notes.add', 'tool:notes.remove', 'scope:threads.threads:t9'],
     )
     assert.deepStrictEqual(notes[firstTool]?.action, { _tag: 'OpenTool', operation: 'notes.add' })
     assert.notInclude(
-      rowsOf({ query: '', hits: [], context, tools }).map(row => row.key),
+      rowsOf({ query: '', context, tools }).map(row => row.key),
       'tool:notes.add',
     )
   })
@@ -274,7 +293,7 @@ describe('generated palette actions', () => {
       tool('accounts.quota', {}, { title: 'Accounts: Quota', description: 'The plan quota and the usage it counts.' }),
     ]
     const operations = (query: string, threadId = 't1') =>
-      rowsOf({ query, hits: [], context: { ...context, threadId }, tools: catalogue })
+      rowsOf({ query, context: { ...context, threadId }, tools: catalogue })
         .filter(row => row.key.startsWith('tool:'))
         .map(row => row.key)
     // "usage" is Usage: Report; the other three only spell u-s-a-g-e out across their labels.
@@ -293,7 +312,7 @@ describe('generated palette actions', () => {
       tool('threads.rename', {}, { description: 'Rename a thread. Runs only when the user asked for it.' }),
     ]
     const operations = (query: string, threadId = 't1') =>
-      rowsOf({ query, hits: [], context: { ...context, threadId }, tools: rename }).filter(row => row.key.startsWith('tool:'))
+      rowsOf({ query, context: { ...context, threadId }, tools: rename }).filter(row => row.key.startsWith('tool:'))
     assert.deepInclude(operations('rename')[0], { key: 'tool:threads.rename', label: 'Threads: Rename', description: 'Rename a thread.' })
     assert.deepInclude(operations('code rename')[0], { key: 'tool:code.rename', label: 'Rename symbol', description: 'Rename a symbol.' })
     assert.strictEqual(operations('rename', '')[0]?.key, 'tool:code.rename')

@@ -2,14 +2,14 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeDialogHost } from '@maocode/ui-control/dialog'
 import { replayLog, type UiController } from '@maocode/ui-control'
 import { Effect } from 'effect'
-import type { ThreadSearchHit } from '@maocode/threads/contracts'
 import { createRegistry } from '@maocode/docklayout/ui/body'
 import { type ShellBodyRequirements, ShellLayout } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { makeShellActions, makeShellUpdate } from '../src/web/shell/shell-update.ts'
 import { islands } from '../src/web/effect-ui/islands.ts'
 import { pageActions } from '../src/web/shell-actions.ts'
-import { Palette, type PaletteContext } from '../src/web/views/palette.ts'
+import type { PaletteContext } from '../src/web/views/palette.ts'
+import { PaletteRows, type ScopedRows } from '../src/web/views/palette-rows.ts'
 import { type PaletteTool } from '../src/web/views/palette-tools.ts'
 import { type BoundPaletteRow, WebCommands } from '../src/web/ui-control/commands.ts'
 import { webPlaceOf, webUiSnapshot } from '../src/web/ui-control/snapshot.ts'
@@ -32,21 +32,21 @@ await Effect.runPromise(shellActions.load)
 const shell = makeShellUpdate({ registry, shellActions, dialogs: makeDialogHost() })
 const initial = (): ShellModel => shell.init('').model
 
-const hit = (id: string, title: string): ThreadSearchHit => ({
-  thread: {
-    id,
-    title,
-    project: null,
-    createdBy: { id: 'web-dev', kind: 'human', installation: null },
-    createdAt: 1,
-    updatedAt: 2,
-    archivedAt: null,
-    forkedFrom: null,
-    importedFrom: null,
-  },
-  snippet: `${title} snippet`,
-  matches: 1,
-})
+/** What a plugin's scope found for a query: the threads tab, one thread row. */
+const threadScoped: ScopedRows = {
+  scopes: [
+    {
+      _tag: 'PaletteScope',
+      plugin: 'threads',
+      id: 'threads.threads',
+      title: 'Threads',
+      rank: 10,
+      search: { operation: 'threads.search', input: { query: '{query}' }, list: 'hits', target: 'thread.id' },
+      open: { command: 'page.thread.open', input: { threadId: '{target}' } },
+    },
+  ],
+  rows: { 'threads.threads': [{ target: 'th-9', label: 'Release notes', detail: '', state: 'idle' }] },
+}
 
 const context: PaletteContext = {
   threadId: 't1',
@@ -75,12 +75,12 @@ const tool: PaletteTool = {
 
 /** Every shape of row the palette can list: at rest, with a query, with an operation, and with a thread hit. */
 const scenarios: ReadonlyArray<{ readonly label: string; readonly rows: ReadonlyArray<BoundPaletteRow> }> = [
-  { label: 'at rest', rows: WebCommands.rows(Palette.rows({ query: '', hits: [], context, actions: pageActions() })) },
-  { label: 'with a query', rows: WebCommands.rows(Palette.rows({ query: 'theme dark', hits: [], context, actions: pageActions() })) },
-  { label: 'with an operation', rows: WebCommands.rows(Palette.rows({ query: 'archive', hits: [], context, tools: [tool], actions: pageActions() })) },
+  { label: 'at rest', rows: WebCommands.rows(PaletteRows.rows({ query: '', context, actions: pageActions() })) },
+  { label: 'with a query', rows: WebCommands.rows(PaletteRows.rows({ query: 'theme dark', context, actions: pageActions() })) },
+  { label: 'with an operation', rows: WebCommands.rows(PaletteRows.rows({ query: 'archive', context, tools: [tool], actions: pageActions() })) },
   {
-    label: 'with a thread hit',
-    rows: WebCommands.rows(Palette.rows({ query: 'release', hits: [hit('th-9', 'Release notes')], context, actions: pageActions() })),
+    label: 'with a scope row',
+    rows: WebCommands.rows(PaletteRows.rows({ query: 'release', scoped: threadScoped, context, actions: pageActions() })),
   },
 ]
 

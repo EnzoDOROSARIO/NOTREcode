@@ -291,6 +291,32 @@ const PaletteScopeRecent = Schema.Struct({ ...PaletteScopeRows.fields, title: Sc
 /** A letter a typed `<prefix>:` narrows the palette with; `>` is the palette's own (commands only). */
 const PaletteScopePrefix = Schema.String.check(Schema.isPattern(/^[a-z]$/))
 
+/**
+ * A tab of the command palette (DSH's Everything / Threads / Messages / Files / Backlog): its rows come from the
+ * plugin's own queries, so the tab is there only while the plugin is on. `search` reads the rows for a typed query;
+ * `recent` lists rows under its title before anything is typed (Recent threads), in the Everything tab too. `facts`
+ * reads more fields for every row at once (`{targets}` in `input` is the list of their targets) and puts the row of its
+ * answer whose `match` field is the target under the row's `facts`; the first `state` template that fills is the word
+ * the row's mark draws (`working`, `waiting`, `failed`, `done`, `idle`). A pick runs the page command `open`, whose
+ * string values `{target}` are the row's target. `prefix` (`t` for `t:`) opens the tab from the query. `needsThread`:
+ * listed only while a thread tab is focused, as a file search that reads that thread's workspace.
+ */
+export const PaletteScope = Schema.TaggedStruct('PaletteScope', {
+  plugin: Schema.NonEmptyString,
+  id: Schema.NonEmptyString,
+  title: Schema.NonEmptyString,
+  prefix: Schema.optionalKey(PaletteScopePrefix),
+  /** Where its tab sits after Everything, and its rows in Everything, lowest first. */
+  rank: Schema.Number,
+  icon: Schema.optionalKey(Schema.String),
+  search: PaletteScopeRows,
+  recent: Schema.optionalKey(PaletteScopeRecent),
+  facts: Schema.optionalKey(Schema.Struct({ operation: Schema.NonEmptyString, input: JsonObject, list: Schema.optionalKey(FieldPath), match: FieldPath })),
+  state: Schema.optionalKey(MentionTemplates),
+  open: Schema.Struct({ command: CommandSource.fields.command, input: JsonObject }),
+  needsThread: Schema.optionalKey(Schema.Boolean),
+})
+
 /** A UI contribution as data: what `ui.contributions` lists, so the TUI and the palette can reflect it too. */
 export const UiContribution = Schema.Union([
   Schema.TaggedStruct('PanelKind', {
@@ -468,31 +494,7 @@ export const UiContribution = Schema.Union([
         : `mention source ${source.id} lists rows: name the field its token targets in target`,
     ),
   ),
-  /**
-   * A tab of the command palette (DSH's Everything / Threads / Messages / Files / Backlog): its rows come from the
-   * plugin's own queries, so the tab is there only while the plugin is on. `search` reads the rows for a typed query;
-   * `recent` lists rows under its title before anything is typed (Recent threads), in the Everything tab too. `facts`
-   * reads more fields for every row at once (`{targets}` in `input` is the list of their targets) and puts the row of its
-   * answer whose `match` field is the target under the row's `facts`; the first `state` template that fills is the word
-   * the row's mark draws (`working`, `waiting`, `failed`, `done`, `idle`). A pick runs the page command `open`, whose
-   * string values `{target}` are the row's target. `prefix` (`t` for `t:`) opens the tab from the query. `needsThread`:
-   * listed only while a thread tab is focused, as a file search that reads that thread's workspace.
-   */
-  Schema.TaggedStruct('PaletteScope', {
-    plugin: Schema.NonEmptyString,
-    id: Schema.NonEmptyString,
-    title: Schema.NonEmptyString,
-    prefix: Schema.optionalKey(PaletteScopePrefix),
-    /** Where its tab sits after Everything, and its rows in Everything, lowest first. */
-    rank: Schema.Number,
-    icon: Schema.optionalKey(Schema.String),
-    search: PaletteScopeRows,
-    recent: Schema.optionalKey(PaletteScopeRecent),
-    facts: Schema.optionalKey(Schema.Struct({ operation: Schema.NonEmptyString, input: JsonObject, list: Schema.optionalKey(FieldPath), match: FieldPath })),
-    state: Schema.optionalKey(MentionTemplates),
-    open: Schema.Struct({ command: CommandSource.fields.command, input: JsonObject }),
-    needsThread: Schema.optionalKey(Schema.Boolean),
-  }),
+  PaletteScope,
   Schema.TaggedStruct('PageCommand', {
     plugin: Schema.NonEmptyString,
     id: Schema.String.check(Schema.isPattern(/^page(\.[a-z][a-z0-9]*){2,}$/)),
@@ -522,7 +524,7 @@ export type ComposerCommand = Extract<UiContribution, { readonly _tag: 'Composer
 export type PageCommand = Extract<UiContribution, { readonly _tag: 'PageCommand' }>
 export type SettingsSection = Extract<UiContribution, { readonly _tag: 'SettingsSection' }>
 export type MentionSource = Extract<UiContribution, { readonly _tag: 'MentionSource' }>
-export type PaletteScope = Extract<UiContribution, { readonly _tag: 'PaletteScope' }>
+export type PaletteScope = typeof PaletteScope.Type
 export type MentionChip = typeof MentionChip.Type
 
 export const uiContributions = defineOperation({

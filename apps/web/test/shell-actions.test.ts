@@ -4,7 +4,8 @@ import { WebMcpBridge } from '@maocode/webmcp/bridge'
 import { Effect } from 'effect'
 import { pageRegistry as registry } from '../src/web/shell/page-registry.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
-import { loadShellActions, Palette } from '../src/web/views/palette.ts'
+import { loadShellActions } from '../src/web/views/palette.ts'
+import { PaletteRows } from '../src/web/views/palette-rows.ts'
 import { shellPageActions } from '../src/web/page-actions.ts'
 import { paletteless, type PaletteQuery, shellActions } from '../src/web/shell-actions.ts'
 import { ThreadPanelMessage, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
@@ -49,7 +50,7 @@ describe('shell actions: one list for the palette and WebMCP', () => {
       body: () => Promise.reject(new Error('Listing a panel must not load its body')),
     })
     try {
-      const rows = Palette.rows({ query: 'tasks', context: everything, hits: [], actions })
+      const rows = PaletteRows.rows({ query: 'tasks', context: everything, actions })
       const row = rows.find(row => row.label === 'Open Tasks')
       assert.deepStrictEqual(row?.action, { _tag: 'Page', name: 'panel.open', input: { kind: 'test.tasks' } })
       const opener = actions.find(action => action.name === 'panel.open')
@@ -58,7 +59,7 @@ describe('shell actions: one list for the palette and WebMCP', () => {
       ])
       remove()
       assert.notInclude(
-        Palette.rows({ query: 'tasks', context: everything, hits: [], actions }).map(row => row.label),
+        PaletteRows.rows({ query: 'tasks', context: everything, actions }).map(row => row.label),
         'Open Tasks',
       )
       const refused = opener?.run({ m: ShellMessage, model: withThread(''), input: { kind: 'test.tasks' }, correlationId: '' })
@@ -70,7 +71,7 @@ describe('shell actions: one list for the palette and WebMCP', () => {
 
   it('lists one opener per built-in: Processes once while its plugin owns the kind, Settings with its tab row', async () => {
     const actions = (await Effect.runPromise(loadShellActions))()
-    const labels = (query: string) => Palette.rows({ query, hits: [], context: everything, actions }).map(row => row.label)
+    const labels = (query: string) => PaletteRows.rows({ query, context: everything, actions }).map(row => row.label)
     // The generic opener lists the kind once the processes plugin registers it; no curated row duplicates it.
     const remove = registry.registerKind({ id: 'processes', title: 'Processes', plugin: 'processes', multiple: false })
     try {

@@ -51,6 +51,8 @@ export interface PaletteEntry<Input> {
   readonly input: Input
   /** Listed only while every word of the query starts one of the row's, so the resting list stays short. */
   readonly onQuery?: boolean
+  /** About what the focused thread can do now (approve, send, retry): listed first, under This thread, as Linear does. */
+  readonly contextual?: boolean
 }
 
 /** The palette's view of the page when it lists actions: its context and the query typed. */
@@ -508,6 +510,7 @@ const contributedAction = (command: PageCommand): ShellAction | undefined =>
                     keywords: row.keywords ?? '',
                     input: row.input,
                     onQuery: row.onQuery ?? false,
+                    contextual: actsOnThread(command),
                   })),
           }),
           contributed: { affects: [affectedBy[command.run._tag]], needsThread: actsOnThread(command) },
@@ -659,7 +662,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       if (pending === null || thread.runControl.runId === '') return "The focused thread's run waits on no approval."
       return [call.m.PaletteRan({ action: { _tag: 'Approve', runId: thread.runControl.runId, approval: pending.key, ...correlation(call) } })]
     },
-    palette: query => (query.pendingApproval === null ? [] : [{ label: 'Approve pending tool call', keywords: 'allow accept', input: empty }]),
+    palette: query =>
+      query.pendingApproval === null ? [] : [{ label: 'Approve pending tool call', keywords: 'allow accept', input: empty, contextual: true }],
   }),
   action({
     name: 'approval.reject',
@@ -674,7 +678,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       if (pending === null || thread.runControl.runId === '') return "The focused thread's run waits on no approval."
       return [call.m.PaletteRan({ action: { _tag: 'Reject', runId: thread.runControl.runId, approval: pending.key, ...correlation(call) } })]
     },
-    palette: query => (query.pendingApproval === null ? [] : [{ label: 'Reject pending tool call', keywords: 'deny decline', input: empty }]),
+    palette: query => (query.pendingApproval === null ? [] : [{ label: 'Reject pending tool call', keywords: 'deny decline', input: empty, contextual: true }]),
   }),
   action({
     name: 'review.accept',
@@ -682,7 +686,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     description: "Accepts the focused thread's open review, as the review card's Accept button does (its changes land). Run only when the user asked.",
     input: noInput,
     run: call => decide(call, 'accept', undefined),
-    palette: query => (query.pendingReview === null ? [] : [{ label: 'Accept review', keywords: 'approve merge land', input: empty }]),
+    palette: query => (query.pendingReview === null ? [] : [{ label: 'Accept review', keywords: 'approve merge land', input: empty, contextual: true }]),
   }),
   action({
     name: 'review.requestchanges',
@@ -691,7 +695,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       "Sends the focused thread's open review back with `text` (and its undelivered line comments), as the review card's Request changes button does. Run only when the user asked.",
     input: Schema.Struct({ text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(8000))) }),
     run: call => decide(call, 'changes', call.input.text),
-    palette: query => (query.pendingReview === null ? [] : [{ label: 'Request changes', keywords: 'review revise fix', input: empty }]),
+    palette: query => (query.pendingReview === null ? [] : [{ label: 'Request changes', keywords: 'review revise fix', input: empty, contextual: true }]),
   }),
   action({
     name: 'review.reject',
@@ -701,7 +705,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     input: Schema.Struct({ confirm: Schema.Literal(true), reason: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2000))) }),
     destructive: true,
     run: call => decide(call, 'reject', call.input.reason),
-    palette: query => (query.pendingReview === null ? [] : [{ label: 'Reject review', keywords: 'deny decline discard', input: { confirm: true } }]),
+    palette: query =>
+      query.pendingReview === null ? [] : [{ label: 'Reject review', keywords: 'deny decline discard', input: { confirm: true }, contextual: true }],
   }),
   action({
     name: 'composer.type',
@@ -871,7 +876,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         ThreadViewMessage.Submitted(correlation(call)),
       ])
     },
-    palette: query => (query.canSend ? [{ label: 'Send the message', keywords: 'submit post reply', input: empty }] : []),
+    palette: query => (query.canSend ? [{ label: 'Send the message', keywords: 'submit post reply', input: empty, contextual: true }] : []),
   }),
   action({
     name: 'composer.sendnow',
@@ -908,7 +913,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         ThreadViewMessage.SubmittedQueue(),
       ])
     },
-    palette: query => (query.canSend && query.busy ? [{ label: 'Queue the message for after this turn', keywords: 'queue later next turn', input: {} }] : []),
+    palette: query =>
+      query.canSend && query.busy ? [{ label: 'Queue the message for after this turn', keywords: 'queue later next turn', input: {}, contextual: true }] : [],
   }),
   action({
     name: 'composer.pickfiles',
@@ -1125,7 +1131,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       if (!thread.threadView.busy || thread.runControl.runId === '') return 'The focused thread runs no turn.'
       return [call.m.PaletteRan({ action: { _tag: 'Interrupt', runId: thread.runControl.runId, ...correlation(call) } })]
     },
-    palette: query => (query.busy && query.runId !== '' ? [{ label: 'Interrupt turn', keywords: 'stop cancel', input: empty }] : []),
+    palette: query => (query.busy && query.runId !== '' ? [{ label: 'Interrupt turn', keywords: 'stop cancel', input: empty, contextual: true }] : []),
   }),
   action({
     name: 'run.retry',
@@ -1144,7 +1150,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
         }),
       ]
     },
-    palette: query => (query.runFailed ? [{ label: 'Retry failed turn', keywords: 'again rerun error', input: empty }] : []),
+    palette: query => (query.runFailed ? [{ label: 'Retry failed turn', keywords: 'again rerun error', input: empty, contextual: true }] : []),
   }),
   action({
     name: 'theme.choose',

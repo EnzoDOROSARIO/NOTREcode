@@ -1,0 +1,167 @@
+import type { PaletteScope } from '@maocode/runtime-contracts/ui'
+import type { Schema } from 'effect'
+import { fuzzyRank } from '../fuzzy.ts'
+import type { PageActions, PaletteQuery, ShellAction } from '../shell-actions.ts'
+import type { PaletteContext, PaletteRow } from './palette.ts'
+import type { ScopeRow } from './palette-scopes.ts'
+import type { PaletteTool } from './palette-tools.ts'
+
+/**
+ * What the palette lists and in which keyboard order, in the palette's own chunk: the page's entry carries none of it.
+ */
+
+/** The headings of the palette's own rows; a scope's rows sit under its title, or its rows at rest under theirs. */
+const groups = { context: 'This thread', actions: 'Actions', tools: 'Operations' } as const
+
+/** Rows per scope in Everything: a glance; the scope's own tab lists all it read. */
+const everythingPerScope = 4
+
+const wordsStart = (query: string, text: string) => {
+  const words = text.toLowerCase().split(/[^a-z0-9]+/u)
+  return query
+    .toLowerCase()
+    .split(/[^a-z0-9]+/u)
+    .filter(part => part !== '')
+    .every(part => words.some(word => word.startsWith(part)))
+}
+
+/**
+ * The shell actions' rows for this context. A row marked `onQuery` (the theme switch, the profile picker) is listed
+ * only for a query whose every word starts one of its own ("dark", "theme", "profile"): a subsequence would offer
+ * "Theme: follow the system" for most queries, and the resting list stays short.
+ */
+const actionRows = (actions: ReadonlyArray<ShellAction>, query: PaletteQuery, queried: Readonly<Record<string, Schema.Json>>): ReadonlyArray<PaletteRow> =>
+  actions.flatMap(action =>
+    [...action.palette(query), ...(action.rows?.listed(query, queried[action.name]) ?? [])]
+      .filter(entry => entry.onQuery !== true || (query.query.trim() !== '' && wordsStart(query.query.trim(), `${entry.label} ${entry.keywords}`)))
+      .map(entry => ({
+        key: `action:${action.name}${entry.key === undefined ? '' : `:${entry.key}`}`,
+        label: entry.label,
+        description: entry.description ?? '',
+        keywords: entry.keywords,
+        action: { _tag: 'Page', name: action.name, input: entry.input },
+        group: entry.contextual === true ? groups.context : groups.actions,
+      })),
+  )
+
+const readableWords = (id: string) => id.replace(/([a-z0-9])([A-Z])/gu, '$1 $2').replace(/[._-]+/gu, ' ')
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+const toolTitle = (operation: string) =>
+  operation
+    .split('.')
+    .map(part => capitalize(readableWords(part)))
+    .join(': ')
+
+const toolDescription = (tool: PaletteTool): string => {
+  if (tool.description === tool.operation) return ''
+  const first = tool.description.split(/(?<=\.)\s+|\bRuns only when\b/iu)[0]?.trim() ?? ''
+  return first.length <= 120 ? first : `${first.slice(0, 117).replace(/\s+\S*$/u, '')}…`
+}
+
+const toolRows = (tools: ReadonlyArray<PaletteTool>): ReadonlyArray<PaletteRow> =>
+  tools.map(tool => ({
+    key: `tool:${tool.operation}`,
+    label: tool.title ?? toolTitle(tool.operation),
+    description: toolDescription(tool),
+    keywords: readableWords(tool.operation),
+    action: { _tag: 'OpenTool', operation: tool.operation },
+    group: groups.tools,
+  }))
+
+/**
+ * The tools a query names: a word of the query starts a word of the row's label or of its operation id, the id it
+ * matches exactly first. A description is a fallback for a word no label starts, not a way in for every row: the
+ * subsequence match that fills the mention surfaces lists every operation that spells a query out letter by letter.
+ */
+const rankTools = (rows: ReadonlyArray<PaletteRow>, query: string, inThread: boolean): ReadonlyArray<PaletteRow> => {
+  const normalized = readableWords(query).toLowerCase()
+  const rank = (row: PaletteRow) => {
+    if (row.keywords.toLowerCase() === normalized) return 3
+    if (!wordsStart(normalized, `${row.label} ${row.keywords}`)) return 0
+    return inThread && row.key.startsWith('tool:threads.') ? 2 : 1
+  }
+  const named = rows.filter(row => wordsStart(normalized, `${row.label} ${row.keywords}`))
+  if (named.length > 0) return [...named].sort((left, right) => rank(right) - rank(left))
+  return rows.filter(row => wordsStart(normalized, row.description))
+}
+
+/** A scope's `open` input with `{target}` filled in its strings: the page command a pick runs. */
+const openInput = (input: Readonly<Record<string, Schema.Json>>, target: string): Schema.Json =>
+  Object.fromEntries(Object.entries(input).map(([key, value]) => [key, typeof value === 'string' ? value.replaceAll('{target}', target) : value]))
+
+const scopeRows = (scope: PaletteScope, rows: ReadonlyArray<ScopeRow>, group: string): ReadonlyArray<PaletteRow> =>
+  rows.map(row => ({
+    key: `scope:${scope.id}:${row.target}`,
+    label: row.label,
+    description: row.detail,
+    keywords: '',
+    action: { _tag: 'Page', name: scope.open.command.replace(/^page\./u, ''), input: openInput(scope.open.input, row.target) },
+    group,
+    state: row.state,
+  }))
+
+/** What the scopes' last read answered: the scopes on offer and their rows by scope id. */
+export interface ScopedRows {
+  readonly scopes: ReadonlyArray<PaletteScope>
+  readonly rows: Readonly<Record<string, ReadonlyArray<ScopeRow>>>
+}
+
+const noScopes: ScopedRows = { scopes: [], rows: {} }
+
+/** Everything's tab, and the commands-only one a typed `>` opens; any other tab is a scope's id. */
+export const everything = ''
+export const commandsOnly = '>'
+
+/**
+ * The palette's rows and keyboard order, as Linear's command menu orders them: the commands about the focused thread
+ * first, then (at rest) each scope's recent rows (Recent threads, DSH's ⌘K) and the other actions; for a query the
+ * actions fuzzy-ranked, every exposed operation it names, then the first rows each scope found. A scope's tab lists that
+ * scope's rows alone; `>` lists the commands alone.
+ */
+export class PaletteRows {
+  static readonly rows = (input: {
+    readonly query: string
+    readonly context: PaletteContext
+    readonly tools?: ReadonlyArray<PaletteTool>
+    /** The shell actions (`shell-actions.ts`), once their chunk is here. */
+    readonly actions?: ReadonlyArray<ShellAction>
+    /** The answers of the commands' row queries read at this open, by action name. */
+    readonly queried?: Readonly<Record<string, Schema.Json>>
+    /** The scopes' rows for this query (`palette-scopes.ts`). */
+    readonly scoped?: ScopedRows
+    /** The tab: `everything`, `commandsOnly` or a scope's id. */
+    readonly scope?: string
+  }): ReadonlyArray<PaletteRow> => {
+    const query = input.query.trim()
+    const tab = input.scope ?? everything
+    const scoped = input.scoped ?? noScopes
+    const listed = (scope: PaletteScope, few: number) => {
+      const rows = (scoped.rows[scope.id] ?? []).slice(0, few)
+      return scopeRows(scope, rows, query === '' ? (scope.recent?.title ?? scope.title) : scope.title)
+    }
+    const chosen = scoped.scopes.find(scope => scope.id === tab)
+    if (chosen !== undefined) return listed(chosen, Number.POSITIVE_INFINITY)
+    const actions = fuzzyRank(
+      actionRows(input.actions ?? [], { ...input.context, query: input.query }, input.queried ?? {}),
+      query,
+      row => `${row.label} ${row.keywords}`,
+    )
+    // Linear's contextual commands first: what the focused thread can do now leads, whatever the query ranks.
+    const ordered = [...actions.filter(row => row.group === groups.context), ...actions.filter(row => row.group !== groups.context)]
+    const tools = query === '' ? [] : rankTools(toolRows(input.tools ?? []), query, input.context.threadId !== '')
+    if (tab === commandsOnly) return [...ordered, ...tools]
+    const scopes = scoped.scopes.flatMap(scope => listed(scope, everythingPerScope))
+    if (query !== '') return [...ordered, ...tools, ...scopes]
+    const context = ordered.filter(row => row.group === groups.context)
+    return [...context, ...scopes, ...ordered.filter(row => row.group !== groups.context)]
+  }
+
+  /** The key the next arrow press lands on, wrapping; empty when nothing is listed. */
+  static readonly nextKey = (rows: ReadonlyArray<PaletteRow>, active: string, delta: number): string => {
+    if (rows.length === 0) return ''
+    const current = rows.findIndex(row => row.key === active)
+    const index = current === -1 ? (delta > 0 ? 0 : rows.length - 1) : (current + delta + rows.length) % rows.length
+    return rows[index]?.key ?? ''
+  }
+}

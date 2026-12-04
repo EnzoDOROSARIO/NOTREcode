@@ -18,6 +18,33 @@ const scoreOf = (query: string, text: string): number | null => {
   return score
 }
 
+/**
+ * Where `query`'s characters land in `text`, as a list highlights them (Linear's command menu): each one at the next
+ * word start that has it, else its next occurrence; empty when `text` does not hold them all in order.
+ */
+export const fuzzyMatches = (query: string, text: string): ReadonlyArray<number> => {
+  const needle = query.trim().toLowerCase().replace(/\s+/gu, '')
+  const haystack = text.toLowerCase()
+  const found: Array<number> = []
+  let from = 0
+  for (const character of needle) {
+    let index = haystack.indexOf(character, from)
+    if (index < 0) return []
+    const previous = found.at(-1)
+    if (previous === undefined || index !== previous + 1) {
+      for (let start = index; start >= 0; start = haystack.indexOf(character, start + 1)) {
+        if (start === 0 || /\W/u.test(haystack.charAt(start - 1))) {
+          index = start
+          break
+        }
+      }
+    }
+    found.push(index)
+    from = index + 1
+  }
+  return found
+}
+
 /** The items whose text fuzzy-matches `query`, best match first; the input order holds for an empty query. */
 export const fuzzyRank = <Item>(items: ReadonlyArray<Item>, query: string, textOf: (item: Item) => string): ReadonlyArray<Item> => {
   if (query.trim() === '') return items

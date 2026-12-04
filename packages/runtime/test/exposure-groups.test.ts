@@ -217,6 +217,8 @@ const runtimeDispatch = (file: string, argument: string) =>
   // A plugin's page command (`PageCommand.run`): the operation its contribution names, checked on the server as any call.
   // Its `PageCommand.rows`: the query the palette reads for that command's rows, checked the same way.
   (file === 'apps/web/src/web/views/palette-component.ts' && argument === 'rows.operation') ||
+  // A palette tab (`PaletteScope`, `ui.contributions`): the query its plugin names for its rows, and the facts it reads.
+  (file === 'apps/web/src/web/views/palette-scopes.ts' && (argument === 'read.operation' || argument === 'facts.operation')) ||
   (file === 'apps/web/src/web/views/palette-tools-body.ts' && argument === 'request.operation') ||
   // A panel kind's count pill (`PanelKind.badge`): the query its plugin names, checked on the server as any call.
   // The new-thread start bar's host call: it forwards the operation its caller names to this server, or to a paired one

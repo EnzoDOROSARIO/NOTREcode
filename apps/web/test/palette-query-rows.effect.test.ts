@@ -7,8 +7,9 @@ import { budgetPageCommands } from '@maocode/budgets/ui-metadata'
 import { type PageCommand, UiContribution } from '@maocode/runtime-contracts/ui'
 import { Effect, Schema } from 'effect'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
-import { LoadTools, PaletteEvents, PaletteMessage, PaletteNoDeps, type PaletteProps, ReadRows, SearchThreads } from '../src/web/views/palette-component.ts'
-import { loadedShellActions, loadShellActions, Palette, type PaletteContext } from '../src/web/views/palette.ts'
+import { LoadTools, PaletteEvents, PaletteMessage, PaletteNoDeps, type PaletteProps, ReadRows, ReadScopes } from '../src/web/views/palette-component.ts'
+import { loadedShellActions, loadShellActions, type PaletteContext } from '../src/web/views/palette.ts'
+import { PaletteRows } from '../src/web/views/palette-rows.ts'
 
 /**
  * A page command's rows read from a query (`PageCommand.rows`, R13-G): one palette row per row its answer holds, as a
@@ -71,7 +72,7 @@ const answer = {
   ],
 }
 
-const noHits = PaletteMessage.FoundHits({ hits: [] })
+const noHits = (query: string) => PaletteMessage.ScopesFound({ query, read: { scopes: [], rows: {}, error: '' } })
 
 const pendingReads = (pending: ReadonlyArray<{ readonly command: { readonly name: string } }>) =>
   pending.filter(entry => entry.command.name === 'palette/ReadRows').length
@@ -80,7 +81,9 @@ const opened = (seed: Partial<PaletteProps> = {}) =>
   Effect.gen(function* () {
     yield* loadShellActions
     const s = yield* HtmlScene.make(PaletteNoDeps, props(seed))
-    s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] })).resolve(HtmlCommand.Focus, { found: true })
+    s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] }))
+      .resolve(HtmlCommand.Focus, { found: true })
+      .resolve(ReadScopes, noHits(seed.query ?? ''))
     return s
   })
 
@@ -102,11 +105,11 @@ describe('query-driven palette rows', () => {
         const deploy = (loadedShellActions() ?? []).find(action => action.name === 'fixture.deploy')
         assert.isUndefined(deploy?.rows?.read({ ...context, query: '' }), 'an empty query names no row query')
         // Even with an answer at hand, a query that names none of the keywords lists none of its rows.
-        const rows = Palette.rows({ query: '', hits: [], context, actions: loadedShellActions() ?? [], queried: { 'fixture.deploy': answer } })
+        const rows = PaletteRows.rows({ query: '', context, actions: loadedShellActions() ?? [], queried: { 'fixture.deploy': answer } })
         assert.isFalse(rows.some(row => row.key.startsWith('action:fixture.deploy:')))
         s.type(Locator.attr('id', 'palette-input'), 'zzz')
         s.check(current => assert.equal(pendingReads(current.pending), 0, 'a query that names no keyword reads nothing'))
-        s.resolve(SearchThreads, noHits)
+        s.resolve(ReadScopes, noHits(''))
       }),
     ),
   )
@@ -130,7 +133,7 @@ describe('query-driven palette rows', () => {
         s.click(Locator.attr('data-value', 'action:fixture.deploy:row:{"name":"gamma"}')).emitted(
           PaletteEvents.Ran({ command: { id: 'page.fixture.deploy', input: { name: 'gamma' } } }),
         )
-        s.resolve(SearchThreads, noHits)
+        s.resolve(ReadScopes, noHits(''))
       }),
     ),
   )
@@ -148,7 +151,7 @@ describe('query-driven palette rows', () => {
             .resolve(ReadRows, PaletteMessage.RowsRead({ name: 'fixture.deploy', answer }))
             .expect(Locator.attr('data-value', 'action:fixture.deploy:row:{"name":"alpha"}'))
             .toHaveText('Deploy alpha')
-            .resolve(SearchThreads, noHits),
+            .resolve(ReadScopes, noHits('')),
         ),
       )
     }),
@@ -159,7 +162,7 @@ describe('query-driven palette rows', () => {
       Effect.gen(function* () {
         const s = yield* opened({ query: 'ship' })
         s.expectHas(ReadRows.make({ name: 'fixture.deploy', operation: 'fixture.workspaces', input: { all: true } }))
-        s.resolve(ReadRows, PaletteMessage.RowsRead({ name: 'fixture.deploy', answer })).resolve(SearchThreads, noHits)
+        s.resolve(ReadRows, PaletteMessage.RowsRead({ name: 'fixture.deploy', answer }))
       }),
     ),
   )
@@ -190,7 +193,7 @@ describe("budgets' rows", () => {
         s.click(Locator.attr('data-value', 'action:budgets.resume:row:{"budgetId":"daily"}')).emitted(
           PaletteEvents.Ran({ command: { id: 'page.budgets.resume', input: { budgetId: 'daily' } } }),
         )
-        s.resolve(SearchThreads, noHits)
+        s.resolve(ReadScopes, noHits(''))
       }),
     ),
   )
