@@ -2,7 +2,7 @@
 
 Evidence and limits for order HH14: the cross-machine journey in
 [`acceptance/test/machine-handoff.system.test.ts`](../../../acceptance/test/machine-handoff.system.test.ts), run for real
-by the check [`fleet/machine-handoff`](../../src/checks/machine-handoff.ts) (`verification/src/checks/machine-handoff.ts`).
+by hand against a second machine (the periodic check `fleet/machine-handoff` was removed on 2026-12-04).
 
 ## What the journey is
 
@@ -52,15 +52,9 @@ MAOCODE_HANDOFF_EVIDENCE=verification/artifacts/machine-handoff/handoff.json \
 pnpm exec vitest run acceptance/test/machine-handoff.system.test.ts
 ```
 
-or, with the same facts discovered for you (probe, callback address from `$SSH_CLIENT`, node on the host):
-
-```sh
-MAOCODE_HANDOFF_TARGET=you@other-machine pnpm run verify:periodic --only fleet/machine-handoff
-```
-
 The target needs Node 22+ and `jj` on `PATH`, and must reach this machine at the address it sees in `$SSH_CLIENT`
-(`MAOCODE_HANDOFF_NODE` names another node binary, as `compute/ssh-real` does for its worker). The check writes the
-run's JSON under this directory and requires both directions to read `moved` with every gate true; commit that file with
+(`MAOCODE_HANDOFF_NODE` names another node binary, as `compute/ssh-real` does for its worker). The run writes its
+JSON to `MAOCODE_HANDOFF_EVIDENCE` and requires both directions to read `moved` with every gate true; commit that file with
 the change.
 
 ## Limits — what this does not prove today

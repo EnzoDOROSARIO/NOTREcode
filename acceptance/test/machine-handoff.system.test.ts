@@ -9,9 +9,7 @@ import { type LongRunning, run, spawnLongRunning, succeeded } from './support/pr
  *
  * Opt-in, on the pattern `plugins/compute/test/ssh.system.test.ts` set: `pnpm test:acceptance` never reaches a second
  * machine, so this file returns before it touches one. `MAOCODE_HANDOFF_TARGET` (user@host, key in the ssh agent) makes
- * it drive the whole journey, and the periodic check `fleet/machine-handoff`
- * (`verification/src/checks/machine-handoff.ts`, row HH1 of `plans/17-verification-debt.md`) probes the host, runs this
- * file and requires the evidence it writes to name both directions.
+ * it drive the whole journey; `MAOCODE_HANDOFF_EVIDENCE` names where it writes both directions' evidence.
  *
  * The two hosts must run different platforms. A pair of Linux workers is refused on purpose: it proves nothing about the
  * case-sensitivity and path semantics a real Mac ↔ Linux move has to survive, which is what this gate exists for.

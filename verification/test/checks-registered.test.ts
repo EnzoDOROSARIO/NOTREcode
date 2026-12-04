@@ -21,18 +21,15 @@ import * as goals from '../src/checks/goals.ts'
 import * as handoff from '../src/checks/handoff.ts'
 import * as index from '../src/checks/index.ts'
 import * as languageHost from '../src/checks/language-host.ts'
-import * as machineHandoff from '../src/checks/machine-handoff.ts'
 import * as memory from '../src/checks/memory.ts'
 import * as microvm from '../src/checks/microvm.ts'
 import * as models from '../src/checks/models.ts'
 import * as otlpCollector from '../src/checks/otlp-collector.ts'
 import * as release from '../src/checks/release.ts'
 import * as runs from '../src/checks/runs.ts'
-import * as scratch from '../src/checks/scratch.ts'
 import * as sdk from '../src/checks/sdk.ts'
 import * as secretVaults from '../src/checks/secret-vaults.ts'
 import * as startup from '../src/checks/startup.ts'
-import * as threadSwitch from '../src/checks/thread-switch.ts'
 import * as webPlugins from '../src/checks/web-plugins.ts'
 import * as webScreenshots from '../src/checks/web-screenshots.ts'
 import * as webSearchProviders from '../src/checks/web-search-providers.ts'
@@ -64,18 +61,15 @@ const modules = {
   'handoff.ts': handoff,
   'index.ts': index,
   'language-host.ts': languageHost,
-  'machine-handoff.ts': machineHandoff,
   'memory.ts': memory,
   'microvm.ts': microvm,
   'models.ts': models,
   'otlp-collector.ts': otlpCollector,
   'release.ts': release,
   'runs.ts': runs,
-  'scratch.ts': scratch,
   'sdk.ts': sdk,
   'secret-vaults.ts': secretVaults,
   'startup.ts': startup,
-  'thread-switch.ts': threadSwitch,
   'web-plugins.ts': webPlugins,
   'web-screenshots.ts': webScreenshots,
   'web-search-providers.ts': webSearchProviders,

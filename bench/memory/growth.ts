@@ -10,8 +10,7 @@ import { connectLocal } from '../../packages/sdk/src/index.ts'
  *   node --expose-gc bench/memory/growth.ts [--turns 40] [--baseline-round 10] [--max-growth-mb 8] [--json]
  *
  * `--expose-gc` is required: heap after GC is the metric, and a reading without a forced collection is noise. This is a
- * bench, not a unit test: it asserts on heap, never on wall time. `verification/src/checks/memory.ts` (`memory/growth`,
- * row MEM2) runs it as the slow periodic check.
+ * bench, not a unit test: it asserts on heap, never on wall time.
  */
 
 class MemoryGrowthUnsupported extends Schema.TaggedError<MemoryGrowthUnsupported>()('MemoryGrowthUnsupported', {
@@ -98,7 +97,7 @@ const program = Effect.gen(function* () {
   if (globalThis.gc === undefined)
     return yield* new MemoryGrowthUnsupported({
       message: 'heap-after-GC needs the V8 GC hook, which this run did not expose',
-      hint: 'Run `node --expose-gc bench/memory/growth.ts`; the periodic memory/growth check passes the flag for you.',
+      hint: 'Run `node --expose-gc bench/memory/growth.ts`.',
     })
   if (options.baselineRound < 1 || options.turns <= options.baselineRound)
     return yield* new MemoryGrowthUnsupported({

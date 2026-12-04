@@ -80,8 +80,7 @@ subscribe/unsubscribe cycles, then the heap after a forced GC at round 10 and ro
     node --expose-gc bench/memory/growth.ts --turns 40 --baseline-round 10 --max-growth-mb 8 --json
 
 `--expose-gc` is required: a reading without a forced collection is not evidence. The script prints one JSON line
-(`row: "MEM2"`, the two samples, `growthMb`, `verdict`), exits 1 above the bound, and never asserts on wall time. The slow
-periodic check `memory/growth` runs the same command (`verification/src/checks/memory.ts`). Measured on this machine:
+(`row: "MEM2"`, the two samples, `growthMb`, `verdict`), exits 1 above the bound, and never asserts on wall time. Measured on this machine:
 +1.2–1.3 MB over the 30 rounds, in about 9 s.
 
 ## Numbers

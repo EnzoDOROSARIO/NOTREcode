@@ -162,7 +162,7 @@ const run = Effect.fn('verify periodic')(function* (options: {
         '  pnpm run verify:periodic --only <id|prefix.*>   one check or one topic',
         '  pnpm run verify:periodic --dry                  what this machine would run or skip; runs nothing',
         '  pnpm run verify:periodic --all                  every check this machine can run, spending included',
-        '  … --skip-slow                                   leave out the slow ones (the browser smoke)',
+        '  … --skip-slow                                   leave out the slow ones',
       ].join('\n'),
     })
   const selected = checks.filter(check => matches(args.only, check.id) && !(args.skipSlow && check.slow === true))

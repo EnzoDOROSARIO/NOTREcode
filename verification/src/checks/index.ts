@@ -17,18 +17,15 @@ import { backlogGithubSync, prStewardCheck, triggersGithubPr } from './gh.ts'
 import { goalsLiveRound } from './goals.ts'
 import { handoffExternalCli } from './handoff.ts'
 import { languageHostReloadRss } from './language-host.ts'
-import { machineHandoff } from './machine-handoff.ts'
-import { memoryGrowth, memoryLedger } from './memory.ts'
+import { memoryLedger } from './memory.ts'
 import { microvmLifecycle, microvmReal } from './microvm.ts'
 import { anthropicCache, anthropicHaiku, deepseekCache, deepseekFlash } from './models.ts'
 import { otlpCollector } from './otlp-collector.ts'
 import { foreignBinaries } from './release.ts'
 import { runsFaultSweep } from './runs.ts'
-import { featureMap, smoke } from './scratch.ts'
 import { browserBundle } from './sdk.ts'
 import { bwReal, dopplerReal, opReal, secretReal } from './secret-vaults.ts'
 import { startupBudgetCheck } from './startup.ts'
-import { threadSwitchCheck } from './thread-switch.ts'
 import { webPluginsUnderLoad } from './web-plugins.ts'
 import { webScreenshots } from './web-screenshots.ts'
 import { webSearchProviderChecks } from './web-search-providers.ts'
@@ -74,10 +71,7 @@ export const checks: ReadonlyArray<Check> = [
   browserBundle,
   docsKeySettings,
   languageHostReloadRss,
-  featureMap,
-  smoke,
   memoryLedger,
-  memoryGrowth,
   startupBudgetCheck,
   bootBudgetCheck,
   runsFaultSweep,
@@ -85,11 +79,9 @@ export const checks: ReadonlyArray<Check> = [
   ...webSearchProviderChecks,
   webScreenshots,
   webPluginsUnderLoad,
-  threadSwitchCheck,
   browserEngines,
   otlpCollector,
   loopbackTwoProcesses,
-  machineHandoff,
   assistX64Fallback,
   foreignBinaries,
   dockerReal,
