@@ -75,6 +75,15 @@ export const descriptionNodes = <Msg>(h: Html.H<Msg>, text: string) =>
 /** An optional value's way back to its default, offered first: picking it takes the value out, so the plugin or the Schema decides again. */
 const unsetOption = { value: '', label: 'Default' }
 
+/** What a closed JSON disclosure says about its value: whether it is set, and how much it holds. */
+const jsonState = (value: Schema.Json): string => {
+  if (value === null) return 'Not set'
+  if (Array.isArray(value)) return value.length === 0 ? 'Empty' : `${value.length} ${value.length === 1 ? 'entry' : 'entries'}`
+  if (typeof value !== 'object') return 'Set'
+  const size = Object.keys(value).length
+  return size === 0 ? 'Empty' : `${size} ${size === 1 ? 'field' : 'fields'}`
+}
+
 const segmentedLimit = { choices: 4, characters: 20 }
 
 /** A literal as a person reads it: its annotation's title, else the value in words (`full-access` → Full access). */
@@ -269,15 +278,24 @@ const control = <Msg>(context: FieldContext<Msg>, shape: Shape, path: ReadonlyAr
         )
     }
     case 'json':
-      return h.textarea
-        .class(styles.json)
-        .attr('rows', '3')
-        .attr('id', context.idOf(path))
-        .attr('aria-label', `${label} (JSON)`)
-        .attr('aria-invalid', String(context.invalid))
-        .value(context.draftOf(path) ?? (value === null ? '' : JSON.stringify(value, null, 2)))
-        .on('input', ({ value: text }) => context.events.edited(path, text))
-        .on('change', ({ value: text }) => context.events.committed(path, text))
+      // VS Code's "Edit in settings.json": raw JSON is the way out for a shape no control draws, one closed line until
+      // asked for; a refused value opens it so the reason sits next to the text being fixed.
+      return h.details
+        .class(styles.jsonDisclosure)
+        .attr('data-json-disclosure', context.key)
+        .attr('open', context.invalid ? '' : undefined)
+        .children(
+          h.summary.class(styles.jsonSummary).children('Edit as JSON', h.span.class(styles.jsonState).children(jsonState(value))),
+          h.textarea
+            .class(styles.json)
+            .attr('rows', '3')
+            .attr('id', context.idOf(path))
+            .attr('aria-label', `${label} (JSON)`)
+            .attr('aria-invalid', String(context.invalid))
+            .value(context.draftOf(path) ?? (value === null ? '' : JSON.stringify(value, null, 2)))
+            .on('input', ({ value: text }) => context.events.edited(path, text))
+            .on('change', ({ value: text }) => context.events.committed(path, text)),
+        )
   }
 }
 

@@ -191,6 +191,28 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: a setting with no shape keeps its raw JSON behind a closed "Edit as JSON" disclosure (owner r17 #12)', () =>
+    Effect.gen(function* () {
+      const raw = info({ key: 'annotations.config', plugin: 'annotations', jsonSchema: jsonOf(Schema.Unknown) })
+      const plugins = [{ id: 'annotations', title: 'Annotations', description: '', settings: [raw] }]
+      const disclosure = Locator.attr('data-json-disclosure', 'annotations.config')
+      const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'annotations' })
+      s.resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: [setting({ key: 'annotations.config', plugin: 'annotations', value: null })] }))
+        .expect(Locator.inside(disclosure, Locator.tag('summary')))
+        .toHaveText('Edit as JSONNot set')
+        // Closed by default: a person sees one quiet line, never an empty textarea (r17-img12).
+        .expect(Locator.attr('open'))
+        .toBeAbsent()
+        .expect(Locator.inside(disclosure, Locator.tag('textarea')))
+        .toHaveCount(1)
+        // A refused value opens it, so the reason sits next to the text being fixed.
+        .change(Locator.attr('id', 'setting-annotations-config'), '{"a":1}')
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'annotations.config', message: 'Unknown key a' }))
+        .expect(disclosure)
+        .toHaveAttribute('open', '')
+    }),
+  )
+
   it.effect('scene: Settings › General draws a head per group, and a group draws its rows only once opened', () =>
     Effect.gen(function* () {
       const ids = ['alpha', 'beta', 'gamma']
