@@ -1251,7 +1251,15 @@ export const Timeline = TimelineDef.make({
         case 'Divider':
           return [h.p.key(item.key).class(styles.divider).attr('data-part', 'divider').children(dividerOf(item.at, model.now))]
         case 'Since':
-          return [h.p.key(item.key).class(styles.since).attr('data-part', 'since').attr('role', 'separator').children('Since you left')]
+          return [
+            h.p
+              .key(item.key)
+              .class(styles.since)
+              .attr('data-part', 'since')
+              .attr('data-seq', String(item.seq))
+              .attr('role', 'separator')
+              .children('Since you left'),
+          ]
         case 'Working':
           return [
             h.p

@@ -102,8 +102,11 @@ export const TimelineItem = Schema.Union([
    * above the thread's first message: `at` is that message's time, the view words it ("Today 21:40", "Dec 1, 09:12").
    */
   Schema.TaggedStruct('Divider', { key: Schema.String, at: Schema.Number }),
-  /** "Since you left": above the first message someone else posted after the reader last read the thread. */
-  Schema.TaggedStruct('Since', { key: Schema.String, at: Schema.Number }),
+  /**
+   * "Since you left": above the first message someone else posted after the reader last read the thread. `seq` is that
+   * place, so a plugin reading the line (a catch-up recap) starts where the line does.
+   */
+  Schema.TaggedStruct('Since', { key: Schema.String, at: Schema.Number, seq: Schema.Number }),
   /** The turn is running: "Working for 12s", from `since` (the message that started it), with the newest thinking line. */
   Schema.TaggedStruct('Working', { key: Schema.String, since: Schema.Number, thought: Schema.String }),
 ])
@@ -242,7 +245,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     if (isHuman) lastHumanAt = message.at
     if (!since && seenThrough > 0 && message.seq > seenThrough && message.author.id !== input.me) {
       since = true
-      items.push({ _tag: 'Since', key: 'since', at: message.at })
+      items.push({ _tag: 'Since', key: 'since', at: message.at, seq: seenThrough })
     }
     // Decided before this message becomes the one the next is measured against.
     const divided = needsDivider(previousAt, message.at)
