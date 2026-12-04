@@ -404,7 +404,13 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * lazily; the failed turn's Retry and the approval state ride the thread panel's own parts. The lander's machine reads
  * up to ~130 B more.
  */
-export const webBudgets = { entryGzipBytes: 58_950, initialGzipBytes: 361_000 } as const
+/*
+ * Entry 58 950 → 59 400 and initial 361 000 → 361 500 for the phone switcher's compact tabs (the layout, +71 B) and the
+ * rail's Undo toast: 59 234 and 361 182 B gz measured with the bundle-budget test on this Mac (Node 24). The toast's view
+ * loads with the first hide (`Component.lazy`, which took the entry from 59 322); the hidden view, its Undo message and
+ * the timer that ends it stay in the shell's Model and update, because the × that hides draws on the first frame.
+ */
+export const webBudgets = { entryGzipBytes: 59_400, initialGzipBytes: 361_500 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

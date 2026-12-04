@@ -34,7 +34,7 @@ import { bootShell, commandMessages, shellRegistry, until } from './fixtures/she
 const regions = {
   'shell.drawer': ['core:drawer'],
   'shell.scrim': ['core:scrim'],
-  'shell.notices': ['core:connection', 'core:webmcp'],
+  'shell.notices': ['core:connection', 'core:webmcp', 'core:rail-undo'],
   'shell.empty-main': ['core:new-thread'],
   'shell.rail-foot': ['core:install', 'core:theme', 'core:settings', 'core:connection'],
   'shell.phone-lead': ['core:drawer-button'],

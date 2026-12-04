@@ -82,6 +82,7 @@ const WebMcpStripChild = Component.lazy('WebMcpStrip', () => import('./webmcp-st
  */
 const PageDialogChild = Component.lazy('PageDialog', () => import('./page-dialog-view.ts').then(module => module.PageDialogView))
 const TipsHostChild = Component.lazy('TipsHost', () => import('./tips-host.ts').then(module => module.TipsHost))
+const RailUndo = Component.lazy('RailUndo', () => import('../views/rail-undo-toast.ts').then(module => module.RailUndo))
 const SettingsDialogChild = Component.lazy('SettingsDialog', () => import('./settings-dialog.ts').then(module => module.SettingsDialog))
 
 const identity = (message: ShellMessage) => message
@@ -96,6 +97,7 @@ const toPanels = (message: Parameters<typeof ShellMessage.GotPanelsMessage>[0]['
 const styles = {
   /** The thread list fills the panel it is drawn in: its host passes the column on. */
   threadListHost: css.class({ display: 'flex', flex: 1, flexDirection: 'column', minHeight: 0, minWidth: 0 }),
+  seat: css.class({ display: 'contents' }),
   settingsSubhead: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
   /**
    * What `shellStyles.main` puts on the work area's own children. Those are now a region's items, and a region and its
@@ -637,6 +639,13 @@ export const makeShellView = (options: ShellViewOptions) => {
                       ShellMessage.RetriedConnection(),
                     ),
                   'core:webmcp': () => webmcpStrip(h, model),
+                  // The notices region stretches its items across the page; the toast is fixed, so its seat takes no row.
+                  'core:rail-undo': () =>
+                    model.railUndo === null
+                      ? null
+                      : h.div
+                          .class(styles.seat)
+                          .children(RailUndo(h, { key: 'rail-undo', props: { title: model.railUndo.title }, onEmit: () => ShellMessage.UndidRailHide() })),
                 },
               }),
               layoutView(h, model.panels, {

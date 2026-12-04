@@ -63,6 +63,8 @@ export const ShellModel = Schema.Struct({
   connectionNow: Schema.Number,
   /** The connection came back after a drop: the bar says so for a moment, then fades. */
   reconnected: Schema.Boolean,
+  /** The view the rail's × just hid: a toast offers Undo for a few seconds (a mis-click one pixel off its icon). */
+  railUndo: Schema.NullOr(Schema.Struct({ panel: Schema.String, title: Schema.String })),
   webmcpRequested: Schema.Boolean,
   /** The tab's pairing, with the moment the server ends it (epoch ms), which the strip counts down to. */
   webmcpPairing: Schema.NullOr(Schema.Struct({ id: Schema.String, origin: Schema.String, participant: Schema.String, expiresAt: Schema.Number })),
@@ -175,6 +177,10 @@ export const ShellMessage = UiSchema.TaggedEnum({
   RetriedConnection: {},
   /** The "Connected again" moment ended: the bar goes away. */
   SettledReconnect: {},
+  /** The rail toast's Undo: the hidden view comes back (`page.rail.hide { hidden: false }`). */
+  UndidRailHide: {},
+  /** The rail toast's moment for `panel` ended. */
+  SettledRailUndo: { panel: Schema.String },
   WebMcpPairRequested: {},
   WebMcpPaired: { id: Schema.String, origin: Schema.String, participant: Schema.String, expiresAt: Schema.Number },
   /** The strip's own controls: they move shell state so a page command, a click and a driver reach the same update. */

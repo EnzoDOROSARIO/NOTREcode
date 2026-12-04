@@ -268,6 +268,10 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       Subscription.make('reconnected', model.reconnected, on =>
         on ? Stream.fromEffect(Effect.as(Effect.sleep('2200 millis'), ShellMessage.SettledReconnect())) : Stream.empty,
       ),
+      // The rail's Undo toast stays six seconds, then goes; a newer hide starts its own.
+      Subscription.make('rail-undo', model.railUndo?.panel ?? '', panel =>
+        panel === '' ? Stream.empty : Stream.fromEffect(Effect.as(Effect.sleep('6 seconds'), ShellMessage.SettledRailUndo({ panel }))),
+      ),
       Subscription.make('url', urlChanges),
       Subscription.make(
         'page-dialog',

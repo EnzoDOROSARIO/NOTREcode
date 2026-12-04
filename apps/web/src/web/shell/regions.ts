@@ -68,6 +68,7 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.scrim, 'core:scrim', 100),
   coreItem(ShellRegions.notices, 'core:connection', 100),
   coreItem(ShellRegions.notices, 'core:webmcp', 200),
+  coreItem(ShellRegions.notices, 'core:rail-undo', 300),
   coreItem(ShellRegions.emptyMain, 'core:new-thread', 100),
   // The left rail's foot, one item per control. The plugins' launchers take the ranks between: the backlog's Board 100,
   // the inbox's Notifications 300, WebMCP's Pair 400 (each plugin's `ui-metadata.ts`).

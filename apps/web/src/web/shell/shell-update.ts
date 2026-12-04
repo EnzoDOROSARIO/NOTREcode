@@ -19,6 +19,7 @@ import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sectio
 import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-layout.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { ShellRead } from './shell-read.ts'
+import { pageRegistry as registry } from './page-registry.ts'
 import { TabMenu } from './tab-menu.ts'
 import { ThemePart } from './theme-part.ts'
 import { showThread, type ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPart } from './thread/thread-panel-part.ts'
@@ -99,6 +100,13 @@ const StepHistory = Command.make('StepHistory', { args: { delta: Schema.Number }
 const PromptInstall = Command.make('PromptInstall', { args: {} }, () => Effect.map(promptInstall, outcome => ShellMessage.AnsweredInstall({ outcome })))
 
 const toPanels = (message: LayoutMessage) => ShellMessage.GotPanelsMessage({ message })
+
+/** A rail view's name as its tab says it: the thread's title, the panel's own, else its kind's. */
+const railTitle = (model: ShellModel, id: string): string => {
+  const panel = model.panels.layout.panels[id]
+  if (panel === undefined) return 'The view'
+  return ShellRead.panelTitle(model, panel) ?? panel.title ?? registry.kind(panel.kind)?.title ?? panel.kind
+}
 
 /** A thread tab to open: the new-thread page or a thread, in the focused tab (`replace`) or a given one (`panel`). */
 interface ThreadPanelOpening {
@@ -486,6 +494,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, nextAttempt: null }, [model.status === 'closed' ? ReloadPage.make() : RetryConnection.make()])
       case 'SettledReconnect':
         return step({ ...model, reconnected: false })
+      case 'UndidRailHide':
+        return model.railUndo === null
+          ? step(model)
+          : runCommand({ ...model, railUndo: null }, { id: pageCommandId('rail.hide'), input: { panel: model.railUndo.panel, hidden: false } })
+      case 'SettledRailUndo':
+        return step(model.railUndo?.panel === message.panel ? { ...model, railUndo: null } : model)
       case 'ReceivedThreadTitles':
         return step({ ...model, threadTitles: message.threads })
       // The browser landed on another URL: Back, Forward, a reload, a link. The page follows the address bar.
@@ -720,6 +734,12 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           return runCommand({ ...model, panels: closed.model }, { id: pageCommandId('rail.organize'), input: { side: message.message.side } })
         }
         const next = layout.layoutUpdate(model.panels, message.message)
+        const edited = message.message
+        // A view hidden from the rail leaves a toast with Undo (DSH and Linear undo a removal instead of asking first).
+        const railUndo =
+          edited._tag === 'EditedRail' && edited.edit._tag === 'SetHidden' && edited.edit.hidden
+            ? { panel: edited.edit.panel, title: railTitle(model, edited.edit.panel) }
+            : model.railUndo
         // The tab menu's submenu goes with the menu it was open in.
         const submenu = TabMenu.openFor(next.model.menu) === TabMenu.openFor(model.panels.menu) ? model.tabSubmenu : ''
         // The phone's menu makes way for a panel an island in it opened (the inbox bell's rows), as a row's command does.
@@ -728,7 +748,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
             .map(group => group.active)
             .join(' ')
         const opened = message.message._tag === 'BodyEmitted' && shown(next.model) !== shown(model.panels)
-        return step({ ...model, panels: next.model, tabSubmenu: submenu, sidebarOpen: opened ? false : model.sidebarOpen }, lifted(next.commands, toPanels))
+        return step(
+          { ...model, panels: next.model, tabSubmenu: submenu, sidebarOpen: opened ? false : model.sidebarOpen, railUndo },
+          lifted(next.commands, toPanels),
+        )
       }
       case 'RanTabMenu': {
         // The caret goes back to the tab first; a command that moves it (a closed tab, an edited title) runs after.
@@ -856,6 +879,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       nextAttempt: null,
       connectionNow: 0,
       reconnected: false,
+      railUndo: null,
       webmcpRequested: false,
       webmcpPairing: null,
       webmcpError: '',
