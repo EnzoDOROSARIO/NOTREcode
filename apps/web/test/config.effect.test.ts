@@ -5,6 +5,9 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { EffectiveSetting, ImportResult, SettingInfo } from '@maocode/config/contracts'
+import { SecretReference } from '@maocode/runtime-contracts/secret-reference'
+import { settingControlSlot } from '@maocode/runtime-contracts/ui'
+import { pageSlots } from '@maocode/web-plugin/page-sources'
 import { Effect, Schema } from 'effect'
 import { ConfigMessage, ConfigNoDeps, ExportConfig, ImportConfig, LoadConfig, SetConfigValue, UnsetConfigValue } from '../src/web/views/config-component.ts'
 
@@ -503,7 +506,7 @@ describe('Settings › Config on Effect UI', () => {
   it.effect('story: export rides one Command, and an import is previewed before it is applied', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(ConfigNoDeps, every)
-      assert.deepStrictEqual(s.subscriptions, ['configChanges'])
+      assert.deepStrictEqual(s.subscriptions, ['configChanges', 'registry'])
       s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
         .send(ConfigMessage.Export())
         .expectExact(ExportConfig)
@@ -520,4 +523,43 @@ describe('Settings › Config on Effect UI', () => {
         .resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
     }),
   )
+  describe('a field of a format a plugin draws (SettingControl)', () => {
+    const apiKey = info({ key: 'x.apiKey', jsonSchema: jsonOf(Schema.optional(SecretReference)), hasDefault: false })
+    const apiKeyValue = setting({ key: 'x.apiKey', value: 'secret:BRAVE', modified: true, source: 'installation' })
+    const registry = (items: ReadonlyArray<{ readonly id: string }>) =>
+      pageSlots.provide({
+        ordered: slot => (slot === settingControlSlot('secret-ref') ? items : []),
+        load: () => Promise.resolve(undefined),
+        version: () => items.length,
+        subscribe: () => () => undefined,
+      })
+
+    it.effect('scene: draws the contributed control in place of the secret: field', () =>
+      Effect.gen(function* () {
+        registry([{ id: 'secrets.reference' }])
+        const s = yield* HtmlScene.make(ConfigNoDeps, every)
+        s.resolve(LoadConfig, loaded({ infos: [apiKey], values: [apiKeyValue] }))
+          .click(Locator.attr('id', 'config-group-x'))
+          .expect(Locator.attr('data-setting-control', 'x.apiKey'))
+          .toExist()
+          .expect(Locator.attr('data-slot-item', 'secrets.reference'))
+          .toExist()
+          .expect(Locator.attr('id', 'setting-x-apiKey'))
+          .toBeAbsent()
+      }).pipe(Effect.ensuring(Effect.sync(() => registry([])))),
+    )
+
+    it.effect('scene: with no plugin drawing the format, the field is text behind a secret: prefix', () =>
+      Effect.gen(function* () {
+        registry([])
+        const s = yield* HtmlScene.make(ConfigNoDeps, every)
+        s.resolve(LoadConfig, loaded({ infos: [apiKey], values: [apiKeyValue] }))
+          .click(Locator.attr('id', 'config-group-x'))
+          .expect(Locator.attr('data-setting-control', 'x.apiKey'))
+          .toBeAbsent()
+          .expect(Locator.attr('id', 'setting-x-apiKey'))
+          .toHaveValue('BRAVE')
+      }),
+    )
+  })
 })

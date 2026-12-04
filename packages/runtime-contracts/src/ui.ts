@@ -70,7 +70,15 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
   { name: 'timeline.turn.footer', params: ['threadId', 'runId'], what: 'Under a finished turn.' },
   { name: 'timeline.rail.meta', params: ['threadId', 'at'], what: "A turn rail mark's card, beside the turn's kind." },
   { name: 'markdown.inline:<scheme>', params: ['threadId', 'value'], what: 'A `<scheme>:<value>` token inside a message line (inline).' },
+  {
+    name: 'setting.control:<format>',
+    params: ['setting', 'label', 'value'],
+    what: 'A settings field whose Schema carries that format (contribute a SettingControl, not a SlotItem).',
+  },
 ]
+
+/** The slot a `SettingControl` of `format` registers in: what the settings form looks up for a field of that format. */
+export const settingControlSlot = (format: string) => `setting.control:${format}`
 
 /**
  * Where a contribution's code comes from. `Builtin`: a module the page already knows by id (first-party plugins
@@ -369,6 +377,19 @@ export const UiContribution = Schema.Union([
     icon: Schema.optionalKey(Schema.String),
     ...Ordering,
     source: Schema.Union([...sources, CommandSource]),
+  }),
+  /**
+   * The control a settings form draws for every field whose JSON Schema carries `format` (`secret-ref`), in any
+   * plugin's settings, instead of its default text field: the secrets plugin's alias picker. The page draws the
+   * `source` with `{ setting, label, value }` (`value` as JSON text) as `IslandParams`, and the control reports a pick
+   * with `IslandEvents.SettingChanged`. With the contributing plugin off the field falls back to the default control.
+   */
+  Schema.TaggedStruct('SettingControl', {
+    plugin: Schema.NonEmptyString,
+    id: Schema.NonEmptyString,
+    format: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/)),
+    title: Schema.optionalKey(Schema.String),
+    source: UiSource,
   }),
   /**
    * One page of Settings (DSH's settings shell): listed only while its plugin is on, under `group` (`harness`: about

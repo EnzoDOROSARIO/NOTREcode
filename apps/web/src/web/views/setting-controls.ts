@@ -1,6 +1,10 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
+import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
+import { settingControlSlot } from '@maocode/runtime-contracts/ui'
+import { pageSlots } from '@maocode/web-plugin/page-sources'
 import { PanelParts } from '@maocode/web-plugin/panel'
+import { slotItems } from '@maocode/web-plugin/slot-items'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import type { Schema } from 'effect'
 import { SettingsGroups } from '../settings-groups.ts'
@@ -38,7 +42,8 @@ interface FieldContext<Msg> {
   readonly events: FieldEvents<Msg>
 }
 
-type Control<Msg> = View.ElementBuilder<Msg, never, any, any>
+// `any` requirements: a contributed control is a plugin's lazy child, whose services the page provides.
+type Control<Msg> = View.ElementBuilder<Msg, any, any, any>
 
 const switchView = <Msg>(context: FieldContext<Msg>, path: ReadonlyArray<string>, checked: boolean, label: string, text: string): Control<Msg> => {
   const h = context.h
@@ -161,6 +166,7 @@ const control = <Msg>(
       )
     }
     case 'string':
+      if (shape.secret && pageSlots.ordered(settingControlSlot(secretReferenceFormat)).length > 0) return contributedControl(context, path, label, value)
       if (shape.secret) {
         const text = typeof value === 'string' ? value : ''
         return h.div.class(styles.secret).children(
@@ -309,6 +315,27 @@ const control = <Msg>(
             .on('change', ({ value: text }) => context.events.committed(path, text)),
         )
   }
+}
+
+/**
+ * The control a plugin contributes for a format (`SettingControl`, the secrets plugin's alias picker): only its first
+ * item draws, handed the setting and its value, and its `SettingChanged` is the field's edit. While no plugin draws the
+ * format (the secrets plugin off) the field keeps the default control.
+ */
+const contributedControl = <Msg>(context: FieldContext<Msg>, path: ReadonlyArray<string>, label: string, value: Schema.Json): Control<Msg> => {
+  return context.h.div
+    .class(styles.grow)
+    .attr('data-setting-control', [context.key, ...path].join('/'))
+    .children(
+      slotItems(context.h, {
+        // The slot `settingControlSlot` names, written out so the slot catalog's check finds where it is drawn.
+        slot: `setting.control:${secretReferenceFormat}`,
+        key: context.idOf(path),
+        params: { setting: [context.key, ...path].join('.'), label, value: JSON.stringify(value) },
+        onEmit: event =>
+          event._tag !== 'SettingChanged' ? undefined : event.value === null ? context.events.unset(path) : context.events.set(path, event.value),
+      }).slice(0, 1),
+    )
 }
 
 /**

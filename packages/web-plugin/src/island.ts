@@ -52,6 +52,8 @@ export const IslandEvents = UiSchema.TaggedEnum({
    * the page applies a preset once per owner and preset on a browser, so a later rearrangement is not undone.
    */
   LookAsked: { owner: Schema.String, theme: Schema.NullOr(Schema.String), layout: Schema.NullOr(Schema.String) },
+  /** A `SettingControl` picked the field's next value (`secret:BRAVE`); `null` takes it back out, to its default. */
+  SettingChanged: { value: Schema.Json },
 })
 export type IslandEvents = typeof IslandEvents.Type
 

@@ -16,6 +16,7 @@ import {
 } from '@maocode/config/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { iconMasks } from '@maocode/web-plugin/icons'
+import { registryVersions } from '@maocode/web-plugin/slot-items'
 import { classes, inlineError, settingsNote, settingsPanel } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
@@ -61,6 +62,8 @@ export const ConfigMessage = UiSchema.TaggedEnum({
   Apply: {},
   /** Another client (the CLI over the transport, an agent) wrote a setting: read them all again. */
   Changed: {},
+  /** Plugin UI registered or left: a field a plugin draws (`SettingControl`) draws with its control, or without it. */
+  RegistryChanged: { version: Schema.Number },
 })
 export type ConfigMessage = typeof ConfigMessage.Type
 
@@ -174,6 +177,8 @@ const ConfigModel = Schema.Struct({
   importText: Schema.String,
   preview: Schema.NullOr(ImportResult),
   error: Schema.String,
+  /** The page registry's version the form last drew with. */
+  registry: Schema.Number,
 })
 type ConfigModel = typeof ConfigModel.Type
 
@@ -775,6 +780,7 @@ export const ConfigNoDeps = ConfigDef.make({
       importText: '',
       preview: null,
       error: '',
+      registry: 0,
     }).run(LoadConfig.make()),
   update: {
     Loaded: ($, { plugins, settings }) =>
@@ -813,6 +819,7 @@ export const ConfigNoDeps = ConfigDef.make({
     Previewed: ($, { result }) => $.evolve({ preview: result, error: '' }).run(...(result.applied ? [LoadConfig.make()] : [])),
     Apply: $ => $.run(ImportConfig.make({ text: $.model.importText, apply: true })),
     Changed: $ => $.run(LoadConfig.make()),
+    RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
     Failed: ($, { message }) => $.evolve({ error: message }),
   },
   subscriptions: () => [
@@ -824,6 +831,7 @@ export const ConfigNoDeps = ConfigDef.make({
         Stream.catch(() => Stream.empty),
       ),
     ),
+    Subscription.make('registry', registryVersions.pipe(Stream.map(version => ConfigMessage.RegistryChanged({ version })))),
   ],
   view: (h, model) => {
     const props = h.props

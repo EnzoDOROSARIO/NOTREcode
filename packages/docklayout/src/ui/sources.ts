@@ -7,7 +7,7 @@ import type { PluginModuleEffectUi } from '@maocode/web-plugin/module'
 import { PluginUrl } from '@maocode/web-plugin/url'
 import type { DialogBusy, DialogDecision, DialogHost, DialogRequest } from '@maocode/ui-control/dialog'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
-import { type UiContribution, uiModule, UiModuleUnavailable, type UiSource } from '@maocode/runtime-contracts/ui'
+import { settingControlSlot, type UiContribution, uiModule, UiModuleUnavailable, type UiSource } from '@maocode/runtime-contracts/ui'
 import type { Invoke } from '../store.ts'
 import { type Body, type PanelKind, type Registry, type SlotItem, settingsSectionSlot } from './body.ts'
 import { decodeFrameRequest, encodeFrameReply, type FrameReply, type FrameTheme } from './frame-protocol.ts'
@@ -455,6 +455,19 @@ const registerContributions = <R>(options: {
     if (entry._tag === 'ToolView') return [options.registry.registerToolView(entry)]
     if (entry._tag === 'SlotItem') return [options.registry.registerSlotItem(itemOf(entry))]
     if (entry._tag === 'PageCommand') return [options.registry.registerPageCommand(entry)]
+    if (entry._tag === 'SettingControl')
+      return [
+        options.registry.registerSlotItem(
+          itemOf({
+            _tag: 'SlotItem',
+            plugin: entry.plugin,
+            slot: settingControlSlot(entry.format),
+            id: entry.id,
+            title: entry.title ?? entry.id,
+            source: entry.source,
+          }),
+        ),
+      ]
     if (entry._tag === 'SettingsSection') {
       const { _tag, source, ...section } = entry
       // A row that only opens a panel draws nothing in Settings.

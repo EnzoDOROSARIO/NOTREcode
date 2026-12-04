@@ -3,7 +3,7 @@ import { describe, expect, it } from '@effect/vitest'
 import { definePlugin, makeKernel } from '@maocode/kernel'
 import { IslandParams } from '@maocode/web-plugin'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { contributeUi, uiContributions, UiContribution } from '@maocode/runtime-contracts/ui'
+import { contributeUi, settingControlSlot, uiContributions, UiContribution } from '@maocode/runtime-contracts/ui'
 import { documentVersion, emptyLayout, type Layout, Layouts } from '../src/layout/index.ts'
 import { layoutPlugin } from '../src/plugin.ts'
 import type { Invoke } from '../src/store.ts'
@@ -159,6 +159,24 @@ describe('plugin UI sources on the Effect UI registry', () => {
     sync([view('Renamed')], [['graph', '2']])
     expect(registry.kind('graph.view')?.title).toBe('Renamed')
     expect(registry.slotItems('rail.end')).toEqual([])
+  })
+
+  it("registers a SettingControl as an item of its format's setting.control slot, and drops it with its plugin", () => {
+    const registry = createRegistry<IslandParams>()
+    const control: UiContribution = {
+      _tag: 'SettingControl',
+      plugin: 'secrets',
+      id: 'secrets.reference',
+      format: 'secret-ref',
+      title: 'Secret',
+      source: { _tag: 'Builtin', id: 'secret-control' },
+    }
+    expect(Schema.decodeUnknownSync(UiContribution)(control)).toEqual(control)
+    const dispose = PluginUi.registerContributions({ registry, entries: [control], builtins: {}, invoke: () => Effect.die('unused') })
+    expect(registry.slotItems(settingControlSlot('secret-ref')).map(item => [item.plugin, item.id])).toEqual([['secrets', 'secrets.reference']])
+    expect(registry.slotItems(settingControlSlot('path'))).toEqual([])
+    dispose()
+    expect(registry.slotItems(settingControlSlot('secret-ref'))).toEqual([])
   })
 
   it('refuses a built-in or an island the page does not have, naming the update', async () => {
