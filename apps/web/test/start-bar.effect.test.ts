@@ -1,3 +1,4 @@
+import { HtmlCommand } from '@effect/ui/html'
 import { Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
@@ -46,7 +47,12 @@ describe('the new-thread start bar', () => {
         .expectExact(Remember.make({ project: '/srv/app', host: 'worker-b', mode: 'workspace', base: 'release' }))
         .resolve(Remember, StartBarMessage.Remembered({ error: '' }))
       assert.isFalse(s.model.whereOpen)
+      // A machine picked from its menu closes it and gives the focus back to the chip.
+      s.send(StartBarMessage.ToggledHost({ open: true }))
+      assert.isTrue(s.model.hostOpen)
       s.send(StartBarMessage.Picked({ value: 'host:' })).emitted(StartBarEvents.ChoseHost({ host: '' }))
+      assert.isFalse(s.model.hostOpen)
+      s.resolve(HtmlCommand.Focus, { found: true })
     }),
   )
 })

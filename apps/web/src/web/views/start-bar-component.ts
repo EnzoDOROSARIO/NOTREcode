@@ -1,6 +1,6 @@
 import { Command, Component, UiSchema } from '@effect/ui'
-import { Html } from '@effect/ui/html'
-import { Combobox } from '@effect/ui-kit'
+import { Html, HtmlCommand } from '@effect/ui/html'
+import { Combobox, Menu } from '@effect/ui-kit'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { Effect, Schema } from 'effect'
 import { classes, truncate } from '../design/common.ts'
@@ -50,6 +50,7 @@ export const StartBarMessage = UiSchema.TaggedEnum({
   Typed: { value: Schema.String },
   Picked: { value: Schema.String },
   Remembered: { error: Schema.String },
+  Focused: {},
 })
 
 /** The project's start options, on this machine or through the paired server; `null` where no workspace plugin answers. */
@@ -220,6 +221,8 @@ const StartBarModel = Schema.Struct({
 })
 type StartBarModel = typeof StartBarModel.Type
 
+const HostChip = Html.ref('StartBarHostChip', 'button')
+
 const StartBarDef = Html.component({ name: 'StartBar', props: StartBarProps, model: StartBarModel, message: StartBarMessage, events: StartBarEvents })
 
 /** jj calls it a workspace, git a worktree: the label follows the repository, as t3code's and DSH's do. */
@@ -280,10 +283,15 @@ export const StartBarNoDeps = StartBarDef.make({
     },
     LoadedHosts: ($, { hosts }) => $.evolve({ hosts }),
     ToggledWhere: ($, { open }) => $.evolve({ whereOpen: open, query: '', error: '' }),
-    ToggledHost: ($, { open }) => $.evolve({ hostOpen: open }),
+    // Closing gives the focus back to the chip: the menu leaves the page with its focus.
+    ToggledHost: ($, { open }) =>
+      open ? $.evolve({ hostOpen: true }) : $.evolve({ hostOpen: false }).run(HtmlCommand.focus(HostChip, () => StartBarMessage.Focused())),
     Typed: ($, { value }) => $.evolve({ query: value }),
     Picked: ($, { value }) => {
-      if (value.startsWith('host:')) return $.evolve({ hostOpen: false }).emit(StartBarEvents.ChoseHost({ host: value.slice('host:'.length) }))
+      if (value.startsWith('host:'))
+        return $.evolve({ hostOpen: false })
+          .run(HtmlCommand.focus(HostChip, () => StartBarMessage.Focused()))
+          .emit(StartBarEvents.ChoseHost({ host: value.slice('host:'.length) }))
       const options = $.model.options
       const project = options?.project ?? ''
       const choice = whereChoice({ value, base: $.props.base, defaultBase: options?.base ?? '' })
@@ -292,6 +300,7 @@ export const StartBarNoDeps = StartBarDef.make({
       return project === '' ? closed : closed.run(Remember.make({ project, host: $.props.host, mode: choice.mode, base: choice.base }))
     },
     Remembered: ($, { error }) => $.evolve({ error }),
+    Focused: $ => $,
   },
   view: (h, model) => {
     const props = h.props
@@ -383,58 +392,79 @@ export const StartBarNoDeps = StartBarDef.make({
                 ),
               ),
           })
-    const host = Combobox(h, {
-      key: 'start-host',
-      props: {
-        open: model.hostOpen,
-        inputValue: '',
-        items: hostRows(model, props).map(row => ({ value: row.value, label: row.label })),
-        filteredItems: hostRows(model, props).map(row => ({ value: row.value, label: row.label })),
-        multiple: true,
-        value: [],
-        autoHighlight: true,
-        id: `${props.id}-host`,
-        side: 'top',
-        align: 'start',
-        sideOffset: 4,
-      },
-      onEmit: {
-        RequestedOpen: () => StartBarMessage.ToggledHost({ open: true }),
-        RequestedClose: () => StartBarMessage.ToggledHost({ open: false }),
-        Picked: ({ value }) => {
-          const picked = Array.isArray(value) ? value.at(-1) : value
-          return typeof picked === 'string' ? StartBarMessage.Picked({ value: picked }) : undefined
+    // A choice with nothing to search is a menu (Raycast's and Linear's "Run on"), drawn only while open and anchored to
+    // its chip, as the model picker and the tab menu are: the kit's Menu moves the focus into its rows and asks to close
+    // on Escape or a press outside; the chip toggles it and takes the focus back (owner round 17, r17-img1).
+    const hosts = hostRows(model, props)
+    const hostChip = h.button
+      .attr('type', 'button')
+      .attr('id', `${props.id}-host`)
+      .attr('aria-label', `Runs on: ${hostLabel}`)
+      .attr('aria-haspopup', 'menu')
+      .attr('aria-expanded', model.hostOpen ? 'true' : 'false')
+      .attr('aria-controls', model.hostOpen ? `${props.id}-host-popup` : undefined)
+      .attr('data-start-host', props.host === '' ? 'local' : props.host)
+      .attr('data-tip', 'The machine the thread runs on')
+      .attr('data-tip-side', 'top')
+      .class(styles.chip)
+      .ref(HostChip)
+      .on('click', StartBarMessage.ToggledHost({ open: !model.hostOpen }))
+      .children(
+        h.span.class(iconMasks.monitor).attr('aria-hidden', 'true'),
+        h.span.class(truncate).children(hostLabel),
+        h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
+      )
+    const hostMenu = () =>
+      Menu(h, {
+        key: 'start-host',
+        props: {
+          open: true,
+          id: `${props.id}-host-menu`,
+          triggerId: `${props.id}-host`,
+          anchor: `${props.id}-host`,
+          items: hosts.map(row => ({ value: row.value, label: row.label })),
+          side: 'top',
+          align: 'start',
+          sideOffset: 4,
+          finalFocus: false,
+          // The focus lands on the first row however it opened, as VS Code's quick pick and Linear's menus do.
+          openMethod: 'keyboard',
+          autoHighlight: true,
         },
-        RequestedInputValue: () => undefined,
-        Highlighted: () => undefined,
-        Settled: () => undefined,
-      },
-      view: combobox =>
-        h.span.children(
-          combobox
-            .trigger(h.button)
-            .attr('type', 'button')
-            .attr('aria-label', `Runs on: ${hostLabel}`)
-            .attr('data-start-host', props.host === '' ? 'local' : props.host)
-            .attr('data-tip', 'The machine the thread runs on')
-            .attr('data-tip-side', 'top')
-            .class(styles.chip)
-            .children(
-              h.span.class(iconMasks.monitor).attr('aria-hidden', 'true'),
-              h.span.class(truncate).children(hostLabel),
-              h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
-            ),
-          combobox.positioner(h.div.class(styles.positioner)).children(
-            combobox
+        onEmit: {
+          Picked: ({ value }) => StartBarMessage.Picked({ value }),
+          Highlighted: () => undefined,
+          RequestedQuery: () => undefined,
+          Settled: () => undefined,
+          RequestedOpen: () => undefined,
+          // The chip's own click closes it: a press on the chip is not one outside.
+          RequestedClose: ({ reason }) => (reason === 'trigger-press' ? undefined : StartBarMessage.ToggledHost({ open: false })),
+        },
+        view: menu =>
+          menu.positioner(h.div.class(styles.positioner)).children(
+            menu
               .popup(h.div.class(styles.popup))
               .attr('id', `${props.id}-host-popup`)
+              .attr('aria-label', 'Runs on')
               .children(
-                combobox.list(h.div.class(styles.list)).children(...rowView(combobox, hostRows(model, props), 'data-host-option')),
+                h.div.class(styles.heading).attr('aria-hidden', 'true').children('Runs on'),
+                menu.radioGroup({ element: h.div.class(styles.list), value: `host:${props.host}` }).children(
+                  ...hosts.map(row =>
+                    menu
+                      .radioItem({ element: h.div, value: row.value, closeOnClick: true })
+                      .class(styles.entry)
+                      .attr('data-host-option', row.value)
+                      .children(
+                        row.selected ? h.span.class(classes(iconMasks.check, styles.check)).attr('aria-hidden', 'true') : h.span.class(styles.spacer),
+                        h.span.class(classes(styles.label, truncate)).children(row.label),
+                      ),
+                  ),
+                ),
                 model.hosts.length === 0 ? h.p.class(styles.note).children('Pair a server with mao servers add <name> <url> --code <code>') : null,
               ),
           ),
-        ),
-    })
+      })
+    const host = h.span.children(hostChip, model.hostOpen ? hostMenu() : null)
     return h.span.class(styles.bar).attr('id', props.id).attr('data-part', 'start-bar').children(where, host)
   },
 })
