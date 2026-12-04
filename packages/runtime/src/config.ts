@@ -381,7 +381,8 @@ export const InstallationConfigFile = Schema.Struct({
       maxInFlight: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))),
     }),
   ),
-  secrets: Schema.optionalKey(Schema.Record(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_]+$/)), Schema.NonEmptyString)),
+  /** `ALIAS → VARIABLE`. The key's `u` flag lets the pattern reach the JSON Schema, so a form keeps the value type. */
+  secrets: Schema.optionalKey(Schema.Record(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_]+$/u)), Schema.NonEmptyString)),
   /** Live-update fan-out (`@maocode/events-bus`): `backend: sqlite` lets every process on this home see every change. */
   events: Schema.optionalKey(EventBusSettings),
   /** The database connection: `storage.sqlite.synchronous` (`normal` by default, `full` syncs every commit). */

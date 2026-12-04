@@ -12,6 +12,11 @@ const jsonOf = (schema: Schema.Top): Schema.Json =>
   )
 
 describe('setting shapes from Effect JSON Schemas', () => {
+  it('reads a record whose keys carry a pattern as a record of its value type (owner r18-img5)', () => {
+    const mapping = Schema.Record(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_]+$/u)), Schema.NonEmptyString)
+    expect(shapeOf(jsonOf(mapping))).toEqual({ kind: 'record', value: { kind: 'string', secret: false } })
+  })
+
   it('marks only the fields that are secret references, not every string of a secret setting (owner r18-img4)', () => {
     // `server.tokens` is a secret setting because `token` is a reference; the participant id and the scope are plain text.
     const tokens = Schema.Array(

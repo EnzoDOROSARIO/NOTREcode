@@ -105,6 +105,8 @@ describe('settings registry', () => {
     })
     assert.deepInclude(registry.byKey.get('server.tokens')?.info, { secret: true, apply: 'live' })
     assert.deepInclude(registry.byKey.get('sqlite')?.info, { apply: 'restart' })
+    // Owner r18-img5: the alias → variable map kept its value type, so the form draws it as rows, not raw JSON.
+    assert.deepStrictEqual(registry.byKey.get('secrets')?.info.jsonSchema['patternProperties'], { '^[A-Za-z0-9_]+$': { type: 'string', minLength: 1 } })
     assert.deepInclude(registry.byKey.get('runs.pollIntervalMillis')?.info, { apply: 'live', scopes: ['installation', 'project'] })
     // A Schema's own `description`/`default` annotations win, and a plugin may read a field live.
     assert.deepInclude(registry.byKey.get('config.shareMaxBytes')?.info, { default: 4096, apply: 'live' })

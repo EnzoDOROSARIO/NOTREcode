@@ -244,7 +244,9 @@ const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { 
       }),
     }
   }
-  const additional = asObject(object['additionalProperties'])
+  // A record whose keys carry a pattern names its value under that pattern (`secrets`: ALIAS → variable).
+  const patterned = Object.values(asObject(object['patternProperties']) ?? {})
+  const additional = patterned.length === 1 ? asObject(patterned[0]) : asObject(object['additionalProperties'])
   if (type === 'object' && additional !== undefined) {
     const value = shapeOf(additional)
     return value.kind === 'json' ? { kind: 'json' } : { kind: 'record', value }
