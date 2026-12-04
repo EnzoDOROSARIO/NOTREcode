@@ -9,14 +9,12 @@ import { PaletteCommand } from '../ui-control/palette-command.ts'
 import { PaletteAction, PaletteState } from '../views/palette.ts'
 import { PickerState } from '../views/picker.ts'
 import {
-  AccountsMessage,
   BacklogMessage,
   BacklogModel,
   BudgetsMessage,
   BudgetsModel,
   ConfigMessage,
   EmptyModel,
-  HarnessesMessage,
   IslandHostMessage,
   OnboardingMessage,
   OnboardingModel,
@@ -238,8 +236,6 @@ export const ShellMessage = UiSchema.TaggedEnum({
   GotBacklogMessage: { message: BacklogMessage },
   GotThemeMessage: { message: ThemeMessage },
   GotProfilesMessage: { message: ProfilesMessage },
-  GotAccountsMessage: { message: AccountsMessage },
-  GotHarnessesMessage: { message: HarnessesMessage },
   GotPanelsMessage: { message: LayoutMessage },
   /** An entry of a tab's menu (`shell/tab-menu-view.ts`): the page command it stands for, run as a palette row runs one. */
   RanTabMenu: { panel: Schema.String, command: PaletteCommand },

@@ -19,7 +19,8 @@
     "./ui/route-chip": "./src/ui/route-chip.ts",
     "./ui/panel": "./src/ui/panel.ts",
     "./ui-parts": "./src/ui/parts.ts",
-    "./settings-accounts-ui": "./src/ui/settings-accounts.ts"
+    "./ui/accounts": "./src/ui/settings-accounts.ts",
+    "./ui/harnesses": "./src/ui/harnesses.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

@@ -21,8 +21,6 @@ export const ConfigMessage = UiSchema.TaggedEnum({ Load: {} })
 export const PluginsMessage = UiSchema.TaggedEnum({ Install: {} })
 export const UsageMessage = UiSchema.TaggedEnum({ StartThread: {} })
 export const TracesMessage = UiSchema.TaggedEnum({ StartThread: {} })
-export const AccountsMessage = UiSchema.TaggedEnum({ Mounted: {} })
-export const HarnessesMessage = UiSchema.TaggedEnum({ Mounted: {} })
 /** An island asks the shell to open the panel it names. */
 export const IslandHostMessage = UiSchema.TaggedEnum({ OpenPanel: { kind: Schema.String, params: Params }, Loaded: {} })
 export type IslandHostMessage = typeof IslandHostMessage.Type

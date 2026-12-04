@@ -16,6 +16,7 @@ import {
   LoginInstructions,
   type QuotaWindow,
 } from '../contracts.ts'
+import type { IslandModule } from '@maocode/web-plugin'
 import { Context, Effect, Schema } from 'effect'
 import { copyText, CopyUnavailable } from '@maocode/web-plugin/clipboard'
 import { AccountParts } from './parts.ts'
@@ -603,3 +604,6 @@ export const AccountsNoDeps = AccountsDef.make({
 export const Accounts = AccountsNoDeps.pipe(
   Component.provide([LoadAccounts.layer, AdoptLogins.layer, AddAccount.layer, AddApiKey.layer, CheckAccount.layer, CopyShell.layer]),
 )
+
+/** Settings › Accounts as the island its `SettingsSection` loads (`@maocode/ai-accounts/ui/accounts`). */
+export default { component: Accounts, events: AccountsEvents } satisfies IslandModule<typeof AccountsEvents.Type>

@@ -42,3 +42,36 @@ export const accountsPanel = {
   description: 'Accounts, their models, settings and usage',
   source: { _tag: 'Island', module: '@maocode/ai-accounts/ui/panel' },
 } satisfies UiContribution
+
+/**
+ * Settings › Accounts (DSH's AI accounts settings): the CLI logins found on this machine, one row per account with its
+ * sign-in state and quota, and the forms that add one. Listed while ai-accounts is on.
+ */
+export const accountsSettingsSection = {
+  _tag: 'SettingsSection',
+  plugin: 'ai-accounts',
+  id: 'ai-accounts.accounts',
+  title: 'Accounts',
+  group: 'harness',
+  category: 'models',
+  icon: 'users',
+  keywords: 'login sign in api key provider claude codex quota',
+  description: 'The provider accounts agents run on, and how each signs in.',
+  rank: 0,
+  source: { _tag: 'Island', module: '@maocode/ai-accounts/ui/accounts' },
+} satisfies UiContribution
+
+/** Settings › Harnesses: the official CLIs on this machine and its fleet, their versions and the one update plan. */
+export const harnessesSettingsSection = {
+  _tag: 'SettingsSection',
+  plugin: 'ai-accounts',
+  id: 'ai-accounts.harnesses',
+  title: 'Harnesses',
+  group: 'harness',
+  category: 'models',
+  icon: 'wrench',
+  keywords: 'cli update version fleet claude codex opencode',
+  description: 'The provider CLIs on this machine and the fleet, and their updates.',
+  rank: 1,
+  source: { _tag: 'Island', module: '@maocode/ai-accounts/ui/harnesses' },
+} satisfies UiContribution

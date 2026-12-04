@@ -610,9 +610,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'GotThreadListMessage':
         return step(threadListAsked(model, message.message))
       case 'GotConfigMessage':
-      case 'GotAccountsMessage':
-      case 'GotHarnessesMessage':
-        return step(model)
       case 'GotPluginManagerMessage':
         return step({ ...model, pluginManager: ChromeParts.pluginManagerUpdate(model.pluginManager, message.message) })
       case 'GotSettingsMessage':

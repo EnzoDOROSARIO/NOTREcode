@@ -20,7 +20,7 @@ import {
   RunFleetUpdate,
   RunUpdate,
   updateQuestion,
-} from '../src/web/views/harnesses-component.ts'
+} from '../src/ui/harnesses.ts'
 
 /**
  * Settings › Harnesses as scenes: one row per CLI, a button only where maocode can drive the installer, and two presses

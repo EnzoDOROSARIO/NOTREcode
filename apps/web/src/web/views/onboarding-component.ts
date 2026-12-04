@@ -12,7 +12,7 @@ import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
-import { Accounts } from '@maocode/ai-accounts/settings-accounts-ui'
+import { Accounts } from '@maocode/ai-accounts/ui/accounts'
 
 /**
  * The first-run screen (`plans/onboarding.md`, chunk F) as an Effect UI component: `onboarding.status` as a short

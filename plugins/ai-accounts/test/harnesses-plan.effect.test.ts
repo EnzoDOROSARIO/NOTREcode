@@ -5,15 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { HarnessUpdatePlan, HarnessUpdateTarget } from '@maocode/ai-accounts/harness'
 import type { FleetPlan } from '@maocode/ai-accounts/harness'
 import { Effect } from 'effect'
-import {
-  AskHarnesses,
-  HarnessesEvents,
-  HarnessesMessage,
-  HarnessesNoDeps,
-  LoadHarnesses,
-  RunUpdate,
-  updateQuestion,
-} from '../src/web/views/harnesses-component.ts'
+import { AskHarnesses, HarnessesEvents, HarnessesMessage, HarnessesNoDeps, LoadHarnesses, RunUpdate, updateQuestion } from '../src/ui/harnesses.ts'
 
 /**
  * What Settings › Harnesses says *before* it touches a machine: one confirmation per plan, naming every row it will

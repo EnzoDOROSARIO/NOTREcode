@@ -21,12 +21,10 @@ import { connectionNotice } from '../views/connection-notice.ts'
 import type { PaletteContext } from '../views/palette.ts'
 import { pickerChannel } from '../views/picker-facts.ts'
 import {
-  AccountsChild,
   BacklogChild,
   BudgetsChild,
   ConfigChild,
   DraftChild,
-  HarnessesChild,
   islandChild,
   OnboardingChild,
   PickerChild,
@@ -41,10 +39,8 @@ import {
 } from './children.ts'
 import { type CommandItem, ShellChrome, shellStyles } from './chrome.ts'
 import {
-  AccountsMessage,
   BacklogMessage,
   BudgetsMessage,
-  HarnessesMessage,
   IslandHostMessage,
   OnboardingMessage,
   PluginManagerMessage,
@@ -387,7 +383,12 @@ export const makeShellView = (options: ShellViewOptions) => {
       .attr('id', input.plugin === '' ? 'config-island' : `config-island-${input.plugin}`)
       // The search results are a form of their own: they read the settings again as they open, so Modified lists what
       // changed since Settings opened (another page, the CLI or an agent wrote it).
-      .children(ConfigChild(h, { key: `config:${input.plugin}:${input.query !== '' || input.modified ? 'search' : 'all'}`, props: { plugin: input.plugin, query: input.query, modifiedOnly: input.modified } }))
+      .children(
+        ConfigChild(h, {
+          key: `config:${input.plugin}:${input.query !== '' || input.modified ? 'search' : 'all'}`,
+          props: { plugin: input.plugin, query: input.query, modifiedOnly: input.modified },
+        }),
+      )
 
   /** One Settings section's panel: a built-in view, a registered island (`island:<id>`) or a plugin's section (`plugin:<id>`). */
   const settingsSectionPanel = (h: H, model: ShellModel, value: string): Content => {
@@ -422,14 +423,6 @@ export const makeShellView = (options: ShellViewOptions) => {
         .children(
           ProfilesChild(h, { key: 'profiles', onEmit: event => ShellMessage.GotProfilesMessage({ message: ProfilesMessage.Loaded({ look: event.look }) }) }),
         )
-    if (value === 'accounts')
-      return h.div
-        .attr('id', 'accounts-island')
-        .children(AccountsChild(h, { key: 'accounts', props: {}, onEmit: () => ShellMessage.GotAccountsMessage({ message: AccountsMessage.Mounted() }) }))
-    if (value === 'harnesses')
-      return h.div
-        .attr('id', 'harnesses-island')
-        .children(HarnessesChild(h, { key: 'harnesses', props: {}, onEmit: () => ShellMessage.GotHarnessesMessage({ message: HarnessesMessage.Mounted() }) }))
     const id = value.slice(7)
     if (value.startsWith('island:')) {
       const entry = islands.find(candidate => candidate.id === id)
