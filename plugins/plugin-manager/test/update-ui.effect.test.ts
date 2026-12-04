@@ -7,7 +7,7 @@ import { Kernel } from '@maocode/kernel'
 import { IslandEvents } from '@maocode/web-plugin'
 import { Effect } from 'effect'
 import type { IncomingRevision, UpdateStatus } from '../src/contracts.ts'
-import { LoadBehind, UpdateChipMessage, UpdateChipNoDeps } from '../src/ui/update-chip.ts'
+import { AskApply, CheckSummary, LoadBehind, LoadSummary, UpdateChipMessage, UpdateChipNoDeps } from '../src/ui/update-chip.ts'
 import { ApplyUpdate, AskUpdate, FetchUpdates, LoadStatus, UpdateMaocodeNoDeps, UpdateMessage } from '../src/ui/update.ts'
 import { scratch, session } from './harness.ts'
 
@@ -79,7 +79,7 @@ describe('Update maocode', () => {
     boots,
   )
 
-  it.effect('chip: draws nothing while the checkout is up to date, and "Update · N" that opens the panel while behind', () =>
+  it.effect('chip: draws nothing while the checkout is up to date, and "Update · N" while behind', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(UpdateChipNoDeps, {})
       s.expectHas(LoadBehind.make())
@@ -91,7 +91,32 @@ describe('Update maocode', () => {
         .resolve(LoadBehind, UpdateChipMessage.Loaded({ behind: 14 }))
         .expect(chip)
         .toHaveText('Update · 14')
+    }),
+  )
+
+  /**
+   * Owner round 18 (img1): the chip opens a popover against the status bar, as DSH's status items do: what is new, Check
+   * for updates and Update… in place, and Open details for the Update maocode panel, which stays.
+   */
+  it.effect('chip: a press opens the summary popover with Check, Update and Open details', () =>
+    Effect.gen(function* () {
+      const popover = (part: string) => Locator.attr('data-update-popover', part)
+      const s = yield* HtmlScene.make(UpdateChipNoDeps, {})
+      s.resolve(LoadBehind, UpdateChipMessage.Loaded({ behind: 2 }))
         .click(chip)
+        .expectExact(LoadSummary.make())
+        .resolve(LoadSummary, UpdateChipMessage.Summary({ status: behind, now }))
+        .expect(popover('headline'))
+        .toHaveText('2 new revisions')
+        .expect(Locator.inside(popover('incoming'), Locator.tag('li')))
+        .toHaveCount(2)
+        .click(popover('check'))
+        .expectExact(CheckSummary.make())
+        .resolve(CheckSummary, UpdateChipMessage.Summary({ status: behind, now }))
+        .click(popover('apply'))
+        .expectExact(AskApply.make({ behind: 2, branch: 'origin/main' }))
+        .resolve(AskApply, UpdateChipMessage.CancelledApply())
+        .click(popover('details'))
         .emitted(IslandEvents.OpenPanel({ kind: 'maocode-update', params: {} }))
     }),
   )

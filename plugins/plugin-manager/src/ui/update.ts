@@ -3,7 +3,6 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
-import { askPerson } from '@maocode/web-plugin/ask-person'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { truncate } from '@maocode/web-plugin/design'
@@ -11,8 +10,8 @@ import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Clock, Effect, Layer, Schema } from 'effect'
-import { installationFetchUpdates, installationUpdate, installationUpdates, UpdateApplied, UpdateStatus } from '../contracts.ts'
-import { UpdateSignal } from './update-signal.ts'
+import { UpdateApplied, UpdateStatus } from '../contracts.ts'
+import { UpdateCalls } from './update-calls.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
@@ -35,12 +34,7 @@ export const UpdateMessage = UiSchema.TaggedEnum({
 
 type Message = typeof UpdateMessage.Type
 
-/** Each answer also tells the status bar's chip, so `Update · N` follows a fetch or an update made here. */
-const answer = (status: UpdateStatus) =>
-  UpdateSignal.publish(status.behind).pipe(
-    Effect.andThen(Clock.currentTimeMillis),
-    Effect.map(now => UpdateMessage.Loaded({ status, now })),
-  )
+const answer = (status: UpdateStatus) => Effect.map(Clock.currentTimeMillis, now => UpdateMessage.Loaded({ status, now }))
 
 /** `installation.updates`: what the checkout is behind, as last fetched. */
 export class LoadStatus extends Command.Service<LoadStatus>()('update-island/LoadStatus', {
@@ -52,7 +46,7 @@ export class LoadStatus extends Command.Service<LoadStatus>()('update-island/Loa
     Effect.gen(function* () {
       const client = yield* KernelClient
       return () =>
-        client.invoke(installationUpdates, {}).pipe(
+        UpdateCalls.read(client).pipe(
           Effect.flatMap(answer),
           Effect.catch(error => Effect.succeed(UpdateMessage.Failed({ message: describeError(error) }))),
         )
@@ -70,7 +64,7 @@ export class FetchUpdates extends Command.Service<FetchUpdates>()('update-island
     Effect.gen(function* () {
       const client = yield* KernelClient
       return () =>
-        client.invoke(installationFetchUpdates, {}).pipe(
+        UpdateCalls.check(client).pipe(
           Effect.flatMap(answer),
           Effect.catch(error => Effect.succeed(UpdateMessage.Failed({ message: describeError(error) }))),
         )
@@ -87,12 +81,9 @@ export class AskUpdate extends Command.Service<AskUpdate>()('update-island/AskUp
     Effect.gen(function* () {
       const dialogs = yield* PageDialog
       return ({ behind, branch }: { readonly behind: number; readonly branch: string }) =>
-        askPerson<Message>(dialogs, {
-          plugin: 'plugin-manager',
-          title: `Update maocode to ${TextKit.plural({ count: behind, one: 'new revision' })}?`,
-          body: `Moves the checkout onto ${branch}, keeping nothing it would overwrite. Nothing is pushed and the server does not restart.`,
-          confirmLabel: 'Update',
-          tone: 'primary',
+        UpdateCalls.ask<Message>(dialogs, {
+          behind,
+          branch,
           yes: UpdateMessage.ConfirmedUpdate(),
           no: UpdateMessage.CancelledUpdate(),
           busy: message => UpdateMessage.Failed({ message }),
@@ -110,8 +101,7 @@ export class ApplyUpdate extends Command.Service<ApplyUpdate>()('update-island/A
     Effect.gen(function* () {
       const client = yield* KernelClient
       return () =>
-        client.invoke(installationUpdate, { confirm: true }).pipe(
-          Effect.tap(applied => UpdateSignal.publish(applied.status.behind)),
+        UpdateCalls.apply(client).pipe(
           Effect.flatMap(applied => Effect.map(Clock.currentTimeMillis, now => UpdateMessage.Applied({ applied, now }))),
           Effect.catch(error => Effect.succeed(UpdateMessage.Failed({ message: describeError(error) }))),
         )

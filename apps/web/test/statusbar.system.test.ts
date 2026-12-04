@@ -71,7 +71,7 @@ const openStatusRow = (page: Page, viewport: Viewport) =>
 describe('web: status bar update chip and rail foot', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws "Update · 3" while the checkout is behind, opens Update maocode, updates after the page dialog, and pairs a phone from the rail foot',
+      'draws "Update · 3" while the checkout is behind, opens its popover and Update maocode, updates after the page dialog, and pairs a phone from the rail foot',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -91,7 +91,12 @@ describe('web: status bar update chip and rail foot', () => {
             yield* seeText(page, chip, 'Update · 3')
             yield* shoot('01-update-chip')
 
+            // The chip opens its popover (owner round 18): what is new and the two actions, then Open details for the panel.
             yield* Effect.promise(() => page.locator(chip).click())
+            yield* seeText(page, '[data-update-popover="headline"]', '3 new revisions')
+            yield* Effect.promise(() => expect(page.locator('[data-update-popover="incoming"] li')).toHaveCount(3))
+            yield* shoot('01b-update-popover')
+            yield* Effect.promise(() => page.locator('[data-update-popover="details"]').click())
             yield* seeText(page, '#update-headline', '3 new revisions for maocode: review them, then Update')
             yield* Effect.promise(() => expect(page.locator('#update-incoming [data-revision]')).toHaveCount(3))
             yield* Effect.promise(() => expect(page.locator('#update-incoming [data-revision]').first()).toContainText('docs: three'))

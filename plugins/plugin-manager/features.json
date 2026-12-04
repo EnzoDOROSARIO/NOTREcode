@@ -273,7 +273,7 @@
     {
       "id": "update-maocode",
       "title": "Update maocode from the status bar",
-      "summary": "The status bar's Update · N counts the revisions the maocode checkout is behind its fetched remote branch and opens Update maocode: the incoming revisions (id, subject, author), the files and installs they change, Check for updates (a fetch on the person's press) and Update… (a fast-forward after the page dialog, refused for a jj checkout, local edits or a diverged history, with the commands to update by hand).",
+      "summary": "The status bar's Update · N counts the revisions the maocode checkout is behind its fetched remote branch and opens a popover with what is new, Check for updates, Update… and Open details for Update maocode: the incoming revisions (id, subject, author), the files and installs they change, Check for updates (a fetch on the person's press) and Update… (a fast-forward after the page dialog, refused for a jj checkout, local edits or a diverged history, with the commands to update by hand).",
       "surfaces": ["web", "agent", "mcp"],
       "operations": ["installation.updates", "installation.fetchUpdates", "installation.update"],
       "proof": [
@@ -295,7 +295,12 @@
         {
           "kind": "unit",
           "file": "plugins/plugin-manager/test/update-ui.effect.test.ts",
-          "test": "chip: draws nothing while the checkout is up to date, and \"Update · N\" that opens the panel while behind"
+          "test": "chip: draws nothing while the checkout is up to date, and \"Update · N\" while behind"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/update-ui.effect.test.ts",
+          "test": "chip: a press opens the summary popover with Check, Update and Open details"
         },
         {
           "kind": "unit",
@@ -310,7 +315,7 @@
         {
           "kind": "system",
           "file": "apps/web/test/statusbar.system.test.ts",
-          "test": "draws \"Update · 3\" while the checkout is behind, opens Update maocode, updates after the page dialog, and pairs a phone from the rail foot"
+          "test": "draws \"Update · 3\" while the checkout is behind, opens its popover and Update maocode, updates after the page dialog, and pairs a phone from the rail foot"
         },
         {
           "kind": "screenshot",

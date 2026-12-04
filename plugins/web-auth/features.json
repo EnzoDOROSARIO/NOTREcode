@@ -251,7 +251,7 @@
         {
           "kind": "system",
           "file": "apps/web/test/statusbar.system.test.ts",
-          "test": "draws \"Update · 3\" while the checkout is behind, opens Update maocode, updates after the page dialog, and pairs a phone from the rail foot"
+          "test": "draws \"Update · 3\" while the checkout is behind, opens its popover and Update maocode, updates after the page dialog, and pairs a phone from the rail foot"
         },
         {
           "kind": "screenshot",
