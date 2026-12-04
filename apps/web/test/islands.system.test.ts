@@ -187,8 +187,13 @@ const islandSection = (page: Page, id: string) =>
     await row.click()
   })
 
-/** The Activity filter chips: every one is a 44 px target on a phone. */
-const activityChips = ['[data-filter-since="2h"]', '[data-filter-level="warn"]', '[data-filter-kind="run"]']
+/** The Activity phone Filter menu's trigger and a choice of each group: every one is a 44 px target on a phone. */
+const activityChips = [
+  '#activity-filter-all-trigger',
+  '#activity-filter-all [data-filter-since="2h"]',
+  '#activity-filter-all [data-filter-level="warn"]',
+  '#activity-filter-all [data-filter-kind="run"]',
+]
 
 describe('web: plugin islands', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -312,13 +317,16 @@ describe('web: registry islands', () => {
             }
 
             // Activity: one timeline over every kind the installation records, with the kind states beside it. The filter
-            // bar (window, level, kinds) draws chips that wrap on a phone instead of scrolling sideways.
+            // row (window, level, kinds) is one menu each, and one Filter menu on a phone, never a strip scrolling sideways.
             yield* openFromPalette(page, 'Open Activity')
             yield* seeAttached(page, '[data-activity-filters]')
             yield* waitStep({ page, step: 'an Activity row or kind report', locator: page.locator('[data-activity], [data-kind-report]').first() })
-            yield* seeAttached(page, '[data-filter-since="7d"]')
+            yield* seeAttached(page, '[data-filter-menu="since"]')
             if (phone(viewport)) {
+              yield* clickSelector(page, '#activity-filter-all-trigger')
+              yield* Effect.promise(() => page.locator('#activity-filter-all [data-filter-since="2h"]').waitFor({ state: 'visible', timeout: 10_000 }))
               yield* Effect.forEach(activityChips, selector => seeTouchTarget(page, selector), { discard: true })
+              yield* pressKey(page, 'Escape')
               const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
               assert.isAtMost(overflow, 0, `the Activity filter bar wraps at 390 px (the page overflows by ${overflow} px)`)
             }

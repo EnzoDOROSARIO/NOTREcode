@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
@@ -32,6 +33,13 @@ const runReport: KindReport = { kind: 'run', state: 'ok', count: 1, message: nul
 const loaded = (entries: ReadonlyArray<ActivityEntry>, kinds: ReadonlyArray<KindReport>) => ActivityMessage.Loaded({ entries: [...entries], kinds: [...kinds] })
 
 const chip = (attribute: string, value: string) => Locator.attr(attribute, value)
+
+/** The filter menus as ui-kit's `Menu` reports them: the wide row has one per filter, the narrow pane one for all three. */
+type FilterMenu = 'since' | 'level' | 'kinds' | 'all'
+const opened = (menu: FilterMenu) => MenuEvents.RequestedOpen({ reason: 'trigger-press', triggerId: `activity-filter-${menu}-trigger` })
+const picked = (value: string, checked?: boolean) => MenuEvents.Picked(checked === undefined ? { value } : { value, checked })
+const menuOf = (menu: FilterMenu) => `activity-filter-${menu}`
+const trigger = (menu: FilterMenu) => Locator.attr('data-filter-menu', menu)
 
 describe('Activity on Effect UI', () => {
   it.effect('scene: identical entries in a row fold into one row with their count; a different one between them breaks the run', () =>
@@ -126,30 +134,94 @@ describe('Activity on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: the window, level and kind chips ask again with exactly this panel’s filters', () =>
+  it.effect('scene: the wide filter row is one menu per filter, each naming its choice; a pick asks again with this panel’s filters', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ActivityNoDeps, {})
-      s.resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport, { kind: 'plugin', state: 'ok', count: 0, message: null }]))
-        .expect(chip('data-filter-level', ''))
-        .toHaveAttribute('aria-pressed', 'true')
-        // Every kind this installation fans out over is a chip, from the first unfiltered read.
-        .expect(Locator.attr('data-filter-kind', 'plugin'))
-        .toExist()
-        .click(chip('data-filter-since', '2h'))
+      s.resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport, { kind: 'plugin', state: 'ok', count: 0, message: null }, healthReport]))
+        // Linear's filter bar / Vercel's log filters: one compact trigger per filter, its current choice in it.
+        .expect(trigger('since'))
+        .toHaveAttribute('data-filter-value', 'All')
+        .expect(trigger('level'))
+        .toHaveAttribute('data-filter-value', 'All')
+        .expect(trigger('kinds'))
+        .toHaveAttribute('data-filter-value', 'All')
+        // Closed: the row is three triggers, not three rows of chips.
+        .expect(trigger('kinds'))
+        .toHaveAttribute('aria-expanded', 'false')
+        .childEmit(Menu, menuOf('kinds'), opened('kinds'))
+        .expect(trigger('kinds'))
+        .toHaveAttribute('aria-expanded', 'true')
+        // Every kind this installation fans out over is a choice, from the first unfiltered read, with its count.
+        .expect(Locator.inside(Locator.attr('id', menuOf('kinds')), Locator.inside(chip('data-filter-kind', 'run'), Locator.attr('data-filter-count'))))
+        .toHaveText('1')
+        .expect(Locator.inside(Locator.attr('id', menuOf('kinds')), Locator.inside(chip('data-filter-kind', 'plugin'), Locator.attr('data-filter-count'))))
+        .toHaveText('0')
+        // A kind with no count says why in words, never its raw state.
+        .expect(Locator.inside(Locator.attr('id', menuOf('kinds')), Locator.inside(chip('data-filter-kind', 'health'), Locator.attr('data-filter-count'))))
+        .toHaveText('hidden')
+        .childEmit(Menu, menuOf('since'), picked('since:2h'))
         .expectExact(LoadActivity.make({ since: '2h', level: '', kinds: [] }))
         .resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport]))
-        .click(chip('data-filter-level', 'error'))
+        .expect(trigger('since'))
+        .toHaveAttribute('data-filter-value', '2h')
+        .childEmit(Menu, menuOf('level'), picked('level:error'))
         .expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: [] }))
         .resolve(LoadActivity, loaded([], [runReport]))
         .expect(Locator.attr('id', 'activity-empty'))
         .toExist()
-        .click(chip('data-filter-kind', 'run'))
+        .childEmit(Menu, menuOf('kinds'), picked('kind:run', true))
         .expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: ['run'] }))
         .resolve(LoadActivity, loaded([], [runReport]))
-        // Pressing the same kind again clears it: an empty set asks for every configured kind.
-        .click(chip('data-filter-kind', 'run'))
+        .expect(trigger('kinds'))
+        .toHaveAttribute('data-filter-value', 'run')
+        // Picking the same kind again clears it: an empty set asks for every configured kind.
+        .childEmit(Menu, menuOf('kinds'), picked('kind:run', false))
         .expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: [] }))
         .resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport]))
+    }),
+  )
+
+  it.effect('scene: a narrow pane has one Filter menu holding the three filters, and counts the ones set', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      s.resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport]))
+        .expect(trigger('all'))
+        .toHaveAttribute('data-filter-active', '0')
+        .childEmit(Menu, menuOf('all'), opened('all'))
+        .expect(Locator.inside(Locator.attr('id', menuOf('all')), chip('data-filter-since', '7d')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('id', menuOf('all')), chip('data-filter-level', 'warn')))
+        .toExist()
+        .expect(Locator.inside(Locator.attr('id', menuOf('all')), chip('data-filter-kind', 'run')))
+        .toExist()
+        .childEmit(Menu, menuOf('all'), picked('since:7d'))
+        .expectExact(LoadActivity.make({ since: '7d', level: '', kinds: [] }))
+        .resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport]))
+        // The menu stays open after a pick, so a person sets the window and the level in one visit.
+        .expect(trigger('all'))
+        .toHaveAttribute('aria-expanded', 'true')
+        .childEmit(Menu, menuOf('all'), picked('level:warn'))
+        .expectExact(LoadActivity.make({ since: '7d', level: 'warn', kinds: [] }))
+        .resolve(LoadActivity, loaded([], [runReport]))
+        .expect(trigger('all'))
+        .toHaveAttribute('data-filter-active', '2')
+    }),
+  )
+
+  it.effect('scene: Clear shows once a filter is set and asks for everything again', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      s.resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport]))
+        .expect(Locator.attr('data-filter-clear'))
+        .toBeAbsent()
+        .childEmit(Menu, menuOf('level'), picked('level:error'))
+        .expectExact(LoadActivity.make({ since: '', level: 'error', kinds: [] }))
+        .resolve(LoadActivity, loaded([], [runReport]))
+        .click(Locator.attr('data-filter-clear'))
+        .expectExact(LoadActivity.make({ since: '', level: '', kinds: [] }))
+        .resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport]))
+        .expect(Locator.attr('data-filter-clear'))
+        .toBeAbsent()
     }),
   )
 
@@ -161,31 +233,29 @@ describe('Activity on Effect UI', () => {
 
       // The first panel narrows its own window and level.
       first
-        .click(chip('data-filter-since', '30m'))
+        .childEmit(Menu, menuOf('since'), picked('since:30m'))
         .expectExact(LoadActivity.make({ since: '30m', level: '', kinds: [] }))
         .resolve(LoadActivity, loaded([run(1_700_000_200_000)], [runReport]))
-        .click(chip('data-filter-level', 'warn'))
+        .childEmit(Menu, menuOf('level'), picked('level:warn'))
         .expectExact(LoadActivity.make({ since: '30m', level: 'warn', kinds: [] }))
         .resolve(LoadActivity, loaded([], [runReport]))
-        .expect(chip('data-filter-level', 'warn'))
-        .toHaveAttribute('aria-pressed', 'true')
+        .expect(trigger('level'))
+        .toHaveAttribute('data-filter-value', 'Warn')
 
       // The second panel never saw either change: it still asks for everything, from its own model.
       second
-        .expect(chip('data-filter-since', ''))
-        .toHaveAttribute('aria-pressed', 'true')
-        .expect(chip('data-filter-level', ''))
-        .toHaveAttribute('aria-pressed', 'true')
-        .expect(chip('data-filter-since', '30m'))
-        .toHaveAttribute('aria-pressed', 'false')
-        .click(chip('data-filter-level', 'error'))
+        .expect(trigger('since'))
+        .toHaveAttribute('data-filter-value', 'All')
+        .expect(trigger('level'))
+        .toHaveAttribute('data-filter-value', 'All')
+        .childEmit(Menu, menuOf('level'), picked('level:error'))
         .expectExact(LoadActivity.make({ since: '', level: 'error', kinds: [] }))
         .resolve(LoadActivity, loaded([run(1_700_000_200_000, { level: 'error' })], [runReport]))
-      // Each panel kept its own filters: the first one's level chip is still the one it chose, not this panel's.
-      first.expect(chip('data-filter-level', 'warn')).toHaveAttribute('aria-pressed', 'true')
-      first.expect(chip('data-filter-level', 'error')).toHaveAttribute('aria-pressed', 'false')
-      second.expect(chip('data-filter-level', 'error')).toHaveAttribute('aria-pressed', 'true')
-      second.expect(chip('data-filter-level', 'warn')).toHaveAttribute('aria-pressed', 'false')
+      // Each panel kept its own filters: the first one's level is still the one it chose, not this panel's.
+      first.expect(trigger('level')).toHaveAttribute('data-filter-value', 'Warn')
+      first.expect(trigger('since')).toHaveAttribute('data-filter-value', '30m')
+      second.expect(trigger('level')).toHaveAttribute('data-filter-value', 'Error')
+      second.expect(trigger('since')).toHaveAttribute('data-filter-value', 'All')
       assert.lengthOf(first.all(Locator.attr('data-activity', 'run:r1700000200000')), 0, 'the first panel shows what its own level filter answered')
       assert.lengthOf(second.all(Locator.attr('data-activity', 'run:r1700000200000')), 1)
     }),

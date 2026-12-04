@@ -44,6 +44,22 @@ const seeAttribute = (page: Page, selector: string, attribute: string, value: st
 const seeGone = (page: Page, selector: string, timeout = 20_000) =>
   Effect.promise(() => page.waitForFunction(s => document.querySelectorAll(s).length === 0, selector, { timeout }))
 
+/**
+ * Picks one window or level from the Activity filter menus (PP5): the wide row's own menu when it is drawn, else the
+ * narrow pane's one Filter menu, which stays open after a pick, so Escape closes it.
+ */
+const pickFilter = (page: Page, group: 'since' | 'level', value: string) =>
+  Effect.promise(async () => {
+    const menu = (await page.locator(`#activity-panel [data-filter-menu="${group}"]`).isVisible()) ? group : 'all'
+    await page.locator(`#activity-panel [data-filter-menu="${menu}"]`).click()
+    await page.locator(`#activity-filter-${menu} [data-filter-${group}="${value}"]`).click()
+    if (menu === 'all') await page.keyboard.press('Escape')
+  })
+
+/** The choice a filter names, as the wide row's trigger carries it at every width (drawn or not). */
+const seeFilter = (page: Page, group: 'since' | 'level', label: string) =>
+  seeAttribute(page, `#activity-panel [data-filter-menu="${group}"]`, 'data-filter-value', label)
+
 /** Runs one palette row by name: a panel island (Activity) has no other launcher. */
 const openFromPalette = (page: Page, query: string) =>
   Effect.gen(function* () {
@@ -121,18 +137,18 @@ describe('the activity and trigger choices live in the address bar', () => {
             yield* seeFirst(page, '#activity-list [data-activity-toggle^="run:"]', 30_000)
 
             // The severity filter lands in the address bar, and a reload boots on it.
-            yield* Effect.promise(() => page.locator('[data-filter-level="warn"]').click())
-            yield* seeAttribute(page, '[data-filter-level="warn"]', 'aria-pressed', 'true')
+            yield* pickFilter(page, 'level', 'warn')
+            yield* seeFilter(page, 'level', 'Warn')
             assert.strictEqual(yield* param(page, 'p.activity.level'), 'warn', `the level is in the address bar (${viewport.name})`)
             yield* Effect.promise(() => page.reload())
             yield* seeAttached(page, '#connection[data-status="connected"]')
             yield* seeActivity(page)
-            yield* seeAttribute(page, '[data-filter-level="warn"]', 'aria-pressed', 'true')
+            yield* seeFilter(page, 'level', 'Warn')
 
             // Every level again (the parameter goes), then a window and one open row: both land in the address bar, and a
             // reload brings them back together. The window keeps the run the thread just made, so the row is there.
-            yield* Effect.promise(() => page.locator('[data-filter-level=""]').click())
-            yield* seeAttribute(page, '[data-filter-level=""]', 'aria-pressed', 'true')
+            yield* pickFilter(page, 'level', '')
+            yield* seeFilter(page, 'level', 'All')
             assert.isNull(yield* param(page, 'p.activity.level'), `every level means no parameter (${viewport.name})`)
             const row = yield* Effect.promise(async () => {
               // Click the row by the id just read: a row that arrives meanwhile moves `first()` to another one. The thread's run,
@@ -143,21 +159,21 @@ describe('the activity and trigger choices live in the address bar', () => {
             })
             assert.isNotNull(row, 'a row carries its id')
             assert.strictEqual(yield* param(page, 'p.activity.entry'), row, `the open row is in the address bar (${viewport.name})`)
-            yield* Effect.promise(() => page.locator('[data-filter-since="30m"]').click())
-            yield* seeAttribute(page, '[data-filter-since="30m"]', 'aria-pressed', 'true')
+            yield* pickFilter(page, 'since', '30m')
+            yield* seeFilter(page, 'since', '30m')
 
             yield* Effect.promise(() => page.reload())
             yield* seeAttached(page, '#connection[data-status="connected"]')
             yield* seeActivity(page)
-            yield* seeAttribute(page, '[data-filter-since="30m"]', 'aria-pressed', 'true')
+            yield* seeFilter(page, 'since', '30m')
             yield* seeAttribute(page, `[data-activity-toggle="${row}"]`, 'aria-expanded', 'true')
 
             // Back and Forward are the choices the address bar names, not this instance's leftover state.
             yield* pushSearch(page, { 'p.activity.since': '7d' })
             yield* Effect.promise(() => page.goBack())
-            yield* seeAttribute(page, '[data-filter-since="30m"]', 'aria-pressed', 'true')
+            yield* seeFilter(page, 'since', '30m')
             yield* Effect.promise(() => page.goForward())
-            yield* seeAttribute(page, '[data-filter-since="7d"]', 'aria-pressed', 'true')
+            yield* seeFilter(page, 'since', '7d')
             assert.strictEqual(yield* param(page, 'p.activity.since'), '7d', `Forward names the window again (${viewport.name})`)
           }
           assert.deepStrictEqual(pageErrors, [], 'the page reported no error')

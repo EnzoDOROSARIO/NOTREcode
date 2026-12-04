@@ -1,6 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Button } from '@effect/ui-kit'
+import { Button, Menu } from '@effect/ui-kit'
 import { ActivityEntry, activityList, KindReport } from '../contracts.ts'
 import { Effect, Schema, Stream } from 'effect'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
@@ -10,6 +10,7 @@ import { describeError } from '@maocode/web-plugin/errors'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { PluginUrlState } from '@maocode/web-plugin/url-state'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { headerChip } from '@maocode/web-plugin/header-chip'
 
 /**
  * The Activity panel (`plans/activity-log.md`): one newest-first timeline over `activity.list` — runs, guard decisions,
@@ -29,20 +30,29 @@ const optional = <Key extends keyof Schema.Schema.Type<typeof activityList.input
   value: Schema.Schema.Type<typeof activityList.input>[Key] | undefined,
 ) => (value === undefined ? {} : { [key]: value })
 
-/** The window chips, in hours of lookback; `''` asks the kinds for everything they still keep. */
+/** The windows of lookback: the trigger says the short label, the menu the long one; `''` asks for everything kept. */
 const sinceWindows = [
-  { value: '', label: 'All' },
-  { value: '30m', label: '30m' },
-  { value: '2h', label: '2h' },
-  { value: '7d', label: '7d' },
+  { value: '', label: 'All', long: 'All time' },
+  { value: '30m', label: '30m', long: 'Last 30 minutes' },
+  { value: '2h', label: '2h', long: 'Last 2 hours' },
+  { value: '7d', label: '7d', long: 'Last 7 days' },
 ] as const
 
-/** The minimum-level chips: `''` keeps info, warn drops info, error keeps only errors. */
+/** The minimum levels: `''` keeps info, warn drops info, error keeps only errors. */
 const levels = [
-  { value: '', label: 'All' },
-  { value: 'warn', label: 'Warn' },
-  { value: 'error', label: 'Error' },
+  { value: '', label: 'All', long: 'Every level' },
+  { value: 'warn', label: 'Warn', long: 'Warnings and errors' },
+  { value: 'error', label: 'Error', long: 'Errors only' },
 ] as const
+
+/**
+ * The filter menus: a wide pane draws one per filter (Linear's filter bar, Vercel's log filters), a narrow one a single
+ * `all` menu holding the three (Linear's narrow "Filter" button). Their items share one value space, `since:<window>`,
+ * `level:<level>`, `kind:<kind>`, so a pick means the same in either.
+ */
+type FilterMenu = 'since' | 'level' | 'kinds' | 'all'
+const wideMenus: ReadonlyArray<FilterMenu> = ['since', 'level', 'kinds']
+const menuId = (menu: FilterMenu) => `activity-filter-${menu}`
 
 /**
  * The panel's own URL parameters (`p.activity.since`, `.level`, `.kinds`, `.entry`): the window its chips name, the level,
@@ -66,6 +76,10 @@ export const ActivityMessage = UiSchema.TaggedEnum({
   ClickedSince: { since: Schema.String },
   ClickedLevel: { level: Schema.String },
   ToggledKind: { kind: Schema.String },
+  ClickedClear: {},
+  /** A filter menu asked to open (`since`, `level`, `kinds`, `all`), or to close. */
+  OpenedMenu: { menu: Schema.String },
+  ClosedMenu: {},
   ClickedEntry: { id: Schema.String },
   ClickedRetry: {},
   /** The address bar moved (Back or Forward): these filters and this open entry are the ones it names now. */
@@ -145,6 +159,26 @@ const styles = {
     overflowWrap: 'anywhere',
   }),
   reports: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 0.5 }),
+  // One drawn filter row per width: three menus on a wide pane, one Filter menu on a narrow one or a phone.
+  wideFilters: css.class({ display: 'contents', paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
+  narrowFilters: css.class({ display: 'none', paneNarrow: { display: 'contents' }, phone: { display: 'contents' } }),
+  menuHead: css.class({ paddingInline: 1.25, paddingTop: 0.75, paddingBottom: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
+  choiceLabel: css.class({ flex: '1 1 auto', minWidth: 0 }),
+  choiceCount: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  check: css.class({ display: 'inline-flex', justifyContent: 'center', flex: 'none', width: '14px', color: 'fg-muted' }),
+  activeCount: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: '16px',
+    height: '16px',
+    paddingInline: 0.5,
+    borderRadius: 'sm',
+    backgroundColor: 'bg-active',
+    color: 'fg',
+    fontSize: 'xs',
+    fontVariantNumeric: 'tabular-nums',
+  }),
 }
 
 const ActivityModel = Schema.Struct({
@@ -161,6 +195,8 @@ const ActivityModel = Schema.Struct({
   kindsFilter: Schema.Array(Schema.String),
   /** The entry whose detail is open; `''` when every row is collapsed. */
   expanded: Schema.String,
+  /** The filter menu that is open (`since`, `level`, `kinds`, `all`); `''` when none is. */
+  menu: Schema.String,
   error: Schema.String,
 })
 
@@ -176,24 +212,128 @@ const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).r
 const toggle = (values: ReadonlyArray<string>, value: string): ReadonlyArray<string> =>
   values.includes(value) ? values.filter(each => each !== value) : [...values, value]
 
-/** One chip: pressed when it is this instance's current value. */
-const Chip = ActivityDef.fragment(
-  (
-    h,
-    options: {
-      readonly label: string
-      readonly attribute: string
-      readonly value: string
-      readonly selected: boolean
-      readonly onPress: typeof ActivityMessage.Type
+/** What the kinds trigger says: every kind, the one or two picked, or how many. */
+const kindsLabel = (kinds: ReadonlyArray<string>): string => (kinds.length === 0 ? 'All' : kinds.length <= 2 ? kinds.join(', ') : `${kinds.length} kinds`)
+
+const labelOf = (options: ReadonlyArray<{ readonly value: string; readonly label: string }>, value: string): string =>
+  options.find(option => option.value === value)?.label ?? value
+
+/** How many of the three filters narrow the timeline: the narrow Filter button's count. */
+const activeFilters = (model: ActivityModel): number => [model.since !== '', model.level !== '', model.kindsFilter.length > 0].filter(Boolean).length
+
+/** A menu item's value back to the message it stands for; `undefined` for a value no menu draws. */
+const pickedFilter = (value: string): typeof ActivityMessage.Type | undefined => {
+  const [group, ...rest] = value.split(':')
+  const choice = rest.join(':')
+  if (group === 'since') return ActivityMessage.ClickedSince({ since: choice })
+  if (group === 'level') return ActivityMessage.ClickedLevel({ level: choice })
+  if (group === 'kind') return ActivityMessage.ToggledKind({ kind: choice })
+  return undefined
+}
+
+/** What a kind this read could not count says in its place, in words rather than its state. */
+const unreadKind = { withheld: 'hidden', unavailable: 'not recorded', failed: 'failed' } as const
+
+/** The count beside each kind, as this read reported it; nothing for a kind this read did not ask for. */
+const kindCount = (model: ActivityModel, kind: string): string | undefined => {
+  const report = model.kinds.find(each => each.kind === kind)
+  if (report === undefined) return undefined
+  return report.state === 'ok' ? String(report.count) : unreadKind[report.state]
+}
+
+const menuItems = (model: ActivityModel, menu: FilterMenu) =>
+  (menu === 'all' ? wideMenus : [menu]).flatMap(group =>
+    group === 'since'
+      ? sinceWindows.map(window => ({ value: `since:${window.value}`, label: window.long }))
+      : group === 'level'
+        ? levels.map(level => ({ value: `level:${level.value}`, label: level.long }))
+        : model.catalog.map(kind => ({ value: `kind:${kind}`, label: kind })),
+  )
+
+/**
+ * One filter menu (ui-kit `Menu`): its trigger names the filter and its choice, its popup the choices with a check on
+ * the current ones. The wide row's window and level menus close on a pick; the kinds menu and the narrow `all` menu stay
+ * open, so several choices take one visit.
+ */
+const filterMenu = ActivityDef.fragment((h, model: ActivityModel, menu: FilterMenu) => {
+  const groups = menu === 'all' ? wideMenus : [menu]
+  const closeOnPick = menu === 'since' || menu === 'level'
+  const active = activeFilters(model)
+  return Menu(h, {
+    key: menuId(menu),
+    props: { open: model.menu === menu, id: menuId(menu), items: menuItems(model, menu), side: 'bottom', align: 'start' },
+    onEmit: {
+      RequestedOpen: () => ActivityMessage.OpenedMenu({ menu }),
+      RequestedClose: () => ActivityMessage.ClosedMenu(),
+      Picked: ({ value }) => pickedFilter(value),
+      Highlighted: () => undefined,
+      RequestedQuery: () => undefined,
+      Settled: () => undefined,
     },
-  ) =>
-    Button(h, { props: { type: 'button' }, onPress: options.onPress })
-      .attr(options.attribute, options.value)
-      .attr('aria-pressed', String(options.selected))
-      .class(panelClasses.segment)
-      .children(options.label),
-)
+    view: parts => {
+      const radio = (value: string, attribute: string, choice: string, label: string) => {
+        const indicator = parts.radioItemIndicator({ element: h.span.class(styles.check), value })
+        return parts
+          .radioItem({ element: h.div, value, closeOnClick: closeOnPick })
+          .attr(attribute, choice)
+          .class(headerChip.entry)
+          .children(h.span.class(styles.choiceLabel).children(label), indicator === undefined ? h.span.class(styles.check) : indicator.children('✓'))
+      }
+      const section = (group: FilterMenu) => {
+        const head = h.div.class(styles.menuHead).children(filterTitles[group])
+        if (group === 'since')
+          return parts
+            .radioGroup({ element: h.div, value: `since:${model.since}` })
+            .children(head, ...sinceWindows.map(window => radio(`since:${window.value}`, 'data-filter-since', window.value, window.long)))
+        if (group === 'level')
+          return parts
+            .radioGroup({ element: h.div, value: `level:${model.level}` })
+            .children(head, ...levels.map(level => radio(`level:${level.value}`, 'data-filter-level', level.value, level.long)))
+        return h.div.children(
+          head,
+          ...model.catalog.map(kind => {
+            const value = `kind:${kind}`
+            const checked = model.kindsFilter.includes(kind)
+            const indicator = parts.checkboxItemIndicator({ element: h.span.class(styles.check), value })
+            const count = kindCount(model, kind)
+            return parts
+              .checkboxItem({ element: h.div, value, checked })
+              .attr('data-filter-kind', kind)
+              .class(headerChip.entry)
+              .children(
+                h.span.class(styles.choiceLabel).children(kind),
+                count === undefined ? null : h.span.attr('data-filter-count', '').class(styles.choiceCount).children(count),
+                indicator === undefined ? h.span.class(styles.check) : indicator.children('✓'),
+              )
+          }),
+        )
+      }
+      const triggerBody =
+        menu === 'all'
+          ? [h.span.class(headerChip.strong).children('Filter'), active === 0 ? null : h.span.class(styles.activeCount).children(String(active))]
+          : [h.span.class(headerChip.muted).children(filterTitles[menu]), h.span.class(headerChip.strong).children(triggerValue(model, menu))]
+      return h.span.children(
+        parts
+          .trigger({ element: h.button.attr('id', `${menuId(menu)}-trigger`) })
+          .attr('data-filter-menu', menu)
+          .attr(menu === 'all' ? 'data-filter-active' : 'data-filter-value', menu === 'all' ? String(active) : triggerValue(model, menu))
+          .class(headerChip.outlined)
+          .children(...triggerBody, h.span.class(headerChip.chevron).attr('aria-hidden', 'true')),
+        parts.positioner(h.div.class(headerChip.positioner)).children(
+          parts
+            .popup(h.div.class(headerChip.popup))
+            .attr('aria-label', menu === 'all' ? 'Filters' : `${filterTitles[menu]} filter`)
+            .children(...groups.map(section)),
+        ),
+      )
+    },
+  })
+})
+
+const filterTitles = { since: 'Since', level: 'Level', kinds: 'Kinds', all: 'Filter' } as const satisfies Record<FilterMenu, string>
+
+const triggerValue = (model: ActivityModel, menu: FilterMenu): string =>
+  menu === 'since' ? labelOf(sinceWindows, model.since) : menu === 'level' ? labelOf(levels, model.level) : kindsLabel(model.kindsFilter)
 
 /** Consecutive entries that say the same thing (one kind, one level, one title): one row with their count. */
 interface ActivityRun {
@@ -253,63 +393,20 @@ const kindReport = ActivityDef.fragment((h, report: KindRow) =>
     .children(`${report.kind}: ${report.state}${report.message === null ? '' : ` — ${report.message}`}`),
 )
 
-/** The filter bar: window, minimum level and kind chips, wrapping to as many lines as 390 px needs. */
+/** The filter row: one menu per filter on a wide pane, one Filter menu on a narrow one, and Clear once any is set. */
 const filterBar = ActivityDef.fragment((h, model: ActivityModel) =>
   h.div
     .attr('data-activity-filters', '')
     .class(panelClasses.toolbar)
     .children(
-      h.div
-        .attr('data-filter-group', 'since')
-        .class(panelClasses.filter)
-        .children(
-          h.span.class(panelClasses.filterLabel).children('Since'),
-          h.div.class(panelClasses.segmented).children(
-            ...sinceWindows.map(window =>
-              Chip(h, {
-                label: window.label,
-                attribute: 'data-filter-since',
-                value: window.value,
-                selected: model.since === window.value,
-                onPress: ActivityMessage.ClickedSince({ since: window.value }),
-              }),
-            ),
-          ),
-        ),
-      h.div
-        .attr('data-filter-group', 'level')
-        .class(panelClasses.filter)
-        .children(
-          h.span.class(panelClasses.filterLabel).children('Level'),
-          h.div.class(panelClasses.segmented).children(
-            ...levels.map(level =>
-              Chip(h, {
-                label: level.label,
-                attribute: 'data-filter-level',
-                value: level.value,
-                selected: model.level === level.value,
-                onPress: ActivityMessage.ClickedLevel({ level: level.value }),
-              }),
-            ),
-          ),
-        ),
-      h.div
-        .attr('data-filter-group', 'kinds')
-        .class(panelClasses.filter)
-        .children(
-          h.span.class(panelClasses.filterLabel).children('Kinds'),
-          h.div.class(panelClasses.segmented).children(
-            ...model.catalog.map(kind =>
-              Chip(h, {
-                label: kind,
-                attribute: 'data-filter-kind',
-                value: kind,
-                selected: model.kindsFilter.includes(kind),
-                onPress: ActivityMessage.ToggledKind({ kind }),
-              }),
-            ),
-          ),
-        ),
+      h.div.class(styles.wideFilters).children(...wideMenus.map(menu => filterMenu(h, model, menu))),
+      h.div.class(styles.narrowFilters).children(filterMenu(h, model, 'all')),
+      activeFilters(model) === 0
+        ? null
+        : Button(h, { props: { type: 'button' }, onPress: ActivityMessage.ClickedClear() })
+            .attr('data-filter-clear', '')
+            .class(buttonClasses.ghostSm)
+            .children('Clear'),
     ),
 )
 
@@ -328,6 +425,7 @@ export const ActivityNoDeps = ActivityDef.make({
       level: url.level,
       kindsFilter,
       expanded: url.entry,
+      menu: '',
       error: '',
     }).run(LoadActivity.make({ since: url.since, level: url.level, kinds: kindsFilter }))
   },
@@ -348,6 +446,12 @@ export const ActivityNoDeps = ActivityDef.make({
       PluginUrlState.write({ plugin: 'activity', values: { kinds: kindsFilter.join(',') } })
       return $.evolve({ kindsFilter: [...kindsFilter], expanded: '', error: '' }).run(load({ ...$.model, kindsFilter }))
     },
+    ClickedClear: $ => {
+      PluginUrlState.write({ plugin: 'activity', values: { since: '', level: '', kinds: '' } })
+      return $.evolve({ since: '', level: '', kindsFilter: [], expanded: '', error: '' }).run(load({ ...$.model, since: '', level: '', kindsFilter: [] }))
+    },
+    OpenedMenu: ($, { menu }) => $.evolve({ menu }),
+    ClosedMenu: $ => $.evolve({ menu: '' }),
     ClickedEntry: ($, { id }) => {
       PluginUrlState.write({ plugin: 'activity', values: { entry: id } })
       return $.evolve({ expanded: id })
