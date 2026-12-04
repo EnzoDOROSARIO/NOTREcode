@@ -571,6 +571,22 @@ export const makeAccounts = (deps: AccountsDeps) => {
       return { ...stored.account, enabled }
     })
 
+  /** `accounts.enable`: with `verify`, only an account its official CLI (or its secret) reports signed in. */
+  const enable = Effect.fn('accounts enable verified')(function* (input: { readonly account: string; readonly verify?: boolean }) {
+    if (input.verify === true) {
+      const reading = yield* status(input.account)
+      if (reading.state !== 'authenticated')
+        return yield* new InvalidAccount({
+          message:
+            reading.state === 'unknown'
+              ? `could not confirm the sign-in of ${input.account}: ${reading.detail}`
+              : `${input.account} is not signed in: ${reading.detail}`,
+          hint: `Sign in with \`mao accounts login --account ${input.account}\`, then verify again.`,
+        })
+    }
+    return yield* setEnabled(true)(input.account)
+  })
+
   const update = Effect.fn('accounts update')(function* (input: {
     readonly account: string
     readonly displayName?: string
@@ -1015,6 +1031,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
     status,
     quota,
     setEnabled,
+    enable,
     update,
     move,
     recovery,

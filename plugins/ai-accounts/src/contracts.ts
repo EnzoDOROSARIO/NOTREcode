@@ -258,8 +258,12 @@ export const accountsQuota = defineOperation({
 export const accountsEnable = defineOperation({
   id: 'accounts.enable',
   kind: 'mutation',
-  description: 'Lets routing use an account again. Does not sign in or start work. Runs only when the user asked.',
-  input: AccountRef,
+  description:
+    'Lets routing use an account again. Does not sign in or start work. `verify: true` first checks the sign-in the way accounts.status does and refuses, with the next step, unless the account is signed in: the add-account flow adds a disabled account, then enables it only once verified. Runs only when the user asked.',
+  input: Schema.Struct({
+    ...AccountRef.fields,
+    verify: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Check the sign-in first and enable only an authenticated account.' }),
+  }),
   output: Account,
   error: AccountsError,
 })

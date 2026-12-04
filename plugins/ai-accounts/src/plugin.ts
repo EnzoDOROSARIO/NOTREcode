@@ -911,7 +911,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsModels).admit({ name: 'person-or-granted', guard: () => modelsCaller }),
         contribute(accountsModels).impl({ name: 'opencode-cli', run: input => models.models(input.account) }),
         contribute(accountsQuota).impl({ name: 'cli', run: input => accounts.quota(input.account) }),
-        contribute(accountsEnable).impl({ name: 'sqlite', run: input => accounts.setEnabled(true)(input.account) }),
+        contribute(accountsEnable).impl({ name: 'sqlite', run: input => accounts.enable(input) }),
         contribute(accountsDisable).impl({ name: 'sqlite', run: input => accounts.setEnabled(false)(input.account) }),
         contribute(accountsUpdate).impl({ name: 'sqlite', run: input => accounts.update(input) }),
         contribute(accountsMove).impl({ name: 'sqlite', run: input => accounts.move(input) }),

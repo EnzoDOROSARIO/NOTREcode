@@ -95,6 +95,21 @@ describe('enable, disable, remove', () => {
     }),
   )
 
+  it.effect('enable with verify keeps an account that is not signed in disabled, with the sign-in step, and enables a signed-in one', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      yield* kernel.invoke(accountsAdd, { id: 'ds', kind: 'api', provider: 'deepseek', secret: 'secret:VERIFY_KEY', enabled: false })
+      const refused = yield* Effect.flip(kernel.invoke(accountsEnable, { account: 'ds', verify: true }).pipe(withEnv({})))
+      assert(refused._tag === 'InvalidAccount')
+      assert.match(refused.message, /ds is not signed in: .*VERIFY_KEY is not set/)
+      assert.include(refused.hint, 'mao accounts login --account ds')
+      assert.isFalse((yield* kernel.invoke(accountsList, {}))[0]?.account.enabled)
+      const enabled = yield* kernel.invoke(accountsEnable, { account: 'ds', verify: true }).pipe(withEnv({ VERIFY_KEY: sentinel }))
+      assert.isTrue(enabled.enabled)
+      assert.strictEqual((yield* kernel.invoke(accountsList, {}))[0]?.auth?.state, 'authenticated')
+    }),
+  )
+
   it.effect('remove requires confirm: true and deletes only a profile maocode created', () =>
     Effect.gen(function* () {
       const { kernel } = yield* accountsKernel()
