@@ -356,7 +356,13 @@ const registerContributions = <R>(options: {
   readonly entries: ReadonlyArray<UiContribution>
   readonly builtins: Readonly<Record<string, () => Promise<Body<R | IslandParams>>>>
   /** The plugin components the page bundles (its generated loader), by module specifier. */
-  readonly island?: (entry: { readonly id: string; readonly module: string; readonly panel: boolean }) => Promise<IslandModule<unknown, R | IslandParams>>
+  readonly island?: (entry: {
+    readonly id: string
+    readonly module: string
+    readonly panel: boolean
+    /** The slot a slot item is drawn in; a panel kind has none. */
+    readonly slot?: string | undefined
+  }) => Promise<IslandModule<unknown, R | IslandParams>>
   /** Effect UI's namespaces; absent on a page without them. */
   readonly effectUi?: PluginEffectUi
   readonly invoke: Invoke
@@ -384,7 +390,12 @@ const registerContributions = <R>(options: {
         return builtin === undefined ? Promise.reject(new Error(`the page has no built-in view ${source.id}; update the web app`)) : builtin()
       }
       case 'Island': {
-        const island = options.island?.({ id: entry.id, module: source.module, panel: entry._tag === 'PanelKind' })
+        const island = options.island?.({
+          id: entry.id,
+          module: source.module,
+          panel: entry._tag === 'PanelKind',
+          slot: entry._tag === 'SlotItem' ? entry.slot : undefined,
+        })
         return island === undefined
           ? Promise.reject(new Error(`this page cannot host island ${source.module}; update the web app`))
           : island.then(module => islandBody({ id: entry.id, island: module, search }))

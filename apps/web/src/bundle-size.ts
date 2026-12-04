@@ -381,8 +381,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Initial 361 500 → 362 000 for the project picker's group headers and folder chip (M7) on top of M5's rail polish:
  * 361 918 B gz measured (the picker itself loads lazily).
  * Entry 58 800 → 58 900: the lander's machine measured 58 856 B gz for this tree (this Mac 58 726).
+ *
+ * Entry 58 900 → 59 000 and initial 362 000 → 362 300 for hiding a plugin slot item whose read this page is not exposed
+ * to (a guest's dock drew a wall of refusal rows over the thread): 58 751 → 58 862 and 361 932 → 362 156 B gz measured
+ * on this Mac. What has to be at boot: the registry's hidden set and `hideSlotItem` (slot items draw on the first frame)
+ * and the slot name handed to the island loader. Tried first, measured: the connection wrapper moved into the lazy
+ * `hidden-when-not-exposed.ts` (entry 58 955 → 58 872) and `isNotExposed` read with `Predicate` instead of a Schema
+ * (58 872 → 58 862, initial 362 180 → 362 156).
  */
-export const webBudgets = { entryGzipBytes: 58_900, initialGzipBytes: 362_000 } as const
+export const webBudgets = { entryGzipBytes: 59_000, initialGzipBytes: 362_300 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

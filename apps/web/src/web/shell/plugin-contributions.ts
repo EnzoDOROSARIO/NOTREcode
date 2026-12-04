@@ -1,4 +1,5 @@
 import { Effect } from 'effect'
+import { slotItemKey } from '@maocode/docklayout'
 import { pageDialogs } from '@maocode/web-plugin/dialog'
 import { pluginEffectUi } from '../effect-ui/plugin-module.ts'
 import { iconMasks, isMask } from '../icons.ts'
@@ -65,7 +66,18 @@ export const makePluginContributions = (registry: ShellRegistry) => {
       registry,
       entries,
       builtins: {},
-      island: entry => pluginIslandLoaders().then(loaders => pluginIsland({ entry, loaders })),
+      island: entry =>
+        pluginIslandLoaders()
+          .then(loaders => pluginIsland({ entry, loaders }))
+          .then(island => {
+            const slot = entry.slot
+            // Loaded with the first slot item, so the page's entry chunk does not carry the wrapper.
+            return slot === undefined
+              ? island
+              : import('./hidden-when-not-exposed.ts').then(module =>
+                  module.hiddenWhenNotExposed({ island, hide: () => registry.hideSlotItem(slotItemKey({ slot, id: entry.id })) }),
+                )
+          }),
       effectUi: pluginEffectUi,
       invoke: client.invoke,
       invokeById: client.invokeById,

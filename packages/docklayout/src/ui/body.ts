@@ -96,6 +96,11 @@ export const settingsSectionSlot = 'settings.sections'
 export interface Registry<R = never> {
   readonly registerKind: (kind: PanelKind<R>) => () => void
   readonly registerSlotItem: (item: SlotItem<R>) => () => void
+  /**
+   * Leaves a slot item out of `slotItems` until it is registered again (the next connection): its body has nothing to
+   * show this page, such as a read this page's credential is not exposed to.
+   */
+  readonly hideSlotItem: (key: string) => void
   readonly kinds: () => ReadonlyArray<PanelKind<R>>
   readonly kind: (id: string) => PanelKind<R> | undefined
   /** A slot's items, unordered: `orderContributions` (with the view) applies their `before`/`after`. */
@@ -138,6 +143,7 @@ export const createRegistry = <R = never>(): Registry<R> => {
   const settingsSections = new Map<string, SettingsSectionEntry>()
   const bodies = new Map<string, Body<R>>()
   const stale = new Set<string>()
+  const hidden = new Set<string>()
   const pending = new Map<string, { readonly loader: () => Promise<Body<R>>; readonly loading: Promise<Body<R> | undefined> }>()
   const listeners = new Set<() => void>()
   let version = 0
@@ -148,6 +154,7 @@ export const createRegistry = <R = never>(): Registry<R> => {
   const loaderOf = (key: string) => (key.startsWith('slot:') ? items.get(key)?.body : kinds.get(key)?.body)
   const register = <T>(registered: Map<string, T>, key: string, value: T) => {
     registered.set(key, value)
+    hidden.delete(key)
     // A registration replaced: the body drawn now stays until the next one loaded (make-before-break).
     if (bodies.has(key)) stale.add(key)
     changed()
@@ -185,9 +192,14 @@ export const createRegistry = <R = never>(): Registry<R> => {
   return {
     registerKind: kind => register(kinds, kind.id, kind),
     registerSlotItem: item => register(items, slotItemKey(item), item),
+    hideSlotItem: key => {
+      if (hidden.has(key) || !items.has(key)) return
+      hidden.add(key)
+      changed()
+    },
     kinds: () => [...kinds.values()],
     kind: id => kinds.get(id),
-    slotItems: slot => [...items.values()].filter(item => item.slot === slot),
+    slotItems: slot => [...items.values()].filter(item => item.slot === slot && !hidden.has(slotItemKey(item))),
     // A view has no body to load: registering it again replaces the data, and the rows draw it on their next pass.
     registerToolView: view => register(toolViews, view.tool, view),
     toolView: tool => toolViews.get(tool),

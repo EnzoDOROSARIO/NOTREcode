@@ -1,4 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
+import { OperationDenied } from '@maocode/kernel'
+import { isNotExposed } from '@maocode/web-plugin/client'
 import { describeError, explainError } from '../src/web/errors.ts'
 import { ReviewCardMessage, ReviewCardPart } from '../src/web/shell/thread/review-card-part.ts'
 import { RunControlMessage, RunControlPart } from '../src/web/shell/thread/run-control-part.ts'
@@ -125,5 +127,20 @@ describe('a failed answer in the thread', () => {
     const model = ReviewCardPart.update(ReviewCardPart.init('t1'), ReviewCardMessage.Failed({ message: said.text, tag: said.tag })).model
     assert.strictEqual(model.error, 'the run spent its budget — resume it from the budget chip')
     assert.strictEqual(model.errorTag, 'BudgetExceeded')
+  })
+})
+
+describe('isNotExposed', () => {
+  it('names a read the transport refused for this page, and nothing a person can still be told about or retry', () => {
+    const notExposed = new OperationDenied({ operationId: 'todos.get', by: 'transport', reason: 'todos.get is not exposed by this server' })
+    assert.isTrue(isNotExposed(notExposed))
+    assert.isTrue(
+      isNotExposed(wire({ _tag: 'OperationDenied', operationId: 'processes.list', by: 'transport', reason: 'processes.list is not exposed by this server' })),
+    )
+    // A guest's Send or Approve: refused by a policy, which the page must say.
+    assert.isFalse(isNotExposed(new OperationDenied({ operationId: 'agent.steer', by: 'members', reason: 'guest g has no steer grant on thread t' })))
+    assert.isFalse(isNotExposed(wire({ _tag: 'Disconnected', message: 'socket closed' })))
+    assert.isFalse(isNotExposed(wire({ _tag: 'TransportError', message: 'socket closed' })))
+    assert.isFalse(isNotExposed(new Error('boom')))
   })
 })

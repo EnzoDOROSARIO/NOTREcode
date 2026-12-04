@@ -24,6 +24,20 @@ describe('contribution order', () => {
 })
 
 describe('registry', () => {
+  it('leaves a hidden slot item out of its slot until it is registered again', () => {
+    const registry = createRegistry<IslandParams>()
+    const body = () => Promise.resolve(labelBody('plan'))
+    const item = { slot: 'thread.composer.dock', id: 'agent-plan.pinned-step', body }
+    registry.registerSlotItem(item)
+    registry.registerSlotItem({ slot: 'thread.composer.dock', id: 'goals.row', body })
+    const before = registry.version()
+    registry.hideSlotItem(slotItemKey(item))
+    expect(registry.slotItems('thread.composer.dock').map(each => each.id)).toEqual(['goals.row'])
+    expect(registry.version()).toBeGreaterThan(before)
+    registry.registerSlotItem(item)
+    expect(registry.slotItems('thread.composer.dock').map(each => each.id)).toEqual(['agent-plan.pinned-step', 'goals.row'])
+  })
+
   it('loads a body once for concurrent callers, retries after a failure, forgets it on unregister', async () => {
     const notes = labelBody('notes')
     const registry = createRegistry<IslandParams>()
