@@ -160,3 +160,17 @@ best-of-N batch per case with the matrix as its candidate list, plus isolated ho
 2. What an `executor` may do without asking: shell commands, `jj new/describe/squash`, installs? (proposed: no push,
    no config writes, no installs.)
 3. Should the eval's rubric grader be a fixed model (Opus) so scores compare across runs?
+
+## 10. Candidates: skill evals and the role-maker
+
+Recorded, not built (`CANDIDATE`, the maocode lead's guards, 2026-12-04):
+
+1. **Skill eval sets** live next to the skill and are versioned with it.
+2. **`skill-eval-builder`** (a button next to a skill with no evals): its edits come out as a revision for review; a hard
+   budget per run is shown before it starts; it stops after 3 iterations without improvement; held-out scenarios the
+   builder never sees decide whether it improved.
+3. **`role-maker`** (a button on every role, itself included): it applies a change to a role's tools, skills, MCP
+   servers, instructions, model or effort only when the held-out A/B beats the current role on pass rate at equal or
+   lower cost **and** the owner approves through a person-only approval card.
+4. Also candidates, indexed in [31-deferred](../31-deferred.md#agent-roles-and-evals): eval-driven model order inside the
+   owner's tier rules, periodic regression evals, a last-run badge, and a content hash per eval run.
