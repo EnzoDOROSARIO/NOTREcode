@@ -714,7 +714,10 @@ export const StartOptions = Schema.Struct({
    * first.
    */
   bases: Schema.Array(StartBase),
-  /** The project's other jj workspaces or git worktrees, newest first, at most 50: a thread can start in one. */
+  /**
+   * The project's other jj workspaces or git worktrees, newest first, at most 50: a thread can start in one. Threads' own
+   * workspaces (`thread-<id>`) are left out.
+   */
   workspaces: Schema.Array(StartWorkspace),
   /** The base a new workspace starts from unless one is picked: the remembered one, else the plugin's, else the newest. */
   base: Schema.String,
@@ -727,7 +730,7 @@ export const workspacesStartOptions = defineOperation({
   id: 'workspaces.startOptions',
   kind: 'query',
   description:
-    'What a new thread in a project can start from: whether the project is a jj or git repository (so it can get its own workspace), its local and remote bookmarks or branches newest first with the date, author and description of the revision each points at, its other existing jj workspaces or git worktrees (a thread can start in one by taking its path as the project), the default base, and the remembered choice between working in the folder and in a new workspace. A folder that is no repository answers vcs null and mode folder. Read-only.',
+    'What a new thread in a project can start from: whether the project is a jj or git repository (so it can get its own workspace), its local and remote bookmarks or branches newest first with the date, author and description of the revision each points at, its other existing jj workspaces or git worktrees but threads’ own thread-<id> ones (a thread can start in one by taking its path as the project), the default base, and the remembered choice between working in the folder and in a new workspace. A folder that is no repository answers vcs null and mode folder. Read-only.',
   input: Schema.Struct({
     project: Schema.optionalKey(ProjectPath).annotate({ description: 'The project folder; omitted asks about the installation’s own workspace root.' }),
   }),

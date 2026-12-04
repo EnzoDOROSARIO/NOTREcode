@@ -53,8 +53,10 @@ const revisionAt = (cells: ReadonlyArray<string>, at: number) => {
   }
 }
 
-/** A thread's own worktree branch (`thread-<id>`, `workspaces.create`) is no base a person starts from. */
-const startable = (entry: StartBase) => entry.name.length > 0 && !entry.name.startsWith('thread-')
+/** A thread's own worktree branch or workspace (`thread-<id>`, `workspaces.create`) is no place a person starts from. */
+const threadOwned = (name: string) => name.startsWith('thread-')
+
+const startable = (entry: StartBase) => entry.name.length > 0 && !threadOwned(entry.name)
 
 const jjRevision = (target: string) =>
   `${target}.committer().timestamp().format("%s") ++ "\\t" ++ ${target}.author().name() ++ "\\t" ++ ${target}.description().first_line()`
@@ -197,12 +199,12 @@ export const startContributions = ({ sql, jj, git, fs, path, base }: StartDepend
       )
     }).pipe(Effect.orElseSucceed(() => []))
 
-  /** The project's other checkouts, newest first; its own is "In the folder". */
+  /** The project's other checkouts but other threads' own, newest first; its own is "In the folder". */
   const workspacesOf = (vcs: 'jj' | 'git', cwd: string): Effect.Effect<ReadonlyArray<StartWorkspace>> =>
     Effect.gen(function* () {
       const own = yield* real(cwd)
       const listed = yield* vcs === 'jj' ? jjWorkspaces(cwd) : gitWorktrees(cwd)
-      return newestFirst(listed.filter(entry => entry.path !== own))
+      return newestFirst(listed.filter(entry => entry.path !== own && !threadOwned(entry.name)))
     })
 
   const optionsOf = (requested: string | undefined): Effect.Effect<StartOptions, WorkspaceStorageFailure, Kernel> =>

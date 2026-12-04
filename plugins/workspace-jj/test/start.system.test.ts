@@ -65,6 +65,7 @@ describe.concurrent('new-thread start options', () => {
         const other = `${root}-threads/other`
         yield* fs.makeDirectory(`${root}-threads`, { recursive: true })
         yield* jj.text(['workspace', 'add', other, '--name', 'other', '-r', 'main'], { cwd: root })
+        yield* jj.text(['workspace', 'add', `${root}-threads/thread-t1`, '--name', 'thread-t1', '-r', 'main'], { cwd: root })
         const kernel = yield* autoWorkspaceKernel()
         const options = yield* kernel.invoke(workspacesStartOptions, { project: root })
         const main = options.bases.find(entry => entry.base === 'main')
@@ -82,7 +83,7 @@ describe.concurrent('new-thread start options', () => {
         assert.deepStrictEqual(
           options.workspaces.map(entry => ({ name: entry.name, path: entry.path, description: entry.description })),
           [{ name: 'other', path: yield* fs.realPath(other), description: '' }],
-          'the project checkout itself is "In the folder", not one of its workspaces',
+          'the project checkout itself is "In the folder", not one of its workspaces; another thread\'s own workspace is no place to start',
         )
       }).pipe(Effect.provide(services)),
     30_000,
@@ -99,6 +100,7 @@ describe.concurrent('new-thread start options', () => {
         const tree = `${gitRoot}-trees/fix`
         yield* Effect.addFinalizer(() => fs.remove(`${gitRoot}-trees`, { recursive: true, force: true }).pipe(Effect.ignore))
         yield* git.text(['worktree', 'add', '-b', 'fix', tree], { cwd: gitRoot })
+        yield* git.text(['worktree', 'add', '-b', 'thread-t1', `${gitRoot}-trees/thread-t1`], { cwd: gitRoot })
         const kernel = yield* autoWorkspaceKernel()
         const options = yield* kernel.invoke(workspacesStartOptions, { project: gitRoot })
         assert.deepStrictEqual(
