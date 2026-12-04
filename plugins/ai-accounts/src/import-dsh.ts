@@ -103,7 +103,7 @@ const accountIdOf = (row: { readonly instanceId: string; readonly kind: string }
   return `${row.kind === 'github-copilot' ? 'copilot' : row.kind.replace(/[^a-z0-9-]+/gu, '-')}-dsh`
 }
 
-/** A row's home as DSH resolves it: `~/` is DSH's to expand at boot, and a relative path is nobody's CLI home. */
+/** A row's home once `~/` is expanded: a relative path (or `~user/`) is nobody's CLI home. */
 const usableHome = (value: string | null): string | null => (value === null || !value.startsWith('/') ? null : value)
 
 const providerOf = (dshKind: string) => (dshKind === 'commandcode' ? 'commandcode' : 'mistral')
@@ -214,14 +214,17 @@ interface AddInput {
   secret?: string
 }
 
+/** DSH expands a leading `~/` against the user's home when it boots; the same home is the same directory here. */
+const expanded = (value: string, userHome: string | null) => (userHome !== null && value.startsWith('~/') ? `${userHome}${value.slice(1)}` : value)
+
 /** A stored row as this run talks about it. */
-const projected = (row: StoredRow): DshAccountRow => ({
+const projected = (row: StoredRow, userHome: string | null): DshAccountRow => ({
   instanceId: row.instanceId,
   kind: row.kind,
   displayName: row.displayName === undefined || row.displayName.trim() === '' ? null : row.displayName.trim(),
   enabled: row.enabled ?? true,
-  home: row.homePath === undefined || row.homePath.trim() === '' ? null : row.homePath.trim(),
-  shadowHome: row.shadowHomePath === undefined || row.shadowHomePath.trim() === '' ? null : row.shadowHomePath.trim(),
+  home: row.homePath === undefined || row.homePath.trim() === '' ? null : expanded(row.homePath.trim(), userHome),
+  shadowHome: row.shadowHomePath === undefined || row.shadowHomePath.trim() === '' ? null : expanded(row.shadowHomePath.trim(), userHome),
   keyVariable: row.apiKeyEnv === undefined || row.apiKeyEnv.trim() === '' ? null : row.apiKeyEnv.trim(),
   extraUsage: row.useExtraUsage === true,
 })
@@ -241,6 +244,8 @@ const emptyRow: DshAccountRow = {
 interface ImportAccountsOptions {
   /** DSH's home; `<dshHome>/plugins/ai-accounts/accounts.json` is the only file read. */
   readonly dshHome: string
+  /** `$HOME`, which a `~/` home in the store is relative to; null leaves such a home unresolved. */
+  readonly userHome: string | null
   readonly apply: boolean
   readonly homes: Readonly<Record<string, string>>
   readonly secrets: Readonly<Record<string, string>>
@@ -301,7 +306,7 @@ const importAccounts = Effect.fn('dsh accounts import')(function* (options: Impo
           'Fix that row in DSH, or remove it; nothing here is imported half way.',
         ),
       })
-    return place({ fs, row: projected(decoded.value), options, knownSecrets, takenIds, takenHomes, usedIds, usedHomes, seen })
+    return place({ fs, row: projected(decoded.value, options.userHome), options, knownSecrets, takenIds, takenHomes, usedIds, usedHomes, seen })
   })
 
   const created = new Map<string, string>()
@@ -507,8 +512,10 @@ export const importFromDsh = (input: {
     // Before the store is read and before any account changes: this names homes on this machine.
     yield* personOnly
     const dshHome = yield* dshHomeOf(input.from)
+    const userHome = Option.getOrNull(Option.filter(yield* variable('HOME'), each => each.trim().startsWith('/')))
     return yield* importAccounts({
       dshHome,
+      userHome: userHome === null ? null : userHome.trim(),
       apply: input.apply === true,
       homes: input.homes ?? {},
       secrets: input.secrets ?? {},

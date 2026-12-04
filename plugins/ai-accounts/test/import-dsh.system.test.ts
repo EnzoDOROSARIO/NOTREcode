@@ -5,7 +5,7 @@ import { toolsExposed } from '@maocode/mcp/contracts'
 import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
 import { accountsList } from '../src/contracts.ts'
 import { accountsImportFrom } from '../src/import-contracts.ts'
-import { accountsKernel } from './harness.ts'
+import { accountsKernel, withEnv } from './harness.ts'
 
 /**
  * DSH account metadata is identity and layout only: no key, no token, no `auth.json` content. This suite reads a scratch
@@ -348,6 +348,27 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
           .pipe(withInvocation({ participant: { id: 'local', kind: 'human' }, scope: {}, correlationId: 'person' }))
         assert.isFalse(asHuman.applied)
         assert.strictEqual(asHuman.rows.length, 18)
+      }),
+    )
+
+    it.effect('a home DSH wrote as `~/…` is the same home under $HOME, as DSH expands it; `~user/…` is never guessed', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-tilde-' }))
+        yield* fs.makeDirectory(`${root}/.claude`, { recursive: true })
+        yield* fs.makeDirectory(`${root}/dsh/plugins/ai-accounts`, { recursive: true })
+        yield* fs.writeFileString(
+          `${root}/dsh/plugins/ai-accounts/accounts.json`,
+          `{"accounts":[${[
+            row({ instanceId: 'claude_work', kind: 'claude', displayName: 'ClaudeWork', enabled: true, homePath: '~/.claude' }),
+            row({ instanceId: 'claude_other', kind: 'claude', displayName: 'Other', enabled: true, homePath: '~someone/.claude' }),
+          ].join(',')}]}`,
+        )
+        const { kernel } = yield* accountsKernel({ plugins: [seams()] })
+        const applied = yield* kernel.invoke(accountsImportFrom, { source: 'dsh', from: `${root}/dsh`, apply: true }).pipe(withEnv({ HOME: root }))
+        const byId = byInstance(applied.rows)
+        assert.deepInclude(byId.get('claude_work'), { action: 'home', kind: 'claude', account: 'claude_work', target: `${root}/.claude`, imported: true })
+        assert.strictEqual(byId.get('claude_other')?.action, 'skipped')
       }),
     )
 
