@@ -183,11 +183,27 @@ Files: new `bench/web-boot/` (README, script).
 1. The Playwright probe used for this plan, against a scratch instance's built page: requests, calls per operation,
    duplicates, time to first `threads.list` answer. Numbers go in the README, never in a test assertion.
 
+## Decision: request dedup and batching (`DECIDED`, lead 2026-12-04)
+
+Lives in the kernel client / transport, in this order: in-flight dedup of identical reads first (L3), then batching
+the calls made in the same tick into one frame, then per-kind hover/idle prefetch (reads only, cancelled when the hover
+ends; L7). The duplicates measured above (Reads at boot, Opening a thread) justify starting now.
+
+## Upstream notes (not filed, owner 2026-12-04)
+
+The owner asked not to file these upstream; they stay here as notes.
+
+1. Rolldown keeps every module an `export * as` barrel names, used or not; the build-only `narrowEffectUiBarrels`
+   plugin (L1) works around it.
+2. Effect's `Schema.js` pulls ~117 kB of crypto and network code into the page.
+3. effect-ui has no element → component / definition-site link in dev builds (from
+   [visual-editing.md](visual-editing.md)).
+
 ## Not slices
 
-1. Effect's `Schema.js` pulling crypto and net code (finding 3): upstream report to Effect.
-2. Rolldown not dropping unused `export * as` re-exports (finding 1): upstream report to Rolldown with the measured
-   repro; L1 is removed when it is fixed.
+1. Effect's `Schema.js` pulling crypto and net code (finding 3): an upstream note, not filed (above).
+2. Rolldown not dropping unused `export * as` re-exports (finding 1): an upstream note, not filed (above); L1 is removed
+   when it is fixed.
 3. `/catalog.json` fetched twice and `docklayout.set` on boot (findings 10, built page): small; fold into L6 if the same
    files are open, else a follow-up.
 

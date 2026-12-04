@@ -182,6 +182,14 @@ export, a hand-written 20 px chip class, and the eight-field `SlotItem` literal 
 2. S9: one "ago" wording for the app: `5m ago` + `just now` (DSH) — or keep the bare `5m` rows use?
 3. S7: is a data-only `when` on a slot item wanted, or should each item keep hiding itself?
 
+## 5a. Decisions (lead, 2026-12-04)
+
+1. S12 `DECIDED`: a plugin may import another plugin's `./ui-parts` as an optional dependency, with a tested fallback
+   when that plugin is off; a part that is generic, or used by three or more plugins, moves into `@maocode/web-plugin`.
+2. S7 `DECIDED`: a slot item's `when` is data the shell evaluates (no chunk loads for an item whose `when` is false);
+   items stop hiding themselves.
+3. S9 `DECIDED`: one "ago" helper app-wide (`@maocode/web-plugin/relative-time`), DSH's `5m ago` / `just now`.
+
 ## 6. Do not touch
 
 `plans/work/web-thread-ux.md`, `VISION.md` (the lead's); `packages/docklayout/src/order.ts` semantics (sound and tested).

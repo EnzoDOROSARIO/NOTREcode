@@ -44,6 +44,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 28. ◐ A shared profile carries plugins and general settings, never a person's accounts, models, secret names or machine paths. Accounts are enforced: the runtime refuses a profile committed in a project that carries `accounts`, and the same-named home profile holds them.
 29. ✓ A plugin file dropped in the installation's own plugin folder runs against the public API the guide promises, with nothing installed beside it: the process that loads plugins registers those modules and writes a shim next to the plugin file that re-exports the running copies, so a plugin and the harness share one effect system and one schema identity; an isolated child gets the same modules and registers them itself, a package the user installed there is never overwritten, the generated shims stay out of version control and out of the trust fingerprint, and a boot with no plugin files imports none of it. Proven on the shipped bundle and on the compiled binary.
 30. ○ Every region of the web UI and the TUI is a named slot or part that a plugin can fill, reorder or replace, not only the seven well-known slots. missing: the shell regions as slots, a candidate golden rule for the owner (deferred until the core work in plans/work/fleet-priorities.md is done).
+31. ○ Any plugin, or any combination of plugins, can be switched off and maocode still boots and stays usable on every surface. missing: no test disables plugins in combination.
 
 ## 2. Operations and configuration
 
@@ -360,6 +361,9 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 104. ○ Typing in any field never reloads the page or loses the caret. missing: a test over every field.
 105. ○ The version control graph finds the repository from the thread's own folder, a worktree, a workspace or the root. missing: all of it.
 106. ○ A WebMCP pairing lasts while its tab is open, with no countdown. missing: all of it.
+107. ○ A terminal panel runs a real shell that survives page reloads and server restarts, docks at the bottom, and sends a selection to the composer. missing: all of it.
+108. ○ The page never sends the same read twice at once, groups the calls it makes together, and fetches what a hover or idle time predicts. missing: all of it.
+109. ○ Point at something on the page, say what to change, and an agent edits the code and the page shows the result. missing: everything past pairing the owner's tab on load.
 
 ## 11. Distribution: federation, fleet, relay and pools
 
@@ -436,6 +440,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 13. ◐ Paste a provider key once and refer to it as `secret:ALIAS` on every channel. New keys can go to the local file store, macOS Keychain or Linux Secret Service; opt-in vault plugins read `secret`, `op`, `bw`, `pass` and Doppler without writing to them, and the Keychain, Secret Service and `pass` paths have live proof. missing: Windows Credential Manager, whose row reports unsupported, and live proof for `op`, `bw` and Doppler.
 14. ✓ Every credential has a ceiling: a call outside the grant a token or session was issued for is refused at the door, and an invited guest is handed one named group and nothing else.
 15. ◐ A headless run never loosens approvals on its own: it keeps `ask`, and a turn that needs an approval with nobody at a terminal stops at once and names the explicit opt-in for this run or this thread. missing: a persistent per-project opt-in that loosens the mode (deferred).
+16. ○ Sign-in is off by default when the server only listens on this machine. missing: the default; today it is switched off by hand.
 
 ## 14. Observability and self-improvement
 

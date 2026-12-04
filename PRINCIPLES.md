@@ -22,7 +22,7 @@ How we think when building maocode. [plans/00-charter.md](plans/00-charter.md) s
 8. **The system can extend itself.** Authorized agents can discover, create, test, configure and activate new capabilities through the harness itself.
 9. **Uniform semantics, specialized execution.** One programming model and the same operation behavior locally, on a paired server or on a worker; optimized implementations per environment (laptop, VPS, Durable Object, serverless, browser).
 10. **Compatibility at the boundaries.** Existing ecosystems (DSH, MCP, Claude/Codex hooks, other harnesses) enter through adapters; their limitations never shape the core.
-11. **No privileged first-party behavior, no special cases.** The CLI, the UI, the agent loop, storage and automations use the same extension model as third-party plugins. The kernel and the security floor (trust, approvals, exposure allowlists) are the deliberate exception: mandatory, and no plugin can bypass them.
+11. **No privileged first-party behavior, no special cases.** The CLI, the UI, the agent loop, storage and automations use the same extension model as third-party plugins. The kernel and the security floor (trust, approvals, exposure allowlists) are the deliberate exception: mandatory, and no plugin can bypass them. Any plugin, and any combination of plugins, can be disabled and maocode still boots and stays usable on every surface: degraded is fine, broken is not.
 12. **A capability the user has, the agent gets**, subject to the same permissions; and anything exposed is reachable on every channel.
 
 ## Distribution, ownership and state

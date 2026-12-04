@@ -185,7 +185,7 @@ Files: `plugins/annotations/src/{store,drafts,contracts}.ts`, the agent-loop quo
 1. `DECIDED` (lead, 2026-12-04): `webmcp.autoPair` is on by default, and only when the server binds loopback, the
    caller is the owner and the Origin check passes (a loopback origin); a non-loopback `server.host` turns it off on
    its own. Implemented on top of V1.
-2. Upstream effect-ui issue for DOM ↔ instance and definition sites: file only when asked.
+2. Upstream effect-ui DOM ↔ instance and definition-site link: not filed (owner, 2026-12-04); kept as a note in [web-load-and-fetch.md](web-load-and-fetch.md#upstream-notes-not-filed-owner-2026-12-04).
 3. `DECIDED` (lead, 2026-12-04): the folded banner is one icon in the status bar (`folded` is the default for a tab
    that paired itself); its menu has Show the strip, Turn off auto-pair (`page.webmcp.autopair.off`) and Revoke.
 4. Only `mao serve` mints the owner credential; a `vite dev` page (`apps/web/src/dev.ts`) is a plain token and never

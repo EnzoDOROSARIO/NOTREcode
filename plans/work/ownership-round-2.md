@@ -92,6 +92,11 @@ still lists `threads.list`. (b) Then per plugin group, one revision each: cut th
 `apps/cli/test/render-parity.test.ts`, `pnpm run audit` reports no unclassified op. Ends with `harness-exposures.ts`
 deleted.
 
+**S1 decision (`DECIDED`, lead, 2026-12-04).** The exposure contract (`toolsExposed`, `Exposure`) lives in
+`packages/runtime-contracts/src/exposure.ts` (subpath `@maocode/runtime-contracts/exposure`); every owner declares its own
+entries next to its operations; the registry operation (`tools.exposed`) lives in a small core `exposure` plugin, not in
+`mcp`, so switching MCP off keeps every other channel. A test fails when an operation marked exposed has no entry.
+
 **S2 — TUI core screens to their plugins (T1). S each, mechanical.** Per screen: move
 `apps/tui/src/app/screens/<x>.ts` → `plugins/<owner>/src/tui/<x>.ts` (import from `@maocode/cli-plugin/tui`,
 `export default`), add `./tui/<x>` to the owner's `exports` and a `maocode.tui` row (screen, title, slash, module,

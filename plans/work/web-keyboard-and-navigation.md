@@ -91,6 +91,8 @@ Each slice: one revision, failing test first, gates from the batch rules, screen
 
 ### S3 — `/` focuses the thread search; `Alt+↑`/`Alt+↓` previous/next thread (F4)
 
+`DECIDED` (lead, 2026-12-04): `Alt+↑`/`Alt+↓` open the previous/next thread, and the shortcut sheet lists them.
+
 1. Files: `apps/web/src/web/shell-actions.ts` (new `threads.search.focus`, `thread.next`, `thread.previous` page commands,
    described input, exposure group `@ui`), `ui-control/commands.ts:291-307` (bindings), `shell/shell-subscriptions.ts`
    (`/` outside a field; `Alt+Arrow` anywhere except inside the composer, where `queue-component.ts:290` owns Alt+↑/↓ on a
@@ -141,7 +143,10 @@ Each slice: one revision, failing test first, gates from the batch rules, screen
    `UiSnapshot.overlays` (sheet and Settings included, the QQ24 gap in `quality-web-2026-11-30.md`) and bind Escape once.
 2. Fails first: controller test: sheet + palette open → one dismiss closes the palette only, a second the sheet.
 
-### S9 — user-remappable keys (F10) — CANDIDATE, needs the owner
+### S9 — user-remappable keys (F10) — DEFERRED (lead, 2026-12-04)
+
+Deferred to [plans/31](../31-deferred.md); meanwhile every binding stays data on its command (`WebCommands.keys`), so a
+later `web.keybindings` setting only merges over it.
 
 1. A `web.keybindings` config Schema (`Record<commandId, string[]>`), merged over `WebCommands.keys`; the sheet edits it
    (dshfiles `editable-commands.ts`). Ask before building: it adds a setting and a stored format.
