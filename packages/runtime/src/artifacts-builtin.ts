@@ -1,4 +1,5 @@
 import { ArtifactsOptions as ArtifactsConfig } from '@maocode/artifacts/options'
+import { Host } from '@maocode/host'
 import { definePlugin } from '@maocode/kernel'
 import { Effect, Path } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
@@ -45,6 +46,7 @@ export const artifactsBuiltin = (): BuiltinPlugin =>
               expose: active.builtin.includes('mcp'),
               // Only the installation's own identity reads `path` sources anywhere; token, relay and MCP callers are remote.
               localParticipant: (yield* RuntimeConfig).participant,
+              platform: (yield* Host).platform,
               dns: nodeDns,
               // The guarded download dials the address `nodeDns` resolved for the guard, never a second answer.
               pinnedHttp: lookup => layerNodeHttpOptions({ lookup }),

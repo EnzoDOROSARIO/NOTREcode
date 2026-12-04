@@ -58,6 +58,7 @@
     "@maocode/fleet": "workspace:*",
     "@maocode/goals": "workspace:*",
     "@maocode/handoff": "workspace:*",
+    "@maocode/host": "workspace:*",
     "@maocode/inbox": "workspace:*",
     "@maocode/integration-queue": "workspace:*",
     "@maocode/invites": "workspace:*",

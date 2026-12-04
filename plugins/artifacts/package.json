@@ -17,7 +17,6 @@
     "@effect/ui-kit": "catalog:",
     "@maocode/design": "workspace:*",
     "@maocode/docklayout": "workspace:*",
-    "@maocode/host": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/leftovers": "workspace:*",
     "@maocode/mcp": "workspace:*",

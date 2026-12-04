@@ -1,4 +1,3 @@
-import { Host } from '@maocode/host'
 import {
   contribute,
   CurrentInvocation,
@@ -76,6 +75,11 @@ export interface ArtifactsPluginOptions extends ArtifactsOptions {
   readonly expose?: boolean | undefined
   /** The installation's own identity: the one caller whose `path` sources are read anywhere. Default `{ id: 'local', kind: 'human' }`. */
   readonly localParticipant?: Participant | undefined
+  /**
+   * The OS whose file manager `artifacts.reveal` opens (`darwin`, `win32`, `linux`…), from the runtime's `Host`: this
+   * plugin also runs on workerd, where `@maocode/host`'s Node adapter must not be bundled. Without it reveal is refused.
+   */
+  readonly platform?: string | undefined
   /** Name resolution for the URL address guard. Without DNS, non-allowlisted hostnames are refused. */
   readonly dns?: Layer.Layer<Dns.Dns> | undefined
   /**
@@ -288,7 +292,6 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
             )
           : undefined
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner)
-      const host = yield* Host
       const providedHttp = yield* Effect.serviceOption(HttpClient.HttpClient)
       const http = Option.isSome(providedHttp) ? providedHttp.value : Context.get(yield* Layer.build(FetchHttpClient.layer), HttpClient.HttpClient)
       const crypto = yield* Layer.build(Layer.mergeAll(Digest.layerWebCrypto, Mac.layerWebCrypto).pipe(Layer.provideMerge(SecureRandom.layerWebCrypto)))
@@ -587,13 +590,13 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                   message: `the ${store.kind} artifact store keeps no file on this machine for ${artifact.id}`,
                   hint: 'Download the image instead, or switch to the filesystem store with `mao config set artifacts.store filesystem`.',
                 })
-              if (Option.isNone(spawner) || Option.isNone(path))
+              if (Option.isNone(spawner) || Option.isNone(path) || options.platform === undefined)
                 return yield* new ArtifactRevealRefused({
                   reason: 'no-file-manager',
                   message: 'this host runs no processes, so it cannot open a file manager',
                   hint: 'Download the image instead.',
                 })
-              yield* Reveal.run(spawner.value, Reveal.command({ platform: host.platform, file: file.value, folder: path.value.dirname(file.value) }))
+              yield* Reveal.run(spawner.value, Reveal.command({ platform: options.platform, file: file.value, folder: path.value.dirname(file.value) }))
               return { id: artifact.id, path: file.value }
             }).pipe(Effect.withSpan('artifacts reveal')),
         }),
