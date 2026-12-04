@@ -55,6 +55,8 @@ export const workspaceKernel = (
     readonly environment?: Readonly<Record<string, string | undefined>>
     /** thread.pullRequest.*: absent keeps publishing off, as an installation without the config has it. */
     readonly pullRequests?: { readonly secret: string; readonly apiBase?: string | undefined; readonly http?: HttpClient.HttpClient | undefined } | undefined
+    /** The VCS graph's jj backend; off reads a colocated checkout through git. */
+    readonly vcsJj?: boolean | undefined
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -66,6 +68,7 @@ export const workspaceKernel = (
         git: { command: git },
         environment: options.environment ?? gitEnvironment,
         pullRequests: options.pullRequests,
+        vcsJj: options.vcsJj,
       }),
       toolsCorePlugin(),
     ])

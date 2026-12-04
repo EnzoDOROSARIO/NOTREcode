@@ -364,4 +364,104 @@ describe('vcs history', () => {
       }).pipe(Effect.provide(services)),
     60_000,
   )
+
+  it.live(
+    'git: uncommitted changes are the top row @ with their files and patches; branch, tag and revert write, jj-only rewrites refuse',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-git-graph-' })
+        const { root, git } = yield* initGitRepo(path.join(parent, 'app'))
+        const kernel = yield* workspaceKernel()
+        yield* fs.writeFileString(path.join(root, 'a.txt'), 'one\ntwo\n')
+        yield* git.text(['add', '-A'], { cwd: root })
+        yield* git.text(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-m', 'add a'], { cwd: root })
+
+        // A clean tree: HEAD is the working copy and no `@` row is listed.
+        const clean = yield* kernel.invoke(vcsLog, { root })
+        assert.isUndefined(clean.revisions.find(revision => revision.changeId === '@'))
+        assert.strictEqual(byDescription(clean.revisions, 'add a').workingCopy, true)
+
+        // Staged, unstaged and untracked changes: one `@` row on top of HEAD, the working copy.
+        yield* fs.writeFileString(path.join(root, 'a.txt'), 'one\nTWO\nthree\n')
+        yield* fs.writeFileString(path.join(root, 'staged.txt'), 'staged\n')
+        yield* git.text(['add', 'staged.txt'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'new.txt'), 'new\n')
+        const dirty = yield* kernel.invoke(vcsLog, { root, limit: 2 })
+        const head = byDescription(dirty.revisions, 'add a')
+        const uncommitted = dirty.revisions[0]
+        assert.strictEqual(uncommitted?.changeId, '@')
+        assert.strictEqual(uncommitted?.description, 'Uncommitted changes')
+        assert.deepStrictEqual(uncommitted?.parents, [head.commitId])
+        assert.isTrue(uncommitted?.workingCopy)
+        assert.isFalse(head.workingCopy)
+        // The row comes on top of the limit: two commits still listed.
+        assert.strictEqual(dirty.revisions.length, 3)
+        assert.strictEqual(dirty.landmarks.find(landmark => landmark.id === 'current')?.changeId, '@')
+        assertTopological(dirty.revisions)
+
+        const shown = yield* kernel.invoke(vcsShow, { root, revision: '@' })
+        assert.sameDeepMembers(
+          [...shown.files],
+          [
+            { path: 'a.txt', status: 'modified', additions: 2, deletions: 1 },
+            { path: 'staged.txt', status: 'added', additions: 1, deletions: 0 },
+            { path: 'new.txt', status: 'added', additions: 1, deletions: 0 },
+          ],
+        )
+        const untrackedPatch = yield* kernel.invoke(vcsDiff, { root, revision: '@', path: 'new.txt' })
+        assert.include(untrackedPatch.patch, '+new')
+        assert.notInclude(untrackedPatch.patch, 'a.txt')
+        assert.include((yield* kernel.invoke(vcsDiff, { root, revision: '@', path: 'a.txt' })).patch, '+TWO')
+
+        // Branch and tag: created, then moved backwards; a ref on `@` is refused with the next step.
+        const base = byDescription(dirty.revisions, 'base')
+        yield* kernel.invoke(vcsBookmarkSet, { root, name: 'feature', revision: head.commitId })
+        yield* kernel.invoke(vcsTagSet, { root, name: 'v1', revision: head.commitId })
+        const marked = yield* kernel.invoke(vcsLog, { root })
+        assert.deepInclude(byDescription(marked.revisions, 'add a').bookmarks, { name: 'feature', remote: null })
+        assert.include(byDescription(marked.revisions, 'add a').tags, 'v1')
+        yield* kernel.invoke(vcsBookmarkSet, { root, name: 'feature', revision: base.commitId })
+        yield* kernel.invoke(vcsTagSet, { root, name: 'v1', revision: base.commitId })
+        const moved = yield* kernel.invoke(vcsLog, { root })
+        assert.deepInclude(byDescription(moved.revisions, 'base').bookmarks, { name: 'feature', remote: null })
+        assert.include(byDescription(moved.revisions, 'base').tags, 'v1')
+        const onUncommitted = yield* kernel.invoke(vcsBookmarkSet, { root, name: 'nope', revision: '@' }).pipe(Effect.exit)
+        assert.include(JSON.stringify(onUncommitted), 'git commit')
+
+        // Revert needs a clean tree: commit the rest, then revert that commit as a new one on HEAD.
+        yield* git.text(['add', '-A'], { cwd: root })
+        yield* git.text(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-m', 'more'], { cwd: root })
+        const more = byDescription((yield* kernel.invoke(vcsLog, { root })).revisions, 'more')
+        yield* kernel.invoke(vcsRevert, { root, revision: more.commitId })
+        const reverted = yield* kernel.invoke(vcsLog, { root, limit: 1 })
+        assert.match(reverted.revisions[0]?.description ?? '', /^Revert "more"/)
+        assert.isUndefined(reverted.revisions.find(revision => revision.changeId === '@'))
+
+        for (const refused of [
+          kernel.invoke(vcsRebase, { root, revision: head.commitId, onto: base.commitId }),
+          kernel.invoke(vcsAbandon, { root, revision: head.commitId, confirm: true }),
+          kernel.invoke(vcsDescribe, { root, revision: head.commitId, message: 'x' }),
+        ]) {
+          const exit = yield* Effect.exit(refused)
+          assert.isTrue(Exit.isFailure(exit))
+          assert.include(JSON.stringify(exit), 'VcsUnsupported')
+        }
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
+    'jj backend off: a colocated checkout reads through git',
+    () =>
+      Effect.gen(function* () {
+        const { root } = yield* initRepo
+        const kernel = yield* workspaceKernel({ vcsJj: false })
+        const log = yield* kernel.invoke(vcsLog, { root })
+        assert.strictEqual(log.vcs, 'git')
+        assert.isDefined(log.revisions.find(revision => revision.description === 'base'))
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
 })

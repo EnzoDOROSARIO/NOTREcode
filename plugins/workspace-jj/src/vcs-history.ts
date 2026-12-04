@@ -1,6 +1,6 @@
 import { contribute, type Contribution, CurrentInvocation, Kernel, type OperationDef, withInvocation } from '@maocode/kernel'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { Effect, Exit, Option, type Path, Schema } from 'effect'
+import { Clock, Effect, Exit, Option, type Path, Schema } from 'effect'
 import { GitCommandFailed } from './command-errors.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
@@ -211,10 +211,18 @@ const statusOf = (letter: string): VcsFileChange['status'] => {
 /** The empty tree's id: a git root commit with this tree changed nothing. */
 const emptyTree = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 
+/** Git's uncommitted changes as a revision: jj's name for the working copy, the one id no git commit takes in the log. */
+const workingCopyId = '@'
+const uncommittedTitle = 'Uncommitted changes'
+/** Untracked files each need their own `git diff --no-index`: past this many, the patch lists the first ones only. */
+const untrackedPatches = 200
+
 export interface VcsHistoryDependencies {
   readonly jj: Jj
   readonly git: Git
   readonly path: Path.Path
+  /** Read a jj repository through jj; false reads a colocated checkout through git and finds no jj-only one. */
+  readonly jjBackend: boolean
 }
 
 /**
@@ -223,7 +231,7 @@ export interface VcsHistoryDependencies {
  * workspace, else this installation's workspace root (`workspace.root`), and runs the system's CLI there through the
  * plugin's own runners (bounded output, a timeout, one span per command).
  */
-export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencies): ReadonlyArray<Contribution> => {
+export const vcsHistoryContributions = ({ jj, git, path, jjBackend }: VcsHistoryDependencies): ReadonlyArray<Contribution> => {
   const notFound = (target: string, message: string) =>
     new VcsRepositoryNotFound({
       path: target,
@@ -243,13 +251,14 @@ export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencie
   })
 
   /**
-   * The repository the directory is in, asked of the CLIs themselves so a workspace's subfolder finds its root: jj first,
-   * because a colocated checkout is Jujutsu's, then git.
+   * The repository the directory is in, asked of the CLIs themselves so a workspace's subfolder finds its root: jj first
+   * when its backend is on, because a colocated checkout is Jujutsu's, then git.
    */
   const locate = Effect.fn('vcs locate')(function* (input: { readonly root?: string | undefined; readonly thread?: string | undefined }) {
     const located = (root: string, vcs: VcsKind) => ({ root, vcs })
     const start = yield* startOf(input)
-    const jjRoot = yield* jj.root({ cwd: start }).pipe(Effect.option)
+    // No `jj` on this machine fails the probe the same way: the repository reads through git.
+    const jjRoot = jjBackend ? yield* jj.root({ cwd: start }).pipe(Effect.option) : Option.none()
     if (Option.isSome(jjRoot)) return located(jjRoot.value, 'jj')
     const gitRoot = yield* git.text(['rev-parse', '--show-toplevel'], { cwd: start }).pipe(Effect.option)
     if (Option.isSome(gitRoot)) return located(gitRoot.value, 'git')
@@ -284,7 +293,7 @@ export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencie
         },
       ]
     })
-    return { revisions, defaultWorkspace: 'default' }
+    return { revisions, defaultWorkspace: 'default', extra: 0 }
   })
 
   /** Every worktree of a git repository: its folder name and the commit its HEAD is at. */
@@ -297,11 +306,23 @@ export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencie
       }),
     )
 
+  /** HEAD's commit, or null on a branch with no commit yet. */
+  const gitHead = (root: string) =>
+    Effect.map(git.raw(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { cwd: root }), result => (result.exitCode === 0 ? result.stdout.trim() : null))
+
   const gitLog = Effect.fn('vcs log git')(function* (root: string, revset: string | undefined, limit: number) {
     const worktrees = yield* gitWorktrees(root)
+    const head = yield* gitHead(root)
     const format = ['%H', '%h', '%P', '%T', '%an', '%at', '%D', '%s'].join('%x1f')
-    // Revisions a caller names come after `--end-of-options`, so none of them can be read as a flag.
-    const revisions = revset === undefined ? ['HEAD', '--branches', ...worktrees.map(worktree => worktree.head)] : ['--end-of-options', ...revset.split(/\s+/)]
+    // The current view: HEAD, every local branch, every worktree's HEAD and the remotes' trunks, so a side branch has a
+    // line to join. Revisions a caller names come after `--end-of-options`, so none of them can be read as a flag.
+    const currentView = [
+      ...(head === null ? [] : ['HEAD']),
+      '--branches',
+      ...[...trunkNames].map(name => `--glob=refs/remotes/*/${name}`),
+      ...worktrees.flatMap(worktree => (/^0+$/.test(worktree.head) ? [] : [worktree.head])),
+    ]
+    const revisions = revset === undefined ? currentView : ['--end-of-options', ...revset.split(/\s+/)]
     const output = yield* git.text(['log', '--no-color', '--topo-order', '--decorate=full', `--format=%x1e${format}`, '-n', String(limit + 1), ...revisions], {
       cwd: root,
       maxOutputBytes: logOutputBytes,
@@ -346,7 +367,78 @@ export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencie
         immutable: false,
       }
     })
-    return { revisions: unplaced, defaultWorkspace: worktrees[0]?.name ?? current }
+    const uncommitted = revset === undefined ? yield* gitUncommitted(root, head) : null
+    const listed = uncommitted === null ? unplaced : [uncommitted, ...unplaced.map(revision => ({ ...revision, workingCopy: false }))]
+    return { revisions: listed, defaultWorkspace: worktrees[0]?.name ?? current, extra: uncommitted === null ? 0 : 1 }
+  })
+
+  /** Uncommitted paths: staged, unstaged and untracked, each once (`git status --porcelain`). */
+  const gitStatus = (root: string) =>
+    Effect.map(git.text(['status', '--porcelain=v1', '--untracked-files=all', '--no-renames'], { cwd: root, maxOutputBytes: logOutputBytes }), output =>
+      lines(output).map(line => ({ code: line.slice(0, 2), path: line.slice(3) })),
+    )
+
+  /**
+   * Git's working copy as the graph's top row, like jj's `@` (VS Code's Git Graph "Uncommitted changes"): staged,
+   * unstaged and untracked changes on top of HEAD. Null when the working tree is clean.
+   */
+  const gitUncommitted = Effect.fn('vcs uncommitted git')(function* (root: string, head: string | null) {
+    const status = yield* gitStatus(root)
+    if (status.length === 0) return null
+    const now = yield* Clock.currentTimeMillis
+    const author = yield* git.raw(['config', 'user.name'], { cwd: root })
+    const unplaced: Unplaced = {
+      changeId: workingCopyId,
+      shortId: workingCopyId,
+      commitId: workingCopyId,
+      description: uncommittedTitle,
+      empty: false,
+      author: author.exitCode === 0 ? author.stdout.trim() : '',
+      timestamp: now,
+      parents: head === null ? [] : [head],
+      bookmarks: [],
+      tags: [],
+      workspaces: [],
+      workingCopy: true,
+      // `UU`, `AA`, `DU`…: a path git left unmerged.
+      conflict: status.some(entry => entry.code.includes('U') || entry.code === 'AA' || entry.code === 'DD'),
+      immutable: false,
+    }
+    return unplaced
+  })
+
+  /** The working copy's patch against HEAD (the empty tree before a first commit), untracked files included. */
+  const gitUncommittedPatch = Effect.fn('vcs uncommitted patch git')(function* (root: string, path?: string) {
+    const base = (yield* gitHead(root)) ?? emptyTree
+    const tracked = yield* git.text(['diff', '--no-color', '-M', base, '--', ...(path === undefined ? [] : [path])], {
+      cwd: root,
+      maxOutputBytes: logOutputBytes,
+    })
+    const untracked = (yield* gitStatus(root)).filter(entry => entry.code === '??' && (path === undefined || entry.path === path)).slice(0, untrackedPatches)
+    const added = yield* Effect.forEach(
+      untracked,
+      entry => Effect.map(git.raw(['diff', '--no-color', '--no-index', '--', '/dev/null', entry.path], { cwd: root }), result => result.stdout.trimEnd()),
+      { concurrency: 4 },
+    )
+    return [tracked, ...added].filter(part => part.length > 0).join('\n')
+  })
+
+  const gitUncommittedShow = Effect.fn('vcs uncommitted show git')(function* (root: string) {
+    const base = (yield* gitHead(root)) ?? emptyTree
+    const changes = yield* git.text(['diff', '--name-status', '-M', base], { cwd: root, maxOutputBytes: logOutputBytes })
+    const untracked = (yield* gitStatus(root)).filter(entry => entry.code === '??')
+    const patch = yield* gitUncommittedPatch(root)
+    const files = withCounts(
+      [
+        ...lines(changes).map(line => {
+          const [status = 'M', ...paths] = line.split('\t')
+          return { path: paths.join(' => '), status: statusOf(status.slice(0, 1)) }
+        }),
+        ...untracked.map(entry => ({ path: entry.path, status: statusOf('A') })),
+      ],
+      patch,
+    )
+    return { changeId: workingCopyId, commitId: workingCopyId, description: uncommittedTitle, files }
   })
 
   /** One revision's git-format patch, or one file's, cut at `patchBytes` (the bound keeps the end, so it reads one byte more). */
@@ -393,7 +485,11 @@ export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencie
   })
 
   /** Runs one git write and keeps both streams: git reports fetches and pushes on stderr. */
-  const gitReport = (args: ReadonlyArray<string>, cwd: string) =>
+  const gitReport = (
+    args: ReadonlyArray<string>,
+    cwd: string,
+    hint = 'Read the stderr message: the remote may need credentials, an upstream branch (`git push -u origin <branch>`) or a fetch first.',
+  ) =>
     Effect.flatMap(git.raw(args, { cwd }), result =>
       result.exitCode === 0
         ? Effect.succeed(
@@ -407,31 +503,41 @@ export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencie
               command: ['git', ...args].join(' '),
               exitCode: result.exitCode,
               stderr: result.stderr,
-              hint: 'Read the stderr message: the remote may need credentials, an upstream branch (`git push -u origin <branch>`) or a fetch first.',
+              hint,
             }),
           ),
     )
 
   /**
-   * One jj write the Version control panel's menu or a drop runs, as its own operation: the jj arguments it means, each
-   * value a decoded revision or name after the flag that takes it. A git repository refuses with the way to do it there.
+   * One write the VCS graph's menu or a drop runs, as its own operation: the jj arguments it means and, when git has the
+   * same move, git's; each value a decoded revision or name. A write git has no clean match for refuses there with the
+   * way to do it, and so does one aimed at git's uncommitted changes, which have no commit to name yet.
    */
-  const jjWrite = <I extends { readonly root?: string; readonly thread?: string }>(
+  const historyWrite = <I extends { readonly root?: string; readonly thread?: string }>(
     operation: OperationDef<I, WriteOf<typeof vcsEdit>, ErrorOf<typeof vcsEdit>, 'mutation'>,
-    argsOf: (input: I) => ReadonlyArray<string>,
+    backends: { readonly jj: (input: I) => ReadonlyArray<string>; readonly git?: (input: I) => ReadonlyArray<string> },
   ) =>
     contribute(operation).impl({
       name: `vcs-${operation.id.slice('vcs.'.length).replace('.', '-')}`,
       run: input =>
         Effect.gen(function* () {
           const located = yield* locate(input)
-          if (located.vcs === 'git')
+          if (located.vcs === 'jj') return written(located, yield* jj.report(['--color=never', ...backends.jj(input)], { cwd: located.root }))
+          const gitArgs = backends.git
+          if (gitArgs === undefined)
             return yield* new VcsUnsupported({
               vcs: 'git',
               message: `${operation.id} rewrites a Jujutsu history; this repository is git.`,
               hint: 'Run the matching git command in a terminal, or colocate the repository with `jj git init --colocate`.',
             })
-          return written(located, yield* jj.report(['--color=never', ...argsOf(input)], { cwd: located.root }))
+          if ('revision' in input && input.revision === workingCopyId)
+            return yield* new VcsUnsupported({
+              vcs: 'git',
+              message: 'Uncommitted changes have no commit yet to name.',
+              hint: 'Commit them first (`git commit`), then pick the new commit.',
+            })
+          const hint = 'Read the stderr message: a branch checked out in a worktree moves with `git reset` there, and a revert needs a clean working tree.'
+          return written(located, yield* gitReport(gitArgs(input), located.root, hint))
         }),
     })
 
@@ -446,7 +552,8 @@ export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencie
           const limit = input.limit ?? defaultLimit
           const read =
             located.vcs === 'jj' ? yield* jjLog(located.root, input.revset ?? jjDefaultRevset, limit) : yield* gitLog(located.root, input.revset, limit)
-          const listed = read.revisions.slice(0, limit)
+          // Git's uncommitted row comes on top of the `limit` commits, never in place of one.
+          const listed = read.revisions.slice(0, limit + read.extra)
           const landmarks = landmarksOf(listed, read.defaultWorkspace)
           // Empty revisions leave before the lanes are laid out, so the graph draws what is shown; the current one and one a
           // bookmark names stay (a bookmark is a place to come back to).
@@ -458,7 +565,7 @@ export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencie
             vcs: located.vcs,
             revset: input.revset ?? (located.vcs === 'jj' ? jjDefaultRevset : 'HEAD --branches'),
             revisions: placed(shown),
-            truncated: read.revisions.length > limit,
+            truncated: read.revisions.length > limit + read.extra,
             landmarks,
           }
         }),
@@ -468,7 +575,12 @@ export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencie
       run: input =>
         Effect.gen(function* () {
           const located = yield* locate(input)
-          const shown = located.vcs === 'jj' ? yield* jjShow(located.root, input.revision) : yield* gitShow(located.root, input.revision)
+          const shown =
+            located.vcs === 'jj'
+              ? yield* jjShow(located.root, input.revision)
+              : input.revision === workingCopyId
+                ? yield* gitUncommittedShow(located.root)
+                : yield* gitShow(located.root, input.revision)
           return { root: located.root, vcs: located.vcs, ...shown }
         }),
     }),
@@ -477,8 +589,9 @@ export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencie
       run: input =>
         Effect.gen(function* () {
           const located = yield* locate(input)
-          const patch =
-            located.vcs === 'jj' ? yield* jjPatch(located.root, input.revision, input.path) : yield* gitPatch(located.root, input.revision, input.path)
+          const gitRead = () =>
+            input.revision === workingCopyId ? gitUncommittedPatch(located.root, input.path) : gitPatch(located.root, input.revision, input.path)
+          const patch = located.vcs === 'jj' ? yield* jjPatch(located.root, input.revision, input.path) : yield* gitRead()
           return { root: located.root, vcs: located.vcs, patch: patch.slice(0, patchBytes), truncated: patch.length > patchBytes }
         }),
     }),
@@ -512,15 +625,22 @@ export const vcsHistoryContributions = ({ jj, git, path }: VcsHistoryDependencie
           return written(located, yield* gitReport(['push', '--no-color', ...branch], located.root))
         }),
     }),
-    jjWrite(vcsDescribe, input => ['describe', '-r', input.revision, '-m', input.message]),
-    jjWrite(vcsEdit, input => ['edit', '-r', input.revision]),
-    jjWrite(vcsNew, input => ['new', '-r', input.revision]),
-    jjWrite(vcsDuplicate, input => ['duplicate', '-r', input.revision]),
-    jjWrite(vcsRevert, input => ['revert', '-r', input.revision, '-o', '@']),
-    jjWrite(vcsRebase, input => ['rebase', rebaseFlag[input.what ?? 'source'], input.revision, '-o', input.onto]),
-    jjWrite(vcsBookmarkSet, input => ['bookmark', 'set', '--allow-backwards', '-r', input.revision, '--', input.name]),
-    jjWrite(vcsTagSet, input => ['tag', 'set', '--allow-move', '-r', input.revision, '--', input.name]),
-    jjWrite(vcsAbandon, input => ['abandon', '-r', input.revision]),
+    historyWrite(vcsDescribe, { jj: input => ['describe', '-r', input.revision, '-m', input.message] }),
+    historyWrite(vcsEdit, { jj: input => ['edit', '-r', input.revision] }),
+    historyWrite(vcsNew, { jj: input => ['new', '-r', input.revision] }),
+    historyWrite(vcsDuplicate, { jj: input => ['duplicate', '-r', input.revision] }),
+    historyWrite(vcsRevert, { jj: input => ['revert', '-r', input.revision, '-o', '@'], git: input => ['revert', '--no-edit', input.revision] }),
+    historyWrite(vcsRebase, { jj: input => ['rebase', rebaseFlag[input.what ?? 'source'], input.revision, '-o', input.onto] }),
+    // Neither a name nor a revision can start with `-` (their Schemas), so git reads both as operands.
+    historyWrite(vcsBookmarkSet, {
+      jj: input => ['bookmark', 'set', '--allow-backwards', '-r', input.revision, '--', input.name],
+      git: input => ['branch', '--force', input.name, input.revision],
+    }),
+    historyWrite(vcsTagSet, {
+      jj: input => ['tag', 'set', '--allow-move', '-r', input.revision, '--', input.name],
+      git: input => ['tag', '--force', input.name, input.revision],
+    }),
+    historyWrite(vcsAbandon, { jj: input => ['abandon', '-r', input.revision] }),
     contribute(vcsUndo).impl({
       name: 'vcs-undo',
       run: input =>

@@ -52,6 +52,11 @@ export interface WorkspaceJjOptions {
     readonly environment?: Readonly<Record<string, string | undefined>>
     readonly timeoutMs?: number
   }
+  /**
+   * The VCS graph (`vcs.*`) reads a jj repository through jj. False reads a colocated checkout through git, as a plain
+   * git repository is read. Default true; a machine without `jj` reads every repository through git either way.
+   */
+  readonly vcsJj?: boolean | undefined
   /** The `jj` executable; `jj` on `PATH` by default. */
   readonly command?: string
   /** A `jj` command still running after this long is killed. Default 60 s. */
@@ -151,8 +156,8 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
         // Its leftover kinds: contributed only when the leftovers plugin is in the generation too.
         ...workspaceLeftovers,
         ...jjWorkspaceLeftovers({ jj, fs, path }),
-        // One repository's history and the History panel's toolbar writes, for jj and git alike.
-        ...vcsHistoryContributions({ jj, git, path }),
+        // The VCS graph: one repository's history and its writes, through git, or jj when the repository is jj's.
+        ...vcsHistoryContributions({ jj, git, path, jjBackend: options.vcsJj ?? true }),
         // Its panel: selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout plugin
         // keeps this entry and workspace never depends on the layout package.
         contributeEach({

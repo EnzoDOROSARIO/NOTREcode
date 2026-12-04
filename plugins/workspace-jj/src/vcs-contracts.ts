@@ -3,9 +3,10 @@ import { Schema } from 'effect'
 import { GitCommandFailed, JjCommandFailed } from './command-errors.ts'
 
 /**
- * The version-control history of one repository, for either system: the revision graph a person reads in the History
- * panel and an agent reads with `vcs.log`, the one revision `vcs.show` details, and the three writes the panel's toolbar
- * offers (`vcs.fetch`, `vcs.push`, `vcs.undo`). A `.jj` directory wins over `.git`: a colocated checkout is Jujutsu's.
+ * The version-control history of one repository, for either system: the revision graph a person reads in the VCS graph
+ * panel and an agent reads with `vcs.log`, the one revision `vcs.show` details, and the writes the panel offers. Git is
+ * the default backend; a jj repository reads through jj when the plugin's jj backend is on (a colocated checkout is
+ * then Jujutsu's). Git's uncommitted changes are the revision `@`, as jj's working copy is.
  */
 
 const mutates = 'Writes the repository: runs only when the user asked for it.'
@@ -25,7 +26,7 @@ const Thread = Schema.optionalKey(
 
 /** A revision as a caller names it: a jj revset or a git revision, never an option. */
 const RevisionRef = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(1_000), Schema.isPattern(/^[^-]/)).annotate({
-  description: 'A change id, commit id, bookmark or (jj) revset; it cannot start with `-`.',
+  description: 'A change id, commit id, bookmark or (jj) revset; `@` is the working copy (git: the uncommitted changes). It cannot start with `-`.',
 })
 
 /** A bookmark (jj) or a branch (git) pointing at a revision. `remote` is null for a local one. */
@@ -96,7 +97,7 @@ export class VcsRepositoryNotFound extends Schema.TaggedError<VcsRepositoryNotFo
   hint: Schema.String,
 }) {}
 
-/** The operation has no meaning for this system (`vcs.undo` on git). */
+/** The operation has no meaning for this system (`vcs.undo`, `vcs.rebase` and the other jj rewrites on git). */
 export class VcsUnsupported extends Schema.TaggedError<VcsUnsupported>()('VcsUnsupported', {
   vcs: VcsKind,
   message: Schema.String,
@@ -111,7 +112,7 @@ export const vcsLog = defineOperation({
   id: 'vcs.log',
   kind: 'query',
   description:
-    "The revision graph of a jj or git repository, newest first: each revision's change and commit ids, first description line, author, time, parents, bookmarks (remote ones named with their remote), tags, the workspaces whose working copy it is, empty and conflict flags, and its graph lane. Without `revset` it lists what is not on the trunk yet — `trunk()..` the working copies and the local bookmarks — plus the trunk's last revisions (git: HEAD, the local branches and every worktree's HEAD). Read-only.",
+    "The revision graph of a jj or git repository, newest first: each revision's change and commit ids, first description line, author, time, parents, bookmarks (remote ones named with their remote), tags, the workspaces whose working copy it is, empty and conflict flags, and its graph lane. Without `revset` it lists what is not on the trunk yet — `trunk()..` the working copies and the local bookmarks — plus the trunk's last revisions (git: HEAD, the local branches, the remotes' trunks and every worktree's HEAD, under a first revision `@` \"Uncommitted changes\" when the working tree is dirty). Read-only.",
   input: Schema.Struct({
     root: Root,
     thread: Thread,
@@ -276,7 +277,7 @@ export const vcsDuplicate = defineOperation({
 export const vcsRevert = defineOperation({
   id: 'vcs.revert',
   kind: 'mutation',
-  description: `Adds a revision that undoes one jj revision's changes, on top of the working copy (\`jj revert -o @\`). ${mutates}`,
+  description: `Adds a revision that undoes one revision's changes, on top of the working copy (\`jj revert -o @\`; git: \`git revert --no-edit\`, a commit on HEAD). ${mutates}`,
   input: OneRevision,
   output: WriteOutput,
   error: VcsError,
@@ -302,7 +303,7 @@ export const vcsRebase = defineOperation({
 export const vcsBookmarkSet = defineOperation({
   id: 'vcs.bookmark.set',
   kind: 'mutation',
-  description: `Creates a jj bookmark on one revision or moves it there, also backwards or sideways (\`jj bookmark set --allow-backwards\`). ${mutates}`,
+  description: `Creates a bookmark (jj) or branch (git) on one revision or moves it there, also backwards or sideways (\`jj bookmark set --allow-backwards\`, \`git branch --force\`). ${mutates}`,
   input: Schema.Struct({ root: Root, thread: Thread, name: RefName, revision: RevisionRef }),
   output: WriteOutput,
   error: VcsError,
@@ -312,7 +313,7 @@ export const vcsBookmarkSet = defineOperation({
 export const vcsTagSet = defineOperation({
   id: 'vcs.tag.set',
   kind: 'mutation',
-  description: `Creates a jj tag on one revision or moves it there (\`jj tag set --allow-move\`). ${mutates}`,
+  description: `Creates a tag on one revision or moves it there (\`jj tag set --allow-move\`, \`git tag --force\`). ${mutates}`,
   input: Schema.Struct({ root: Root, thread: Thread, name: RefName, revision: RevisionRef }),
   output: WriteOutput,
   error: VcsError,
