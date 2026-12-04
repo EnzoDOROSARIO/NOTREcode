@@ -54,6 +54,7 @@ export const contractRows: ReadonlyArray<ContractRow> = [
   { package: '@maocode/mcp', operations: () => import('@maocode/mcp/contracts').then(module => module.operations) },
   { package: '@maocode/checkpoints', operations: () => import('@maocode/checkpoints/contracts').then(module => module.checkpointOperations) },
   { package: '@maocode/processes', operations: () => import('@maocode/processes/contracts').then(module => module.processOperations) },
+  { package: '@maocode/processes', operations: () => import('@maocode/processes/contracts').then(module => module.supervisorOperations) },
   { package: '@maocode/plugin-manager', operations: () => import('@maocode/plugin-manager/contracts').then(module => module.operations) },
   { package: '@maocode/portals', operations: () => import('@maocode/portals/contracts').then(module => module.operations) },
   { package: '@maocode/code-intel', operations: () => import('@maocode/code-intel/contracts').then(module => module.codeIntelOperations) },

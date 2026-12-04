@@ -157,6 +157,7 @@ fs.grep
 fs.mentions
 fs.read
 fs.readImage
+fs.reveal
 fs.write
 handoff.brief
 handoff.list

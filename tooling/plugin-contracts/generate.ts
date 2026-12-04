@@ -64,6 +64,7 @@ export const contractModules: ReadonlyArray<ContractModule> = [
   { package: '@maocode/mcp', subpath: 'contracts' },
   { package: '@maocode/checkpoints', subpath: 'contracts', array: 'checkpointOperations' },
   { package: '@maocode/processes', subpath: 'contracts', array: 'processOperations' },
+  { package: '@maocode/processes', subpath: 'contracts', array: 'supervisorOperations' },
   { package: '@maocode/plugin-manager', subpath: 'contracts' },
   { package: '@maocode/portals', subpath: 'contracts' },
   { package: '@maocode/code-intel', subpath: 'contracts', array: 'codeIntelOperations' },
