@@ -208,6 +208,18 @@ describe('the palette lists and runs', () => {
     }),
   )
 
+  it.effect('Tab asks the agent: a new thread with the query in its message box, as DSH’s Ask DSH; the button does the same', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.type(input, 'plan the palette')
+      s.resolve(ReadScopes, found('plan the palette'))
+      const asked = PaletteEvents.Ran({ command: { id: 'page.thread.new', input: { draft: 'plan the palette' } } })
+      s.keydown(input, 'Tab').emitted(asked)
+      s.click(Locator.attr('id', 'palette-ask')).emitted(asked)
+    }),
+  )
+
   it.effect('Escape closes it', () =>
     Effect.gen(function* () {
       const s = yield* opened()

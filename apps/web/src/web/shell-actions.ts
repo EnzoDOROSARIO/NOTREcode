@@ -537,16 +537,20 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'New thread',
     description:
-      "Shows the new-thread page in the focused thread tab, or with `group` (a group id from page.state) in a new tab at the end of that group's strip, as its `+` does; the next message sent there creates the thread. `agent` (agents.list): a new tab whose thread runs that agent. `project` (projects.list): a new tab whose thread runs in that folder, as a project's `+` in the thread list does.",
+      "Shows the new-thread page in the focused thread tab, or with `group` (a group id from page.state) in a new tab at the end of that group's strip, as its `+` does; the next message sent there creates the thread. `agent` (agents.list): a new tab whose thread runs that agent. `project` (projects.list): a new tab whose thread runs in that folder, as a project's `+` in the thread list does. `draft`: text written in the new-thread page's message box, unsent (the palette's Ask the agent); only without `group`, `agent` or `project`.",
     input: Schema.Struct({
       group: Schema.optionalKey(Schema.String),
       agent: Schema.optionalKey(Schema.NonEmptyString),
       project: Schema.optionalKey(Schema.NonEmptyString),
+      draft: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100_000))),
     }),
     run: call => {
       const group = call.input.group
       const agent = call.input.agent
       const project = call.input.project
+      const draft = call.input.draft ?? ''
+      if (draft !== '' && (group !== undefined || agent !== undefined || project !== undefined))
+        return 'A draft goes to the new-thread page of the focused tab: run page.thread.new with draft alone, or without it.'
       if (group !== undefined && call.model.panels.layout.groups[group] === undefined) return `No group ${group}: page.state lists the groups (layout.groups).`
       // A tab of its own whose new-thread page runs the agent or in the folder: the thread panel reads its params.
       if (agent !== undefined || project !== undefined) {
@@ -564,7 +568,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
           }),
         ]
       }
-      if (group === undefined) return [call.m.PaletteRan({ action: { _tag: 'NewThread' } })]
+      if (group === undefined) return [call.m.PaletteRan({ action: { _tag: 'NewThread' } }), ...(draft === '' ? [] : [call.m.WroteDraft({ text: draft })])]
       if (call.model.panels.layout.groups[group] === undefined) return `No group ${group}: page.state lists the groups (layout.groups).`
       return [
         call.m.GotPanelsMessage({

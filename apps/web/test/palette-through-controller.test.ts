@@ -137,6 +137,17 @@ describe('the palette and the keys through the page’s controller', () => {
     assert.match(refused.palette.error, /is not a command on this web surface/u)
   })
 
+  it('asks the agent: New thread with a draft opens the new-thread page with the text in its message box, unsent', () => {
+    const asked = shell.update(
+      initial(),
+      ShellMessage.PaletteCommandRan({ command: { id: WebCommands.id('thread.new'), input: { draft: 'Plan the palette' } } }),
+    )
+    const view = asked.model.threads[asked.model.currentPanel]?.threadView
+    assert.strictEqual(view?.threadId, '')
+    assert.strictEqual(view?.draft, 'Plan the palette')
+    assert.isFalse(asked.model.palette.open)
+  })
+
   it('mounts a fresh body for each tool row, so a second form opens after the first', () => {
     const toolRow = (model: ShellModel, operation: string) =>
       shell.update(model, ShellMessage.PaletteCommandRan({ command: { id: WebCommands.id('palette.tool'), input: { operation } } })).model

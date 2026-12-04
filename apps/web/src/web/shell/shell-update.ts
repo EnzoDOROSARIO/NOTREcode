@@ -708,6 +708,16 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, pageRun: null, palette: message.error === '' ? model.palette : Palette.seeded(model.palette, { error: message.error }) })
       case 'PaletteRan':
         return paletteRan(model, message.action)
+      // A New thread asked for in the same command opens first, so the text lands in its message box, not the old tab's.
+      case 'WroteDraft': {
+        const shown = shownNow(step(model))
+        const key = shown.model.currentPanel
+        const drafted = update(
+          shown.model,
+          ShellMessage.GotThreadsMessage({ key, message: { _tag: 'GotThreadViewMessage', message: { _tag: 'UpdatedDraft', value: message.text } } }),
+        )
+        return step(drafted.model, [...shown.commands, ...drafted.commands])
+      }
       // A palette row names the command it runs; the palette makes way for what it asked for. The revision carries on, so a
       // command that reopens it (a second tool's form) mounts a fresh body instead of keeping the one keyed like it.
       case 'PaletteCommandRan': {

@@ -232,6 +232,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   DismissedOverlays: {},
   PaletteTyped: { value: Schema.String },
   PaletteRan: { action: PaletteAction },
+  /** Text for the message box of the thread tab the chrome acts on once what was asked before is shown (New thread's draft). */
+  WroteDraft: { text: Schema.String },
   /** A palette row: the controller command it names (`ui-control/commands.ts`). */
   PaletteCommandRan: { command: PaletteCommand },
   /** A control bound to a page command (the rail foot's buttons, a plugin's command item): it runs as a row's does. */

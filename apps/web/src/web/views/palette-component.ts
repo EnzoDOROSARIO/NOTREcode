@@ -291,6 +291,23 @@ const styles = {
     phone: { minHeight: '44px', minWidth: '44px', justifyContent: 'center' },
   }),
   hideOnPhone: css.class({ phone: { display: 'none' } }),
+  ask: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 0.75,
+    minHeight: '28px',
+    paddingInline: 0.75,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
+    phone: { minHeight: '44px' },
+  }),
   prefixList: css.class({
     display: 'grid',
     gridTemplateColumns: 'auto 1fr',
@@ -540,6 +557,8 @@ export const PaletteNoDeps = PaletteDef.make({
       const key = PaletteRows.nextKey(rows, active, delta)
       return key === '' ? undefined : PaletteMessage.Moved({ key })
     }
+    // DSH's Ask DSH: the query becomes a new thread's first message, in its box for the person to send.
+    const ask = PaletteMessage.Ran({ command: { id: 'page.thread.new', input: { draft: model.query.trim() } } })
     const ranOf = (key: string) => {
       const command = rows.find(row => row.key === key)?.command
       return command === undefined ? undefined : PaletteMessage.Ran({ command })
@@ -812,12 +831,20 @@ export const PaletteNoDeps = PaletteDef.make({
                 if (key === 'ArrowUp') return move(-1)
                 if (key === 'Enter') return ranOf(active)
                 if (key === 'Escape') return PaletteMessage.Closed()
+                // An empty field leaves Tab to the page: the focus moves on, to Ask the agent first.
+                if (key === 'Tab' && typed !== '') return ask
                 // Backspace in an empty field leaves the tab for Everything, as Raycast and Linear leave a nested page.
                 if (key === 'Backspace' && model.query === '' && model.scope !== everything) return PaletteMessage.ScopeChosen({ scope: everything })
                 return undefined
               },
               { preventDefault: true },
             ),
+          h.button
+            .attr('type', 'button')
+            .attr('id', 'palette-ask')
+            .class(styles.ask)
+            .on('click', ask)
+            .children(h.span.children('Ask the agent'), h.kbd.class(classes(styles.key, styles.hideOnPhone)).children('Tab')),
         ),
         ...(model.form !== null && chosen !== undefined
           ? [formView(model.form, chosen)]
