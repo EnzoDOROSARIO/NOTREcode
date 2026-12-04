@@ -623,7 +623,11 @@ export const makeEngine = (options: EngineOptions) => {
       return statuses.flat().toSorted((left, right) => right.percent - left.percent || left.id.localeCompare(right.id))
     })
 
-  /** Resumes what a budget held: paused runs continue, refused (failed) ones retry. Driven in the background. */
+  /**
+   * Resumes what a budget held: paused runs continue, refused (failed) ones retry. Driven in the background. The
+   * definitions are read again first: a limit another process raised (`mao budgets set` beside a server) would otherwise
+   * refuse the resumed call against the cached one.
+   */
   const resume = (input: {
     readonly budgetId: string
     readonly subject?: string | undefined
@@ -631,6 +635,7 @@ export const makeEngine = (options: EngineOptions) => {
     readonly wait?: boolean | undefined
   }) =>
     Effect.gen(function* () {
+      yield* invalidateDefinitions
       const kernel = yield* Kernel
       const now = yield* Clock.currentTimeMillis
       const holds = yield* store.holds({ budgetId: input.budgetId, subject: input.subject })

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, Kernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, Kernel } from '@maocode/kernel'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { Context, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Stream } from 'effect'
+import { Context, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Stream } from 'effect'
 import { ConfigStore, configResolve, LiveConfig, local, Runtime, RuntimeConfig, runtimeInfo, runtimeSettings, sqliteConfigStore } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
@@ -16,6 +16,22 @@ const recorder = (seen: Ref.Ref<ReadonlyArray<string>>) =>
       return []
     }),
   })
+
+const fixtureEcho = defineOperation({
+  id: 'fixture.echo',
+  kind: 'query',
+  description: 'Echoes its text.',
+  input: Schema.Struct({ text: Schema.String }),
+  output: Schema.String,
+})
+
+/** An in-code plugin passed to the runtime, as the web dev entry passes `demo-tools`: part of what a run pins. */
+const echoFixture = definePlugin({
+  id: 'fixture-echo',
+  version: '1.0.0',
+  operations: [fixtureEcho],
+  setup: Effect.succeed([contribute(fixtureEcho).impl({ name: 'echo', run: input => Effect.succeed(input.text) })]),
+})
 
 const hasOperation = (id: string) =>
   Effect.gen(function* () {
@@ -91,6 +107,30 @@ describe('live configuration', () => {
       }).pipe(Effect.provide(platform)),
     // Boots the whole local runtime and waits on a real file-system event: over 2 s when the full suite saturates the CPU.
     10_000,
+  )
+
+  // R13-J: a held run resumed after `mao budgets set` answered PlanDrift beside the dev server; the server itself kept the
+  // pin (the drift was the CLI's own process, which never has the dev server's in-code plugins). A config-only generation
+  // must keep it so.
+  it.effect('a config-only generation keeps the plan identity, so a run pinned before it resumes after the old one closes', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* Effect.gen(function* () {
+        const store = yield* ConfigStore
+        const live = yield* LiveConfig
+        const kernel = yield* Kernel
+        const pin = yield* kernel.pin
+        yield* pin.release
+        yield* store.write({ scope: 'installation' }, { approvals: { mode: 'auto-edit' } })
+        const applied = yield* live.apply()
+        assert.isAbove(applied.generation ?? 0, pin.generation, 'a new generation swapped in')
+        assert.strictEqual(yield* kernel.invoke(fixtureEcho, { text: 'still pinned' }, { pin }), 'still pinned', 'the new generation serves the pin')
+      }).pipe(
+        Effect.provide(
+          local({ project: dirs.project, pluginLoad: 'once', plugins: [echoFixture] }).pipe(Layer.provide(environment({ MAOCODE_HOME: dirs.home }))),
+        ),
+      )
+    }).pipe(Effect.provide(platform)),
   )
 
   it.effect('a rejected configuration keeps the previous generation serving', () =>

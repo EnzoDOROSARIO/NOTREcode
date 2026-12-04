@@ -1,10 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
 import { memoryUsageStore, usagePlugin, usageRecord } from '@maocode/observability'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { type Budget, budgetsPlugin, budgetsStatus } from '../src/index.ts'
+import { type Budget, budgetsPlugin, budgetsResume, budgetsSet, budgetsStatus } from '../src/index.ts'
+import { alice } from './harness.ts'
 
 const echo = defineOperation({
   id: 'echo.run',
@@ -28,10 +29,10 @@ const oneCall = { provider: 'scripted', model: 'scripted/default', inputTokens: 
  * A kernel on the SQLite file `filename`: its own connection, store, cached totals and definitions, sharing nothing with
  * the other kernel but the file — which is what a second process shares.
  */
-const kernelOn = (filename: string, budgets: ReadonlyArray<Budget>) =>
+const kernelOn = (filename: string, budgets: ReadonlyArray<Budget>, options: { readonly cacheMillis?: number } = {}) =>
   Effect.gen(function* () {
     const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename }), memoryUsageStore))
-    return yield* makeKernel([usagePlugin, echoPlugin, budgetsPlugin({ operations: ['echo.run'], budgets })]).pipe(Effect.provideContext(services))
+    return yield* makeKernel([usagePlugin, echoPlugin, budgetsPlugin({ operations: ['echo.run'], budgets, ...options })]).pipe(Effect.provideContext(services))
   }).pipe(Effect.provide(NodeServices.layer))
 
 describe('budgets across two kernels on one SQLite file', () => {
@@ -69,6 +70,33 @@ describe('budgets across two kernels on one SQLite file', () => {
           outcome._tag === 'Failure' && 'reason' in outcome.failure ? String(outcome.failure.reason) : '',
           'budget daily (installation): 1 calls of 1 calls spent in this day',
         )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Two kernels boot and migrate the same SQLite file: above the 10 s budget only on a loaded machine.
+    20_000,
+  )
+
+  // R13-J: `mao budgets set --no-resume` beside a running server, then Resume in the page within the definitions cache
+  // window, retried the run against the limit the server had cached and refused it again.
+  it.live(
+    'a resume re-reads the budgets, so a limit another process raised lets the held call through',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-budgets-cross-' })
+        const filename = path.join(root, 'budgets.db')
+        const capped: Budget = { id: 'daily', scope: 'installation', metric: 'calls', window: 'day', limit: 1 }
+        // A cache window no test outlives: only an explicit re-read can show the raised limit.
+        const server = yield* kernelOn(filename, [], { cacheMillis: 3_600_000 })
+        yield* server.invoke(budgetsSet, { budget: capped, resume: false }).pipe(withInvocation(alice))
+        yield* server.invoke(usageRecord, oneCall)
+        assert.strictEqual((yield* Effect.flip(server.invoke(echo, { text: 'over' })))._tag, 'OperationDenied', 'the server cached the limit of 1')
+
+        const cli = yield* kernelOn(filename, [], { cacheMillis: 3_600_000 })
+        yield* cli.invoke(budgetsSet, { budget: { ...capped, limit: 10 }, resume: false }).pipe(withInvocation(alice))
+
+        yield* server.invoke(budgetsResume, { id: 'daily' }).pipe(withInvocation(alice))
+        assert.strictEqual(yield* server.invoke(echo, { text: 'under the raised limit' }), 'under the raised limit')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Two kernels boot and migrate the same SQLite file: above the 10 s budget only on a loaded machine.
     20_000,

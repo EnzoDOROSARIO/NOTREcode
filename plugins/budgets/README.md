@@ -33,7 +33,9 @@ exposure (web). Writes refuse a caller that is not a person (`BudgetsRefused`): 
 | `budgets.resume { id, subject?, wait? }`                                    | mutation | Paused runs continue (`runs.resume`), refused ones retry (`runs.retry`); their next call is checked again.                                                                                                                                                            |
 
 `wait: true` drives the resumed runs before answering and reports the ones that could not resume (a `PlanDrift`, …);
-the CLI always waits, since its process ends with the command. The default resumes in the background.
+the CLI always waits, since its process ends with the command. The default resumes in the background. Every resume
+reads the budgets again first, so a limit another process raised (`mao budgets set --no-resume` beside a server) counts
+for the resumed call instead of the definitions the server cached (`cacheMillis`, 5 s).
 
 `mao budgets [status] [--id] [--thread]`, `list`, `show <id>`, `set <id> [--scope --subject --metric --window
 --rolling-minutes --limit --alert --pause --on-exceed --account --quota-window --notify --disable|--enable
