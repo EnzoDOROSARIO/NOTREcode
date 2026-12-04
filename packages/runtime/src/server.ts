@@ -9,7 +9,7 @@ import {
   Unauthenticated,
 } from '@maocode/transport'
 import { Effect, Exit, Layer, Option, Path, Redacted, Ref, Schema, Scope, Semaphore, Stream } from 'effect'
-import { HttpServer, HttpServerRequest, type HttpServerResponse } from 'effect/http'
+import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { artifactsRoute } from './artifacts-mount.ts'
 import { cacheRoute } from './cache-mount.ts'
 import type { CacheTokens } from './cache-tokens.ts'
@@ -157,6 +157,25 @@ const servesWebApp = (request: HttpServerRequest.HttpServerRequest, path: string
   return path !== '/health' && !path.startsWith('/invoke/')
 }
 
+/**
+ * What a browser gets at the page's address while no built-in serves the page: the plugin that would, and the one command
+ * that turns it on. A script (no `text/html` in `Accept`) keeps the transport's JSON 404.
+ */
+const noPageServed = (request: HttpServerRequest.HttpServerRequest, path: string) =>
+  servesWebApp(request, path) && (request.headers.accept ?? '').includes('text/html')
+    ? HttpServerResponse.text(
+        `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>maocode · web UI off</title></head>
+<body style="font-family: ui-monospace, monospace; max-width: 40rem; margin: 4rem auto; line-height: 1.5">
+<h1>The web UI is turned off</h1>
+<p>This server runs, but the <code>web-app</code> plugin that serves this page is off.</p>
+<p>Turn it on, then reload: <code>mao plugins enable web-app</code></p>
+</body></html>
+`,
+        { status: 404, contentType: 'text/html; charset=utf-8' },
+      )
+    : undefined
+
 /** `http://host:port` → `host:port`; `None` for a wildcard bind, which `web.login` refuses to print as an origin. */
 const browserAddress = (config: MaocodeConfig, bound: RunningServer): Option.Option<string> =>
   wildcardHosts.has(config.server.host) ? Option.none() : Option.some(bound.url.replace(/^https?:\/\//u, ''))
@@ -273,7 +292,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       const page = yield* Ref.get(live.web.app)
       if (Option.isSome(page)) return yield* page.value(options.kernel)
     }
-    return yield* transportApp
+    return noPageServed(request, path) ?? (yield* transportApp)
   })
   /** The MCP app for one path, built once per path: its tokens are the live table, like the transport's. */
   const mcpApps = new Map<string, MountedApp>()

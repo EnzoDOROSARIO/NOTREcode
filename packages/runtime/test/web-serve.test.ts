@@ -27,6 +27,13 @@ const get = (url: string) =>
     return { status: response.status, headers: response.headers, body: yield* response.text }
   }).pipe(Effect.orDie)
 
+const getAccepting = (options: { readonly url: string; readonly accept: string }) =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient
+    const response = yield* client.execute(HttpClientRequest.get(options.url).pipe(HttpClientRequest.setHeader('accept', options.accept)))
+    return { status: response.status, headers: response.headers, body: yield* response.text }
+  }).pipe(Effect.orDie)
+
 const post = (options: { readonly url: string; readonly body: string; readonly headers?: Readonly<Record<string, string>> | undefined }) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient
@@ -187,7 +194,7 @@ describe('the served web UI on the server profile', () => {
     )
 
     it.effect(
-      'with the built-in off, / is the transport 404 again and a session token is unknown',
+      'with the built-in off, / is a 404 naming the plugin to enable (the transport JSON for a script) and a session token is unknown',
       () =>
         Effect.gen(function* () {
           const dirs = yield* scratch
@@ -212,6 +219,12 @@ describe('the served web UI on the server profile', () => {
             Effect.gen(function* () {
               const running = Option.getOrThrow((yield* Runtime).server)
               assert.strictEqual((yield* get(`${running.url}/`)).status, 404, 'no route is mounted when the built-in is off')
+              // A browser is told which plugin serves the page and the command that turns it on, not the transport's JSON.
+              const page = yield* getAccepting({ url: `${running.url}/`, accept: 'text/html,application/xhtml+xml' })
+              assert.strictEqual(page.status, 404)
+              assert.include(page.headers['content-type'] ?? '', 'text/html')
+              assert.include(page.body, 'mao plugins enable web-app')
+              assert.include((yield* get(`${running.url}/`)).body, 'NotFound', 'a script still gets the transport answer')
               assert.strictEqual(yield* postInvoke(running.url, 'threads.list', minted.session), 401, 'no resolver is wired either')
               assert.strictEqual(yield* postInvoke(running.url, 'threads.list', token), 200, 'the configured tokens still work')
             }).pipe(Effect.provide(serverLayer(dirs.home))),
