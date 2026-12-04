@@ -1,5 +1,6 @@
 import {
   CallerGrant,
+  callerRootedAtOwner,
   contribute,
   contributeEach,
   CurrentInvocation,
@@ -71,7 +72,6 @@ import {
 import { runActivity } from './activity.ts'
 import { describe } from './run-control.ts'
 import { elsewhereChecked } from './elsewhere.ts'
-import { ownerCaller } from './owner-caller.ts'
 import type { ElsewhereProbeBudgets } from './elsewhere-probe.ts'
 import { runLeftovers } from './leftovers.ts'
 import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './housekeeping.ts'
@@ -197,7 +197,7 @@ const startRefusalText = (what: string, refusal: StartRefusal) => {
     }
   if (refusal._tag === 'OwnerOnly')
     return {
-      reason: `${what} is owner-only: only the installation owner, at this machine or in the owner's own session, may start it; no grant, trigger, delegation or agent covers it: start it as the owner, with \`mao runs start\` on the installation or from the owner's web session`,
+      reason: `${what} is owner-only: only the installation owner, or a trigger, agent or task the owner started, may start it; no grant, guest or other installation covers it: start it as the owner, with \`mao runs start\` on the installation or from the owner's web session`,
       hint: 'Start it as the owner: `mao runs start` on the installation, or from the owner’s web session.',
     }
   return refusal._tag === 'Missing'
@@ -1692,13 +1692,13 @@ export const runsPlugin = (options: RunsOptions = {}) => {
        * server starts a kind only when its grant covers that kind's declared start operation: `runs.start` (and
        * `runs.fork`, `runs.resume`, `runs.retry`, `runChild`) is not a blank cheque for the kinds that spend the owner's
        * model accounts or machines. A kind that declares none is refused (fail closed). A local caller carries no grant and
-       * is unrestricted. An owner-only kind is refused to every caller but the owner, whatever its grant: a trigger, a
-       * delegation or an agent carries no grant yet is not the owner either.
+       * is unrestricted. An owner-only kind is refused to every caller whose chain is not rooted at the owner, whatever its
+       * grant: the owner's own trigger, agent or delegated subagent passes, a grant, a guest or a peer does not.
        */
       const startRefusal = (kind: string) =>
         Effect.gen(function* () {
           const grant = yield* CallerGrant
-          const owner = yield* ownerCaller
+          const owner = yield* callerRootedAtOwner
           // The person at the keyboard: nothing to check, so the fast path pays no lookup.
           if (grant === undefined && owner) return undefined
           const kernel = yield* Kernel
@@ -1729,7 +1729,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       const startRefusalOfRun = (runId: string) =>
         Effect.gen(function* () {
           // The person at the keyboard: no lookup at all, so the fast path pays nothing.
-          if ((yield* CallerGrant) === undefined && (yield* ownerCaller)) return undefined
+          if ((yield* CallerGrant) === undefined && (yield* callerRootedAtOwner)) return undefined
           const loaded = yield* Effect.result(journal.loadRun(runId))
           if (loaded._tag === 'Failure')
             return { kind: undefined, refusal: { _tag: 'Unreadable', source: `run ${runId}`, cause: loaded.failure.message } } as const

@@ -348,6 +348,8 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           input: ExternalTurnInput,
           output: ExternalTurnOutput,
           startOperation: agentRun.id,
+          // The CLI runs on the owner's subscription login: only a caller rooted at the owner starts it, never a grant.
+          ownerOnly: true,
           run: body,
         }),
         contribute(agentRun).impl({

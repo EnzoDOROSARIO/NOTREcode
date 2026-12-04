@@ -85,6 +85,25 @@ export interface CallerSessionShape {
 
 export const CallerSession = Context.Reference<CallerSessionShape | undefined>('maocode/CallerSession', { defaultValue: () => undefined })
 
+/**
+ * Whether the caller's chain is rooted at the installation owner: the owner's own credential, or an in-process caller no
+ * transport vouched for — the person at the keyboard or what they started (a trigger, an agent, a delegated subagent, a
+ * scheduled task), however many `onBehalfOf` hops away. A caller rooted in a grant or a live session (a paired device, a
+ * token, a guest) or in another installation (a peer, a delegation for one) is not. Marked pure so a bundle that never
+ * reads it (the web shell) drops it.
+ */
+export const callerRootedAtOwner: Effect.Effect<boolean> = /* @__PURE__ */ Effect.gen(function* () {
+  if (yield* CallerOwner) return true
+  if ((yield* CallerGrant) !== undefined) return false
+  if ((yield* CallerSession) !== undefined) return false
+  let participant: Participant | undefined = (yield* CurrentInvocation).participant
+  while (participant !== undefined) {
+    if (participant.installation !== undefined) return false
+    participant = participant.onBehalfOf
+  }
+  return true
+})
+
 export const withInvocation =
   (invocation: Invocation) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>

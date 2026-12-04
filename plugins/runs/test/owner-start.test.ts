@@ -59,6 +59,8 @@ const trigger: Participant = { id: 'trigger:nightly', kind: 'automation' }
 const delegation: Participant = { id: 'delegation:parent', kind: 'automation', onBehalfOf: owner }
 const agent: Participant = { id: 'agent:helper', kind: 'agent' }
 const peer: Participant = { id: 'peer:other', kind: 'human', installation: 'other-installation' }
+const forPeer: Participant = { id: 'delegation:peer', kind: 'automation', onBehalfOf: peer }
+const granted = (...operations: ReadonlyArray<string>) => Effect.provideService(CallerGrant, new Set(operations))
 
 describe('owner-only run kinds', () => {
   it.effect('runs.kinds lists the kind as owner-only', () =>
@@ -79,18 +81,31 @@ describe('owner-only run kinds', () => {
         if (refused._tag !== 'OperationDenied') return
         assert.include(refused.reason, 'owner-only')
         assert.include(refused.reason, 'mao runs start', 'names how the owner starts it')
+        assert.include(refused.reason, 'the installation owner, or a trigger, agent or task the owner started', 'names who can run it')
         assert.deepStrictEqual(yield* kernel.invoke(runsList, {}), [])
       }),
     ),
   )
 
-  it.effect('refuses a trigger, a delegation, an agent and another installation, which carry no grant', () =>
+  it.effect("starts it for the owner's own trigger, delegation and agent: their chain is rooted at the owner", () =>
     session(kernel =>
       Effect.gen(function* () {
-        for (const participant of [trigger, delegation, agent, peer]) {
-          const refused = yield* Effect.flip(start(kernel, ownerKind, `as-${participant.id}`).pipe(as(participant)))
-          assert.strictEqual(refused._tag, 'OperationDenied', participant.id)
-        }
+        for (const participant of [trigger, delegation, agent])
+          assert.strictEqual((yield* start(kernel, ownerKind, `as-${participant.id}`).pipe(as(participant))).state, 'completed', participant.id)
+      }),
+    ),
+  )
+
+  it.effect('refuses a chain rooted in a grant, another installation or a delegation for one', () =>
+    session(kernel =>
+      Effect.gen(function* () {
+        const refusals = [
+          start(kernel, ownerKind, 'granted-agent').pipe(as(agent), granted('runs.start', 'agent.run')),
+          start(kernel, ownerKind, 'granted-trigger').pipe(as(trigger), granted('runs.start', 'agent.run')),
+          start(kernel, ownerKind, 'peer').pipe(as(peer)),
+          start(kernel, ownerKind, 'for-peer').pipe(as(forPeer)),
+        ]
+        for (const refusal of refusals) assert.strictEqual((yield* Effect.flip(refusal))._tag, 'OperationDenied')
         assert.deepStrictEqual(yield* kernel.invoke(runsList, {}), [])
       }),
     ),
@@ -116,21 +131,22 @@ describe('owner-only run kinds', () => {
         const resume = kernel.invoke(runsResume, { runId: 'hold' })
         const refused = yield* Effect.flip(resume.pipe(Effect.provideService(CallerGrant, new Set(['runs.resume', 'agent.run']))))
         assert.strictEqual(refused._tag, 'OperationDenied')
-        assert.strictEqual((yield* resume.pipe(as(trigger), Effect.flip))._tag, 'OperationDenied')
+        assert.strictEqual((yield* resume.pipe(as(peer), Effect.flip))._tag, 'OperationDenied')
         assert.strictEqual((yield* kernel.invoke(runsGet, { runId: 'hold' })).state, 'waiting')
         assert.strictEqual((yield* resume).state, 'waiting')
+        assert.strictEqual((yield* resume.pipe(as(trigger))).state, 'waiting')
       }),
     ),
   )
 
-  it.effect('runChild refuses an owner-only child for a parent a trigger started, before writing the child', () =>
+  it.effect('runChild refuses an owner-only child for a parent a grant started, before writing the child', () =>
     session(kernel =>
       Effect.gen(function* () {
-        const parent = yield* start(kernel, parentKind, 'trigger-parent').pipe(as(trigger))
+        const parent = yield* start(kernel, parentKind, 'granted-parent').pipe(granted('runs.start', 'agent.run'))
         assert.strictEqual(parent.state, 'failed')
         assert.include(parent.reason ?? '', 'owner-only')
-        assert.deepStrictEqual(yield* kernel.invoke(runsChildren, { runId: 'trigger-parent' }), [])
-        const owned = yield* start(kernel, parentKind, 'owner-parent')
+        assert.deepStrictEqual(yield* kernel.invoke(runsChildren, { runId: 'granted-parent' }), [])
+        const owned = yield* start(kernel, parentKind, 'trigger-parent').pipe(as(trigger))
         assert.strictEqual(owned.state, 'completed')
       }),
     ),

@@ -41,6 +41,7 @@ export {
   CallerOwner,
   CallerSession,
   type CallerSessionShape,
+  callerRootedAtOwner,
   CurrentInvocation,
   localParticipant,
   withInvocation,

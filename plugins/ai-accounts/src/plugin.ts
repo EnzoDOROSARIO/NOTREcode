@@ -11,7 +11,7 @@ import {
   type ExternalModelCatalog,
   harnessVersionTargets,
 } from '@maocode/agent-runtime-contracts'
-import { contribute, definePlugin, Kernel, KernelHandle, whenLoaded } from '@maocode/kernel'
+import { callerRootedAtOwner, contribute, definePlugin, Kernel, KernelHandle, Verdict, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Secrets } from '@maocode/models'
 import { modelsLimits, modelsList } from '@maocode/models/contracts'
@@ -717,6 +717,17 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
           // the agent's own row, and the account commands report the store's own failure.
           Effect.catch(error => Effect.succeed(noCatalog(error.message))),
         )
+      /**
+       * A subscription login is the owner's: only a caller rooted at the owner leases one (the person at the keyboard, the
+       * owner's session, or a trigger, agent or task they started). A turn a grant started keeps API keys and free routes.
+       */
+      const ownerSubscription = Effect.map(callerRootedAtOwner, owner =>
+        owner
+          ? Verdict.allow
+          : Verdict.deny(
+              "a subscription account is the owner's: only the installation owner, or a trigger, agent or task the owner started, may lease one; a paired device, token, guest or other installation runs on an API key instead (`mao accounts add --kind api`)",
+            ),
+      )
       const agentIntegration = Object.entries(agents).flatMap(([agent, kind]) => [
         contribute(agentExternalAccount).impl({
           name: `account-${agent}`,
@@ -924,6 +935,14 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsObserveRateLimits).impl({ name: 'sqlite', run: input => accounts.observeRateLimits(input) }),
         contribute(accountsRefresh).impl({ name: 'cli', run: input => accounts.refresh(input) }),
         contribute(accountsSelect).impl({ name: 'strategies', run: input => accounts.select(input) }),
+        contribute(accountsSelect).admit({
+          name: 'owner-subscription',
+          guard: input => (input.kind === 'api' ? Effect.succeed(Verdict.allow) : ownerSubscription),
+        }),
+        contribute(agentExternalAccount).admit({
+          name: 'owner-subscription',
+          guard: input => (agents[input.agent] === undefined ? Effect.succeed(Verdict.allow) : ownerSubscription),
+        }),
         contribute(accountsProvisionPlan).impl({ name: 'receipts', run: input => provision.plan(input) }),
         contribute(accountsProvisionApprove).impl({ name: 'receipts', run: input => provision.approve(input) }),
         contribute(accountsProvisionSend).impl({ name: 'receipts', run: input => provision.send(input) }),

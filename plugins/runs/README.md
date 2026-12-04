@@ -287,12 +287,13 @@ artifact while a full-copy fork holds it, pruning that deletes it). Checked to f
    `tests.run` → `tests.run`, `integrations.entry` → `integrations.enqueue`, `federation.spread` → `federation.spread`,
    `watchtower.weekly` → `watchtower.scan` (the scan is what it spends).
 
-   A kind that declares `ownerOnly: true` goes one step further: no grant covers it. Only the installation owner — the
-   person at the keyboard or the owner's own session (`CallerOwner`) — starts, forks, resumes, retries or spawns it as a
-   child. A paired device or token granted `runs.start` and the start operation is refused, and so is every caller that
-   carries no grant but is not the owner: a trigger, a delegation, an agent or another installation. Every path that
-   starts a run (`runs.start` from the CLI, a trigger or a plan step, `runChild`, the re-drive operations) reads the same
-   `ownerCaller` check (`src/owner-caller.ts`).
+   A kind that declares `ownerOnly: true` goes one step further: no grant covers it. Only a caller whose chain is rooted
+   at the installation owner starts, forks, resumes, retries or spawns it as a child: the person at the keyboard, the
+   owner's own session (`CallerOwner`), or what the owner started — a trigger, an agent, a delegated subagent, a
+   scheduled task. A paired device or token granted `runs.start` and the start operation is refused, and so is a guest,
+   a peer installation or a delegation acting for one. Every path that starts a run (`runs.start` from the CLI, a trigger
+   or a plan step, `runChild`, the re-drive operations) reads the kernel's one `callerRootedAtOwner` check. The external
+   agent CLIs' kinds are owner-only, because they run on the owner's subscription logins.
 
    Tests: `test/start-grant.test.ts` (each branch: start, fork, resume, retry, a child run, an undeclared kind refused for
    a granted caller and allowed for the owner, `null` startable by any exposed caller) and
