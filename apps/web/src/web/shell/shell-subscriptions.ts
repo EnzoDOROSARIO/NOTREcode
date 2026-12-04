@@ -14,6 +14,7 @@ import { composerRequests } from '../views/composer-requests.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { PageUrl } from '../url-state.ts'
 import { loadPaletteTools } from '../views/palette-tools.ts'
+import { followWebSettings } from '../web-settings.ts'
 import { ChromeParts } from './chrome-parts.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
 import type { ShellRegistry } from './shell-layout.ts'
@@ -200,21 +201,15 @@ const onConfig = <A>(read: (client: TransportClient, contracts: typeof import('@
   ).pipe(Stream.catch(() => Stream.empty))
 
 /** Where Settings opens (`web.settingsOpensIn`), followed live. */
-const settingsPlacement = onConfig((client, contracts) =>
-  client
-    .invoke(contracts.configGet, { key: 'web.settingsOpensIn' })
-    .pipe(Effect.map(result => ShellMessage.ReceivedSettingsPlacement({ opensIn: result.settings[0]?.value === 'overlay' ? 'overlay' : 'tab' }))),
+const settingsPlacement = followWebSettings(['web.settingsOpensIn']).pipe(
+  Stream.map(([opensIn]) => ShellMessage.ReceivedSettingsPlacement({ opensIn: opensIn === 'overlay' ? 'overlay' : 'tab' })),
 )
 
 const decodeRegionLayout = Schema.decodeUnknownOption(RegionLayout)
 
-/** `web.regions`, now and after every settings change: a value that does not decode is the default layout. */
-const regionLayout = onConfig((client, contracts) =>
-  client
-    .invoke(contracts.configGet, { key: 'web.regions' })
-    .pipe(
-      Effect.map(result => ShellMessage.ReceivedRegionLayout({ layout: Option.getOrElse(decodeRegionLayout(result.settings[0]?.value ?? {}), () => ({})) })),
-    ),
+/** `web.regions`, followed live: a value that does not decode is the default layout. */
+const regionLayout = followWebSettings(['web.regions']).pipe(
+  Stream.map(([layout]) => ShellMessage.ReceivedRegionLayout({ layout: Option.getOrElse(decodeRegionLayout(layout ?? {}), () => ({})) })),
 )
 
 /** Every plugin's settings and the modified keys, while Settings shows: what its search and Modified filter read. */

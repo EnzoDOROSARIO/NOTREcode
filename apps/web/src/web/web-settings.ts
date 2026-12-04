@@ -1,0 +1,83 @@
+import type { TransportClient } from '@maocode/transport/client'
+import { loadChunk } from '@maocode/web-plugin/chunk-load'
+import { Effect, Fiber, type Schema, Stream, SubscriptionRef } from 'effect'
+import { KernelClient } from './kernel-client.ts'
+
+/** The `web.*` settings by key, as `config.get { plugin: 'web' }` answers them (an unset one carries its default). */
+type WebSettings = ReadonlyMap<string, Schema.Json>
+
+const configContracts = loadChunk(() => import('@maocode/config/contracts'))
+
+/** One read now and one after each `web.*` change; another plugin's setting reads nothing. */
+const follow = (client: TransportClient): Stream.Stream<WebSettings> =>
+  Stream.unwrap(
+    configContracts.pipe(
+      Effect.map(contracts => {
+        const read = client
+          .invoke(contracts.configGet, { plugin: 'web' })
+          .pipe(Effect.map((result): WebSettings => new Map(result.settings.map(setting => [setting.key, setting.value]))))
+        const webChanges = client.stream(contracts.configChanges, {}).pipe(Stream.filter(change => change.key.startsWith('web.')))
+        // A failed read keeps the last values.
+        return Stream.concat(Stream.make(undefined), webChanges).pipe(Stream.flatMap(() => Stream.fromEffect(read).pipe(Stream.catch(() => Stream.empty))))
+      }),
+    ),
+  ).pipe(Stream.catch(() => Stream.empty))
+
+interface Follower {
+  /** The last values read; `undefined` before the first answer. */
+  readonly values: SubscriptionRef.SubscriptionRef<WebSettings | undefined>
+  following: number
+  fiber: Fiber.Fiber<void> | undefined
+}
+
+// The page's settings follower, per connection: the first island to follow starts it, a later one gets the last values
+// without a read, and it stops when the last one leaves. Hand-rolled over `SubscriptionRef`, which the transport client
+// already ships: `Stream.share` cost the initial chunks 2.5 kB gz.
+const followers = new WeakMap<TransportClient, Follower>()
+
+const followerOf = (client: TransportClient) =>
+  Effect.suspend(() => {
+    const known = followers.get(client)
+    if (known !== undefined) return Effect.succeed(known)
+    return Effect.map(SubscriptionRef.make<WebSettings | undefined>(undefined), values => {
+      const follower = followers.get(client) ?? { values, following: 0, fiber: undefined }
+      followers.set(client, follower)
+      return follower
+    })
+  })
+
+const shared = (client: TransportClient): Stream.Stream<WebSettings> =>
+  Stream.unwrap(
+    Effect.uninterruptible(
+      Effect.gen(function* () {
+        const follower = yield* followerOf(client)
+        follower.following += 1
+        follower.fiber ??= yield* Effect.forkDetach(
+          Stream.runForEach(follow(client), settings => SubscriptionRef.set(follower.values, settings)),
+          { uninterruptible: false },
+        )
+        yield* Effect.addFinalizer(() =>
+          Effect.suspend(() => {
+            follower.following -= 1
+            const fiber = follower.fiber
+            if (follower.following > 0 || fiber === undefined) return Effect.void
+            follower.fiber = undefined
+            return Fiber.interrupt(fiber)
+          }),
+        )
+        return SubscriptionRef.changes(follower.values).pipe(Stream.filter(settings => settings !== undefined))
+      }),
+    ),
+  )
+
+const sameJson = (left: Schema.Json | undefined, right: Schema.Json | undefined) => JSON.stringify(left) === JSON.stringify(right)
+
+/**
+ * The values of `keys` now and after each change to one of them; a page without the config plugin gets nothing, so each
+ * follower keeps its defaults.
+ */
+export const followWebSettings = (keys: ReadonlyArray<string>): Stream.Stream<ReadonlyArray<Schema.Json | undefined>, never, KernelClient> =>
+  Stream.unwrap(KernelClient.use(client => Effect.succeed(shared(client)))).pipe(
+    Stream.map(settings => keys.map(key => settings.get(key))),
+    Stream.changesWith((left, right) => left.every((value, index) => sameJson(value, right[index]))),
+  )

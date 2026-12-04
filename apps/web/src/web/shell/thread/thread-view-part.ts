@@ -34,6 +34,7 @@ import { Starters } from '../../views/starters-mount.ts'
 import { RecentThread, remember } from '../../views/recent-threads.ts'
 import type { TimelineEvents } from '../../views/timeline-component.ts'
 import { type TimelineFacts, timelineChannels } from '../../views/timeline-facts.ts'
+import { followWebSettings } from '../../web-settings.ts'
 import { onServerMachine } from '@maocode/web-plugin/viewer'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
@@ -1242,24 +1243,13 @@ const preferencesOf = (values: { readonly toolCalls: SettingValue; readonly busy
   })
 
 /**
- * The web settings the view follows, now and after every settings change: `web.toolCalls` (folded or open),
- * `web.busyEnter` (what Enter does while a turn runs) and `web.fontSize` (the conversation's text size). A page without
- * the config plugin keeps the defaults.
+ * The web settings the view follows, now and after each change: `web.toolCalls` (folded or open), `web.busyEnter` (what
+ * Enter does while a turn runs) and `web.fontSize` (the conversation's text size). A page without the config plugin
+ * keeps the defaults.
  */
-const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = Stream.unwrap(
-  loadChunk(() => import('@maocode/config/contracts')).pipe(
-    Effect.flatMap(contracts =>
-      KernelClient.use(client => {
-        const valueOf = (key: string) => client.invoke(contracts.configGet, { key }).pipe(Effect.map(result => result.settings[0]?.value))
-        const read = Effect.all([valueOf('web.toolCalls'), valueOf('web.busyEnter'), valueOf('web.fontSize')], { concurrency: 3 }).pipe(
-          Effect.map(([toolCalls, busyEnter, fontSize]) => preferencesOf({ toolCalls, busyEnter, fontSize })),
-          Effect.catch(() => Effect.succeed(preferencesOf({ toolCalls: undefined, busyEnter: undefined, fontSize: undefined }))),
-        )
-        return Effect.succeed(Stream.concat(Stream.make(undefined), client.stream(contracts.configChanges, {})).pipe(Stream.mapEffect(() => read)))
-      }),
-    ),
-  ),
-).pipe(Stream.catch(() => Stream.empty))
+const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = followWebSettings(['web.toolCalls', 'web.busyEnter', 'web.fontSize']).pipe(
+  Stream.map(([toolCalls, busyEnter, fontSize]) => preferencesOf({ toolCalls, busyEnter, fontSize })),
+)
 
 const subscriptions = <M>(
   model: ThreadViewModel,

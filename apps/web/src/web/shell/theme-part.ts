@@ -4,6 +4,7 @@ import { Effect, Option, Queue, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { PageTheme, themeModes, themeNames, WebTheme } from '../theme.ts'
+import { followWebSettings } from '../web-settings.ts'
 
 /**
  * Light, dark or the system's scheme, and the built-in themes, as a part of the Effect UI shell (`views/theme.ts` on
@@ -112,25 +113,15 @@ const update = (model: ThemeModel, message: ThemeMessage): ThemeStep => {
   }
 }
 
-/** `web.theme` now, and again after every settings change from any client (the CLI, an agent, another page). */
-const installationTheme: Stream.Stream<ThemeMessage, never, KernelClient> = Stream.unwrap(
-  loadChunk(() => import('@maocode/config/contracts')).pipe(
-    Effect.flatMap(contracts =>
-      KernelClient.use(client => {
-        const read = client.invoke(contracts.configGet, { key: themeKey }).pipe(
-          Effect.map(result => Option.flatMap(Option.fromNullishOr(result.settings[0]?.value), PageTheme.decode)),
-          Effect.catch(() => Effect.succeed(Option.none<WebTheme>())),
-        )
-        return Effect.succeed(
-          Stream.concat(Stream.make(undefined), client.stream(contracts.configChanges, {})).pipe(
-            Stream.mapEffect(() => read),
-            Stream.flatMap(theme => Option.match(theme, { onNone: () => Stream.empty, onSome: found => Stream.make(ThemeMessage.Loaded({ theme: found })) })),
-          ),
-        )
-      }),
-    ),
+/** `web.theme` now, and again after each change from any client (the CLI, an agent, another page). */
+const installationTheme: Stream.Stream<ThemeMessage, never, KernelClient> = followWebSettings([themeKey]).pipe(
+  Stream.flatMap(([value]) =>
+    Option.match(Option.flatMap(Option.fromNullishOr(value), PageTheme.decode), {
+      onNone: () => Stream.empty,
+      onSome: theme => Stream.make(ThemeMessage.Loaded({ theme })),
+    }),
   ),
-).pipe(Stream.catch(() => Stream.empty))
+)
 
 const systemScheme: Stream.Stream<ThemeMessage> = Stream.callback<ThemeMessage>(queue =>
   Effect.gen(function* () {
