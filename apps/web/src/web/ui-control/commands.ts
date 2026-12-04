@@ -115,6 +115,10 @@ const specs = {
   'thread.image.open': { affects: [`items.${WebItems.gallery}`], when: focused },
   'thread.image.step': { affects: [`items.${WebItems.gallery}`], when: listed(WebItems.gallery) },
   'thread.image.close': { affects: [`items.${WebItems.gallery}`], when: listed(WebItems.gallery) },
+  // An image's menu: a picture onto the clipboard, a download, a window on the server's screen; none moves the frame's lists.
+  'thread.image.copy': { affects: ['clipboard'], when: focused },
+  'thread.image.download': { affects: ['download'], when: focused },
+  'thread.image.reveal': { affects: ['files'], when: focused },
   'timeline.earlier': { affects: [`items.${WebItems.timeline}`], when: shows(WebItems.timeline, earlierRow) },
   'budget.resume': { affects: [`items.${WebItems.runs}`] },
   // One held run, and the confirm the island's own Resume or Retry button puts before it: the button is this command's binding.

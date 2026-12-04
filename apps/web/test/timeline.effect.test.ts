@@ -73,7 +73,7 @@ describe('the timeline draws the rows the thread view publishes', () => {
     Effect.gen(function* () {
       const s = yield* opened('t-rows')
       s.expect(Locator.attr('id', 'messages')).toHaveAttribute('role', 'log')
-      s.expect(Locator.attr('data-turn', 'user')).toHaveText(/notes\.txt2 KBExplain addQueued for the next step/u)
+      s.expect(Locator.attr('data-turn', 'user')).toHaveText(/Explain addnotes\.txt2 KBQueued for the next step/u)
       s.expect(Locator.attr('data-language', 'ts')).toHaveText('export const add = (a: number, b: number) => a + b')
       s.expect(Locator.attr('data-markdown-table', 'scroll')).toExist()
       s.expect(Locator.attr('data-align', 'right')).toExist()
@@ -135,7 +135,7 @@ describe('the timeline draws the rows the thread view publishes', () => {
     }),
   )
 
-  it.effect('a sent message draws its annotations as numbered quotes; pressing one shows the passage in this tab', () =>
+  it.effect('a sent message draws its annotations as quotes inside its bubble; pressing one shows the passage in this tab', () =>
     Effect.gen(function* () {
       const s = yield* opened('t-quotes', {
         items: [
@@ -154,7 +154,8 @@ describe('the timeline draws the rows the thread view publishes', () => {
         ],
       })
       s.expect(Locator.attr('data-message-id', 'm9')).toExist()
-      s.expect(Locator.attr('data-part', 'message-quote')).toHaveText('1We retry three times.Make it configurable')
+      s.expect(Locator.attr('data-part', 'message-quote')).toHaveText('“We retry three times.Make it configurable')
+      s.expect(Locator.inside(Locator.attr('data-part', 'message-bubble'), Locator.attr('data-part', 'message-quote'))).toExist()
       s.click(Locator.attr('data-part', 'message-quote'))
       s.expectHas(RevealQuote.make({ root: 'thread-scroll', text: 'We retry three times.', messageId: 'm2' }))
       s.resolve(RevealQuote, TimelineMessage.QuoteShown({ found: true }))
@@ -382,6 +383,84 @@ describe('an image a message names (owner round 5, r5-img2)', () => {
       s.focus(ref('/etc/shot.png')).emitted(TimelineEvents.PreviewedImage({ uri: '/etc/shot.png' }))
       s.childEmit(PreviewCard, 'image-preview', PreviewCardEvents.RequestedOpen({ triggerId: 'image-ref-m9-0-1', reason: 'trigger-focus' }))
       s.expect(Locator.inside(Locator.attr('data-image-preview', '/etc/shot.png'), Locator.attr('role', 'alert'))).toHaveText(/outside the workspace/u)
+    }),
+  )
+})
+
+describe("a sent message's parts in one bubble (owner round 12, r12-img1)", () => {
+  it.effect('draws the annotation, the words with their chip, then a tidy row of files, in that order inside one bubble', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-parts', {
+        items: [
+          {
+            _tag: 'User',
+            key: 'm20',
+            messageId: 'm20',
+            author: undefined,
+            authorName: undefined,
+            text: 'we need proper @thread:t9 refs',
+            steer: undefined,
+            files: [
+              { uri: 'artifact:shot', name: 'shot.png', mediaType: 'image/png', size: 4096 },
+              { uri: 'artifact:notes', name: 'notes.txt', mediaType: 'text/plain', size: 2048 },
+            ],
+            quotes: [{ text: 'Rail folders, explained', comment: 'ok yes we want that', messageId: 'm2' }],
+            at: 0,
+          },
+        ],
+        thumbs: { 'artifact:shot': 'data:image/png;base64,iVBORw0KGgo=' },
+      })
+      const bubble = Locator.attr('data-part', 'message-bubble')
+      // The quote, then the words around the chip, then the row: the image has no text, the file chip its name and size.
+      s.expect(bubble).toHaveText(/^“Rail folders, explainedok yes we want thatwe need proper .+ refsnotes\.txt2 KB$/u)
+      s.expect(Locator.inside(bubble, Locator.attr('data-mention-chip', 'thread'))).toHaveAttribute('data-mention-target', 't9')
+      s.expect(Locator.inside(bubble, Locator.attr('data-part', 'file-image'))).toHaveAttribute('aria-label', 'Open shot.png')
+      s.expect(Locator.inside(bubble, Locator.attr('data-part', 'file-chip'))).toHaveText('notes.txt2 KB')
+    }),
+  )
+
+  it.effect('a message of only images keeps its row and draws no empty bubble', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-only-files', {
+        items: [
+          {
+            _tag: 'User',
+            key: 'm21',
+            messageId: 'm21',
+            author: undefined,
+            authorName: undefined,
+            text: '',
+            steer: undefined,
+            files: [{ uri: 'artifact:shot', name: 'shot.png', mediaType: 'image/png', size: 4096 }],
+            quotes: [],
+            at: 0,
+          },
+        ],
+        thumbs: { 'artifact:shot': 'data:image/png;base64,iVBORw0KGgo=' },
+      })
+      s.expect(Locator.attr('data-part', 'message-bubble')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'file-image')).toExist()
+    }),
+  )
+
+  it.effect('an answer that names a thread draws the same chip a person’s message does', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-agent-chip', {
+        items: [
+          {
+            _tag: 'Prose',
+            key: 'p1',
+            messageId: 'p1',
+            author: undefined,
+            authorName: undefined,
+            text: 'Picked up from @thread:t9 as asked.',
+            live: false,
+            at: 0,
+          },
+        ],
+      })
+      s.expect(Locator.inside(Locator.attr('data-turn', 'agent'), Locator.attr('data-mention-chip', 'thread'))).toHaveAttribute('data-mention-target', 't9')
+      s.expect(Locator.text('@thread:t9')).toHaveCount(0)
     }),
   )
 })

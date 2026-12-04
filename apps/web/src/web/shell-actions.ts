@@ -157,6 +157,24 @@ const AttachedFile = Schema.Struct({
 
 const bytesOf = (base64: string) => Uint8Array.from(atob(base64), character => character.charCodeAt(0))
 
+/** An image's right-click menu (`views/image-menu-component.ts`): one page command per entry. */
+const imageVerbs = {
+  copy: {
+    title: 'Copy an image',
+    description:
+      "Copies the focused thread's image `uri` (a sent `artifact:` attachment, or an image a message names) onto the clipboard as a picture, as its menu's Copy image does. Nothing is sent.",
+  },
+  download: {
+    title: 'Download an image',
+    description: "Saves the focused thread's image `uri` through the browser's download, under its own name, as its menu's Download does. Nothing is sent.",
+  },
+  reveal: {
+    title: 'Show an image in Finder',
+    description:
+      "Shows the focused thread's stored image `uri` (`artifact:`) in the file manager of the machine maocode runs on (`artifacts.reveal`), as its menu's Show in Finder does. Only on that machine; runs only when the user asked.",
+  },
+} as const
+
 const themeRows: ReadonlyArray<PaletteEntry<{ readonly mode?: (typeof themeModes)[number]; readonly name?: (typeof themeNames)[number] }>> = [
   { key: 'light', label: 'Theme: light', keywords: 'appearance color scheme day', input: { mode: 'light' }, onQuery: true },
   { key: 'dark', label: 'Theme: dark', keywords: 'appearance color scheme night', input: { mode: 'dark' }, onQuery: true },
@@ -845,6 +863,20 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       return typeof thread === 'string' ? thread : toThreadView(call, [ThreadViewMessage.ClosedImage()])
     },
   }),
+  ...(['copy', 'download', 'reveal'] as const).map(verb =>
+    action({
+      name: `thread.image.${verb}`,
+      // Show in Finder opens a window on the server's screen: a person's choice, never an agent's.
+      webmcpLocal: verb !== 'reveal',
+      title: imageVerbs[verb].title,
+      description: imageVerbs[verb].description,
+      input: Schema.Struct({ uri: Schema.String.check(Schema.isNonEmpty()) }),
+      run: call => {
+        const thread = currentThread(call.model)
+        return typeof thread === 'string' ? thread : toThreadView(call, [ThreadViewMessage.ActedOnImage({ uri: call.input.uri, action: verb })])
+      },
+    }),
+  ),
   action({
     name: 'timeline.earlier',
     webmcpLocal: true,
@@ -1454,6 +1486,9 @@ export const paletteless = {
   'thread.image.open': 'each sent image’s thumbnail opens it',
   'thread.image.step': 'the gallery has its own previous and next buttons, and ← and →',
   'thread.image.close': 'the gallery has its own Close button, and Escape',
+  'thread.image.copy': 'it needs an image: a right click on the image opens its menu, whose Copy image runs it',
+  'thread.image.download': 'it needs an image: a right click on the image opens its menu, whose Download runs it',
+  'thread.image.reveal': 'it needs a stored image: a right click on the image opens its menu, whose Show in Finder runs it',
   'thread.queue': 'it needs a queued message’s id: each row of the queue above the composer runs it, by button, drag or Alt+↑/↓',
   'settings.expand': 'the Settings dialog has its own Expand button',
   'settings.section': 'the palette lists each island’s Settings row, which runs it',

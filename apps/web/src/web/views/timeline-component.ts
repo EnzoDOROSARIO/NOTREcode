@@ -45,6 +45,8 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   ToggledLines: { messageId: Schema.String },
   ShowedEarlier: {},
   OpenedImage: { uri: Schema.String },
+  /** A right click on an image (a sent thumbnail, an image a message names): its menu opens at the pointer. */
+  OpenedImageMenu: { uri: Schema.String, x: Schema.Number, y: Schema.Number },
   /** A second passed while the turn works: the "Working for 12s" clock reads it. */
   Ticked: { now: Schema.Number },
   /** The page's plugin UI changed (a tool view or a card arrived): the rows read the registry again. */
@@ -99,6 +101,8 @@ export const TimelineEvents = UiSchema.TaggedEnum({
   OpenedImage: { uri: Schema.String },
   /** An image a message names is about to be previewed: the thread view reads it if it has not yet. */
   PreviewedImage: { uri: Schema.String },
+  /** A right click on an image: the thread view opens its Copy image / Download / Show in Finder menu at the pointer. */
+  OpenedImageMenu: { uri: Schema.String, x: Schema.Number, y: Schema.Number },
   /** A plugin's inline item asked for a panel (`IslandEvents.OpenPanel`): the shell opens it beside the thread. */
   OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
 })
@@ -187,13 +191,16 @@ const styles = {
   author: css.class({ margin: 0, marginBottom: 0.25, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
   turnUser: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', alignSelf: 'flex-end', maxWidth: 'min(85%, 600px)' }),
   bubble: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    minWidth: 0,
     paddingBlock: 1,
     paddingInline: 1.75,
     borderRadius: 'xl',
     backgroundColor: 'bg-muted',
-    whiteSpace: 'pre-wrap',
-    overflowWrap: 'anywhere',
   }),
+  bubbleText: css.class({ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
   /** A long message folded to its first lines (DSH's r10-img8): the last of them fade out above "Show all N lines". */
   foldedBubble: css.class({
     // `MessageLines.fold` lines: the stylesheet is extracted at build time, so the number is written out.
@@ -219,52 +226,31 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   turnAgent: css.class({ minWidth: 0 }),
-  quotes: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 0.5,
-    alignSelf: 'stretch',
-    margin: 0,
-    marginBottom: 0.5,
-    padding: 0,
-    listStyle: 'none',
-  }),
-  // A link back into the thread: the accent edge says where it leads, the passage reads quieter than the comment.
+  quotes: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0, padding: 0, listStyle: 'none' }),
+  // DSH's annotation (r12-img1): the passage is a link back into the thread, in the accent after a quote mark, cut to
+  // one line; the person's comment reads under it in the bubble's own text.
   quote: css.class({
     display: 'grid',
     gridTemplateColumns: 'auto minmax(0, 1fr)',
-    columnGap: 1,
+    columnGap: 0.75,
     rowGap: 0.25,
     boxSizing: 'border-box',
     width: '100%',
-    minHeight: '36px',
-    paddingBlock: 0.75,
-    paddingInline: 1.25,
-    borderWidth: 0,
-    borderLeftWidth: '2px',
-    borderStyle: 'solid',
-    borderColor: 'accent',
-    borderRadius: 'md',
-    backgroundColor: 'bg-muted',
+    padding: 0,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
     color: 'fg',
     font: 'inherit',
-    fontSize: 'sm',
-    lineHeight: 'tight',
     textAlign: 'left',
     cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-active' },
+    // A link back into the thread: the passage underlines under the pointer, so the quote lines up with the words below.
+    _hover: { '& > [data-part="message-quote-text"]': { textDecoration: 'underline' } },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
     phone: { minHeight: '44px' },
   }),
-  quoteNumber: css.class({ gridRow: 'span 2', fontFamily: 'mono', fontSize: 'xs', color: 'fg-subtle', fontVariantNumeric: 'tabular-nums' }),
-  quoteText: css.class({
-    // Two lines of the passage, cut: the full text is one press away in the thread.
-    maxHeight: '3em',
-    overflow: 'hidden',
-    color: 'fg-muted',
-    overflowWrap: 'anywhere',
-    '&::before': { content: '"“"' },
-    '&::after': { content: '"”"' },
-  }),
+  quoteMark: css.class({ color: 'accent-ink', fontFamily: 'mono', fontSize: 'lg', lineHeight: 'none', transform: 'translateY(2px)' }),
+  quoteText: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'accent-ink' }),
   quoteComment: css.class({ gridColumn: '2', color: 'fg', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }),
   /** The blinking caret after the last block of an answer that is still streaming. */
   liveCaret: css.class({
@@ -368,36 +354,55 @@ const styles = {
   toolError: css.class({ color: 'danger-ink' }),
   steerStatus: css.class({ margin: 0, marginTop: 0.25, color: 'fg-subtle', fontSize: 'xs', '&[data-state="applied"]': { color: 'success-ink' } }),
   earlier: css.class({ display: 'flex', justifyContent: 'center' }),
-  files: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'flex-end', gap: 1, marginBottom: 0.5 }),
-  imageButton: css.class({ display: 'block', padding: 0, border: 0, borderRadius: 'lg', backgroundColor: 'transparent', cursor: 'zoom-in' }),
+  // One row of equal-height tiles (DSH's): a picture is cropped to its tile, the gallery shows it whole.
+  files: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 0.75,
+    '[data-turn="user"] > &': { justifyContent: 'flex-end' },
+  }),
+  imageButton: css.class({
+    display: 'block',
+    padding: 0,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    cursor: 'zoom-in',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+  }),
   image: css.class({
     display: 'block',
-    maxWidth: 'min(240px, 70vw)',
-    maxHeight: '240px',
-    borderRadius: 'lg',
+    boxSizing: 'border-box',
+    height: '72px',
+    minWidth: '48px',
+    maxWidth: '144px',
+    borderRadius: 'md',
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
-    objectFit: 'contain',
-    backgroundColor: 'bg-muted',
+    objectFit: 'cover',
+    backgroundColor: 'bg-raised',
   }),
-  placeholder: css.class({ width: '120px', height: '90px', borderRadius: 'lg', backgroundColor: 'bg-muted' }),
+  placeholder: css.class({ width: '96px', height: '72px', borderRadius: 'md', backgroundColor: 'bg-raised' }),
   chip: css.class({
     position: 'relative',
     display: 'flex',
     alignItems: 'center',
     gap: 1,
+    boxSizing: 'border-box',
     maxWidth: '220px',
-    minHeight: '44px',
+    minHeight: '36px',
     paddingBlock: 0.5,
     paddingInline: 1,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-muted',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
     fontSize: 'xs',
     color: 'fg-muted',
+    phone: { minHeight: '44px' },
   }),
   chipName: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
   /** An image a message names (DSH's r5-img2): link-coloured, a dotted underline, its glyph before the label. */
@@ -648,11 +653,11 @@ const TimelineModel = Schema.Struct({
   mentionLabels: MentionLabels,
 })
 
-/** The references the person's messages name that the model has no label for yet: a file needs none. */
+/** The references the messages name (a person's or an answer's) that the model has no label for yet: a file needs none. */
 const unlabelled = (model: typeof TimelineModel.Type): ReadonlyArray<MentionSpan> => {
   const seen = new Set<string>()
   return model.facts.items.flatMap(item =>
-    item._tag === 'User'
+    item._tag === 'User' || (item._tag === 'Prose' && !item.live)
       ? Mentions.spans(item.text).filter(span => {
           const key = MentionChips.key(span)
           if (span.kind === 'file' || model.mentionLabels[key] !== undefined || seen.has(key)) return false
@@ -757,6 +762,7 @@ export const Timeline = TimelineDef.make({
     ToggledLines: ($, { messageId }) => $.emit(TimelineEvents.ToggledTool({ callId: MessageLines.key(messageId) })),
     ShowedEarlier: $ => $.emit(TimelineEvents.ShowedEarlier()),
     OpenedImage: ($, { uri }) => $.evolve({ preview: { ...$.model.preview, open: false } }).emit(TimelineEvents.OpenedImage({ uri })),
+    OpenedImageMenu: ($, { uri, x, y }) => $.evolve({ preview: { ...$.model.preview, open: false } }).emit(TimelineEvents.OpenedImageMenu({ uri, x, y })),
     HoveredImage: ($, { uri }) =>
       $.model.preview.uri === uri ? $.evolve({}) : $.evolve({ preview: { ...$.model.preview, uri } }).emit(TimelineEvents.PreviewedImage({ uri })),
     RequestedPreview: ($, { trigger }) => $.evolve({ preview: { ...$.model.preview, open: $.model.preview.uri !== '', trigger } }),
@@ -781,6 +787,7 @@ export const Timeline = TimelineDef.make({
     const refsOf = (itemKey: string, triggerOf: Trigger): MarkdownRefs<typeof TimelineMessage.Type> => {
       let index = 0
       return {
+        mention: span => chipView(span),
         token: ({ scheme, value }) => {
           index += 1
           const items = slotItems(h, {
@@ -804,6 +811,7 @@ export const Timeline = TimelineDef.make({
               .on('mouseenter', TimelineMessage.HoveredImage({ uri: image.uri }))
               .on('focus', TimelineMessage.HoveredImage({ uri: image.uri }))
               .on('click', TimelineMessage.OpenedImage({ uri: image.uri }))
+              .on('contextmenu', ({ x, y }) => TimelineMessage.OpenedImageMenu({ uri: image.uri, x, y }), { preventDefault: true })
               .on('keydown', ({ key }) => (key === 'Enter' || key === ' ' ? TimelineMessage.OpenedImage({ uri: image.uri }) : undefined))
               .children(h.span.class(iconMasks.image).attr('data-part', 'image-ref-icon').attr('aria-hidden', 'true'), ...label),
           ]
@@ -864,18 +872,6 @@ export const Timeline = TimelineDef.make({
         .children(...words)
     }
 
-    /** A person's message: its text with its refs drawn, and each reference it picked as a chip. */
-    const userText = (text: string, refs: MarkdownRefs<typeof TimelineMessage.Type>): View.Children<typeof TimelineMessage.Type> => {
-      const pieces: Array<View.Children<typeof TimelineMessage.Type>[number]> = []
-      let at = 0
-      for (const span of Mentions.spans(text)) {
-        pieces.push(...refNodes(text.slice(at, span.start), refs), chipView(span))
-        at = span.end
-      }
-      pieces.push(...refNodes(text.slice(at), refs))
-      return pieces
-    }
-
     const steerView = (steer: SteerStatus) =>
       h.p
         .class(styles.steerStatus)
@@ -884,7 +880,10 @@ export const Timeline = TimelineDef.make({
         .attr('data-mode', steer.mode)
         .children(steerWords[steer.state][steer.mode])
 
-    /** A sent message's files: images as thumbnails once loaded, everything else as a chip with its name and size. */
+    /**
+     * A sent message's files, one tidy row (DSH's): images as small thumbnails once loaded, everything else as a chip with
+     * its name and size. Inside the bubble under the text; alone (a message of only files) it stands at the turn's edge.
+     */
     const filesView = (files: ReadonlyArray<FileRef>) =>
       h.div
         .class(styles.files)
@@ -902,6 +901,7 @@ export const Timeline = TimelineDef.make({
                     .attr('data-part', 'file-image')
                     .attr('aria-label', `Open ${file.name}`)
                     .on('click', TimelineMessage.OpenedImage({ uri: file.uri }))
+                    .on('contextmenu', ({ x, y }) => TimelineMessage.OpenedImageMenu({ uri: file.uri, x, y }), { preventDefault: true })
                     .children(h.img.class(styles.image).attr('src', thumb).attr('alt', file.name).attr('title', file.name))
             return h.span
               .key(file.uri)
@@ -1137,8 +1137,8 @@ export const Timeline = TimelineDef.make({
                 .attr('aria-label', `Show annotation ${number} in the thread: ${quote.text}`)
                 .on('click', TimelineMessage.RevealedQuote({ root: id('thread-scroll'), text: quote.text, messageId: quote.messageId }))
                 .children(
-                  h.span.class(styles.quoteNumber).children(number),
-                  h.span.class(styles.quoteText).children(quote.text),
+                  h.span.class(styles.quoteMark).attr('aria-hidden', 'true').children('“'),
+                  h.span.class(styles.quoteText).attr('data-part', 'message-quote-text').children(quote.text),
                   quote.comment === '' ? null : h.span.class(styles.quoteComment).children(quote.comment),
                 ),
             )
@@ -1161,23 +1161,28 @@ export const Timeline = TimelineDef.make({
               .attr('data-message-id', item.messageId)
               .children(
                 ...(item.author === undefined ? [] : [h.p.class(styles.author).children(item.author)]),
-                ...(item.files.length === 0 ? [] : [filesView(item.files)]),
-                ...(item.quotes.length === 0 ? [] : [quotesView(item.quotes)]),
-                ...(item.text === ''
-                  ? []
+                // One bubble holds what the person sent (DSH's r12-img1): the passages they annotated, their words with
+                // the chips they picked, then the files. A message of only files keeps its row and no bubble.
+                ...(item.text === '' && item.quotes.length === 0
+                  ? item.files.length === 0
+                    ? []
+                    : [filesView(item.files)]
                   : [
                       h.div
                         .attr('id', foldable ? textId : undefined)
                         .class(styles.bubble)
+                        .attr('data-part', 'message-bubble')
                         .children(
-                          ...(foldable && !unfolded
-                            ? [
+                          ...(item.quotes.length === 0 ? [] : [quotesView(item.quotes)]),
+                          ...(item.text === ''
+                            ? []
+                            : [
                                 h.div
-                                  .class(styles.foldedBubble)
-                                  .attr('data-part', 'message-folded')
-                                  .children(...userText(item.text, refsOf(item.key, triggerOf))),
-                              ]
-                            : userText(item.text, refsOf(item.key, triggerOf))),
+                                  .class(classes(styles.bubbleText, foldable && !unfolded && styles.foldedBubble))
+                                  .attr('data-part', foldable && !unfolded ? 'message-folded' : 'message-text')
+                                  .children(...refNodes(item.text, refsOf(item.key, triggerOf))),
+                              ]),
+                          ...(item.files.length === 0 ? [] : [filesView(item.files)]),
                         ),
                     ]),
                 ...(foldable

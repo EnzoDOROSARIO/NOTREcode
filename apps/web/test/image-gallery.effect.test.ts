@@ -22,7 +22,7 @@ const thumb = (uri: string) => Locator.attr('data-gallery-thumb', uri)
 describe('the image gallery’s strip', () => {
   it.effect('draws a thumbnail per image, marks the open one, and a press steps to its image', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ImageGallery, { images, index: 1 })
+      const s = yield* HtmlScene.make(ImageGallery, { images, index: 1, menu: null })
       s.expect(Locator.attr('data-gallery-thumb')).toHaveCount(3)
       s.expect(thumb('shots/second.png')).toHaveAttribute('aria-current', 'true')
       s.expect(thumb('artifact:first')).toHaveAttribute('aria-label', 'first.png')
@@ -34,9 +34,9 @@ describe('the image gallery’s strip', () => {
 
   it.effect('an image still being read is an empty frame, and one image draws no strip', () =>
     Effect.gen(function* () {
-      const reading = yield* HtmlScene.make(ImageGallery, { images, index: 2 })
+      const reading = yield* HtmlScene.make(ImageGallery, { images, index: 2, menu: null })
       reading.expect(Locator.attr('data-gallery-image', 'shots/third.png')).toHaveText('Reading the image…')
-      const one = yield* HtmlScene.make(ImageGallery, { images: images.slice(0, 1), index: 0 })
+      const one = yield* HtmlScene.make(ImageGallery, { images: images.slice(0, 1), index: 0, menu: null })
       one.expect(Locator.attr('data-part', 'gallery-strip')).toBeAbsent()
     }),
   )

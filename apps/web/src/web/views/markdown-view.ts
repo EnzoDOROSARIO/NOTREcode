@@ -2,6 +2,7 @@ import { Component, Mount } from '@effect/ui'
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
+import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-tokens'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import { srOnly } from '../design/common.ts'
 import { type InlineRef, InlineRefs } from '../inline-refs.ts'
@@ -107,21 +108,38 @@ const listenForCopies = (document: Document) => {
 export interface MarkdownRefs<Msg> {
   readonly token: (token: Extract<InlineRef, { _tag: 'Token' }>) => View.Children<Msg> | null
   readonly image: (image: Extract<InlineRef, { _tag: 'Image' }>, label: View.Children<Msg>) => View.Children<Msg>
+  /** An `@kind:target` mention in the text, as the chip the composer drew it with; without it the token stays text. */
+  readonly mention?: (span: MentionSpan) => View.Children<Msg>[number]
 }
 
 /** One ref drawn by `refs`, around what the text showed for it (`shown`): an unclaimed token keeps `shown`. */
 const refNode = <Msg>(refs: MarkdownRefs<Msg>, ref: InlineRef, shown: View.Children<Msg>): View.Children<Msg> =>
   ref._tag === 'Image' ? refs.image(ref, shown) : (refs.token(ref) ?? shown)
 
-/** Plain text with its bare refs drawn (`refs`): `jj:kxqp`, `shots/a.png`. A person's message is drawn with this too. */
-export const refNodes = <Msg>(text: string, refs: MarkdownRefs<Msg> | undefined): View.Children<Msg> => {
-  if (refs === undefined) return [text]
-  return text.split(InlineRefs.bare).flatMap<View.Children<Msg>[number]>((part, index) => {
+const bareNodes = <Msg>(text: string, refs: MarkdownRefs<Msg>): View.Children<Msg> =>
+  text.split(InlineRefs.bare).flatMap<View.Children<Msg>[number]>((part, index) => {
     if (part === '') return []
     // `split` puts the captured refs at the odd indexes.
     const ref = index % 2 === 1 ? InlineRefs.of(part) : null
     return ref === null ? [part] : refNode(refs, ref, [part])
   })
+
+/**
+ * Plain text with its mentions and bare refs drawn (`refs`): `@thread:t1`, `jj:kxqp`, `shots/a.png`. A person's message
+ * and the text of an answer are drawn with this, so a mention reads as the same chip in both.
+ */
+export const refNodes = <Msg>(text: string, refs: MarkdownRefs<Msg> | undefined): View.Children<Msg> => {
+  if (refs === undefined) return [text]
+  const mention = refs.mention
+  if (mention === undefined) return bareNodes(text, refs)
+  const pieces: Array<View.Children<Msg>[number]> = []
+  let at = 0
+  for (const span of Mentions.spans(text)) {
+    pieces.push(...bareNodes(text.slice(at, span.start), refs), mention(span))
+    at = span.end
+  }
+  pieces.push(...bareNodes(text.slice(at), refs))
+  return pieces
 }
 
 /** Inline code, `**strong**` and safe links; everything else stays text, so a payload in the answer stays text. */

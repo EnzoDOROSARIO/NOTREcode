@@ -179,6 +179,9 @@ describe('the web command catalog', () => {
       'thread.copy',
       'thread.holds',
       'thread.image.close',
+      // An image's menu: Copy image and Download; Show in Finder opens a window on the server's screen, a person's choice.
+      'thread.image.copy',
+      'thread.image.download',
       'thread.image.open',
       'thread.image.step',
       'thread.mark',

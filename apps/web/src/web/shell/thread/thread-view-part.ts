@@ -37,6 +37,7 @@ const Composer = Component.lazy('Composer', () => import('../../views/composer-c
 const ComposerTray = Component.lazy('ComposerTray', () => import('../../views/composer-tray-component.ts').then(module => module.ComposerTray))
 const ImageGallery = Component.lazy('ImageGallery', () => import('../../views/image-gallery-component.ts').then(module => module.ImageGallery))
 const Timeline = Component.lazy('Timeline', () => import('../../views/timeline-component.ts').then(module => module.Timeline))
+const ImageMenu = Component.lazy('ImageMenu', () => import('../../views/image-menu-component.ts').then(module => module.ImageMenu))
 
 /**
  * The thread view as a part of the Effect UI shell (`plans/work/effect-ui-phase4.md` §6): the thread's messages, the
@@ -47,6 +48,19 @@ const Timeline = Component.lazy('Timeline', () => import('../../views/timeline-c
 
 /** File reading and thumbnails load with their own chunk on first use. */
 const attachmentIo = loadChunk(() => import('./attachment-io.ts'))
+
+/** An image menu's Copy, Download and Show in Finder: their own chunk, fetched with the first pick. */
+const imageActions = loadChunk(() => import('./image-actions.ts'))
+
+/** What an image's right-click menu runs (`page.thread.image.copy|download|reveal`). */
+const ImageAction = Schema.Literals(['copy', 'download', 'reveal'])
+
+/**
+ * Show in Finder opens a window on the server's screen: offered only while this page is served by this machine (a
+ * loopback address), and for a stored file (`artifact:`); `artifacts.reveal` refuses every other caller anyway.
+ */
+const onThisMachine = ['localhost', '127.0.0.1', '[::1]'].includes(globalThis.location?.hostname ?? '')
+const revealable = (uri: string) => onThisMachine && uri.startsWith('artifact:')
 
 /** What a message names (`inline-refs.ts`): read with the first gallery opened, so the page's entry carries none of it. */
 const inlineRefs = loadChunk(() => import('../../inline-refs.ts'))
@@ -121,6 +135,8 @@ export const ThreadViewModel = Schema.Struct({
   busyEnter: Schema.Literals(['queue', 'steer']),
   /** The image the gallery shows (its attachment uri); `''` while it is closed. */
   gallery: Schema.String,
+  /** An image's right-click menu, at the pointer; null while closed. */
+  imageMenu: Schema.NullOr(Schema.Struct({ uri: Schema.String, x: Schema.Number, y: Schema.Number })),
   /** Where the reader had read this thread when it opened (`threads.seen`): the "Since you left" line stays there. */
   seen: Schema.Struct({ thread: Schema.String, seq: Schema.Number }),
   /** The newest seq this page told the server it showed (`threads.see`). */
@@ -199,6 +215,11 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   OpenedImage: { uri: Schema.String },
   SteppedImage: { delta: Schema.Number },
   ClosedImage: {},
+  /** A right click on an image (a thumbnail, an image a message names, the gallery's): its menu opens at the pointer. */
+  OpenedImageMenu: { uri: Schema.String, x: Schema.Number, y: Schema.Number },
+  ClosedImageMenu: {},
+  /** An image menu's entry, or `page.thread.image.copy|download|reveal`: the image `uri` copied, saved or shown in Finder. */
+  ActedOnImage: { uri: Schema.String, action: ImageAction },
   /** The page came back into view: what arrived while it was hidden is read now. */
   Returned: {},
   Saw: { seq: Schema.Number },
@@ -364,6 +385,38 @@ const ReadNamedImages = Command.make('ReadNamedImages', { args: { texts: Schema.
   ),
 )
 
+/** Copy image: the picture itself onto the clipboard; a refusal (no permission, an unreadable image) says so. */
+const CopyImage = Command.make('CopyImage', { args: { src: Schema.String } }, ({ src }) =>
+  imageActions.pipe(
+    Effect.flatMap(actions => actions.ImageActions.copy(src)),
+    Effect.as(ThreadViewMessage.ClosedImageMenu()),
+    Effect.catch(error => Effect.succeed(ThreadViewMessage.Failed({ message: describeError(error) }))),
+  ),
+)
+
+const DownloadImage = Command.make('DownloadImage', { args: { src: Schema.String, name: Schema.String } }, ({ src, name }) =>
+  imageActions.pipe(
+    Effect.flatMap(actions => actions.ImageActions.download({ src, name })),
+    Effect.as(ThreadViewMessage.ClosedImageMenu()),
+    Effect.catch(error => Effect.succeed(ThreadViewMessage.Failed({ message: describeError(error) }))),
+  ),
+)
+
+/** Show in Finder: `artifacts.reveal` on the server, whose refusal (a remote caller, a store with no files) is the notice. */
+class RevealImage extends Command.Service<RevealImage>()('RevealImage', { args: { uri: Schema.String }, success: ThreadViewMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ uri }) =>
+        imageActions.pipe(
+          Effect.flatMap(actions => actions.ImageActions.reveal(client, uri)),
+          Effect.as(ThreadViewMessage.ClosedImageMenu()),
+          Effect.catch(error => Effect.succeed(ThreadViewMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
 /** The first message of a new thread names it; the thread is created before the message is sent. */
 class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
   args: { text: Schema.String, title: Schema.String, correlationId: Schema.String },
@@ -496,9 +549,21 @@ const layer = Layer.mergeAll(
   QueueTurn.layer,
   SeeThread.layer,
   InterruptTurn.layer,
+  RevealImage.layer,
 )
 
-type ThreadViewServices = LoadContext | ResolveNames | LoadEarlier | LoadThumb | CreateThread | SendMessage | SteerTurn | QueueTurn | SeeThread | InterruptTurn
+type ThreadViewServices =
+  | LoadContext
+  | ResolveNames
+  | LoadEarlier
+  | LoadThumb
+  | CreateThread
+  | SendMessage
+  | SteerTurn
+  | QueueTurn
+  | SeeThread
+  | InterruptTurn
+  | RevealImage
 
 export interface ThreadViewStep {
   readonly model: ThreadViewModel
@@ -780,6 +845,23 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     }
     case 'ClosedImage':
       return only({ ...model, gallery: '' })
+    case 'OpenedImageMenu':
+      return only({ ...model, imageMenu: { uri: message.uri, x: message.x, y: message.y } })
+    case 'ClosedImageMenu':
+      return only({ ...model, imageMenu: null })
+    case 'ActedOnImage': {
+      const closed = { ...model, imageMenu: null }
+      if (message.action === 'reveal')
+        return revealable(message.uri)
+          ? { model: closed, commands: [RevealImage.make({ uri: message.uri })] }
+          : only({ ...closed, error: 'Show in Finder works for a stored image, on the machine maocode runs on: download the image instead.' })
+      const image = imagesOf(model).find(each => each.uri === message.uri) ?? httpOf(message.uri)
+      if (image === undefined || image.src === '') return only({ ...closed, error: 'The image is still loading: try again in a moment.' })
+      return {
+        model: closed,
+        commands: [message.action === 'copy' ? CopyImage.make({ src: image.src }) : DownloadImage.make({ src: image.src, name: image.name })],
+      }
+    }
     case 'ReceivedSeen':
       return reportSeen({ ...model, seen: { thread: message.thread, seq: message.seq }, reported: message.seq })
     case 'Returned':
@@ -1035,6 +1117,7 @@ const emptyModel: ThreadViewModel = {
   seen: { thread: '', seq: 0 },
   reported: 0,
   gallery: '',
+  imageMenu: null,
   names: {},
   askedNames: [],
   pending: [],
@@ -1176,6 +1259,8 @@ const fromTimeline = (event: typeof TimelineEvents.Type): ThreadViewMessage => {
       return ThreadViewMessage.PreviewedImage({ uri: event.uri })
     case 'OpenedPanel':
       return ThreadViewMessage.OpenedPanel({ kind: event.kind, params: event.params })
+    case 'OpenedImageMenu':
+      return ThreadViewMessage.OpenedImageMenu({ uri: event.uri, x: event.x, y: event.y })
   }
 }
 
@@ -1184,6 +1269,9 @@ const fromTimeline = (event: typeof TimelineEvents.Type): ThreadViewMessage => {
 const pendingUri = (index: number) => `pending:${index}`
 
 const httpImage = /^https?:\/\//iu
+
+/** An http(s) image a message names, which the gallery may not list yet: the page draws its address. */
+const httpOf = (uri: string) => (httpImage.test(uri) ? { uri, name: uri.split('/').at(-1) ?? uri, src: uri } : undefined)
 
 /** Reads the named images not read, being read or refused yet; an http(s) one needs no read. */
 const readNamed = (model: ThreadViewModel, uris: ReadonlyArray<string>): ThreadViewStep => {
@@ -1229,8 +1317,38 @@ const galleryView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadView
             0,
             images.findIndex(image => image.uri === model.gallery),
           ),
+          menu: model.imageMenu === null ? null : { ...model.imageMenu, revealable: revealable(model.imageMenu.uri) },
         },
-        onEmit: event => inputs.wrap(event._tag === 'Closed' ? ThreadViewMessage.ClosedImage() : ThreadViewMessage.SteppedImage({ delta: event.delta })),
+        onEmit: event => {
+          switch (event._tag) {
+            case 'Closed':
+              return inputs.wrap(ThreadViewMessage.ClosedImage())
+            case 'Stepped':
+              return inputs.wrap(ThreadViewMessage.SteppedImage({ delta: event.delta }))
+            case 'OpenedMenu':
+              return inputs.wrap(ThreadViewMessage.OpenedImageMenu({ uri: event.uri, x: event.x, y: event.y }))
+            case 'ClosedMenu':
+              return inputs.wrap(ThreadViewMessage.ClosedImageMenu())
+            case 'PickedMenu':
+              return model.imageMenu === null ? undefined : inputs.wrap(ThreadViewMessage.ActedOnImage({ uri: model.imageMenu.uri, action: event.action }))
+          }
+        },
+      }),
+    ),
+  ]
+}
+
+/** An image's right-click menu, while open: its chunk loads with the first right click. The gallery draws its own. */
+const imageMenuView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadViewInputs<M>) => {
+  const open = model.imageMenu
+  if (open === null || model.gallery !== '') return []
+  return [
+    h.div.key(`image-menu:${inputs.panel}`).children(
+      ImageMenu(h, {
+        key: `image-menu:${inputs.panel}:${open.uri}:${open.x}:${open.y}`,
+        props: { uri: open.uri, x: open.x, y: open.y, revealable: revealable(open.uri) },
+        onEmit: event =>
+          inputs.wrap(event._tag === 'Closed' ? ThreadViewMessage.ClosedImageMenu() : ThreadViewMessage.ActedOnImage({ uri: open.uri, action: event.action })),
       }),
     ),
   ]
@@ -1284,6 +1402,7 @@ const timelineView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     .children(
       Timeline(h, { key: `timeline:${inputs.panel}`, props: { panel: inputs.panel }, onEmit: event => inputs.wrap(fromTimeline(event)) }),
       ...galleryView(h, model, inputs),
+      ...imageMenuView(h, model, inputs),
     )
 }
 

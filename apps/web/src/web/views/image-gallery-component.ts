@@ -5,6 +5,7 @@ import { Schema } from 'effect'
 import { classes, phoneTargets, srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { iconMasks } from '../icons.ts'
+import { ImageAction, inlineImageMenu } from './image-menu-component.ts'
 
 /**
  * DSH's image gallery: a thread's images at full size, one at a time, opened from a thumbnail in a sent message or an
@@ -16,11 +17,27 @@ import { iconMasks } from '../icons.ts'
 
 const Image = Schema.Struct({ uri: Schema.String, name: Schema.String, src: Schema.String })
 
-const GalleryProps = Schema.Struct({ images: Schema.Array(Image), index: Schema.Number })
+/** An image's right-click menu while the gallery is open: drawn inside the dialog, which sits in the page's top layer. */
+const OpenMenu = Schema.Struct({ uri: Schema.String, x: Schema.Number, y: Schema.Number, revealable: Schema.Boolean })
 
-const GalleryMessage = UiSchema.TaggedEnum({ Closed: {}, Stepped: { delta: Schema.Number } })
+const GalleryProps = Schema.Struct({ images: Schema.Array(Image), index: Schema.Number, menu: Schema.NullOr(OpenMenu) })
 
-const GalleryEvents = UiSchema.TaggedEnum({ Closed: {}, Stepped: { delta: Schema.Number } })
+const GalleryMessage = UiSchema.TaggedEnum({
+  Closed: {},
+  Stepped: { delta: Schema.Number },
+  /** A right click on the shown image or a strip thumbnail: the thread view opens the image's menu at the pointer. */
+  OpenedMenu: { uri: Schema.String, x: Schema.Number, y: Schema.Number },
+  PickedMenu: { action: ImageAction },
+  ClosedMenu: {},
+})
+
+const GalleryEvents = UiSchema.TaggedEnum({
+  Closed: {},
+  Stepped: { delta: Schema.Number },
+  OpenedMenu: { uri: Schema.String, x: Schema.Number, y: Schema.Number },
+  PickedMenu: { action: ImageAction },
+  ClosedMenu: {},
+})
 
 const side = css.class({
   position: 'absolute',
@@ -124,14 +141,23 @@ export const ImageGallery = GalleryDef.make({
   update: {
     Closed: $ => $.emit(GalleryEvents.Closed()),
     Stepped: ($, { delta }) => $.emit(GalleryEvents.Stepped({ delta })),
+    OpenedMenu: ($, { uri, x, y }) => $.emit(GalleryEvents.OpenedMenu({ uri, x, y })),
+    PickedMenu: ($, { action }) => $.emit(GalleryEvents.PickedMenu({ action })),
+    ClosedMenu: $ => $.emit(GalleryEvents.ClosedMenu()),
   },
   view: h => {
     const images = h.props.images
     const current = images[h.props.index]
     const many = images.length > 1
+    const menu = h.props.menu
     return Dialog(h, {
       props: { open: current !== undefined, id: 'image-gallery' },
-      onEmit: { RequestedOpen: () => undefined, RequestedClose: () => GalleryMessage.Closed(), Settled: () => undefined },
+      // Escape with the menu open closes the menu, not the gallery under it.
+      onEmit: {
+        RequestedOpen: () => undefined,
+        RequestedClose: () => (menu === null ? GalleryMessage.Closed() : GalleryMessage.ClosedMenu()),
+        Settled: () => undefined,
+      },
       view: (dialog: AlertDialogParts) =>
         h.div.attr('data-part', 'image-gallery').children(
           dialog.portal(h.dialog)?.children(
@@ -148,7 +174,12 @@ export const ImageGallery = GalleryDef.make({
                     ? []
                     : current.src === ''
                       ? h.div.class(styles.pending).attr('aria-busy', 'true').attr('data-gallery-image', current.uri).children('Reading the image…')
-                      : h.img.class(styles.image).attr('src', current.src).attr('alt', current.name).attr('data-gallery-image', current.uri),
+                      : h.img
+                          .class(styles.image)
+                          .attr('src', current.src)
+                          .attr('alt', current.name)
+                          .attr('data-gallery-image', current.uri)
+                          .on('contextmenu', ({ x, y }) => GalleryMessage.OpenedMenu({ uri: current.uri, x, y }), { preventDefault: true }),
                   ...(many
                     ? [
                         h.button
@@ -198,6 +229,7 @@ export const ImageGallery = GalleryDef.make({
                                 .attr('aria-label', image.name)
                                 .attr('aria-current', index === h.props.index ? 'true' : undefined)
                                 .on('click', GalleryMessage.Stepped({ delta: index - h.props.index }))
+                                .on('contextmenu', ({ x, y }) => GalleryMessage.OpenedMenu({ uri: image.uri, x, y }), { preventDefault: true })
                                 .children(
                                   image.src === ''
                                     ? h.span.class(styles.thumbEmpty)
@@ -209,6 +241,14 @@ export const ImageGallery = GalleryDef.make({
                     : []),
                 ),
             ),
+            // In the dialog, after its viewport: the modal makes everything outside it inert (owner round 12).
+            menu === null
+              ? null
+              : inlineImageMenu(h, {
+                  ...menu,
+                  pick: action => GalleryMessage.PickedMenu({ action }),
+                  close: GalleryMessage.ClosedMenu(),
+                }),
           ),
         ),
     })
