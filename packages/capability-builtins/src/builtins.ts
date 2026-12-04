@@ -279,6 +279,7 @@ const ProcessesConfig = Schema.Struct({
   /** Turn the notifications a process prints (OSC 9/99/777) into inbox rows for whoever started it. Default true. */
   terminalNotifications: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Turn the notifications a process prints (OSC 9/99/777) into inbox rows for whoever started it. Default true.',
+    default: true,
   }),
   notifyPollMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 60_000 }))).annotate({
     description: 'How often the supervisor reads the OSC notifications a process printed. Default 1 000 ms.',

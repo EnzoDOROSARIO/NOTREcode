@@ -21,6 +21,7 @@ export const ParticipantsOptions = Schema.Struct({
   acceptPeerAvatars: Schema.optionalKey(Schema.Boolean).annotate({
     description:
       'Store an avatar a peer announces. Pushed by a capability holder, never fetched; a client that does not store it shows initials and color instead. Default true.',
+    default: true,
   }),
 })
 export type ParticipantsOptions = typeof ParticipantsOptions.Type

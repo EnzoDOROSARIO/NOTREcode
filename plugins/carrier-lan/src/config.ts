@@ -19,6 +19,7 @@ export const LanOptions = Schema.Struct({
   /** List internal IPv6 addresses (`::1`, link-local) beside the IPv4 ones. Default true; an IPv4-only network never answers there. */
   hostnames: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'List internal IPv6 addresses (`::1`, link-local) beside the IPv4 ones. Default true; an IPv4-only network never answers there.',
+    default: true,
   }),
 })
 export type LanOptions = typeof LanOptions.Type

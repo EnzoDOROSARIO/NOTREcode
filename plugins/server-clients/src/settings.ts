@@ -15,6 +15,7 @@ export const ServerClientsOptions = Schema.Struct({
   /** Send the owner's inbox one item the first time a remote client connects from a new (participant, host) pair. Default true. */
   notifyNewRemoteClient: Schema.optionalKey(Schema.Boolean).annotate({
     description: "Send the owner's inbox one item the first time a remote client connects from a new (participant, host) pair. Default true.",
+    default: true,
   }),
   /** At most one `server.activity` snapshot per this many milliseconds: four per second at the default of 250. */
   activityThrottleMillis: Schema.optionalKey(Millis(10, 60_000)).annotate({
@@ -25,7 +26,10 @@ export const ServerClientsOptions = Schema.Struct({
     description: "How long an HTTP client's record survives without a call before `server.clients` drops it. Default 60 000.",
   }),
   /** Contribute the clients chip to the status bar and the Clients panel. Default true. */
-  panel: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Contribute the clients chip to the status bar and the Clients panel. Default true.' }),
+  panel: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Contribute the clients chip to the status bar and the Clients panel. Default true.',
+    default: true,
+  }),
 })
 export type ServerClientsOptions = typeof ServerClientsOptions.Type
 

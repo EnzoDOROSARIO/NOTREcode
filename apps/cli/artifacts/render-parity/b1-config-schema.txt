@@ -18,7 +18,7 @@ runs — Durable runs: journal, approvals, pins, recovery at boot.
   runs.maxRedrives             integer, installation/project, live, no default
     How many restarts may redrive one run before recovery fails it with the
     command that starts it again by hand. Default 3.
-  runs.records                 boolean, installation/project, live, no default
+  runs.records                 boolean, installation/project, live, default true
     Run records (`runs.record`, `runs.diffRecords`, the inputs `runs.replay`
     checks): the plugin set and each step's inputs. Default true: measured +0.5
     ms per step (337 → 836 µs, `node plugins/runs/bench/records.ts 200`, Apple

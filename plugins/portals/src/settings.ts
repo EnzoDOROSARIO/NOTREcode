@@ -21,7 +21,10 @@ export const PortalsOptions = Schema.Struct({
     description: 'The longest a portal may live, and the lifetime `portals.extend` may reach without an approval. Default 604 800 seconds (7 days).',
   }),
   /** Contribute the status-bar count of this thread's open portals. Default true. */
-  panel: Schema.optionalKey(Schema.Boolean).annotate({ description: "Contribute the status-bar count of this thread's open portals. Default true." }),
+  panel: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "Contribute the status-bar count of this thread's open portals. Default true.",
+    default: true,
+  }),
   /**
    * The public-link tunnel `portals.publish` runs. Unset — the default — leaves public links off: nothing leaves this
    * machine until a person names the command that exposes a portal.

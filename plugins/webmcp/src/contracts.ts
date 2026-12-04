@@ -28,12 +28,13 @@ export const WebMcpOptions = Schema.Struct({
   ),
   /** Register the exposed kernel operations as tools. Default true. */
   operations: Schema.optionalKey(
-    Schema.Boolean.annotate({ description: 'Register the exposed kernel operations as WebMCP tools for the page’s participant. Default true.' }),
+    Schema.Boolean.annotate({ description: 'Register the exposed kernel operations as WebMCP tools for the page’s participant. Default true.', default: true }),
   ),
   /** Register the page actions (open, close, split, move panels; open a thread, settings, the palette…) and `page.state`. Default true. */
   pageActions: Schema.optionalKey(
     Schema.Boolean.annotate({
       description: 'Register the page actions (panels, threads, settings, palette, theme) and the read-only `page.state` as tools. Default true.',
+      default: true,
     }),
   ),
   /**

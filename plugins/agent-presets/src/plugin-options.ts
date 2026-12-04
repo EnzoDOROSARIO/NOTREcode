@@ -17,6 +17,6 @@ export const AgentPresetsOptions = Schema.Struct({
     description: 'Presets as config, below the home and project files and above the built-ins.',
   }),
   /** The preset picker in the web thread header. On by default. */
-  picker: Schema.optionalKey(Schema.Boolean).annotate({ description: 'The preset picker in the web thread header. On by default.' }),
+  picker: Schema.optionalKey(Schema.Boolean).annotate({ description: 'The preset picker in the web thread header. On by default.', default: true }),
 })
 export type AgentPresetsOptions = typeof AgentPresetsOptions.Type

@@ -35,13 +35,14 @@ export const PresenceOptions = Schema.Struct({
   /** List the agent runs active in the thread (from `runs.list`, no write) as `agent` watchers. Default true. */
   includeRuns: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'List the agent runs active in the thread (from `runs.list`, no write) as `agent` watchers. Default true.',
+    default: true,
   }),
   /** Watchers one answer lists at most; `watching` still counts every participant. Default 50. */
   maxWatchers: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))).annotate({
     description: 'Watchers one answer lists at most; `watching` still counts every participant. Default 50.',
   }),
   /** Contribute the "N watching" chip to the thread header. Default true. */
-  panel: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Contribute the "N watching" chip to the thread header. Default true.' }),
+  panel: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Contribute the "N watching" chip to the thread header. Default true.', default: true }),
 })
 export type PresenceOptions = typeof PresenceOptions.Type
 

@@ -33,4 +33,22 @@ describe('built-in config field descriptions', () => {
     assert.strictEqual(auth?.hasDefault, true)
     assert.include(auth?.jsonSchema['enum'] ?? [], 'oidc')
   })
+
+  /**
+   * Dogfood 2026-12-04 #1: Settings drew `Page actions … Default true.` and `Probe on select … Default true.` as Off,
+   * because only the prose knew the default; the form and `mao config get` read the annotated one.
+   */
+  it('gives every switch its description calls on by default an annotated default of true', () => {
+    const onByDefault = [...registry.byKey.values()]
+      .map(entry => entry.info)
+      .filter(info => info.jsonSchema['type'] === 'boolean' && /Default true|On by default/u.test(info.description))
+    assert.includeMembers(
+      onByDefault.map(info => info.key),
+      ['webmcp.pageActions', 'webmcp.operations', 'ai-accounts.probeOnSelect'],
+    )
+    assert.deepStrictEqual(
+      onByDefault.filter(info => info.default !== true).map(info => info.key),
+      [],
+    )
+  })
 })

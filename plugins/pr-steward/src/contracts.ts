@@ -6,10 +6,14 @@ export const StewardConfig = Schema.Struct({
   repo: Schema.String.check(Schema.isPattern(/^[\w.-]+\/[\w.-]+$/)).annotate({ description: 'owner/name' }),
   number: Schema.Int.check(Schema.isGreaterThan(0)),
   threadId: Schema.NonEmptyString.annotate({ description: 'The thread whose agent works on the PR: woken with the review or CI context.' }),
-  wakeOnReview: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Wake the agent on new review comments or requested changes. Default true.' }),
-  wakeOnChecks: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Wake the agent when CI checks start failing. Default true.' }),
+  wakeOnReview: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Wake the agent on new review comments or requested changes. Default true.',
+    default: true,
+  }),
+  wakeOnChecks: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Wake the agent when CI checks start failing. Default true.', default: true }),
   keepBranchUpdated: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Run `gh pr update-branch` when the PR falls behind its base. Default true.',
+    default: true,
   }),
   every: Schema.optionalKey(Schema.String).annotate({ description: 'How often the github.pr trigger polls (`2m`). Default from the plugin config, else 2m.' }),
   webhookSecret: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^secret:[\w.-]+$/))).annotate({

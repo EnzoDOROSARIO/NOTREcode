@@ -26,6 +26,7 @@ const TriggersConfig = Schema.Struct({
   /** `mao serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true. */
   supervise: Schema.optionalKey(Schema.Boolean).annotate({
     description: '`mao serve` runs the trigger supervisor (`triggers.run`) for as long as it serves. Default true.',
+    default: true,
   }),
   /** `POST <path><trigger id>` on the server profile delivers to webhook triggers. Default enabled at `/hooks/`. */
   webhooks: Schema.optionalKey(

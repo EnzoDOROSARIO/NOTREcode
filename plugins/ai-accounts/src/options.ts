@@ -29,6 +29,7 @@ export const AiAccountsOptions = Schema.Struct({
   probeOnSelect: Schema.optionalKey(Schema.Boolean).annotate({
     description:
       'Re-read stale auth status and quota on `accounts.select` through the CLIs (at most one process per stale account and TTL, no tokens), waiting at most `probeDeadlineMs`. Default true. False: routing uses only what `accounts.status`, `accounts.quota`, turn reports and runtime refusals recorded.',
+    default: true,
   }),
   /** How long a select waits for its stale reads before routing on the recorded readings; the reads still land. Default 2 s. */
   probeDeadlineMs: Schema.optionalKey(Millis).annotate({

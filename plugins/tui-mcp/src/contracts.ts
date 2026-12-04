@@ -115,6 +115,7 @@ export const TuiMcpOptions = Schema.Struct({
   pairing: Schema.optionalKey(
     Schema.Boolean.annotate({
       description: 'Let a running `mao tui` pair itself, so an agent can inspect and drive its screens, threads, composer and palette actions. Default true.',
+      default: true,
     }),
   ),
 })

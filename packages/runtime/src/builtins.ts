@@ -158,6 +158,7 @@ const RunsConfig = Schema.Struct({
   records: Schema.optionalKey(Schema.Boolean).annotate({
     description:
       "Run records (`runs.record`, `runs.diffRecords`, the inputs `runs.replay` checks): the plugin set and each step's inputs. Default true: measured +0.5 ms per step (337 → 836 µs, `node plugins/runs/bench/records.ts 200`, Apple M4, load ≈ 68), against seconds per model call. False stores nothing and skips the hashing.",
+    default: true,
   }),
   /**
    * Daily `runs.prune` of settled runs older than `olderThanDays` (default 30), keeping the `keepLatest` newest
@@ -271,6 +272,7 @@ const InboxConfig = Schema.Struct({
   /** Record the notifications programs send with terminal escapes (OSC 9/99/777). On by default; the escapes are stripped from output either way. */
   terminalNotifications: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Record the notifications programs send with terminal escapes (OSC 9/99/777). On by default; the escapes are stripped from output either way.',
+    default: true,
   }),
   /**
    * Notification categories, in match order: which rows reach the desktop, web push and the in-app badge, and which OS

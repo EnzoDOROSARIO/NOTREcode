@@ -181,7 +181,9 @@ export const IntegrationQueueOptions = Schema.Struct({
       }),
   ),
   /** Default true: park notifications go to the thread and to the person who asked. */
-  notify: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Post the recovery to the thread and notify the requester. Default true.' })),
+  notify: Schema.optionalKey(
+    Schema.Boolean.annotate({ description: 'Post the recovery to the thread and notify the requester. Default true.', default: true }),
+  ),
   /** Default false: the queue holds every entry without working them. */
   paused: Schema.optionalKey(Schema.Boolean.annotate({ description: 'true: hold the queue (entries stay queued). Default false.' })),
   /**

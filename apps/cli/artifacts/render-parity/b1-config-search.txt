@@ -16,7 +16,7 @@ portals.enabled                    false                  default
 portals.maxTtlSeconds              (plugin default)       default
   The longest a portal may live, and the lifetime `portals.extend` may reach
   without an approval. Default 604 800 seconds (7 days).
-portals.panel                      (plugin default)       default
+portals.panel                      true                   default
   Contribute the status-bar count of this thread's open portals. Default true.
 portals.publish                    (plugin default)       default
   The public-link tunnel `portals.publish` runs. Unset, the default: public
@@ -37,7 +37,7 @@ ai-accounts.exhaustedCooldownMs    (plugin default)       default
 ai-accounts.managerTimeoutMs       (plugin default)       default
   How long `harness.update` lets a CLI installer run before it is stopped and
   the update reported failed. Default: 10 minutes.
-ai-accounts.probeOnSelect          (plugin default)       default
+ai-accounts.probeOnSelect          true                   default
   Re-read stale auth status and quota on `accounts.select` through the CLIs (at
   most one process per stale account and TTL, no tokens), waiting at most
   `probeDeadlineMs`. Default true. False: routing uses only what
