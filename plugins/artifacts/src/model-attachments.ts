@@ -3,6 +3,7 @@ import { type ModelMessage, type ModelRequest, modelsInvoke, type UserAttachment
 import { Effect, Result, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { type Artifact, artifactIdOf, type ArtifactIdInvalid, type ArtifactNotFound, type ArtifactStorageFailure } from './contracts.ts'
+import { type ImageSize, imageSizeOf } from './image-size.ts'
 import { isTextual } from './sniff.ts'
 
 /** `ArtifactIdInvalid` is unreachable here (an attachment carries the full artifact id) but part of what `artifacts.get` fails with. */
@@ -14,8 +15,59 @@ type Get = (
   Kernel
 >
 
-/** Images Anthropic, the strictest of the vision providers, reads in one request (OpenAI reads 500, Gemini 3000). */
+/**
+ * What every vision provider accepts in one request, from the strictest of them (2026-12): Anthropic reads 100 images
+ * per request (600 on 1M-context models), at most 8000 px a side, and above 20 images rejects any wider than 2000 px;
+ * Bedrock takes 5 MB per encoded image; Gemini's inline data stops at 20 MB per request. OpenAI reads 500 images.
+ */
 const providerImageCap = 100
+const maxImageSide = 8000
+const manyImages = 20
+const manyImageSide = 2000
+const maxImageChars = 5 * 1024 * 1024
+const maxRequestImageChars = 20 * 1024 * 1024
+/** Base64 characters decoded to find an image's pixel size: a JPEG's frame header can sit behind 64 KB of EXIF. */
+const headerChars = 256 * 1024
+
+interface Image {
+  readonly key: string
+  readonly messageIndex: number
+  readonly uri: string
+  /** Encoded (base64) length: what the provider limits. */
+  readonly chars: number
+  readonly pixels: ImageSize | undefined
+}
+
+const longSide = (image: Image) => (image.pixels === undefined ? 0 : Math.max(image.pixels.width, image.pixels.height))
+const tooLarge = (image: Image) => image.chars > maxImageChars || longSide(image) > maxImageSide
+
+/** The newest images, newest first, that fit `budget` images and the request's encoded bytes. */
+const newestWithin = (images: ReadonlyArray<Image>, budget: number) => {
+  const picked: Array<Image> = []
+  let chars = 0
+  for (const image of images.toReversed()) {
+    if (picked.length >= budget) break
+    if (chars + image.chars > maxRequestImageChars) continue
+    picked.push(image)
+    chars += image.chars
+  }
+  return picked
+}
+
+/**
+ * The images one request carries. Above `manyImages`, every image must be at most `manyImageSide` wide, so a request
+ * either keeps the newest `manyImages` of any size or the small ones only, whichever sends more; the rest go in the
+ * agent's following requests through `artifacts.get`.
+ */
+const withinProviderLimits = (images: ReadonlyArray<Image>, budget: number): ReadonlyArray<Image> => {
+  const picked = newestWithin(images, budget)
+  if (picked.length <= manyImages || picked.every(image => longSide(image) <= manyImageSide)) return picked
+  const small = newestWithin(
+    images.filter(image => longSide(image) <= manyImageSide),
+    budget,
+  )
+  return small.length > manyImages ? small : picked.slice(0, manyImages)
+}
 
 /** What a model can be sent as a file part (vision models); the models plugin describes them to others. */
 const viewable: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'])
@@ -67,23 +119,25 @@ export const modelsAttachments = (options: { readonly get: Get; readonly maxInli
       // Images are what the store holds, not what a reference claims to be; the newest of them win the budget.
       const images = withToolImages.flatMap((message, messageIndex) =>
         message.role === 'user' && message.attachments !== undefined
-          ? message.attachments.flatMap((attachment, attachmentIndex) => {
+          ? message.attachments.flatMap((attachment, attachmentIndex): ReadonlyArray<Image> => {
               if (attachment._tag !== 'Ref' || artifactIdOf(attachment.uri) === undefined) return []
               const found = loaded.get(attachment.uri)
-              if (found === undefined || typeof found === 'string') return []
-              return viewable.has(found.artifact.mediaType) && found.base64 !== null
-                ? [{ key: `${messageIndex}:${attachmentIndex}`, messageIndex, uri: attachment.uri }]
-                : []
+              if (found === undefined || typeof found === 'string' || !viewable.has(found.artifact.mediaType) || found.base64 === null) return []
+              const head = Base64.decode(found.base64.slice(0, headerChars))
+              const pixels = Result.isSuccess(head) ? imageSizeOf(head.success) : undefined
+              return [{ key: `${messageIndex}:${attachmentIndex}`, messageIndex, uri: attachment.uri, chars: found.base64.length, pixels }]
             })
           : [],
       )
+      const readable = images.filter(image => !tooLarge(image))
       // Every distinct image of the newest message that has any is what the person just sent: it always fits the budget.
-      const newest = images.at(-1)?.messageIndex
-      const newestCount = new Set(images.filter(image => image.messageIndex === newest).map(image => image.uri)).size
+      const newest = readable.at(-1)?.messageIndex
+      const newestCount = new Set(readable.filter(image => image.messageIndex === newest).map(image => image.uri)).size
       const budget = options.maxImagesPerRequest === 0 ? 0 : Math.min(providerImageCap, Math.max(options.maxImagesPerRequest, newestCount))
-      const sent = images.slice(Math.max(0, images.length - budget))
+      const sent = withinProviderLimits(readable, budget)
       const sendable = new Set(sent.map(image => image.key))
       const sentUris = new Set(sent.map(image => image.uri))
+      const imageOf = new Map(images.map(image => [image.key, image] as const))
       const messages = withToolImages.map((message, messageIndex): ModelMessage => {
         if (message.role !== 'user' || message.attachments === undefined) return message
         const kept: Array<UserAttachment> = []
@@ -101,11 +155,15 @@ export const modelsAttachments = (options: { readonly get: Get; readonly maxInli
           }
           const artifact = found.artifact
           if (viewable.has(artifact.mediaType)) {
-            if (!sendable.has(`${messageIndex}:${attachmentIndex}`) || found.base64 === null) {
+            const image = imageOf.get(`${messageIndex}:${attachmentIndex}`)
+            if (image === undefined || !sendable.has(image.key) || found.base64 === null) {
+              const described = `${label} (${sizeLabel(artifact.size)}${image?.pixels === undefined ? '' : `, ${image.pixels.width}×${image.pixels.height} px`})`
               notes.push(
-                messageIndex === newest && budget > 0 && !sentUris.has(attachment.uri)
-                  ? `[image ${label} (${sizeLabel(artifact.size)}) not sent with this request: a model reads at most ${providerImageCap} images per request; call artifacts.get ${artifact.id} to view it]`
-                  : `[earlier image ${label} (${sizeLabel(artifact.size)}) omitted to bound the prompt; artifacts.get ${artifact.id} shows it again]`,
+                image !== undefined && tooLarge(image)
+                  ? `[image ${described} too large for a model to read: providers take at most ${maxImageSide} px a side and ${sizeLabel(maxImageChars)} encoded; shrink a copy with a tool and attach that]`
+                  : messageIndex === newest && budget > 0 && !sentUris.has(attachment.uri)
+                    ? `[image ${described} not sent with this request: it already carries ${sent.length} images, what every vision provider accepts together; call artifacts.get ${artifact.id} to view it]`
+                    : `[earlier image ${described} omitted to bound the prompt; artifacts.get ${artifact.id} shows it again]`,
               )
               continue
             }

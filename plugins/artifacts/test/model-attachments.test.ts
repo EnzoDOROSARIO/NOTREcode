@@ -174,7 +174,7 @@ describe('attachments reach the model', () => {
       yield* run(kernel, withRef(image.uri, 'image/png', 'screen.png'))
       const parts = userParts(prompts[0]!)
       assert.lengthOf(parts, 1)
-      assert.match(parts[0] ?? '', /earlier image screen\.png \(70 B\) omitted to bound the prompt/)
+      assert.match(parts[0] ?? '', /earlier image screen\.png \(70 B, 1×1 px\) omitted to bound the prompt/)
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
