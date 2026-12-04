@@ -294,10 +294,16 @@ const pointerMessages = (dependencies: { readonly value: GestureState; readonly 
     Stream.filter(event => tracking && (event.key === 'Meta' || event.key === 'Control')),
     Stream.map(event => Effect.map(loadDom, loaded => LayoutMessage.ChangedDragCopy({ copy: loaded.LayoutDom.copyHeld(event) }))),
   )
-  const moves = Stream.fromEventListener<PointerEvent>(document, 'pointermove').pipe(Stream.map(moved))
-  const releases = Stream.merge(Stream.fromEventListener(document, 'pointerup'), Stream.fromEventListener(window, 'blur')).pipe(
-    Stream.map(() => Effect.succeed(LayoutMessage.PointerReleased())),
+  // These listeners attach once the press reached the layout, which a quick click's pointerup can beat: a move with no
+  // button held, or the click itself, ends a press that never became a drag.
+  const released = (event: PointerEvent) => dependencies.value === 'pressed' && event.buttons === 0
+  const moves = Stream.fromEventListener<PointerEvent>(document, 'pointermove').pipe(
+    Stream.map(event => (released(event) ? Effect.succeed(LayoutMessage.PointerReleased()) : moved(event))),
   )
+  const clicks = Stream.fromEventListener(document, 'click').pipe(Stream.filter(() => dependencies.value === 'pressed'))
+  const releases = Stream.mergeAll([Stream.fromEventListener(document, 'pointerup'), Stream.fromEventListener(window, 'blur'), clicks], {
+    concurrency: 3,
+  }).pipe(Stream.map(() => Effect.succeed(LayoutMessage.PointerReleased())))
   const cancels = Stream.merge(
     Stream.fromEventListener(document, 'pointercancel'),
     Stream.fromEventListener<KeyboardEvent>(document, 'keydown').pipe(Stream.filter(event => event.key === 'Escape')),

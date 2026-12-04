@@ -144,7 +144,12 @@ const pureCalls = [
  * `node packages/docklayout/test/print-bundle-size.ts` on this Mac: main 30 357 B, PP12 through PP7 30 357, PP8a's plugin
  * view page seams 30 378 (+21).
  */
-export const layoutBudgets = { eagerGzipBytes: 30_480 } as const
+/*
+ * Raised 30 480 → 30 540 on 2026-12-04 for the pointer press that ends on a buttonless move or a click (a Settings row's
+ * click no longer leaves a press open): 30 378 → 30 443 B on this Mac. The listeners are the gesture's own, which run
+ * while a press is pending, so they cannot load later.
+ */
+export const layoutBudgets = { eagerGzipBytes: 30_540 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

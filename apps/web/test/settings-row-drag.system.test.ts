@@ -90,5 +90,29 @@ describe('a Settings nav row drags onto the rail', () => {
       // Justified: one dev process per viewport, Chromium, a real pointer drag and a phone dialog.
       180_000,
     )
+
+    it.effect(
+      'a click on a row opens its section, and moving the mouse afterwards keeps Settings open',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors } = yield* openSession('[]')
+          const page = yield* open(desktop)
+          yield* ready(page)
+          yield* openSettingsDialog(page, false)
+          const row = page.locator('[data-settings-section="plugin:mcp-servers"]')
+          yield* wait(row)
+          yield* Effect.promise(() => row.click())
+          assert.strictEqual(yield* Effect.promise(() => page.getByRole('dialog').count()), 1, 'the click opens the section inside Settings')
+          // The click's pointerup can land before the layout listens to the pointer: the press must still be over.
+          yield* Effect.promise(() => page.mouse.move(900, 600, { steps: 8 }))
+          yield* Effect.promise(() => page.mouse.move(200, 700, { steps: 8 }))
+          assert.strictEqual(yield* Effect.promise(() => page.getByRole('dialog').count()), 1, 'Settings stays open')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-wb-ghost]').count()), 0, 'no drag started')
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+          yield* Effect.promise(() => page.close())
+        }),
+      // Justified: one dev process and Chromium.
+      120_000,
+    )
   })
 })

@@ -486,7 +486,10 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * thread list as the threads plugin's panel −1 075 / +142, PP10b empty drafts from the page +7 / +48. Together
  * 57 072 / 363 174: entry lowered 58 200 → 57 200, initial raised 362 200 → 363 280.
  */
-export const webBudgets = { entryGzipBytes: 57_200, initialGzipBytes: 363_280 } as const
+/*
+ * Initial 363 280 → 363 300 on 2026-12-04 for the same press fix (docklayout's budget names it): 363 174 → 363 205 B gz.
+ */
+export const webBudgets = { entryGzipBytes: 57_200, initialGzipBytes: 363_300 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
