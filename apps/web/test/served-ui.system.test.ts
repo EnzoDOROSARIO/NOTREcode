@@ -117,7 +117,13 @@ const connected = (page: Page) => Effect.promise(() => page.locator('#connection
 
 const seeThread = (page: Page, title: string) =>
   Effect.promise(async () => {
-    await page.locator('#threads li[data-thread]', { hasText: title }).waitFor({ state: 'attached', timeout: 0 })
+    // `threads new` sends nothing, so the list files the new thread under the folded "Empty drafts" group (83fa94940):
+    // it appears live there, and opening the group draws its row.
+    const row = page.locator('#threads li[data-thread]', { hasText: title })
+    const folded = page.locator('[data-extra-group="drafts"] button[aria-expanded="false"]')
+    await row.or(folded).first().waitFor({ state: 'attached', timeout: 0 })
+    if ((await row.count()) === 0) await folded.click()
+    await row.waitFor({ state: 'attached', timeout: 0 })
     const creator = await page.locator('#threads li[data-thread]', { hasText: title }).locator('[data-creator]').getAttribute('data-creator')
     assert.strictEqual(creator, 'mac', 'the row says who started it')
   })

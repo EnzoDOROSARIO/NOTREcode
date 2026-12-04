@@ -210,7 +210,13 @@ describe('web: the served UI from an insecure origin', () => {
 
           const title = 'from an insecure origin'
           yield* runMao({ home: remoteHome, env: { MAOCODE_SECRET_MAC: macToken }, args: ['threads', 'new', title, '--remote-url', serve.url] })
-          yield* waitForPage(page, `#threads li:has-text("${title}")`, 'the thread row', pageErrors)
+          // `threads new` sends nothing, so the list files the thread under the folded "Empty drafts" group (83fa94940):
+          // it appears live there, and opening the group draws its row.
+          const row = `#threads li[data-thread]:has-text("${title}")`
+          const folded = '[data-extra-group="drafts"] button[aria-expanded="false"]'
+          yield* waitForPage(page, `${row}, ${folded}`, 'the thread row or its Empty drafts group', pageErrors)
+          if ((yield* Effect.promise(() => page.locator(row).count())) === 0) yield* Effect.promise(() => page.locator(folded).click())
+          yield* waitForPage(page, row, 'the thread row', pageErrors)
           yield* Effect.promise(() => page.close())
 
           assert.deepStrictEqual(pageErrors, [], 'no page errors: the contract check hashed without crypto.subtle')
