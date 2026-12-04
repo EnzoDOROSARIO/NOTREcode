@@ -16,7 +16,10 @@ import { rolldown } from 'rolldown'
 // module entered the chunk.
 // 74 200 → 74 620 (2026-12-04): main measured 74 519 B gz on this Mac with no new module in the chunk; the removals and
 // contract fields that landed since the last raise grew it.
-const budgetGzipBytes = 74_620
+// 74 620 → 75 230 (2026-12-04): the transport client shares identical queries in flight and identical subscriptions
+// (plans/work/web-load-and-fetch.md L3): main measured 74 519 B gz, this slice 75 132, on this Mac. No new module
+// entered the chunk: the sharing code is the client's own.
+const budgetGzipBytes = 75_230
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

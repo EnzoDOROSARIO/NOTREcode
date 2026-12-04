@@ -1,0 +1,180 @@
+import * as NodeSocket from '@effect/platform-node/NodeSocket'
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, defineOperation, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
+import { Deferred, Effect, Fiber, Layer, PubSub, Queue, Ref, Schema, Stream } from 'effect'
+import { connect } from '../src/client.ts'
+import { type Authenticated, type Exposure, layerStaticTokens, serve } from '../src/index.ts'
+
+class Refused extends Schema.TaggedError<Refused>()('Refused', { key: Schema.String }) {}
+
+const read = defineOperation({ id: 'coalesce.read', kind: 'query', input: Schema.Struct({ key: Schema.String }), output: Schema.String, error: Refused })
+const write = defineOperation({ id: 'coalesce.write', kind: 'mutation', input: Schema.Struct({ key: Schema.String }), output: Schema.String })
+const feed = defineOperation({ id: 'coalesce.feed', kind: 'subscription', input: Schema.Struct({ key: Schema.String }), output: Schema.Number })
+
+const alice: Authenticated = { participant: { id: 'alice', kind: 'human' }, scope: { project: 'p1' } }
+const tokens = new Map([['alice-token', alice]])
+const exposed: Exposure = ['coalesce.read', 'coalesce.write', 'coalesce.feed']
+
+/** Counts every run the server makes; reads wait on `release` so the test decides when they answer. */
+const start = Effect.gen(function* () {
+  const reads = yield* Ref.make(0)
+  const writes = yield* Ref.make(0)
+  const feeds = yield* Ref.make(0)
+  const readStarted = yield* Queue.unbounded<string>()
+  const feedStarted = yield* Queue.unbounded<string>()
+  const feedEnded = yield* Queue.unbounded<string>()
+  const release = yield* Deferred.make<void>()
+  const bus = yield* PubSub.unbounded<number>()
+  const plugin = definePlugin({
+    id: 'coalesce',
+    version: '1.0.0',
+    operations: [read, write, feed],
+    setup: Effect.succeed([
+      contribute(read).impl({
+        name: 'impl',
+        run: input =>
+          Ref.update(reads, count => count + 1).pipe(
+            Effect.andThen(Queue.offer(readStarted, input.key)),
+            Effect.andThen(Deferred.await(release)),
+            Effect.andThen(input.key === 'refused' ? Effect.fail(new Refused({ key: input.key })) : Effect.succeed(`value of ${input.key}`)),
+          ),
+      }),
+      contribute(write).impl({
+        name: 'impl',
+        run: input =>
+          Effect.as(
+            Ref.update(writes, count => count + 1),
+            `wrote ${input.key}`,
+          ),
+      }),
+      contribute(feed).impl({
+        name: 'impl',
+        run: input =>
+          Stream.unwrap(
+            Effect.gen(function* () {
+              const live = yield* PubSub.subscribe(bus)
+              yield* Ref.update(feeds, count => count + 1)
+              yield* Queue.offer(feedStarted, input.key)
+              // A snapshot first, then live deltas: a late subscriber that missed the snapshot would show nothing.
+              return Stream.concat(Stream.make(0), Stream.fromSubscription(live))
+            }),
+          ).pipe(Stream.ensuring(Queue.offer(feedEnded, input.key))),
+      }),
+    ]),
+  })
+  const kernel = yield* makeKernel([plugin])
+  const server = yield* serve({ expose: exposed, port: 0 }).pipe(Effect.provideService(Kernel, kernel), Effect.provide(layerStaticTokens(tokens)))
+  const client = yield* connect(server.wsUrl, { token: 'alice-token' })
+  return { client, reads, writes, feeds, readStarted, feedStarted, feedEnded, release, bus }
+})
+
+describe('the client merges identical calls in flight', () => {
+  it.layer(Layer.mergeAll(NodeSocket.layerWebSocketConstructor), { excludeTestServices: true })(it => {
+    it.effect('two identical queries in flight run once on the server and both get the answer', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const both = yield* Effect.forkScoped(
+          Effect.all([t.client.invoke(read, { key: 'a' }), t.client.invoke(read, { key: 'a' })], { concurrency: 'unbounded' }),
+        )
+        yield* Queue.take(t.readStarted)
+        yield* Deferred.succeed(t.release, undefined)
+        assert.deepStrictEqual(yield* Fiber.join(both), ['value of a', 'value of a'])
+        assert.strictEqual(yield* Ref.get(t.reads), 1, 'one Invoke reached the server')
+        assert.strictEqual(yield* t.client.invoke(read, { key: 'a' }), 'value of a')
+        assert.strictEqual(yield* Ref.get(t.reads), 2, 'a call after the answer is a new call')
+      }),
+    )
+
+    it.effect('a different input is a different call, and a failure reaches every caller', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const outcome = (key: string) =>
+          t.client.invoke(read, { key }).pipe(Effect.match({ onFailure: failure => `failed: ${failure._tag}`, onSuccess: value => value }))
+        const calls = Effect.all([outcome('refused'), outcome('refused'), outcome('b')], { concurrency: 'unbounded' })
+        const all = yield* Effect.forkScoped(calls)
+        yield* Queue.take(t.readStarted)
+        yield* Queue.take(t.readStarted)
+        yield* Deferred.succeed(t.release, undefined)
+        assert.deepStrictEqual(yield* Fiber.join(all), ['failed: Refused', 'failed: Refused', 'value of b'])
+        assert.strictEqual(yield* Ref.get(t.reads), 2)
+      }),
+    )
+
+    it.effect('mutations are never merged, and a read started before a write is not joined after it', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        yield* Effect.all([t.client.invoke(write, { key: 'w' }), t.client.invoke(write, { key: 'w' })], { concurrency: 'unbounded' })
+        assert.strictEqual(yield* Ref.get(t.writes), 2)
+        const before = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        yield* Queue.take(t.readStarted)
+        yield* t.client.invoke(write, { key: 'a' })
+        const after = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        yield* Queue.take(t.readStarted)
+        yield* Deferred.succeed(t.release, undefined)
+        yield* Fiber.join(before)
+        yield* Fiber.join(after)
+        assert.strictEqual(yield* Ref.get(t.reads), 2, 'the read after the write went to the server')
+      }),
+    )
+
+    it.effect('a caller that gives up does not cancel the call another caller still waits on', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const first = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        const second = yield* Effect.forkScoped(t.client.invoke(read, { key: 'a' }))
+        yield* Queue.take(t.readStarted)
+        yield* Fiber.interrupt(first)
+        yield* Deferred.succeed(t.release, undefined)
+        assert.strictEqual(yield* Fiber.join(second), 'value of a')
+        assert.strictEqual(yield* Ref.get(t.reads), 1)
+      }),
+    )
+
+    it.effect('identical streams share one subscription; a late subscriber gets what it missed; the last to leave cancels it', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const early = yield* Queue.unbounded<number>()
+        const late = yield* Queue.unbounded<number>()
+        const earlyFiber = yield* Effect.forkScoped(Stream.runForEach(t.client.stream(feed, { key: 'f' }), value => Queue.offer(early, value)))
+        yield* Queue.take(t.feedStarted)
+        assert.strictEqual(yield* Queue.take(early), 0, 'the snapshot')
+        yield* PubSub.publish(t.bus, 1)
+        assert.strictEqual(yield* Queue.take(early), 1)
+        const lateFiber = yield* Effect.forkScoped(Stream.runForEach(t.client.stream(feed, { key: 'f' }), value => Queue.offer(late, value)))
+        assert.deepStrictEqual([yield* Queue.take(late), yield* Queue.take(late)], [0, 1], 'the late subscriber starts from the snapshot')
+        yield* PubSub.publish(t.bus, 2)
+        assert.deepStrictEqual([yield* Queue.take(early), yield* Queue.take(late)], [2, 2])
+        assert.strictEqual(yield* Ref.get(t.feeds), 1, 'one Stream reached the server')
+
+        const other = yield* Effect.forkScoped(Stream.runDrain(t.client.stream(feed, { key: 'g' })))
+        assert.strictEqual(yield* Queue.take(t.feedStarted), 'g', 'a different input is its own stream')
+        yield* Fiber.interrupt(other)
+        assert.strictEqual(yield* Queue.take(t.feedEnded), 'g')
+
+        yield* Fiber.interrupt(earlyFiber)
+        yield* PubSub.publish(t.bus, 3)
+        assert.strictEqual(yield* Queue.take(late), 3, 'the remaining subscriber keeps the stream')
+        yield* Fiber.interrupt(lateFiber)
+        assert.strictEqual(yield* Queue.take(t.feedEnded), 'f', 'the last subscriber leaving cancels it on the server')
+
+        const again = yield* Effect.forkScoped(Stream.runDrain(t.client.stream(feed, { key: 'f' })))
+        yield* Queue.take(t.feedStarted)
+        assert.strictEqual(yield* Ref.get(t.feeds), 3, 'a stream opened after the last one left is a new subscription')
+        yield* Fiber.interrupt(again)
+      }),
+    )
+
+    it.effect('a stream with its own correlation id is not shared', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const first = yield* Effect.forkScoped(Stream.runDrain(t.client.stream(feed, { key: 'f' })))
+        yield* Queue.take(t.feedStarted)
+        const second = yield* Effect.forkScoped(Stream.runDrain(t.client.stream(feed, { key: 'f' }, { correlationId: 'c1' })))
+        yield* Queue.take(t.feedStarted)
+        assert.strictEqual(yield* Ref.get(t.feeds), 2)
+        yield* Fiber.interrupt(first)
+        yield* Fiber.interrupt(second)
+      }),
+    )
+  })
+})

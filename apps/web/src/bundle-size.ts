@@ -514,7 +514,13 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * icon, Turn off auto-pair and its `config.set`): measured 57 408 → 57 651 / 313 744 → 313 982 B gz on this Mac. The
  * strip and the config contracts stay lazy chunks; what grew is the shell's Messages, update and page command.
  */
-export const webBudgets = { entryGzipBytes: 57_750, initialGzipBytes: 314_080 } as const
+/*
+ * Entry 57 750 → 58 050 and initial 314 080 → 314 300 on 2026-12-04 for the transport client sharing identical queries
+ * in flight and identical subscriptions (plans/work/web-load-and-fetch.md L3): measured 57 628 → 58 005 / 313 955 →
+ * 314 256 B gz on this Mac. The client opens the page's first call, so it cannot be lazy; the plan held the entry at
+ * 58 200 for this slice.
+ */
+export const webBudgets = { entryGzipBytes: 58_050, initialGzipBytes: 314_300 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

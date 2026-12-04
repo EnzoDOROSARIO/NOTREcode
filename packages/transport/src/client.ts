@@ -14,7 +14,7 @@ import {
   type UnaryKind,
   type WireError,
 } from '@maocode/kernel'
-import { Cause, Clock, Deferred, Duration, Effect, Latch, Predicate, Queue, Schedule, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
+import { Cause, Clock, Deferred, Duration, Effect, Fiber, Latch, Option, Predicate, Queue, Schedule, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
 import { Socket } from 'effect/socket'
 import { contractFingerprint } from './contracts.ts'
 import { Disconnected, ProtocolError, Unauthenticated } from './errors.ts'
@@ -156,6 +156,19 @@ interface Subscription {
   /** Ended by a lag; resubscribes when the consumer reaches the marker. */
   lagged: boolean
 }
+
+type SharedError = WireError | ClientError
+
+/** One request fanned out to identical callers; `history` is `undefined` once it takes no newcomer. */
+interface Shared {
+  history: Array<unknown> | undefined
+  readonly listeners: Set<Queue.Queue<unknown, SharedError | Cause.Done>>
+  fiber: Fiber.Fiber<void, SharedError> | undefined
+}
+
+const shareHistory = 128
+
+const sharingKey = (operation: string, input: Schema.Json) => `${operation}\n${JSON.stringify(input)}`
 
 const defaultReconnect = Schedule.min([Schedule.exponential(Duration.millis(100)), Schedule.spaced(Duration.seconds(5))])
 
@@ -526,16 +539,30 @@ export const connect = Effect.fn('client connect')(function* (
     }),
   )
 
-  const invoke: TransportClient['invoke'] = (operation, input, requestOptions) =>
+  const scope = yield* Effect.scope
+
+  /** Sends one `Invoke` and waits for its answer; interrupting it cancels the call on the server. */
+  const call = (request: {
+    readonly operation: string
+    readonly input: Schema.Json
+    readonly options: RequestOptions | undefined
+    readonly check: (connection: Connection) => Effect.Effect<void, ProtocolError>
+  }): Effect.Effect<Schema.Json, WireError | ClientError> =>
     Effect.gen(function* () {
-      const encoded = yield* Schema.encodeUnknownEffect(Codecs.json(operation.input))(input).pipe(Effect.mapError(invalidInput(operation.id)))
       const id = `r${++nextId}`
       const connection = yield* awaitConnection
-      yield* checkContract(connection, operation)
+      yield* request.check(connection)
       const reply = Deferred.makeUnsafe<Schema.Json, WireError | Disconnected>()
       connection.pending.set(id, reply)
-      const output = yield* connection
-        .request({ _tag: 'Invoke', id, operation: operation.id, input: encoded, correlationId: requestOptions?.correlationId, pin: requestOptions?.pin })
+      return yield* connection
+        .request({
+          _tag: 'Invoke',
+          id,
+          operation: request.operation,
+          input: request.input,
+          correlationId: request.options?.correlationId,
+          pin: request.options?.pin,
+        })
         .pipe(
           Effect.andThen(Deferred.await(reply)),
           Effect.onInterrupt(() =>
@@ -546,31 +573,92 @@ export const connect = Effect.fn('client connect')(function* (
           ),
           Effect.ensuring(Effect.sync(() => connection.pending.delete(id))),
         )
+    })
+
+  // A page's islands often ask the same thing at the same moment, so identical calls share one request: a query in
+  // flight, or a subscription. The request runs in the client's scope, so a caller that gives up does not cancel it for
+  // the others; the last one to leave does. A late subscriber first gets every element sent so far, so a feed that opens
+  // with a snapshot shows it; once that history passes `shareHistory` elements, the request takes no newcomer.
+  const queries = new Map<string, Shared>()
+  const feeds = new Map<string, Shared>()
+
+  const pump = (requests: Map<string, Shared>, key: string, shared: Shared, source: Stream.Stream<unknown, SharedError>) =>
+    source.pipe(
+      Stream.runForEach(element =>
+        Effect.suspend(() => {
+          if (shared.history !== undefined && shared.history.push(element) > shareHistory) {
+            shared.history = undefined
+            if (requests.get(key) === shared) requests.delete(key)
+          }
+          return Effect.forEach(Array.from(shared.listeners), listener => Queue.offer(listener, element), { discard: true })
+        }),
+      ),
+      Effect.onExit(exit =>
+        Effect.sync(() => {
+          if (requests.get(key) === shared) requests.delete(key)
+          for (const listener of shared.listeners) {
+            if (exit._tag === 'Success') Queue.endUnsafe(listener)
+            else Queue.failCauseUnsafe(listener, exit.cause)
+          }
+        }),
+      ),
+    )
+
+  const join = (requests: Map<string, Shared>, key: string, source: Stream.Stream<unknown, SharedError>): Stream.Stream<unknown, SharedError> =>
+    Stream.unwrap(
+      Effect.uninterruptible(
+        Effect.gen(function* () {
+          const listener = yield* Queue.bounded<unknown, SharedError | Cause.Done>(window)
+          const existing = requests.get(key)
+          const shared: Shared = existing ?? { history: [], listeners: new Set(), fiber: undefined }
+          const missed = Array.from(shared.history ?? [])
+          shared.listeners.add(listener)
+          yield* Effect.addFinalizer(() =>
+            Effect.suspend(() => {
+              shared.listeners.delete(listener)
+              Queue.shutdownUnsafe(listener)
+              if (shared.listeners.size > 0 || shared.fiber === undefined) return Effect.void
+              if (requests.get(key) === shared) requests.delete(key)
+              return Fiber.interrupt(shared.fiber)
+            }),
+          )
+          if (existing === undefined) {
+            requests.set(key, shared)
+            shared.fiber = yield* Effect.forkIn(pump(requests, key, shared, source), scope)
+          }
+          return Stream.concat(Stream.fromIterable(missed), Stream.fromQueue(listener))
+        }),
+      ),
+    )
+
+  const invoke: TransportClient['invoke'] = (operation, input, requestOptions) =>
+    Effect.gen(function* () {
+      const encoded = yield* Schema.encodeUnknownEffect(Codecs.json(operation.input))(input).pipe(Effect.mapError(invalidInput(operation.id)))
+      const run = call({ operation: operation.id, input: encoded, options: requestOptions, check: connection => checkContract(connection, operation) })
+      // A read sent after a write must see it, so a write ends every join.
+      if (operation.kind !== 'query') queries.clear()
+      const output =
+        operation.kind === 'query' && requestOptions?.correlationId === undefined && requestOptions?.pin === undefined
+          ? yield* Stream.runHead(join(queries, sharingKey(operation.id, encoded), Stream.fromEffect(run))).pipe(Effect.map(Option.getOrUndefined))
+          : yield* run
       return yield* Schema.decodeUnknownEffect(Codecs.json(operation.output))(output).pipe(Effect.mapError(invalidValue(operation.id)))
     }).pipe(Effect.catchTag('OperationFailed', failure => operationError(operation, failure)))
 
+  // Without a contract the kind is unknown: never shared, and treated as a write.
   const invokeById: TransportClient['invokeById'] = (operation, input, requestOptions) =>
-    Effect.gen(function* () {
-      const id = `r${++nextId}`
-      const connection = yield* awaitConnection
-      const reply = Deferred.makeUnsafe<Schema.Json, WireError | Disconnected>()
-      connection.pending.set(id, reply)
-      return yield* connection.request({ _tag: 'Invoke', id, operation, input, correlationId: requestOptions?.correlationId, pin: requestOptions?.pin }).pipe(
-        Effect.andThen(Deferred.await(reply)),
-        Effect.onInterrupt(() =>
-          connection.send({ _tag: 'Cancel', id }).pipe(
-            // oxlint-disable-next-line effect-antislop/no-silent-error-swallow -- a dropped connection already cancelled the call
-            Effect.catchTag('Disconnected', () => Effect.void),
-          ),
-        ),
-        Effect.ensuring(Effect.sync(() => connection.pending.delete(id))),
-      )
+    Effect.suspend(() => {
+      queries.clear()
+      return call({ operation, input, options: requestOptions, check: () => Effect.void })
     })
 
-  const stream: TransportClient['stream'] = (operation, input, requestOptions) =>
+  /** One `Stream` request, resubscribed across reconnects and lags; elements are the server's encoded output. */
+  const subscribe = (
+    operation: AnyOperation,
+    encoded: Schema.Json,
+    requestOptions: StreamOptions | undefined,
+  ): Stream.Stream<unknown, WireError | Unauthenticated | Disconnected | ProtocolError> =>
     Stream.unwrap(
       Effect.gen(function* () {
-        const encoded = yield* Schema.encodeUnknownEffect(Codecs.json(operation.input))(input).pipe(Effect.mapError(invalidInput(operation.id)))
         // Never full: the server sends at most the credit (`window - queued`), an overrun is cancelled, and one slot holds the lag marker.
         const queue = yield* Queue.bounded<Delivery, WireError | Unauthenticated | Disconnected | ProtocolError | Cause.Done>(window + 1)
         const subscription: Subscription = {
@@ -596,7 +684,6 @@ export const connect = Effect.fn('client connect')(function* (
           }),
         )
         yield* Effect.flatMap(awaitConnection, connection => subscribeOn(connection, subscription))
-        const decodeOutput = Schema.decodeUnknownEffect(Codecs.json(operation.output))
         const resume = (lagged: StreamLag) =>
           Effect.andThen(
             requestOptions?.onLagged?.(lagged) ?? Effect.void,
@@ -608,17 +695,26 @@ export const connect = Effect.fn('client connect')(function* (
               return current === undefined ? Effect.void : quietly(subscribeOn(current, subscription))
             }),
           )
-        const deliver = (delivery: Delivery) =>
-          delivery._tag === 'Lagged'
-            ? Effect.as(resume({ cursor: delivery.cursor }), [])
-            : Effect.andThen(
-                consumed(subscription),
-                decodeOutput(delivery.output).pipe(
-                  Effect.mapError(invalidValue(operation.id)),
-                  Effect.map(output => [output]),
-                ),
-              )
+        const deliver = (delivery: Delivery): Effect.Effect<ReadonlyArray<unknown>> =>
+          delivery._tag === 'Lagged' ? Effect.as(resume({ cursor: delivery.cursor }), []) : Effect.as(consumed(subscription), [delivery.output])
         return Stream.fromQueue(queue).pipe(Stream.mapEffect(deliver), Stream.flattenIterable)
+      }),
+    )
+
+  const stream: TransportClient['stream'] = (operation, input, requestOptions) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const encoded = yield* Schema.encodeUnknownEffect(Codecs.json(operation.input))(input).pipe(Effect.mapError(invalidInput(operation.id)))
+        const source = subscribe(operation, encoded, requestOptions)
+        const shareable =
+          operation.kind === 'subscription' &&
+          requestOptions?.correlationId === undefined &&
+          requestOptions?.pin === undefined &&
+          requestOptions?.onLagged === undefined
+        const decodeOutput = Schema.decodeUnknownEffect(Codecs.json(operation.output))
+        return (shareable ? join(feeds, sharingKey(operation.id, encoded), source) : source).pipe(
+          Stream.mapEffect(output => decodeOutput(output).pipe(Effect.mapError(invalidValue(operation.id)))),
+        )
       }),
     ).pipe(Stream.catchTag('OperationFailed', failure => Stream.fromEffect(operationError(operation, failure))))
 
