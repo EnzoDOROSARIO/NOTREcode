@@ -72,7 +72,10 @@ describe('agent-loop.defaultAgent', () => {
             )
             assert.isFalse(listed.find(agent => agent.id === 'default')?.isDefault ?? true, 'the native agent is not renamed into the selection')
             // The native agent stays reachable by its own id, the one other operations describe.
-            assert.strictEqual((yield* kernel.invoke(agentsGet, { id: 'default' })).id, 'default')
+            const native = yield* kernel.invoke(agentsGet, { id: 'default' })
+            assert.strictEqual(native.id, 'default')
+            assert.include(native.systemPrompt, 'artifacts.put')
+            assert.include(native.systemPrompt, 'charts')
             const started = yield* kernel.invoke(agentRun, { threadId: 'thread-unused-by-the-fixture', wait: false })
             assert.deepStrictEqual({ runId: started.runId, started: started.started }, { runId: 'fixture-codex-run', started: true })
             assert.deepStrictEqual(yield* Ref.get(calls), ['codex'], 'the turn ran through the impl that serves `codex`')

@@ -64,6 +64,7 @@ const defaultSystemPrompt = [
   'Read files before you change them, keep changes minimal, and verify them when you can.',
   'When the task is done, reply with a short summary of what changed and how you checked it.',
   'When you name a revision, write it as `jj:<change id>` in inline code: the user opens it from there.',
+  'Show, don\'t tell: when charts, mockups, tables or diagrams would say more than prose, store a self-contained page with `artifacts.put` (`text` plus `mediaType: "text/html"` on the thread) and the user sees it as a card.',
 ].join(' ')
 
 /** The brief opens after the system prompt, the way a preset's role prompt does (`AgentPresets.withPreset`). */
