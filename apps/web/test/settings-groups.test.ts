@@ -58,6 +58,9 @@ describe('Settings sections grouping', () => {
     )
     const [budgets] = SettingsGroups.generic(listed, index, ['budgets'])
     assert.deepInclude(budgets, { label: 'Budgets', group: 'plugins', category: 'plugins', plugin: 'budgets', description: 'Spend limits.' })
+    // A title the server made from an id (`mcp` → Mcp) reads with its acronym in capitals (dogfood 2026-12-04 #17).
+    const mcp = { id: 'mcp', title: 'Mcp', description: '', settings: [{ key: 'mcp.port', description: 'The port.' }] }
+    assert.strictEqual(SettingsGroups.generic([], { plugins: [mcp], modified: [] }, undefined)[0]?.label, 'MCP')
   })
 
   it('the search finds a section by its words or by a setting’s label, key or description', () => {
@@ -86,6 +89,10 @@ describe('Settings sections grouping', () => {
     assert.strictEqual(SettingsGroups.labelOf('webmcp.pageActions'), 'Page actions')
     assert.strictEqual(SettingsGroups.labelOf('budgets.enabled'), 'Budgets enabled')
     assert.strictEqual(SettingsGroups.labelOf('runs.poll-interval'), 'Poll interval')
+    // Acronyms read in capitals (dogfood 2026-12-04 #17).
+    assert.strictEqual(SettingsGroups.labelOf('ai-accounts.enabled'), 'AI accounts enabled')
+    assert.strictEqual(SettingsGroups.labelOf('mcp.serverUrl'), 'Server URL')
+    assert.strictEqual(SettingsGroups.labelOf('tools.idle'), 'Idle')
   })
 
   it('never lets two Settings tabs differ only by a trailing s', () => {

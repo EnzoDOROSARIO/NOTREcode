@@ -83,7 +83,7 @@ const genericSections = (
     .filter(plugin => plugin.settings.length > 0 && !covered.has(plugin.id) && !isOff(plugin, enabled))
     .map(plugin => ({
       value: `config:${plugin.id}`,
-      label: plugin.title,
+      label: withAcronyms(plugin.title),
       group: 'plugins',
       category: 'plugins',
       plugin: plugin.id,
@@ -92,6 +92,12 @@ const genericSections = (
       description: plugin.description,
     }))
 }
+
+/** Words a person reads in capitals, whatever casing an id gave them (`mcp` → MCP, `ai accounts` → AI accounts). */
+const acronyms: ReadonlySet<string> = new Set(['ai', 'api', 'cli', 'http', 'id', 'json', 'llm', 'lsp', 'mcp', 'pr', 'ssh', 'tui', 'ui', 'url', 'vcs'])
+
+/** A name built from an id, with its acronyms in capitals (dogfood 2026-12-04 #17: `Mcp`, `Ai accounts enabled`). */
+const withAcronyms = (text: string): string => text.replace(/[A-Za-z]+/gu, word => (acronyms.has(word.toLowerCase()) ? word.toUpperCase() : word))
 
 /**
  * A setting's name as a person reads it, from its key's last part: `webmcp.pageActions` → Page actions. `enabled`
@@ -106,7 +112,7 @@ const labelOf = (key: string): string => {
     .replace(/[-_]+/gu, ' ')
     .trim()
     .toLowerCase()
-  return words === '' ? key : `${words.charAt(0).toUpperCase()}${words.slice(1)}`
+  return words === '' ? key : withAcronyms(`${words.charAt(0).toUpperCase()}${words.slice(1)}`)
 }
 
 /** Whether a section stays listed under the search and the Modified filter. */
