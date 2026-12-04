@@ -85,15 +85,17 @@ describe('the catalog a page serves', () => {
     }),
   )
 
-  // The card reads the same file for its steps' feature lines: it keeps its checklist and says the build has no catalog.
-  it.effect('the first-run card shows the hint its catalog read failed with', () =>
+  // The card reads the same file for its steps' feature lines: without one it keeps its checklist and says nothing about
+  // the docs build, a developer's step (dogfood 2026-12-04 #8).
+  it.effect('the first-run card keeps its checklist and names no build step when the catalog read failed', () =>
     Effect.gen(function* () {
       const report: OnboardingReport = { complete: false, steps: [] }
-      const hint = 'Serve /catalog.json beside the app: `node --run docs:build` writes it, then reload this page.'
       const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(report) })
-      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report, catalogNote: hint }))
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report }))
+        .expect(Locator.attr('id', 'onboarding'))
+        .toExist()
         .expect(Locator.attr('id', 'onboarding-catalog'))
-        .toHaveText(/node --run docs:build/u)
+        .toBeAbsent()
     }),
   )
 })

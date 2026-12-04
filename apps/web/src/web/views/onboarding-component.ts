@@ -12,6 +12,7 @@ import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
+import { Ui } from '../ui/parts.ts'
 import { Accounts } from '@maocode/ai-accounts/ui/accounts'
 
 /**
@@ -61,8 +62,6 @@ const OnboardingModel = Schema.Struct({
    * the same projection Discover reads. Empty until the page's `catalog.json` answered, and on a build that serves none.
    */
   features: Schema.Record(Schema.String, DiscoverEntry),
-  /** Why there is no catalog to read: the docs build's own command, in the words of the read that failed. */
-  catalogNote: Schema.String,
   /** Prompt answers by `<plugin>/<step>/<key>`. */
   answers: Schema.Record(Schema.String, Schema.String),
   /** The step whose action runs now (`<plugin>/<step>`). */
@@ -85,8 +84,6 @@ export const OnboardingMessage = UiSchema.TaggedEnum({
   Loaded: {
     report: OnboardingReport,
     features: Schema.optionalKey(Schema.Record(Schema.String, DiscoverEntry)),
-    /** The catalog read's own hint when it failed: the card keeps its checklist and says how to write the catalog. */
-    catalogNote: Schema.optionalKey(Schema.String),
   },
   Failed: { message: Schema.String },
   Answered: { key: Schema.String, value: Schema.String },
@@ -118,16 +115,14 @@ const readFeatures = (): Effect.Effect<Readonly<Record<string, DiscoverEntry>>, 
 /**
  * The whole checklist, and the catalog its steps read: a generation change means a plugin was enabled or configured,
  * which may complete a step. Both reads answer once, so the card never draws a step's details without its plugin's own
- * lines. A catalog a dev server answers with the app's own HTML is a broken docs build, not an empty one: the card keeps
- * its checklist and says the one command that writes the catalog.
+ * lines. A build that serves no catalog (a checkout without `node --run docs:build`) keeps the checklist, without the
+ * plugins' lines: Discover says how to build it, the first-run card does not.
  */
 const readReport = (client: Kernel) =>
   Effect.all({ report: client.invoke(onboardingStatus, {}), catalog: readFeatures().pipe(Effect.result) }, { concurrency: 'unbounded' }).pipe(
     Effect.match({
       onSuccess: ({ report, catalog }) =>
-        catalog._tag === 'Success'
-          ? OnboardingMessage.Loaded({ report, features: catalog.success })
-          : OnboardingMessage.Loaded({ report, catalogNote: catalog.failure.hint }),
+        catalog._tag === 'Success' ? OnboardingMessage.Loaded({ report, features: catalog.success }) : OnboardingMessage.Loaded({ report }),
       onFailure: error => OnboardingMessage.Failed({ message: describeError(error) }),
     }),
   )
@@ -298,7 +293,7 @@ const styles = {
     // A phone gives each field its own line, so a select or a key name is never cut to four letters.
     phone: { minHeight: '44px', flexBasis: '100%' },
   }),
-  shortcut: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs', fontFamily: 'mono' }),
+  shortcut: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs' }),
   inline: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
 }
 
@@ -544,7 +539,12 @@ const view = (h: H, model: Model) => {
       h.div.class(styles.head).children(
         h.h2.attr('id', 'onboarding-title').class(styles.title).children('Set up maocode'),
         h.div.class(styles.headActions).children(
-          h.span.attr('id', 'onboarding-progress').class(settingsNote).children(`${done.length} of ${steps.length} done`),
+          // The steps the card lists: the ones left to do and the done ones behind their line, not the optional extras the
+          // person never saw (dogfood 2026-12-04 #8: `7 of 15 done` over two listed steps).
+          h.span
+            .attr('id', 'onboarding-progress')
+            .class(settingsNote)
+            .children(`${done.length} of ${done.length + pending.length} done`),
           Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Dismissed() })
             .attr('id', 'onboarding-skip')
             .class(buttonClasses.ghostSm)
@@ -576,8 +576,9 @@ const view = (h: H, model: Model) => {
         h,
       }) ?? null,
       model.error === '' ? null : h.p.attr('id', 'onboarding-error').attr('role', 'alert').class(inlineError).children(model.error),
-      model.catalogNote === '' ? null : h.p.attr('id', 'onboarding-catalog').class(settingsNote).children(model.catalogNote),
-      h.p.attr('id', 'onboarding-shortcut').class(styles.shortcut).children(`Press ${commandKey()}: every action is here`),
+      // A build that serves no catalog is the developer's to fix (`node --run docs:build`), not a step for this person: the
+      // steps read without it, so the card says nothing about it (dogfood 2026-12-04 #8).
+      h.p.attr('id', 'onboarding-shortcut').class(styles.shortcut).children('Press ', h.kbd.class(Ui.kbdKey).children(commandKey()), ' to find any action'),
     )
 }
 
@@ -586,7 +587,6 @@ export const OnboardingNoDeps = OnboardingDef.make({
     $.set({
       report: decodeProps($.props).report,
       features: {},
-      catalogNote: '',
       answers: {},
       running: '',
       expanded: '',
@@ -596,7 +596,7 @@ export const OnboardingNoDeps = OnboardingDef.make({
       error: '',
     }).run(LoadOnboarding.make()),
   update: {
-    Loaded: ($, { report, features, catalogNote }) => $.evolve({ report, features: features ?? {}, catalogNote: catalogNote ?? '', running: '', error: '' }),
+    Loaded: ($, { report, features }) => $.evolve({ report, features: features ?? {}, running: '', error: '' }),
     Failed: ($, { message }) => $.evolve({ running: '', error: message }),
     Answered: ($, { key, value }) => $.evolve({ answers: current => ({ ...current, [key]: value }) }),
     Toggled: ($, { key }) => $.evolve({ expanded: () => (openStep($.model) === key ? '-' : key) }),

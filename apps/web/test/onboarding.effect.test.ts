@@ -135,7 +135,8 @@ describe('the first-run card', () => {
         // The essentials, in the report's order; the done one is not one of them.
         .expect(Locator.attr('id', 'onboarding-essentials'))
         .toHaveText(/Use the CLI logins already on this machine[\s\S]*Connect a model[\s\S]*Pick a default model[\s\S]*Choose what agents may do unasked/u)
-        .expect(Locator.text('1 of 8 done'))
+        // Counted over the steps the card lists, not the optional extras behind More (dogfood 2026-12-04 #8).
+        .expect(Locator.text('1 of 5 done'))
         .toExist()
         // Exactly one step is open: the first essential left to do, with the Accounts view inline (chunk I4).
         .expect(Locator.attr('data-inline-accounts', 'ai-accounts/adopt-logins'))
@@ -156,7 +157,7 @@ describe('the first-run card', () => {
         .toExist()
         // The last row teaches the one shortcut that reaches every action.
         .expect(Locator.attr('id', 'onboarding-shortcut'))
-        .toHaveText(/^Press (⌘K|Ctrl\+K): every action is here$/u)
+        .toHaveText(/^Press (⌘K|Ctrl\+K) to find any action$/u)
     }),
   )
 

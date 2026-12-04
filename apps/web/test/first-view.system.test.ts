@@ -163,7 +163,7 @@ describe('the first screen', () => {
             assert.isTrue(yield* folded(page, '#onboarding-optional'), 'optional steps fold away')
             // The last row teaches the one shortcut that reaches every action, named for the platform.
             const shortcut = yield* Effect.promise(() => page.locator('#onboarding-shortcut').innerText())
-            assert.match(shortcut, /^Press (⌘K|Ctrl\+K): every action is here$/u)
+            assert.match(shortcut, /^Press (⌘K|Ctrl\+K) to find any action$/u)
             yield* inside(page, '#onboarding-title', viewport.height)
             yield* inside(page, '#message-draft', viewport.height)
             const scrolling = yield* Effect.promise(() => page.evaluate(() => document.scrollingElement?.scrollHeight ?? 0))
