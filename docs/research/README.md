@@ -12,6 +12,7 @@ not a decision: decisions go to a status-tagged row in `plans/*.md`, adopt / ada
 | [chat-patterns-2026-12-05.md](chat-patterns-2026-12-05.md)         | Which messaging and chat UX (Slack, Zulip, Telegram, Linear, Discord…) translates to threads                                      |
 | [beyond-watchtower-2026-12-05.md](beyond-watchtower-2026-12-05.md) | Which software outside the watchtower list and the usual UX darlings has ideas worth taking                                       |
 | [linear-board.md](linear-board.md)                                 | Which of Linear's board and list views, display options, keyboard, selection, peek, sub-issues and triage the backlog board takes |
+| [synthesis-2026-12-05.md](synthesis-2026-12-05.md)                 | What no harness has yet, what they all miss, which unwritten rules maocode already follows, and which PoCs to build               |
 
 The distilled checklist agents apply while building UI is the `ux-patterns` skill
 ([.agents/skills/ux-patterns/SKILL.md](../../.agents/skills/ux-patterns/SKILL.md)); the multiplayer research feeds
