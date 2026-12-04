@@ -41,7 +41,7 @@ import { withLocalParticipant } from './participant.ts'
 import { preparePluginApiSource } from './plugin-api.ts'
 import { type ActivePlugins, PluginApplyFailed, PluginControl, type PluginControlShape } from './plugin-control.ts'
 import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.ts'
-import { layerEnvSecrets, Secrets } from './secrets.ts'
+import { layerEnvSecrets, Secrets, secretsUsed } from './secrets.ts'
 import { cacheTokensOf, type CacheTokens } from './cache-tokens.ts'
 import { backendSecretsLookup } from '@maocode/runtime-contracts/secret-backends'
 import type { MountedRoute, ServerControl } from './server.ts'
@@ -521,6 +521,11 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           mapping: Effect.map(currentConfig, each => each.secrets),
           homeSecrets: `${paths.home}/secrets`,
           lookup: backendSecretsLookup({ kernel: Ref.get(kernelRef), mapping: Effect.map(currentConfig, each => each.secrets) }),
+          // A caller never waits on, nor fails because of, the last-used time: without the secrets plugin it is not kept.
+          onResolved: alias =>
+            Effect.flatMap(Ref.get(kernelRef), kernel =>
+              Option.match(kernel, { onNone: () => Effect.void, onSome: shape => Effect.ignore(shape.invoke(secretsUsed, { alias })) }),
+            ),
         }),
         // Persisted, so `decisions.recent` (and `mao decisions`) also lists what another process recorded.
         sqlDecisionRing(),

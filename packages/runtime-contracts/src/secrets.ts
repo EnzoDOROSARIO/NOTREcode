@@ -24,6 +24,12 @@ export interface SecretsShape {
 /** Credentials by reference. The runtime's implementation is the one every plugin uses (models, transport tokens, tools). */
 export class Secrets extends Context.Service<Secrets, SecretsShape>()('maocode/runtime/Secrets') {}
 
+/**
+ * Set while a resolve only checks that an alias is set (`secrets.list`, doctor): such a resolve is not a use, so it never
+ * moves the alias's last-used time.
+ */
+export const SecretCheckOnly = Context.Reference<boolean>('maocode/runtime/SecretCheckOnly', { defaultValue: () => false })
+
 const prefix = 'secret:'
 
 /** The environment variable a reference reads: the alias's mapping, else `MAOCODE_SECRET_<ALIAS>` (upper-cased). */
@@ -97,6 +103,8 @@ export const layerEnvSecrets = (
      * over `secrets.lookup`). Omitted, those two are the only sources; `none` means the secret-stores plugin is off.
      */
     readonly lookup?: (ref: string) => Effect.Effect<Option.Option<LocatedSecret>, SecretNotFound>
+    /** Called with the alias after a resolve that found a value, unless `SecretCheckOnly` is set; never with the value. */
+    readonly onResolved?: (alias: string) => Effect.Effect<void>
   } = {},
 ) =>
   Layer.effect(
@@ -130,9 +138,15 @@ export const layerEnvSecrets = (
                 : Effect.flatMap(readHomeSecret(homeSecrets, alias), fromFile =>
                     Option.match(fromFile, { onNone: fromChain, onSome: value => Effect.succeed(Redacted.make(value)) }),
                   )
+            const onResolved = options.onResolved
+            const recorded = (value: Redacted.Redacted<string>) =>
+              Effect.gen(function* () {
+                if (onResolved !== undefined && !(yield* SecretCheckOnly)) yield* onResolved(alias)
+                return value
+              })
             return Config.Redacted(variable)
               .parse(provider)
-              .pipe(Effect.catchTag('ConfigError', fromHome), Effect.withSpan('secret resolve', { attributes: { ref } }))
+              .pipe(Effect.catchTag('ConfigError', fromHome), Effect.flatMap(recorded), Effect.withSpan('secret resolve', { attributes: { ref } }))
           }),
       }
     }),
@@ -200,9 +214,28 @@ const SecretEntry = Schema.Struct({
   /** Where the value comes from: `env`, a backend id (`file`, `keychain`), or null when nothing holds the alias. */
   store: Schema.NullOr(Schema.NonEmptyString),
   uses: Schema.Array(SecretPlace),
+  /** When `secrets.set` first stored the alias (epoch ms); null for a value only the environment holds. */
+  createdAt: Schema.NullOr(Schema.Number),
+  /** When `secrets.set` last stored or replaced it (epoch ms). */
+  updatedAt: Schema.NullOr(Schema.Number),
+  /** When the server last resolved it for a caller (epoch ms, to the minute); null when never since it was recorded. */
+  lastUsedAt: Schema.NullOr(Schema.Number),
 })
 
 const SecretsReport = Schema.Struct({ secrets: Schema.Array(SecretEntry), problems: Schema.Array(SecretSourceProblem) })
+
+/**
+ * `secrets.used`: the runtime's resolver reports that an alias was resolved for a caller. Internal: the secrets plugin
+ * keeps the time (never the value or the caller) so `secrets.list` can say when a key was last used.
+ */
+export const secretsUsed = defineOperation({
+  id: 'secrets.used',
+  kind: 'mutation',
+  description:
+    'Records that the server resolved a secret:ALIAS for a caller, so secrets.list shows when it was last used. Takes the alias only, never a value. Called by the runtime resolver, not by people or agents.',
+  input: Schema.Struct({ alias: Schema.NonEmptyString.annotate({ description: 'The alias resolved, without the `secret:` prefix.' }) }),
+  output: Schema.Struct({}),
+})
 
 /**
  * The secrets browser (VISION §13.12): aliases, their variable names, whether each is set, and where each is used. A

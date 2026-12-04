@@ -1,5 +1,5 @@
-import { contribute, definePlugin, Kernel } from '@maocode/kernel'
-import { secretBackends, secretsBackendNames, secretsLookup } from '@maocode/runtime-contracts/secret-backends'
+import { contribute, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
+import { secretBackends, secretsBackendNames, secretsLookup, secretsRemove, secretsSet } from '@maocode/runtime-contracts/secret-backends'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
 import { Effect, Option, Path, Schema } from 'effect'
@@ -8,7 +8,18 @@ import { ConfigStore, type ConfigStoreShape, type ConfigTarget } from './config-
 import { LiveConfig } from './live-config.ts'
 import { PluginControl } from './plugin-control.ts'
 import { loadPluginEffect } from './plugin-load.ts'
-import { type SecretReferences, Secrets, type SecretSourceProblem, secretsList, secretsReferences, type SecretUse, secretVariable } from './secrets.ts'
+import { type SecretActivity, makeSecretActivity } from './secret-activity.ts'
+import {
+  SecretCheckOnly,
+  type SecretReferences,
+  Secrets,
+  type SecretSourceProblem,
+  secretsList,
+  secretsReferences,
+  secretsUsed,
+  type SecretUse,
+  secretVariable,
+} from './secrets.ts'
 
 /** A written reference: the alias is the whole string, so an empty or decorated one is not a reference at all. */
 const referenceAt = /^secret:([A-Za-z0-9_]+)$/
@@ -118,8 +129,11 @@ const accountUses = Effect.gen(function* () {
 const byPlace = (left: { source: string; where: string }, right: { source: string; where: string }) =>
   left.source.localeCompare(right.source) === 0 ? left.where.localeCompare(right.where) : left.source.localeCompare(right.source)
 
-/** Every alias, sorted and deduplicated, with its variable, whether that variable resolves, and every place it is used. */
-const listSecrets = Effect.gen(function* () {
+/**
+ * Every alias, sorted and deduplicated, with its variable, whether that variable resolves, every place it is used, and
+ * when it was stored, replaced and last resolved.
+ */
+const listSecrets = Effect.fn('secrets list')(function* (activity: Effect.Effect<ReadonlyMap<string, SecretActivity>>) {
   const live = yield* LiveConfig
   const secrets = yield* Secrets
   const kernel = yield* Kernel
@@ -143,6 +157,7 @@ const listSecrets = Effect.gen(function* () {
     Effect.map(names => names.flat()),
   )
   const aliases = [...new Set([...uses.map(use => use.alias), ...Object.keys(mapping), ...stored])].sort()
+  const times = yield* activity
   const entries = yield* Effect.forEach(
     aliases,
     alias =>
@@ -152,7 +167,10 @@ const listSecrets = Effect.gen(function* () {
         const state = yield* secrets.resolve(reference).pipe(
           Effect.as('set' as const),
           Effect.catchTag('SecretNotFound', () => Effect.succeed('missing' as const)),
+          // Checking that it is set is not a use: the last-used time stays the last caller's.
+          Effect.provideService(SecretCheckOnly, true),
         )
+        const time = times.get(alias)
         // Only the store's name is kept; the chain's value is dropped with the whole answer.
         const store =
           state === 'missing'
@@ -173,6 +191,9 @@ const listSecrets = Effect.gen(function* () {
             .filter(use => use.alias === alias)
             .map(use => ({ source: use.source, where: use.where }))
             .sort(byPlace),
+          createdAt: time?.createdAt ?? null,
+          updatedAt: time?.updatedAt ?? null,
+          lastUsedAt: time?.lastUsedAt ?? null,
         }
       }),
     { concurrency: 4 },
@@ -208,6 +229,11 @@ const exposures = exposeTools({
       _tag: 'Internal',
       operation: secretsReferences.id,
       reason: 'plugin seam: plugins append the references they store outside config',
+    },
+    {
+      _tag: 'Internal',
+      operation: secretsUsed.id,
+      reason: 'runtime seam: the server resolver records when an alias was last resolved',
     },
   ],
 })
@@ -247,19 +273,24 @@ const settingControl = {
 export const secretsPlugin = definePlugin({
   id: 'secrets',
   version: '0.1.0',
-  operations: [secretsReferences, secretsList],
+  operations: [secretsReferences, secretsList, secretsUsed],
   setup: Effect.gen(function* () {
     const path = yield* Path.Path
     const control = yield* PluginControl
     // The contributions run inside any caller's fiber; these services are the setup's, resolved once.
     const services = yield* Effect.context<RuntimeConfig | ConfigStore | LiveConfig | Secrets>()
+    const activity = yield* makeSecretActivity
     const contributions = [
       contribute(secretsReferences).impl({ name: 'config', run: () => configUses.pipe(Effect.provideContext(services)) }),
       contribute(secretsReferences).finalize({
         name: 'accounts',
         map: (references: SecretReferences) => Effect.map(accountUses, accounts => merge([references, accounts])),
       }),
-      contribute(secretsList).impl({ name: 'env', run: () => listSecrets.pipe(Effect.provideContext(services)) }),
+      contribute(secretsList).impl({ name: 'env', run: () => listSecrets(activity.all).pipe(Effect.provideContext(services)) }),
+      contribute(secretsUsed).impl({ name: 'activity', run: input => Effect.as(activity.used(input.alias), {}) }),
+      // The stores belong to the secret-stores plugin: these apply only while it is loaded.
+      whenLoaded(contribute(secretsSet).finalize({ name: 'activity', map: output => Effect.as(activity.stored(output.alias), output) })),
+      whenLoaded(contribute(secretsRemove).finalize({ name: 'activity', map: output => Effect.as(activity.removed(output.alias), output) })),
     ]
     // `tools.exposed` belongs to the mcp built-in and the slot to the layout plugin: marking either without it would
     // target an operation this generation lacks.

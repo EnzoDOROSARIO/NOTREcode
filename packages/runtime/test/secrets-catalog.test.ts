@@ -4,8 +4,8 @@ import { Kernel, contribute, defineOperation, definePlugin } from '@maocode/kern
 import { toolsList } from '@maocode/mcp/contracts'
 import { renderOutput } from '@maocode/runtime-contracts/render'
 import { secretsSet } from '@maocode/runtime-contracts/secret-backends'
-import { Effect, Layer, Redacted, Schema } from 'effect'
-import { local, type ProfileOptions, Runtime } from '../src/index.ts'
+import { Clock, Effect, Layer, Redacted, Schema } from 'effect'
+import { local, type ProfileOptions, Runtime, Secrets } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /** The one value this installation has: it must never appear in `secrets.list`, in any form (not even its length). */
@@ -44,6 +44,24 @@ const brokenAccountsPlugin = definePlugin({
   ]),
 })
 
+/** A plugin that resolves a reference the way a model or a tool does before it calls out. */
+const resolveFixture = defineOperation({
+  id: 'fixture.resolve',
+  kind: 'query',
+  description: 'Resolves one secret reference and answers nothing about its value. Read-only.',
+  input: Schema.Struct({ reference: Schema.String }),
+  output: Schema.Struct({}),
+})
+
+const resolvingPlugin = definePlugin({
+  id: 'fixture-resolving',
+  version: '1.0.0',
+  operations: [resolveFixture],
+  setup: Effect.map(Effect.service(Secrets), secrets => [
+    contribute(resolveFixture).impl({ name: 'resolve', run: input => Effect.as(Effect.orDie(secrets.resolve(input.reference)), {}) }),
+  ]),
+})
+
 /** One process lifetime on `home`, as an entry point runs it: `use` runs inside the runtime layer, closed when it ends. */
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
   options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ MAOCODE_HOME: options.home, MAOCODE_SECRET_VAPID: value })))))
@@ -64,7 +82,7 @@ describe('secrets.list', () => {
             assert.deepStrictEqual(output, {
               problems: [],
               secrets: [
-                { alias: 'UNUSED', variable: 'NOPE_VAR', state: 'missing', store: null, uses: [] },
+                { alias: 'UNUSED', variable: 'NOPE_VAR', state: 'missing', store: null, uses: [], createdAt: null, updatedAt: null, lastUsedAt: null },
                 {
                   alias: 'VAPID',
                   variable: 'MAOCODE_SECRET_VAPID',
@@ -72,6 +90,10 @@ describe('secrets.list', () => {
                   // The environment answers first and the secret-stores plugin is off here, so the store is `env`.
                   store: 'env',
                   uses: [{ source: 'installation', where: 'plugins.builtin.inbox.config.webPush.vapidKey' }],
+                  // Only the environment holds it, and listing it is not a use: no time to show.
+                  createdAt: null,
+                  updatedAt: null,
+                  lastUsedAt: null,
                 },
               ],
             })
@@ -256,6 +278,61 @@ describe('secrets.list with the secret-stores plugin loaded', () => {
             assert.strictEqual(finding.status, 'warn')
             assert.include(finding.summary, 'plain text')
             assert.include(finding.hint, 'keyring')
+          }),
+        })
+      }).pipe(Effect.provide(platform)),
+    // Boots the local runtime (SQLite, every built-in): ~0.4 s idle, over 2 s at load 30.
+    15_000,
+  )
+
+  it.live(
+    'a row says when its key was created, last replaced and last resolved, and listing it is not a use',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* dirs.writeJson(dirs.installationFile, {
+          plugins: { builtin: { 'secret-stores': { config: { writeTo: 'file' } } } },
+        })
+        yield* session({
+          home: dirs.home,
+          profile: { project: dirs.project, pluginLoad: 'off', plugins: [resolvingPlugin] },
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const Activity = Schema.Struct({
+              secrets: Schema.Array(
+                Schema.Struct({
+                  alias: Schema.String,
+                  store: Schema.NullOr(Schema.String),
+                  createdAt: Schema.NullOr(Schema.Number),
+                  updatedAt: Schema.NullOr(Schema.Number),
+                  lastUsedAt: Schema.NullOr(Schema.Number),
+                }),
+              ),
+            })
+            const rowOf = Effect.map(kernel.invokeEncoded('secrets.list', {}), output =>
+              Schema.decodeUnknownSync(Activity)(output).secrets.find(entry => entry.alias === 'STORED'),
+            )
+            const before = yield* Clock.currentTimeMillis
+            yield* kernel.invoke(secretsSet, { value: Redacted.make(value), alias: 'STORED' })
+            const created = yield* rowOf
+            const after = yield* Clock.currentTimeMillis
+            assert.isDefined(created)
+            assert.isNotNull(created.createdAt)
+            assert.isAtLeast(created.createdAt ?? 0, before)
+            assert.isAtMost(created.createdAt ?? 0, after)
+            assert.strictEqual(created.updatedAt, created.createdAt)
+            // `secrets.list` resolved the alias to say it is set: reading the list is not a use.
+            assert.isNull(created.lastUsedAt)
+            yield* kernel.invoke(secretsSet, { value: Redacted.make(`${value}-2`), alias: 'STORED', replace: true })
+            const replaced = yield* rowOf
+            assert.strictEqual(replaced?.createdAt, created.createdAt)
+            assert.isAtLeast(replaced?.updatedAt ?? 0, created.createdAt ?? 0)
+            yield* kernel.invoke(resolveFixture, { reference: 'secret:STORED' })
+            const used = yield* rowOf
+            assert.isNotNull(used?.lastUsedAt ?? null)
+            assert.isAtLeast(used?.lastUsedAt ?? 0, replaced?.updatedAt ?? 0)
+            assert.strictEqual(used?.store, 'file')
+            assert.notInclude(JSON.stringify(used), value)
           }),
         })
       }).pipe(Effect.provide(platform)),
