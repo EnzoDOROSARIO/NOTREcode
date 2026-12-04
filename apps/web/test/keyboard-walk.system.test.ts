@@ -312,7 +312,7 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
       'the thread list is one Tab stop (J/K, arrows, Enter into the composer); Alt+Up/Down step threads and / searches',
       () =>
         Effect.gen(function* () {
-          const { home, open, pageErrors } = yield* openSession(JSON.stringify([]))
+          const { home, open, paths, pageErrors } = yield* openSession(JSON.stringify([]))
           // A thread nothing was sent in is an empty draft, folded away: pinned, each one is a row of its own.
           for (const title of ['alpha', 'beta', 'gamma']) {
             const created = yield* maoCli(home, ['ops', 'run', 'threads.create', JSON.stringify({ title })])
@@ -334,6 +334,7 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
             const second = yield* focusedOnceIt(page, { id: firstId, on: false })
             assert.notStrictEqual(second, first, `ArrowDown moves to the next row at ${viewport.name}`)
             assert.match(second, /^button#select-/, 'focus stays on a row')
+            yield* paths.shoot(page, `web-keyboard/thread-list-roving-${viewport.name}.png`)
             yield* pressKey(page, 'k')
             assert.strictEqual(yield* focusedOnceIt(page, { id: firstId, on: true }), first, `K moves back at ${viewport.name}`)
             yield* pressKey(page, 'j')
@@ -376,6 +377,19 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
               'input#thread-search',
               `/ focuses the thread search at ${viewport.name}`,
             )
+            yield* paths.shoot(page, `web-keyboard/slash-search-${viewport.name}.png`)
+            // S4: the palette prints each row's key, and the sheet lists the list's keys.
+            yield* Effect.promise(() => page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined)))
+            yield* pressKey(page, 'ControlOrMeta+k')
+            // Drawn on every screen, shown only where a keyboard is likely (hidden on a phone).
+            yield* seeAttached(page, '[data-row-keys="G N"]')
+            yield* paths.shoot(page, `web-keyboard/palette-keys-${viewport.name}.png`)
+            yield* pressKey(page, 'Escape')
+            yield* Effect.promise(() => page.locator('#palette-input').waitFor({ state: 'detached', timeout: 5_000 }))
+            yield* Effect.promise(() => page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined)))
+            yield* pressKey(page, '?')
+            yield* seeVisible(page, '[data-shortcut-group="Thread list"]', 10_000)
+            yield* paths.shoot(page, `web-keyboard/sheet-${viewport.name}.png`)
             assert.deepStrictEqual(pageErrors, [], `no page errors at ${viewport.name}`)
             yield* Effect.promise(() => page.close())
           }

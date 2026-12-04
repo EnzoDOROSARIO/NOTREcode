@@ -9,8 +9,22 @@ import { css } from '../design/css.ts'
 import { scopedId } from '../id-scope.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { themeFacts } from '../views/theme-facts.ts'
+import { WebKeys } from '../ui-control/key-bindings.ts'
+import { pageCommandId } from '../ui-control/palette-command.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { ThemeMessage } from './theme-part.ts'
+
+/**
+ * A launcher's tip with the key its command answers to (Linear's "Create issue  C"), and the chord for
+ * `aria-keyshortcuts`; a command no key runs keeps its plain words.
+ */
+const keyed = (label: string, command: string | undefined) => {
+  const binding = command === undefined ? undefined : WebKeys.keysOf(command)[0]
+  const apple = WebKeys.appleKeyboard()
+  return binding === undefined
+    ? { tip: label, aria: undefined }
+    : { tip: `${label} (${WebKeys.bindingLabel(binding, apple)})`, aria: WebKeys.ariaKeys(binding, apple) }
+}
 
 /** The shell's own controls (`main.ts`'s app controls, theme switch and drawer button) and the styles they share. */
 
@@ -281,7 +295,9 @@ type FootH = Html.H<ShellMessage>
  */
 const commandButton = (h: FootH, item: CommandItem, options: { readonly compact: boolean; readonly tip?: string; readonly badge?: BadgeCount | undefined }) => {
   const label = item.title ?? item.id
-  const tip = options.tip ?? label
+  const plain = typeof item.command.input === 'object' && item.command.input !== null && Object.keys(item.command.input).length === 0
+  const keys = keyed(options.tip ?? label, plain ? item.command.command : undefined)
+  const tip = keys.tip
   const badge = options.badge
   const button = shellButton(h, {
     label,
@@ -303,9 +319,10 @@ const commandButton = (h: FootH, item: CommandItem, options: { readonly compact:
   if (options.compact)
     return button
       .attr('aria-label', badge === undefined ? label : `${label}, ${badge.count} waiting`)
+      .attr('aria-keyshortcuts', keys.aria)
       .attr('data-tip', tip)
       .attr('data-tip-side', 'right')
-  return button.attr('title', tip)
+  return button.attr('aria-keyshortcuts', keys.aria).attr('title', tip)
 }
 
 const noInput = {}
@@ -362,17 +379,23 @@ const topStyles = {
 }
 
 /** One of the sidebar head's icon buttons: its words are its accessible name and DSH's tip under it. */
-const topButton = <M>(h: Html.H<M>, options: { readonly id: string; readonly label: string; readonly icon: keyof typeof iconMasks; readonly onClick: M }) =>
-  h.button
+const topButton = <M>(
+  h: Html.H<M>,
+  options: { readonly id: string; readonly label: string; readonly icon: keyof typeof iconMasks; readonly onClick: M; readonly command?: string },
+) => {
+  const keys = keyed(options.label, options.command)
+  return h.button
     .key(options.id)
     .attr('type', 'button')
     .attr('id', options.id)
     .attr('aria-label', options.label)
-    .attr('data-tip', options.label)
+    .attr('aria-keyshortcuts', keys.aria)
+    .attr('data-tip', keys.tip)
     .attr('data-tip-side', 'bottom')
     .class(buttonClasses.iconHeader)
     .on('click', options.onClick)
     .children(h.span.class(iconMasks[options.icon]).attr('aria-hidden', 'true'))
+}
 
 /**
  * DSH's sidebar head (owner round 4, r4-img5): Hide or Show the sidebar at the left; Back, Forward, New thread and the
@@ -407,12 +430,14 @@ const sidebarTop = <M>(h: Html.H<M>, options: { readonly collapsed: boolean; rea
         label: 'New thread',
         icon: 'compose',
         onClick: options.wrap(ShellMessage.PaletteRan({ action: { _tag: 'NewThread' } })),
+        command: pageCommandId('thread.new'),
       }),
       topButton(h, {
         id: 'sidebar-palette',
-        label: 'Command palette (⌘K)',
+        label: 'Command palette',
         icon: 'command',
         onClick: options.wrap(ShellMessage.OpenedPalette({ from: '' })),
+        command: pageCommandId('palette.open'),
       }),
     )
 

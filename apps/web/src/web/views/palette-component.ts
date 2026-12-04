@@ -14,8 +14,9 @@ import { overlayStyles } from './overlay-styles.ts'
 import { loadedShellActions, loadShellActions, PaletteContext } from './palette.ts'
 import { commandsOnly, everything, PaletteRows } from './palette-rows.ts'
 import { PaletteScopes, ScopesRead } from './palette-scopes.ts'
-import { isApple, keyLabel, shortcutFor } from './shortcuts-list.ts'
+import { bindingOf, isApple, keyLabel, shortcutFor, type Shortcut } from './shortcuts-list.ts'
 import { type BoundPaletteRow, WebCommands } from '../ui-control/commands.ts'
+import { WebKeys } from '../ui-control/key-bindings.ts'
 import { PaletteCommand } from '../ui-control/palette-command.ts'
 import { loadedPaletteTools, loadPaletteTools, PaletteTool, toolFormFor, ToolForm, ToolResult } from './palette-tools.ts'
 
@@ -243,6 +244,7 @@ const styles = {
   // A phone has no keyboard to press them with.
   keys: css.class({ display: 'inline-flex', flex: 'none', gap: 0.5, phone: { display: 'none' } }),
   chevron: css.class({ flex: 'none', color: 'fg-subtle' }),
+  keysThen: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
   key: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -604,20 +606,29 @@ export const PaletteNoDeps = PaletteDef.make({
         .attr('aria-hidden', 'true')
         .children(state === 'failed' ? '×' : state === 'done' ? '✓' : '')
 
-    const keysView = (row: BoundPaletteRow) => {
-      const shortcut = shortcutFor(row.command.id)
-      return shortcut === undefined
+    /**
+     * The page-wide key that runs the row's command, at the row's far end: two caps and a word for a sequence ("G then
+     * N"), and the binding (`data-row-keys`) for a reader that wants the label alone.
+     */
+    const keysView = (shortcut: Shortcut | undefined) =>
+      shortcut === undefined
         ? []
         : [
             h.span
               .class(styles.keys)
+              .attr('data-row-keys', bindingOf(shortcut))
               .attr('aria-label', `Shortcut ${shortcut.keys.join(shortcut.sequence === true ? ' then ' : ' ')}`)
-              .children(...shortcut.keys.map(key => h.kbd.class(styles.key).children(keyLabel(key, apple)))),
+              .children(
+                ...shortcut.keys.flatMap((key, index) => [
+                  ...(index > 0 && shortcut.sequence === true ? [h.span.class(styles.keysThen).children('then')] : []),
+                  h.kbd.class(styles.key).children(keyLabel(key, apple)),
+                ]),
+              ),
           ]
-    }
 
-    const rowView = (row: BoundPaletteRow) =>
-      h.button
+    const rowView = (row: BoundPaletteRow) => {
+      const shortcut = shortcutFor(row.command.id)
+      return h.button
         .key(row.key)
         .attr('type', 'button')
         .class(styles.row)
@@ -626,15 +637,17 @@ export const PaletteNoDeps = PaletteDef.make({
         .attr('data-value', row.key)
         .attr('data-active', row.key === active ? 'true' : 'false')
         .attr('aria-selected', row.key === active ? 'true' : 'false')
+        .attr('aria-keyshortcuts', shortcut === undefined ? undefined : WebKeys.ariaKeys(bindingOf(shortcut), apple))
         .on('click', chose(row))
         .children(
           ...(row.state === undefined ? [] : [stateView(row.state)]),
           h.span
             .class(styles.lines)
             .children(labelView(row.label), ...(row.description === '' ? [] : [h.span.class(classes(styles.description, truncate)).children(row.description)])),
-          ...keysView(row),
+          ...keysView(shortcut),
           ...(row.opens === undefined ? [] : [h.span.class(styles.chevron).attr('aria-hidden', 'true').children('›')]),
         )
+    }
 
     /** Consecutive rows of one group under one heading, in the rows' own (keyboard) order. */
     const sections = rows.reduce<Array<{ readonly heading: string; readonly rows: Array<BoundPaletteRow> }>>((found, row) => {

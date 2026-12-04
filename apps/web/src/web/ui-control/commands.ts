@@ -4,6 +4,7 @@ import { islands, type IslandEntry } from '../effect-ui/islands.ts'
 import type { ShellAction } from '../shell-actions.ts'
 import type { PaletteAction, PaletteRow } from '../views/palette.ts'
 import { type PaletteCommand, pageCommandId } from './palette-command.ts'
+import { WebKeys } from './key-bindings.ts'
 import { WebItems, WebOverlays, earlierRow } from './snapshot.ts'
 
 /**
@@ -288,33 +289,20 @@ export class WebCommands {
   static readonly islandBinding = islandOf
 
   /**
-   * The keys the shell answers, bound to commands: ⌘K opens the palette and closes it while it is the open overlay, `?`
-   * the shortcut sheet, Escape closes what is open (or the phone drawer, which Escape reaches from the button that opened
-   * it). `G N` and `G S` are sequences -- `shell/key-sequence.ts` reads the two keys one after the other and sends the
-   * joined name the shell looks up here, so a sequence is a binding like any other. Everything else the page does is a
-   * click or a palette row, and each of those carries its command already.
+   * The keys the shell answers, bound to commands: the ones that depend on the frame here, then the ones that always run
+   * (`key-bindings.ts`). ⌘K closes the palette while it is the open overlay -- a command that opens an open palette
+   * changes nothing, so the closing binding comes first and `key` takes the first one the frame allows -- and Escape
+   * closes the palette or the picker, then the phone drawer, which Escape reaches from the button that opened it.
    */
   static readonly keys: ReadonlyArray<WebKeyBinding> = [
-    // The palette's own ⌘K closes it, as the key did when the shell held the toggle: a command that opens an open palette
-    // changes nothing, so the closing binding comes first and `key` takes the first one the frame allows.
-    { keys: 'Mod+K', when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.palette), command: WebCommands.id('overlays.dismiss') },
-    { keys: 'Mod+K', command: WebCommands.id('palette.open') },
-    // `?` is the sheet's own row (`views/shortcuts-list.ts`), answered by the shell (`shell/chrome-parts.ts`).
-    { keys: '?', command: WebCommands.id('shortcuts.open') },
-    // Escape closes the palette or the picker first; the phone drawer under them is the next press.
+    { keys: 'Mod+K', when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.palette), command: pageCommandId('overlays.dismiss') },
     {
       keys: 'Escape',
       when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.palette || overlay.id === WebOverlays.picker),
-      command: WebCommands.id('overlays.dismiss'),
+      command: pageCommandId('overlays.dismiss'),
     },
-    { keys: 'Escape', when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.drawer), command: WebCommands.id('menu.toggle') },
-    // Go to: two keys in turn, not a chord (`shell/key-sequence.ts` folds them and sends `G N`).
-    { keys: 'G N', command: WebCommands.id('thread.new') },
-    { keys: 'G S', command: WebCommands.id('settings.open') },
-    // Linear's `/` searches; Slack's and VS Code's Alt+↑/↓ step through conversations (a queued message keeps them).
-    { keys: '/', command: WebCommands.id('threads.search.focus') },
-    { keys: 'Alt+ArrowUp', command: WebCommands.id('thread.previous') },
-    { keys: 'Alt+ArrowDown', command: WebCommands.id('thread.next') },
+    { keys: 'Escape', when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.drawer), command: pageCommandId('menu.toggle') },
+    ...WebKeys.bindings,
   ]
 
   /** The command a key press runs on this frame: the first binding for the key whose `when` holds, as the page answers it. */

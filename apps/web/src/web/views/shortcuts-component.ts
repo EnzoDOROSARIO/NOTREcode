@@ -6,7 +6,8 @@ import { Schema } from 'effect'
 import { css } from '../design/css.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { overlayStyles } from './overlay-styles.ts'
-import { bindingOf, isApple, keyLabel, shortcutGroups, type Shortcut, type ShortcutGroup } from './shortcuts-list.ts'
+import { WebKeys } from '../ui-control/key-bindings.ts'
+import { bindingOf, shortcutGroups, type Shortcut, type ShortcutGroup } from './shortcuts-list.ts'
 
 /**
  * The keyboard shortcut sheet (`plans/onboarding.md`, chunk G) as an Effect UI component: the bindings the shell really
@@ -35,8 +36,7 @@ const SheetSearch = Html.ref('ShortcutsSearch', 'input')
 const SheetClose = Html.ref('ShortcutsClose', 'button')
 
 // A sequence reads as the two keys in turn: "G then N", never "G+N", which would name a chord nobody presses.
-const keysLabel = (shortcut: Shortcut, apple: boolean): string =>
-  shortcut.keys.map(key => keyLabel(key, apple)).join(shortcut.sequence === true ? ' then ' : '+')
+const keysLabel = (shortcut: Shortcut, apple: boolean): string => WebKeys.bindingLabel(bindingOf(shortcut), apple)
 
 const matches = (shortcut: Shortcut, query: string, apple: boolean): boolean => {
   if (query === '') return true
@@ -207,7 +207,7 @@ export const Shortcuts = ShortcutsDef.make({
       ),
   },
   view: (h, model) => {
-    const apple = isApple()
+    const apple = WebKeys.appleKeyboard()
     const groups = visibleGroups(model.query, apple)
     return h.div
       .attr('id', 'shortcuts-layer')
