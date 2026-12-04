@@ -53,6 +53,9 @@ const effectUi = api => {
       // A turn that called no tool has nothing to sum up: its answer is the whole turn, and a bare "4s" is noise.
       const c = turn.counts
       if (c.commands + c.edited.length + c.read.length + c.searches + c.otherCalls === 0) return h.span.attr('data-turn-summary', 'quiet')
+      // Only other tool calls: the turn's "Worked for 19s · 1 tool call" fold above already says the count and the time,
+      // so a counted line would repeat it. A summary model's line says what the turn did, so it stays.
+      if (turn.source === 'counts' && c.commands + c.edited.length + c.read.length + c.searches === 0) return h.span.attr('data-turn-summary', 'quiet')
       const files = filesOf(turn)
       return h.span
         .attr('data-turn-summary', turn.source)

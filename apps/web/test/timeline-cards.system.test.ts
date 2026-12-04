@@ -295,10 +295,9 @@ describe('web: the turn footer and the tool timing in the timeline', () => {
             for (const status of yield* Effect.promise(() => rows.evaluateAll(elements => elements.map(element => element.getAttribute('data-status')))))
               assert.strictEqual(status, 'done', 'each row finished')
 
-            // The deterministic fold counts both as other tool calls; a summary model is off, so `counts` is the source.
-            yield* seeVisible(page, '[data-part="turn-footer"]', 30_000)
-            yield* seeText(page, '[data-part="turn-footer"]', '2 other tool calls')
-            assert.strictEqual(yield* attribute(page, '[data-part="turn-footer"] [data-turn-summary]', 'data-turn-summary'), 'counts')
+            // The deterministic count is two other tool calls, which the "Worked for · 2 tool calls" fold already says: the
+            // footer stays quiet instead of repeating it (dogfood 2026-12-04 #7).
+            yield* seeAttached(page, '[data-part="turn-footer"] [data-turn-summary="quiet"]')
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="turn-footer"]').count()), 1, 'one footer per turn')
 
             // One timing per row, finished, reading its duration.

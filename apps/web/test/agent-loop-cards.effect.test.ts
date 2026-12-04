@@ -79,6 +79,25 @@ describe('the agent loop timeline bodies on Effect UI', () => {
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
 
+  it.effect('a counted line of other tool calls only stays quiet: the fold above says the same (dogfood 2026-12-04 #7)', () =>
+    Effect.gen(function* () {
+      const others = {
+        runId: 'r-2',
+        line: '1 other tool call · 20s',
+        source: 'counts',
+        counts: { commands: 0, searches: 0, otherCalls: 1, edited: [], read: [] },
+      }
+      const { mount } = yield* pluginSlots({
+        plugin: 'agent-loop',
+        folder: 'plugins/agent-loop',
+        modules: [footer],
+        fixtures: [{ operation: 'turns.summary', reply: { ok: true, output: { turns: [others] } } }],
+      })
+      const quiet = yield* appeared(yield* mount(footer, { threadId: 't-1', runId: 'r-2' }), '[data-turn-summary="quiet"]')
+      assert.strictEqual(quiet.textContent, '')
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  )
+
   it.effect('a finished tool call shows how long it took, its start in the tooltip', () =>
     Effect.gen(function* () {
       const { mount } = yield* cards

@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { fill, openSession, platform, press, seeAttached, seeText, seeVisible, text, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
 import { openFolds } from './fixtures/folds.ts'
 
 /**
@@ -142,10 +142,9 @@ describe('web: the tool timing while a call runs', () => {
             assert.match(settled[0]?.text ?? '', finished, `the label is the duration: ${settled[0]?.text ?? ''}`)
 
             // One turn, one footer; the scratch tool is neither a command nor a file read, so it is one other call.
-            yield* seeVisible(page, '[data-part="turn-footer"]', 30_000)
+            // Its fold already says "1 tool call", so the footer stays quiet instead of repeating it (dogfood 2026-12-04 #7).
+            yield* seeAttached(page, '[data-part="turn-footer"] [data-turn-summary="quiet"]')
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-part="turn-footer"]').count()), 1, 'one footer per turn')
-            assert.strictEqual(yield* attribute(page, '[data-part="turn-footer"] [data-turn-summary]', 'data-turn-summary'), 'counts')
-            assert.include(yield* text(page, '[data-part="turn-footer"]'), '1 other tool call', 'the footer counts the held call')
             yield* shoot('02-settled')
             yield* Effect.promise(() => page.close())
           }
@@ -199,13 +198,13 @@ describe('web: the tool timing with its slot item filtered out', () => {
           yield* seeText(page, '#messages', answer)
           yield* seeAttached(page, '#run-state[data-state="completed"]')
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-tool-timing]').count()), 0, 'no timing after the call either')
-          yield* seeVisible(page, '[data-part="turn-footer"]', 30_000)
+          // One other tool call, which the fold already counts: the footer slot stays, quiet.
+          yield* seeAttached(page, '[data-part="turn-footer"] [data-turn-summary="quiet"]')
           assert.strictEqual(
             yield* Effect.promise(() => page.locator('[data-part="turn-footer"]').count()),
             1,
             'the turn footer is another slot item and stays',
           )
-          assert.strictEqual(yield* attribute(page, '[data-part="turn-footer"] [data-turn-summary]', 'data-turn-summary'), 'counts')
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
           yield* Effect.promise(() => page.close())
         }).pipe(Effect.scoped),
