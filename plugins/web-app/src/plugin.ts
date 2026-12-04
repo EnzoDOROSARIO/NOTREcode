@@ -21,6 +21,8 @@ import {
   webGuestSessions,
   webLogin,
   webOpen,
+  webServerInvoke,
+  webServerStart,
   webRedeem,
   webRequestAccess,
   webRequestStatus,
@@ -94,6 +96,27 @@ const failure = (message: string, hint: string) => new WebFailure({ message, hin
 
 /** What a paired server answers `POST /invoke/web.login` with: the link, its terminal QR and when it expires. */
 const LoginAnswer = Schema.Struct({ link: Schema.String, expiresAt: Schema.Int })
+
+/** What a paired server's transport answers a refused call with: its message (or error) and the next step. */
+const ServerRefusal = Schema.Struct({
+  error: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
+  hint: Schema.optionalKey(Schema.String),
+})
+
+const CreatedThread = Schema.Struct({ id: Schema.String })
+const StartedThread = Schema.Struct({ thread: CreatedThread })
+
+/** What `threads.create` or `workspaces.startThread` is asked on the paired server. */
+type ServerThreadRequest = { title: string; project?: string; base?: string }
+
+/** `<origin>/#login=<code>` opens the thread there once signed in: `?thread=` goes before the fragment (`login-page.ts`). */
+const linkToThread = (link: string, thread: string) => {
+  const at = link.indexOf('#')
+  const head = at === -1 ? link : link.slice(0, at)
+  const fragment = at === -1 ? '' : link.slice(at)
+  return `${head}${head.includes('?') ? '&' : '?'}thread=${encodeURIComponent(thread)}${fragment}`
+}
 
 /** Crockford base32: the owner types the request id, so I/L and O/U never look like 1/0. */
 const accessAlphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
@@ -247,6 +270,17 @@ const exposures = exposeTools({
     { _tag: 'Tool', operation: webOpen.id, cli: { positional: ['server'], capabilities: [] }, render: { _tag: 'Text', lines: ['open {link}'] } },
     {
       _tag: 'Tool',
+      operation: webServerStart.id,
+      cli: { path: ['web', 'start'], positional: ['server', 'title'], flags: { text: 'text', project: 'project' }, capabilities: [] },
+      render: { _tag: 'Text', lines: ['{thread}: open {link}'] },
+    },
+    {
+      _tag: 'Internal',
+      operation: webServerInvoke.id,
+      reason: "the new-thread page's start bar reads a paired server's folders and start options through it; a tool caller asks that server directly",
+    },
+    {
+      _tag: 'Tool',
       operation: webAccessRequests.id,
       cli: { path: ['web', 'requests'], capabilities: [] },
       render: {
@@ -323,6 +357,8 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
       webExtend,
       webServers,
       webOpen,
+      webServerInvoke,
+      webServerStart,
       webGuestLogin,
       webGuestSessions,
       webGuestRevoke,
@@ -777,28 +813,33 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
           'Start `mao serve` on that machine (or check `mao servers list`), then retry.',
         )
 
+      /** One paired server by name, or the refusal naming the ones this installation does know. */
+      const pairedServer = (name: string) => {
+        const server = settings.servers.find(entry => entry.name === name)
+        if (server !== undefined) return Effect.succeed(server)
+        const names = settings.servers.map(entry => entry.name)
+        return Effect.fail(
+          failure(
+            `no server is named ${name}`,
+            names.length === 0
+              ? 'Pair one first: run `mao web login` on that server, then `mao servers add <name> <url> --code <code>` here.'
+              : `Pair it with \`mao servers add ${name} <url> --code <code>\`, or use one of: ${names.join(', ')}.`,
+          ),
+        )
+      }
+
       /**
-       * `web.open`: the login link a paired server mints for its own browser session, over the transport's HTTP surface
-       * (`POST /invoke/web.login`). The stored token is that call's caller and never reaches the browser; a refusal names
-       * the pair again instead of guessing what changed.
+       * One operation on a paired server, over the transport's HTTP surface (`POST /invoke/<operation>`). The stored token
+       * is that call's caller and never reaches the browser; a refused token names the pair again instead of guessing what
+       * changed, and the server's own refusal keeps its words.
        */
-      const openOnServer = (input: { readonly server: string }) =>
+      const callServer = (server: WebServer, operation: string, body: Schema.Json) =>
         Effect.gen(function* () {
-          const server = settings.servers.find(entry => entry.name === input.server)
-          if (server === undefined) {
-            const names = settings.servers.map(entry => entry.name)
-            return yield* failure(
-              `no server is named ${input.server}`,
-              names.length === 0
-                ? 'Pair one first: run `mao web login` on that server, then `mao servers add <name> <url> --code <code>` here.'
-                : `Pair it with \`mao servers add ${input.server} <url> --code <code>\`, or use one of: ${names.join(', ')}.`,
-            )
-          }
           const token = yield* tokenOf(server)
           const client = yield* HttpClient.HttpClient
-          const request = HttpClientRequest.post(`${server.url.replace(/\/+$/u, '')}/invoke/web.login`).pipe(
+          const request = HttpClientRequest.post(`${server.url.replace(/\/+$/u, '')}/invoke/${operation}`).pipe(
             HttpClientRequest.setHeader('authorization', `Bearer ${token}`),
-            HttpClientRequest.bodyJsonUnsafe({}),
+            HttpClientRequest.bodyJsonUnsafe(body),
           )
           const response = yield* client.execute(request).pipe(Effect.mapError(unreachableServer(server)))
           if (response.status === 401 || response.status === 403)
@@ -806,21 +847,79 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
               `${server.name} refused the token this installation keeps for it`,
               `Pair it again with a fresh link: run \`mao web login\` on ${server.name}, then \`mao servers add ${server.name} <url> --code <code>\` here.`,
             )
-          if (response.status !== 200)
-            return yield* failure(
-              `${server.name} answered HTTP ${String(response.status)} for web.login`,
-              'The server and this command must run the same version; restart `mao serve` there and retry.',
-            )
-          return yield* HttpClientResponse.schemaBodyJson(LoginAnswer)(response).pipe(
+          if (response.status !== 200) {
+            const refusal = yield* HttpClientResponse.schemaBodyJson(ServerRefusal)(response).pipe(Effect.option)
+            return yield* Option.match(refusal, {
+              onNone: () =>
+                failure(
+                  `${server.name} answered HTTP ${String(response.status)} for ${operation}`,
+                  'The server and this command must run the same version; restart `mao serve` there and retry.',
+                ),
+              onSome: answer =>
+                failure(
+                  `${server.name} refused ${operation}: ${answer.message ?? answer.error ?? 'no reason given'}`,
+                  answer.hint ?? `Check ${operation} on ${server.name} with \`mao doctor\` there.`,
+                ),
+            })
+          }
+          return yield* HttpClientResponse.schemaBodyJson(Schema.Json)(response).pipe(
             Effect.mapError(() =>
               failure(
-                `${server.name} answered a login link this command cannot read`,
+                `${server.name} answered ${operation} with something this server cannot read`,
                 'The server and this command must run the same version; restart `mao serve` there and retry.',
               ),
             ),
-            Effect.map(answer => ({ link: answer.link, expiresAt: answer.expiresAt })),
           )
         }).pipe(Effect.provide(options.http ?? FetchHttpClient.layer))
+
+      /** An answer from a paired server, decoded once at this boundary. */
+      const decodeAnswer =
+        <A>(schema: Schema.Codec<A, unknown>, server: WebServer, operation: string) =>
+        (answer: Schema.Json) =>
+          Schema.decodeUnknownEffect(schema)(answer).pipe(
+            Effect.mapError(() =>
+              failure(
+                `${server.name} answered ${operation} with something this server cannot read`,
+                'The server and this command must run the same version; restart `mao serve` there and retry.',
+              ),
+            ),
+          )
+
+      /** `web.open`: the login link a paired server mints for its own browser session. */
+      const openOnServer = (input: { readonly server: string }) =>
+        Effect.gen(function* () {
+          const server = yield* pairedServer(input.server)
+          const answer = yield* callServer(server, 'web.login', {}).pipe(Effect.flatMap(decodeAnswer(LoginAnswer, server, 'web.login')))
+          return { link: answer.link, expiresAt: answer.expiresAt }
+        }).pipe(Effect.withSpan('web server open'))
+
+      /** `web.serverInvoke`: one allowlisted read or pick on a paired server, for the new-thread page's start bar. */
+      const invokeOnServer = (input: typeof webServerInvoke.input.Type) =>
+        Effect.flatMap(pairedServer(input.server), server => callServer(server, input.operation, input.input)).pipe(
+          Effect.withSpan('web server invoke', { attributes: { operation: input.operation } }),
+        )
+
+      /**
+       * `web.serverStart`: a thread started on a paired server, as the new-thread page starts one here — created (with its
+       * own workspace when asked), its first message posted, its default agent run — and the link that opens it there.
+       */
+      const startOnServer = (input: typeof webServerStart.input.Type) =>
+        Effect.gen(function* () {
+          const server = yield* pairedServer(input.server)
+          const request: ServerThreadRequest = { title: input.title }
+          if (input.project !== undefined) request.project = input.project
+          if (input.workspace?.base !== undefined) request.base = input.workspace.base
+          const thread =
+            input.workspace === undefined
+              ? (yield* callServer(server, 'threads.create', request).pipe(Effect.flatMap(decodeAnswer(CreatedThread, server, 'threads.create')))).id
+              : (yield* callServer(server, 'workspaces.startThread', request).pipe(
+                  Effect.flatMap(decodeAnswer(StartedThread, server, 'workspaces.startThread')),
+                )).thread.id
+          if (input.text.trim() !== '') yield* callServer(server, 'messages.send', { thread, parts: [{ _tag: 'Text', text: input.text }] })
+          yield* callServer(server, 'agent.run', { threadId: thread })
+          const login = yield* callServer(server, 'web.login', {}).pipe(Effect.flatMap(decodeAnswer(LoginAnswer, server, 'web.login')))
+          return { thread, link: linkToThread(login.link, thread) }
+        }).pipe(Effect.withSpan('web server start'))
 
       return [
         contribute(webLogin).impl({ name: 'web', strength: 'default', run: mintLink }),
@@ -865,6 +964,8 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
         contribute(webDenyAccess).impl({ name: 'sqlite', strength: 'default', run: denyAccess }),
         contribute(webServers).impl({ name: 'config', strength: 'default', run: listServers }),
         contribute(webOpen).impl({ name: 'web', strength: 'default', run: openOnServer }),
+        contribute(webServerInvoke).impl({ name: 'web', strength: 'default', run: invokeOnServer }),
+        contribute(webServerStart).impl({ name: 'web', strength: 'default', run: startOnServer }),
         whenLoaded(exposures),
         contributeUi({
           plugin: 'web-app',

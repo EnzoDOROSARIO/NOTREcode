@@ -290,6 +290,10 @@ export const clientOperations: ReadonlyArray<string> = [
   // one writes a repository, so those stay @admin.
   'workspaces.list',
   'workspaces.status',
+  // The new-thread start bar: what a folder can start from (its bookmarks or branches) and the pick remembered for it, a
+  // preference like adding a project. Starting a thread in a new workspace writes the repository, so it is @admin.
+  'workspaces.startOptions',
+  'workspaces.startDefault',
   // What a forge would publish from that workspace (origin, branch, clean) and the repository's pull requests: reads the
   // operations make with the installation's own token, never a token value. Opening one writes the remote repository,
   // the same decision as integrating, so it is @admin.
@@ -403,6 +407,7 @@ export const adminOperations: ReadonlyArray<string> = [
   'capabilities.grant',
   'capabilities.accept',
   'workspaces.create',
+  'workspaces.startThread',
   // Describing the workspace's change is the write that makes its work landable: the same repository write as the two
   // below, and the operation `mao workspaces snapshot` runs. It was in no group at all, so a served owner's palette row
   // for it was refused while its CLI knew it.
@@ -531,6 +536,9 @@ export const adminOperations: ReadonlyArray<string> = [
   'web.revoke',
   'web.servers',
   'web.open',
+  // Calling a paired server with the token kept for it, and starting a thread there: the same reach as `web.open`.
+  'web.serverInvoke',
+  'web.serverStart',
   // The sign-in request family: listing asks who wants in (addresses and clients), approving signs a browser in as the
   // caller, denying refuses one. Never a client read (rule 11); `web.requestAccess`/`web.requestStatus` are pre-auth and
   // in no group at all.

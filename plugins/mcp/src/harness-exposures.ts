@@ -1280,6 +1280,35 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   // it is destructive and takes the input's own `confirm: true`.
   {
     _tag: 'Tool',
+    operation: 'workspaces.startOptions',
+    cli: { capabilities: ['tools', 'workspace'], path: ['workspaces', 'start-options'], flags: { project: 'project' } },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{project|default:(no workspace root)}\t{vcs|default:not a repository}\tnew threads: {mode}\tdefault base {base|default:none}',
+        'bases: {bases|join:, |default:none: threads work in the folder}',
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.startDefault',
+    cli: {
+      capabilities: ['tools', 'workspace'],
+      path: ['workspaces', 'start-default'],
+      positional: [{ field: 'mode' }],
+      flags: { project: 'project', base: 'base' },
+    },
+    render: { _tag: 'Text', lines: [{ status: 'new threads in {project}: {mode}[[ from {base}]].' }] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'workspaces.startThread',
+    cli: { capabilities: ['tools', 'workspace'], path: ['workspaces', 'start'], positional: [{ field: 'title' }], flags: { project: 'project', base: 'base' } },
+    render: { _tag: 'Text', lines: ['{thread.id}\t{thread.title}', 'workspace {workspace.path} · base {workspace.base}'] },
+  },
+  {
+    _tag: 'Tool',
     operation: 'workspaces.forgeInspection',
     cli: { capabilities: ['tools', 'workspace'], path: ['workspaces', 'forge'], positional: [threadArgument('thread')] },
     render: {

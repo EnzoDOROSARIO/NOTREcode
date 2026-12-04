@@ -359,6 +359,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "web.providers",
   "web.revoke",
   "web.search",
+  "web.serverStart",
   "web.servers",
   "web.sessions",
   "webmcp.page",
@@ -974,6 +975,7 @@ export interface ExposedOperations {
   readonly "web.providers": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<{ readonly id: string; readonly name: string; readonly operation: string; readonly configured: boolean; readonly setup: string }> }
   readonly "web.revoke": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly confirm: true }; readonly output: WebExtendOutput }
   readonly "web.search": { readonly kind: "query"; readonly input: { readonly query: string; readonly limit?: number; readonly provider?: string }; readonly output: { readonly query: string; readonly provider: string; readonly results: ReadonlyArray<{ readonly title: string; readonly url: string; readonly snippet: string; readonly publishedAt: string | null }>; readonly skipped: ReadonlyArray<{ readonly provider: string; readonly error: string }>; readonly untrusted: true } }
+  readonly "web.serverStart": { readonly kind: "mutation"; readonly input: { readonly server: string; readonly title: string; readonly text: string; readonly project?: string; readonly workspace?: { readonly base?: string } }; readonly output: { readonly thread: string; readonly link: string } }
   readonly "web.servers": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly servers: ReadonlyArray<{ readonly name: string; readonly url: string }> } }
   readonly "web.sessions": { readonly kind: "query"; readonly input: { readonly includeRevoked?: boolean }; readonly output: { readonly sessions: ReadonlyArray<WebExtendOutput> } }
   readonly "webmcp.page": { readonly kind: "query"; readonly input: { readonly origin: string }; readonly output: { readonly allowed: boolean; readonly reason: string; readonly operations: boolean; readonly pageActions: boolean; readonly reads: boolean; readonly surface: Surface; readonly origins: ReadonlyArray<string> } }

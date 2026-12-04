@@ -28,7 +28,9 @@ export {
   webRequestAccess,
   webRequestStatus,
   webRevoke,
+  webServerInvoke,
   webServers,
+  webServerStart,
   webSessions,
 } from './contracts.ts'
 export { type WebAppPluginOptions, webAppPlugin } from './plugin.ts'
