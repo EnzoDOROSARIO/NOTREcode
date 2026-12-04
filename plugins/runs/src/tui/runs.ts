@@ -1,5 +1,6 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { RunState, RunTimeline, RunStates } from '@maocode/runs/contracts'
+import { RunStateIcons } from '../state-icons.ts'
 import { Schema } from 'effect'
 
 /**
@@ -37,9 +38,6 @@ const Run = Schema.Struct({
 
 /** What a row's keys read: which run it is, the state the row answered with, and the thread whose card decides a wait. */
 const RowKey = Schema.Struct({ runId: Schema.String, state: Schema.String, threadId: Schema.NullOr(Schema.String) })
-
-/** Each state's one glyph, so a monochrome terminal reads where a run stands from the row itself. */
-const glyphs = { queued: '○', running: '●', waitingApproval: '◐', waiting: '◐', paused: '◐', completed: '✓', failed: '✗', cancelled: '✗' } as const
 
 /** The states nothing drives any more: a settled run takes no pause, no resume and no cancel. */
 
@@ -88,7 +86,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
     const sentence = doing(run)
     return {
       key: run.runId,
-      label: `${glyphs[run.state]} ${run.kind} · ${run.state}`,
+      label: `${RunStateIcons.icon(run.state)} ${run.kind} · ${run.state}`,
       detail: sentence === '' ? facts(run) : `${sentence} · ${facts(run)}`,
       data: { runId: run.runId, state: run.state, threadId: run.threadId },
     }

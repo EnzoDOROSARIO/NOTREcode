@@ -268,7 +268,7 @@ describe('the runs screen', () => {
         // updated run. Waiting for both keeps the wide frame below from catching the list before its re-read.
         const cancelled = yield* frameMatching(
           frames,
-          seen => inScreen(seen) && seen.text.includes('✗ fixture.hold · cancelled') && (rowsOf(seen)[0]?.label.includes('fixture.hold') ?? false),
+          seen => inScreen(seen) && seen.text.includes('· fixture.hold · cancelled') && (rowsOf(seen)[0]?.label.includes('fixture.hold') ?? false),
           'the cancelled run, re-read to the top of the list',
         )
         const cancelledRow = rowsOf(cancelled).find(row => row.label.includes('fixture.hold'))

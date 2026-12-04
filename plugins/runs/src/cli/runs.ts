@@ -3,23 +3,7 @@ import { presentation, type StatusRole } from '@maocode/cli-plugin/presentation'
 import { Effect, Schema, Stream } from 'effect'
 import { type RunDetail, type RunEvent, type RunEventBody, type RunState, runsCancel, runsGet, runsWatch, RunStates } from '../contracts.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
-
-/** What each run state means to a reader: settled well, settled badly, stopped on purpose, or still going. */
-const stateRoles = {
-  queued: 'info',
-  running: 'info',
-  waitingApproval: 'info',
-  waiting: 'info',
-  paused: 'info',
-  completed: 'ok',
-  failed: 'error',
-  cancelled: 'idle',
-} satisfies Record<RunState, StatusRole>
-
-const stateRole = (state: RunState): StatusRole => stateRoles[state]
-
-/** A state as a person reads it: its own word, with the glyph the shared vocabulary gives its role. */
-const stateLabel = (state: RunState) => presentation.statusLabel(stateRole(state), { word: state })
+import { RunStateIcons } from '../state-icons.ts'
 
 /** A stamp as a clock reads it, in this machine's zone: `18:29:27`. An ISO stamp is data, not a line a person reads. */
 const clockTime = (at: number) => {
@@ -29,7 +13,7 @@ const clockTime = (at: number) => {
 }
 
 /** The one glyph a state or an activity repeats, from the shared vocabulary: `✓`, `✗`, `·`, `›`. */
-const glyph = (role: StatusRole) => presentation.statusLabel(role, { word: '' }).trim()
+const glyph = (role: StatusRole) => presentation.statusGlyph(role)
 
 /** What an activity's status means: in flight, committed, failed, or committed from a `runs.skip` value. */
 const roles = { started: 'info', committed: 'ok', failed: 'error', skipped: 'idle' } satisfies Record<string, StatusRole>
@@ -77,7 +61,7 @@ export const followRun = (subject: Followed) => {
   }
 
   const settle = (entry: RunEvent, event: Extract<RunEventBody, { readonly _tag: 'Lifecycle' }>): ReadonlyArray<string> => {
-    const role: StatusRole = event.state === 'completed' ? 'ok' : event.state === 'cancelled' ? 'idle' : 'error'
+    const role = RunStateIcons.role(event.state)
     const reason = event.reason === null ? '' : ` · ${event.reason}`
     return [
       `${clockTime(entry.at)}  ${presentation.statusLabel(role, { word: event.state })}${reason} in ${TextKit.duration({ millis: entry.at - subject.createdAt })}`,
@@ -116,7 +100,7 @@ export const followRun = (subject: Followed) => {
     opened = true
     const parts = [`run ${subject.runId.slice(0, 8)}`, subject.kind]
     if (subject.threadId !== null) parts.push(`thread ${subject.threadId.slice(0, 8)}`)
-    if (subject.state !== undefined) parts.push(stateLabel(subject.state))
+    if (subject.state !== undefined) parts.push(RunStateIcons.label(subject.state))
     return [parts.join(' · ')]
   }
 
@@ -201,7 +185,7 @@ const follow = (options: { readonly after: number | undefined; readonly runId: s
       Effect.forEach(opening, line => out.line(line), { discard: true }),
     )
     // A run that already ended has no changes left to stream: its header said where it stands, and the follow is over.
-    if (RunStates.isTerminal(detail.state)) return yield* out.status(`followed ${detail.runId.slice(0, 8)} to ${stateLabel(detail.state)}`)
+    if (RunStates.isTerminal(detail.state)) return yield* out.status(`followed ${detail.runId.slice(0, 8)} to ${RunStateIcons.label(detail.state)}`)
     let ended: RunState = detail.state
     yield* caller.stream(runsWatch, { runId: detail.runId, ...(options.after === undefined ? { fromNow: true } : { after: options.after }) }).pipe(
       Stream.filter(entry => entry.event._tag === 'Lifecycle'),
@@ -217,7 +201,7 @@ const follow = (options: { readonly after: number | undefined; readonly runId: s
         }),
       ),
     )
-    yield* out.status(`followed ${detail.runId.slice(0, 8)} to ${stateLabel(ended)}`)
+    yield* out.status(`followed ${detail.runId.slice(0, 8)} to ${RunStateIcons.label(ended)}`)
   })
 
 export const runsFollowCommand = defineCliCommand({
@@ -243,7 +227,7 @@ const stop = (options: { readonly runId: string; readonly yes: boolean }) =>
     const detail = yield* caller.invoke(runsGet, { runId: options.runId })
     const short = detail.runId.slice(0, 8)
     const answer = (stopped: boolean) => ({ runId: detail.runId, state: detail.state, stopped })
-    if (RunStates.isTerminal(detail.state)) return yield* render(answer(false), out.line(`nothing to stop: run ${short} ${stateLabel(detail.state)}`))
+    if (RunStates.isTerminal(detail.state)) return yield* render(answer(false), out.line(`nothing to stop: run ${short} ${RunStateIcons.label(detail.state)}`))
     const accepted = yield* ask({
       yes: options.yes,
       question: `Stop run ${short} (${detail.kind}, ${detail.state})?`,
@@ -255,7 +239,10 @@ const stop = (options: { readonly runId: string; readonly yes: boolean }) =>
     if (!accepted)
       return yield* failure(`run ${short} was not stopped`, `Nothing changed; it is still ${detail.state}. Run the command again when you want it gone.`)
     const signalled = yield* caller.invoke(runsCancel, { runId: detail.runId, reason: 'stopped with mao runs stop' })
-    yield* render({ runId: detail.runId, state: signalled.run.state, stopped: true }, out.line(`stopped run ${short} ${stateLabel(signalled.run.state)}`))
+    yield* render(
+      { runId: detail.runId, state: signalled.run.state, stopped: true },
+      out.line(`stopped run ${short} ${RunStateIcons.label(signalled.run.state)}`),
+    )
   })
 
 export const runsStopCommand = defineCliCommand({

@@ -6,7 +6,7 @@ error: the run needs approval for a tool call (The agent wants to run shell.run 
 hint: Opt in explicitly: re-run with --permission-mode auto-edit (file edits run, shell still asks) or --yes (approves every call of this run); keep it for this thread's later turns with `mao config set approvals.mode auto-edit --thread <thread>`; approve this parked call with `mao runs approve <run>`.
 
 $ MAOCODE_HOME=<scratch> mao runs follow <run>
-run <run> · agent.turn · thread <thread> · › waitingApproval
+run <run> · agent.turn · thread <thread> · ◐ waitingApproval
 <clock>  running
 <clock>  ✓ completed in <took>
 

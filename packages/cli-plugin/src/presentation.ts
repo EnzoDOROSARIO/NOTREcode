@@ -40,7 +40,7 @@ export interface ErrorBlock {
 }
 
 /** What a state means, never how it looks: the word carries the meaning and the glyph and colour only repeat it. */
-export type StatusRole = 'ok' | 'warning' | 'error' | 'info' | 'idle'
+export type StatusRole = 'ok' | 'warning' | 'error' | 'info' | 'idle' | 'running' | 'waiting'
 
 interface StatusLabelOptions {
   /** Default on: `✓ ok`. A surface with no room for a glyph reads `ok`. */
@@ -188,9 +188,12 @@ const keyValues = (rows: ReadonlyArray<KeyValue>, options: KeyValueOptions = {})
   return lines
 }
 
-const glyphs = { ok: '✓', warning: '!', error: '✗', info: '›', idle: '·' } satisfies Record<StatusRole, string>
+const glyphs = { ok: '✓', warning: '!', error: '✗', info: '›', idle: '·', running: '●', waiting: '◐' } satisfies Record<StatusRole, string>
 
-const colors = { ok: 32, warning: 33, error: 31, info: 36, idle: 2 } satisfies Record<StatusRole, number>
+const colors = { ok: 32, warning: 33, error: 31, info: 36, idle: 2, running: 36, waiting: 33 } satisfies Record<StatusRole, number>
+
+/** The glyph alone, for a row that prints the word elsewhere. */
+const statusGlyph = (role: StatusRole): string => glyphs[role]
 
 /**
  * One state as a person reads it: a visible word, and the glyph and colour that repeat it. Every surface gets the word,
@@ -214,4 +217,4 @@ const emptyState = (state: EmptyState): ReadonlyArray<string> => {
  */
 const errorBlock = (error: ErrorBlock): ReadonlyArray<string> => [`error: ${error.message}`, `hint: ${error.hint}`]
 
-export const presentation = { cellWidth, emptyState, errorBlock, keyValues, statusLabel }
+export const presentation = { cellWidth, emptyState, errorBlock, keyValues, statusGlyph, statusLabel }
