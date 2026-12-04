@@ -75,7 +75,7 @@ an id `area.verb` cannot carry a capital, and two names for one action is how a 
 `page.wait` waits on). Landing both as `revision` read as one number in one JSON object, and a driver that compared the
 render clock with a frame revision would wait for an update that had already happened. The render counter is
 `renderRevision` in `page.state`, in `PageAccessibilitySnapshot`, in `page.wait`'s input and answer, and in every doc;
-`frame.revision` keeps its name. `page.wait` still takes its old `after` field for one release, said in its description.
+`frame.revision` keeps its name. `page.wait`'s old `after` field was removed on 2026-12-04 (pre-release rule: no aliases).
 Tests: `plugins/webmcp/test/reads.test.ts` (`the render counter a page answers`), `apps/web/test/page-reads.system.test.ts`.
 
 ## The binding table

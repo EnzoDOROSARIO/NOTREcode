@@ -113,7 +113,9 @@ describe('webmcp page reads: what the page shows, read back as bounded data', ()
             const created = yield* call('threads.create', { title: `Waited ${viewport.name}` })
             assert.isFalse(created.isError)
             // The old field name still works for one release: a caller sending `after` waits the same way.
-            const landed = Schema.decodeUnknownSync(Waited)((yield* call('page.wait', { after: before.renderRevision, timeoutMs: 5_000 })).structuredContent)
+            const landed = Schema.decodeUnknownSync(Waited)(
+              (yield* call('page.wait', { renderRevision: before.renderRevision, timeoutMs: 5_000 })).structuredContent,
+            )
             assert.isTrue(landed.waited, 'the shell applied the new thread after the call answered')
             assert.isAbove(landed.renderRevision, before.renderRevision)
 

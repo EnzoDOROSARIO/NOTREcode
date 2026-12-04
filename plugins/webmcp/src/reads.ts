@@ -413,7 +413,6 @@ const accessibilitySnapshotTool = (page: ReadsPage): ModelContextTool =>
  */
 const pageWaitInput = Schema.Struct({
   renderRevision: Schema.optionalKey(Schema.Number),
-  after: Schema.optionalKey(Schema.Number),
   timeoutMs: Schema.optionalKey(Schema.Number),
 })
 
@@ -421,19 +420,18 @@ const waitTool = (page: ReadsPage): ModelContextTool => ({
   name: `${pageToolPrefix}wait`,
   title: 'Wait for the page to move past a render revision',
   description:
-    'Waits until the page rendered something after `renderRevision` (the `renderRevision` of a previous `page.state`, page action or read answer), up to `timeoutMs` (default 5000, at most 10000), then answers the state and the render revision reached. Use it instead of sleeping: `waited: false` means the bound passed with no render. `after` is deprecated: it is the old name for `renderRevision` and still accepted for one release; send `renderRevision`. The frame’s own `revision` counts applied commands, not renders, so it is not a value to pass here.',
+    'Waits until the page rendered something after `renderRevision` (the `renderRevision` of a previous `page.state`, page action or read answer), up to `timeoutMs` (default 5000, at most 10000), then answers the state and the render revision reached. Use it instead of sleeping: `waited: false` means the bound passed with no render. The frame’s own `revision` counts applied commands, not renders, so it is not a value to pass here.',
   inputSchema: {
     type: 'object',
     properties: {
       renderRevision: { type: 'integer', minimum: 0, description: 'The render revision a previous answer reported.' },
-      after: { type: 'integer', minimum: 0, description: 'Deprecated: the old name for `renderRevision`, accepted for one release.' },
       timeoutMs: { type: 'integer', minimum: 0, maximum: 10_000 },
     },
   },
   annotations: { readOnlyHint: true, consequentialHint: false },
   execute: input => {
     const fields: typeof pageWaitInput.Type = Schema.decodeUnknownOption(pageWaitInput)(input).pipe(Option.getOrElse(() => ({})))
-    const asked = fields.renderRevision ?? fields.after
+    const asked = fields.renderRevision
     const after = asked !== undefined && Number.isInteger(asked) && asked >= 0 ? asked : page.renderRevision()
     const timeoutMs = fields.timeoutMs !== undefined && Number.isInteger(fields.timeoutMs) ? Math.min(Math.max(fields.timeoutMs, 0), 10_000) : 5_000
     return page.wait({ after, timeoutMs }).then(waited => answer({ ...waited, state: page.state() }))

@@ -208,13 +208,13 @@ describe('the render counter a page answers', () => {
     assert.notProperty(answered.structuredContent ?? {}, 'revision')
   })
 
-  it('still takes the old field, deprecated for one release, and says so', async () => {
+  it('takes no other name for the render revision', async () => {
     const { reads, waits } = pageAt({ revision: 5, waited: 9 })
     const wait = toolNamed(reads, 'page.wait')
-    assert.include(wait.description, 'deprecated', 'the description names the old field as the deprecated one')
-    const answered = await wait.execute({ after: 5 })
-    assert.deepStrictEqual(waits, [{ after: 5, timeoutMs: 5000 }])
-    assert.strictEqual(answered.structuredContent?.waited, true)
+    assert.notInclude(wait.description, '`after`')
+    assert.notInclude(JSON.stringify(wait.inputSchema), '"after"')
+    await wait.execute({ after: 2 })
+    assert.deepStrictEqual(waits, [{ after: 5, timeoutMs: 5000 }], 'an unknown field waits past the current render')
   })
 
   it('is the number accessibilityOf reports with the nodes it read', () => {
