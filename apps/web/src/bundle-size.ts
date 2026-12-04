@@ -525,7 +525,11 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * 314 484 B gz on this Mac. The theme reads it before the first paint, so it cannot be lazy; `Stream.share` measured
  * 316 925 and was replaced by a refcount over the `SubscriptionRef` the client already ships.
  */
-export const webBudgets = { entryGzipBytes: 58_050, initialGzipBytes: 314_500 } as const
+/*
+ * Entry 58 050 → 58 150 on 2026-12-04: the same sources build to 58 009 B gz on this Mac and 58 113 on the Linux test host
+ * (cachyos, as CI), so the Mac number alone left the Linux build over. Initial measured 314 497 here, 314 371 there.
+ */
+export const webBudgets = { entryGzipBytes: 58_150, initialGzipBytes: 314_500 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
