@@ -22,7 +22,7 @@ import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { SettingsGroups } from '../settings-groups.ts'
-import { fieldId, shapeControl } from './setting-controls.ts'
+import { descriptionNodes, fieldId, shapeControl } from './setting-controls.ts'
 import { type Shape, SettingShape } from './setting-shape.ts'
 
 const { applyAt, invalidText, isWide, omitIn, parseText, problemOf, at: shapeAt, of: shapeOf } = SettingShape
@@ -531,7 +531,12 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
           .attr('for', fieldId(info.key))
           .attr('title', info.key)
           .children(label ?? SettingsGroups.labelOf(info.key)),
-        info.description === '' ? [] : h.span.class(styles.description).children(info.description),
+        info.description === ''
+          ? []
+          : h.span
+              .class(styles.description)
+              .attr('data-setting-description', info.key)
+              .children(...descriptionNodes(h, info.description)),
         info.deprecated === undefined
           ? []
           : h.span.class(styles.deprecated).attr('data-setting-deprecated', info.key).children(deprecationText(info.deprecated)),
@@ -874,7 +879,7 @@ export const ConfigNoDeps = ConfigDef.make({
                 .attr('id', `config-group-${group.plugin.id}-count`)
                 .children(`${group.rows.length} ${group.rows.length === 1 ? 'setting' : 'settings'}`),
             ),
-            group.plugin.description === '' ? [] : h.span.class(styles.groupDescription).children(group.plugin.description),
+            group.plugin.description === '' ? [] : h.span.class(styles.groupDescription).children(...descriptionNodes(h, group.plugin.description)),
           )
           return h.section
             .key(group.plugin.id)

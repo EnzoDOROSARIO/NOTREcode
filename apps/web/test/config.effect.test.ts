@@ -370,6 +370,28 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: a description draws its `code` as code, never as backticks (r14-img5)', () =>
+    Effect.gen(function* () {
+      const writes = info({
+        key: 'x.writes',
+        description: 'Writes: `ask` (default) asks; `guards` does not.',
+        jsonSchema: jsonOf(Schema.Struct({ http: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Serves `/mcp`.' })) })),
+      })
+      const described = (key: string) => Locator.attr('data-setting-description', key)
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      s.resolve(LoadConfig, loaded({ infos: [writes], values: [setting({ key: 'x.writes', value: {} })] }))
+        .click(Locator.attr('id', 'config-group-x'))
+        .expect(described('x.writes'))
+        .toHaveText('Writes: ask (default) asks; guards does not.')
+        .expect(Locator.inside(described('x.writes'), Locator.tag('code')))
+        .toHaveCount(2)
+        .expect(described('x.writes/http'))
+        .toHaveText('Serves /mcp.')
+        .expect(Locator.inside(described('x.writes/http'), Locator.tag('code')))
+        .toHaveText('/mcp')
+    }),
+  )
+
   it.effect('scene: a deprecated setting says since when, what replaces it and why', () =>
     Effect.gen(function* () {
       const deprecated = info({

@@ -62,6 +62,16 @@ const boundsText = (shape: Extract<Shape, { readonly kind: 'number' }>) => {
   return ''
 }
 
+/**
+ * A setting's description with its `code` drawn as code (VS Code's settings editor renders the same Markdown): a
+ * description names values and keys, and a backtick is markup a person should never read.
+ */
+export const descriptionNodes = <Msg>(h: Html.H<Msg>, text: string) =>
+  text
+    .split(/(`[^`]+`)/u)
+    .filter(piece => piece !== '')
+    .map(piece => (piece.length > 2 && piece.startsWith('`') && piece.endsWith('`') ? h.code.class(styles.code).children(piece.slice(1, -1)) : piece))
+
 /** An optional value's way back to its default, offered first: picking it takes the value out, so the plugin or the Schema decides again. */
 const unsetOption = { value: '', label: 'Default' }
 
@@ -298,7 +308,12 @@ const objectView = <Msg>(
                 .attr('title', field.name)
                 .children(
                   h.span.class(styles.subName).children(field.title === '' ? SettingsGroups.labelOf(field.name) : field.title),
-                  field.description === '' ? [] : h.span.class(styles.subDescription).children(field.description),
+                  field.description === ''
+                    ? []
+                    : h.span
+                        .class(styles.subDescription)
+                        .attr('data-setting-description', `${context.key}/${[...path, field.name].join('/')}`)
+                        .children(...descriptionNodes(h, field.description)),
                 ),
               control(context, field.shape, [...path, field.name], `${label} ${field.name}`, !field.required),
             ),

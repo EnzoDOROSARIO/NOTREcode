@@ -130,6 +130,7 @@ export const styles = {
   subLabel: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, fontSize: 'sm' }),
   subName: css.class({ fontSize: 'sm', overflowWrap: 'anywhere' }),
   subDescription: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  code: css.class({ paddingInline: 0.5, borderRadius: 'xs', backgroundColor: 'bg-muted', color: 'fg', fontFamily: 'mono', fontSize: 'code' }),
   list: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, padding: 0, listStyle: 'none' }),
   item: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }),
   key: css.class(fieldBase, { flex: '0 1 160px', fontFamily: 'mono', fontSize: 'sm' }),
