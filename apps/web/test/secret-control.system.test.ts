@@ -53,6 +53,10 @@ describe('secret:ALIAS fields and Settings › Secrets (owner r18 #4-5)', () => 
             yield* settingsTab(page, 'Runtime')
             const tokens = dialog.locator('[data-key="server.tokens"]')
             yield* Effect.promise(() => tokens.waitFor({ timeout: 30_000 }))
+            // A nested field's name reads as a word, never one letter per line beside a wide control (r18 picker shot).
+            const label = tokens.locator('label[title="token"]').first()
+            const box = yield* Effect.promise(() => label.boundingBox())
+            assert.isTrue(box !== null && box.height < 32, `the Token label is one line (${box?.width}×${box?.height})`)
             const trigger = tokens.locator('[data-secret-control]').first()
             yield* Effect.promise(() => trigger.waitFor({ timeout: 30_000 }))
             yield* Effect.promise(() => trigger.scrollIntoViewIfNeeded())
