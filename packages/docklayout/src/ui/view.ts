@@ -364,7 +364,8 @@ const styles = {
     '&[aria-selected="false"]': { justifyContent: 'center', minWidth: '44px', paddingInline: 0 },
   }),
   switchLead: css.class({ display: 'flex', alignItems: 'center', flex: '0 0 auto' }),
-  switchMore: css.class({ position: 'relative' }),
+  // The phone switcher's + is a touch target like the switcher's tabs (the rail's own + is a 28 px desktop control).
+  switchMore: css.class({ position: 'relative', '& [data-wb-rail-add]': { minWidth: '44px', minHeight: '44px' } }),
   phoneBody: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflow: 'auto' }),
   zen: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflow: 'auto' }),
   // Its own bar, in flow: an overlay in a corner would cover the shell's own controls there (the palette button).

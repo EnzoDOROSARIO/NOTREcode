@@ -90,7 +90,8 @@ const styles = {
     '&[aria-pressed="true"]': { backgroundColor: 'bg-raised', color: 'fg', fontWeight: 'semibold' },
     phone: { height: '40px' },
   }),
-  originCount: css.class({ color: 'fg-subtle', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
+  // `fg-muted`: the subtle tone reads 4.2:1 on the pressed segment's fill, under the 4.5:1 the redesign test holds.
+  originCount: css.class({ color: 'fg-muted', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
   empty: css.class({ margin: 0, paddingInline: 1, color: 'fg-subtle', fontSize: 'sm' }),
   tablist: css.class({ display: 'flex', flexDirection: 'column', gap: 2 }),
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
