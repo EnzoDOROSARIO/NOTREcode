@@ -891,11 +891,11 @@ const folderChip = <M>(
   { panel, seat, toThreadView }: { readonly panel: string; readonly seat: string; readonly toThreadView: (message: ThreadViewMessage) => M },
 ) =>
   h.span
-    .key(`folder:${panel}:${model.threadView.threadId}:${model.threadView.start.host}`)
+    .key(`folder:${panel}:${model.threadView.threadId}:${model.threadView.start.host}:${model.threadView.folderSet}`)
     .class(seat)
     .children(
       ProjectPicker(h, {
-        key: `folder:${panel}:${model.threadView.threadId}:${model.threadView.start.host}`,
+        key: `folder:${panel}:${model.threadView.threadId}:${model.threadView.start.host}:${model.threadView.folderSet}`,
         props: {
           id: scopedId('thread-folder'),
           mode: 'choose',
@@ -903,7 +903,15 @@ const folderChip = <M>(
           threadId: model.threadView.threadId,
           host: model.threadView.start.host,
         },
-        onEmit: event => (event._tag === 'Chose' ? toThreadView(ThreadViewMessage.ChoseFolder({ project: event.project })) : undefined),
+        // A new thread picks where it will run; a plain chat gets the folder it needs (`threads.setProject`).
+        onEmit: event =>
+          event._tag !== 'Chose'
+            ? undefined
+            : toThreadView(
+                model.threadView.threadId === ''
+                  ? ThreadViewMessage.ChoseFolder({ project: event.project })
+                  : ThreadViewMessage.SetFolder({ project: event.project }),
+              ),
       }),
     )
 

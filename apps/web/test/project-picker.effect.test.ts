@@ -47,7 +47,7 @@ describe('the folder picker', () => {
     }),
   )
 
-  it.effect('the folder chip: a known project or the server folder is chosen at once; a refused add says why and stays open', () =>
+  it.effect('the folder chip: a known project or no folder (a plain chat) is chosen at once; a refused add says why and stays open', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(ProjectPickerNoDeps, { id: 'thread-folder', mode: 'choose', project: '', threadId: '' })
       const known = { path: `${home}/dev/acme-app`, name: 'acme-app', addedAt: 1, lastUsedAt: 1, threads: 0 }
@@ -59,7 +59,7 @@ describe('the folder picker', () => {
       s.send(PickerMessage.Toggled({ open: true }))
         .expectExact(LoadProjects.make({ host: '' }))
         .resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: `${home}/srv`, home }))
-      s.send(PickerMessage.Picked({ value: 'server' })).emitted(ProjectPickerEvents.Chose({ project: '' }))
+      s.send(PickerMessage.Picked({ value: 'none' })).emitted(ProjectPickerEvents.Chose({ project: '' }))
       s.send(PickerMessage.Toggled({ open: true }))
         .expectExact(LoadProjects.make({ host: '' }))
         .resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: `${home}/srv`, home }))

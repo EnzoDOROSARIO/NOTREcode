@@ -79,6 +79,9 @@ const specs = {
   // The new-thread page's start bar: its `where` and `host` rows.
   'composer.where': { affects: [`items.${WebItems.where}`] },
   'composer.host': { affects: [`items.${WebItems.host}`, `items.${WebItems.folder}`] },
+  // A plain chat's folder (threads.setProject): the thread's own folder chip reads the thread again.
+  'thread.folder': { affects: ['thread.folder'], when: focused },
+  'thread.folder.pick': { affects: [Overlays], when: focused },
   'settings.open': { affects: [Overlays] },
   // The rail foot's launchers (`shell.rail-foot`): the browser's install prompt, the WebMCP strip.
   'app.install': { affects: ['install'] },

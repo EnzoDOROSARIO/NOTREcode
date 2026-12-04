@@ -44,6 +44,11 @@ export const Thread = Schema.Struct({
   forkedFrom: Schema.NullOr(ThreadFork),
   /** Set on a thread made by `threads.import`; null otherwise. */
   importedFrom: Schema.NullOr(ThreadImport),
+  /**
+   * `none`: a plain chat started with no folder (`threads.create` with `folder: "none"`). Its file and shell tools ask for
+   * one (`threads.setProject`) instead of working in the server's own folder. Absent for every other thread.
+   */
+  folder: Schema.optionalKey(Schema.Literal('none')),
 })
 export type Thread = typeof Thread.Type
 
@@ -149,6 +154,12 @@ export const threadsCreate = defineOperation({
       Schema.String.annotate({
         description:
           'The project to record: an absolute path on the machine that records the thread (it must exist there), or a label. Omit it for the server’s own project.',
+      }),
+    ),
+    folder: Schema.optionalKey(
+      Schema.Literal('none').annotate({
+        description:
+          'Start a plain chat with no folder: its file and shell tools ask for one (threads.setProject) instead of using the server’s own folder. Ignored when `project` is given.',
       }),
     ),
     notifyCreator: Schema.optionalKey(
@@ -413,6 +424,19 @@ export const threadsRename = defineOperation({
   error: WriteError,
 })
 
+export const threadsSetProject = defineOperation({
+  id: 'threads.setProject',
+  kind: 'mutation',
+  description:
+    'Give a thread that has no folder yet (a plain chat) the folder its tools and workspace work in, without starting over: an absolute path on the machine that records the thread, checked as `threads.create` checks it. A thread that already works in a folder never moves. Runs only when the user asked.',
+  input: Schema.Struct({
+    thread: Schema.String.annotate({ description: 'Thread id, as `mao threads list` prints it.' }),
+    project: Schema.Trimmed.check(Schema.isNonEmpty()).annotate({ description: 'Absolute path of the folder on the machine that records the thread.' }),
+  }),
+  output: Thread,
+  error: Schema.Union([ThreadNotFound, ThreadArchived, ThreadsStorageFailure, ThreadProjectUnavailable]),
+})
+
 export const threadsArchive = defineOperation({
   id: 'threads.archive',
   kind: 'mutation',
@@ -646,6 +670,7 @@ export const operations = [
   threadsModel,
   threadsDiff,
   threadsRename,
+  threadsSetProject,
   threadsArchive,
   threadsUnarchive,
   threadsPurgeable,

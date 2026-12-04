@@ -153,15 +153,21 @@ export const makeRecorder = (deps: RecorderDeps) => {
         return checkpoint
       }
 
-      const root = yield* Effect.option(kernel.invoke(workspaceRoot, {}))
-      if (Option.isNone(root)) return yield* noRoot(input.threadId)
-      const tree = yield* captureTree(deps.blobs, root.value.root)
+      // A plain chat has no folder to cover (the threads plugin refuses its root): the refusal says so, never the server's.
+      const root = yield* kernel
+        .invoke(workspaceRoot, {})
+        .pipe(
+          Effect.mapError(error =>
+            error._tag === 'OperationDenied' ? new CheckpointWorkspaceUnavailable({ threadId: input.threadId, hint: error.reason }) : noRoot(input.threadId),
+          ),
+        )
+      const tree = yield* captureTree(deps.blobs, root.root)
       const checkpoint: Checkpoint = {
         ...base,
         kind: 'blobs',
         repos: [],
         project: null,
-        workspacePath: root.value.root,
+        workspacePath: root.root,
         jjOperationId: null,
         jjChangeId: null,
         jjCommitId: null,

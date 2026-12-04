@@ -81,6 +81,7 @@ describe('toolsCoreFsPlugin', () => {
           './notification': './src/notification.ts',
           './ui/approval-mode': './src/ui/approval-mode.ts',
           './ui/tool-body': './src/ui/tool-body.ts',
+          './ui/folder-ask': './src/ui/folder-ask.ts',
           './patch': './src/patch.ts',
           './sandbox-settings': './src/sandbox-settings.ts',
           './workspace': './src/workspace.ts',

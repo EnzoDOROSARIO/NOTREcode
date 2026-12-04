@@ -100,6 +100,12 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Tool',
+    operation: 'threads.setProject',
+    cli: { capabilities: [], path: ['threads', 'set-project'], positional: [threadArgument('thread'), 'project'] },
+    render: { _tag: 'Text', lines: ['{id}\t{project}'] },
+  },
+  {
+    _tag: 'Tool',
     operation: 'threads.archive',
     cli: { capabilities: [], positional: [threadArgument('thread')] },
     render: { _tag: 'Text', lines: ['archived {id}[[ since {archivedAt|time}]]\t{title}'] },

@@ -179,6 +179,9 @@ describe('the web command catalog', () => {
       'tab.pin',
       'tab.rename',
       'thread.copy',
+      // A plain chat's folder, picked once it needs one: it sends nothing.
+      'thread.folder',
+      'thread.folder.pick',
       'thread.holds',
       'thread.image.close',
       // An image's menu: Copy image and Download; Show in Finder opens a window on the server's screen, a person's choice.

@@ -62,11 +62,14 @@ export class LoadOptions extends Command.Service<LoadOptions>()('start-bar/Optio
     Effect.gen(function* () {
       const client = yield* KernelClient
       return ({ project, host }) =>
-        HostCall.call(client, { host, operation: 'workspaces.startOptions', input: project === '' ? {} : { project } }).pipe(
-          Effect.flatMap(decodeOptions),
-          Effect.map(options => StartBarMessage.LoadedOptions({ options })),
-          Effect.orElseSucceed(() => StartBarMessage.LoadedOptions({ options: null })),
-        )
+        // No folder is a plain chat: nothing to start a workspace from, and never the server's own folder.
+        project === ''
+          ? Effect.succeed(StartBarMessage.LoadedOptions({ options: null }))
+          : HostCall.call(client, { host, operation: 'workspaces.startOptions', input: { project } }).pipe(
+              Effect.flatMap(decodeOptions),
+              Effect.map(options => StartBarMessage.LoadedOptions({ options })),
+              Effect.orElseSucceed(() => StartBarMessage.LoadedOptions({ options: null })),
+            )
     }),
   )
 }
@@ -102,30 +105,6 @@ export class Remember extends Command.Service<Remember>()('start-bar/Remember', 
     }),
   )
 }
-
-const branchMask = css.class({
-  display: 'inline-flex',
-  flex: 'none',
-  width: '16px',
-  height: '16px',
-  backgroundColor: 'currentColor',
-  maskRepeat: 'no-repeat',
-  maskPosition: 'center',
-  maskSize: 'contain',
-  maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='6' cy='5' r='2'/%3E%3Ccircle cx='6' cy='19' r='2'/%3E%3Ccircle cx='18' cy='8' r='2'/%3E%3Cpath d='M6 7v10M18 10c0 4-6 3-11 7'/%3E%3C/svg%3E")`,
-})
-
-const hostMask = css.class({
-  display: 'inline-flex',
-  flex: 'none',
-  width: '16px',
-  height: '16px',
-  backgroundColor: 'currentColor',
-  maskRepeat: 'no-repeat',
-  maskPosition: 'center',
-  maskSize: 'contain',
-  maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='12' rx='2'/%3E%3Cpath d='M8 20h8M12 16v4'/%3E%3C/svg%3E")`,
-})
 
 const styles = {
   // Its chips are the start row's own items: the row wraps or scrolls them with the folder chip.
@@ -342,7 +321,7 @@ export const StartBarNoDeps = StartBarDef.make({
             .attr('data-tip', 'Not a repository: the thread works in the folder')
             .attr('data-tip-side', 'top')
             .class(classes(styles.chip, styles.quiet))
-            .children(h.span.class(branchMask).attr('aria-hidden', 'true'), h.span.class(truncate).children('In the folder'))
+            .children(h.span.class(iconMasks.branch).attr('aria-hidden', 'true'), h.span.class(truncate).children('In the folder'))
         : Combobox(h, {
             key: 'start-where',
             props: {
@@ -381,7 +360,7 @@ export const StartBarNoDeps = StartBarDef.make({
                   .attr('data-tip-side', 'top')
                   .class(styles.chip)
                   .children(
-                    h.span.class(branchMask).attr('aria-hidden', 'true'),
+                    h.span.class(iconMasks.branch).attr('aria-hidden', 'true'),
                     h.span.class(truncate).children(whereLabel),
                     h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
                   ),
@@ -441,7 +420,7 @@ export const StartBarNoDeps = StartBarDef.make({
             .attr('data-tip-side', 'top')
             .class(styles.chip)
             .children(
-              h.span.class(hostMask).attr('aria-hidden', 'true'),
+              h.span.class(iconMasks.monitor).attr('aria-hidden', 'true'),
               h.span.class(truncate).children(hostLabel),
               h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
             ),

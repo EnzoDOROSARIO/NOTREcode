@@ -20,6 +20,10 @@ export type StartedThread =
   | { readonly _tag: 'here'; readonly threadId: string; readonly title: string }
   | { readonly _tag: 'elsewhere'; readonly threadId: string; readonly link: string }
 
+/** A plain chat's folder, picked once it needs one (`threads.setProject`). */
+export const setFolder = (client: typeof KernelClient.Service, request: { readonly threadId: string; readonly project: string }) =>
+  client.invokeById('threads.setProject', { thread: request.threadId, project: request.project })
+
 export const startThread = (
   client: typeof KernelClient.Service,
   request: {

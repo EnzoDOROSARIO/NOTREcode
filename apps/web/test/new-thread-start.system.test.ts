@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@maocode/kernel-test/child'
 import { Effect, FileSystem, Path, Schema } from 'effect'
+import { openFolds } from './fixtures/folds.ts'
 import { fill, maoCli, openSession, platform, press, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
@@ -64,16 +65,20 @@ describe('web: where a new thread works', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const { project, server } = yield* makeFolders
-          const session = yield* openSession(JSON.stringify([{ text: ['Working in the worktree.'] }]), { devArgs: ['--project', server, '--core-tools'] })
+          const session = yield* openSession(JSON.stringify([{ text: ['Working in the worktree.'] }]), {
+            devArgs: ['--project', server, '--core-tools'],
+            lastFolder: '',
+          })
           if (globalThis.process?.env.MAOCODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r13'), { recursive: true })
           yield* maoCli(session.home, ['projects', 'add', project])
           const page = yield* session.openAt(desktop, '/?view=threads')
           yield* seeAttached(page, '#connection[data-status="connected"]')
 
-          // The empty page offers the three choices under the composer.
+          // The empty page offers the three choices under the composer, and assumes no folder: not the server's own.
           const row = '[data-part="start-bar-row"]'
           yield* seeVisible(page, `${row} [data-project-chip]`, 15_000)
+          yield* seeText(page, row, 'No folder')
           yield* seeText(page, row, 'In the folder')
           yield* seeText(page, row, 'This machine')
           yield* session.paths.shoot(page, 'new-thread-r13/desktop-01-empty-page.png')
@@ -122,13 +127,63 @@ describe('web: where a new thread works', () => {
     )
 
     it.effect(
+      "a plain chat's first file tool asks for a folder, and Pick a folder gives it one without starting over",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const { project, server } = yield* makeFolders
+          const turns = [
+            { toolCalls: [{ id: 'c1', name: 'fs_read', params: { path: 'README.md' } }] },
+            { text: ['I need a folder for that.'] },
+            { toolCalls: [{ id: 'c2', name: 'fs_read', params: { path: 'README.md' } }] },
+            { text: ['Read the readme.'] },
+          ]
+          const session = yield* openSession(JSON.stringify(turns), { devArgs: ['--project', server, '--core-tools'], lastFolder: '' })
+          if (globalThis.process?.env.MAOCODE_SCREENSHOTS === '1')
+            yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r13'), { recursive: true })
+          yield* maoCli(session.home, ['projects', 'add', project])
+          const page = yield* session.openAt(desktop, '/?view=threads')
+          yield* seeAttached(page, '#connection[data-status="connected"]')
+          yield* seeText(page, '[data-part="start-bar-row"]', 'No folder')
+          yield* fill(page, '#message-draft', 'What does the readme say?')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* seeText(page, '#messages', 'I need a folder for that.')
+          const threads = Schema.decodeUnknownSync(Threads)(JSON.parse(yield* maoCli(session.home, ['threads', 'list', '--json'])))
+          const thread = threads.threads[0]
+          assert.isDefined(thread)
+          assert.isNull(thread?.project ?? null, 'a plain chat records no folder, not the server’s own')
+          // The tool's answer names the way out: the thread's own folder chip, the page command and the CLI.
+          yield* openFolds(page)
+          yield* Effect.promise(() => page.locator('[data-part="tool-head"]').first().click())
+          yield* seeText(page, '[data-tool-body="fs.read"]', 'Pick a folder for this thread')
+          // Pick a folder: the refused row's button opens the thread's folder picker (threads.setProject), and the next
+          // turn reads the file there.
+          yield* seeVisible(page, '#composer-card [aria-label="Pick a folder for this thread"]', 10_000)
+          yield* seeVisible(page, '[data-folder-ask]', 10_000)
+          yield* session.paths.shoot(page, 'new-thread-r13/desktop-04-plain-chat-pick-folder.png')
+          yield* Effect.promise(() => page.locator('[data-folder-ask]').first().click())
+          yield* Effect.promise(() => page.locator(`[data-folder-option="pick:${project}"]`).click())
+          yield* seeVisible(page, `#composer-card [data-project-chip="${project}"]`, 10_000)
+          const after = Schema.decodeUnknownSync(Threads)(JSON.parse(yield* maoCli(session.home, ['threads', 'list', '--json'])))
+          assert.strictEqual(after.threads.find(entry => entry.id === thread?.id)?.project, project, 'the same thread now works in the folder')
+          yield* fill(page, '#message-draft', 'Now read it')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* seeText(page, '#messages', 'Read the readme.')
+          assert.deepStrictEqual(session.pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: one dev process, Chromium, two scripted turns with tool calls and three CLI calls.
+      120_000,
+    )
+
+    it.effect(
       'on a phone the start bar sits under the composer and its menus are bottom sheets',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const { project, server } = yield* makeFolders
-          const session = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { devArgs: ['--project', server, '--core-tools'] })
+          const session = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { devArgs: ['--project', server, '--core-tools'], lastFolder: '' })
           if (globalThis.process?.env.MAOCODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r13'), { recursive: true })
           yield* maoCli(session.home, ['projects', 'add', project])

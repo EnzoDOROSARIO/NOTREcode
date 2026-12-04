@@ -1,5 +1,5 @@
 import { minIdPrefix, resolveIdPrefix } from '@maocode/kernel'
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { Migration } from '@maocode/storage'
 import type { SqlError } from 'effect/sql/SqlError'
@@ -13,6 +13,7 @@ import {
   ThreadFork,
   ThreadImport,
   ThreadNotFound,
+  ThreadProjectUnavailable,
   ThreadsInvalidCursor,
   ThreadsStorageFailure,
 } from './contracts.ts'
@@ -138,6 +139,11 @@ export const migrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    // A plain chat started with no folder (`threads.create` with `folder: "none"`); NULL for every other thread.
+    id: '010-thread-folder',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE threads ADD COLUMN folder TEXT`)),
+  },
 ]
 
 const ParticipantJson = Schema.fromJsonString(ParticipantRefSchema)
@@ -156,6 +162,7 @@ const ThreadRow = Schema.Struct({
   archived_at: Schema.NullOr(Schema.Number),
   forked_from: Schema.NullOr(ForkJson),
   imported_from: Schema.NullOr(ImportJson),
+  folder: Schema.NullOr(Schema.Literal('none')),
 })
 
 const MessageRow = Schema.Struct({
@@ -192,17 +199,21 @@ const encodeParts = (parts: ReadonlyArray<MessagePart>) => Effect.mapError(Schem
 const encodeFork = (fork: ThreadFork) => Effect.mapError(Schema.encodeEffect(ForkJson)(fork), storageFailure)
 const encodeImport = (imported: ThreadImport) => Effect.mapError(Schema.encodeEffect(ImportJson)(imported), storageFailure)
 
-const toThread = (row: typeof ThreadRow.Type): Thread => ({
-  id: row.id,
-  title: row.title,
-  project: row.project,
-  createdBy: row.created_by,
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
-  archivedAt: row.archived_at,
-  forkedFrom: row.forked_from,
-  importedFrom: row.imported_from,
-})
+const toThread = (row: typeof ThreadRow.Type): Thread => {
+  const thread: Types.Mutable<Thread> = {
+    id: row.id,
+    title: row.title,
+    project: row.project,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    archivedAt: row.archived_at,
+    forkedFrom: row.forked_from,
+    importedFrom: row.imported_from,
+  }
+  if (row.folder !== null) thread.folder = row.folder
+  return thread
+}
 
 const toMessage = (row: typeof MessageRow.Type): Message => {
   const message: Message = {
@@ -237,7 +248,7 @@ const invalidCursor = (cursor: string) =>
     hint: 'pass `--cursor` the `next` value a previous `mao threads list` printed, unchanged, or omit it to start over',
   })
 
-const threadColumns = 'id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from'
+const threadColumns = 'id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from, folder'
 const messageColumns = 'id, thread_id, seq, parts, author, on_behalf_of, chain, correlation_id, at'
 const qualifiedThreadColumns = threadColumns
   .split(', ')
@@ -387,8 +398,8 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       const createdBy = yield* encodeParticipant(thread.createdBy)
       const forkedFrom = thread.forkedFrom === null ? null : yield* encodeFork(thread.forkedFrom)
       const importedFrom = thread.importedFrom === null ? null : yield* encodeImport(thread.importedFrom)
-      yield* sql`INSERT INTO threads (id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from)
-        VALUES (${thread.id}, ${thread.title}, ${thread.project}, ${createdBy}, ${thread.createdAt}, ${thread.updatedAt}, ${thread.archivedAt}, ${forkedFrom}, ${importedFrom})`
+      yield* sql`INSERT INTO threads (id, title, project, created_by, created_at, updated_at, archived_at, forked_from, imported_from, folder)
+        VALUES (${thread.id}, ${thread.title}, ${thread.project}, ${createdBy}, ${thread.createdAt}, ${thread.updatedAt}, ${thread.archivedAt}, ${forkedFrom}, ${importedFrom}, ${thread.folder ?? null})`
     })
 
   const insertMessageRow = (message: NewMessage & { readonly seq: number }) =>
@@ -577,6 +588,23 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
         yield* sql`UPDATE thread_search_entries SET text = ${input.title} WHERE id = ${entry}`
         if (options.fullTextSearch) yield* sql`UPDATE threads_search_fts SET text = ${input.title} WHERE entry_id = ${entry}`
         return renamed
+      }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
+
+    /** A folder for a thread that has none: one that already works in a folder keeps it (`ThreadProjectUnavailable`). */
+    setProject: (input: { readonly thread: string; readonly project: string; readonly at: number }) =>
+      Effect.gen(function* () {
+        const current = yield* getThread(input.thread)
+        if (current.archivedAt !== null) return yield* threadArchived(input.thread)
+        if (current.project !== null && current.project !== input.project)
+          return yield* new ThreadProjectUnavailable({
+            project: input.project,
+            message: `thread ${input.thread} already works in ${current.project}; a thread never moves`,
+            hint: 'Start a new thread in that folder (page.thread.new { project }, or `mao threads new --project <path>`).',
+          })
+        return yield* updateThread(
+          input.thread,
+          sql`UPDATE threads SET project = ${input.project}, folder = NULL, updated_at = ${input.at} WHERE id = ${input.thread} RETURNING ${threadFields}`,
+        )
       }).pipe(sql.withTransaction, Effect.catchTag('SqlError', failStorage)),
 
     /** `archivedAt: null` unarchives. Archiving twice keeps the first timestamp. */

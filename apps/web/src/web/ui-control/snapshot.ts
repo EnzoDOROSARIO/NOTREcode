@@ -52,7 +52,7 @@ interface WebThreadTab {
     readonly gallery: string
     /** The reasoning effort picked for this thread (`''` follows the provider): the `effort` row. */
     readonly effort: string
-    /** The folder the new thread will run in (`''` is the server's own): the `folder` row of the new-thread page. */
+    /** The folder the new thread will run in (`''` is none, a plain chat): the `folder` row of the new-thread page. */
     readonly project: string
     /** Where the new thread works and the machine it runs on: the `where` and `host` rows of the new-thread page. */
     readonly start: { readonly mode: string; readonly base: string; readonly host: string }
@@ -89,7 +89,7 @@ export class WebItems {
   static readonly holds = 'holds'
   /** The composer's effort: one selected row named by the effort (`page.picker.effort`). */
   static readonly effort = 'effort'
-  /** The new-thread page's folder: one selected row, its path or `server` (`page.composer.folder`). */
+  /** The new-thread page's folder: one selected row, its path or `none` for a plain chat (`page.composer.folder`). */
   static readonly folder = 'folder'
   /** Where the new thread works: one selected row, `folder` or `workspace:<base>` (`page.composer.where`). */
   static readonly where = 'where'
@@ -171,7 +171,7 @@ const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> =>
     // Where the new thread will run: one row, `server` for the server's own folder.
     ...(threadView.threadId === ''
       ? [
-          marked(WebItems.folder, threadView.project === '' ? 'server' : threadView.project, true),
+          marked(WebItems.folder, threadView.project === '' ? 'none' : threadView.project, true),
           marked(WebItems.where, threadView.start.mode === 'workspace' ? `workspace:${threadView.start.base}` : 'folder', true),
           marked(WebItems.host, threadView.start.host === '' ? 'local' : threadView.start.host, true),
         ]

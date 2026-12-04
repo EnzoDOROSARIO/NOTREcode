@@ -27,6 +27,8 @@ import type { ComposerEvents } from '../../views/composer-component.ts'
 import type { ComposerTrayEvents } from '../../views/composer-tray-component.ts'
 import { composerChannels } from '../../views/composer-facts.ts'
 import { keepDraft, readDraft } from '../../views/draft-store.ts'
+import { readStart, writeStart } from '../../views/start-memory.ts'
+import { composerRequest } from '../../views/composer-requests.ts'
 import { Starters } from '../../views/starters-mount.ts'
 import { RecentThread, remember } from '../../views/recent-threads.ts'
 import type { TimelineEvents } from '../../views/timeline-component.ts'
@@ -199,6 +201,8 @@ export const ThreadViewModel = Schema.Struct({
   start: Start,
   /** The last thread this page started on a paired server, until the next send; `null` otherwise. */
   elsewhere: Schema.NullOr(Elsewhere),
+  /** Bumped when this thread got its folder (`threads.setProject`): its folder chip reads the thread again. */
+  folderSet: Schema.Number,
 })
 export type ThreadViewModel = typeof ThreadViewModel.Type
 
@@ -214,6 +218,14 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   ChoseHost: { host: Schema.String },
   /** What the chosen folder can start from on the chosen host, with the pick remembered for it. */
   LoadedStart: { project: Schema.String, host: Schema.String, vcs: StartVcs, base: Schema.String, mode: StartMode },
+  /** A plain chat's folder picked (its folder chip, `page.thread.folder`): `threads.setProject`. */
+  SetFolder: { project: Schema.String },
+  /** `threads.setProject` answered: `error` is `''` once the thread works in `project`. */
+  FolderSet: { project: Schema.String, error: Schema.String },
+  /** `page.thread.folder.pick` (a refused tool's Pick a folder): the thread's folder picker opens. */
+  AskedFolder: {},
+  /** This device's folder and machine were kept for the next new thread (`start-memory.ts`). */
+  KeptStart: {},
   /** The thread started on a paired server: the page offers the link that opens it there. */
   StartedElsewhere: { host: Schema.String, threadId: Schema.String, link: Schema.String },
   ReceivedStarters: { tasks: Schema.Array(Starter) },
@@ -462,8 +474,9 @@ class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
       return ({ text, title, project, start, correlationId }) => {
         const named = Format.titleFrom(title)
         const isolated = start.mode === 'workspace' && start.vcs !== null
+        // No folder is a plain chat: its tools ask for one instead of using the server's own folder.
         if (start.host === '' && !isolated)
-          return client.invoke(threadsCreate, project === '' ? { title: named } : { title: named, project }, correlated(correlationId)).pipe(
+          return client.invoke(threadsCreate, project === '' ? { title: named, folder: 'none' } : { title: named, project }, correlated(correlationId)).pipe(
             Effect.map(thread => ThreadViewMessage.CreatedThread({ threadId: thread.id, title: thread.title, text, correlationId })),
             Effect.catch(failed),
           )
@@ -483,6 +496,40 @@ class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
     }),
   )
 }
+
+/** A plain chat gets the folder it needs without starting over (`threads.setProject`). */
+class SetThreadFolder extends Command.Service<SetThreadFolder>()('SetThreadFolder', {
+  args: { threadId: Schema.String, project: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId, project }) =>
+        startChunk.pipe(
+          Effect.flatMap(chunk => chunk.setFolder(client, { threadId, project })),
+          Effect.as(ThreadViewMessage.FolderSet({ project, error: '' })),
+          Effect.catch(error => Effect.succeed(ThreadViewMessage.FolderSet({ project, error: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** The focused thread's folder picker opens where its chip sits (the focused tab keeps the plain ids). */
+const OpenFolderPicker = Command.make('OpenFolderPicker', { args: {} }, () =>
+  Effect.sync(() => {
+    composerRequest({ _tag: 'OpenFolder', pickerId: 'thread-folder' })
+    return ThreadViewMessage.KeptStart()
+  }),
+)
+
+/** The folder and machine this device picked, kept for its next new thread. */
+const KeepStart = Command.make('KeepStart', { args: { project: Schema.String, host: Schema.String } }, start =>
+  Effect.sync(() => {
+    writeStart(start)
+    return ThreadViewMessage.KeptStart()
+  }),
+)
 
 class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
   args: {
@@ -594,6 +641,7 @@ const layer = Layer.mergeAll(
   LoadEarlier.layer,
   LoadThumb.layer,
   CreateThread.layer,
+  SetThreadFolder.layer,
   SendMessage.layer,
   SteerTurn.layer,
   QueueTurn.layer,
@@ -608,6 +656,7 @@ type ThreadViewServices =
   | LoadEarlier
   | LoadThumb
   | CreateThread
+  | SetThreadFolder
   | SendMessage
   | SteerTurn
   | QueueTurn
@@ -795,16 +844,33 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return only({ ...model, draft: message.value })
     // Only a thread that does not exist yet picks where it runs: a thread never moves.
     case 'ChoseFolder':
-      return only(model.threadId === '' ? { ...model, project: message.project, start: { ...model.start, vcs: null } } : model)
+      return model.threadId === ''
+        ? {
+            model: { ...model, project: message.project, start: { ...model.start, vcs: null } },
+            commands: [KeepStart.make({ project: message.project, host: model.start.host })],
+          }
+        : only(model)
+    case 'KeptStart':
+      return only(model)
+    case 'AskedFolder':
+      return model.threadId === '' ? only(model) : { model, commands: [OpenFolderPicker.make()] }
+    // Only a thread with no folder takes one; `threads.setProject` refuses a thread that already works in a folder.
+    case 'SetFolder':
+      return model.threadId === '' || message.project === ''
+        ? only(model)
+        : { model: { ...model, error: '' }, commands: [SetThreadFolder.make({ threadId: model.threadId, project: message.project })] }
+    case 'FolderSet':
+      return only(message.error === '' ? { ...model, folderSet: model.folderSet + 1 } : { ...model, error: `The folder was not set: ${message.error}` })
     case 'ChoseWhere':
       return only(model.threadId === '' ? { ...model, start: { ...model.start, mode: message.mode, base: message.base } } : model)
     // A folder is a path on one machine: another host starts again from its own folder.
     case 'ChoseHost':
-      return only(
-        model.threadId === '' && message.host !== model.start.host
-          ? { ...model, project: '', start: { mode: 'folder', base: '', host: message.host, vcs: null } }
-          : model,
-      )
+      return model.threadId === '' && message.host !== model.start.host
+        ? {
+            model: { ...model, project: '', start: { mode: 'folder', base: '', host: message.host, vcs: null } },
+            commands: [KeepStart.make({ project: '', host: message.host })],
+          }
+        : only(model)
     // An answer for a folder or host the page has left since is dropped.
     case 'LoadedStart':
       return only(
@@ -1223,12 +1289,16 @@ const emptyModel: ThreadViewModel = {
   project: '',
   start: { mode: 'folder', base: '', host: '', vcs: null },
   elsewhere: null,
+  folderSet: 0,
 }
 
 /** A fresh view with the New thread page's kept draft, and its open-time read of who this page is and the default agent. */
 const init = (): ThreadViewStep => {
   const kept = readDraft('')
-  return { model: kept === null ? emptyModel : { ...emptyModel, draft: kept.draft, pending: kept.pending }, commands: [LoadContext.make()] }
+  // The folder and machine this device chose last, never the server's own folder.
+  const remembered = readStart()
+  const started = { ...emptyModel, project: remembered.project, start: { ...emptyModel.start, host: remembered.host } }
+  return { model: kept === null ? started : { ...started, draft: kept.draft, pending: kept.pending }, commands: [LoadContext.make()] }
 }
 
 /** The slice the shell writes when the user picks a thread (or starts one: an empty id): a fresh view, same identity. */
@@ -1242,8 +1312,11 @@ export const openThread = (
   const recent = remember({ recent: current.recent, left: { threadId: current.threadId, messages: current.messages, thumbs: current.thumbs } })
   const shown = recent.find(entry => entry.threadId === threadId)
   const kept = readDraft(threadId)
+  // A new-thread tab that names no folder starts where this device chose last.
+  const remembered = threadId === '' && project === '' ? readStart() : { project, host: '' }
   return {
     ...emptyModel,
+    start: { ...emptyModel.start, host: remembered.host },
     draft: kept?.draft ?? '',
     pending: kept?.pending ?? [],
     // By thread: a reopened thread whose row items stay mounted says nothing again.
@@ -1258,7 +1331,7 @@ export const openThread = (
     effort: choice?.effort ?? '',
     threadId,
     title,
-    project,
+    project: remembered.project,
   }
 }
 

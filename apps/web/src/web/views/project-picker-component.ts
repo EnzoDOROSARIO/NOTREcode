@@ -60,7 +60,7 @@ export const PickerMessage = UiSchema.TaggedEnum({
 })
 
 /** Item values: what a pick does is in its prefix, so a folder name can never be mistaken for an action. */
-const serverValue = 'server'
+const noFolderValue = 'none'
 const pick = (path: string) => `pick:${path}`
 const open = (path: string) => `open:${path}`
 
@@ -290,6 +290,8 @@ const PickerModel = Schema.Struct({
   browsed: Schema.String,
   /** The folder of the thread this chip belongs to, once read; `null` before or when it has none. */
   threadProject: Schema.NullOr(Schema.String),
+  /** The thread was read: one with no folder draws "Pick a folder" instead of nothing. */
+  threadLoaded: Schema.Boolean,
   error: Schema.String,
 })
 type PickerModel = typeof PickerModel.Type
@@ -304,7 +306,7 @@ interface Row {
   readonly section: string
 }
 
-const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type): ReadonlyArray<Row> => {
+const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type, forThread: boolean): ReadonlyArray<Row> => {
   const query = model.query.trim()
   const useLabel = mode === 'add' ? 'Add' : 'Use'
   const known = model.projects.map(project => ({
@@ -327,21 +329,17 @@ const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type): ReadonlyArray
     section: browse === null ? '' : tilde(browse.directory, model.home),
   }))
   if (query === '') {
+    // A new thread may run in no folder (a plain chat); the server's own folder is one folder among the others.
+    const none =
+      mode === 'choose' && !forThread ? [{ value: noFolderValue, label: 'No folder', detail: '', icon: iconMasks.chat, section: 'Recent projects' }] : []
     const server =
-      mode === 'choose'
-        ? [
-            {
-              value: serverValue,
-              label: model.server === '' ? 'Server folder' : nameOf(model.server),
-              detail: model.server === '' ? '' : 'server folder',
-              icon: folderMask,
-              section: 'Recent projects',
-            },
-          ]
+      mode === 'choose' && model.server !== '' && !model.projects.some(project => project.path === model.server)
+        ? [{ value: pick(model.server), label: nameOf(model.server), detail: 'server folder', icon: folderMask, section: 'Recent projects' }]
         : []
     return [
-      ...server,
+      ...none,
       ...known,
+      ...server,
       { value: open(model.home === '' ? '~' : model.home), label: 'Browse folders…', detail: '~', icon: iconMasks.search, section: 'Browse' },
     ]
   }
@@ -367,15 +365,17 @@ export const ProjectPickerNoDeps = PickerDef.make({
       browse: null,
       browsed: '',
       threadProject: null,
+      threadLoaded: false,
       error: '',
     })
     if ($.props.threadId !== '') return base.run(LoadThread.make({ threadId: $.props.threadId }))
     // The chip names the server's own folder before it is ever opened.
     return $.props.mode === 'choose' ? base.run(LoadProjects.make({ host: $.props.host ?? '' })) : base
   },
-  // ⋯'s folded folder entry (a tight pane) opens this picker where its hidden chip sits.
+  // ⋯'s folded folder entry (a tight pane) and a refused tool's Pick a folder open this picker where its chip sits: a
+  // new thread's, or a plain chat's, which draws the picker until it has a folder.
   subscriptions: $ => [
-    $.props.mode === 'choose' && $.props.threadId === ''
+    $.props.mode === 'choose' && ($.props.threadId === '' || ($.model.threadLoaded && $.model.threadProject === null))
       ? Subscription.make('folded', $.props.id, id =>
           composerRequests.pipe(
             Stream.filter(request => request._tag === 'OpenFolder' && request.pickerId === id),
@@ -390,7 +390,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
       return $.model.open ? $ : $.evolve({ open, query: '', error: '' }).run(LoadProjects.make({ host: $.props.host ?? '' }))
     },
     Loaded: ($, { projects, server, home }) => $.evolve({ projects, server, home }),
-    LoadedThread: ($, { project }) => $.evolve({ threadProject: project }),
+    LoadedThread: ($, { project }) => $.evolve({ threadProject: project, threadLoaded: true }),
     Typed: ($, { value }) => {
       const next = $.evolve({ query: value, error: '' })
       const request = browseRequest(value.trim())
@@ -406,7 +406,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
         const query = path.endsWith('/') ? path : `${path}/`
         return $.evolve({ query, error: '' }).run(BrowseFolders.make({ query, host: $.props.host ?? '' }))
       }
-      if (value === serverValue) return $.evolve({ open: false }).emit(ProjectPickerEvents.Chose({ project: '' }))
+      if (value === noFolderValue) return $.evolve({ open: false }).emit(ProjectPickerEvents.Chose({ project: '' }))
       if (!value.startsWith('pick:') && !opensOpenFolder) return $
       const path = value.slice(value.indexOf(':') + 1)
       const known = $.model.projects.some(project => project.path === path)
@@ -422,7 +422,8 @@ export const ProjectPickerNoDeps = PickerDef.make({
   },
   view: (h, model) => {
     const props = h.props
-    if (props.threadId !== '') {
+    const forThread = props.threadId !== ''
+    if (forThread && (!model.threadLoaded || model.threadProject !== null)) {
       const project = model.threadProject
       if (project === null) return h.span
       return h.span
@@ -433,10 +434,10 @@ export const ProjectPickerNoDeps = PickerDef.make({
         .class(classes(styles.chip, styles.quiet))
         .children(h.span.class(folderMask).attr('aria-hidden', 'true'), h.span.class(truncate).children(nameOf(project)))
     }
-    const rows = rowsOf(model, props.mode)
+    const rows = rowsOf(model, props.mode, forThread)
     const items = rows.map(row => ({ value: row.value, label: row.label }))
-    const chosen = props.project === '' ? model.server : props.project
-    const triggerLabel = chosen === '' ? 'Server folder' : nameOf(chosen)
+    const chosen = props.project
+    const triggerLabel = forThread ? 'Pick a folder' : chosen === '' ? 'No folder' : nameOf(chosen)
     const placeholder = props.mode === 'add' ? 'Type a path: ~/dev/…' : 'Search projects or type a path…'
     const rowView = (combobox: Component.Headless.Parts<typeof Combobox>, row: Row, index: number) => {
       const heading =
@@ -500,8 +501,8 @@ export const ProjectPickerNoDeps = PickerDef.make({
             : combobox
                 .trigger(h.button)
                 .attr('type', 'button')
-                .attr('aria-label', `Folder: ${triggerLabel}`)
-                .attr('data-tip', chosen === '' ? 'The folder this thread will run in' : chosen)
+                .attr('aria-label', forThread ? 'Pick a folder for this thread' : `Folder: ${triggerLabel}`)
+                .attr('data-tip', forThread ? 'Pick a folder for this thread' : chosen === '' ? 'A plain chat: no folder' : chosen)
                 .attr('data-tip-side', 'top')
                 .attr('data-project-chip', chosen)
                 .class(styles.chip)

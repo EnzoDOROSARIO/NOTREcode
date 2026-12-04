@@ -14,7 +14,7 @@ import { sandboxContributions } from './sandbox.ts'
 import { contextEnv } from './context-env.ts'
 import { sharedServerEnvironment } from './shared-server-environment.ts'
 import { type ShellOptions, shellContributions } from './shell.ts'
-import { toolBodies, toolViews } from './tool-views.ts'
+import { folderAsk, toolBodies, toolViews } from './tool-views.ts'
 import { makeResolver, Workspace } from './workspace.ts'
 
 export interface ToolsCoreOptions {
@@ -90,7 +90,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
         ...(Option.isSome(sessions) ? [sharedServerEnvironment(sessions.value)] : []),
         ...(changed?.contributions ?? []),
         // How the timeline draws these tools' rows: this plugin's own, as any plugin contributes its tools'.
-        contributeUi({ plugin: 'tools-core', entries: [...toolViews, ...toolBodies, approvalModePanel, filesMentionSource] }),
+        contributeUi({ plugin: 'tools-core', entries: [...toolViews, ...toolBodies, folderAsk, approvalModePanel, filesMentionSource] }),
       ]
     }),
   })

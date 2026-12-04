@@ -446,8 +446,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * itself is a lazy component, and the workspace and paired-server starts moved into `thread-start.ts`, loaded on first
  * use (initial 359 997 → 359 979 before R13-D); what stays is the thread view's start state, its messages and the start
  * region in the thread panel, which draw on the first frame of the new-thread page.
+ *
+ * Initial 360 700 → 361 500 for R13-I's plain chat (no folder unless picked, remembered per device, its folder set
+ * later, the refused row's Pick a folder): 361 394 B gz, entry 57 720, measured with `node apps/web/src/bundle-size.ts` on
+ * this Mac (Node 24). Tried first: the set-folder call loads with `thread-start.ts` and the row's button is a lazy
+ * tools-core island; moving the device memory's write into the lazy chunk split it into a shared initial chunk
+ * (360 863 against 360 617), so it stays with the read the first draw needs, beside the thread view's folder messages.
  */
-export const webBudgets = { entryGzipBytes: 57_850, initialGzipBytes: 360_700 } as const
+export const webBudgets = { entryGzipBytes: 57_850, initialGzipBytes: 361_500 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

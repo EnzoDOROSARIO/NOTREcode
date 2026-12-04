@@ -1,4 +1,6 @@
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
+import { composerRequest } from './composer-requests.ts'
+import { pageCommandId } from '../ui-control/palette-command.ts'
 import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-tokens'
 import { ToolViews } from '@maocode/runtime-contracts/tool-view'
 import { Html } from '@effect/ui/html'
@@ -61,6 +63,10 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   ClosedPreview: {},
   /** A plugin's inline item (a revision chip) asked for a panel. */
   OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
+  /** A plugin's item beside a tool row asked for one of the page's commands (a refused read's Pick a folder). */
+  RanCommand: { command: Schema.NonEmptyString, input: Schema.Record(Schema.String, Schema.Json) },
+  /** The page took that command: the shell runs it as a palette row. */
+  SentCommand: {},
   /** A quote of a sent message was pressed: the passage it quotes scrolls into view, washed for a moment. */
   RevealedQuote: { root: Schema.String, text: Schema.String, messageId: Schema.String },
   /** Whether the quoted passage is still drawn: a quote of a message the timeline no longer holds says so. */
@@ -78,6 +84,17 @@ export const CopyMessage = Command.make('CopyMessage', { args: { key: Schema.Str
  * Scrolls the tab's timeline (`root`, its scroller's id) to a quoted passage and washes it (`QuoteMarks.reveal`). The
  * marking code loads with the first quote pressed, so a thread that quotes nothing never carries it.
  */
+/** A page command an item asked for, run as a palette row runs it (`composer-requests.ts`, the shell's `PaletteCommandRan`). */
+const RunPageCommand = Command.make(
+  'RunPageCommand',
+  { args: { command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) } },
+  ({ command, input }) =>
+    Effect.sync(() => {
+      composerRequest({ _tag: 'RunPage', command: { id: pageCommandId(command), input } })
+      return TimelineMessage.SentCommand()
+    }),
+)
+
 export const RevealQuote = Command.make(
   'RevealQuote',
   { args: { root: Schema.String, text: Schema.String, messageId: Schema.String } },
@@ -684,14 +701,16 @@ const sourceOf = (facts: TimelineFacts, uri: string): string => (/^https?:\/\//i
 /** An element id inside this tab's timeline: the focused tab's ids are plain, another tab's carry its scope. */
 const scoped = (facts: TimelineFacts, base: string) => (facts.scope === '' ? base : `${base}--${facts.scope}`)
 
-/** A plugin item's `OpenPanel` (a revision chip, a subagent's notice), as the thread view takes it. */
-const openedPanel = (event: IslandEvents) =>
-  event._tag === 'OpenPanel'
+/** A plugin item's `OpenPanel` (a revision chip, a subagent's notice) or `RunCommand`, as the timeline takes it. */
+const openedPanel = (event: IslandEvents) => {
+  if (event._tag === 'RunCommand') return TimelineMessage.RanCommand({ command: event.command, input: event.input })
+  return event._tag === 'OpenPanel'
     ? TimelineMessage.OpenedPanel({
         kind: event.kind,
         params: Object.fromEntries(Object.entries(event.params).map(([name, value]) => [name, typeof value === 'string' ? value : JSON.stringify(value)])),
       })
     : undefined
+}
 
 /** What a tool counts as in a group, when its view names nothing: a tool called. */
 const calledTools = { verb: 'Called', one: 'tool', many: 'tools' }
@@ -778,6 +797,8 @@ export const Timeline = TimelineDef.make({
     RequestedPreview: ($, { trigger }) => $.evolve({ preview: { ...$.model.preview, open: $.model.preview.uri !== '', trigger } }),
     ClosedPreview: $ => $.evolve({ preview: { ...$.model.preview, open: false } }),
     OpenedPanel: ($, { kind, params }) => $.emit(TimelineEvents.OpenedPanel({ kind, params })),
+    RanCommand: ($, { command, input }) => $.run(RunPageCommand.make({ command, input })),
+    SentCommand: $ => $.evolve({}),
     RevealedQuote: ($, { root, text, messageId }) => $.run(RevealQuote.make({ root, text, messageId })),
     QuoteShown: $ => $.evolve({}),
     LabeledMentions: ($, { labels }) => $.evolve({ mentionLabels: { ...$.model.mentionLabels, ...labels } }),
@@ -952,8 +973,9 @@ export const Timeline = TimelineDef.make({
       // Plugin details beside the row's head (`timeline.tool.meta`), outside its button.
       const meta = slotItems(h, {
         slot: 'timeline.tool.meta',
-        params: { threadId: facts.threadId, callId: row.callId, at: String(row.at), status: row.status },
+        params: { threadId: facts.threadId, callId: row.callId, tool: row.tool, at: String(row.at), status: row.status },
         key: `meta:${row.callId}`,
+        onEmit: openedPanel,
       })
       const card = slotItems(h, { slot: `timeline.card:${row.tool}`, params: { threadId: facts.threadId, callId: row.callId }, key: `card:${row.callId}` })
       // The opened row: the tool's own body when its plugin draws one, the call's JSON otherwise. The call travels with

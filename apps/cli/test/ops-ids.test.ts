@@ -379,6 +379,7 @@ threads.purge
 threads.purgeable
 threads.rename
 threads.search
+threads.setProject
 threads.tree
 threads.unarchive
 threads.watch

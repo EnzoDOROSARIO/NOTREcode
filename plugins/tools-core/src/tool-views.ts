@@ -47,3 +47,13 @@ export const toolBodies: ReadonlyArray<UiContribution> = bodyTools.map(tool => (
   title: 'Tool call',
   source: { _tag: 'Island', module: '@maocode/tools-core/ui/tool-body' },
 }))
+
+/** A plain chat's refused file or shell tool row: one click opens the thread's folder picker (`ui/folder-ask`). */
+export const folderAsk: UiContribution = {
+  _tag: 'SlotItem',
+  plugin: 'tools-core',
+  slot: 'timeline.tool.meta',
+  id: 'tools-core.folder-ask',
+  title: 'Pick a folder',
+  source: { _tag: 'Island', module: '@maocode/tools-core/ui/folder-ask' },
+}

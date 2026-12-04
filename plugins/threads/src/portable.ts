@@ -1,6 +1,7 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import {
   contribute,
+  contributeEach,
   CurrentInvocation,
   delegationChain,
   definePlugin,
@@ -9,12 +10,13 @@ import {
   KernelHandle,
   localParticipant,
   type Participant,
+  Verdict,
   whenLoaded,
 } from '@maocode/kernel'
 import { leftoverFailure, leftoversOwnerGone } from '@maocode/leftovers'
 import { EventBus, type EventBusShape, EventTopic } from '@maocode/events-bus'
 import { migrate } from '@maocode/storage'
-import { Clock, Context, Effect, Option, Semaphore, Stream } from 'effect'
+import { Clock, Context, Effect, Option, Semaphore, Stream, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   Message,
@@ -46,6 +48,7 @@ import {
   threadsPurgeable,
   threadsHousekeeping,
   threadsRename,
+  threadsSetProject,
   threadsSearch,
   threadsUnarchive,
   threadsWatch,
@@ -67,6 +70,13 @@ const defaultSearchLimit = 20
 const defaultPurgeDays = 30
 const defaultPurgeLimit = 200
 const dayMillis = 24 * 60 * 60 * 1000
+
+/**
+ * What reads or changes the thread's folder: its file and shell tools, and `workspace.root` itself, which the prompt's
+ * instruction files, the turn checkpoint and a CLI runtime's working directory resolve through. A plain chat asks for a
+ * folder before any of them runs, so none of them falls back to the server's own folder.
+ */
+const folderOperations = new Set(['workspace.root', 'fs.read', 'fs.readImage', 'fs.write', 'fs.edit', 'fs.applyPatch', 'fs.glob', 'fs.grep', 'shell.run'])
 
 export interface ThreadsOptions {
   /**
@@ -233,8 +243,8 @@ export const makePortableThreadsPlugin = (
               const invocation = yield* CurrentInvocation
               const project = options.checkProject === undefined ? input.project : yield* options.checkProject(input.project)
               yield* checkRemoteProject(projects, project)
-              return yield* changeThread(at =>
-                store.createThread({
+              return yield* changeThread(at => {
+                const thread: Types.Mutable<Thread> = {
                   id: crypto.randomUUID(),
                   title: input.title,
                   project: project ?? null,
@@ -244,8 +254,10 @@ export const makePortableThreadsPlugin = (
                   createdBy: toRef(invocation.participant),
                   createdAt: at,
                   updatedAt: at,
-                }),
-              )
+                }
+                if (project === undefined && input.folder === 'none') thread.folder = 'none'
+                return store.createThread(thread)
+              })
             }),
         }),
         contribute(threadsGet).impl({ name: 'sqlite', strength: 'default', run: input => store.resolveThread(input.thread) }),
@@ -546,6 +558,37 @@ export const makePortableThreadsPlugin = (
           name: 'sqlite',
           strength: 'default',
           run: input => changeThread(at => store.renameThread({ thread: input.thread, title: input.title, at })),
+        }),
+        // A plain chat has no folder: its file and shell tools ask the person for one instead of working in the server's
+        // own folder. Selected by id, so the threads plugin needs no tools package; every other caller is untouched.
+        contributeEach({
+          select: operation => folderOperations.has(operation.id),
+          build: () => ({
+            phase: 'admit',
+            name: 'plain-chat-folder',
+            guard: () =>
+              Effect.gen(function* () {
+                const thread = (yield* CurrentInvocation).scope.thread
+                if (thread === undefined) return Verdict.allow
+                const found = yield* store.resolveThread(thread).pipe(Effect.option)
+                return Option.isSome(found) && found.value.folder === 'none' && found.value.project === null
+                  ? Verdict.deny(
+                      `this thread has no folder yet: it started as a plain chat. Pick a folder for this thread: its folder chip in the web UI (page.thread.folder { project }), or \`mao threads set-project ${thread} <folder>\`; then ask again.`,
+                    )
+                  : Verdict.allow
+              }),
+          }),
+        }),
+        contribute(threadsSetProject).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const project = options.checkProject === undefined ? input.project : yield* options.checkProject(input.project)
+              const folder = project ?? input.project
+              yield* checkRemoteProject(projects, folder)
+              return yield* changeThread(at => store.setProject({ thread: input.thread, project: folder, at }))
+            }),
         }),
         contribute(threadsArchive).impl({
           name: 'sqlite',

@@ -738,13 +738,41 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Choose the folder',
     description:
-      "Sets the folder the new thread on the focused new-thread page will run in, as its folder chip does: `project` is a known project's path (projects.list), `''` the server's own folder. A thread that exists never moves.",
+      "Sets the folder the new thread on the focused new-thread page will run in, as its folder chip does: `project` is a folder's path (projects.list), `''` no folder (a plain chat, whose tools ask for one). This device remembers it for its next new thread. A thread that exists never moves: page.thread.folder gives a plain chat its folder.",
     input: Schema.Struct({ project: Schema.String }),
     run: call => {
       const thread = currentThread(call.model)
       if (typeof thread === 'string') return thread
       if (thread.threadView.threadId !== '') return 'This thread already runs in its folder: run page.thread.new { project } to start one elsewhere.'
       return toThreadView(call, [ThreadViewMessage.ChoseFolder({ project: call.input.project })])
+    },
+  }),
+  action({
+    name: 'thread.folder.pick',
+    webmcpLocal: true,
+    title: 'Open the folder picker for this thread',
+    description:
+      "Opens the focused thread's folder picker, as a refused tool's Pick a folder does: a plain chat started with no folder picks the folder its tools work in there (page.thread.folder sets one directly). A thread that already works in a folder only names it.",
+    input: noInput,
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (thread.threadView.threadId === '') return 'The new-thread page picks its folder with its folder chip or page.composer.folder { project }.'
+      return toThreadView(call, [ThreadViewMessage.AskedFolder()])
+    },
+  }),
+  action({
+    name: 'thread.folder',
+    webmcpLocal: true,
+    title: 'Pick a folder for this thread',
+    description:
+      "Gives the focused thread, a plain chat started with no folder, the folder its file and shell tools work in (threads.setProject), as its folder chip's Pick a folder does: `project` is a folder's absolute path on the server. A thread that already works in a folder never moves. Run only when the user asked.",
+    input: Schema.Struct({ project: Schema.Trimmed.check(Schema.isNonEmpty()) }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (thread.threadView.threadId === '') return 'The new-thread page picks its folder with page.composer.folder { project }.'
+      return toThreadView(call, [ThreadViewMessage.SetFolder({ project: call.input.project })])
     },
   }),
   action({
@@ -1568,6 +1596,8 @@ export const paletteless = {
   'thread.open': 'the palette lists threads.search hits, each running page.thread.open',
   'composer.folder': "it needs a folder: the new-thread page's folder chip lists the projects and browses the server's folders",
   'composer.host': "it needs a server name: the new-thread page's Runs on chip lists the paired servers",
+  'thread.folder.pick': "a refused tool's Pick a folder runs it; the folder chip itself opens the same picker",
+  'thread.folder': "it needs a folder: a plain chat's folder chip (Pick a folder) lists the projects and browses the server's folders",
   'tab.menu': 'the menu is the tab’s own: a right click, Shift+F10 or the Menu key on the tab opens it',
   'tab.layout': 'the layout’s own commands (split, move, maximize) are its keys and its group menu',
   'rail.add': "the rail's own + opens it; the palette lists Organize rail… and New sidebar folder",

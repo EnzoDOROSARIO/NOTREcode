@@ -122,6 +122,12 @@ export const openSession = (
     readonly env?: Readonly<Record<string, string | undefined>>
     /** Chromium flags; `webmcpBrowser` turns on the WebMCP API (`document.modelContext`). */
     readonly browserArgs?: ReadonlyArray<string>
+    /**
+     * The folder this browser chose last for a new thread (`start-memory.ts`): the page never takes the server's own
+     * folder, so a session started with `--project <dir>` is a device that last chose `<dir>`. `''` is a fresh device,
+     * whose new threads start as plain chats.
+     */
+    readonly lastFolder?: string
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -146,6 +152,22 @@ export const openSession = (
       concurrency: 'unbounded',
     })
     const pageErrors: Array<string> = []
+    const devArgs = options.devArgs ?? []
+    const projectAt = devArgs.indexOf('--project')
+    const lastFolder = options.lastFolder ?? (projectAt === -1 ? '' : (devArgs[projectAt + 1] ?? ''))
+    // Before the page's own scripts: the start bar reads it on its first draw.
+    const remember = (page: Page) =>
+      lastFolder === ''
+        ? Promise.resolve()
+        : page.addInitScript(folder => {
+            // Every frame runs it: a sandboxed plugin frame has no storage to read, and keeps none.
+            try {
+              if (globalThis.localStorage.getItem('maocode.newThread') === null)
+                globalThis.localStorage.setItem('maocode.newThread', JSON.stringify({ project: folder, host: '' }))
+            } catch {
+              return
+            }
+          }, lastFolder)
     /**
      * One page, connected. `as` opens it as another person: the dev entry lists one server token per participant and
      * `?as=<participant>` serves that person's token in the page's meta tags, so the second session is a different identity.
@@ -160,6 +182,7 @@ export const openSession = (
           hasTouch: viewport.touch ?? false,
           isMobile: viewport.touch ?? false,
         })
+        await remember(page)
         page.on('pageerror', error => pageErrors.push(error.message))
         page.on('console', message => {
           if (message.type() === 'error') pageErrors.push(message.text())
@@ -185,6 +208,7 @@ export const openSession = (
           hasTouch: viewport.touch ?? false,
           isMobile: viewport.touch ?? false,
         })
+        await remember(page)
         page.on('pageerror', error => pageErrors.push(error.message))
         await page.goto(`${ready.url}${path}`)
         return page

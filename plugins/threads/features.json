@@ -438,6 +438,30 @@
           "recording": "apps/cli/artifacts/projects-session.txt"
         }
       ]
+    },
+    {
+      "id": "plain-chat",
+      "title": "A plain chat, and its folder picked later",
+      "summary": "A new thread on the web starts in no folder unless one is picked (the page never assumes the server's own folder; this device remembers its last pick). Its first file or shell tool asks for a folder, naming the thread's Pick a folder chip, page.thread.folder and `mao threads set-project <thread> <folder>`; the same thread then works in that folder without starting over.",
+      "surfaces": ["web", "agent"],
+      "operations": ["threads.setProject"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/threads/test/plain-chat.test.ts",
+          "test": "a thread started with no folder records none, its file tool asks for one, and setProject gives it one"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/new-thread-start.system.test.ts",
+          "test": "a plain chat's first file tool asks for a folder, and Pick a folder gives it one without starting over"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/new-thread-r13/desktop-04-plain-chat-pick-folder.png",
+          "phone": "apps/web/artifacts/new-thread-r13/phone-01-empty-page.png"
+        }
+      ]
     }
   ]
 }

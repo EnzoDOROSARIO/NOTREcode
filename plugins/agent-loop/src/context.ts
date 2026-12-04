@@ -3,7 +3,7 @@ import { instructionsResolve } from '@maocode/instructions/contracts'
 import type { ModelMessage } from '@maocode/models/contracts'
 import { type Message, messagesList } from '@maocode/threads/contracts'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { Effect } from 'effect'
+import { Effect, Option } from 'effect'
 import type { AgentContext } from './context-contracts.ts'
 import type { AgentMode } from './contracts.ts'
 import { DeferredTools } from './deferred.ts'
@@ -42,8 +42,10 @@ const instructionsFor = (threadId: string) =>
     const invocation = yield* CurrentInvocation
     // Thread-scoped like the root, so contributions to instructions.resolve (attached references) know the thread.
     const inThread = withInvocation({ ...invocation, scope: { ...invocation.scope, thread: threadId } })
-    const root = yield* kernel.invoke(workspaceRoot, {}).pipe(inThread)
-    const resolved = yield* kernel.invoke(instructionsResolve, { cwd: root.root }).pipe(inThread)
+    // A plain chat has no folder (the threads plugin refuses its root): no instruction files, never the server's own.
+    const root = yield* kernel.invoke(workspaceRoot, {}).pipe(inThread, Effect.option)
+    if (Option.isNone(root)) return []
+    const resolved = yield* kernel.invoke(instructionsResolve, { cwd: root.value.root }).pipe(inThread)
     return resolved.documents.map(document => ({ path: document.path, content: document.content }))
   })
 

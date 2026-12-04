@@ -105,7 +105,7 @@ describe('the web surface as a snapshot', () => {
       [
         'tabs:p1',
         `${WebItems.starters}:fix-tests`,
-        `${WebItems.folder}:server`,
+        `${WebItems.folder}:none`,
         `${WebItems.where}:folder`,
         `${WebItems.host}:local`,
         'effort:default',

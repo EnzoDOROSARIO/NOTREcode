@@ -26,6 +26,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'threads.list',
   'threads.watch',
   'threads.rename',
+  // A plain chat's folder, set once it needs one: the same caller-owned write as renaming it.
+  'threads.setProject',
   // A side chat about a thread: the panel and the timeline's "Ask in a side chat" read the thread's own side thread,
   // post a question into it and copy one answer back as a note. All three are the caller's own threads.
   'threads.side.open',

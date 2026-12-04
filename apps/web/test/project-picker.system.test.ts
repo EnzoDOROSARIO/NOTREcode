@@ -64,11 +64,12 @@ describe('web: start a thread in any folder', () => {
           yield* seeVisible(page, `[data-part="start-bar-row"] [data-project-chip="${project}"]`, 10_000)
           yield* session.paths.shoot(page, 'project-picker/new-thread-in-project-desktop.png')
 
-          // The chip lists the recent projects and the server's own folder.
+          // The chip lists no folder (a plain chat), the recent projects and the server's own folder as one of them.
           yield* Effect.promise(() => page.locator(`[data-part="start-bar-row"] [data-project-chip="${project}"]`).click())
           yield* Effect.promise(() => page.waitForFunction(placed, 'choose', { timeout: 10_000 }))
           yield* seeVisible(page, `[data-folder-option="pick:${project}"]`, 10_000)
-          yield* seeVisible(page, '[data-folder-option="server"]', 10_000)
+          yield* seeVisible(page, '[data-folder-option="none"]', 10_000)
+          yield* seeVisible(page, `[data-folder-option="pick:${server}"]`, 10_000)
           yield* session.paths.shoot(page, 'project-picker/folder-chip-desktop.png')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
 
