@@ -21,6 +21,12 @@ const catalogued = (name: string) =>
     return template === -1 ? entry.name === name : name.startsWith(entry.name.slice(0, template + 1))
   })
 
+/**
+ * Slots the catalog keeps for plugins although nothing draws or fills them yet (owner, 2026-12-04): the reverse check
+ * lets them through, and each one has to stay catalogued.
+ */
+const reservedSlots = ['shell.threads', 'palette.actions', 'sidebar.sections']
+
 const sourcesUnder = Effect.fn('slotCatalog.sourcesUnder')(function* (root: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -56,6 +62,35 @@ describe('slotCatalog', () => {
       const missing = slotsIn([...web, ...plugins.flat()]).filter(slot => !catalogued(slot.name))
       assert.deepStrictEqual(
         missing.map(slot => `${slot.name} (${path.relative(repo, slot.file)})`),
+        [],
+      )
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it.effect('draws or fills every catalogued slot', () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path
+      const repo = path.resolve(import.meta.dirname, '../../..')
+      const fs = yield* FileSystem.FileSystem
+      const roots = [path.join(repo, 'apps/web/src'), path.join(repo, 'packages/docklayout/src')]
+      const plugins = (yield* fs.readDirectory(path.join(repo, 'plugins'))).map(plugin => path.join(repo, 'plugins', plugin, 'src'))
+      const sources = (yield* Effect.forEach([...roots, ...plugins], sourcesUnder)).flat()
+      const used = new Set([
+        ...Object.values(ShellRegions),
+        ...Object.values(ThreadRegions),
+        ...Object.values(shellSlots),
+        ...slotsIn(sources).map(slot => slot.name),
+      ])
+      const unused = slotCatalog
+        .map(entry => entry.name)
+        .filter(name => !reservedSlots.includes(name))
+        .filter(name => {
+          const template = name.indexOf(':<')
+          return template === -1 ? !used.has(name) : ![...used].some(slot => slot.startsWith(name.slice(0, template + 1)))
+        })
+      assert.deepStrictEqual(unused, [])
+      assert.deepStrictEqual(
+        reservedSlots.filter(name => !catalogued(name)),
         [],
       )
     }).pipe(Effect.provide(NodeServices.layer)),
