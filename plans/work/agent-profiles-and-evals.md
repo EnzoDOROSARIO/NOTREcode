@@ -1,5 +1,5 @@
-> Status (2026-12-04): **Proposed, waiting for the lead's validation**. Research only: nothing here is built. Owner
-> round 17 item 11.
+> Status (2026-12-04): **Validated by the maocode lead; steps 1–2 built** (presets with call rules, role templates).
+> Owner round 17 item 11. Resume here: §6 step 3 (the evals plugin's first slice).
 
 # Plan: agent templates mapped to routes, and an eval plugin to prove them
 
@@ -129,11 +129,19 @@ best-of-N batch per case with the matrix as its candidate list, plus isolated ho
 6. First suite: five maocode chunks from past plans with known-good diffs (the executor briefs), run on Flash, Terra,
    Luna × preset on/off × effort medium/high.
 
-## 7. Decisions to record once validated
+## 7. Decisions
 
-1. Templates are agent drafts owned by `agents`, not a new plugin (`PREFERRED`).
-2. Presets stay model-free; routes live on agents (`PREFERRED`).
-3. `evals` is a plugin on top of best-of-N, off by default, cost-gated (`CANDIDATE`).
+| Decision | Status |
+| -------- | ------ |
+| Templates are agent drafts owned by `agents` (`agents.templates`, `agents.save { from }`), not a new plugin. | DECIDED |
+| Each template is a role + a preferred route list; the first callable route is the model, the rest fallbacks, never one hardcoded model. | DECIDED |
+| Presets stay model-free; restrictions are `tools.rules` call rules whose refusal names how to grant the call. | DECIDED |
+| Executors: no push, no config/plugin/account writes, no installs, no secret reads; file tools stay inside the workspace, a shell is held to it by `tools.sandbox` mode `enforce`. | DECIDED |
+| Planner routes: Opus, then GPT-6.2 Sol on each Codex account, then Terra. Cheap executor: DeepSeek 4.1 Flash on every account, Luna last. | DECIDED (owner) |
+| Roles `qa-tester` (drives the app like a user, writes findings, never product code) and `lead` (plans, delegates, integrates, lands; host-default tools). | DECIDED (owner) |
+| `evals` is a plugin, off by default, cost-gated per run and per eval, one scratch home + workspace per run, results in a stored table. | DECIDED |
+| Skill evals, and a `skill-eval-builder` role launched from a button next to a skill with no evals. | CANDIDATE |
+| A `role-maker` role (a button on every role, itself included) that tunes a role's tools, skills, MCP servers, instructions, model and effort from its eval results. | CANDIDATE |
 
 ## 8. Open questions
 
