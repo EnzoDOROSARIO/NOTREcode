@@ -211,6 +211,19 @@ const signIn = (code: string): Effect.Effect<StoredSession, LoginFailed> =>
     return session
   })
 
+/**
+ * The page's credential when this server signs nobody in (`web-auth` off on loopback): `GET /web/local` answers it to the
+ * page's own origin only. Any other answer (a server that signs people in, an older one) is `None`, and the page signs in
+ * as before. Never stored: a reload asks again, so a restarted server's new credential is picked up.
+ */
+const LocalCredential = Schema.Struct({ token: Schema.String, participant: LoginParticipant })
+
+const local = (): Effect.Effect<Option.Option<typeof LocalCredential.Type>> =>
+  Effect.tryPromise(async () => {
+    const response = await fetch('/web/local', { headers: { accept: 'application/json' } })
+    return response.ok ? Schema.decodeUnknownOption(Schema.fromJsonString(LocalCredential))(await response.text()) : Option.none()
+  }).pipe(Effect.orElseSucceed(() => Option.none()))
+
 /** Why a kept session cannot enter the app: the server refused it, or it serves no UI operations under its `@ui`. */
 type SessionProblem = 'served' | 'expired' | 'exposure' | 'unreachable' | 'broken'
 
@@ -258,4 +271,5 @@ export class LoginSession {
   static readonly rememberRequest = rememberRequest
   static readonly forgetRequest = forgetRequest
   static readonly adopt = adopt
+  static readonly local = local
 }

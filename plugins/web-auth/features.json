@@ -259,6 +259,51 @@
           "phone": "apps/web/artifacts/statusbar/phone-05-pair-phone.png"
         }
       ]
+    },
+    {
+      "id": "sign-in-off",
+      "title": "Use maocode with no sign-in on this machine",
+      "summary": "With web-auth off, the owner's loopback page opens straight into the app on a per-process credential, every sign-in surface leaves, a bind other machines reach is refused, and a foreign Host or Origin is refused before any route (the DNS-rebinding guard).",
+      "surfaces": ["web", "cli"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "packages/runtime/test/web-sign-in.test.ts",
+          "test": "with web-auth off the loopback page needs no sign-in: /web/local hands it a credential that acts as the owner"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/runtime/test/web-sign-in.test.ts",
+          "test": "with web-auth off a foreign Host or Origin is refused, so a rebinding page never reaches the owner’s credential"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/runtime/test/web-sign-in.test.ts",
+          "test": "with web-auth off a bind other machines can reach refuses to start, naming both ways out"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/cli/test/serve-token.test.ts",
+          "test": "with web-auth off it refuses a bind other machines reach, and on loopback prints the address with no link"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/sign-in-off.system.test.ts",
+          "test": "the loopback page opens straight into the app and shows no sign-in surface, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/polish/pp7/desktop-01-no-sign-in.png",
+          "phone": "apps/web/artifacts/polish/pp7/phone-01-no-sign-in.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/polish/pp7/desktop-02-settings.png",
+          "phone": "apps/web/artifacts/polish/pp7/phone-02-settings.png"
+        },
+        { "kind": "cli", "recording": "apps/cli/artifacts/serve-sign-in-off.txt" }
+      ]
     }
   ]
 }

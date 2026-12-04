@@ -89,6 +89,13 @@ const sessionWatchMillis = 5_000
 /** The served page: trade a link's code for a session, keep it, then connect to the same origin on that session. */
 const servedConnection = async () => {
   const { LoginSession } = await import('./login/session.ts')
+  // A server that signs nobody in (web-auth off, this machine only) hands its own page the credential: no sign-in screen.
+  const local = await Effect.runPromise(LoginSession.local())
+  if (Option.isSome(local)) {
+    viewer.participant = Option.some(local.value.participant.id)
+    mountShell(kernelClientLayer({ url: wsOrigin, token: local.value.token }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie))
+    return watchSession(local.value.token)
+  }
   let session = LoginSession.stored()
   if (fragmentCode !== '') {
     const outcome = await Effect.runPromise(
