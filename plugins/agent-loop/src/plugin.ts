@@ -432,6 +432,22 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           plugin: 'agent-loop',
           part: 'commands',
           entries: [
+            // The composer's `@` lists the agents a delegation can name; one turned off in the Agents panel is left out.
+            {
+              _tag: 'MentionSource',
+              plugin: 'agent-loop',
+              id: 'agent-loop.agents',
+              kind: 'agent',
+              title: 'Agents',
+              icon: 'bot',
+              rank: 40,
+              operation: 'agents.list',
+              input: {},
+              target: 'id',
+              detail: ['{description}'],
+              search: ['{id} {description}'],
+              skip: { field: 'enabled', equals: false },
+            },
             {
               _tag: 'ComposerCommand',
               plugin: 'agent-loop',

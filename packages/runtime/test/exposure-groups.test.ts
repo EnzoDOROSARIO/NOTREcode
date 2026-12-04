@@ -210,6 +210,8 @@ const runtimeDispatch = (file: string, argument: string) =>
   (file === 'apps/web/src/web/shell/thread/thread-view-part.ts' && argument === 'key') ||
   // The composer's `/` menu: a plugin's `ComposerCommand` (`ui.contributions`) names the operation its row runs.
   (file === 'apps/web/src/web/views/mention-composer.ts' && argument === 'run.operation') ||
+  // The composer's `@` list: each plugin's `MentionSource` (`ui.contributions`) names the query its section reads.
+  (file === 'apps/web/src/web/views/mention-rows.ts' && (argument === 'source.operation' || argument === 'skillSource.operation')) ||
   // The composer's ⋯ menu: the same `ComposerCommand` runs, from the entries `ui.contributions` lists.
   (file === 'apps/web/src/web/views/composer-more-component.ts' && argument === 'payload.operation') ||
   // A plugin's page command (`PageCommand.run`): the operation its contribution names, checked on the server as any call.

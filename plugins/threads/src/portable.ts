@@ -187,6 +187,24 @@ export const makePortableThreadsPlugin = (
         contributeUi({
           plugin: 'threads',
           entries: [
+            // The composer's `@t:` lists the other threads by title, with their project and age.
+            {
+              _tag: 'MentionSource',
+              plugin: 'threads',
+              id: 'threads.threads',
+              kind: 'thread',
+              alias: 't',
+              title: 'Threads and files',
+              icon: 'chat',
+              rank: 20,
+              operation: 'threads.list',
+              input: { limit: 100 },
+              list: 'threads',
+              target: 'id',
+              label: ['{title}'],
+              detail: ['{project|tail}', '{updatedAt|ago}'],
+              needsThread: true,
+            },
             {
               _tag: 'ComposerCommand',
               plugin: 'threads',

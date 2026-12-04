@@ -256,6 +256,9 @@ const faceOf = (mention: Mention, label: MentionLabel | undefined): MentionFace 
         tip: `Backlog item b:${mention.target}`,
         mark: icon(mentionMasks.backlog),
       }
+    default:
+      // A plugin's own kind: its token names its target, as a skill's does.
+      return { ...base, state: 'known', label: mention.target, tip: `${mention.kind} ${mention.target}`, mark: icon(iconMasks.dots) }
   }
 }
 

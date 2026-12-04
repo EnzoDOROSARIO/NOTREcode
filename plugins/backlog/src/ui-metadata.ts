@@ -51,3 +51,24 @@ export const boardLauncher = {
   rank: 100,
   source: { _tag: 'Command', command: 'page.panel.open', input: { kind: 'backlog.board' } },
 } satisfies UiContribution
+
+/** The composer's `@b:`: board items by title, their ref and column beside them. */
+export const backlogMentionSource = {
+  _tag: 'MentionSource',
+  plugin: 'backlog',
+  id: 'backlog.items',
+  kind: 'backlog',
+  alias: 'b',
+  title: 'Backlog',
+  icon: 'backlog',
+  rank: 50,
+  bare: 3,
+  operation: 'backlog.list',
+  input: { search: '{query}', limit: '{limit}' },
+  list: 'items',
+  target: 'id',
+  label: ['{title}'],
+  handle: ['b:{id}'],
+  detail: ['{status|words}'],
+  search: ['{id} {title}'],
+} satisfies UiContribution

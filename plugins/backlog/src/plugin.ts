@@ -39,7 +39,7 @@ import { makeStore, migrations } from './store.ts'
 import { syncSource } from './sync.ts'
 import { makeGithubTracker } from './trackers/github.ts'
 import { makeLinearTracker, type ResolveSecret } from './trackers/linear.ts'
-import { boardLauncher, boardPanel, readyPanel } from './ui-metadata.ts'
+import { backlogMentionSource, boardLauncher, boardPanel, readyPanel } from './ui-metadata.ts'
 
 export interface BacklogPluginOptions extends BacklogSettings {
   /** Resolves `secret:ALIAS` tracker tokens; the runtime passes its Secrets service. */
@@ -298,7 +298,7 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
         ...executorDispatchContributions({ lanes: settings.dispatch ?? [] }),
         // A dockable panel (an Effect UI island from `./ui-metadata.ts`): it reads readiness through the same operation,
         // nothing else. And the rail foot's Board, a command item the page draws.
-        contributeUi({ plugin: 'backlog', entries: [readyPanel, boardPanel, boardLauncher] }),
+        contributeUi({ plugin: 'backlog', entries: [readyPanel, boardPanel, boardLauncher, backlogMentionSource] }),
       ]
     }),
   })

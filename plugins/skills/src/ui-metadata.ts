@@ -14,3 +14,20 @@ export const skillsSettingsSection = {
   rank: 10,
   source: { _tag: 'Island', module: '@maocode/skills/ui/skills' },
 } satisfies UiContribution
+
+/** The composer's `@skill:` (and the slash menu's skills): a skill the turn loads by name. */
+export const skillsMentionSource = {
+  _tag: 'MentionSource',
+  plugin: 'skills',
+  id: 'skills.skills',
+  kind: 'skill',
+  title: 'Skills',
+  icon: 'skill',
+  rank: 10,
+  bare: 3,
+  operation: 'skills.list',
+  input: {},
+  target: 'name',
+  detail: ['{description}'],
+  search: ['{name}'],
+} satisfies UiContribution

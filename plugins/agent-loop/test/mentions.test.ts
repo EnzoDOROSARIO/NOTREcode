@@ -17,8 +17,8 @@ describe('the `@` mention grammar', () => {
     ])
   })
 
-  it('ignores an unknown kind and an empty target', () => {
-    assert.deepStrictEqual(Mentions.parse('@file: and @nope:x and mail me at a@b.c'), [])
+  it("reads a plugin's own kind, and ignores an empty target, a mail address and a kind that is not a name", () => {
+    assert.deepStrictEqual(Mentions.parse('@file: and @note:x and mail me at a@b.c and @Nope:y'), [{ kind: 'note', target: 'x' }])
   })
 
   it('keeps a mention inside a sentence and drops duplicates', () => {
@@ -36,7 +36,7 @@ describe('the `@` mention grammar', () => {
         { kind: 'file', target: 'a b.ts', written: '@file:a%20b.ts' },
       ],
     )
-    assert.deepStrictEqual(Mentions.spans('mail a@b.c and @nope:x'), [])
+    assert.deepStrictEqual(Mentions.spans('mail a@b.c and @file:'), [])
   })
 
   it('writes the token a composer inserts', () => {

@@ -37,6 +37,7 @@ const mention = (kind: 'file' | 'thread' | 'agent', target: string) => ({
   detail: kind,
   run: null,
   target,
+  token: kind,
 })
 
 /**

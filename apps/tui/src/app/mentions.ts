@@ -20,10 +20,12 @@ const perKind = 6
 /** Rows the menu draws at once, past which it scrolls. */
 const maxRows = 14
 
-const kinds: ReadonlyArray<Mention['kind']> = ['file', 'thread', 'agent']
+/** The kinds the terminal lists; a typed token of any other kind still reaches its plugin. */
+const kinds = ['file', 'thread', 'agent'] as const
+type ListedKind = (typeof kinds)[number]
 
 /** The kind a typed `file:` prefix names, so `@thread:` lists threads and nothing else. */
-const typedKind = (query: string): Mention['kind'] | null => {
+const typedKind = (query: string): ListedKind | null => {
   const named = /^(file|thread|agent):/u.exec(query)?.[1]
   return kinds.find(kind => kind === named) ?? null
 }
@@ -80,9 +82,7 @@ const rows = (model: Model): ReadonlyArray<MentionRow> => {
           }))
       : []
   // The terminal lists files, threads and agents; a typed `@skill:` or `@backlog:` token still reaches its plugin.
-  const byKind = { file: fileRows, thread: threadRows, agent: agentRows, skill: [], backlog: [] } satisfies Readonly<
-    Record<Mention['kind'], ReadonlyArray<MentionRow>>
-  >
+  const byKind = { file: fileRows, thread: threadRows, agent: agentRows } satisfies Readonly<Record<ListedKind, ReadonlyArray<MentionRow>>>
   const offered = kind === null ? [...fileRows, ...threadRows, ...agentRows] : byKind[kind]
   return offered.slice(0, maxRows)
 }

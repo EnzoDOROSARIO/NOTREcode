@@ -1,16 +1,12 @@
 /**
- * The `@` mention grammar a composer shares with the agent loop: the token it inserts for a file in the thread's
- * workspace, a thread, an agent, a skill or a backlog item, and how a text is read back. The loop resolves files,
- * threads and agents; the skills and backlog plugins resolve their own kinds (`agent.context.inject`). No imports: the web and the terminal composer both load
- * this module without dragging the loop's runtime into their chunk.
+ * The `@` mention grammar a composer shares with the agent loop: the token it inserts (`@<kind>:<target>`) and how a
+ * text is read back. The kinds are open: the loop resolves `file`, `thread` and `agent`, and a plugin that contributes a
+ * `MentionSource` (`@maocode/runtime-contracts/ui`) resolves its own (`skill`, `backlog`) through `agent.context.inject`.
+ * No imports: the web and the terminal composer both load this module without dragging the loop's runtime into their
+ * chunk.
  */
-/** The kinds a mention names, in the order a composer offers them: the one list a schema or a menu is built from. */
-const mentionKinds = ['file', 'thread', 'agent', 'skill', 'backlog'] as const
-
-export type MentionKind = (typeof mentionKinds)[number]
-
-/** DSH's short prefixes a person types to narrow the list (`@t:`, `@f:`, `@b:`); the inserted token spells the kind out. */
-const aliases = { t: 'thread', f: 'file', b: 'backlog' } as const satisfies Readonly<Record<string, MentionKind>>
+/** A mention's kind: a lower-case name (`file`, `backlog`, a plugin's own), what its token starts with. */
+export type MentionKind = string
 
 export interface Mention {
   readonly kind: MentionKind
@@ -27,12 +23,10 @@ export interface MentionSpan extends Mention {
  * A mention in prose: `@` at the start of a word, then `kind:target`, ending where a sentence does. A target holds no
  * whitespace, so the token ends at one — a space in a path travels as `%20` (`token` writes it that way).
  */
-const tokenPattern = /(?:^|[\s([{"'])@(file|thread|agent|skill|backlog):([^\s)\]},;'"]+)/gu
+const tokenPattern = /(?:^|[\s([{"'])@([a-z][a-z0-9-]{0,23}):([^\s)\]},;'"]+)/gu
 
 /** The mention being typed, from its `@` to the end of the text: what a completion list belongs to. */
 const typingPattern = /(?:^|[\s([{"'])@([^\s)\]},;'"]*)$/u
-
-const kindOf = (value: string | undefined): MentionKind | undefined => mentionKinds.find(kind => kind === value)
 
 const escapeTarget = (target: string) => target.replaceAll('%', '%25').replaceAll(' ', '%20')
 
@@ -48,9 +42,9 @@ export class Mentions {
     const seen = new Set<string>()
     const mentions: Array<Mention> = []
     for (const match of text.matchAll(tokenPattern)) {
-      const kind = kindOf(match[1])
+      const kind = match[1] ?? ''
       const raw = match[2] ?? ''
-      if (kind === undefined || raw === '') continue
+      if (raw === '') continue
       const target = unescapeTarget(raw)
       const key = `${kind}:${target}`
       if (seen.has(key)) continue
@@ -67,9 +61,9 @@ export class Mentions {
   static readonly spans = (text: string): ReadonlyArray<MentionSpan> => {
     const spans: Array<MentionSpan> = []
     for (const match of text.matchAll(tokenPattern)) {
-      const kind = kindOf(match[1])
+      const kind = match[1] ?? ''
       const raw = match[2] ?? ''
-      if (kind === undefined || raw === '') continue
+      if (raw === '') continue
       const end = match.index + match[0].length
       spans.push({ kind, target: unescapeTarget(raw), start: end - kind.length - raw.length - 2, end })
     }
@@ -87,15 +81,15 @@ export class Mentions {
 
   /** The target being typed, without its kind prefix (`@file:src/ma` and `@f:src/ma` → `src/ma`). */
   static readonly targetOf = (query: string): string => {
-    const match = /^(?:file|thread|agent|skill|backlog|t|f|b):(.*)$/u.exec(query)
+    const match = /^[a-z][a-z0-9-]{0,23}:(.*)$/u.exec(query)
     return match === null ? query : (match[1] ?? '')
   }
 
-  /** The kind a typed prefix narrows the list to (`@thread:` or `@t:` → `thread`), or null for a bare `@`. */
-  static readonly typedKind = (query: string): MentionKind | null => {
-    const named = /^([a-z]+):/u.exec(query)?.[1] ?? ''
-    return kindOf(named) ?? Object.entries(aliases).find(([alias]) => alias === named)?.[1] ?? null
-  }
+  /**
+   * The prefix typed before a `:` (`@thread:` → `thread`, `@t:` → `t`), or null for a bare `@`: a composer maps it to
+   * the kind it names, an alias included, from its sources.
+   */
+  static readonly typedKind = (query: string): string | null => /^([a-z][a-z0-9-]{0,23}):/u.exec(query)?.[1] ?? null
 
   /** The text with what was being typed replaced by the picked mention (`see @src/ma` → `see @file:src/main.ts `). */
   static readonly replace = (input: { readonly text: string; readonly mention: Mention; readonly tail: string }): string => {

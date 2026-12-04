@@ -83,7 +83,7 @@ it.live('with a web shell loaded, the same loop serves its timeline views from i
     )
     const entries = yield* kernel.invoke(uiContributions, {})
     assert.deepStrictEqual(
-      entries.flatMap(entry => (entry._tag === 'ComposerCommand' ? [] : [entry.id])),
+      entries.flatMap(entry => (entry._tag === 'ComposerCommand' || entry._tag === 'MentionSource' ? [] : [entry.id])),
       [
         'runs',
         'elsewhere',

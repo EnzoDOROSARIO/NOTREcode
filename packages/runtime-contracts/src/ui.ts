@@ -130,6 +130,16 @@ export class PageCommandRuns {
 /** The command id segment a plugin owns: its id with the characters a command id cannot hold dropped (`side-chat` → `sidechat`). */
 const pageCommandSegment = (plugin: string) => plugin.toLowerCase().replace(/[^a-z0-9]/gu, '')
 
+/** A dotted path into a JSON answer (`threads`, `item.title`). */
+const FieldPath = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/))
+
+/**
+ * Templates over one row of a `MentionSource`'s answer: `{title}`, `b:{id}`, `{updatedAt|ago}`. A template whose field is
+ * missing or empty is dropped. Formats: `ago` (a time in ms → `3h`), `tail` (a path's last two folders), `words`
+ * (`in-progress` → `In progress`).
+ */
+const MentionTemplates = Schema.Array(Schema.String)
+
 /**
  * What a page command does: call an operation, open a panel, or copy a text an operation answers (`Copy`: the query's
  * `field`, a dotted path into its answer, goes onto the page's clipboard, as DSH's Copy URL does). A string value
@@ -142,7 +152,7 @@ const PageCommandRun = Schema.Union([
   Schema.TaggedStruct('Copy', {
     operation: Schema.NonEmptyString,
     input: JsonObject,
-    field: Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/)),
+    field: FieldPath,
   }),
 ])
 
@@ -279,6 +289,52 @@ export const UiContribution = Schema.Union([
    * its rows, a WebMCP tool of the same name exists when `authority` is `any`, and a replay or a test runs it by id;
    * none of them knows the plugin. `human`: a person decides it (an agent is refused), as for the shell's own sends.
    */
+  /**
+   * What the composer's `@` offers for one mention kind (DSH's reference sources): the page calls the query `operation`
+   * with `input` (a string value `{query}` is what was typed after the `@`, `{threadId}` the focused thread, `{limit}` the
+   * rows wanted, as a number), reads the rows at `list` (a dotted path; default: the answer itself) and draws each with
+   * the templates. A pick inserts `@<kind>:<target>`, which the plugin that owns the kind resolves for the agent
+   * (`agent.context.inject`). `layout: 'paths'`: the rows are paths, drawn as a file under its folder, and a folder is
+   * stepped into. Listed only while the plugin is on.
+   */
+  Schema.TaggedStruct('MentionSource', {
+    plugin: Schema.NonEmptyString,
+    id: Schema.NonEmptyString,
+    kind: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,23}$/)),
+    /** A one-letter prefix that narrows the list to this kind (`@t:` for threads). */
+    alias: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z]$/))),
+    /** The section head its rows sit under; two sources with one title share it (`Threads and files`). */
+    title: Schema.NonEmptyString,
+    icon: Schema.optionalKey(Schema.String),
+    /** Where its rows sit in a bare `@` list, lowest first. */
+    rank: Schema.Number,
+    /** How many rows a bare `@` shows (default 6); a typed prefix always shows 6. */
+    bare: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 24 }))),
+    operation: Schema.NonEmptyString,
+    input: JsonObject,
+    list: Schema.optionalKey(FieldPath),
+    layout: Schema.optionalKey(Schema.Literals(['rows', 'paths'])),
+    /** The field a token names; required for `rows`, a `paths` row is its own target. */
+    target: Schema.optionalKey(FieldPath),
+    /** The first template that fills is the row's label (default: the target). */
+    label: Schema.optionalKey(MentionTemplates),
+    /** Every template that fills, joined by ` · `: the muted rest of the line. */
+    detail: Schema.optionalKey(MentionTemplates),
+    /** The first that fills, drawn muted after the label (`b:k3f9`). */
+    handle: Schema.optionalKey(MentionTemplates),
+    /** The words a typed query is ranked against (default: the label). */
+    search: Schema.optionalKey(MentionTemplates),
+    /** `true`: offered only in a thread that exists, and never the focused thread itself as a target. */
+    needsThread: Schema.optionalKey(Schema.Boolean),
+    /** Rows whose `field` holds `equals` are left out (an agent turned off). */
+    skip: Schema.optionalKey(Schema.Struct({ field: FieldPath, equals: Schema.Json })),
+  }).check(
+    Schema.makeFilter(source =>
+      source.layout === 'paths' || source.target !== undefined
+        ? undefined
+        : `mention source ${source.id} lists rows: name the field its token targets in target`,
+    ),
+  ),
   Schema.TaggedStruct('PageCommand', {
     plugin: Schema.NonEmptyString,
     id: Schema.String.check(Schema.isPattern(/^page(\.[a-z][a-z0-9]*){2,}$/)),
@@ -306,12 +362,13 @@ export type ToolView = Extract<UiContribution, { readonly _tag: 'ToolView' }>
 export type ComposerCommand = Extract<UiContribution, { readonly _tag: 'ComposerCommand' }>
 export type PageCommand = Extract<UiContribution, { readonly _tag: 'PageCommand' }>
 export type SettingsSection = Extract<UiContribution, { readonly _tag: 'SettingsSection' }>
+export type MentionSource = Extract<UiContribution, { readonly _tag: 'MentionSource' }>
 
 export const uiContributions = defineOperation({
   id: 'ui.contributions',
   kind: 'query',
   description:
-    "The UI plugins contribute: panel kinds (dockable views, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands and typed page commands (`page.<plugin>.<name>`). Plugins add entries with `contributeUi`. Read-only.",
+    "The UI plugins contribute: panel kinds (dockable views, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands, its `@` mention sources and typed page commands (`page.<plugin>.<name>`). Plugins add entries with `contributeUi`. Read-only.",
   input: Schema.Struct({ slot: Schema.optionalKey(SlotName) }),
   output: Schema.Array(UiContribution),
 })

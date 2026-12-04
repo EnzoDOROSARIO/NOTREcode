@@ -69,7 +69,7 @@ export class MentionCompletion {
    */
   static readonly chosen = (input: { readonly draft: string; readonly list: MentionList; readonly key: string }): string | null => {
     const row = input.list.rows.find(candidate => candidate.key === input.key)
-    return row === undefined ? null : MentionRows.insert({ draft: input.draft, kind: row.kind, target: row.target })
+    return row === undefined ? null : MentionRows.insert({ draft: input.draft, kind: row.kind, token: row.token, target: row.target })
   }
 
   /** The draft a pick of the list's `index`-th row produces — the keyboard path, which acts on the row it moved to. */

@@ -12,3 +12,20 @@ export const approvalModePanel = {
   description: 'Which tool calls in this thread wait for a person.',
   source: { _tag: 'Island', module: '@maocode/tools-core/ui/approval-mode' },
 } satisfies UiContribution
+
+/** The composer's `@f:`: the workspace's files and folders, ranked by `fs.mentions` (the .gitignore-aware walk). */
+export const filesMentionSource = {
+  _tag: 'MentionSource',
+  plugin: 'tools-core',
+  id: 'tools-core.files',
+  kind: 'file',
+  alias: 'f',
+  title: 'Threads and files',
+  icon: 'file',
+  rank: 30,
+  operation: 'fs.mentions',
+  input: { query: '{query}', limit: '{limit}' },
+  list: 'paths',
+  layout: 'paths',
+  needsThread: true,
+} satisfies UiContribution
