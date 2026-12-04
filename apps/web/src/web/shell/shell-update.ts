@@ -419,7 +419,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         panel === undefined ? current : update(current, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel }) })).model,
       done.model,
     )
-    return step(restored, [RememberRailOffered.make({ kinds: restored.railOffered })])
+    // A menu the person opened stays open: the offer lands while the page's plugin UI registers, right after boot.
+    const kept = { ...restored, panels: { ...restored.panels, menu: model.panels.menu } }
+    return step(kept, [RememberRailOffered.make({ kinds: kept.railOffered })])
   }
 
   /**

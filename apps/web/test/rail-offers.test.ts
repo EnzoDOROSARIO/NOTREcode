@@ -76,6 +76,24 @@ describe('a panel kind asking for the rail', () => {
     forget()
   })
 
+  it('keeps a menu the person opened open while the offer lands (the plugin UI registers right after boot)', () => {
+    forget()
+    const registry = createRegistry<ShellBodyRequirements>()
+    ShellLayout.registerKinds(registry)
+    const dispose = registry.registerKind({ id: 'graph.rail', title: 'Rail', rail: true })
+    const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed(() => [])), dialogs: makeDialogHost() })
+    const booted = shell.init('')
+    const group = booted.model.panels.layout.active ?? ''
+    const menu = `menu:${group}`
+    const opened = shell.update(booted.model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ToggledMenu({ menu }) }))
+    expect(opened.model.panels.menu).toBe(menu)
+    const loaded = shell.update(opened.model, ShellMessage.LoadedPluginUi({ entries: 1, enabled: ['graph'] }))
+    expect(loaded.model.railOffered).toEqual(['graph.rail'])
+    expect(loaded.model.panels.menu).toBe(menu)
+    dispose()
+    forget()
+  })
+
   it('offers nothing when the kind is not asking for the rail', () => {
     forget()
     const registry = createRegistry<ShellBodyRequirements>()
