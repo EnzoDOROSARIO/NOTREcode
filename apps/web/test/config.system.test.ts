@@ -51,7 +51,8 @@ describe('Settings > General', () => {
             yield* openSettings(page, viewport)
             // A phone opens Settings on its full-screen section list; General is the section this test edits.
             yield* settingsTab(page, 'General')
-            yield* seeText(page, '#config-count', 'settings')
+            // General names no count once read (DSH's General): it has read the settings when the count is no longer busy.
+            yield* seeAttached(page, '[data-settings-section-panel="general"] #config-count[aria-busy="false"]')
             // A group opens on a press: until then it is its head, with how many settings it holds.
             yield* seeAttached(page, '#config-group-runs[aria-expanded="false"]')
             yield* Effect.promise(() => page.locator('#config-group-runs').click())
@@ -215,6 +216,8 @@ describe('Settings > General', () => {
             // Every section a view draws, and the first of the plugins' settings forms: the rest draw that same form.
             const values = yield* Effect.promise(() => tabs.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-settings-section') ?? '')))
             const firstForm = values.findIndex(value => value.startsWith('config:'))
+            // A row with ↗ opens its page in the layout, not a panel here (settings-r13 covers that press).
+            const opensPage = yield* Effect.promise(() => tabs.evaluateAll(nodes => nodes.map(node => node.querySelector('[data-settings-opens]') !== null)))
             for (let index = 0; index < rows; index += 1) {
               if ((values[index] ?? '').startsWith('config:') && index !== firstForm) continue
               const tab = tabs.nth(index)
@@ -223,6 +226,7 @@ describe('Settings > General', () => {
               const box = yield* Effect.promise(() => tab.boundingBox())
               seeInside(box, yield* Effect.promise(() => frame.boundingBox()), `the ${labels[index]} section`)
               if (phone) assert.isAtLeast(box?.height ?? 0, 44, `the ${labels[index]} section keeps a 44 px target`)
+              if (opensPage[index] === true) continue
 
               const value = yield* Effect.promise(() => tab.getAttribute('data-settings-section'))
               yield* Effect.promise(() => tab.click())
