@@ -26,12 +26,15 @@ export interface Shortcut {
 
 export interface ShortcutGroup {
   readonly title: string
+  /** Its keys work from anywhere on the page, so the palette prints each beside the row that runs the same command. */
+  readonly pageWide?: true
   readonly shortcuts: ReadonlyArray<Shortcut>
 }
 
 export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
   {
     title: 'Anywhere',
+    pageWide: true,
     shortcuts: [
       { keys: ['Mod', 'K'], action: 'Open the command palette', commands: ['page.palette.open'] },
       { keys: ['Escape'], action: 'Close the palette, the picker or the app menu', commands: ['page.overlays.dismiss'] },
@@ -40,6 +43,7 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
   },
   {
     title: 'Go to',
+    pageWide: true,
     shortcuts: [
       // Two keys in turn (`shell/key-sequence.ts`), both of them page commands like every other key.
       { keys: ['G', 'N'], sequence: true, action: 'Start a new thread', commands: ['page.thread.new'] },
@@ -86,9 +90,15 @@ export const keyLabel = (key: string, apple: boolean): string => {
   return key
 }
 
-/** The shortcut whose key runs exactly this page command, the one a palette row prints beside its label. */
+/**
+ * The page-wide shortcut whose key runs exactly this page command, the one a palette row prints beside its label: a key
+ * that acts inside a list or the composer (⌘Enter opens a thread row in a new tab) is not what the palette's row does.
+ */
 export const shortcutFor = (command: string): Shortcut | undefined =>
-  shortcutGroups.flatMap(group => group.shortcuts).find(shortcut => shortcut.commands.length === 1 && shortcut.commands[0] === command)
+  shortcutGroups
+    .filter(group => group.pageWide === true)
+    .flatMap(group => group.shortcuts)
+    .find(shortcut => shortcut.commands.length === 1 && shortcut.commands[0] === command)
 
 /** Whether the sheet already names a binding the shell hands it, in the shell's `Mod+K` grammar. */
 export const listsBinding = (binding: string): boolean => shortcutGroups.some(group => group.shortcuts.some(shortcut => bindingOf(shortcut) === binding))

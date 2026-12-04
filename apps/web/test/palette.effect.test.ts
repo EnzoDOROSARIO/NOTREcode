@@ -163,6 +163,8 @@ describe('the palette lists and runs', () => {
       s.expect(Locator.attr('id', 'palette-empty')).toHaveText('Searching…')
       s.resolve(ReadScopes, found('zzz release', [{ target: 'th-9', label: 'Release notes' }]))
       s.expect(Locator.attr('data-value', 'scope:threads.threads:th-9')).toExist()
+      // ⌘Enter opens a thread in a new tab from the thread list; Enter here opens it in place, so the row prints no key.
+      s.expect(Locator.inside(Locator.attr('data-value', 'scope:threads.threads:th-9'), Locator.tag('kbd'))).toHaveCount(0)
       s.expect(Locator.inside(Locator.attr('data-value', 'scope:threads.threads:th-9'), Locator.attr('data-state'))).toHaveAttribute('data-state', 'working')
       s.keydown(input, 'Enter').emitted(PaletteEvents.Ran({ command: { id: 'page.thread.open', input: { threadId: 'th-9' } } }))
     }),
