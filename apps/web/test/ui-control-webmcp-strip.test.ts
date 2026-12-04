@@ -106,10 +106,24 @@ describe('the WebMCP strip’s own controls as commands', () => {
     }),
   )
 
+  it.effect('turns auto-pair off for a person only: the pairing ends and the page does not pair itself again', () =>
+    Effect.gen(function* () {
+      const byId = new Map(WebCommands.of(pageActions()).map(command => [command.id, command]))
+      assert.equal(byId.get(WebCommands.id('webmcp.autopair.off'))?.authority, 'human', 'it writes a setting')
+      const page = yield* driver({ ...paired(), webmcpAuto: 'pairing', webmcpHidden: true })
+      const refused = yield* page.controller.run('page.webmcp.autopair.off', {}, { _tag: 'agent', name: 'webmcp' }).pipe(Effect.flip)
+      assert.equal(refused.code, 'authority')
+      yield* page.controller.run('page.webmcp.autopair.off', {}, { _tag: 'human' })
+      assert.isFalse(page.model().webmcpRequested)
+      assert.isNull(page.model().webmcpPairing)
+      assert.equal(page.model().webmcpAuto, 'off')
+    }),
+  )
+
   it.effect('refuses every strip control while nothing is paired, naming the pairing step', () =>
     Effect.gen(function* () {
       const page = yield* driver(bootModel())
-      for (const name of ['webmcp.hide', 'webmcp.show', 'webmcp.menu', 'webmcp.end']) {
+      for (const name of ['webmcp.hide', 'webmcp.show', 'webmcp.menu', 'webmcp.end', 'webmcp.autopair.off']) {
         const refused = yield* page.controller.run(WebCommands.id(name), {}, { _tag: 'human' }).pipe(Effect.flip)
         assert.equal(refused.code, 'precondition', name)
         assert.include(refused.message, 'not paired for WebMCP', name)

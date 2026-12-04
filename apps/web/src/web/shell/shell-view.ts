@@ -453,11 +453,17 @@ export const makeShellView = (options: ShellViewOptions) => {
           .children(ShortcutsChild(h, { key: 'shortcuts', onEmit: () => ShellMessage.GotShortcutsMessage({ message: ShortcutsMessage.Closed() }) }))
       : h.div.key('shortcuts:closed').attr('id', 'shortcuts-island').attr('hidden', '')
 
-  /** The tab's WebMCP binding, a strip of its own (`webmcp-strip.ts`): loaded with its first draw, so the entry does not carry it. */
-  const webmcpStrip = (h: H, model: ShellModel) =>
-    model.webmcpRequested || model.webmcpError !== ''
+  /** A paired tab whose strip is folded: its icon sits in the status bar, not in a row above the layout. */
+  const webmcpFolded = (model: ShellModel) => model.webmcpRequested && model.webmcpPairing !== null && model.webmcpHidden
+
+  /**
+   * The tab's WebMCP binding, a strip of its own (`webmcp-strip.ts`): loaded with its first draw, so the entry does not
+   * carry it. `folded` draws it as the status bar's icon, otherwise it is the row above the layout.
+   */
+  const webmcpStrip = (h: H, model: ShellModel, folded: boolean) =>
+    (model.webmcpRequested || model.webmcpError !== '') && webmcpFolded(model) === folded
       ? WebMcpStripChild(h, {
-          key: 'webmcp-strip',
+          key: folded ? 'webmcp-status' : 'webmcp-strip',
           props: {
             requested: model.webmcpRequested,
             error: model.webmcpError,
@@ -465,6 +471,7 @@ export const makeShellView = (options: ShellViewOptions) => {
             phone: model.panels.phone,
             hidden: model.webmcpHidden,
             menuOpen: model.webmcpMenuOpen,
+            auto: model.webmcpAuto === 'pairing',
           },
           onEmit: event => {
             switch (event._tag) {
@@ -476,6 +483,8 @@ export const makeShellView = (options: ShellViewOptions) => {
                 return ShellMessage.WebMcpShown()
               case 'MenuToggled':
                 return ShellMessage.WebMcpMenuToggled()
+              case 'AutoPairOff':
+                return ShellMessage.WebMcpAutoPairOff()
             }
           },
         })
@@ -533,7 +542,7 @@ export const makeShellView = (options: ShellViewOptions) => {
                       { status: model.status, nextAttempt: model.nextAttempt, now: model.connectionNow, reconnected: model.reconnected },
                       ShellMessage.RetriedConnection(),
                     ),
-                  'core:webmcp': () => webmcpStrip(h, model),
+                  'core:webmcp': () => webmcpStrip(h, model, false),
                   // The notices region stretches its items across the page; the toast is fixed, so its seat takes no row.
                   'core:rail-undo': () =>
                     model.railUndo === null
@@ -607,17 +616,21 @@ export const makeShellView = (options: ShellViewOptions) => {
             input: {},
             key: 'statusbar-region',
             core: {
+              // A folded WebMCP pairing is the bar's first icon, so the bar shows even when no plugin fills it.
               'core:status-row': () =>
-                filled(shellSlots.statusbar)
+                filled(shellSlots.statusbar) || webmcpFolded(model)
                   ? h.div
                       .class(shellStyles.statusRow)
                       .attr('data-statusbar', '')
                       .children(
-                        slot(h, model, {
-                          name: shellSlots.statusbar,
-                          input: { threadId: ShellRead.currentThreadId(model) || ShellRead.openThreadIdsOf(model)[0] || '' },
-                          key: 'statusbar',
-                        }),
+                        webmcpStrip(h, model, true),
+                        filled(shellSlots.statusbar)
+                          ? slot(h, model, {
+                              name: shellSlots.statusbar,
+                              input: { threadId: ShellRead.currentThreadId(model) || ShellRead.openThreadIdsOf(model)[0] || '' },
+                              key: 'statusbar',
+                            })
+                          : null,
                       )
                   : null,
             },

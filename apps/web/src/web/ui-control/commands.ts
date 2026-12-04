@@ -152,6 +152,7 @@ const specs = {
   'webmcp.show': { affects: [`items.${WebItems.webmcp}`] },
   'webmcp.menu': { affects: [`items.${WebItems.webmcp}`] },
   'webmcp.end': { affects: [`items.${WebItems.webmcp}`] },
+  'webmcp.autopair.off': { affects: [`items.${WebItems.webmcp}`] },
 } satisfies Record<string, WebCommandSpec>
 
 /**

@@ -540,8 +540,14 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'WebMcpPairRequested':
         return step({ ...model, webmcpRequested: true, webmcpAuto: 'checked', webmcpError: '', webmcpHidden: false, webmcpMenuOpen: false })
       case 'WebMcpAutoChecked':
+        // Turning auto-pair off is still writing the setting: an answer from before the write changes nothing.
+        if (model.webmcpAuto === 'off') return step(model)
         if (model.webmcpAuto !== 'unchecked' || model.webmcpRequested || !message.pair) return step({ ...model, webmcpAuto: 'checked' })
         return step({ ...model, webmcpRequested: true, webmcpAuto: 'pairing', webmcpError: '', webmcpHidden: message.folded, webmcpMenuOpen: false })
+      case 'WebMcpAutoPairOff':
+        return step({ ...model, webmcpRequested: false, webmcpPairing: null, webmcpAuto: 'off', webmcpError: '', webmcpHidden: false, webmcpMenuOpen: false })
+      case 'WebMcpAutoPairSaved':
+        return step({ ...model, webmcpAuto: 'checked', webmcpError: message.error })
       case 'WebMcpPaired':
         return step(model.webmcpRequested ? { ...model, webmcpPairing: { id: message.id, origin: message.origin, participant: message.participant } } : model)
       case 'WebMcpPairEnded':

@@ -509,7 +509,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * on this Mac over the whole stack: entry 57 408, initial 313 744 B gz. Entry 57 200 → 57 500 for the pairing state
  * above; initial 314 000 → 313 850 (kept lowered).
  */
-export const webBudgets = { entryGzipBytes: 57_500, initialGzipBytes: 313_850 } as const
+/*
+ * Entry 57 500 → 57 750 and initial 313 850 → 314 080 on 2026-12-04 for WebMCP auto-pair on by default (the status bar
+ * icon, Turn off auto-pair and its `config.set`): measured 57 408 → 57 651 / 313 744 → 313 982 B gz on this Mac. The
+ * strip and the config contracts stay lazy chunks; what grew is the shell's Messages, update and page command.
+ */
+export const webBudgets = { entryGzipBytes: 57_750, initialGzipBytes: 314_080 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

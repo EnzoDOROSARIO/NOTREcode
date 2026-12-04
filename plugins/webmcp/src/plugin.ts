@@ -54,6 +54,16 @@ const exposures = exposeTools({
   ],
 })
 
+/**
+ * A bind only this machine reaches (`server.host` unset means the default `127.0.0.1`): what `webmcp.autoPair` requires,
+ * the same names `LocalSignIn`'s loopback guard accepts.
+ */
+const isLoopbackBind = (host: string | undefined): boolean => {
+  if (host === undefined) return true
+  const bare = host.toLowerCase().replace(/^\[/u, '').replace(/\]$/u, '')
+  return bare === 'localhost' || bare.endsWith('.localhost') || bare === '::1' || bare === '0:0:0:0:0:0:0:1' || /^127\.\d+\.\d+\.\d+$/u.test(bare)
+}
+
 export { settingsSection }
 
 /** The caller is the installation owner: its live session says so, or it is an in-process caller rooted at the owner. */
@@ -81,6 +91,7 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
       const settings = yield* Schema.decodeUnknownEffect(WebMcpOptions)(options)
       const host = yield* Host
       const channel = makePageChannel()
+      const serverHost = resolveSetting({ key: 'server.host', schema: Schema.String }).pipe(Effect.map(Option.getOrUndefined))
       /** The origins this installation serves, read per call: `server.host`/`server.port` apply on reconnect, not at boot. */
       const served = Effect.gen(function* () {
         const hostSetting = yield* resolveSetting({ key: 'server.host', schema: Schema.String })
@@ -102,7 +113,14 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
             Effect.gen(function* () {
               const patterns = settings.origins ?? [...defaultOrigins, ...(yield* served)]
               const allowed = originAllowed({ origin: input.origin, patterns })
-              const autoPair = allowed && settings.autoPair === true && originAllowed({ origin: input.origin, patterns: defaultOrigins }) && (yield* ownerCalls)
+              // On unless turned off, and only where nobody else can reach the page: a loopback bind, a loopback origin (the
+              // one the transport's Origin guard admitted) and the owner's own session.
+              const autoPair =
+                allowed &&
+                settings.autoPair !== false &&
+                originAllowed({ origin: input.origin, patterns: defaultOrigins }) &&
+                isLoopbackBind(yield* serverHost) &&
+                (yield* ownerCalls)
               return {
                 allowed,
                 reason: allowed
@@ -114,7 +132,7 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
                 surface: settings.surface ?? {},
                 origins: patterns,
                 autoPair,
-                strip: settings.strip ?? 'shown',
+                strip: settings.strip ?? 'folded',
               }
             }),
         }),

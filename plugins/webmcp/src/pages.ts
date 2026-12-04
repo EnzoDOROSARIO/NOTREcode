@@ -165,9 +165,11 @@ export const makePageChannel = () => {
         return yield* unavailable('Only the browser’s authenticated human connection can manage its pairing.')
       if (input._tag === 'Open') {
         const policy = yield* configOf(input)
-        // A pairing nobody clicked for: only the owner's own tab on a loopback origin, with `webmcp.autoPair` on.
+        // A pairing nobody clicked for: only the owner's own tab on a loopback origin and bind, with `webmcp.autoPair` on.
         if (input.auto === true && !(policy.autoPair && caller.authority.owner))
-          return yield* unavailable('Automatic pairing is only for the owner’s tab on a loopback origin with webmcp.autoPair on. Click Pair WebMCP instead.')
+          return yield* unavailable(
+            'Automatic pairing is only for the owner’s tab on a loopback origin of a loopback-bound server, with webmcp.autoPair on. Click Pair WebMCP instead.',
+          )
         const kernel = yield* Kernel
         const generation = yield* kernel.generation
         const now = yield* Clock.currentTimeMillis

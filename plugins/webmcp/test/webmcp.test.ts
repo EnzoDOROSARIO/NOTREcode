@@ -125,8 +125,8 @@ describe('webmcp.page', () => {
         reads: false,
         surface: {},
         origins: defaultOrigins,
-        autoPair: false,
-        strip: 'shown',
+        autoPair: true,
+        strip: 'folded',
       })
       const lan = yield* kernel.invoke(webmcpPage, { origin: 'http://192.168.1.10:3080' })
       assert.isFalse(lan.allowed)
@@ -149,7 +149,7 @@ describe('webmcp.page', () => {
         surface: { mode: 'progressive' },
         origins: ['https://mao.example.com'],
         autoPair: false,
-        strip: 'shown',
+        strip: 'folded',
       })
     }).pipe(Effect.scoped),
   )
@@ -305,7 +305,7 @@ describe('current WebMCP authority', () => {
     }).pipe(Effect.scoped),
   )
 
-  it.effect('pairs on load only for the owner’s loopback tab with webmcp.autoPair on', () =>
+  it.effect('pairs on load by default, only for the owner’s loopback tab on a loopback bind', () =>
     Effect.gen(function* () {
       const withPage = new Set([...exact, webmcpPage.id])
       const open = (options: { readonly kernel: Effect.Success<ReturnType<typeof makeKernel>>; readonly origin: string; readonly owner?: boolean }) =>
@@ -316,9 +316,19 @@ describe('current WebMCP authority', () => {
           ),
           Effect.provideService(CurrentInvocation, human(owner.id, { correlationId: 'test' })),
         )
-      const off = yield* makeKernel([makeWebMcpPlugin()])
-      assert.include(JSON.stringify(yield* Effect.flip(open({ kernel: off, origin: 'http://127.0.0.1:7340' }))), 'webmcp.autoPair')
-      const on = yield* makeKernel([makeWebMcpPlugin({ autoPair: true, strip: 'folded', origins: ['http://127.0.0.1:*', 'http://192.168.1.10:7340'] })])
+      const turnedOff = yield* makeKernel([makeWebMcpPlugin({ autoPair: false })])
+      assert.include(JSON.stringify(yield* Effect.flip(open({ kernel: turnedOff, origin: 'http://127.0.0.1:7340' }))), 'webmcp.autoPair')
+      const lanBind = yield* makeKernel([makeWebMcpPlugin(), configFixture({ 'server.host': '0.0.0.0', 'server.port': 7340 })])
+      const lanAccess = yield* withSession(
+        credential(() => authority({ grant: withPage }), { pairedAt: 0 }),
+        lanBind.invoke(webmcpPage, { origin: 'http://127.0.0.1:7340' }),
+      )
+      assert.deepInclude(lanAccess, { autoPair: false }, 'a server other machines reach never pairs on its own')
+      assert.include(JSON.stringify(yield* Effect.flip(open({ kernel: lanBind, origin: 'http://127.0.0.1:7340' }))), 'loopback')
+      const on = yield* makeKernel([
+        makeWebMcpPlugin({ origins: ['http://127.0.0.1:*', 'http://192.168.1.10:7340'] }),
+        configFixture({ 'server.host': '127.0.0.1', 'server.port': 7340 }),
+      ])
       const access = yield* withSession(
         credential(() => authority({ grant: withPage }), { pairedAt: 0 }),
         on.invoke(webmcpPage, { origin: 'http://127.0.0.1:7340' }),

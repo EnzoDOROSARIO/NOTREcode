@@ -248,6 +248,21 @@ const webmcpAutoCheck = Stream.fromEffect(
   ),
 )
 
+/** Turn off auto-pair: one `config.set` of `webmcp.autoPair: false`, the config contracts loaded with it. */
+const webmcpAutoPairOff = Stream.fromEffect(
+  loadChunk(() => import('@maocode/config/contracts')).pipe(
+    Effect.flatMap(contracts => KernelClient.use(client => client.invoke(contracts.configSet, { key: 'webmcp.autoPair', value: false }))),
+    Effect.as(ShellMessage.WebMcpAutoPairSaved({ error: '' })),
+    Effect.catch(error =>
+      Effect.succeed(
+        ShellMessage.WebMcpAutoPairSaved({
+          error: `${describeError(error)} Run \`mao config set webmcp.autoPair false\`.`,
+        }),
+      ),
+    ),
+  ),
+)
+
 interface PluginUiLoaded {
   readonly entries: number
   readonly enabled: ReadonlyArray<string>
@@ -432,6 +447,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       // WebMCP: while that plugin is on and the browser can take tools, agents get every exposed operation and page
       // action as a tool; `on` alone restarts it, and it reads the newest Model.
       Subscription.make('webmcp-auto-pair', autoPairCheck, on => (on ? webmcpAutoCheck : Stream.empty)),
+      Subscription.make('webmcp-auto-pair-off', connected && model.webmcpAuto === 'off', on => (on ? webmcpAutoPairOff : Stream.empty)),
       Subscription.make('page-agent', pageAgentOn, on =>
         on && options.pageAgent !== undefined ? options.pageAgent({ messages: ShellMessage, model: () => latest ?? model }) : Stream.empty,
       ),

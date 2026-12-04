@@ -35,6 +35,12 @@ describe('webmcp: the paired strip', () => {
           const barHeight = (yield* Effect.promise(() => bar.boundingBox()))?.height ?? 0
           assert.isAtMost(barHeight, 40, `the bar is one quiet row on a desk (${barHeight}px)`)
           yield* paths.shoot(wide, 'chrome/webmcp-01-paired-desktop.png')
+          // Folded, the pairing is one icon in the status bar, whose menu opens upward (owner round 15).
+          yield* click(wide, 'button', 'Hide')
+          yield* seeVisible(wide, '[data-statusbar] [data-webmcp-chip]')
+          yield* click(wide, 'button', 'WebMCP paired')
+          yield* seeVisible(wide, '[data-statusbar] [data-webmcp-chip-menu]')
+          yield* paths.shoot(wide, 'chrome/webmcp-03-status-menu-desktop.png')
           yield* click(wide, 'button', 'Revoke WebMCP')
           yield* Effect.promise(() => wide.locator('[data-webmcp-pairing]').waitFor({ state: 'detached' }))
           assert.isTrue((yield* paired.call('page.state')).isError, 'Revoke ends the pairing')
@@ -56,13 +62,14 @@ describe('webmcp: the paired strip', () => {
 
           // Hide folds the strip into a chip and leaves the pairing alone: the driver's next call still runs.
           yield* click(page, 'button', 'Hide')
-          yield* seeVisible(page, '[data-webmcp-chip]')
+          yield* seeVisible(page, '[data-statusbar] [data-webmcp-chip]')
           assert.isFalse((yield* call('page.state')).isError, 'hiding the strip does not end the pairing')
           yield* paths.shoot(page, 'chrome/webmcp-02-hidden-phone.png')
 
           // Revoking is behind the chip: one press opens it, the next ends the pairing.
           yield* click(page, 'button', 'WebMCP paired')
-          yield* seeVisible(page, '[data-webmcp-chip-menu]')
+          yield* seeVisible(page, '[data-statusbar] [data-webmcp-chip-menu]')
+          yield* paths.shoot(page, 'chrome/webmcp-03-status-menu-phone.png')
           yield* click(page, 'button', 'Revoke WebMCP')
           yield* Effect.promise(() => page.locator('#webmcp-pairing-id').waitFor({ state: 'detached' }))
           assert.isTrue((yield* call('page.state')).isError, 'revoking from the chip ends the pairing')

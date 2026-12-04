@@ -80,6 +80,25 @@ describe('a WebMCP pairing on load', () => {
     expect(answered.webmcpAuto).toBe('checked')
   })
 
+  it('turns auto-pair off from the status bar: the pairing ends, a later answer does not pair, and the write settles it', () => {
+    const update = shell()
+    const paired = update.update(
+      update.update(loaded(update), ShellMessage.WebMcpAutoChecked({ pair: true, folded: true })).model,
+      ShellMessage.WebMcpPaired(pairing),
+    ).model
+    const off = update.update(paired, ShellMessage.WebMcpAutoPairOff()).model
+    expect(off.webmcpRequested).toBe(false)
+    expect(off.webmcpPairing).toBeNull()
+    expect(off.webmcpAuto).toBe('off')
+    // The write starts a new plugin generation: its load must not pair the tab again.
+    const reloaded = update.update(off, ShellMessage.LoadedPluginUi({ entries: 0, enabled: ['webmcp'] })).model
+    expect(update.update(reloaded, ShellMessage.WebMcpAutoChecked({ pair: true, folded: true })).model.webmcpRequested).toBe(false)
+    const saved = update.update(off, ShellMessage.WebMcpAutoPairSaved({ error: '' })).model
+    expect(saved.webmcpAuto).toBe('checked')
+    const failed = update.update(off, ShellMessage.WebMcpAutoPairSaved({ error: 'Could not save.' })).model
+    expect(failed.webmcpError).toBe('Could not save.')
+  })
+
   it('pairs again after a plugin reload or a dropped connection, without an error', () => {
     const update = shell()
     const paired = update.update(

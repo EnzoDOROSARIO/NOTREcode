@@ -49,20 +49,21 @@ export const WebMcpOptions = Schema.Struct({
     }),
   ),
   /**
-   * Pair the owner's own loopback tab when it loads, without the Pair WebMCP click (owner round 15). Any other
-   * principal or origin still needs the click; the server re-checks all three on every automatic pairing.
+   * Pair the owner's own loopback tab when it loads, without the Pair WebMCP click (owner round 15, on by default). Any
+   * other principal or origin, and any server bound beyond loopback, still needs the click; the server re-checks all of
+   * them on every automatic pairing.
    */
   autoPair: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        'Pair the installation owner’s tab on a loopback origin as soon as it loads, so an agent can drive it without the Pair WebMCP click. Other people and non-loopback origins still click. Off unless set.',
+        'Pair the installation owner’s tab on a loopback origin as soon as it loads, so an agent can drive it without the Pair WebMCP click. Only while the server binds loopback; other people and non-loopback origins still click. On unless set to false.',
     }),
   ),
-  /** How a paired tab shows its pairing: the strip above the layout, or folded into its chip from the start. */
+  /** How a tab that paired itself shows it: the strip above the layout, or folded into the status bar's icon (default). */
   strip: Schema.optionalKey(
     Schema.Literals(['shown', 'folded']).annotate({
       description:
-        'How a paired tab shows its pairing: `shown` (default) draws the strip above the layout, `folded` starts as the chip the strip’s Hide makes.',
+        'How a tab that paired itself on load shows it: `folded` (default) is one icon in the status bar whose menu holds Revoke and Turn off auto-pair, `shown` draws the strip above the layout.',
     }),
   ),
   /**
@@ -186,7 +187,7 @@ export const PageAccess = Schema.Struct({
   surface: ToolSurface,
   /** The origin patterns in effect: loopback, the origins this installation serves, and `webmcp.origins` when set. */
   origins: Schema.Array(Schema.String),
-  /** `webmcp.autoPair` is on, the origin is loopback and the caller is the owner: the page pairs itself on load. */
+  /** `webmcp.autoPair` is on, the bind and the origin are loopback and the caller is the owner: the page pairs itself on load. */
   autoPair: Schema.Boolean,
   /** `webmcp.strip`: how a paired tab shows its pairing. */
   strip: Schema.Literals(['shown', 'folded']),

@@ -69,9 +69,10 @@ export const ShellModel = Schema.Struct({
   webmcpRequested: Schema.Boolean,
   /**
    * Pairing on load (`webmcp.autoPair`): `unchecked` until the page asked `webmcp.page`, `pairing` while the current
-   * request is that automatic one, `checked` once declined, revoked or paired by a click (no re-pair this page load).
+   * request is that automatic one, `checked` once declined, revoked or paired by a click (no re-pair this page load),
+   * `off` while the person's Turn off auto-pair writes `webmcp.autoPair: false`.
    */
-  webmcpAuto: Schema.Literals(['unchecked', 'pairing', 'checked']),
+  webmcpAuto: Schema.Literals(['unchecked', 'pairing', 'checked', 'off']),
   /** The tab's pairing, with the moment the server ends it (epoch ms), which the strip counts down to. */
   webmcpPairing: Schema.NullOr(Schema.Struct({ id: Schema.String, origin: Schema.String, participant: Schema.String })),
   webmcpError: Schema.String,
@@ -192,6 +193,10 @@ export const ShellMessage = UiSchema.TaggedEnum({
   /** `webmcp.page` answered for this tab: pair it now (`webmcp.autoPair`), folded into its chip (`webmcp.strip`) or not. */
   WebMcpAutoChecked: { pair: Schema.Boolean, folded: Schema.Boolean },
   WebMcpPaired: { id: Schema.String, origin: Schema.String, participant: Schema.String },
+  /** The person turned auto-pair off from the status bar icon's menu: the pairing ends and the setting is written. */
+  WebMcpAutoPairOff: {},
+  /** `webmcp.autoPair: false` was written, or `error` says why it was not. */
+  WebMcpAutoPairSaved: { error: Schema.String },
   /** The strip's own controls: they move shell state so a page command, a click and a driver reach the same update. */
   WebMcpHid: {},
   WebMcpShown: {},

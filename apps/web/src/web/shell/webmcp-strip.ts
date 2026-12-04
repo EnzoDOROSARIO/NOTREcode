@@ -2,7 +2,7 @@ import { Command, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
 import { copyText } from '@maocode/web-plugin/clipboard'
-import { srOnly } from '../design/common.ts'
+import { classes, srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { buttonClasses } from '../ui/button-classes.ts'
@@ -14,8 +14,9 @@ import { buttonClasses } from '../ui/button-classes.ts'
  * Chrome's "is being controlled by automated test software" bar (owner rounds 11 and 13, r11-img9, r13-img5): one quiet
  * line, "An agent can drive this page · who paired", Revoke as a quiet button and × to hide. No countdown: the pairing
  * lasts while this tab is open (its polls renew it on the server). The pairing id is not printed: an icon-only copy
- * control writes it and answers "Copied" in its tip, and a refused copy reveals it. Hidden, the strip folds into a chip that holds Revoke behind one more press, so a
- * mis-tap on a phone cannot end the pairing.
+ * control writes it and answers "Copied" in its tip, and a refused copy reveals it. Hidden, the strip folds into one icon in
+ * the status bar (owner round 15: VS Code's and Chrome's status-bar indicators) whose menu holds Revoke behind one more
+ * press, so a mis-tap on a phone cannot end the pairing, and Turn off auto-pair when the tab paired itself.
  */
 
 const Pairing = Schema.Struct({ id: Schema.String, origin: Schema.String, participant: Schema.String })
@@ -32,6 +33,8 @@ const WebMcpStripProps = Schema.Struct({
   hidden: Schema.Boolean,
   /** The chip's menu, which is where Revoke lives once the strip is hidden. */
   menuOpen: Schema.Boolean,
+  /** The tab paired itself on load (`webmcp.autoPair`): the menu offers to turn that off. */
+  auto: Schema.Boolean,
 })
 
 const WebMcpStripModel = Schema.Struct({
@@ -47,6 +50,7 @@ export const WebMcpStripMessage = UiSchema.TaggedEnum({
   CopyPressed: {},
   Copied: { copied: Schema.Boolean },
   EndPressed: {},
+  AutoPairOffPressed: {},
 })
 export type WebMcpStripMessage = typeof WebMcpStripMessage.Type
 
@@ -59,6 +63,8 @@ export const WebMcpStripEvents = UiSchema.TaggedEnum({
   Shown: {},
   /** The person opened or closed the chip's menu. */
   MenuToggled: {},
+  /** The person turned auto-pair off: the pairing ends and no tab pairs itself on load until it is back on. */
+  AutoPairOff: {},
 })
 export type WebMcpStripEvents = typeof WebMcpStripEvents.Type
 
@@ -112,7 +118,28 @@ const styles = {
     borderBottomColor: 'border',
     backgroundColor: 'bg-raised',
   }),
-  stack: css.class({ display: 'flex', flexDirection: 'column' }),
+  status: css.class({ position: 'relative', display: 'inline-flex', alignItems: 'center' }),
+  statusIcon: css.class({ minHeight: '20px', phone: { minHeight: '44px', minWidth: '44px' } }),
+  popover: css.class({
+    position: 'absolute',
+    bottom: 'calc(100% + 4px)',
+    left: 0,
+    zIndex: 30,
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 'px',
+    minWidth: '200px',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+  }),
+  entry: css.class({ justifyContent: 'flex-start', phone: { minHeight: '44px' } }),
 }
 
 const WebMcpStripDef = Html.component({
@@ -152,6 +179,7 @@ export const WebMcpStrip = WebMcpStripDef.make({
     CopyPressed: $ => ($.props.pairing === null ? $ : $.run(CopyId.make({ id: $.props.pairing.id }))),
     Copied: ($, { copied }) => (copied ? $.evolve({ copied: true }) : $.evolve({ copied: false, revealId: true })),
     EndPressed: $ => $.emit(WebMcpStripEvents.Ended({ error: '' })),
+    AutoPairOffPressed: $ => $.emit(WebMcpStripEvents.AutoPairOff()),
   },
   view: (h, model) => {
     const props = h.props
@@ -172,34 +200,47 @@ export const WebMcpStrip = WebMcpStripDef.make({
               : { label: 'Dismiss', onClick: WebMcpStripMessage.EndPressed() },
           ),
         )
-    // Hidden: the chip keeps saying the tab is paired; its menu is where Revoke went.
+    // Hidden: one status bar icon keeps saying the tab is paired; its menu, opening upward, is where Revoke went.
     if (props.hidden)
       return h.div
-        .class(styles.stack)
+        .class(styles.status)
         .attr('data-webmcp-pairing', '')
         .attr('data-webmcp-hidden', 'true')
         .attr('aria-live', 'polite')
         .children(
-          h.div
-            .class(styles.strip)
-            .children(
-              h.button
-                .attr('type', 'button')
-                .attr('aria-label', 'WebMCP paired')
-                .attr('aria-expanded', String(props.menuOpen))
-                .attr('data-webmcp-chip', '')
-                .attr('data-tip', 'An agent can drive this page')
-                .class(buttonClasses.ghostSm)
-                .on('click', WebMcpStripMessage.ChipPressed())
-                .children(glyph(h, 'bot')),
-            ),
+          h.button
+            .attr('type', 'button')
+            .attr('aria-label', 'WebMCP paired')
+            .attr('aria-expanded', String(props.menuOpen))
+            .attr('data-webmcp-chip', '')
+            .attr('data-tip', 'An agent can drive this page')
+            .attr('data-tip-side', 'top')
+            .class(classes(buttonClasses.ghostSm, styles.statusIcon))
+            .on('click', WebMcpStripMessage.ChipPressed())
+            .children(glyph(h, 'bot')),
           props.menuOpen
             ? h.div
-                .class(styles.menu)
+                .class(styles.popover)
                 .attr('data-webmcp-chip-menu', '')
                 .children(
-                  h.button.attr('type', 'button').class(buttonClasses.secondarySm).on('click', WebMcpStripMessage.EndPressed()).children('Revoke WebMCP'),
-                  h.button.attr('type', 'button').class(buttonClasses.ghostSm).on('click', WebMcpStripMessage.ShowPressed()).children('Show the strip'),
+                  h.button
+                    .attr('type', 'button')
+                    .class(classes(buttonClasses.ghostSm, styles.entry))
+                    .on('click', WebMcpStripMessage.ShowPressed())
+                    .children('Show the strip'),
+                  props.auto
+                    ? h.button
+                        .attr('type', 'button')
+                        .attr('data-webmcp-auto-off', '')
+                        .class(classes(buttonClasses.ghostSm, styles.entry))
+                        .on('click', WebMcpStripMessage.AutoPairOffPressed())
+                        .children('Turn off auto-pair')
+                    : null,
+                  h.button
+                    .attr('type', 'button')
+                    .class(classes(buttonClasses.ghostSm, styles.entry))
+                    .on('click', WebMcpStripMessage.EndPressed())
+                    .children('Revoke WebMCP'),
                 )
             : null,
         )

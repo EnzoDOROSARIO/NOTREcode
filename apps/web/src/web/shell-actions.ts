@@ -1578,6 +1578,14 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => pairedOnly(call, call.m.WebMcpMenuToggled()),
   }),
   action({
+    name: 'webmcp.autopair.off',
+    title: 'Turn off WebMCP auto-pair',
+    description:
+      "Ends this tab's WebMCP pairing and sets webmcp.autoPair to false, as the status bar icon's Turn off auto-pair does. Run only when the user asked.",
+    input: noInput,
+    run: call => pairedOnly(call, call.m.WebMcpAutoPairOff()),
+  }),
+  action({
     name: 'webmcp.end',
     title: 'Revoke the WebMCP pairing',
     description:
@@ -1664,5 +1672,6 @@ export const paletteless = {
   'webmcp.show': 'the chip’s own Show the pairing button brings the row back',
   'webmcp.menu': 'the chip opens and closes its own menu',
   'webmcp.end': 'Revoke is the strip’s own button, one press behind the chip',
+  'webmcp.autopair.off': 'the status bar icon’s menu has its own Turn off auto-pair',
   'app.install': 'the browser offers an install only now and then: the rail’s Install button shows while it does',
 }
