@@ -69,6 +69,18 @@ describe('accounts.add', () => {
     }),
   )
 
+  it.effect('an id and a provider with "_" (a DSH instance id) are accepted; a leading "_" or an upper-case letter is not', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* accountsKernel()
+      const claude = yield* kernel.invokeEncoded('accounts.add', { id: 'claude_work_51c00034cc344e32b40449e27f2be4d9', kind: 'claude' })
+      assert.deepInclude(claude, { id: 'claude_work_51c00034cc344e32b40449e27f2be4d9' })
+      const keyed = yield* kernel.invokeEncoded('accounts.add', { id: 'mistral_work', kind: 'api', provider: 'my_gateway', secret: 'secret:GATEWAY_KEY' })
+      assert.deepInclude(keyed, { id: 'mistral_work', provider: 'my_gateway' })
+      for (const id of ['_work', 'Claude_work'])
+        assert.strictEqual((yield* Effect.flip(kernel.invokeEncoded('accounts.add', { id, kind: 'claude' })))._tag, 'InvalidInput', id)
+    }),
+  )
+
   it.effect('an unknown kind is still refused by the widened enum', () =>
     Effect.gen(function* () {
       const { kernel } = yield* accountsKernel()

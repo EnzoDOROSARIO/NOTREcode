@@ -16,7 +16,7 @@ const maxModels = 200
  * `opencode/deepseek-v4.1-flash-free`). Anything else — a JSON payload, a heading, a provider in the wrong case — is not
  * a model, so it is dropped rather than turned into a row that would be guessed at.
  */
-const modelIdentifier = /^[a-z0-9][a-z0-9-]*\/[A-Za-z0-9][A-Za-z0-9._:-]*$/
+const modelIdentifier = /^[a-z0-9][a-z0-9_-]*\/[A-Za-z0-9][A-Za-z0-9._:-]*$/
 
 /**
  * The listing command: `--standalone` runs a private server inside this profile's XDG directories. OpenCode 2 otherwise

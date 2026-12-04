@@ -275,7 +275,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
           hint: `Add operations to the agent's tools by hand (mao agents show ${id}; tools.search finds candidates).`,
         })
       const model = Frontmatter.text(parsed.fields, 'model')
-      const modelId = model !== undefined && /^[a-z0-9][a-z0-9-]*\/.+$/.test(model) ? model : undefined
+      const modelId = model !== undefined && /^[a-z0-9][a-z0-9_-]*\/.+$/.test(model) ? model : undefined
       if (model !== undefined && modelId === undefined && model !== 'inherit')
         unmapped.push({
           part: `${relative(file.file)} model: ${model}`,

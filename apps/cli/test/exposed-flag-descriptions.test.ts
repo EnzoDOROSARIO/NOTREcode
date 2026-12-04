@@ -38,7 +38,7 @@ describe('a generated flag describes itself', () => {
   it('describes the flags of the account, sign-in approval and thread commands a first run types', () => {
     // `mao accounts add` is the first command of a setup: the id names the account everywhere else.
     assert.deepInclude(described('accounts.add'), {
-      id: 'The account id to create: lower-case letters, digits and dashes, as `mao accounts list` prints existing ones; omitted, it is `<kind>-<n>`.',
+      id: 'The account id to create: lower-case letters, digits, "-" and "_", as `mao accounts list` prints existing ones; omitted, it is `<kind>-<n>`.',
       'profile-dir':
         'An existing CLI profile to adopt, as an absolute path left as is (e.g. /home/me/.claude); omitted makes a private 0700 directory under the profiles root.',
     })

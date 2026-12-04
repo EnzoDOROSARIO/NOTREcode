@@ -7,7 +7,7 @@ export const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
 
 /** `provider/model`, e.g. `anthropic/claude-opus-4`, `deepseek/deepseek-chat`, `openrouter/qwen/qwen3-coder`. */
-export const ModelId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*\/.+$/))
+export const ModelId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]*\/.+$/))
 export type ModelId = typeof ModelId.Type
 
 /** The provider is everything before the first `/`; it is the `matchKey` providers contribute their `impl` under. */

@@ -11,7 +11,7 @@ export const accountKinds = ['claude', 'codex', 'opencode', 'copilot', 'vibe', '
 export const AccountKind = Schema.Literals(accountKinds)
 export type AccountKind = typeof AccountKind.Type
 
-export const AccountId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,62}$/))
+export const AccountId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,62}$/))
 export type AccountId = typeof AccountId.Type
 
 /** `local`, or the id of a fleet worker the account's CLI profile lives on. */
@@ -174,7 +174,7 @@ export const accountsList = defineOperation({
 
 export const AccountsAddInput = Schema.Struct({
   id: Schema.optionalKey(AccountId).annotate({
-    description: 'The account id to create: lower-case letters, digits and dashes, as `mao accounts list` prints existing ones; omitted, it is `<kind>-<n>`.',
+    description: 'The account id to create: lower-case letters, digits, "-" and "_", as `mao accounts list` prints existing ones; omitted, it is `<kind>-<n>`.',
   }),
   kind: AccountKind,
   displayName: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(120))),
@@ -184,7 +184,7 @@ export const AccountsAddInput = Schema.Struct({
       'An existing CLI profile to adopt, as an absolute path left as is (e.g. /home/me/.claude); omitted makes a private 0700 directory under the profiles root.',
   }),
   secret: Schema.optionalKey(SecretReference),
-  provider: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/))),
+  provider: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]*$/))),
   priority: Schema.optionalKey(Schema.Int),
   labels: Schema.optionalKey(Schema.Array(Label)),
   allowExtraUsage: Schema.optionalKey(Schema.Boolean),

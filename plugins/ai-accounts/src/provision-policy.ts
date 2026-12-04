@@ -27,7 +27,7 @@ type CredentialDecision = typeof CredentialDecision.Type
 /** One row of the policy: this provider's credential of this kind may travel this one way, for this reason. */
 const ProvisionPolicyRow = Schema.Struct({
   /** A lowercase provider id: a subscription CLI's account kind (`claude`, `codex`, `vibe`, …) or a `models` prefix (`anthropic`, `deepseek`, …). */
-  provider: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,63}$/)),
+  provider: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9_-]{0,63}$/)),
   credentialKind: CredentialKind,
   transfer: CredentialTransfer,
   /** Why, in the user's words: the receipt records it and a refusal repeats it. */

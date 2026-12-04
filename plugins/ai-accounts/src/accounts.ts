@@ -365,7 +365,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
         manual.push({
           account: id,
           command: `mao accounts add --id <account-id> --kind ${kind}`,
-          reason: 'an account id is lower-case letters, digits and dashes, at most 63: rename it in the profile',
+          reason: 'an account id is lower-case letters, digits, "-" and "_", at most 63: rename it in the profile',
         })
         continue
       }

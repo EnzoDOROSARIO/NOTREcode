@@ -23,7 +23,7 @@ const holderStatusOperationId = 'peers.accounts.holderStatus'
 const holderQuotaOperationId = 'peers.accounts.holderQuota'
 
 /** `mao://<owner key>/account-holder/<account id>`: the owner is the holder's did and the id its own `AccountId`. */
-const holderPattern = /^mao:\/\/(z[1-9A-HJ-NP-Za-km-z]+)\/account-holder\/([a-z0-9][a-z0-9-]{0,62})$/u
+const holderPattern = /^mao:\/\/(z[1-9A-HJ-NP-Za-km-z]+)\/account-holder\/([a-z0-9][a-z0-9_-]{0,62})$/u
 const prefix = 'did:key:'
 
 /** The account a holder resource names, and the installation whose key it carries. */
