@@ -358,6 +358,8 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
             modelPinned: agent.modelPinned,
             description: agent.description,
             model: agent.model ?? null,
+            account: agent.account ?? null,
+            fallbacks: agent.fallbacks,
             systemPrompt: agent.systemPrompt,
             tools,
             approvalMode: agent.approvalMode,

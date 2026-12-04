@@ -2,7 +2,7 @@ import { ModelId, ReasoningEffort } from '@maocode/models/contracts'
 import { Schema } from 'effect'
 import { QuestionsOptions } from './question-contracts.ts'
 import { TurnSummaryOptions } from './turn-summary-contracts.ts'
-import { AgentApprovalMode, AgentMode, AgentTone } from './contracts.ts'
+import { AgentApprovalMode, AgentMode, AgentRoute, AgentTone } from './contracts.ts'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
@@ -58,6 +58,10 @@ const AgentDefinition = Schema.Struct({
   /** The agent preset (`agentPresets.list`) its threads run with when the thread chose none. */
   preset: Schema.optionalKey(Schema.String),
   model: Schema.optionalKey(ModelId),
+  /** The account that pays for `model` (`mao accounts list`); default: the one `models.account` picks. */
+  account: Schema.optionalKey(Schema.String),
+  /** The routes its turns move to, in order, when `model` fails in a retryable way; one with `enabled: false` is kept but skipped. */
+  fallbacks: Schema.optionalKey(Schema.Array(AgentRoute)),
   systemPrompt: Schema.optionalKey(Schema.String),
   /** Operation ids the agent may call as tools. Streaming operations are never offered. */
   tools: Schema.optionalKey(Schema.Array(Schema.String)),

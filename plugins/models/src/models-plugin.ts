@@ -132,7 +132,7 @@ const recommend = (models: ReadonlyArray<ModelInfo>): ModelRecommendation => {
  * contribute the `models.invoke` impl for their prefix and their catalog to `models.list`.
  *
  * Contributions: `usage` records each Finish through `usage.record` (on by default, `usage: false` turns it off);
- * `fallback` runs the configured chains, contributed only when `models.fallbacks` has one; `reasoning-default` fills the
+ * `fallback` runs a request's own `fallbacks` (an agent's routes), else the configured chain for its model; `reasoning-default` fills the
  * reasoning effort a request leaves out from `models.reasoningEfforts`, only when that setting lists one; `retry`
  * waits out a rate limit (on by default, `models.retry.retries: 0` turns it off); `catalog-limits` adds the context
  * window, maximum output and (when no provider or `models.prices` knows it) the price from the model catalog.
@@ -156,19 +156,26 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
         name: 'fallback',
         band: 'resilience',
         wrap: next => request => {
-          // A pinned account pays for one route: retrying it is fine, spending another model's money is not.
-          const chain = request.account === undefined ? chains.get(request.model) : undefined
-          if (!chain) return next(request)
+          // A request naming its own routes chose who may pay for each. Otherwise a pinned account pays for one route:
+          // retrying it is fine, spending another model's money is not.
+          const { fallbacks, ...asked } = request
+          const own = fallbacks === undefined || fallbacks.length === 0 ? undefined : [{ model: request.model, account: request.account }, ...fallbacks]
+          const configured = request.account === undefined ? chains.get(request.model)?.map(model => ({ model, account: undefined })) : undefined
+          const chain = own ?? configured
+          if (!chain) return next(asked)
           return Stream.unwrap(
             Effect.gen(function* () {
-              if (yield* InsideFallback) return next(request)
+              if (yield* InsideFallback) return next(asked)
               const kernel = yield* Kernel
               let failure: { readonly model: string; readonly reason: string } | undefined
-              const attempt = (model: string, rung: number): Stream.Stream<ModelPart, ModelError | InvokeError, Kernel> => {
-                const input: ModelRequest = { ...request, model }
+              const attempt = (route: { readonly model: string; readonly account?: string | undefined }, rung: number) => {
+                const { account: _asked, ...unpinned } = asked
+                const input: ModelRequest =
+                  route.account === undefined ? { ...unpinned, model: route.model } : { ...unpinned, model: route.model, account: route.account }
+                const model = route.model
                 const nest = Stream.provideService(CurrentRung, rung)
-                const parts =
-                  model === request.model ? next(input).pipe(nest) : kernel.stream(modelsInvoke, input).pipe(Stream.provideService(InsideFallback, true), nest)
+                const parts: Stream.Stream<ModelPart, ModelError | InvokeError, Kernel> =
+                  rung === 0 ? next(input).pipe(nest) : kernel.stream(modelsInvoke, input).pipe(Stream.provideService(InsideFallback, true), nest)
                 return parts.pipe(
                   Stream.tapError(error =>
                     Effect.sync(() => {
@@ -182,10 +189,10 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
               const attempted = Stream.unwrap(
                 Effect.gen(function* () {
                   const metadata = yield* ExecutionPlan.CurrentMetadata
-                  const model = chain[metadata.stepIndex] ?? request.model
+                  const route = chain[metadata.stepIndex] ?? { model: request.model, account: request.account }
                   if (failure) yield* Effect.annotateCurrentSpan({ 'fallback.from': failure.model, 'fallback.reason': failure.reason })
-                  yield* Effect.annotateCurrentSpan({ 'model.id': model })
-                  return attempt(model, metadata.stepIndex)
+                  yield* Effect.annotateCurrentSpan({ 'model.id': route.model })
+                  return attempt(route, metadata.stepIndex)
                 }),
               )
               return attempted.pipe(
@@ -201,7 +208,11 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                 ),
               )
             }),
-          ).pipe(Stream.withSpan('models fallback', { attributes: { 'model.requested': request.model, 'fallback.chain': chain.join(',') } }))
+          ).pipe(
+            Stream.withSpan('models fallback', {
+              attributes: { 'model.requested': request.model, 'fallback.chain': chain.map(route => route.model).join(',') },
+            }),
+          )
         },
       })
 
@@ -221,9 +232,8 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
        * It is also where one attempted call becomes one `RouteAttempt`: it is the only wrapper that sees a single call
        * end and the wait it leaves behind, so a caller providing a `ModelRouteAudit` sink learns the whole route.
        */
-      // Inside `fallback` when a chain is configured, so each chain step retries before the next model runs. Ordered
-      // against a contribution that is only registered with a chain: naming it without one is a resolution error.
-      const ordering: { readonly after?: ReadonlyArray<string> } = chains.size > 0 ? { after: ['models/fallback'] } : {}
+      // Inside `fallback`, so each route retries before the next one runs.
+      const ordering = { after: ['models/fallback'] }
       const retryAround = contribute(modelsInvoke).around({
         name: 'retry',
         band: 'resilience',
@@ -381,7 +391,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
         catalogLimits,
         ...(options.usage === false ? [] : [usage]),
         ...(retry.retries > 0 ? [retryAround] : []),
-        ...(chains.size > 0 ? [fallback] : []),
+        fallback,
         ...(Object.keys(efforts).length > 0 ? [reasoningDefault] : []),
       ]
     }),

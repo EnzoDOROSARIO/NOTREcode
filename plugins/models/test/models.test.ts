@@ -190,6 +190,30 @@ describe('fallback chains', () => {
     }),
   )
 
+  it.effect("a request's own fallbacks (an agent's routes) move on without any models.fallbacks chain, and win over one", () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel(
+        [
+          scriptedModels({ provider: 'primary', models: ['m'], turns: [{ fail: 'rate-limited' }, { fail: 'rate-limited' }] }),
+          scriptedModels({ provider: 'middle', models: ['m'], turns: [{ text: ['unused'] }] }),
+          scriptedModels({ provider: 'backup', models: ['m'], turns: [{ text: ['from the agent route'] }, { text: ['again'] }] }),
+        ],
+        { fallbacks: [['primary/m', 'middle/m']] },
+      )
+      const routed: ModelRequest = { ...ask('primary/m', 'hi'), fallbacks: [{ model: 'backup/m' }] }
+      const parts = yield* collect(kernel, routed)
+      assert.strictEqual(textOf(parts), 'from the agent route')
+      const finish = parts.at(-1)
+      assert(finish?._tag === 'Finish')
+      assert.deepStrictEqual(finish.fallbackFrom, { model: 'primary/m', reason: 'rate-limited' })
+      const bare = yield* modelsKernel([
+        scriptedModels({ provider: 'primary', models: ['m'], turns: [{ fail: 'rate-limited' }] }),
+        scriptedModels({ provider: 'backup', models: ['m'], turns: [{ text: ['no chain needed'] }] }),
+      ])
+      assert.strictEqual(textOf(yield* collect(bare, routed)), 'no chain needed')
+    }),
+  )
+
   it.effect('overloaded and 5xx are retryable too', () =>
     Effect.gen(function* () {
       const kernel = yield* modelsKernel(
@@ -251,13 +275,15 @@ describe('fallback chains', () => {
     }),
   )
 
-  it.effect('without a chain the plan compiles straight to the provider (plus metering)', () =>
+  // A request may name its own routes (an agent's fallbacks), so `fallback` is always in the plan; a request without
+  // any goes straight through it to the provider.
+  it.effect('without a chain the plan is metering, the routes pass-through and the provider', () =>
     Effect.gen(function* () {
       const kernel = yield* modelsKernel([scriptedModels({ turns: [] })])
       const plan = yield* kernel.explain(modelsInvoke, undefined, ask('scripted/default', 'x'))
       assert.deepStrictEqual(
         plan.steps.map(step => step.contribution),
-        ['models/usage', 'models-scripted/call'],
+        ['models/fallback', 'models/usage', 'models-scripted/call'],
       )
     }),
   )

@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { type AgentApprovalMode, type AgentMode, AgentModelMissing, AgentNotFound } from './contracts.ts'
+import { type AgentApprovalMode, type AgentMode, AgentModelMissing, AgentNotFound, type AgentRoute } from './contracts.ts'
 import type { PresetToolPolicy } from './seams.ts'
 import type { ReasoningEffort } from '@maocode/models/contracts'
 import type { AgentLoopSettings, CompactionSettings, DeferredMode, EditFormat } from './settings-contracts.ts'
@@ -86,6 +86,10 @@ export interface ResolvedAgent {
   readonly modelPinned: boolean
   readonly description: string
   readonly model: string | undefined
+  /** The account that pays for the agent's own model; `undefined`: `models.account` picks. */
+  readonly account: string | undefined
+  /** Where its turns go when its own model fails in a retryable way, in order, switched-off ones included. */
+  readonly fallbacks: ReadonlyArray<AgentRoute>
   readonly systemPrompt: string
   readonly tools: ReadonlyArray<string>
   readonly approvalMode: AgentApprovalMode
@@ -172,6 +176,8 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
     modelPinned: definition.model !== undefined,
     description: definition.description ?? (definition.id === defaultAgentId ? 'The default coding agent.' : definition.id),
     model: definition.model ?? settings.defaultModel,
+    account: definition.account,
+    fallbacks: definition.fallbacks ?? [],
     systemPrompt: withInstructions(definition.systemPrompt ?? defaultSystemPrompt, definition.instructions ?? ''),
     tools: definition.tools ?? defaultTools,
     approvalMode: definition.approvalMode ?? 'inherit',

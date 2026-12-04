@@ -107,4 +107,51 @@ describe('the model a thread runs on', () => {
     // Boots the local runtime profile and runs two scripted turns, one of them through the fallback chain.
     15_000,
   )
+
+  it.live(
+    "an agent's own fallbacks route its turn in order, skipping the ones switched off, with no models.fallbacks chain",
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: {
+              agents: [
+                {
+                  id: 'routed',
+                  model: 'primary/m',
+                  fallbacks: [{ model: 'off/m', enabled: false }, { model: 'backup/m' }],
+                },
+              ],
+              defaultAgent: 'routed',
+            },
+            turns: [],
+            models: {
+              providers: [
+                scriptedModels({ provider: 'primary', models: ['m'], turns: [{ fail: 'rate-limited' }] }),
+                scriptedModels({ provider: 'off', models: ['m'], turns: [{ text: ['switched off, never asked'] }] }),
+                scriptedModels({ provider: 'backup', models: ['m'], turns: [{ text: ['from the second route'] }] }),
+              ],
+              settings: { retry: { retries: 0 } },
+            },
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const thread = (yield* kernel.invoke(threadsCreate, { title: 'routes' })).id
+            yield* ask(thread)
+            const report = yield* kernel.invoke(threadsModel, { thread })
+            assert.deepStrictEqual(report.current?.model, 'backup/m')
+            const answers = (yield* kernel.invoke(messagesList, { thread })).messages.flatMap(message =>
+              message.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])),
+            )
+            assert.include(answers, 'from the second route')
+            assert.notInclude(answers, 'switched off, never asked')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime profile and runs one scripted turn through the agent's routes.
+    15_000,
+  )
 })

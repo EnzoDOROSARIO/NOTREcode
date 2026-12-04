@@ -66,6 +66,15 @@ export type AgentModelCatalog = typeof AgentModelCatalog.Type
  */
 export const AgentTone = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 5 }))
 
+/** One of an agent's fallback routes: a model, the account that pays (default: `models.account`'s pick), on or off. */
+export const AgentRoute = Schema.Struct({
+  model: ModelId,
+  account: Schema.optionalKey(Schema.String),
+  /** `false` keeps the route in the list but skips it. Default true. */
+  enabled: Schema.optionalKey(Schema.Boolean),
+})
+export type AgentRoute = typeof AgentRoute.Type
+
 export const AgentInfo = Schema.Struct({
   id: Schema.String,
   /**
@@ -86,6 +95,10 @@ export const AgentInfo = Schema.Struct({
   modelPinned: Schema.optionalKey(Schema.Boolean),
   description: Schema.String,
   model: Schema.NullOr(Schema.String),
+  /** The account that pays for `model`; null: `models.account` picks. */
+  account: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** Where its turns move, in order, when `model` fails in a retryable way; `enabled: false` routes are skipped. */
+  fallbacks: Schema.optionalKey(Schema.Array(AgentRoute)),
   systemPrompt: Schema.String,
   tools: Schema.Array(AgentTool),
   approvalMode: AgentApprovalMode,

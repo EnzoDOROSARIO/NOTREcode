@@ -91,10 +91,22 @@ export const PromptCache = Schema.Struct({
 })
 export type PromptCache = typeof PromptCache.Type
 
+/** One way to reach a model: its id and, optionally, the account that pays for it (`mao accounts list`). */
+const ModelRoute = Schema.Struct({
+  model: ModelId,
+  /** The account that pays; omitted, `models.account` picks one. */
+  account: Schema.optionalKey(Schema.String),
+})
+
 export const ModelRequest = Schema.Struct({
   model: ModelId,
   /** Pins the account that pays (an id `models.account` knows). Omitted: `models.account` picks one for the provider. */
   account: Schema.optionalKey(Schema.String),
+  /**
+   * The routes tried in order after this one fails in a retryable way (a rate limit, an overload, an outage): an agent's
+   * own fallbacks. They win over a `models.fallbacks` chain for the model.
+   */
+  fallbacks: Schema.optionalKey(Schema.Array(ModelRoute)),
   system: Schema.optionalKey(Schema.String),
   messages: Schema.Array(ModelMessage),
   tools: Schema.optionalKey(Schema.Array(ToolSpec)),

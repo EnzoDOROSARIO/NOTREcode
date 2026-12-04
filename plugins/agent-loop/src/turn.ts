@@ -298,6 +298,20 @@ const approvalSentence = (options: { readonly agent: ResolvedAgent; readonly ope
     return `${who} wants to ${what} — ${options.reason}`
   })
 
+/**
+ * The agent's own account and fallbacks, when the turn runs on the agent's own model: a model a person, the thread or a
+ * preset picked has none of the agent's routes. Switched-off routes are skipped.
+ */
+const routesOf = (agent: Pick<ResolvedAgent, 'model' | 'modelPinned' | 'account' | 'fallbacks'>, model: string) => {
+  if (!agent.modelPinned || agent.model !== model) return {}
+  const fallbacks = agent.fallbacks.flatMap(route =>
+    route.enabled === false ? [] : [route.account === undefined ? { model: route.model } : { model: route.model, account: route.account }],
+  )
+  const account = agent.account
+  if (account === undefined) return fallbacks.length === 0 ? {} : { fallbacks }
+  return fallbacks.length === 0 ? { account } : { account, fallbacks }
+}
+
 /** The body of an `agent.turn` run: model call, tool calls, repeat, each step journaled so a resume skips what committed. */
 export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
   Effect.gen(function* () {
@@ -405,6 +419,7 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const cut = yield* deps.steering.arm({ threadId: input.threadId, step, through: prompt.through })
         const stepRequest = {
           model: input.model,
+          ...routesOf(agent, input.model),
           system: prompt.system,
           messages: prompt.messages,
           tools: prompt.tools,

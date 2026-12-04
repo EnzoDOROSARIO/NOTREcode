@@ -52,6 +52,19 @@ describe('the agent directory', () => {
 
             const edited = yield* kernel.invoke(agentsSave, { agent: { ...reviewer, instructions: 'Role: review.', model: 'scripted/default' } })
             assert.deepStrictEqual(edited.changed, ['instructions', 'model'])
+            // Its routes: the account that pays for its model, then fallbacks in order, one kept but switched off.
+            const routes = [
+              { model: 'scripted/fast', account: 'api-2' },
+              { model: 'scripted/default', enabled: false },
+            ]
+            const routed = yield* kernel.invoke(agentsSave, { agent: { handle: 'reviewer', account: 'api-1', fallbacks: routes } })
+            assert.deepStrictEqual(routed.changed, ['account', 'fallbacks'])
+            assert.deepInclude(
+              (yield* kernel.invoke(agentsList, {})).find(agent => agent.id === 'reviewer'),
+              { account: 'api-1', fallbacks: routes },
+            )
+            const cleared = yield* kernel.invoke(agentsSave, { agent: { handle: 'reviewer', account: null, fallbacks: [] } })
+            assert.deepStrictEqual(cleared.changed, ['account', 'fallbacks'])
             yield* kernel.invoke(agentsEnable, { handle: 'reviewer', enabled: false })
             assert.deepInclude(
               (yield* kernel.invoke(agentsList, {})).find(agent => agent.id === 'reviewer'),
@@ -69,6 +82,8 @@ describe('the agent directory', () => {
               [
                 ['removed', ''],
                 ['disabled', ''],
+                ['edited', 'account, fallbacks'],
+                ['edited', 'account, fallbacks'],
                 ['edited', 'instructions, model'],
                 ['created', 'name, glyph, tone, description, instructions, reasoningEffort'],
               ],

@@ -1,4 +1,4 @@
-import { AgentTone } from '@maocode/agent-loop/contracts'
+import { AgentRoute, AgentTone } from '@maocode/agent-loop/contracts'
 import { defineOperation } from '@maocode/kernel'
 import { ReasoningEffort } from '@maocode/models/contracts'
 import { Schema } from 'effect'
@@ -65,6 +65,16 @@ export const AgentDraft = Schema.Struct({
       description: 'The model it runs on (`provider/model`, `mao models list`); null uses the installation default.',
     }),
   ),
+  /** The account that pays for `model` (`mao accounts list`); `null` lets `models.account` pick. */
+  account: Schema.optionalKey(
+    Schema.NullOr(Schema.NonEmptyString).annotate({ description: 'The account that pays for its model (`mao accounts list`); null lets maocode pick.' }),
+  ),
+  /** The routes its turns move to, in order, when its model fails in a retryable way; `[]` clears them. */
+  fallbacks: Schema.optionalKey(
+    Schema.Array(AgentRoute).annotate({
+      description: 'Models (and the account paying each) its turns move to in order when its own model is rate-limited or down; enabled: false skips one.',
+    }),
+  ),
   /** `null` asks the provider for its own default effort. */
   reasoningEffort: Schema.optionalKey(
     Schema.NullOr(ReasoningEffort).annotate({ description: 'Its reasoning effort when a run names none; null uses the model default.' }),
@@ -129,7 +139,7 @@ export const agentsSave = defineOperation({
   id: 'agents.save',
   kind: 'mutation',
   description:
-    'Creates or edits a saved agent: its name, glyph, colour, description, instructions, model, reasoning effort, tool preset and whether mentions reach it. Writes `agent-loop.agents` in the installation configuration, so the next turn that names the agent runs with it; running threads keep the turn they are in. `create: true` refuses a handle that exists; without it an unknown handle is refused, so a typo never creates an agent. Runs only when the user asked.',
+    'Creates or edits a saved agent: its name, glyph, colour, description, instructions, model, the account paying for it, its fallback models, reasoning effort, tool preset and whether mentions reach it. Writes `agent-loop.agents` in the installation configuration, so the next turn that names the agent runs with it; running threads keep the turn they are in. `create: true` refuses a handle that exists; without it an unknown handle is refused, so a typo never creates an agent. Runs only when the user asked.',
   input: Schema.Struct({
     agent: AgentDraft,
     create: Schema.optionalKey(

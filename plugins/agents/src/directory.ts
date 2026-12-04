@@ -37,7 +37,7 @@ const ConfigWritten = Schema.Struct({
 })
 
 /** The definition keys the directory owns, with the value an empty or default draft field leaves out of the file. */
-const ownedKeys = ['name', 'glyph', 'tone', 'description', 'instructions', 'model', 'reasoningEffort', 'preset', 'enabled'] as const
+const ownedKeys = ['name', 'glyph', 'tone', 'description', 'instructions', 'model', 'account', 'fallbacks', 'reasoningEffort', 'preset', 'enabled'] as const
 
 type OwnedKey = (typeof ownedKeys)[number]
 
@@ -55,6 +55,14 @@ const ownedValue = (draft: AgentDraft, key: OwnedKey): Schema.Json | undefined =
       return draft.instructions === undefined || draft.instructions.trim() === '' ? undefined : draft.instructions.trimEnd()
     case 'enabled':
       return draft.enabled === false ? false : undefined
+    case 'fallbacks':
+      return draft.fallbacks === undefined || draft.fallbacks.length === 0
+        ? undefined
+        : draft.fallbacks.map(route => {
+            const paid = route.account === undefined ? { model: route.model } : { model: route.model, account: route.account }
+            return route.enabled === false ? { ...paid, enabled: false } : paid
+          })
+    case 'account':
     case 'tone':
     case 'model':
     case 'reasoningEffort':
