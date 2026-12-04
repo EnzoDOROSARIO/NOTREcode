@@ -367,7 +367,7 @@ Resume here: F1 (lead); F2, F3 and the F4 audit delegated.
 
 | Slice | State | Branch | Notes |
 | ----- | ----- | ------ | ----- |
-| G1    | ○     | | Side areas hold two stacked groups; a drop on a side area's top or bottom half splits it (helper). |
+| G1    | ◐     | `r12-g1` | A sidebar holds two stacked groups (`Dock.stack: { group, edge, split }`, no document version bump): top or bottom third of a sidebar takes a drop as a new half, a draggable handle (arrows, Enter evens), the second group's tabs on the rail after a hairline, closing either half makes it whole; `page.layout.move`, `page.layout.dock.split`. Budgets: docklayout eager 28 860, web entry 56 000, initial 355 450 (measured; a saved stack draws on the first frame). Open: rail folders cover only the dock's own group; a thread in a stacked pane overflows at 220 px. |
 | G2    | ◐     | `r7-g2` | The thread list's New thread row draws only on a phone (no sidebar head there); a wide page starts a thread from the head. |
 | G3    | ◐     | `r9-g3` | See I6. |
 | G4    | ◐     | `r9-g4` | DSH's agent directory in the new `plugins/agents` (agents.save / enable / remove / threads / events; agents stay in `agent-loop.agents`): list, editor with Settings / Threads / Events, icon glyphs, six colours, brief, model, effort, tool preset; Start thread runs the agent (proven by `agents.threads`). Open: a new agent gets the loop's default tools, not `@default`'s. |
