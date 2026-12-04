@@ -117,5 +117,10 @@ const rootSize = () => {
   return { width: rect?.width ?? 0, height: rect?.height ?? 0 }
 }
 
+const apple = /mac|iphone|ipad/iu.test(`${navigator.platform} ${navigator.userAgent}`)
+
+/** The copy key is held: ⌘ on Apple (Ctrl-click is the right click there), Ctrl elsewhere, Finder's and Explorer's copy-drag keys. */
+const copyHeld = (event: MouseEvent | KeyboardEvent) => (apple ? event.metaKey : event.ctrlKey)
+
 /** Reading the drawn layout during a gesture. */
-export const LayoutDom = { dropTargetAt, branchExtent, rootSize }
+export const LayoutDom = { dropTargetAt, branchExtent, rootSize, copyHeld }

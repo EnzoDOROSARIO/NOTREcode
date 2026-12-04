@@ -1,5 +1,7 @@
 import type { Html } from '@effect/ui/html'
 import { css } from '@maocode/design'
+import { Layouts } from '../layout/ops.ts'
+import { Rail } from '../layout/rail.ts'
 import type { Group, Panel, RailFolder } from '../layout/schema.ts'
 import type { LayoutMessage as Messages, LayoutModel } from './model.ts'
 import type { LayoutChild } from './view.ts'
@@ -62,6 +64,50 @@ const styles = {
     paddingTop: 0.5,
   }),
   list: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain' }),
+  // A phone's rail folder in the sheet: a disclosure row (iOS Files' sidebar sections), its views indented under it.
+  folder: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    '& > summary': { listStyle: 'none' },
+    '& > summary::-webkit-details-marker': { display: 'none' },
+    '&[open] > summary [data-wb-chevron]': { transform: 'none' },
+  }),
+  chevron: css.class({ transform: 'rotate(-90deg)', transitionProperty: 'transform', transitionDuration: 'fast' }),
+  count: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  indent: css.class({ flex: 'none', width: '12px' }),
+}
+
+/** A rail view as a phone's sheet lists it. */
+interface RailPanelShown {
+  readonly _tag: 'Panel'
+  readonly panel: Panel
+}
+
+/** A rail folder as a phone's sheet lists it: its name and its views. */
+interface RailFolderShown {
+  readonly _tag: 'Folder'
+  readonly folder: RailFolder
+  readonly title: string
+  readonly members: ReadonlyArray<Panel>
+}
+
+type RailShown = RailPanelShown | RailFolderShown
+
+/** What the rail draws, in its order (its views, its folders named and with their views), for a phone's sheet. */
+const railShown = <M, R>(inputs: RailPopoverInputs<M, R>, side: 'left' | 'right', tabs: ReadonlyArray<string>): ReadonlyArray<RailShown> => {
+  const layout = inputs.model.layout
+  const dock = Layouts.docksOf(layout)[side]
+  const hidden = Rail.hiddenOf(dock)
+  return Rail.entries(dock, tabs, { hidden: 'skip' }).flatMap((entry): ReadonlyArray<RailShown> => {
+    if (entry._tag === 'Panel') {
+      const panel = layout.panels[entry.panel]
+      return panel === undefined ? [] : [{ _tag: 'Panel', panel }]
+    }
+    const members = entry.folder.panels.flatMap(id => (hidden.includes(id) ? [] : (layout.panels[id] ?? [])))
+    const first = members[0]
+    if (first === undefined) return []
+    return [{ _tag: 'Folder', folder: entry.folder, title: entry.folder.name === '' ? inputs.titleOf(first) : entry.folder.name, members }]
+  })
 }
 
 /** What the layout view lends a popover: its builders, its Model, and the look of its own rows. */
@@ -91,7 +137,15 @@ export interface RailPopoverInputs<M, R> {
     readonly data: readonly [string, string]
     readonly icon: 'close' | 'layout' | 'folder'
   }) => LayoutChild<M, R>
-  readonly classes: { readonly menuItem: string; readonly icon: string; readonly grow: string; readonly railIcon: string; readonly railLabel: string }
+  readonly classes: {
+    readonly menuItem: string
+    readonly icon: string
+    readonly grow: string
+    readonly railIcon: string
+    readonly railLabel: string
+    readonly heading: string
+    readonly chevron: string
+  }
 }
 
 /** The views a folder shows and its name, as its tile reads them. */
@@ -188,14 +242,65 @@ const addableKinds = <M, R>(inputs: RailPopoverInputs<M, R>, onRail: ReadonlyArr
 }
 
 /**
+ * The rail's views on a phone's sheet: a view is a row that shows it, a folder a section that opens in place (collapsed
+ * until tapped, as iOS Files' sidebar sections), its views indented under it.
+ */
+const railRows = <M, R>(inputs: RailPopoverInputs<M, R>, rail: ReadonlyArray<RailShown>): ReadonlyArray<LayoutChild<M, R>> => {
+  const { h, wrap, messages: LayoutMessage } = inputs
+  const row = (panel: Panel, member: boolean) =>
+    h.button
+      .key(panel.id)
+      .attr('type', 'button')
+      .attr('role', 'menuitem')
+      .class(inputs.classes.menuItem)
+      .attr('data-wb-rail-row', panel.id)
+      .on('click', wrap(LayoutMessage.ActivatedTab({ panel: panel.id })))
+      .children(
+        member ? h.span.class(styles.indent).attr('aria-hidden', 'true') : null,
+        h.span
+          .class(inputs.classes.icon)
+          .attr('aria-hidden', 'true')
+          .children(h.span.class(inputs.iconOf(panel.kind))),
+        h.span.class(inputs.classes.grow).children(inputs.titleOf(panel)),
+        inputs.badgeOf(panel),
+      )
+  return rail.map(entry =>
+    entry._tag === 'Panel'
+      ? row(entry.panel, false)
+      : h.details
+          .key(entry.folder.id)
+          .class(styles.folder)
+          .attr('data-wb-rail-section', entry.folder.id)
+          .children(
+            h.summary
+              .class(inputs.classes.menuItem)
+              .attr('data-wb-rail-section-head', entry.folder.id)
+              .children(
+                h.span
+                  .class(inputs.classes.icon)
+                  .attr('aria-hidden', 'true')
+                  .children(h.span.class(inputs.classes.chevron, styles.chevron).attr('data-wb-chevron', '')),
+                h.span.class(inputs.classes.grow).children(entry.title),
+                h.span.class(styles.count).children(String(entry.members.length)),
+              ),
+            ...entry.members.map(panel => row(panel, true)),
+          ),
+  )
+}
+
+/**
  * The rail `+` (Raycast's and Arc's compact launcher): a search, every view it can add (recent first) in a list that
- * scrolls, then New folder and Organize rail. A pick opens the view as the rail's last item.
+ * scrolls, then New folder and Organize rail. A pick opens the view as the rail's last item. On a phone, which draws no
+ * rail, the sheet first lists the rail's own views and folders, so it is the way to every view.
  */
 const addContents = <M, R>(
   inputs: RailPopoverInputs<M, R>,
-  options: { readonly side: 'left' | 'right'; readonly end: number; readonly onRail: ReadonlyArray<string> },
+  options: { readonly side: 'left' | 'right'; readonly end: number; readonly onRail: ReadonlyArray<string>; readonly tabs: ReadonlyArray<string> },
 ): ReadonlyArray<LayoutChild<M, R>> => {
   const { h, wrap, model, messages: LayoutMessage } = inputs
+  // A phone draws no rail: its sheet lists the rail's views and folders first.
+  const rail = model.phone && model.menuText.trim() === '' ? railShown(inputs, options.side, options.tabs) : []
+  const onRail = rail.length > 0
   const query = model.menuText.trim().toLowerCase()
   const kinds = addableKinds(inputs, options.onRail).filter(
     kind => query === '' || kind.title.toLowerCase().includes(query) || kind.id.toLowerCase().includes(query),
@@ -223,8 +328,13 @@ const addContents = <M, R>(
       .attr('aria-label', 'Views')
       .class(styles.list)
       .children(
+        onRail ? h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('On the rail') : null,
+        ...railRows(inputs, rail),
+        onRail && kinds.length > 0 ? h.p.class(inputs.classes.heading).attr('aria-hidden', 'true').children('Add to the rail') : null,
         kinds.length === 0
-          ? h.p.class(styles.note).children(`No view matches “${model.menuText.trim()}”.`)
+          ? onRail
+            ? null
+            : h.p.class(styles.note).children(`No view matches “${model.menuText.trim()}”.`)
           : kinds.map(kind =>
               h.button
                 .key(kind.id)
@@ -259,8 +369,20 @@ const addContents = <M, R>(
   ]
 }
 
-/** The rail popovers' contents, loaded on first open. */
+/**
+ * Where a press keeps the open rail popover (a folder's, the rail `+`'s) open: inside it, or on what opened it, whose own
+ * click toggles it. Any other press closes it (the layout's subscription reads this).
+ */
+const keeps = (menu: string, target: EventTarget | null): boolean => {
+  if (!(target instanceof Element)) return false
+  if (menu.startsWith('folder:')) return target.closest(`[data-wb-rail-folder="${menu.slice('folder:'.length)}"]`) !== null
+  const side = menu.slice('add:'.length)
+  return target.closest(`[data-wb-rail-add-popover="${side}"], [data-wb-rail-add="${side}"]`) !== null
+}
+
+/** The rail popovers' contents, loaded on first open, and what keeps one open. */
 export class RailPopovers {
   static readonly folderContents = folderContents
   static readonly addContents = addContents
+  static readonly keeps = keeps
 }

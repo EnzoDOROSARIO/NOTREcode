@@ -334,10 +334,11 @@ const resolveDock = (layout: Layout, to: DropTarget): DropTarget => {
  */
 const openPanel = (
   layout: Layout,
-  options: { readonly kind: string; readonly params?: Panel['params']; readonly title?: string; readonly to?: DropTarget },
+  options: { readonly kind: string; readonly params?: Panel['params']; readonly title?: string; readonly to?: DropTarget; readonly copy?: boolean },
 ): Layout => {
   const id = nextPanelId(layout)
-  const panel: Panel = { id, kind: options.kind, params: options.params ?? {}, ...(options.title === undefined ? {} : { title: options.title }) }
+  const titled: Panel = { id, kind: options.kind, params: options.params ?? {}, ...(options.title === undefined ? {} : { title: options.title }) }
+  const panel: Panel = options.copy === true ? { ...titled, copy: true } : titled
   const withPanel: Layout = { ...layout, seq: layout.seq + 1, panels: { ...layout.panels, [id]: panel } }
   const fallback: DropTarget = layout.active === null ? { _tag: 'Root', edge: 'right' } : { _tag: 'Center', group: layout.active }
   const to = options.to !== undefined && targetExists(layout, options.to) ? options.to : fallback

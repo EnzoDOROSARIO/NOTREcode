@@ -32,6 +32,8 @@ export const GestureContext = Schema.Struct({
   /** The resized branch's sizes when the press started: a move sets sizes from these, so rounding never drifts. */
   startSizes: Schema.Array(Schema.Number),
   startRect: Schema.NullOr(Rect),
+  /** The copy key (⌘ on Apple, Ctrl elsewhere) is held: a dragged tab's drop opens a second instance instead of moving it. */
+  copy: Schema.Boolean,
 })
 export type GestureContext = typeof GestureContext.Type
 
@@ -51,6 +53,7 @@ export const idleContext: GestureContext = {
   target: null,
   startSizes: [],
   startRect: null,
+  copy: false,
 }
 
 export const idleGesture: Gesture = { value: 'idle', context: idleContext }

@@ -62,6 +62,11 @@ type Contributing<Tag extends UiContribution['_tag']> = Omit<Extract<UiContribut
 export interface PanelKind<R = never> extends Contributing<'PanelKind'> {
   /** Opt-in: the layout draws the body as a child component; without it the shell's `panelView` draws it. */
   readonly body?: () => Promise<Body<R>>
+  /**
+   * A ⌘- or Ctrl-drag may open a second panel of it, each with its own state, even when opening it again shows the open
+   * one. Default: when it has a `body` (drawn per panel); a kind the host draws from one shared state leaves it off.
+   */
+  readonly copies?: boolean
 }
 
 /**

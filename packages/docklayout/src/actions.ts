@@ -72,9 +72,9 @@ export const layoutActions: ReadonlyArray<LayoutAction> = [
     name: 'layout.move',
     title: 'Move a panel',
     description:
-      'Moves an open panel to a place in the layout, as dragging its tab there does: `{ _tag: "Tab", group, index }` a strip position, `{ _tag: "Center", group }` the end of a group, `{ _tag: "Edge", group, edge }` a split, `{ _tag: "Root", edge }` the layout edge, `{ _tag: "Dock", side, index }` a sidebar rail, `{ _tag: "DockEdge", side, edge: "top" | "bottom" }` a sidebar\'s half (a second group stacked there, or the group already on it), `{ _tag: "Float", rect }`.',
-    input: Schema.Struct({ panel: PanelId, to: DropTarget }),
-    messages: input => [Message.MovedPanel({ panel: input.panel, to: input.to })],
+      'Moves an open panel to a place in the layout, as dragging its tab there does: `{ _tag: "Tab", group, index }` a strip position, `{ _tag: "Center", group }` the end of a group, `{ _tag: "Edge", group, edge }` a split, `{ _tag: "Root", edge }` the layout edge, `{ _tag: "Dock", side, index }` a sidebar rail, `{ _tag: "DockEdge", side, edge: "top" | "bottom" }` a sidebar\'s half (a second group stacked there, or the group already on it), `{ _tag: "Float", rect }`. With `copy: true` the panel stays and a second instance of its kind opens there, as a ⌘- or Ctrl-drag does (a thread, one tab per thread, is only shown).',
+    input: Schema.Struct({ panel: PanelId, to: DropTarget, copy: Schema.optionalKey(Schema.Boolean) }),
+    messages: input => [Message.MovedPanel(input.copy === true ? { panel: input.panel, to: input.to, copy: true } : { panel: input.panel, to: input.to })],
   }),
   action({
     name: 'layout.dock.split',

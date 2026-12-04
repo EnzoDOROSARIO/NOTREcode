@@ -274,8 +274,9 @@ const pointerMessages = (dependencies: { readonly value: GestureState; readonly 
   if (dependencies.value === 'idle') return Stream.empty
   const path = dependencies.path === '' ? [] : dependencies.path.split('.').map(Number)
   const tracking = dependencies.value === 'pressed' || dependencies.value === 'dragging'
+  const loadDom = Effect.promise(() => import('../dom.ts'))
   const moved = (event: PointerEvent) =>
-    Effect.promise(() => import('../dom.ts')).pipe(
+    loadDom.pipe(
       Effect.map(dom => {
         const size = dom.LayoutDom.rootSize()
         return LayoutMessage.PointerMoved({
@@ -285,9 +286,14 @@ const pointerMessages = (dependencies: { readonly value: GestureState; readonly 
           extent: dependencies.value === 'resizing' ? dom.LayoutDom.branchExtent(path) : 0,
           width: size.width,
           height: size.height,
+          copy: tracking && dom.LayoutDom.copyHeld(event),
         })
       }),
     )
+  const copyKeys = Stream.merge(Stream.fromEventListener<KeyboardEvent>(document, 'keydown'), Stream.fromEventListener<KeyboardEvent>(document, 'keyup')).pipe(
+    Stream.filter(event => tracking && (event.key === 'Meta' || event.key === 'Control')),
+    Stream.map(event => Effect.map(loadDom, loaded => LayoutMessage.ChangedDragCopy({ copy: loaded.LayoutDom.copyHeld(event) }))),
+  )
   const moves = Stream.fromEventListener<PointerEvent>(document, 'pointermove').pipe(Stream.map(moved))
   const releases = Stream.merge(Stream.fromEventListener(document, 'pointerup'), Stream.fromEventListener(window, 'blur')).pipe(
     Stream.map(() => Effect.succeed(LayoutMessage.PointerReleased())),
@@ -296,7 +302,7 @@ const pointerMessages = (dependencies: { readonly value: GestureState; readonly 
     Stream.fromEventListener(document, 'pointercancel'),
     Stream.fromEventListener<KeyboardEvent>(document, 'keydown').pipe(Stream.filter(event => event.key === 'Escape')),
   ).pipe(Stream.map(() => Effect.succeed(LayoutMessage.GestureCancelled())))
-  const streams: ReadonlyArray<Stream.Stream<Effect.Effect<LayoutMessage>>> = [moves, releases, cancels]
+  const streams: ReadonlyArray<Stream.Stream<Effect.Effect<LayoutMessage>>> = [moves, releases, cancels, copyKeys]
   return Stream.mergeAll(streams, { concurrency: streams.length }).pipe(Stream.mapEffect(message => message))
 }
 
@@ -448,8 +454,9 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     return panel === undefined ? step(model) : step({ ...model, zen: panel, menu: null })
   }
 
-  /** Which open panel this one duplicates: its kind when single-instance, else its kind and instance key. */
-  const identity = (panel: Pick<Panel, 'kind' | 'params'>): string | undefined => {
+  /** Which open panel this one duplicates: its kind when single-instance, else its kind and instance key; a copy none. */
+  const identity = (panel: Pick<Panel, 'kind' | 'params' | 'copy'>): string | undefined => {
+    if (panel.copy === true) return undefined
     const kind = registry.kind(panel.kind)
     if (kind?.multiple === false) return panel.kind
     const key = Bodies.instanceKeyOf(kind, panel.params)
@@ -568,8 +575,27 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     return commit(model, layout, [FocusSelector.make({ selector: tabSelector(id, model.phone) })])
   }
 
+  /**
+   * A tab dropped at `to`: moved there, or with `copy` a second instance of its kind opened there while it stays (VS Code's
+   * split of one editor into two groups, each with its own view state). A kind keyed by what it shows (a thread) keeps one
+   * tab per thing, and a single-instance kind the host draws from one shared state cannot hold two: their copy is the
+   * open tab, shown.
+   */
+  const placed = (model: LayoutModel, options: { readonly panel: string; readonly to: DropTarget; readonly copy: boolean }): LayoutStep => {
+    const panel = model.layout.panels[options.panel]
+    if (!options.copy || panel === undefined) return commit(model, Layouts.movePanel(model.layout, { panel: options.panel, to: options.to }))
+    const kind = registry.kind(panel.kind)
+    const copies = kind !== undefined && (kind.copies ?? (kind.body !== undefined || kind.multiple !== false))
+    if (!copies || Bodies.instanceKeyOf(kind, panel.params) !== undefined)
+      return commit(model, Layouts.activatePanel(model.layout, { panel: panel.id }), [FocusSelector.make({ selector: tabSelector(panel.id, model.phone) })])
+    const id = Layouts.nextPanelId(model.layout)
+    return commit(model, Layouts.openPanel(model.layout, { kind: panel.kind, params: panel.params, to: options.to, copy: true }), [
+      FocusSelector.make({ selector: tabSelector(id, model.phone) }),
+    ])
+  }
+
   const pointerMoved = (model: LayoutModel, message: Moved): LayoutStep => {
-    const gesture = stepGesture(model.gesture, { type: 'move', x: message.x, y: message.y, target: message.target })
+    const gesture = stepGesture(model.gesture, { type: 'move', x: message.x, y: message.y, target: message.target, copy: message.copy === true })
     const context = gesture.context
     const side = dockOfPath(context.path)
     if (gesture.value === 'resizing' && side !== undefined) {
@@ -609,7 +635,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     const drop = droppedSource(model, LayoutMessage.PointerReleased())
     if (drop !== undefined) return open(next, openingAt(drop))
     if (gesture.value === 'dragging' && gesture.context.panel !== null && gesture.context.target !== null)
-      return commit(next, Layouts.movePanel(model.layout, { panel: gesture.context.panel, to: gesture.context.target }))
+      return placed(next, { panel: gesture.context.panel, to: gesture.context.target, copy: gesture.context.copy })
     if (gesture.value === 'resizing' || gesture.value === 'movingFloat') return step({ ...next, revision: model.revision + 1 })
     return step(next)
   }
@@ -697,6 +723,9 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
           FocusSelector.make({ selector: tabSelector(message.panel, model.phone) }),
         ])
       case 'RequestedNewTab': {
+        // A sidebar's new tab is its rail's compact list (Arc's, VS Code's activity bar), never a launcher squeezed into the list.
+        const side = Layouts.dockOf(model.layout, message.group)
+        if (side !== undefined) return step({ ...model, menu: `add:${side}`, presetName: '', menuText: '' })
         const newTab = options.newTab
         if (newTab === undefined || model.layout.groups[message.group] === undefined) return step(model)
         return open(model, LayoutMessage.OpenedPanel({ kind: newTab.kind, params: newTab.params, to: { _tag: 'Center', group: message.group } }))
@@ -758,7 +787,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
           }),
         })
       case 'MovedPanel':
-        return commit(model, Layouts.movePanel(model.layout, { panel: message.panel, to: message.to }))
+        return placed(model, { panel: message.panel, to: message.to, copy: message.copy === true })
       case 'ResizedDockStack':
         return commit(model, Layouts.resizeDockStack(model.layout, { side: message.side, split: message.split }))
       case 'FocusedGroup':
@@ -786,6 +815,10 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       }
       case 'PointerMoved':
         return pointerMoved(model, message)
+      case 'ChangedDragCopy': {
+        const gesture = stepGesture(model.gesture, { type: 'copy', copy: message.copy })
+        return gesture === model.gesture ? step(model) : step({ ...model, gesture })
+      }
       case 'PointerReleased':
         return released(model)
       case 'GestureCancelled':
@@ -939,6 +972,20 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         ),
       ),
       Subscription.make('docklayout-keys', keyCommands(keyState).pipe(Stream.map(wrap))),
+      Subscription.make(
+        'docklayout-popover-away',
+        [model.menu?.startsWith(folderMenu) === true || model.menu?.startsWith('add:') === true ? model.menu : ''],
+        ([menu]) =>
+          menu === ''
+            ? Stream.empty
+            : // A press outside the open rail popover closes it, as the composer's `+` and a Linear or Raycast popover do.
+              Stream.fromEventListener<PointerEvent>(document, 'pointerdown', { capture: true }).pipe(
+                Stream.filterEffect(event =>
+                  Effect.promise(() => import('./rail-popovers.ts')).pipe(Effect.map(module => !module.RailPopovers.keeps(menu, event.target))),
+                ),
+                Stream.map(() => wrap(LayoutMessage.ToggledMenu({ menu: null }))),
+              ),
+      ),
       // A press that becomes a drag keeps its listeners: a restart would drop the moves still waiting on the first load.
       Subscription.make(
         'docklayout-gesture',

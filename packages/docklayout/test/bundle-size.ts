@@ -100,7 +100,15 @@ const pureCalls = [
  * the first frame and the retry answers the shell's first reconnect, so neither can load lazily; the budget is the
  * measurement plus ~0.2 %.
  */
-export const layoutBudgets = { eagerGzipBytes: 29_100 } as const
+/*
+ * 2026-12-04: the rail polish (owner round 12, M5): a rail icon's × (Hide from rail), the ⌘/Ctrl-drag copy in the drop
+ * (`placed`, the gesture's `copy`, `ChangedDragCopy`, the copy cursor and the ghost's +), the rail popovers' outside-press
+ * subscription and a sidebar group's new tab opening the rail list: 29 037 → 29 909 B (+872 B), measured with the script
+ * above on this Mac (Node 24.11). The × draws on the first frame and the drop runs in the first drag, so they cannot load
+ * lazily; the copy-key reading lives in the lazy `dom.ts`, the outside-press test and the phone sheet's rail sections in
+ * the lazy `rail-popovers.ts` (that move took it from 30 011). The budget is the measurement plus ~0.1 %.
+ */
+export const layoutBudgets = { eagerGzipBytes: 29_950 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

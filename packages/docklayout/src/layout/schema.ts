@@ -25,6 +25,11 @@ export const Panel = Schema.Struct({
   title: Schema.optionalKey(Schema.String),
   /** A pinned tab sits before the unpinned ones of its strip, and Close other tabs / Close tabs to the right keep it. */
   pinned: Schema.optionalKey(Schema.Boolean),
+  /**
+   * A second instance made on purpose (a ⌘- or Ctrl-drag, VS Code's split of one editor into two groups): it never stands
+   * for its kind, so opening the kind again shows the first one and a restore keeps both.
+   */
+  copy: Schema.optionalKey(Schema.Boolean),
 })
 export type Panel = typeof Panel.Type
 

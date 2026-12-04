@@ -59,6 +59,8 @@ const styles = {
     backgroundColor: 'bg',
     color: 'fg',
     '&[data-gesture="dragging"]': { cursor: 'grabbing', userSelect: 'none' },
+    // A ⌘- or Ctrl-drag copies (Finder's, Explorer's): the system's copy cursor says so before the drop.
+    '&[data-gesture="dragging"][data-copy]': { cursor: 'copy' },
     '&[data-gesture="resizing"]': { userSelect: 'none' },
   }),
   branch: css.class({
@@ -241,6 +243,7 @@ const styles = {
     '&:focus-visible': { backgroundColor: 'bg-hover' },
     '&[aria-current="true"]': { color: 'accent-ink' },
     touch: { minHeight: '44px' },
+    phone: { minHeight: '44px' },
   }),
   contents: css.class({ display: 'contents' }),
   grow: css.class({ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
@@ -289,6 +292,19 @@ const styles = {
     fontSize: 'sm',
     boxShadow: 'popover',
     transform: 'translate(12px, 12px)',
+    '&[data-copy]': { display: 'inline-flex', alignItems: 'center', gap: 0.5 },
+  }),
+  // The copy drag's mark in the ghost, before its title: the `+` a file manager's copy cursor carries.
+  ghostCopy: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '14px',
+    height: '14px',
+    borderRadius: 'xs',
+    backgroundColor: 'accent',
+    color: 'accent-fg',
+    '& > span': { width: '12px', height: '12px' },
   }),
   placeholder: css.class({ padding: 2, color: 'fg-muted', fontSize: 'sm' }),
   empty: css.class({ display: 'flex', flex: '1 1 auto', alignItems: 'center', justifyContent: 'center', color: 'fg-subtle', fontSize: 'sm' }),
@@ -402,7 +418,8 @@ const styles = {
     // A finger on a rail item takes it back into the main area; the rail itself never pans.
     touchAction: 'none',
     outlineOffset: '-2px',
-    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _hover: { backgroundColor: 'bg-hover', color: 'fg', '& [data-wb-rail-hide]': { opacity: 1 } },
+    '&:focus-visible [data-wb-rail-hide]': { opacity: 1 },
     '&[aria-selected="true"]': { backgroundColor: 'bg-active', color: 'fg' },
     '&[data-insert="before"]::after': { content: '""', position: 'absolute', insetInline: '4px', top: '-2px', height: '2px', backgroundColor: 'accent' },
     '&[data-insert="after"]::after': { content: '""', position: 'absolute', insetInline: '4px', bottom: '-2px', height: '2px', backgroundColor: 'accent' },
@@ -464,6 +481,31 @@ const styles = {
     },
   }),
   railIcon: css.class({ display: 'inline-flex', color: 'inherit', '& svg': { width: '18px', height: '18px' } }),
+  // A rail item's one-click Hide (owner round 12): a small × in its top-right corner while hovered or focused, as a
+  // browser's tab close; a finger has the long-press menu's Hide from rail instead.
+  railHide: css.class({
+    position: 'absolute',
+    top: '1px',
+    right: '1px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '16px',
+    height: '16px',
+    padding: 0,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'xs',
+    backgroundColor: 'bg-raised',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    opacity: 0,
+    '& > span': { width: '10px', height: '10px' },
+    _hover: { color: 'fg', borderColor: 'border-strong' },
+    '&:focus-visible': { opacity: 1 },
+    touch: { display: 'none' },
+  }),
   // DSH's Inbox pill: over the icon's top right corner, so the label below keeps its width.
   railBadge: css.class({ position: 'absolute', top: '2px', left: 'calc(50% + 2px)' }),
   tabBadge: css.class({ marginInline: 0.5 }),
@@ -1283,14 +1325,18 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const context = model.gesture.context
       const title = draggedTitle()
       if (title === undefined) return null
+      const copy = copying()
       return h.div
         .class(styles.ghost)
         .attr('data-wb-ghost', context.panel ?? 'source')
+        .attr('data-copy', copy ? '' : undefined)
         .style({ left: `${context.x}px`, top: `${context.y}px` })
-        .children(title)
+        .children(copy ? h.span.class(styles.ghostCopy).attr('data-wb-ghost-copy', '').children(glyph('plus')) : null, title)
     }
 
     const dragTarget = () => (model.gesture.value === 'dragging' ? model.gesture.context.target : null)
+    /** A tab dragged with the copy key held: its drop opens a second instance instead of moving it. */
+    const copying = () => model.gesture.value === 'dragging' && model.gesture.context.copy && model.gesture.context.panel !== null
 
     /** Where a dragged tab would enter `group`'s rail list: its dock's rail drop (the dock's own group) or its strip. */
     const railInsertAt = (side: 'left' | 'right', group: Group): number | undefined => {
@@ -1356,6 +1402,18 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             .children(h.span.class(registry.kind(panel.kind)?.icon ?? glyphs.sidebar)),
           h.span.class(styles.railLabel).children(title),
           badgeOf(panel, 'rail'),
+          h.button
+            .attr('type', 'button')
+            .class(styles.railHide)
+            .attr('tabindex', '-1')
+            .attr('data-wb-rail-hide', panel.id)
+            .attr('aria-label', `Hide ${title} from the rail`)
+            .attr('data-tip', model.phone ? undefined : 'Hide from rail')
+            .attr('data-tip-side', 'right')
+            // Its own press: the item under it starts no drag, and its click neither shows nor collapses the item.
+            .on('pointerdown', focusOnly(group.id))
+            .on('click', wrap(LayoutMessage.EditedRail({ edit: { _tag: 'SetHidden', panel: panel.id, hidden: true } })))
+            .children(glyph('close')),
         )
     }
 
@@ -1421,7 +1479,15 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       titleOf,
       badgeOf: panel => badgeOf(panel, 'rail'),
       menuItem,
-      classes: { menuItem: styles.menuItem, icon: styles.icon, grow: styles.grow, railIcon: styles.railIcon, railLabel: styles.railLabel },
+      classes: {
+        menuItem: styles.menuItem,
+        icon: styles.icon,
+        grow: styles.grow,
+        railIcon: styles.railIcon,
+        railLabel: styles.railLabel,
+        heading: styles.menuHeading,
+        chevron: glyphs.tabs,
+      },
     }
 
     /** A folder on the rail: a small stack of its views' icons over its name; a click opens it, a drop adds to it. */
@@ -1508,7 +1574,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           data: ['data-wb-rail-add-popover', side],
           anchor: `--wb-rail-add-${side}`,
           open,
-          contents: (lent, popovers) => popovers.addContents(lent, { side, end: tabs.length, onRail }),
+          contents: (lent, popovers) => popovers.addContents(lent, { side, end: tabs.length, onRail, tabs }),
         }),
       )
     }
@@ -1957,6 +2023,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .class(styles.root)
         .attr('data-wb-root', '')
         .attr('data-gesture', model.gesture.value)
+        .attr('data-copy', copying() ? '' : undefined)
         .attr('data-wb-saved', String(model.saved >= model.revision))
         .attr('aria-label', 'Panels')
         // A click's release can come before the gesture subscription listens: the root reports it itself.

@@ -93,8 +93,11 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   PressedSource: { source: PanelSource, ...point },
   PressedTab: { panel: Schema.String, ...point, button: Schema.Number },
   ClosedTab: { panel: Schema.String },
-  /** A tab moved to a drop target without a pointer, as its drag and release there would (`page.layout.move`). */
-  MovedPanel: { panel: Schema.String, to: DropTarget },
+  /**
+   * A tab moved to a drop target without a pointer, as its drag and release there would (`page.layout.move`); with `copy`,
+   * as a ⌘- or Ctrl-drag would: a second instance opens there and the tab stays.
+   */
+  MovedPanel: { panel: Schema.String, to: DropTarget, copy: Schema.optionalKey(Schema.Boolean) },
   /** Close other tabs (`others`) or Close tabs to the right (`right`) of this tab; pinned tabs stay. */
   ClosedTabs: { panel: Schema.String, which: Schema.Literals(['others', 'right']) },
   PinnedTab: { panel: Schema.String, pinned: Schema.Boolean },
@@ -132,7 +135,11 @@ export const LayoutMessage = UiSchema.TaggedEnum({
     extent: Schema.Number,
     width: Schema.Number,
     height: Schema.Number,
+    /** The copy key (⌘ on Apple, Ctrl elsewhere) is held. */
+    copy: Schema.optionalKey(Schema.Boolean),
   },
+  /** The copy key went down or up while a tab is pressed or dragged, without the pointer moving. */
+  ChangedDragCopy: { copy: Schema.Boolean },
   PointerReleased: {},
   GestureCancelled: {},
   Pressed: { command: KeyCommand },

@@ -22,7 +22,8 @@ const gestureMachine = setup({
         Schema.Struct({ path: Schema.Array(Schema.Int), index: Schema.Int, sizes: Schema.Array(Schema.Number), ...point }),
       ),
       pressFloat: Schema.toStandardSchemaV1(Schema.Struct({ group: GroupId, rect: Rect, ...point })),
-      move: Schema.toStandardSchemaV1(Schema.Struct({ ...point, target: Schema.NullOr(DropTarget) })),
+      move: Schema.toStandardSchemaV1(Schema.Struct({ ...point, target: Schema.NullOr(DropTarget), copy: Schema.Boolean })),
+      copy: Schema.toStandardSchemaV1(Schema.Struct({ copy: Schema.Boolean })),
       release: Schema.toStandardSchemaV1(Schema.Struct({})),
       cancel: Schema.toStandardSchemaV1(Schema.Struct({})),
     },
@@ -59,15 +60,17 @@ const gestureMachine = setup({
         pressSource: ({ event }) => ({ context: { ...idleContext, source: event.source, startX: event.x, startY: event.y, x: event.x, y: event.y } }),
         move: ({ context, event }) =>
           Math.hypot(event.x - context.startX, event.y - context.startY) > dragThreshold
-            ? { target: 'dragging', context: { x: event.x, y: event.y, target: event.target } }
-            : { context: { x: event.x, y: event.y } },
+            ? { target: 'dragging', context: { x: event.x, y: event.y, target: event.target, copy: event.copy } }
+            : { context: { x: event.x, y: event.y, copy: event.copy } },
+        copy: ({ event }) => ({ context: { copy: event.copy } }),
         release: { target: 'idle', context: idleContext },
         cancel: { target: 'idle', context: idleContext },
       },
     },
     dragging: {
       on: {
-        move: ({ event }) => ({ context: { x: event.x, y: event.y, target: event.target } }),
+        move: ({ event }) => ({ context: { x: event.x, y: event.y, target: event.target, copy: event.copy } }),
+        copy: ({ event }) => ({ context: { copy: event.copy } }),
         release: { target: 'idle', context: idleContext },
         cancel: { target: 'idle', context: idleContext },
       },
