@@ -489,6 +489,8 @@ Answers: DECIDED the VCS graph resolves the repository from each thread's folder
 | R13-D | ○     | | `@` references drawn like DSH's (inline coloured text with icon, per-kind hover and click through `MentionSource`), declared kinds only. |
 | R13-E | ◐     | `r13-e` | DONE: the VCS graph resolves its repository from the thread's workspace, its folder, the server root or the latest project, walking up to `.jj` / `.git`; `vcs.log` returns the checkout (root, jj workspace, git worktree); a non-repo folder names `git init`; the workspace built-in loads the graph without `--project`; one \"⌖ Current ▾\" target menu replaces the four chips; a stale \"Jujutsu\" tab title resets to \"VCS graph\". Open: the rail panel follows the latest project, not the focused thread; a phone redraw forgets the picked repository. Was: VCS graph per thread folder (worktree / workspace / root), \"Jujutsu\" gone from stored titles, the head row redesigned. |
 | R13-G | ○     | | Query-driven palette rows for page commands (modelled on `MentionSource`, lazy), budgets' \"Resume runs held by <id>\" first. |
+| R13-H | ○     | | DECIDED (owner): the VCS graph follows the focused thread unless a repository was picked; the pick sticks per panel and lives in the URL. |
+| R13-I | ○     | | New-thread start bar like t3code / DSH: project, where it works (folder or new workspace / worktree), host (this machine or a paired server). |
 | R13-F | ○     | | Land everything across the fleet that has not landed, so main@origin is clean and complete. Last. |
 
 Resume here: integrate R13-A/B/C as they report; then start R13-D, R13-E and R13-G (briefs in `owner-ux-2026-12-02/briefs/`); R13-F last.
