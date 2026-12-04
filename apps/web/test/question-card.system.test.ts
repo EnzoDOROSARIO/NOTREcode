@@ -82,6 +82,18 @@ const works = (options: { readonly home: string; readonly args: ReadonlyArray<st
 /** A thread the sidebar lists, picked as a person does. */
 const rowOf = (page: Page, text: string) => Effect.promise(() => page.locator('#threads [data-thread]', { hasText: text }).first().click())
 
+/**
+ * A thread nothing was sent in: once its facts arrive the list folds it into Empty drafts (83fa94940), so whether a bare
+ * row click finds it depends on that race. Wait for the group and unfold it first.
+ */
+const draftOf = (page: Page, text: string) =>
+  Effect.promise(async () => {
+    const drafts = page.locator('#threads [data-extra-group="drafts"]')
+    await drafts.waitFor({ state: 'attached', timeout: 30_000 })
+    const folded = drafts.locator('button[aria-expanded="false"]')
+    if ((await folded.count()) > 0) await folded.click()
+  }).pipe(Effect.andThen(rowOf(page, text)))
+
 const Asked = Schema.Array(Schema.Struct({ id: Schema.String, question: Schema.String, status: Schema.String }))
 
 describe('web: the question card after leaving the thread and coming back', () => {
@@ -109,7 +121,7 @@ describe('web: the question card after leaving the thread and coming back', () =
           const asking = page.url()
 
           // Another thread, then back: the timeline unmounts, and the card is mounted again on the parked call.
-          yield* rowOf(page, 'Other thread')
+          yield* draftOf(page, 'Other thread')
           yield* Effect.promise(() => page.locator(card).first().waitFor({ state: 'detached', timeout: 0 }))
           // The address bar follows the panel's thread once it drew: wait for it rather than reading it mid-switch.
           yield* Effect.promise(() => page.waitForURL(url => url.toString() !== asking, { timeout: 10_000 }))
