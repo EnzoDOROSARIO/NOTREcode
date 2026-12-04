@@ -291,11 +291,13 @@ const objectView = <Msg>(
             .class(styles.subfield)
             .attr('data-wide', String(isWide(field.shape)))
             .children(
+              // A person reads the field's name; its key stays in the tooltip, as a whole setting's does.
               h.label
                 .class(styles.subLabel)
                 .attr('for', context.idOf([...path, field.name]))
+                .attr('title', field.name)
                 .children(
-                  h.span.class(styles.subName).children(field.name),
+                  h.span.class(styles.subName).children(field.title === '' ? SettingsGroups.labelOf(field.name) : field.title),
                   field.description === '' ? [] : h.span.class(styles.subDescription).children(field.description),
                 ),
               control(context, field.shape, [...path, field.name], `${label} ${field.name}`, !field.required),

@@ -346,6 +346,30 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: a group’s fields are named for a person, their keys in the tooltip (r14-img5)', () =>
+    Effect.gen(function* () {
+      const surface = info({
+        key: 'x.surface',
+        jsonSchema: jsonOf(
+          Schema.Struct({
+            maxTools: Schema.optionalKey(Schema.Int),
+            flatClients: Schema.optionalKey(Schema.Array(Schema.String).annotate({ title: 'Always flat for' })),
+          }),
+        ),
+      })
+      const name = (field: string) => Locator.attr('for', fieldId('x.surface', [field]))
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      s.resolve(LoadConfig, loaded({ infos: [surface], values: [setting({ key: 'x.surface', value: {} })] }))
+        .click(Locator.attr('id', 'config-group-x'))
+        .expect(name('maxTools'))
+        .toHaveText('Max tools')
+        .expect(name('maxTools'))
+        .toHaveAttribute('title', 'maxTools')
+        .expect(name('flatClients'))
+        .toHaveText('Always flat for')
+    }),
+  )
+
   it.effect('scene: a deprecated setting says since when, what replaces it and why', () =>
     Effect.gen(function* () {
       const deprecated = info({

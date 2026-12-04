@@ -27,6 +27,8 @@ interface ObjectField {
   readonly shape: Shape
   readonly required: boolean
   readonly description: string
+  /** The field's annotation title; empty when it has none, and the form names it from its key. */
+  readonly title: string
 }
 
 /** One kind a union may take, named by its tag literal (`brave`) or, without a tag, by its kind (`Text`). */
@@ -191,8 +193,12 @@ const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { 
     return {
       kind: 'object',
       fields: Object.entries(properties).map(([name, field]) => {
-        const description = asObject(field)?.['description']
-        return { name, shape: shapeOf(field, options), required: required.has(name), description: typeof description === 'string' ? description : '' }
+        const annotations = asObject(field)
+        const text = (annotation: string) => {
+          const value = annotations?.[annotation]
+          return typeof value === 'string' ? value : ''
+        }
+        return { name, shape: shapeOf(field, options), required: required.has(name), description: text('description'), title: text('title') }
       }),
     }
   }

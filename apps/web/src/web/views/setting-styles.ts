@@ -128,7 +128,7 @@ export const styles = {
     phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
   }),
   subLabel: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, fontSize: 'sm' }),
-  subName: css.class({ fontFamily: 'mono', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  subName: css.class({ fontSize: 'sm', overflowWrap: 'anywhere' }),
   subDescription: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   list: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, padding: 0, listStyle: 'none' }),
   item: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }),

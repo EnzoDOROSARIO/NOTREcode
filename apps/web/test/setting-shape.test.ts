@@ -36,9 +36,9 @@ describe('setting shapes from Effect JSON Schemas', () => {
     expect(participant).toEqual({
       kind: 'object',
       fields: [
-        { name: 'id', shape: { kind: 'string', secret: false }, required: true, description: '' },
-        { name: 'kind', shape: { kind: 'enum', options: ['human', 'agent'] }, required: true, description: '' },
-        { name: 'note', shape: { kind: 'string', secret: false }, required: false, description: '' },
+        { name: 'id', shape: { kind: 'string', secret: false }, required: true, description: '', title: '' },
+        { name: 'kind', shape: { kind: 'enum', options: ['human', 'agent'] }, required: true, description: '', title: '' },
+        { name: 'note', shape: { kind: 'string', secret: false }, required: false, description: '', title: '' },
       ],
     })
     expect(isWide(participant)).toBe(true)
@@ -48,7 +48,7 @@ describe('setting shapes from Effect JSON Schemas', () => {
   it('reads lists of objects and unions', () => {
     expect(shapeOf(jsonOf(Schema.Array(Schema.Struct({ id: Schema.String }))))).toEqual({
       kind: 'list',
-      item: { kind: 'object', fields: [{ name: 'id', shape: { kind: 'string', secret: false }, required: true, description: '' }] },
+      item: { kind: 'object', fields: [{ name: 'id', shape: { kind: 'string', secret: false }, required: true, description: '', title: '' }] },
     })
     const provider = shapeOf(
       jsonOf(
