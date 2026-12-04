@@ -158,6 +158,20 @@ describe('web: HTML and Mermaid artifact cards', () => {
             )
             assert.deepStrictEqual(askedBy(drawn), [], 'the page card reached no network at all')
 
+            // Expand fills the viewport with the same sandboxed, no-network document, themed by the page's tokens.
+            yield* Effect.promise(() => figure('html').getByRole('button', { name: 'Open full screen' }).click())
+            const full = page.locator('[data-artifact-fullscreen]')
+            yield* Effect.promise(() => full.waitFor({ timeout: 10_000 }))
+            const fullFrame = full.locator('iframe')
+            assert.strictEqual(yield* Effect.promise(() => fullFrame.getAttribute('sandbox')), 'allow-scripts')
+            assert.include(yield* Effect.promise(() => fullFrame.getAttribute('srcdoc') ?? ''), '--mao-color-bg:', 'the expanded page keeps the theme tokens')
+            const expanded = yield* frameOf(fullFrame)
+            assert.isNotNull(expanded)
+            assert.strictEqual(yield* Effect.promise(() => expanded.locator('h1').innerText()), 'Release plan')
+            yield* shoot(page, `cards-${viewport.name}-03-fullscreen.png`)
+            yield* Effect.promise(() => full.getByRole('button', { name: 'Close full screen' }).click())
+            yield* Effect.promise(() => full.waitFor({ state: 'detached', timeout: 10_000 }))
+
             yield* Effect.promise(() => figure('mermaid').waitFor({ timeout: 30_000 }))
             const diagramFrame = figure('mermaid').locator('iframe')
             assert.strictEqual(yield* Effect.promise(() => diagramFrame.getAttribute('sandbox')), 'allow-scripts', 'the diagram frame is sandboxed')

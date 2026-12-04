@@ -18,6 +18,20 @@ import { alice, artifactsKernel, scratch } from './harness.ts'
 
 const services = Layer.provideMerge(temporaryDatabase('render-card-ui.db'), NodeServices.layer)
 
+/** Resolves once `selector` no longer matches inside `element`. */
+const gone = (element: Element, selector: string) =>
+  Effect.callback<void>(resume => {
+    const find = () => element.querySelector(selector) !== null
+    if (!find()) return resume(Effect.void)
+    const observer = new MutationObserver(() => {
+      if (find()) return
+      observer.disconnect()
+      resume(Effect.void)
+    })
+    observer.observe(element, { subtree: true, childList: true, attributes: true })
+    return Effect.sync(() => observer.disconnect())
+  })
+
 const card = { slot: 'timeline.card:artifacts.put', id: 'artifacts.render-card', module: 'ui/render-card.js' }
 
 /** Stores `text` as an artifact the way an agent's tool call does, and posts the tool result the agent loop would. */
@@ -54,8 +68,24 @@ describe('page and diagram cards on Effect UI', () => {
       })
       const draw = (callId: string) => mount(card, { threadId: thread.id, callId })
 
-      const html = yield* appeared(yield* draw('call-html'), 'figure[data-artifact-card="html"]')
+      const root = yield* draw('call-html')
+      const html = yield* appeared(root, 'figure[data-artifact-card="html"]')
       assert.strictEqual(html.querySelector('figcaption')?.textContent, 'plan.html')
+      const page = html.querySelector('iframe')?.getAttribute('srcdoc') ?? ''
+      // The frame is its own document: the page's theme tokens are injected, or system colours stand in for them, so a
+      // card never draws a white page with black text inside a dark transcript.
+      for (const token of ['--mao-color-bg', '--mao-color-fg', '--mao-color-border', '--mao-color-accent'])
+        assert.include(page, `${token}:`, `the page document declares ${token}`)
+      assert.include(page, ':where(body)', "default colours sit under :where() so the page's own CSS wins")
+      // Expand is a person's click, and the expanded frame is the same sandboxed, no-network document.
+      const open = [...html.querySelectorAll('button')].find(button => button.textContent === 'Open full screen')
+      assert.isTrue(open instanceof HTMLButtonElement, 'the card offers Open full screen')
+      if (open instanceof HTMLElement) open.click()
+      const full = yield* appeared(root, '[data-artifact-fullscreen]')
+      assert.strictEqual(full.querySelector('iframe')?.getAttribute('sandbox'), 'allow-scripts')
+      const close = [...full.querySelectorAll('button')].find(button => button.textContent === 'Close full screen')
+      if (close instanceof HTMLElement) close.click()
+      yield* gone(root, '[data-artifact-fullscreen]')
       const diagram = yield* appeared(yield* draw('call-diagram'), 'figure[data-artifact-card="mermaid"]')
       assert.include(diagram.querySelector('iframe')?.getAttribute('srcdoc') ?? '', 'graph TD; A--&gt;B')
       assert.strictEqual(diagram.querySelector('iframe')?.getAttribute('sandbox'), 'allow-scripts')
