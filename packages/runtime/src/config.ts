@@ -375,7 +375,7 @@ export const InstallationConfigFile = Schema.Struct({
        * local CLI reaches whatever this list says, so listing an id here grants it to a peer, never to the owner.
        */
       expose: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
-      /** Largest transport request frame (and `POST /invoke` body) in UTF-8 bytes. Default 1 MiB; read when the server starts. */
+      /** Largest transport request frame (and `POST /invoke` body) in UTF-8 bytes. Default 32 MiB (a 20 MiB attachment as base64); read when the server starts. */
       maxFrameBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_024, maximum: 64 * 1024 * 1024 }))),
       /** Invocations and streams one transport connection may run at once. Default 256; read when the server starts. */
       maxInFlight: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))),

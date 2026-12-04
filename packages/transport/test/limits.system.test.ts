@@ -66,6 +66,23 @@ describe('transport connection limits', () => {
       }),
     )
 
+    it.effect('by default a frame carries the largest attachment the artifact store keeps (20 MiB, sent as base64)', () =>
+      Effect.gen(function* () {
+        const installation = yield* start({})
+        const limits = yield* Effect.gen(function* () {
+          const socket = yield* Socket.makeWebSocket(installation.server.wsUrl)
+          const pull = yield* Socket.readerString(socket)
+          const writer = yield* socket.writer
+          yield* writer.write(encodeClientFrame({ _tag: 'Hello', token: 'alice-token', protocol: { min: 2, max: 2 } }))
+          const [welcome] = yield* pull
+          const decoded = yield* decodeServerFrame(welcome)
+          return decoded._tag === 'Welcome' ? decoded.limits : undefined
+        }).pipe(Effect.scoped)
+        const largestAttachment = Math.ceil((20 * 1024 * 1024) / 3) * 4
+        assert.isAtLeast(limits?.maxFrameBytes ?? 0, largestAttachment + 64 * 1024)
+      }),
+    )
+
     it.effect('one connection runs at most maxInFlight requests; one more is denied with a hint until one ends', () =>
       Effect.gen(function* () {
         const installation = yield* start({ maxInFlight: 1 })

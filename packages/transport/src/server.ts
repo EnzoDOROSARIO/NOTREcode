@@ -63,7 +63,10 @@ export interface TransportOptions {
    * has a resume cursor, the server ends it with `Lagged` instead of holding more. Default 256.
    */
   readonly streamBuffer?: number | undefined
-  /** Largest client frame in UTF-8 bytes; a larger one is refused with a hint, the connection stays open. Default 1 MiB. */
+  /**
+   * Largest client frame in UTF-8 bytes; a larger one is refused with a hint, the connection stays open. Default 32 MiB:
+   * one frame carries the artifact store's largest attachment (20 MiB) as base64.
+   */
   readonly maxFrameBytes?: number | undefined
   /** Invocations and streams one connection may run at once; one more is refused until one ends. Default 256. */
   readonly maxInFlight?: number | undefined
@@ -76,7 +79,7 @@ export interface TransportOptions {
 
 const defaultStreamBuffer = 256
 
-const defaultLimits: ConnectionLimits = { maxFrameBytes: 1024 * 1024, maxInFlight: 256 }
+const defaultLimits: ConnectionLimits = { maxFrameBytes: 32 * 1024 * 1024, maxInFlight: 256 }
 
 const limitsOf = (options: { readonly maxFrameBytes?: number | undefined; readonly maxInFlight?: number | undefined }): ConnectionLimits => ({
   maxFrameBytes: options.maxFrameBytes ?? defaultLimits.maxFrameBytes,
