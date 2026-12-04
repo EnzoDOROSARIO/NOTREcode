@@ -4,6 +4,7 @@ import { Effect } from 'effect'
 import { type DecisionEntry, decisionsRecent } from './contracts.ts'
 import { type HealthEntry, healthList } from './health-contracts.ts'
 import { type TraceSummary, tracesList } from './traces-contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The observability kinds of the activity timeline, one bounded read each over a read this plugin already serves:
@@ -65,7 +66,7 @@ const traceEntry = (trace: TraceSummary): ActivityEntry => ({
   kind: 'trace',
   at: trace.startedAt,
   level: 'error',
-  title: `${trace.name} failed (${trace.errors} error span${trace.errors === 1 ? '' : 's'})`,
+  title: `${trace.name} failed (${TextKit.plural({ count: trace.errors, one: 'error span' })})`,
   detail: null,
   thread: trace.thread,
   project: null,

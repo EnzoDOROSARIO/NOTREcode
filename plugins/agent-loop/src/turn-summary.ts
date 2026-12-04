@@ -16,6 +16,7 @@ import {
   TurnSummaryOptions,
   turnsTiming,
 } from './turn-summary-contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 const migrations: ReadonlyArray<Migration> = [
   {
@@ -111,22 +112,16 @@ const countsOf = (calls: ReadonlyArray<Call>): TurnCounts => {
   }
 }
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
-
-const durationText = (ms: number) => {
-  const seconds = Math.round(ms / 1000)
-  if (seconds < 60) return `${seconds}s`
-  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`
-}
-
 const lineOf = (counts: TurnCounts, durationMs: number | null) => {
   const parts = [
-    counts.commands === 0 ? '' : `ran ${plural(counts.commands, 'command')}${counts.failedCommands === 0 ? '' : ` (${counts.failedCommands} failed)`}`,
-    counts.edited.length === 0 ? '' : `edited ${plural(counts.edited.length, 'file')}`,
-    counts.read.length === 0 ? '' : `read ${plural(counts.read.length, 'file')}`,
-    counts.searches === 0 ? '' : plural(counts.searches, 'search').replace('searchs', 'searches'),
-    counts.otherCalls === 0 ? '' : plural(counts.otherCalls, 'other tool call'),
-    durationMs === null ? '' : durationText(durationMs),
+    counts.commands === 0
+      ? ''
+      : `ran ${TextKit.plural({ count: counts.commands, one: 'command' })}${counts.failedCommands === 0 ? '' : ` (${counts.failedCommands} failed)`}`,
+    counts.edited.length === 0 ? '' : `edited ${TextKit.plural({ count: counts.edited.length, one: 'file' })}`,
+    counts.read.length === 0 ? '' : `read ${TextKit.plural({ count: counts.read.length, one: 'file' })}`,
+    counts.searches === 0 ? '' : TextKit.plural({ count: counts.searches, one: 'search' }).replace('searchs', 'searches'),
+    counts.otherCalls === 0 ? '' : TextKit.plural({ count: counts.otherCalls, one: 'other tool call' }),
+    durationMs === null ? '' : TextKit.duration({ millis: durationMs }),
   ].filter(part => part !== '')
   return parts.length === 0 ? 'answered without tools' : parts.join(' · ')
 }
@@ -268,7 +263,10 @@ export const turnSummaryContributions = (options: TurnSummaryOptions = {}) =>
                 state: turn.run.state,
                 startedAt: turn.run.createdAt,
                 durationMs,
-                line: Option.match(written, { onNone: () => fallback, onSome: line => (durationMs === null ? line : `${line} · ${durationText(durationMs)}`) }),
+                line: Option.match(written, {
+                  onNone: () => fallback,
+                  onSome: line => (durationMs === null ? line : `${line} · ${TextKit.duration({ millis: durationMs })}`),
+                }),
                 source: Option.isSome(written) ? 'model' : 'counts',
                 counts,
               } satisfies TurnSummary

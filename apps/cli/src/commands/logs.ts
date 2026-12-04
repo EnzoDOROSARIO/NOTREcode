@@ -8,6 +8,7 @@ import { Output } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
 import { sharedServerSlots } from '../shared-server/attach.ts'
 import type { ServerFile, SlotPaths } from '../shared-server/slot.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * `mao logs`: the diagnostic log a long-lived process keeps on disk. The shared terminal server's daemon is the one file
@@ -56,9 +57,6 @@ const slotsOf = (home: string) =>
 /** One slot's files and the record a started daemon left. */
 type Slot = { readonly paths: SlotPaths; readonly server: ServerFile }
 
-/** A count with its noun in the singular when it is one: `1 line`, `2 lines`. */
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
-
 /** The slots that left a log this run does not read: `mao logs` reads the newest start, and says so when it skips one. */
 const unreadLogs = (options: { readonly slots: ReadonlyArray<Slot>; readonly read: Slot }) =>
   Effect.gen(function* () {
@@ -98,14 +96,14 @@ const countLines = (text: string): number => text.split('\n').filter(line => lin
 /** What this read shows, before the rows: how many lines, which filter kept them, and which daemon wrote them. */
 const summaryLine = (options: { readonly total: number; readonly kept: number; readonly level: string | undefined; readonly slot: Slot }) =>
   options.level === undefined
-    ? `${plural(options.total, 'line')} · ${options.slot.server.build} pid ${options.slot.server.pid}`
-    : `${options.kept} of ${plural(options.total, 'line')} at or above ${options.level} · ${options.slot.server.build} pid ${options.slot.server.pid}`
+    ? `${TextKit.plural({ count: options.total, one: 'line' })} · ${options.slot.server.build} pid ${options.slot.server.pid}`
+    : `${options.kept} of ${TextKit.plural({ count: options.total, one: 'line' })} at or above ${options.level} · ${options.slot.server.build} pid ${options.slot.server.pid}`
 
 /** Nothing to print: name the flag or the command that fills the view instead of leaving a blank screen. */
 const emptyHint = (options: { readonly total: number; readonly kept: number; readonly level: string | undefined }): string | undefined => {
   if (options.kept > 0) return undefined
   if (options.total === 0) return 'hint: the log is empty so far: it fills on the next start (`mao server restart`), or read it as it grows with `mao logs -f`.'
-  return `hint: nothing at or above ${options.level ?? 'info'}: ${plural(options.total, 'line')} ${options.total === 1 ? 'is' : 'are'} below it. Add \`--level info\` (or drop \`--level\`) to read ${options.total === 1 ? 'it' : 'them all'}.`
+  return `hint: nothing at or above ${options.level ?? 'info'}: ${TextKit.plural({ count: options.total, one: 'line' })} ${options.total === 1 ? 'is' : 'are'} below it. Add \`--level info\` (or drop \`--level\`) to read ${options.total === 1 ? 'it' : 'them all'}.`
 }
 
 /** `-f`: print what the daemon appends until the file goes away, one poll per interval. */
@@ -202,7 +200,7 @@ const logs = (options: LogsOptions) =>
     const unread = yield* unreadLogs({ slots, read: slot })
     if (unread.length > 0)
       yield* out.status(
-        `hint: ${plural(unread.length, 'older shared server slot')} not read: this reads the newest start, and \`mao server status\` lists every slot of this home.`,
+        `hint: ${TextKit.plural({ count: unread.length, one: 'older shared server slot' })} not read: this reads the newest start, and \`mao server status\` lists every slot of this home.`,
       )
     if (!options.follow) return
     // Follow from where the printed tail ended, so no line is printed twice.

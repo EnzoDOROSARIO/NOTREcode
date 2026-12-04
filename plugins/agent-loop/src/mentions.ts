@@ -5,6 +5,7 @@ import { Effect, Predicate } from 'effect'
 import { agentsList } from './contracts.ts'
 import { type Mention, Mentions } from '@maocode/runtime-contracts/mention-tokens'
 import { registered } from './registry.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * How much of a mention reaches the prompt. A mention is a reference, not a way to load the workspace: past these limits
@@ -99,7 +100,7 @@ const blocksOf = (input: { readonly kept: ReadonlyArray<LoopMention>; readonly i
   Effect.gen(function* () {
     const blocks = yield* Effect.forEach(input.kept, mention => blockOf(mention), { concurrency: 1 })
     const note =
-      input.ignored === 0 ? [] : [`${input.ignored} more mention${input.ignored === 1 ? '' : 's'} ignored: ${mentionLimits.tokens} at most per message.`]
+      input.ignored === 0 ? [] : [`${TextKit.plural({ count: input.ignored, one: 'more mention' })} ignored: ${mentionLimits.tokens} at most per message.`]
     return [`Referenced mentions (@file, @thread, @agent in this message):`, ...blocks, ...note].join('\n\n')
   })
 

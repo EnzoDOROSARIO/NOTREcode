@@ -20,6 +20,7 @@ import {
   watchtowerSources,
 } from '../contracts.ts'
 import { Comparison } from '../render.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Watchtower panel (`plans/work/plugin-ui.md` chunk JJ3): the projects watchtower watches with when each was last
@@ -258,7 +259,8 @@ export const WatchtowerNoDeps = WatchtowerDef.make({
   update: {
     Loaded: ($, { rows, gaps, sinceAt, sources, error }) => $.evolve({ rows, gaps, sinceAt, changes: sources, loaded: true, busy: false, error }),
     ClickedScan: $ => $.evolve({ busy: true, notice: '', error: '' }).run(ScanNow.make()),
-    Scanned: ($, { sources }) => $.evolve({ busy: false, error: '', notice: `Scanned ${sources} source${sources === 1 ? '' : 's'}.` }).run(LoadOverview.make()),
+    Scanned: ($, { sources }) =>
+      $.evolve({ busy: false, error: '', notice: `Scanned ${TextKit.plural({ count: sources, one: 'source' })}.` }).run(LoadOverview.make()),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
   view: (h, model) =>

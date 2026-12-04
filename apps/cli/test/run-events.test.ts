@@ -248,7 +248,7 @@ describe('a followed run prints one block a person reads', () => {
       `${clock(started)}  queued`,
       `${clock(started + 100)}  running`,
       `${clock(started + 150)}  step 1  model ✓  pending ✓  review ✓  close ✓`,
-      `${clock(started + 400)}  ✓ completed in 0.4 s`,
+      `${clock(started + 400)}  ✓ completed in 400ms`,
     ])
     for (const line of lines) assert.isAtMost(presentation.cellWidth(line), 80, line)
   })
@@ -260,7 +260,7 @@ describe('a followed run prints one block a person reads', () => {
       // No thread: the header names the run and its kind, and drops the part it does not know.
       'run 6fa197dc · agent.turn',
       `${clock(started)}  running`,
-      `${clock(started + 2_400)}  ✗ failed · the model refused in 2.4 s`,
+      `${clock(started + 2_400)}  ✗ failed · the model refused in 2.4s`,
     ])
 
     const cancelled = followRun({ runId, kind: 'agent.turn', threadId, createdAt: started })
@@ -286,7 +286,7 @@ describe('a followed run prints one block a person reads', () => {
     ])
     // Once answered the run carries on in the same step: the rest of the step is its own line, not a rebuilt one.
     const resumed = [activity(40, 'step:2:tool:0:fs.edit', 'committed'), lifecycle(400, 'completed')].flatMap(entry => view.lines(entry))
-    assert.deepStrictEqual(resumed, [`${clock(started + 40)}  step 2  tool:0:fs.edit ✓`, `${clock(started + 400)}  ✓ completed in 0.4 s`])
+    assert.deepStrictEqual(resumed, [`${clock(started + 40)}  step 2  tool:0:fs.edit ✓`, `${clock(started + 400)}  ✓ completed in 400ms`])
   })
 })
 

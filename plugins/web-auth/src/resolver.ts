@@ -6,6 +6,7 @@ import { Digest, SecureRandom } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
 import { webAuthDefaults } from './settings.ts'
 import { idleAtOf, lastSeenEveryMillis, type LiveSession, makeWebStore, migrationLedger, migrations, type WebStore } from './store.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * A browser session as the transport's credential resolver: the runtime asks it after `server.tokens` misses, so the
@@ -50,7 +51,7 @@ const platformCrypto = Effect.gen(function* () {
 type PlatformCrypto = Effect.Success<typeof platformCrypto>
 
 /** The hint a person reads when their browser was signed out for sitting unused; names the window and the way back. */
-const idleHint = (hours: number) => `signed out after ${String(hours)} hour${hours === 1 ? '' : 's'} idle; open the link again or run \`mao web login\``
+const idleHint = (hours: number) => `signed out after ${TextKit.plural({ count: hours, one: 'hour' })} idle; open the link again or run \`mao web login\``
 
 /**
  * What one presented token names right now: the live session, the session an idle window has ended (`Idle`, so the

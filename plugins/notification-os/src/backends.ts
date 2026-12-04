@@ -1,4 +1,5 @@
 import type { NotificationAction } from '@maocode/runtime-contracts/notifications'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * What one OS notification shows: plain text only. Built from the event's title and subject label, never its body or
@@ -24,8 +25,6 @@ interface Invocation {
   readonly args: ReadonlyArray<string>
 }
 
-const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`)
-
 /** notify-send renders its body as markup: `<a href>` from a browser-supplied name must stay text. */
 const markupText = (text: string): string => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 
@@ -40,8 +39,8 @@ const buttonLabel = (label: string): string => label.replaceAll(',', ' ')
 
 /** The argv that shows `notice`. Arguments only, no shell: nothing a producer writes can run as a command. */
 export const invocationOf = (backend: Backend, notice: OsNotice): Invocation => {
-  const title = clip(notice.title, 200)
-  const message = clip(notice.message, 400)
+  const title = TextKit.clip({ text: notice.title, max: 200 })
+  const message = TextKit.clip({ text: notice.message, max: 400 })
   const seconds = notice.timeoutMillis === undefined ? undefined : Math.max(1, Math.ceil(notice.timeoutMillis / 1000))
   switch (backend._tag) {
     case 'NotifySend': {

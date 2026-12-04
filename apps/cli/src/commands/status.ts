@@ -399,7 +399,7 @@ const elsewhereLines = (report: ElsewhereReport, probed: boolean) => {
     ...machines.map(machine => `  machine ${machine.peerId} (${machine.kind})${word(`machine:${machine.peerId}`)} · mao harness peers`),
     ...(report.workers ?? []).map(
       worker =>
-        `  worker ${worker.id} ${worker.slots} ${worker.slots === 1 ? 'slot' : 'slots'}, ${worker.outstanding} outstanding${worker.draining ? ', draining' : ''} · mao fleet workers`,
+        `  worker ${worker.id} ${TextKit.plural({ count: worker.slots, one: 'slot' })}, ${worker.outstanding} outstanding${worker.draining ? ', draining' : ''} · mao fleet workers`,
     ),
     // A peer that did not answer is a reason and its fix, never a row that claims that peer holds nothing — and never a
     // second row for a machine already listed, whose own check said why.
@@ -554,7 +554,7 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
           if (running.keepAwake !== null) {
             const holders = running.keepAwake.holders.map(holder => holder.label).join(', ')
             const count = running.keepAwake.holders.length
-            activity.push(`  keep awake ${count} ${count === 1 ? 'holder' : 'holders'}: ${holders} · ${running.keepAwake.inhibitor}`)
+            activity.push(`  keep awake ${TextKit.plural({ count: count, one: 'holder' })}: ${holders} · ${running.keepAwake.inhibitor}`)
           }
           if (running.leftovers !== null) activity.push(`  leftovers ${running.leftovers.items.length} · mao leftovers`)
 

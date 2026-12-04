@@ -12,6 +12,7 @@ import { describeError } from '@maocode/web-plugin/errors'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { PluginUrlState } from '@maocode/web-plugin/url-state'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * Settings › Triggers: every trigger this installation has, its history, and a confirmed switch, whether `mao wake`, a
@@ -231,7 +232,7 @@ const triggerRow = TriggersDef.fragment((h, model: TriggersModel, trigger: Trigg
         h.span
           .class(styles.factsLine)
           .children(
-            `${trigger.source.type} · ${trigger.fires} fire${trigger.fires === 1 ? '' : 's'}${trigger.lastFiredAt === null ? '' : ` · last ${moment(trigger.lastFiredAt)}`}`,
+            `${trigger.source.type} · ${TextKit.plural({ count: trigger.fires, one: 'fire' })}${trigger.lastFiredAt === null ? '' : ` · last ${moment(trigger.lastFiredAt)}`}`,
           ),
         h.div.class(styles.actions).children(
           Button(h, { props: { type: 'button', disabled: model.busy }, onPress: TriggersMessage.ClickedSwitch({ id: trigger.id }) })

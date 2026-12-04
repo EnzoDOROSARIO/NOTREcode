@@ -255,7 +255,7 @@ const initials = (name: string) =>
     .join('')
 
 /** "Working for 2 threads": what the chip's count stands for, said in full. */
-const workingWords = (count: number) => `Working for ${count} ${count === 1 ? 'thread' : 'threads'}`
+const workingWords = (count: number) => `Working for ${TextKit.plural({ count: count, one: 'thread' })}`
 
 /** Why an account shows no numbers: signed out, or the reason its quota read left. */
 const unreadWords = (chip: Chip) => {

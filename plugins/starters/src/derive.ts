@@ -1,5 +1,6 @@
 import type { StarterTask } from './contracts.ts'
 import type { ProjectFacts } from './facts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * Which three tasks an empty thread offers, from the project's own facts (VISION §2.14). The order is the ranking: a
@@ -11,8 +12,6 @@ import type { ProjectFacts } from './facts.ts'
 const maxTasks = 3
 
 const oneLine = (text: string) => text.replace(/\s+/gu, ' ').trim()
-
-const shorten = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`)
 
 /** How a person runs a script: their package manager when the project names one, the script's own command otherwise. */
 const scriptCommand = (facts: ProjectFacts, script: string) => {
@@ -33,7 +32,7 @@ const testTask = (facts: ProjectFacts): StarterTask | null => {
   const named = facts.testScript === 'test' ? 'the test suite' : `the ${facts.testScript} suite`
   return {
     id: 'run-tests',
-    title: shorten(`Run ${named.toLowerCase()}`, 60),
+    title: TextKit.clip({ text: `Run ${named.toLowerCase()}`, max: 60 }),
     prompt: `Run \`${scriptCommand(facts, facts.testScript)}\` in ${facts.name} and fix the first failure it reports: the smallest change that makes it pass, then run it again. If a failure is not this change's to fix, say which and why instead of guessing.`,
     source: 'tests',
   }
@@ -44,8 +43,8 @@ const todoTask = (facts: ProjectFacts): StarterTask | null => {
   if (todo === undefined) return null
   return {
     id: `todo-${todo.path}:${todo.line}`,
-    title: shorten(`Finish the TODO in ${baseName(todo.path)}`, 60),
-    prompt: `Work the TODO at ${todo.path}:${todo.line} — "${shorten(oneLine(todo.text), 160)}" — with the smallest change that closes it, then run the checks that cover ${todo.path}.`,
+    title: TextKit.clip({ text: `Finish the TODO in ${baseName(todo.path)}`, max: 60 }),
+    prompt: `Work the TODO at ${todo.path}:${todo.line} — "${TextKit.clip({ text: oneLine(todo.text), max: 160 })}" — with the smallest change that closes it, then run the checks that cover ${todo.path}.`,
     source: 'todos',
   }
 }
@@ -55,7 +54,7 @@ const verifyTask = (facts: ProjectFacts): StarterTask | null => {
   if (script === null || script === facts.testScript) return null
   return {
     id: `run-${script.replaceAll(':', '-')}`,
-    title: shorten(`Run ${script}`, 60),
+    title: TextKit.clip({ text: `Run ${script}`, max: 60 }),
     prompt: `Run \`${scriptCommand(facts, script)}\` in ${facts.name} and fix what it reports, one finding at a time, re-running until it passes.`,
     source: 'scripts',
   }
@@ -63,7 +62,7 @@ const verifyTask = (facts: ProjectFacts): StarterTask | null => {
 
 const readmeTask = (facts: ProjectFacts): StarterTask | null => {
   if (facts.readme === null) return null
-  const about = facts.readme.title === '' ? facts.name : `${facts.name} ("${shorten(oneLine(facts.readme.title), 80)}")`
+  const about = facts.readme.title === '' ? facts.name : `${facts.name} ("${TextKit.clip({ text: oneLine(facts.readme.title), max: 80 })}")`
   return {
     id: 'explain-project',
     title: 'Explain this project',

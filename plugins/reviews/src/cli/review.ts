@@ -19,8 +19,6 @@ const isoTime = (millis: number): string => new Date(millis).toISOString()
  */
 const humanWidth = (width: number | undefined): number => (width === undefined || width < 20 ? 80 : width)
 
-const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`
-
 /**
  * A list of blocks, one subject each: a blank line between them so two reviews read as two, never as a row of a table
  * whose columns cannot fit (two 36-cell ids and their counts do not share 80 cells).
@@ -37,7 +35,7 @@ const reviewBlock = (review: ReviewSummary, now: number, width: number): Readonl
     [
       { key: 'status', value: `${review.status}, round ${review.round}, agent ${review.agent}` },
       { key: 'opened', value: TextKit.age({ now, at: review.createdAt, style: 'detail' }) },
-      { key: 'changes', value: `${plural(review.files, 'file', 'files')}, ${plural(review.comments, 'comment', 'comments')}` },
+      { key: 'changes', value: `${TextKit.plural({ count: review.files, one: 'file' })}, ${TextKit.plural({ count: review.comments, one: 'comment' })}` },
       { key: 'thread', value: review.threadId },
     ],
     { indent: '  ', width },

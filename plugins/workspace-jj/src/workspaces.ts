@@ -55,6 +55,7 @@ import { runSetupCommands } from './provision.ts'
 import { makeForgeInspection, pullRequestContributions } from './pull-requests.ts'
 import type { RecipeStore, WorkspaceStore } from './store.ts'
 import { withTrailers } from './trailers.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** A thread has no workspace and the installation has no default one: both ways to find a root are gone. */
 class WorkspaceRootMissing extends Schema.TaggedError<WorkspaceRootMissing>()('WorkspaceRootMissing', {
@@ -621,7 +622,7 @@ export const workspaceContributions = ({
               ...output.holds,
               {
                 by: 'workspace-jj',
-                reason: `${count} unlanded revision${count === 1 ? '' : 's'} in ${workspace.value.path}`,
+                reason: `${TextKit.plural({ count: count, one: 'unlanded revision' })} in ${workspace.value.path}`,
                 hint: `Land them with workspaces.integrate { thread: "${input.thread}" }, or drop them with workspaces.remove (force: true), then archive.`,
               },
             ],

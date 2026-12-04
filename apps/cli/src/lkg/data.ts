@@ -2,6 +2,7 @@ import { SqlitePlatform } from '@maocode/storage/platform-sqlite'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { LkgManifest, MigrationRef } from './store.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 const withDatabase = <A, E>(options: { readonly filename: string; readonly use: (sql: SqlClient.SqlClient) => Effect.Effect<A, E> }) =>
   Effect.service(SqlClient.SqlClient).pipe(Effect.flatMap(options.use), Effect.provide(SqlitePlatform.open({ filename: options.filename, readonly: true })))
@@ -73,7 +74,7 @@ const dataWarning = (options: { readonly manifest: LkgManifest; readonly data: R
     .map(row => `${row.plugin}/${row.id}`)
     .join(', ')
   return [
-    `warning: last known good ${options.manifest.id} is older than this installation's data (${newer.length} newer migration${newer.length === 1 ? '' : 's'}: ${listed}${newer.length > 5 ? ', …' : ''}).`,
+    `warning: last known good ${options.manifest.id} is older than this installation's data (${TextKit.plural({ count: newer.length, one: 'newer migration' })}: ${listed}${newer.length > 5 ? ', …' : ''}).`,
     'hint: migrations are forward-only, so plugins with newer tables may fail here. Promote a build that knows them (`mao lkg promote` from a working checkout), or run this one on a separate home: MAOCODE_HOME=$(mktemp -d) mao-lkg …',
   ]
 }

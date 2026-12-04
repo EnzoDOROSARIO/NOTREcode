@@ -3,6 +3,7 @@ import { presentation } from '@maocode/cli-plugin/presentation'
 import { Effect, Option, Ref, Schema, Terminal } from 'effect'
 import { Prompt } from 'effect/cli'
 import { fillTemplate, onboardingSkip, onboardingStatus, type OnboardingReport, type OnboardingStepStatus } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The guided onboarding walk: the engine `mao setup` and the plugin manager's `add` share. It lives here, in the plugin
@@ -187,14 +188,11 @@ const incomplete = (report: OnboardingReport, ran: 'terminal' | 'pipe') =>
         : 'Run `mao setup` on a terminal to be walked through them in order, or `mao --json setup` for the whole list.'
     return yield* Effect.fail(
       failure(
-        `setup is not complete: ${left.length} required step${left.length === 1 ? '' : 's'} left`,
+        `setup is not complete: ${TextKit.plural({ count: left.length, one: 'required step' })} left`,
         `Do the next one: ${nextMove(next)}.${skipped} ${rest}`,
       ),
     )
   })
-
-/** A count a person reads: `1 step`, `3 steps`. */
-const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`
 
 /** The state a step is in, as a word a reader greps and a pipe keeps: only the word carries the meaning, never a glyph. */
 const stateWord = (name: 'blocking' | 'recommended') => `${name.padEnd(11)} `
@@ -212,7 +210,7 @@ const nextStep = (report: OnboardingReport) =>
     const recommended = recommendedLeft(report)
     const ready = report.steps.filter(step => step.status === 'done')
     const next = blocking[0] ?? recommended[0]
-    if (next === undefined) return yield* out.line(`setup complete: ${plural(ready.length, 'step')} ready`)
+    if (next === undefined) return yield* out.line(`setup complete: ${TextKit.plural({ count: ready.length, one: 'step' })} ready`)
     yield* out.line(
       `setup: ${blocking.length === 0 ? 'nothing blocking' : `${blocking.length} blocking`}, ${recommended.length} recommended, ${ready.length} ready`,
     )
@@ -234,10 +232,10 @@ const summaryText = (report: OnboardingReport, ran: 'terminal' | 'pipe') => {
   const optional = recommendedLeft(report)
   if (report.complete && left.length === 0) {
     if (optional.length === 0) return 'setup complete'
-    const count = `${optional.length} recommended step${optional.length === 1 ? '' : 's'} left`
+    const count = `${TextKit.plural({ count: optional.length, one: 'recommended step' })} left`
     return `setup complete; ${count} (${ran === 'terminal' ? '`mao setup` offers them again' : '`mao setup` on a terminal offers them'})`
   }
-  return `${left.length} step${left.length === 1 ? '' : 's'} left: run \`mao setup\` again when ready (\`--skip <plugin>/<id>\` stops asking)`
+  return `${TextKit.plural({ count: left.length, one: 'step' })} left: run \`mao setup\` again when ready (\`--skip <plugin>/<id>\` stops asking)`
 }
 
 const summarize = (report: OnboardingReport, ran: 'terminal' | 'pipe') =>

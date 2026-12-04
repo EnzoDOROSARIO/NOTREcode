@@ -25,6 +25,7 @@ import {
   Reciprocity,
   poolsWithdraw,
 } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Pools panel: the pools this installation coordinates or has joined, the capacity it offers (Withdraw, after a
@@ -271,7 +272,7 @@ const poolButton = PoolsDef.fragment((h, model: PoolsModel, entry: PoolEntry) =>
       h.span
         .class(styles.facts)
         .children(
-          `${entry.pool.policy} · ${entry.members.length} member${entry.members.length === 1 ? '' : 's'}${entry.remote ? ' · another installation coordinates it' : ''}`,
+          `${entry.pool.policy} · ${TextKit.plural({ count: entry.members.length, one: 'member' })}${entry.remote ? ' · another installation coordinates it' : ''}`,
         ),
     ),
 )

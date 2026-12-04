@@ -28,6 +28,7 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { amount } from '../amount.ts'
 import { resumedNote, resumedRunNote } from './budget-notes.ts'
 import { SpendChanges } from './spend-changes.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** The form's draft, and the field a `Drafted` message moves; the shell has no copy of it. */
 const Draft = Schema.Struct({ id: Schema.String, scope: BudgetScope, metric: BudgetMetric, window: BudgetWindow, limit: Schema.String })
@@ -341,7 +342,7 @@ const resumeId = (statusId: string, runId: string | null) => (runId === null ? `
 
 /** What a resume would do, in the person's words: the budget, the spend it is at, and that the next call is checked again. */
 const resumeAsk = (status: BudgetStatus, runId: string | null) =>
-  `${runId === null ? `Resume ${status.held.length} held run${status.held.length === 1 ? '' : 's'}` : `Resume run ${runId}`}? ${status.id} is ${status.state}: ${amount(status.metric, status.spent)} of ${amount(status.metric, status.limit)} (${status.window}). ${runId === null ? 'Their' : 'Its'} next call is checked again.`
+  `${runId === null ? `Resume ${TextKit.plural({ count: status.held.length, one: 'held run' })}` : `Resume run ${runId}`}? ${status.id} is ${status.state}: ${amount(status.metric, status.spent)} of ${amount(status.metric, status.limit)} (${status.window}). ${runId === null ? 'Their' : 'Its'} next call is checked again.`
 
 /** One run a budget holds: what paused or refused it, and the two-resume question that continues it. */
 const heldRun = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetStatus, run: HeldRun) => {

@@ -220,7 +220,7 @@ export const OthersNoDeps = OthersDef.make({
         h.span
           .attr('data-others-count', '')
           .class(panelClasses.note)
-          .children(model.busy ? 'Reading…' : `${runs.length} ${runs.length === 1 ? 'other agent' : 'other agents'}`),
+          .children(model.busy ? 'Reading…' : TextKit.plural({ count: runs.length, one: 'other agent' })),
         // Folded away is a folded list, not an empty one: the count above still says how many are working.
         model.collapsed
           ? []

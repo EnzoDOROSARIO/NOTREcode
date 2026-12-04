@@ -13,6 +13,7 @@ import { PluginUrlState } from '@maocode/web-plugin/url-state'
 import { Context, Effect, Option, Schema, Stream } from 'effect'
 import { runsInspect, tracesGet, tracesList } from '../traces-contracts.ts'
 import { type InspectorEvent, RunInspection, TraceDetail, type TraceSpan, TraceSummary } from '../traces-schemas.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** The list's status filter: every stored trace (the default), or only the ones a span failed in. */
 const TraceStatus = Schema.Literals(['all', 'error'])
@@ -344,7 +345,7 @@ const TracesDef = Html.component({
   events: TracesEvents,
 })
 
-const spans = (count: number) => `${count} span${count === 1 ? '' : 's'}`
+const spans = (count: number) => TextKit.plural({ count: count, one: 'span' })
 
 const ms = (value: number) => (value < 10 ? value.toFixed(1) : String(Math.round(value)))
 

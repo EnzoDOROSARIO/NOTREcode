@@ -67,7 +67,7 @@ it.live(
       const summary = yield* kernel.invoke(turnsSummary, { threadId: thread.id, runId: run.runId })
       assert.lengthOf(summary.turns, 1)
       assert.strictEqual(summary.turns[0]?.source, 'model')
-      assert.match(summary.turns[0]?.line ?? '', /^Chose SQLite after asking the user · \d+s$/)
+      assert.match(summary.turns[0]?.line ?? '', /^Chose SQLite after asking the user · (?:\d+ms|\d+(?:\.\d)?s)$/)
     }).pipe(Effect.scoped, Effect.provide(SqlitePlatform.node({ filename: ':memory:' }))),
   // Builds five plugins (two SQLite migrations) and runs three scripted model calls.
   10_000,

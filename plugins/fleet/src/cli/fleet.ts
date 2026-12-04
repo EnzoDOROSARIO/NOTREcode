@@ -3,6 +3,7 @@ import { presentation } from '@maocode/cli-plugin/presentation'
 import { TableLayout } from '@maocode/runtime-contracts/render'
 import { Effect, Schema, Terminal } from 'effect'
 import { fleetEnroll, fleetWorkers, type WorkerSummary } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * What a read says when nothing on this installation hosts a coordinator: the subject an empty result would print, and
@@ -119,7 +120,7 @@ const workers = () =>
             const table = TableLayout.lines({ table: workerTable(connected), after: [], width })
             yield* Effect.forEach(table, row => out.line(row.text), { discard: true })
             yield* out.status(
-              `${connected.length} worker${connected.length === 1 ? '' : 's'} · ${total(worker => worker.slots)} slots · ${total(worker => worker.cpus)} cpus · ${total(worker => worker.cachedBlobs)} cached blobs · \`mao tests run\` plans against these`,
+              `${TextKit.plural({ count: connected.length, one: 'worker' })} · ${total(worker => worker.slots)} slots · ${total(worker => worker.cpus)} cpus · ${total(worker => worker.cachedBlobs)} cached blobs · \`mao tests run\` plans against these`,
             )
           }),
     )

@@ -23,6 +23,7 @@ import {
   bestofList,
 } from '../contracts.ts'
 import { RunStates } from '@maocode/runs/contracts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Best-of panel (work order N2): one task fanned out to N attempts, side by side, so a person can pick one. The
@@ -264,7 +265,7 @@ const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).r
 /** What the list says under a batch's task: how many attempts, the revision they shared, and when it started. */
 const batchFacts = (batch: BestOfBatch): string => {
   const parts: Array<string> = [
-    `${batch.candidates.length} attempt${batch.candidates.length === 1 ? '' : 's'}`,
+    TextKit.plural({ count: batch.candidates.length, one: 'attempt' }),
     `base ${batch.base === null ? 'shared' : batch.base.slice(0, 8)}`,
     moment(batch.createdAt),
   ]
@@ -276,7 +277,7 @@ const batchFacts = (batch: BestOfBatch): string => {
 const diffstatLine = (evidence: BestOfEvidence): string => {
   const diffstat = evidence.diffstat
   if (diffstat === null) return 'no diffstat yet'
-  const files = `${diffstat.files.length} file${diffstat.files.length === 1 ? '' : 's'}`
+  const files = TextKit.plural({ count: diffstat.files.length, one: 'file' })
   return `${files} +${diffstat.added}/-${diffstat.removed}${diffstat.truncated ? ' (patch cut)' : ''}`
 }
 
@@ -293,7 +294,7 @@ const usageLine = (evidence: BestOfEvidence): string => {
   if (usage === null) return 'no usage recorded'
   const cost = `$${(usage.costMicros / 1_000_000).toFixed(2)}`
   const estimated = usage.estimatedCalls === 0 ? '' : ` (${usage.estimatedCalls} estimated)`
-  return `${usage.calls} call${usage.calls === 1 ? '' : 's'} · ${cost}${estimated} · ${usage.inputTokens} in / ${usage.outputTokens} out`
+  return `${TextKit.plural({ count: usage.calls, one: 'call' })} · ${cost}${estimated} · ${usage.inputTokens} in / ${usage.outputTokens} out`
 }
 
 /** How the attempt's run ended, in the run's own words. */
@@ -506,7 +507,7 @@ export const BestOfNoDeps = BestOfDef.make({
             losers.length === 0
               ? 'Nothing else is removed.'
               : [
-                  `${losers.length} workspace${losers.length === 1 ? '' : 's'} go, and cannot be recovered here:`,
+                  `${TextKit.plural({ count: losers.length, one: 'workspace' })} go, and cannot be recovered here:`,
                   ...losers.map(loser => `${loser.index + 1}. ${holdsWhat(loser)}`),
                 ].join('\n'),
           confirmLabel: 'Discard the others',
@@ -527,7 +528,7 @@ export const BestOfNoDeps = BestOfDef.make({
         notice:
           kept.length === 0
             ? 'Nothing was kept.'
-            : `Kept candidate ${kept.map(index => index + 1).join(', ')}: ${removed} workspace${removed === 1 ? '' : 's'} removed${refused === 0 ? '' : `, ${refused} refused (see below)`}. Land the kept attempt from a terminal with mao workspaces integrate.`,
+            : `Kept candidate ${kept.map(index => index + 1).join(', ')}: ${TextKit.plural({ count: removed, one: 'workspace' })} removed${refused === 0 ? '' : `, ${refused} refused (see below)`}. Land the kept attempt from a terminal with mao workspaces integrate.`,
       })
     },
     ClickedCancel: $ => {
@@ -539,7 +540,7 @@ export const BestOfNoDeps = BestOfDef.make({
           kind: 'cancel',
           batch: opened.id,
           keep: 0,
-          title: `Cancel ${running.length} attempt${running.length === 1 ? '' : 's'}?`,
+          title: `Cancel ${TextKit.plural({ count: running.length, one: 'attempt' })}?`,
           body: [
             'They stop now; their threads, runs and workspaces stay as evidence:',
             ...running.map(attempt => `${attempt.index + 1}. ${attempt.threadId}`),
@@ -554,7 +555,7 @@ export const BestOfNoDeps = BestOfDef.make({
       $.evolve({
         busy: false,
         cancelling: false,
-        notice: `Cancelled ${cancelled.length} attempt${cancelled.length === 1 ? '' : 's'}: their threads and workspaces stay as evidence.`,
+        notice: `Cancelled ${TextKit.plural({ count: cancelled.length, one: 'attempt' })}: their threads and workspaces stay as evidence.`,
         opened: batch,
         batches: $.model.batches.map(row => (row.id === batch.id ? batch : row)),
       }),

@@ -1,17 +1,16 @@
 import type { Cell, Commit, FeatureGroup, FeatureMap, FeatureRow, FeatureStatus, ProjectColumn, SourceDiff, StatusChange, WatchDiff } from './contracts.ts'
 import { Extractors } from './extract.ts'
 import type { Snapshot, StoredReport } from './store.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 const glyphs = { yes: '✓', partial: '◐', no: '✗', unknown: '?' } satisfies Record<FeatureStatus, string>
 
 const escapeCell = (text: string) => text.replace(/\|/g, '\\|').replace(/\n/g, ' ')
 
-const shorten = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
-
 const cellText = (cell: Cell | undefined): string => {
   if (cell === undefined) return glyphs.unknown
   const note = cell.evidence[0]?.text
-  return escapeCell(note === undefined || cell.status === 'unknown' ? glyphs[cell.status] : `${glyphs[cell.status]} ${shorten(note, 70)}`)
+  return escapeCell(note === undefined || cell.status === 'unknown' ? glyphs[cell.status] : `${glyphs[cell.status]} ${TextKit.clip({ text: note, max: 70 })}`)
 }
 
 const dateOf = (at: number) => new Date(at).toISOString().slice(0, 10)
@@ -167,7 +166,7 @@ const renderReport = (input: RenderInput): string => {
     if (snapshot.changelog.length > 0)
       push(
         `Changelog ${escapeCell(snapshot.changelog[0] ?? '')}:`,
-        ...snapshot.changelog.slice(1, 1 + entries.changelog).map(entry => `- ${escapeCell(shorten(entry, 200))}`),
+        ...snapshot.changelog.slice(1, 1 + entries.changelog).map(entry => `- ${escapeCell(TextKit.clip({ text: entry, max: 200 }))}`),
         '',
       )
     if (notable.length > 0) push(...notable.map(commit => `- ${commitLine(commit)}`), '')

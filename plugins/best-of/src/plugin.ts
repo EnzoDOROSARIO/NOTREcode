@@ -28,6 +28,7 @@ import { diffstatOf } from './diffstat.ts'
 import { exposures } from './exposures.ts'
 import { bestOfPanel } from './ui-metadata.ts'
 import { RunStates } from '@maocode/runs/contracts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** The states in which nothing drives a run any more: a batch holding only these is settled, not open. */
 
@@ -302,7 +303,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
           const open = yield* openCount(parentId)
           if (open >= maxOpenPerThread)
             return yield* new BestOfRefused({
-              message: `thread ${parentId} already has ${open} open batch${open === 1 ? '' : 'es'}`,
+              message: `thread ${parentId} already has ${TextKit.plural({ count: open, one: 'open batch', many: 'open batches' })}`,
               hint: 'Cancel it with `mao best-of cancel <batch>` (bestof.cancel), then start this one.',
             })
           const turn = yield* callerTurn
@@ -460,7 +461,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
           return {
             batch,
             note:
-              `${created.length} attempt${created.length === 1 ? '' : 's'} started` +
+              `${TextKit.plural({ count: created.length, one: 'attempt' })} started` +
               `${isolated ? ', each in its own workspace branched from the same base' : ' in the coordinator’s workspace'}. ` +
               'Read the evidence with best-of.compare; nothing is merged, you pick.',
           }

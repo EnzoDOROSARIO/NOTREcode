@@ -123,7 +123,7 @@ export const list = defineCliCommand({
           const waiting = page.items.filter(item => item.needsYou)
           const information = page.items.filter(item => !item.needsYou)
           // What needs an answer is counted apart from what is only for information, so a quiet inbox does not read as work.
-          const needing = waiting.length === 0 ? 'nothing needs you' : `${waiting.length} ${waiting.length === 1 ? 'needs' : 'need'} you`
+          const needing = waiting.length === 0 ? 'nothing needs you' : `${TextKit.plural({ count: waiting.length, one: 'needs', many: 'need' })} you`
           yield* out.line(`${needing} · ${information.length} for information`)
           for (const section of [
             { heading: 'NEEDS YOU', items: waiting },

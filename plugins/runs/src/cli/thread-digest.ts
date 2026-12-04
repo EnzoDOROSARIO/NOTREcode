@@ -3,6 +3,7 @@ import type { Message, Thread } from '@maocode/threads/contracts'
 import { isoTime } from '@maocode/cli-plugin'
 import { type AuthorNames, messageText } from '@maocode/threads/cli/message-text'
 import { Option, Schema } from 'effect'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * A thread digest: who took part, one line per turn, tool and file counts, the final state and what needs attention.
@@ -231,15 +232,13 @@ export const digestThread = (input: DigestInput): ThreadDigest => {
   }
 }
 
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
-
 const turnLine = (turn: DigestTurn): string => {
   const range = turn.fromSeq === turn.toSeq ? `seq ${turn.fromSeq}` : `seq ${turn.fromSeq}–${turn.toSeq}`
   const opener = turn.author === null ? 'agent' : `${turn.author}: "${turn.prompt ?? ''}"`
   const tools =
     turn.toolCalls === 0
       ? ''
-      : ` → ${plural(turn.toolCalls, 'tool call')} (${turn.tools.join(', ')})${turn.toolErrors === 0 ? '' : `, ${turn.toolErrors} failed`}`
+      : ` → ${TextKit.plural({ count: turn.toolCalls, one: 'tool call' })} (${turn.tools.join(', ')})${turn.toolErrors === 0 ? '' : `, ${turn.toolErrors} failed`}`
   const answer = turn.answer === null ? '' : ` → "${turn.answer}"`
   return `${turn.index}. ${range} · ${opener}${tools}${answer}`
 }
@@ -264,14 +263,14 @@ export const digestMarkdown = (digest: ThreadDigest): string => {
     run === null ? '- no run yet' : `- run \`${run.runId}\`: ${run.state}${run.reason === null ? '' : ` (${excerpt(run.reason)})`}`,
     state.lastSeq === null || state.lastAt === null
       ? '- no messages yet'
-      : `- ${plural(state.messages, 'message')}, last seq ${state.lastSeq} by ${state.lastAuthor ?? '?'} at ${isoTime(state.lastAt)}`,
+      : `- ${TextKit.plural({ count: state.messages, one: 'message' })}, last seq ${state.lastSeq} by ${state.lastAuthor ?? '?'} at ${isoTime(state.lastAt)}`,
     ...(digest.truncated ? ['- truncated: only the oldest messages were read'] : []),
   ]
   return [
     ...header,
     ...section(
       'Participants',
-      digest.participants.map(each => `- ${each.participant}: ${plural(each.messages, 'message')}`),
+      digest.participants.map(each => `- ${each.participant}: ${TextKit.plural({ count: each.messages, one: 'message' })}`),
     ),
     ...section('Turns', digest.turns.map(turnLine)),
     ...section(

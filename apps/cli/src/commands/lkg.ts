@@ -112,7 +112,7 @@ const status = () =>
               ? `${presentation.statusLabel('ok', { word: 'installed' })} · ${paths.shim} · autoFallback ${settings.autoFallback ? 'on' : 'off'}`
               : `${presentation.statusLabel('warning', { word: 'not installed' })} · \`mao lkg install-shim\` · autoFallback ${settings.autoFallback ? 'on' : 'off'}`,
           },
-          { key: 'store', value: `${paths.root} · ${versions.length} version${versions.length === 1 ? '' : 's'} (keep ${settings.keep})` },
+          { key: 'store', value: `${paths.root} · ${TextKit.plural({ count: versions.length, one: 'version' })} (keep ${settings.keep})` },
         ])
       }),
     )

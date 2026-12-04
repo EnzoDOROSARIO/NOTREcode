@@ -5,6 +5,7 @@ import { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
 import { SignalKind } from './contracts.ts'
 import { Friction, type Thresholds } from './signals.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /*
  * A watched failure wakes the retro thread. Once a recorded key turns recurring (the rule `improve.signals` applies),
@@ -50,7 +51,7 @@ const due = (input: { readonly at: number | undefined; readonly now: number; rea
 
 /** The one line the retro thread wakes on: what came back, how often, and the free command that reads it. */
 const message = (signal: { readonly key: string; readonly hits: number; readonly threads: number }): string =>
-  `self-improve: ${signal.key} is recurring (${signal.hits} hit${signal.hits === 1 ? '' : 's'} across ${signal.threads} thread${
+  `self-improve: ${signal.key} is recurring (${TextKit.plural({ count: signal.hits, one: 'hit' })} across ${signal.threads} thread${
     signal.threads === 1 ? '' : 's'
   }). Run \`mao improve signals\` to read it, then decide: a rule, a config default or a fix.`
 

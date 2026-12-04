@@ -1777,10 +1777,10 @@ const makeThreadList = (compact: boolean) =>
                     .attr('data-part', 'row-host')
                     .children(h.span.class(iconMasks.monitor).attr('aria-hidden', 'true'), h.span.class(truncate).children(facts?.host ?? '')),
                 ]),
-            ...((facts?.jobs ?? 0) === 0 ? [] : [h.span.class(styles.metaCount).children(`${facts?.jobs} ${facts?.jobs === 1 ? 'job' : 'jobs'}`)]),
+            ...((facts?.jobs ?? 0) === 0 ? [] : [h.span.class(styles.metaCount).children(TextKit.plural({ count: facts?.jobs ?? 0, one: 'job' }))]),
             ...((facts?.subagents ?? 0) === 0
               ? []
-              : [h.span.class(styles.metaCount).children(`${facts?.subagents} ${facts?.subagents === 1 ? 'subagent' : 'subagents'}`)]),
+              : [h.span.class(styles.metaCount).children(TextKit.plural({ count: facts?.subagents ?? 0, one: 'subagent' }))]),
           )
       }
 

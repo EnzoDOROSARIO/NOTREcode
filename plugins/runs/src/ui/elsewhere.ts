@@ -10,6 +10,7 @@ import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { type DescribedError, explainError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { type ElsewherePlace, ElsewhereReport, elsewherePlaces, elsewhereProbed } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The "Running elsewhere" panel (batch T, §2.1 of the team plan): what runs on the servers I reach, the machines I
@@ -177,7 +178,7 @@ const heading = (row: ElsewhereRow): string => (row.title.toLowerCase().startsWi
  * state is the cache this installation keeps rather than a check's answer, so a cached team row is never read as live.
  */
 const facts = (row: ElsewhereRow): string =>
-  `${row.runs === 0 ? row.state : `${row.state} · ${row.runs} ${row.runs === 1 ? 'run' : 'runs'}`}${row.cached ? ' · cached' : ''}`
+  `${row.runs === 0 ? row.state : `${row.state} · ${TextKit.plural({ count: row.runs, one: 'run' })}`}${row.cached ? ' · cached' : ''}`
 
 /** What the answer covered, or nothing while none arrived: a local read says so, and a check that reached no peer says that. */
 const notice = (model: ElsewhereModel): string => {

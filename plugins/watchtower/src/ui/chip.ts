@@ -5,6 +5,7 @@ import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { Effect, Schema } from 'effect'
 import { watchtowerDiff } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The status-bar chip (`statusbar.items`): `Watchtower · N new` while the last scan found commits the last recorded
@@ -88,7 +89,7 @@ export const WatchtowerChipNoDeps = WatchtowerChipDef.make({
     return h.button
       .attr('type', 'button')
       .attr('data-watchtower', 'chip')
-      .attr('aria-label', `Watchtower found ${count} new commit${count === 1 ? '' : 's'} since the last report. Open the panel to see what changed.`)
+      .attr('aria-label', `Watchtower found ${TextKit.plural({ count: count, one: 'new commit' })} since the last report. Open the panel to see what changed.`)
       .class(styles.chip)
       .on('click', WatchtowerChipMessage.Clicked())
       .children(`Watchtower · ${count} new`)

@@ -9,6 +9,7 @@ import type { AlertRecipients, Budget, BudgetEntry, BudgetStatus } from './contr
 import { budgetAlertKey, budgetsExceededKind, budgetsProducer, budgetsThresholdKind } from './notification.ts'
 import { type RunLink, scopeColumn, type SpendColumn, type Store, type Totals } from './store.ts'
 import { BudgetWindows, type WindowSpan } from './windows.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 export interface EngineOptions {
   readonly store: Store
@@ -448,7 +449,7 @@ export const makeEngine = (options: EngineOptions) => {
           level: 'pause',
           percent,
           title: `Budget ${budget.id} reached ${percent}%`,
-          body: `${reason}. ${paused.length === 0 ? 'No run was running.' : `Paused ${paused.length} run${paused.length === 1 ? '' : 's'} at the next step: ${paused.join(', ')}.`} ${recovery(budget)}`,
+          body: `${reason}. ${paused.length === 0 ? 'No run was running.' : `Paused ${TextKit.plural({ count: paused.length, one: 'run' })} at the next step: ${paused.join(', ')}.`} ${recovery(budget)}`,
           ...(input.invocation === undefined ? {} : { invocation: input.invocation }),
         })
         return

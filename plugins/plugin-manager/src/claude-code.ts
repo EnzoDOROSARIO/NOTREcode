@@ -5,6 +5,7 @@ import type { TriggerSpec } from '@maocode/triggers/contracts'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { packFormat, packSchema, type PackAgent, type PackDocument, type PackMcpServer, type PackPlugin, type PackSkill, type Unmapped } from './contracts.ts'
 import { Store } from './store.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * Reads a Claude Code plugin folder (`.claude-plugin/plugin.json`, `commands/`, `agents/`, `skills/`,
@@ -435,7 +436,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
     }
     if (triggers.length > 0)
       warnings.push(
-        `${triggers.length} hook${triggers.length === 1 ? '' : 's'} became disabled triggers running shell.run without Claude Code's JSON input on stdin: review each (mao triggers show <id>), then enable it (mao triggers enable <id>).`,
+        `${TextKit.plural({ count: triggers.length, one: 'hook' })} became disabled triggers running shell.run without Claude Code's JSON input on stdin: review each (mao triggers show <id>), then enable it (mao triggers enable <id>).`,
       )
 
     const extras = yield* Effect.forEach(['.lsp.json', 'output-styles'], extra =>
@@ -454,7 +455,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
     const externalCount = Object.values(externalHooks).reduce((count, groups) => count + groups.length, 0)
     if (externalCount > 0)
       warnings.push(
-        `${externalCount} hook${externalCount === 1 ? '' : 's'} run unmodified through the external-hooks plugin, each once a person approves it: mao hooks list, then mao hooks approve <id>.`,
+        `${TextKit.plural({ count: externalCount, one: 'hook' })} run unmodified through the external-hooks plugin, each once a person approves it: mao hooks list, then mao hooks approve <id>.`,
       )
     const plugins: Array<PackPlugin> = [
       ...(prompts.length > 0 ? [{ id: 'prompt-stash' }] : []),

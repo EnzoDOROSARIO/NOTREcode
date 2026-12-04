@@ -23,6 +23,7 @@ import { ConfigShare, SecretReferences } from './portable.ts'
 import { type SettingDefinition, SettingsCatalog, type SettingsRegistry, withDeprecation } from './registry.ts'
 import { ConfigDocument, type FileLayer, type Layers, type ProfileLayer, resolveSetting, validateDocument } from './resolve.ts'
 import type { ConfigStoreShape, ConfigTarget, JsonObject } from './store.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 export interface ConfigServiceOptions {
   readonly registry: SettingsRegistry
@@ -625,8 +626,8 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         missingSecrets,
         restartRequired: applied && restartRequired,
         hint: applied
-          ? `Wrote ${effective.length} change${effective.length === 1 ? '' : 's'}; a running runtime applies them now.${restartRequired ? ' Restart `mao serve` or the web app for the restart-only ones (`runtime.info.pendingRestart` lists them).' : ''}${missingSecrets.length === 0 ? '' : ` Provide ${missingSecrets.map(alias => `MAOCODE_SECRET_${alias}`).join(', ')} before the settings that use them work.`}`
-          : `Nothing was written. ${effective.length} change${effective.length === 1 ? '' : 's'} would apply: re-run with apply and confirm (\`mao config import <file> --apply --yes\`).`,
+          ? `Wrote ${TextKit.plural({ count: effective.length, one: 'change' })}; a running runtime applies them now.${restartRequired ? ' Restart `mao serve` or the web app for the restart-only ones (`runtime.info.pendingRestart` lists them).' : ''}${missingSecrets.length === 0 ? '' : ` Provide ${missingSecrets.map(alias => `MAOCODE_SECRET_${alias}`).join(', ')} before the settings that use them work.`}`
+          : `Nothing was written. ${TextKit.plural({ count: effective.length, one: 'change' })} would apply: re-run with apply and confirm (\`mao config import <file> --apply --yes\`).`,
         live: appliedLive,
       }
       return result

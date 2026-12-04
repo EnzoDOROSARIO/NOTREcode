@@ -12,6 +12,7 @@ import { describeError } from '@maocode/web-plugin/errors'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { PluginUrlState } from '@maocode/web-plugin/url-state'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * Settings › Past sessions (channel parity rank 7): the sessions Claude Code, Codex, opencode and pi already recorded,
@@ -238,7 +239,7 @@ const PastSessionsDef = Html.component({ name: 'PastSessions', model: PastSessio
 const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
 
 /** One row of facts, beside the source's own pill: how many messages, and when the session last changed. */
-const rowFacts = (row: SessionSummary): string => `${row.messages} message${row.messages === 1 ? '' : 's'} · ${moment(row.updatedAt)}`
+const rowFacts = (row: SessionSummary): string => `${TextKit.plural({ count: row.messages, one: 'message' })} · ${moment(row.updatedAt)}`
 
 /** The whole row of facts opens the session: one button, so the keyboard reaches it and a phone taps it once. */
 const hitRow = PastSessionsDef.fragment((h, model: PastSessionsModel, match: SearchHit) =>

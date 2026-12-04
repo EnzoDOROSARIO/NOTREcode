@@ -8,6 +8,7 @@ import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { type ReviewSummary, reviewsList } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The pending-reviews panel (`plans/work/plugin-ui.md` §4, row G `reviews`): every review waiting for a decision, with
@@ -106,7 +107,7 @@ const waited = (at: number, now: number): string => {
 
 /** What the row says under its thread: the agent whose work waits, its mode, the files, and how long it has waited. */
 const facts = (row: PendingReviewRow, now: number): string =>
-  [row.agent, row.mode, `${row.files} ${row.files === 1 ? 'file' : 'files'}`, `waiting ${waited(row.createdAt, now)}`].join(' · ')
+  [row.agent, row.mode, TextKit.plural({ count: row.files, one: 'file' }), `waiting ${waited(row.createdAt, now)}`].join(' · ')
 
 /**
  * One waiting review. The whole row is the button — a 44 px target on a phone — and Enter is handled here with its

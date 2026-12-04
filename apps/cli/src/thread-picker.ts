@@ -49,10 +49,7 @@ type PickerStep =
   | { readonly _tag: 'Cancel' }
   | { readonly _tag: 'None' }
 
-const clip = (text: string, max: number): string => {
-  const line = text.replace(/\s+/gu, ' ').trim()
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line
-}
+const clip = (text: string, max: number): string => TextKit.clip({ text: text.replace(/\s+/gu, ' ').trim(), max })
 
 /** The last message as one short line, the way a list row reads it. */
 export const pickerPreview = (message: Message | undefined): string | null => {

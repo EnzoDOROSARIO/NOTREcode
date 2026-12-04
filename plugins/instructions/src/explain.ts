@@ -1,4 +1,5 @@
 import type { InstructionMatch, InstructionReason } from './contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** Where a document was found, in the words the reason's tag asks for. */
 const baseOf = (reason: InstructionReason): string => {
@@ -10,7 +11,7 @@ const baseOf = (reason: InstructionReason): string => {
     case 'Nested':
       return `directory instructions in ${reason.directory}, for touched path ${reason.touched}`
     case 'Imported':
-      return `imported by ${reason.by} (${reason.depth} ${reason.depth === 1 ? 'hop' : 'hops'})`
+      return `imported by ${reason.by} (${TextKit.plural({ count: reason.depth, one: 'hop' })})`
   }
 }
 

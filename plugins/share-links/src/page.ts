@@ -1,6 +1,7 @@
 import { redactText } from '@maocode/memory/redaction'
 import type { MessagePart } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The share page: plain server-rendered HTML, one function per page kind. Pure, so the projector, the redaction and the
@@ -49,8 +50,6 @@ const homePathPattern = /(\/Users|\/home)\/[^/\s]+/g
 /** `redactText`'s credential shapes, then home paths. Best effort: the README tells the user to review before sharing. */
 const redact = (text: string): string => redactText(text).text.replace(homePathPattern, '~')
 
-const clip = (text: string, maxChars: number): string => (text.length <= maxChars ? text : `${text.slice(0, maxChars)}…`)
-
 /**
  * Keeps only what a public page may show: `Text` lines, and for `text-and-tool-names` one `used tool <name>` line per
  * tool call. Tool input, tool output, attachments and extension parts are dropped, never redacted and kept.
@@ -60,10 +59,10 @@ const project = (messages: ReadonlyArray<ProjectableMessage>, include: ShareIncl
     const lines: Array<string> = []
     for (const part of message.parts) {
       if (part._tag === 'Text') {
-        if (part.text.trim().length > 0) lines.push(clip(redact(part.text), maxChars))
+        if (part.text.trim().length > 0) lines.push(TextKit.clip({ text: redact(part.text), max: maxChars }))
         continue
       }
-      if (include === 'text-and-tool-names' && part._tag === 'ToolCall') lines.push(clip(redact(`used tool ${part.tool}`), maxChars))
+      if (include === 'text-and-tool-names' && part._tag === 'ToolCall') lines.push(TextKit.clip({ text: redact(`used tool ${part.tool}`), max: maxChars }))
     }
     return { author: message.author.id, at: message.at, lines }
   })

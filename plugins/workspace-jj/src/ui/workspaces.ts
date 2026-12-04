@@ -12,6 +12,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { settingsNote } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Revision, Workspace, workspacesDiff, workspacesIntegrate, workspacesList, workspacesRemove, workspacesStatus } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Workspaces panel (`plans/ui-parity.md` §4.1): every thread workspace `workspaces.list` records, with the state
@@ -345,7 +346,7 @@ const shortBase = (base: string): string => {
 /** How much work sits above the base, in the row's own words: `nothing above base` reads as an answer, not a count. */
 const revisionSummary = (row: WorkspaceRow): string => {
   const count = knownWork(row).length
-  return count === 0 ? 'nothing above base' : `${count} revision${count === 1 ? '' : 's'} above`
+  return count === 0 ? 'nothing above base' : `${TextKit.plural({ count: count, one: 'revision' })} above`
 }
 
 /** The row's `⋯` control, so closing the menu by Escape puts the caret back on it. */

@@ -26,6 +26,7 @@ import {
 import { firstModelResponse, makeStagger, type StaggerOptions } from './stagger.ts'
 import { resultsNoticeItem, subagentRowsItem, subagentsPanel } from './ui-metadata.ts'
 import { RunStates } from '@maocode/runs/contracts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 export interface DelegationOptions {
   /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
@@ -364,7 +365,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           return {
             children,
             triggerId: trigger.id,
-            note: `${children.length} subagent${children.length === 1 ? '' : 's'} started. End your turn now: you will be woken with ${each ? 'each result as it arrives' : 'all results once every child finished'}.`,
+            note: `${TextKit.plural({ count: children.length, one: 'subagent' })} started. End your turn now: you will be woken with ${each ? 'each result as it arrives' : 'all results once every child finished'}.`,
           }
         }).pipe(Effect.withSpan('agent delegate', { attributes: { tasks: input.tasks.length } }))
 

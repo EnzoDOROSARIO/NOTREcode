@@ -1,6 +1,7 @@
 import type { KernelShape } from '@maocode/kernel'
 import { DecisionAdvice } from '@maocode/runtime-contracts/decision-advice'
 import { Effect, Option, Schema } from 'effect'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The second opinion the queue may ask about a flake it accepted. A gate that fails is rerun alone on exactly the checks
@@ -58,7 +59,7 @@ export class FlakeAdvice {
   /** The evidence as the judge reads it: what failed, how big the gate was, and the failing run's first line. */
   static evidence(evidence: FlakeEvidence) {
     return [
-      `${evidence.checks.join(', ')} failed once in a gate over ${evidence.size} ${evidence.size === 1 ? 'entry' : 'entries'} and passed on the isolated rerun that followed.`,
+      `${evidence.checks.join(', ')} failed once in a gate over ${TextKit.plural({ count: evidence.size, one: 'entry', many: 'entries' })} and passed on the isolated rerun that followed.`,
       evidence.firstLine === '' ? '' : `The failing run printed: ${evidence.firstLine.slice(0, 500)}`,
     ]
       .filter(line => line !== '')

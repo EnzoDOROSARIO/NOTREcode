@@ -44,6 +44,7 @@ import type { Edit, Known } from './manager.ts'
 import { builtinPacks } from './packs.ts'
 import { Sources } from './sources.ts'
 import { type JsonObject, Store } from './store.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * Runs `primary`, and `rollback` when it fails: the reported failure stays `primary`'s, and a rollback that also fails
@@ -1356,7 +1357,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         items: byKey([...planned.carried, ...applied]),
       }
       const file = yield* writeRecord(record)
-      files.push(Store.describeChange(file, `${record.items.length} item${record.items.length === 1 ? '' : 's'} recorded`))
+      files.push(Store.describeChange(file, `${TextKit.plural({ count: record.items.length, one: 'item' })} recorded`))
       if (before !== undefined) files.push(Store.describeChange(yield* writeBefore(recordScope, before), 'config files before the pack recorded'))
       const contents = contentsOf(resolved.document)
       return {

@@ -2,6 +2,7 @@ import { Duration, Effect, FileSystem, Option, Path, type PlatformError, Stream 
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { IncomingRevision, UpdateApplied, UpdateCheckout, UpdateStatus } from './contracts.ts'
 import { Store } from './store.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * Updating the maocode checkout an installation runs from (owner round 9, ported from dshfiles' Settings › Update DSH):
@@ -153,7 +154,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
   const blockerOf = (state: { readonly vcs: UpdateCheckout['vcs']; readonly ahead: number; readonly dirty: boolean }) => {
     if (state.vcs === 'jj') return 'This checkout is a jj repository: update it by hand with the commands below, so jj keeps its own history.'
     if (state.ahead > 0)
-      return `The checkout has ${state.ahead} revision${state.ahead === 1 ? '' : 's'} ${tracking} does not: rebase or merge them by hand with the commands below.`
+      return `The checkout has ${TextKit.plural({ count: state.ahead, one: 'revision' })} ${tracking} does not: rebase or merge them by hand with the commands below.`
     if (state.dirty) return 'The checkout has uncommitted edits: commit or stash them (`git stash`), then Update.'
     return null
   }

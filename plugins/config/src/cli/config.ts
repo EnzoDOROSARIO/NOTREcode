@@ -21,6 +21,7 @@ import { Config, Effect, FileSystem, Option, Path, Schema, Terminal } from 'effe
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Caller, Confirm, type ConfirmOptions, defineCliCommand, failure, Output, readInput, render } from '@maocode/cli-plugin'
 import { presentation } from '@maocode/cli-plugin/presentation'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 export interface Where {
   readonly scope?: ConfigScope | undefined
@@ -350,7 +351,7 @@ const findSettings = (options: { readonly words: ReadonlyArray<string>; readonly
           yield* out.line(listing.lines[index + 1] ?? '')
           for (const line of detail(hit.setting.description, width)) yield* out.line(line)
         }
-        yield* out.status(`${result.total} setting${result.total === 1 ? '' : 's'} found`)
+        yield* out.status(`${TextKit.plural({ count: result.total, one: 'setting' })} found`)
       }),
     )
   })
@@ -497,7 +498,7 @@ const importDocument = (options: {
     }
     const accepted = yield* ask({
       yes: options.yes,
-      question: `Write ${pending} change${pending === 1 ? '' : 's'} to your configuration?`,
+      question: `Write ${TextKit.plural({ count: pending, one: 'change' })} to your configuration?`,
       unattended: { message: `the import would write ${pending} changes and nobody can be asked`, hint: 'Re-run with --apply --yes to write them.' },
     })
     if (!accepted) return yield* failure('nothing was imported', 'Run the import again with --apply when you want it.')

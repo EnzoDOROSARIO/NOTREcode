@@ -31,6 +31,7 @@ import {
   type Requirement,
 } from '../contracts.ts'
 import { runSteps } from './setup-walk.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The plugin manager's own commands: the plugin group's verbs (`list`, `info`, `install`, …, `onboarding`). What they
@@ -160,7 +161,7 @@ export const list = defineCliCommand({
             for (const line of rowLines(plugin, columns, frame)) yield* out.line(line)
             for (const requirement of plugin.missing) yield* out.line(`    needs ${describeRequirement(requirement)}`)
             for (const line of plugin.diagnostics) yield* out.line(`    ${line}`)
-            if (plugin.onboarding > 0) yield* out.line(`    ${plugin.onboarding} setup step${plugin.onboarding === 1 ? '' : 's'} to go: mao setup`)
+            if (plugin.onboarding > 0) yield* out.line(`    ${TextKit.plural({ count: plugin.onboarding, one: 'setup step' })} to go: mao setup`)
           }
           const configuredOn = plugins.filter(plugin => plugin.status !== 'disabled').length
           const setup = plugins.filter(plugin => plugin.onboarding > 0).length

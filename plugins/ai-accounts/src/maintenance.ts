@@ -19,6 +19,7 @@ import {
 } from './maintenance-contract.ts'
 import { GrantPolicy, type MaintenanceStore } from './maintenance-store.ts'
 import type { Provider } from './version-inventory.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** The operations a fleet plan calls on another machine. Each one runs there, under that machine's own grant check. */
 export type MaintenancePeerOperation = 'harness.grants' | 'harness.updatePlan' | 'harness.update'
@@ -327,7 +328,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
       targets: plan.value.targets,
       summary,
       hint: ready
-        ? `${summary.ready} CLI${summary.ready === 1 ? '' : 's'} on ${peer.peerId} can be updated by its own installer.`
+        ? `${TextKit.plural({ count: summary.ready, one: 'CLI' })} on ${peer.peerId} can be updated by its own installer.`
         : `${peer.peerId} has nothing to update: ${summary.current} up to date, ${summary.manual} manual, ${summary.missing} not installed.`,
     })
   })

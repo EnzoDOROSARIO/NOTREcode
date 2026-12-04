@@ -13,6 +13,7 @@ import { PluginControl } from './plugin-control.ts'
 import { runtimeInfo } from './runtime-plugin.ts'
 import { Toolchain } from './toolchain.ts'
 import { trustStatus } from './trust.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 const megabytes = (bytes: number) => Math.round(bytes / (1024 * 1024))
 
@@ -241,7 +242,7 @@ export const doctorPlugin = definePlugin({
       const latest = history.at(-1)
       const serving = latest === undefined ? 'no plugin file was tried' : 'the current set loads'
       /** `1 plugin version`, `2 plugin versions`: a count a person reads, not a schema. */
-      const versions = (count: number) => `${count} plugin version${count === 1 ? '' : 's'}`
+      const versions = (count: number) => TextKit.plural({ count: count, one: 'plugin version' })
       // A rejected version never served, so there is no version to go back to: the file is what to fix, or the version to
       // forget. `plugins.forget` exists because neither `plugins revert` nor `plugins remove` can clear such an entry.
       if (rejected.length > 0)
@@ -440,7 +441,7 @@ export const doctorPlugin = definePlugin({
       )
       if (probed._tag === 'reachable') {
         const count = probed.addresses.length
-        return ok('network', `the network answers: ${networkProbeHost} resolves to ${count} address${count === 1 ? '' : 'es'}`)
+        return ok('network', `the network answers: ${networkProbeHost} resolves to ${TextKit.plural({ count: count, one: 'address', many: 'addresses' })}`)
       }
       return warn(
         'network',

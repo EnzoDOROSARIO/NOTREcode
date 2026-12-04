@@ -6,6 +6,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { Effect, Schema, Stream } from 'effect'
 import { installationUpdates } from '../contracts.ts'
 import { UpdateSignal } from './update-signal.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The status bar's `Update · N` (owner round 9, dshfiles' `UpdateStatusItem`): how many revisions the maocode checkout
@@ -97,7 +98,7 @@ export const UpdateChipNoDeps = UpdateChipDef.make({
     return h.button
       .attr('type', 'button')
       .attr('data-maocode-update', 'chip')
-      .attr('aria-label', `${model.behind} new maocode revision${model.behind === 1 ? '' : 's'}: open Update maocode to review them`)
+      .attr('aria-label', `${TextKit.plural({ count: model.behind, one: 'new maocode revision' })}: open Update maocode to review them`)
       .class(styles.chip)
       .on('click', UpdateChipMessage.Clicked())
       .children(h.span.class(styles.icon).attr('aria-hidden', 'true'), `Update · ${model.behind}`)

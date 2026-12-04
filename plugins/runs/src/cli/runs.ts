@@ -2,6 +2,7 @@ import { Caller, Confirm, defineCliCommand, failure, Output, render, renderEleme
 import { presentation, type StatusRole } from '@maocode/cli-plugin/presentation'
 import { Effect, Schema, Stream } from 'effect'
 import { type RunDetail, type RunEvent, type RunEventBody, type RunState, runsCancel, runsGet, runsWatch } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** The states a run never leaves: the journal entry that records one is the run's last, so a followed run ends there. */
 const isTerminal = (state: RunState) => state === 'completed' || state === 'failed' || state === 'cancelled'
@@ -28,15 +29,6 @@ const clockTime = (at: number) => {
   const date = new Date(at)
   const cell = (value: number) => String(value).padStart(2, '0')
   return `${cell(date.getHours())}:${cell(date.getMinutes())}:${cell(date.getSeconds())}`
-}
-
-/** How long a run took, from its start to the entry that settled it: `0.4 s`, `12 s`, `2m 05s`. */
-const elapsed = (millis: number) => {
-  const seconds = Math.max(0, millis) / 1_000
-  if (seconds < 10) return `${seconds.toFixed(1)} s`
-  if (seconds < 60) return `${Math.round(seconds)} s`
-  const minutes = Math.floor(seconds / 60)
-  return `${minutes}m ${String(Math.round(seconds - minutes * 60)).padStart(2, '0')}s`
 }
 
 /** The one glyph a state or an activity repeats, from the shared vocabulary: `✓`, `✗`, `·`, `›`. */
@@ -90,7 +82,9 @@ export const followRun = (subject: Followed) => {
   const settle = (entry: RunEvent, event: Extract<RunEventBody, { readonly _tag: 'Lifecycle' }>): ReadonlyArray<string> => {
     const role: StatusRole = event.state === 'completed' ? 'ok' : event.state === 'cancelled' ? 'idle' : 'error'
     const reason = event.reason === null ? '' : ` · ${event.reason}`
-    return [`${clockTime(entry.at)}  ${presentation.statusLabel(role, { word: event.state })}${reason} in ${elapsed(entry.at - subject.createdAt)}`]
+    return [
+      `${clockTime(entry.at)}  ${presentation.statusLabel(role, { word: event.state })}${reason} in ${TextKit.duration({ millis: entry.at - subject.createdAt })}`,
+    ]
   }
 
   const body = (entry: RunEvent): ReadonlyArray<string> => {

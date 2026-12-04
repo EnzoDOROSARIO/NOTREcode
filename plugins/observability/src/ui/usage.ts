@@ -12,6 +12,7 @@ import { describeError } from '@maocode/web-plugin/errors'
 import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { PluginUrlState } from '@maocode/web-plugin/url-state'
 import { UsageGroup, usageReport } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** What the chart breaks the usage down by: the four the owner asked for, then the two that already existed. */
 export const UsageChartBy = Schema.Literals(['provider', 'account', 'model', 'project', 'thread', 'participant'])
@@ -433,7 +434,9 @@ export const UsageNoDeps = UsageDef.make({
             .children(
               h.span.class(styles.totalValue).children(cost(costOf(model.groups))),
               // A real space, not only the flex gap: the line is read aloud and copied as text.
-              h.span.class(styles.totalLabel).children(` ${calls} ${calls === 1 ? 'call' : 'calls'}${estimated === 0 ? '' : ` · ${estimated} estimated`}`),
+              h.span
+                .class(styles.totalLabel)
+                .children(` ${TextKit.plural({ count: calls, one: 'call' })}${estimated === 0 ? '' : ` · ${estimated} estimated`}`),
             ),
           breakdownPicker(h, model),
         ),

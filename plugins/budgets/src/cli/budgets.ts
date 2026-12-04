@@ -21,6 +21,7 @@ import { runsGet } from '@maocode/runs/contracts'
 import { Clock, Effect, Option, Schema, Terminal } from 'effect'
 import { Caller, type CallerShape, Output, defineCliCommand, failure, render } from '@maocode/cli-plugin'
 import { presentation } from '@maocode/cli-plugin/presentation'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 const amounts = {
   costMicros: value => `$${(value / 1_000_000).toFixed(value < 10_000_000 ? 4 : 2)}`,
@@ -436,7 +437,7 @@ const removeDefinition = (options: { readonly id: string; readonly confirm: bool
 
 const grantedLine = (id: string, granted: { readonly scope: 'call' | 'run'; readonly granted: number; readonly runs: ReadonlyArray<string> }) =>
   granted.scope === 'call'
-    ? `allowed ${granted.granted} more call${granted.granted === 1 ? '' : 's'} through ${id}`
+    ? `allowed ${TextKit.plural({ count: granted.granted, one: 'more call' })} through ${id}`
     : `allowed every call of run ${granted.runs.join(', ')} through ${id}`
 
 const grantOverride = (options: {

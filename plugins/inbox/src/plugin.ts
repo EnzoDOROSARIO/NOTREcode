@@ -69,6 +69,7 @@ import { executeAction, neutralRefusal } from './center/actions.ts'
 import { CenterModel } from './center/model.ts'
 import { type AudienceResolver, routeRequestOf } from './center/storage-contract.ts'
 import { type InboxChange, type InboxRemoval, InboxStoreIdentity, type ItemFilter, makeStore, migrations, type RecipientChange } from './store.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 const { itemNotFound, recipientKey } = InboxStoreIdentity
 
@@ -171,8 +172,6 @@ const humanBehind = (participant: Participant): ParticipantRef | undefined => {
 const receipt = { _tag: 'Accepted' } satisfies PublishReceipt
 const refused = (message: string): PublishReceipt => ({ _tag: 'Failed', message })
 const kindKey = (producer: string, kind: string, version: number) => JSON.stringify([producer, kind, version])
-
-const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`)
 
 const attentionKindFor = (state: RunState): AttentionKind | undefined => {
   if (state === 'waitingApproval') return 'needsApproval'
@@ -349,8 +348,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
             runId: input.runId,
             kind: input.kind,
             needsYou: needsYou(input.kind),
-            title: clip(input.title, 200),
-            body: clip(input.body, 2_000),
+            title: TextKit.clip({ text: input.title, max: 200 }),
+            body: TextKit.clip({ text: input.body, max: 2_000 }),
             url: input.url,
             source: input.source ?? null,
             status: route.channels.includes('inApp') ? 'unread' : 'read',
@@ -427,8 +426,8 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               runId: run.runId,
               kind: recipient.kind,
               needsYou: needsYou(recipient.kind),
-              title: clip(recipient.title, 200),
-              body: clip(recipient.body, 2_000),
+              title: TextKit.clip({ text: recipient.title, max: 200 }),
+              body: TextKit.clip({ text: recipient.body, max: 2_000 }),
               url: null,
               source: null,
               status: route.channels.includes('inApp') ? 'unread' : 'read',
@@ -487,7 +486,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           const mentioned = resolveMentions({ text, candidates }).filter(candidate => candidate.id !== message.author.id)
           if (mentioned.length === 0) return
           const title = thread === undefined ? 'You were mentioned' : `Mentioned in ${thread.title}`
-          const body = clip(text, 500)
+          const body = TextKit.clip({ text, max: 500 })
           yield* withWrites(
             Effect.forEach(
               mentioned,

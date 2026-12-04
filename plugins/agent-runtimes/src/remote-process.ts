@@ -3,6 +3,7 @@ import { makeOscScanner } from '@maocode/inbox/osc'
 import { Cause, Effect, Exit, Fiber, Option, Ref, Schema, Stream } from 'effect'
 import { type ExternalProcessResult, ExternalAgentFailure } from '@maocode/agent-runtime-contracts'
 import type { ProcessRequest } from './process.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** stderr kept for the run's reason line: enough for the CLI's own error, never the whole transcript. */
 const stderrLines = 20
@@ -139,7 +140,7 @@ const partialHandBack = (input: {
   }
   if (truncated)
     return new ExternalAgentFailure({
-      message: `${input.workerId} cut the turn's edit manifest at its size cap: ${changed} path${changed === 1 ? '' : 's'} arrived here and the rest stayed on the worker, so its edits are only partly here`,
+      message: `${input.workerId} cut the turn's edit manifest at its size cap: ${TextKit.plural({ count: changed, one: 'path' })} arrived here and the rest stayed on the worker, so its edits are only partly here`,
       hint: handBackHint,
     })
   return null

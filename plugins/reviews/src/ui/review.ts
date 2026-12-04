@@ -11,6 +11,7 @@ import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
 import { describeError } from '@maocode/web-plugin/errors'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Review panel (`plans/ui-parity.md`): one thread's whole change set — `reviews.threadDiff` against the base its
@@ -706,7 +707,7 @@ const headerView = ReviewDef.fragment((h, diff: ThreadDiff) =>
     .attr('data-review-stats', '')
     .class(styles.header)
     .children(
-      h.span.class(styles.totals).children(`${diff.stats.files} file${diff.stats.files === 1 ? '' : 's'}`),
+      h.span.class(styles.totals).children(TextKit.plural({ count: diff.stats.files, one: 'file' })),
       h.span.class(styles.added).children(`+${diff.stats.additions}`),
       h.span.class(styles.removed).children(`-${diff.stats.deletions}`),
       ...(diff.stats.binary === 0 ? [] : [h.span.class(styles.binary).children(`${diff.stats.binary} binary`)]),

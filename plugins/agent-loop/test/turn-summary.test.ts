@@ -103,7 +103,7 @@ describe('turn summary and tool timing', () => {
               [turn?.source, turn?.counts.commands, turn?.counts.read, turn?.counts.failedCalls],
               ['model', 1, ['notes.txt', 'missing.txt'], 1],
             )
-            assert.match(turn?.line ?? '', /^Read the notes and ran echo · \d+s$/)
+            assert.match(turn?.line ?? '', /^Read the notes and ran echo · (?:\d+ms|\d+(?:\.\d)?s)$/)
             const again = yield* kernel.invoke(turnsSummary, { threadId: thread.id, runId: turn?.runId ?? '' })
             assert.strictEqual(again.turns[0]?.source, 'model', 'the line is cached: the script has no answer left for a second model call')
             assert.deepStrictEqual(yield* kernel.invoke(turnsSummary, { threadId: 'no-such-thread' }), { turns: [] })

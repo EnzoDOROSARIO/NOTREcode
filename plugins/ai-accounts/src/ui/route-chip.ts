@@ -11,6 +11,7 @@ import { providerIcon } from '@maocode/web-plugin/provider-icon'
 import { css } from '@maocode/design/css'
 import { Effect, Schema, Stream } from 'effect'
 import { accountsList, accountsThread } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The thread header names the account, the model and the reasoning effort the thread runs on (owner rounds 8 and 11):
@@ -244,7 +245,8 @@ const spanWords = (row: RouteRow) => {
   return from === to ? `${day}${from}` : `${day}${from}–${to}`
 }
 
-const countWords = (row: RouteRow) => (row.turns === null ? `${row.calls} call${row.calls === 1 ? '' : 's'}` : `${row.turns} turn${row.turns === 1 ? '' : 's'}`)
+const countWords = (row: RouteRow) =>
+  row.turns === null ? TextKit.plural({ count: row.calls, one: 'call' }) : TextKit.plural({ count: row.turns, one: 'turn' })
 
 const rowContent = (h: ChipH, row: RouteRow, index: number) => [
   h.span.class(styles.rowMark).children(providerIcon(h, { agent: '', provider: row.provider, model: row.model })),

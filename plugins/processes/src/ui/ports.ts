@@ -8,6 +8,7 @@ import { describeError } from '@maocode/web-plugin/errors'
 import { headerChip } from '@maocode/web-plugin/header-chip'
 import { Effect, Schema } from 'effect'
 import { processesList } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * DSH's ports in the thread's top bar (owner round 5, r5-img6): "2 ports", the ports the thread's running processes were
@@ -73,7 +74,7 @@ const urlOf = (port: number) => {
   return `http://${host}:${port}`
 }
 
-const words = (ports: ReadonlyArray<Port>) => `${ports.length} ${ports.length === 1 ? 'port' : 'ports'}`
+const words = (ports: ReadonlyArray<Port>) => TextKit.plural({ count: ports.length, one: 'port' })
 
 const Def = Html.component({ name: 'Ports', model: Model, message: Message, events: IslandEvents })
 

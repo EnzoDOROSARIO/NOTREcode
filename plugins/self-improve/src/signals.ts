@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { type ProposalProof, type ProposalTarget, ProposalTarget as ProposalTargetSchema, type Signal } from './contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /*
  * Correction themes, credential patterns and the error signature are adapted from the user's dshfiles repository
@@ -135,7 +136,7 @@ const duplicateRuleOf = (input: { readonly existing: ReadonlyArray<string>; read
 const deletedLinesOf = (patch: string): number => patch.split('\n').filter(line => line.startsWith('-') && !line.startsWith('---')).length
 
 const ruleProposalFor = (signal: Signal): RuleProposal => {
-  const seen = `${signal.hits} hits across ${signal.threads} thread${signal.threads === 1 ? '' : 's'}`
+  const seen = `${signal.hits} hits across ${TextKit.plural({ count: signal.threads, one: 'thread' })}`
   const operation = signal.operationId ?? 'an operation'
   const detail = signal.key.split(':').slice(2).join(':')
   switch (signal.kind) {

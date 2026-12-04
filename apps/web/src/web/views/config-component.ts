@@ -24,6 +24,7 @@ import { buttonClasses } from '../ui/button-classes.ts'
 import { SettingsGroups } from '../settings-groups.ts'
 import { descriptionNodes, fieldId, shapeControl } from './setting-controls.ts'
 import { type Shape, SettingShape } from './setting-shape.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 const { applyAt, invalidText, isWide, omitIn, parseText, problemOf, at: shapeAt, of: shapeOf } = SettingShape
 
@@ -877,7 +878,7 @@ export const ConfigNoDeps = ConfigDef.make({
               h.span
                 .class(styles.groupCount)
                 .attr('id', `config-group-${group.plugin.id}-count`)
-                .children(`${group.rows.length} ${group.rows.length === 1 ? 'setting' : 'settings'}`),
+                .children(TextKit.plural({ count: group.rows.length, one: 'setting' })),
             ),
             group.plugin.description === '' ? [] : h.span.class(styles.groupDescription).children(...descriptionNodes(h, group.plugin.description)),
           )

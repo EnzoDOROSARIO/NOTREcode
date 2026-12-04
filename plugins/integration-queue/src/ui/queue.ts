@@ -231,7 +231,7 @@ const groupView = QueueDef.fragment((h, model: QueueModel, target: string, entri
     .attr('data-queue-target', target)
     .class(styles.group)
     .children(
-      h.p.class(styles.target).children(`${target} · ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}`),
+      h.p.class(styles.target).children(`${target} · ${TextKit.plural({ count: entries.length, one: 'entry', many: 'entries' })}`),
       h.ul
         .class(panelClasses.list)
         .attr('data-queue-list', target)

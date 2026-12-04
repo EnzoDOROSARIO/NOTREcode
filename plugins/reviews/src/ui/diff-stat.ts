@@ -8,6 +8,7 @@ import { headerChip } from '@maocode/web-plugin/header-chip'
 import { messagesWatch } from '@maocode/threads/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { reviewsThreadDiff } from '../thread-diff.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * DSH's diff stat in the thread's top bar (owner round 5, r5-img6): "+386 −347", what the thread's workspace changed
@@ -74,8 +75,6 @@ const styles = {
 
 const Model = Schema.Struct({ thread: Schema.String, stat: Schema.NullOr(Stat), error: Schema.String, loaded: Schema.Boolean })
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
-
 const Def = Html.component({ name: 'DiffStat', model: Model, message: Message, events: IslandEvents })
 
 export const DiffStatNoDeps = Def.make({
@@ -116,8 +115,11 @@ export const DiffStatNoDeps = Def.make({
       .attr('type', 'button')
       .attr('id', 'diff-stat')
       .attr('data-diff-stat', `+${stat.additions} -${stat.deletions}`)
-      .attr('aria-label', `Review changes: ${floor}${plural(stat.files, 'file')}, ${stat.additions} added and ${stat.deletions} removed lines`)
-      .attr('data-tip', `${floor}${plural(stat.files, 'file')} changed against ${stat.base} · open the review`)
+      .attr(
+        'aria-label',
+        `Review changes: ${floor}${TextKit.plural({ count: stat.files, one: 'file' })}, ${stat.additions} added and ${stat.deletions} removed lines`,
+      )
+      .attr('data-tip', `${floor}${TextKit.plural({ count: stat.files, one: 'file' })} changed against ${stat.base} · open the review`)
       .attr('data-tip-side', 'bottom')
       .class(headerChip.outlined)
       .on('click', Message.Pressed())

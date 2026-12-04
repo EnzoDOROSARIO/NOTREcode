@@ -8,6 +8,7 @@ import { Output } from '../output.ts'
 import { rawTerminal } from '../raw-terminal.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { version } from '../version.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * `mao replay`: the two surfaces a person needs to keep and share what happened. `record` runs the real TUI with the
@@ -101,7 +102,7 @@ export const record = (options: ReplayRecordOptions) =>
       yield* fs.writeFileString(file, outcome.bytes)
       const gaps = yield* recording.gaps
       yield* out.line(file)
-      yield* out.status(gaps.length === 0 ? 'every call recorded' : `${gaps.length} gap${gaps.length === 1 ? '' : 's'}: the bytes say so`)
+      yield* out.status(gaps.length === 0 ? 'every call recorded' : `${TextKit.plural({ count: gaps.length, one: 'gap' })}: the bytes say so`)
       yield* Effect.forEach(gaps, gap => out.line(gapLine(gap)), { discard: true })
       if (settled._tag === 'Failure') yield* out.status('the session may have stopped mid-call: play it and check the last frame')
     }),
@@ -144,7 +145,7 @@ export const play = (options: ReplayPlayOptions) =>
     const viewer = yield* openTuiReplay(options.frameMillis === undefined ? player : { ...player, frameMillis: options.frameMillis }).pipe(
       Effect.provide(rawTerminal),
     )
-    yield* out.line(`${path.basename(file)}: ${viewer.frames.length} frame${viewer.frames.length === 1 ? '' : 's'} replayed offline`)
+    yield* out.line(`${path.basename(file)}: ${TextKit.plural({ count: viewer.frames.length, one: 'frame' })} replayed offline`)
     return viewer
   })
 

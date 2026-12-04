@@ -1289,7 +1289,7 @@ export const Timeline = TimelineDef.make({
                 h.span.class(iconMasks.chevron).attr('data-part', 'fold-chevron').attr('aria-hidden', 'true'),
                 [
                   `Worked for ${TextKit.duration({ millis: item.ms })}`,
-                  ...(item.count === 0 ? [] : [`${item.count} ${item.count === 1 ? 'tool call' : 'tool calls'}`]),
+                  ...(item.count === 0 ? [] : [TextKit.plural({ count: item.count, one: 'tool call' })]),
                 ].join(' · '),
                 ...(item.failed === 0 ? [] : [h.span.class(styles.foldFailed).attr('data-part', 'fold-failed').children(`${item.failed} failed`)]),
               ),

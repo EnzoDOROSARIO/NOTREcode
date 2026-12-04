@@ -1,4 +1,5 @@
 import type { BestOfEvidence, BestOfRank } from './contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * Ranks attempts with the evidence each one left, most useful first, and says why each step decided what it did. A
@@ -24,7 +25,7 @@ const describe = (evidence: BestOfEvidence): string => {
       `${changedFiles(evidence)} file${changedFiles(evidence) === 1 ? '' : 's'} +${evidence.diffstat.added}/-${evidence.diffstat.removed}${evidence.diffstat.truncated ? ' (patch cut)' : ''}`,
     )
   if (evidence.usage === null) facts.push('no usage recorded')
-  else facts.push(`${evidence.usage.costMicros} micros over ${evidence.usage.calls} call${evidence.usage.calls === 1 ? '' : 's'}`)
+  else facts.push(`${evidence.usage.costMicros} micros over ${TextKit.plural({ count: evidence.usage.calls, one: 'call' })}`)
   return facts.join(', ')
 }
 
@@ -49,7 +50,7 @@ export const comparisonNote = (candidates: ReadonlyArray<BestOfEvidence>, recomm
   if (candidates.length === 0) return 'No attempt was recorded for this batch.'
   const finished = candidates.filter(isCompleted).length
   const passing = candidates.filter(isDone).length
-  const head = `${finished} of ${candidates.length} attempt${candidates.length === 1 ? '' : 's'} finished; ${passing} passed their checks.`
+  const head = `${finished} of ${TextKit.plural({ count: candidates.length, one: 'attempt' })} finished; ${passing} passed their checks.`
   const pick = recommended === null ? 'Nothing is ranked first.' : `Candidate ${recommended} ranks first on that evidence.`
   return `${head} ${pick} Nothing is merged: land the chosen attempt with workspaces.integrate, or discard the rest with best-of.discard.`
 }

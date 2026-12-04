@@ -23,6 +23,7 @@ import { css } from '@maocode/design/css'
 import { describeError } from '@maocode/web-plugin/errors'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * Settings › Harnesses as an Effect UI component: one row per harness CLI on this machine — installed, latest, who
@@ -44,7 +45,7 @@ const stateLabels = {
  */
 const summaryOf = (plan: HarnessUpdatePlan) => {
   const { ready, current, manual, missing } = plan.summary
-  if (ready > 0) return `${ready} CLI${ready === 1 ? '' : 's'} can be updated now.`
+  if (ready > 0) return `${TextKit.plural({ count: ready, one: 'CLI' })} can be updated now.`
   if (current === plan.targets.length) return 'Every CLI this installation can update is current.'
   const parts = [
     current > 0 ? `${current} up to date` : '',
@@ -234,7 +235,7 @@ const machinesBlock = (h: H, model: typeof HarnessesModel.Type, scope: string) =
               ? 'Reading the enrolled machines…'
               : fleet.machines.length === 0
                 ? 'No machine is enrolled: `mao harness peer-enroll --url ws://HOST:PORT --token-ref secret:ALIAS` names one this installation may ask to update itself.'
-                : `${fleet.machines.length} machine${fleet.machines.length === 1 ? '' : 's'} enrolled, ${fleet.summary.ready} can update now.`,
+                : `${TextKit.plural({ count: fleet.machines.length, one: 'machine' })} enrolled, ${fleet.summary.ready} can update now.`,
           ),
         ready.length === 0
           ? null
@@ -402,7 +403,7 @@ export const HarnessesNoDeps = HarnessesDef.make({
       return $.evolve({ fleetConfirming: true, done: '', fleetDone: '', error: '' }).run(
         AskHarnesses.make({
           kind: 'fleet',
-          title: `Update ${ready.length} machine${ready.length === 1 ? '' : 's'}?`,
+          title: `Update ${TextKit.plural({ count: ready.length, one: 'machine' })}?`,
           body: clamp(
             [
               'Each one runs its own installer after checking the grant its owner issued here; nothing is installed from this machine.',

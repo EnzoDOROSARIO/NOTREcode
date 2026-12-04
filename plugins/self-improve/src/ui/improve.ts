@@ -11,6 +11,7 @@ import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { describeError } from '@maocode/web-plugin/errors'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * Settings › Improve (`plans/ui-parity.md` §4.15): the open proposals the self-improve plugin raised, each with the
@@ -230,16 +231,14 @@ type ProposalRow = typeof Proposal.Type
 
 const ImproveDef = Html.component({ name: 'Improve', model: ImproveModel, message: ImproveMessage, events: IslandEvents })
 
-const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`
-
 /** What the row can tell without the stored samples: the counts and which engine proposed it. */
 const factsOf = (proposal: ProposalRow): string =>
-  `${plural(proposal.hits, 'hit', 'hits')} · ${plural(proposal.threads, 'thread', 'threads')} · ${proposal.source}`
+  `${TextKit.plural({ count: proposal.hits, one: 'hit' })} · ${TextKit.plural({ count: proposal.threads, one: 'thread' })} · ${proposal.source}`
 
 /** The events the proposal cites; `maxEvents` pruning deleted the events themselves, so the ids are what is left. */
 const evidenceOf = (proposal: ProposalRow): string => {
   const cited = proposal.evidence?.length ?? 0
-  return cited === 0 ? 'No event cited' : `${plural(cited, 'event', 'events')} cited`
+  return cited === 0 ? 'No event cited' : `${TextKit.plural({ count: cited, one: 'event' })} cited`
 }
 
 /** The question Apply asks: what the write touches, and how to undo it. */
@@ -343,7 +342,7 @@ const dismissView = ImproveDef.fragment((h, model: ImproveModel, proposal: Propo
 
 /** The review's answer: how many proposals it raised, and what it could not do in this pass. */
 const reviewedNotice = (created: number, warnings: ReadonlyArray<string>): string =>
-  `Reviewed: ${plural(created, 'new proposal', 'new proposals')}.${warnings.length === 0 ? '' : ` ${warnings.join(' ')}`}`
+  `Reviewed: ${TextKit.plural({ count: created, one: 'new proposal' })}.${warnings.length === 0 ? '' : ` ${warnings.join(' ')}`}`
 
 export const ImproveNoDeps = ImproveDef.make({
   init: $ => $.set({ proposals: [], pending: null, reason: '', notice: '', error: '', busy: true }).run(LoadProposals.make({})),
