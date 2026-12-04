@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { pageToolsOp } from '@maocode/webmcp/contracts'
 import { Effect, Schema } from 'effect'
 import { openSession, platform, webmcpBrowser, type Viewport } from './dev-session.ts'
-import { pageCaller, pairedTools } from './paired-page.ts'
+import { pageCaller, pairedTools, pairingWithdrawn } from './paired-page.ts'
 
 /**
  * WM2 ([plans/17-verification-debt.md](../plans/17-verification-debt.md)): an open page's registered tools follow a hot
@@ -10,7 +10,7 @@ import { pageCaller, pairedTools } from './paired-page.ts'
  * `mao page tools` calls — and disabling it withdraws them, with the tab never reloaded.
  *
  * A pairing belongs to one kernel generation (`plugins/webmcp/src/pages.ts` refuses a pairing "from an earlier kernel
- * generation"), and the swap also reconnects the page's transport, so the person pairs the tab again with its button:
+ * generation"), and the page's strip lets it go when the next generation's plugins load, so the person pairs the tab again with its button:
  * that click is what this test performs between the generations. The document itself is never loaded again, which the
  * `load` count and the marker on `<body>` prove.
  *
@@ -64,6 +64,7 @@ describe('webmcp: a page tool follows the plugin generations that expose it', ()
           const stale = yield* request(pageToolsOp.id, { pairing: first.pairing })
           assert.isFalse(stale.ok, 'a pairing does not outlive its kernel generation')
           assert.include(reasonOf(stale), 'earlier kernel generation')
+          yield* pairingWithdrawn(page)
           const second = yield* pairedTools(page, desktop)
           assert.notStrictEqual(second.pairing, first.pairing, 'the tab paired again, in the same document')
           const exposed = namesOf(yield* request(pageToolsOp.id, { pairing: second.pairing }))
@@ -72,6 +73,7 @@ describe('webmcp: a page tool follows the plugin generations that expose it', ()
 
           const disabled = yield* request('plugins.disable', { id: 'discovery' })
           assert.isTrue(disabled.ok, `plugins.disable discovery: ${reasonOf(disabled)}`)
+          yield* pairingWithdrawn(page)
           const third = yield* pairedTools(page, desktop)
           const withdrawn = namesOf(yield* request(pageToolsOp.id, { pairing: third.pairing }))
           for (const name of discoveryTools) assert.notInclude(withdrawn, name, `${name} is withdrawn with its plugin`)

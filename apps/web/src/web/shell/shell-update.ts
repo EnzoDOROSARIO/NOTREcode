@@ -521,7 +521,17 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, badges: { ...model.badges, [message.kind]: message.count } })
       case 'LoadedPluginUi': {
         const loaded = { ...model, enabledPlugins: message.enabled, pluginsLoaded: true }
-        return railOffers(loaded)
+        // A pairing belongs to one kernel generation (`plugins/webmcp/src/pages.ts`), and a tab pairs only once the first
+        // generation's plugins loaded: a load while paired is a new generation, which withdrew the pairing.
+        if (model.webmcpPairing === null) return railOffers(loaded)
+        return railOffers({
+          ...loaded,
+          webmcpRequested: false,
+          webmcpPairing: null,
+          webmcpError: 'Tab pairing ended with the plugin reload. Pair again to reconnect.',
+          webmcpHidden: false,
+          webmcpMenuOpen: false,
+        })
       }
       case 'RequestedThreadPanel':
         return step({ ...model, threadPanelRequest: null }, [

@@ -51,6 +51,16 @@ const pairedWith = (page: Page, viewport: Viewport, caller: Effect.Effect<Return
 export const pairedTools = (page: Page, viewport: Viewport) => pairedWith(page, viewport, pageCaller(page))
 
 /**
+ * What a person sees once a plugin generation swap withdrew the tab's pairing: the strip lets the id go and says to pair
+ * again. The rail's Pair WebMCP always shows (a9d546fb5), so pairing again waits on this, not on the button.
+ */
+export const pairingWithdrawn = (page: Page) =>
+  Effect.promise(async () => {
+    await page.getByText('Tab pairing ended with the plugin reload. Pair again to reconnect.').waitFor()
+    await page.locator('#webmcp-pairing-id').waitFor({ state: 'detached' })
+  })
+
+/**
  * A tab on the served UI, paired with a caller that holds that origin and a token of its own: a served page injects no
  * `maocode-ws`/`maocode-token` meta, so the pairing id comes from the page's strip while the calls go over the origin.
  */

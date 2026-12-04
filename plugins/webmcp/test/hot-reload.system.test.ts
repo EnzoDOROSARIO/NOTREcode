@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
 import { openSession, platform, type Viewport, webmcpBrowser } from '../../../apps/web/test/dev-session.ts'
-import { pageCaller, pairedTools } from '../../../apps/web/test/paired-page.ts'
+import { pageCaller, pairedTools, pairingWithdrawn } from '../../../apps/web/test/paired-page.ts'
 import { polyfillKey, pageToolsOp } from '../src/contracts.ts'
 import { pageTools } from '../src/driver.ts'
 
@@ -17,7 +17,7 @@ import { pageTools } from '../src/driver.ts'
  * (`--enable-blink-features=WebMCP`), and the opt-in makes the registry that API the same one the driver reads.
  *
  * A pairing belongs to one kernel generation (`pages.ts` refuses a pairing "from an earlier kernel generation"), and the
- * swap also reconnects the page's transport, which ends its agent: the person pairs the tab again with its button, and
+ * page's strip lets it go when the next generation's plugins load: the person pairs the tab again with its button, and
  * that click is what this test performs between the generations. The document itself is never loaded again, which the
  * `load` count and the marker on `<body>` prove.
  *
@@ -75,6 +75,7 @@ describe('webmcp: the tools a page registers follow the plugin generations that 
           const stale = yield* request(pageToolsOp.id, { pairing: first.pairing })
           assert.isFalse(stale.ok, 'a pairing does not outlive its kernel generation')
           assert.include(reasonOf(stale), 'earlier kernel generation')
+          yield* pairingWithdrawn(page)
           const second = yield* pairedTools(page, desktop)
           assert.notStrictEqual(second.pairing, first.pairing, 'the tab paired again, in the same document')
           yield* second.list
@@ -85,6 +86,7 @@ describe('webmcp: the tools a page registers follow the plugin generations that 
 
           const disabled = yield* request('plugins.disable', { id: 'discovery' })
           assert.isTrue(disabled.ok, `plugins.disable discovery: ${reasonOf(disabled)}`)
+          yield* pairingWithdrawn(page)
           const third = yield* pairedTools(page, desktop)
           yield* third.list
           const withdrawn = yield* Effect.promise(() => registered.names())
