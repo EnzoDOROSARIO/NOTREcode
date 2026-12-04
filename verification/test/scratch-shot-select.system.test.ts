@@ -14,6 +14,11 @@ import { Scratch } from '../src/scratch/instance.ts'
  * A `--expect` string the page never shows is named as such: viewport, route, the quoted text, and the page kept as
  * `-failed.png`. A phone draws Settings › Usage as the section alone (its island does not swap in at 390 px), so the
  * island's own words are awaited on desktop only.
+ *
+ * Settings opens as a tab by default since fa6801be4; with no dialog open, `--role` searches the whole page, where a
+ * phone's tab switcher also names a Usage panel. The instance is set to open Settings over the page
+ * (`web.settingsOpensIn overlay`, through the scratch's own `mao`), so the role step is the dialog-scoped one this
+ * test is about.
  */
 
 const repoRoot = Effect.map(Path.Path, path => path.resolve(import.meta.dirname, '..', '..'))
@@ -61,6 +66,8 @@ describe('shot by selector and role', () => {
         // Whatever happens next, the instance is stopped: a stray Vite/Chromium is not a test failure to leave behind.
         // In-process, because a finalizer that spawns a new process cannot rely on the closing scope.
         yield* Effect.addFinalizer(() => Scratch.down({ dir: instance.dir, dryRun: false }).pipe(Effect.ignore))
+        const overlay = yield* runScratch({ args: ['mao', '--dir', instance.dir, '--', 'config', 'set', 'web.settingsOpensIn', 'overlay'] })
+        expect(overlay.code, overlay.stderr).toBe(0)
 
         // An ambiguous selector is refused, and the message names the selector and the number that matched.
         const ambiguous = yield* runScratch({
