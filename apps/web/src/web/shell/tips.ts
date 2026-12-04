@@ -112,7 +112,8 @@ export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) 
           // A keyboard's focus shows the tip at once; a click's focus does not (the pointer already saw it).
           if (target === null || !target.matches(':focus-visible')) return
           hide()
-          show(target)
+          // A popover that closes or opens hands the focus over inside its own show: the bubble shows once that is done.
+          queueMicrotask(() => (document.activeElement === target ? show(target) : undefined))
         }
         const onKey = (event: KeyboardEvent) => (event.key === 'Escape' ? hide() : undefined)
         // A control that answers a press by renaming itself (Copy → Copied) says so in its tip at once.

@@ -1,7 +1,8 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Option, Schema, Stream } from 'effect'
-import { classes } from '../design/common.ts'
+import { Menu, MenuTrigger } from '@effect/ui-kit'
+import { Schema, Stream } from 'effect'
+import { classes, popupHeight } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
@@ -27,8 +28,6 @@ export const SettingsSectionsMessage = UiSchema.TaggedEnum({
   PressedRow: { kind: Schema.String, section: Schema.String, title: Schema.String, x: Schema.Number, y: Schema.Number },
   /** A row's ⋯ was pressed (or its row got the context-menu key): its menu opens, or closes when it was open. */
   MenuToggled: { value: Schema.String },
-  /** The ⋯ button's box, measured once it is pressed: the popup sits under it, right-aligned. */
-  MenuPlaced: { value: Schema.String, right: Schema.Number, top: Schema.Number, bottom: Schema.Number },
   /** Escape with the menu open: the menu closes, the dialog stays, and the focus goes back to its ⋯. */
   MenuDismissed: { value: Schema.String },
   /** Move to folder…: the menu lists the rail's folders. */
@@ -59,9 +58,8 @@ const SettingsSectionsModel = Schema.Struct({
   /** The row whose ⋯ menu is open (`''`: none), and whether it lists the folders. */
   menu: Schema.String,
   folders: Schema.Boolean,
-  /** The open menu's anchor, in the viewport: its ⋯ button's right, top and bottom edges (`placed` false until measured). */
-  anchor: Schema.Struct({ right: Schema.Number, top: Schema.Number, bottom: Schema.Number }),
-  placed: Schema.Boolean,
+  /** The row whose ⋯ opened the menu last: the kit hands the focus back to that ⋯ as the menu closes. */
+  trigger: Schema.String,
   /** Back was pressed: the next draw without the push puts the focus back on the row that opened the panel. */
   returning: Schema.Boolean,
 })
@@ -180,17 +178,11 @@ const styles = {
     _hover: { backgroundColor: 'bg-active', color: 'fg' },
     phone: { opacity: 1, width: '44px', height: '44px', right: '0px' },
   }),
-  // A press outside the menu closes it, as outside any menu.
-  layer: css.class({ position: 'fixed', inset: 0, zIndex: 2 }),
-  // Drawn at the viewport, not in the row: an absolutely placed popup inside the list's scroll box added its own height to
-  // the list's scrollable area and was clipped by it at the list's last rows (PP2). `right`/`top`/`bottom` come inline.
+  // The kit's positioner draws the popup in the top layer, so the list's scroll box neither grows nor clips it (PP2).
+  menuPositioner: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', outline: 'none' }),
   menu: css.class({
-    position: 'fixed',
-    zIndex: 3,
     display: 'flex',
     flexDirection: 'column',
-    maxHeight: 'calc(100dvh - 16px)',
-    overflowY: 'auto',
     minWidth: '200px',
     padding: 0.5,
     borderWidth: '1px',
@@ -200,6 +192,7 @@ const styles = {
     backgroundColor: 'bg-raised',
     color: 'fg',
     boxShadow: 'popover',
+    outline: 'none',
   }),
   menuItem: css.class({
     display: 'flex',
@@ -216,8 +209,8 @@ const styles = {
     fontSize: 'sm',
     textAlign: 'left',
     cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
-    _focusVisible: { backgroundColor: 'bg-hover', outlineWidth: 0 },
+    outline: 'none',
+    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
     phone: { minHeight: '44px' },
   }),
   menuRule: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
@@ -275,16 +268,17 @@ const choose = (section: FactsSection) =>
     ? SettingsSectionsMessage.Chose({ value: section.value })
     : SettingsSectionsMessage.Opened({ kind: section.opens, section: section.value, title: section.label, docked: false })
 
-/**
- * Where the popup sits: right-aligned to its ⋯ and under it, above it when the window leaves no room below, always inside
- * the window. Its height is an entry's own height (44 px under a finger, 32 px with a pointer) plus the box's padding.
- */
-const popupPlace = (anchor: { readonly right: number; readonly top: number; readonly bottom: number }, entries: number, phone: boolean) => {
-  const width = 200
-  const height = entries * (phone ? 44 : 32) + 10
-  const right = Math.max(8, Math.min(globalThis.innerWidth - anchor.right, globalThis.innerWidth - width - 8))
-  const below = anchor.bottom + height + 8 <= globalThis.innerHeight
-  return below ? `right:${right}px;top:${anchor.bottom}px` : `right:${right}px;bottom:${Math.max(8, globalThis.innerHeight - anchor.top)}px`
+/** The page's id for a row's ⋯, which the shared menu anchors to while that row's menu is open. */
+const moreId = (section: FactsSection) => `settings-more-${section.index}`
+
+const menuId = 'settings-section-menu'
+
+/** One entry of a row's menu: what it says, the page's typed command it runs, and whether it opens a further list. */
+interface MenuEntry {
+  readonly value: string
+  readonly label: string
+  readonly message: typeof SettingsSectionsMessage.Type
+  readonly more?: boolean
 }
 
 /**
@@ -292,55 +286,86 @@ const popupPlace = (anchor: { readonly right: number; readonly top: number; read
  * section on its own on the left rail (`layout.open`; Remove from sidebar closes it), Move to folder… and Remove from
  * folder are the rail's `page.rail.folder.*`.
  */
-const menuView = SettingsSectionsDef.fragment((h, model: typeof SettingsSectionsModel.Type, section: FactsSection) => {
-  const item = (label: string, message: typeof SettingsSectionsMessage.Type, marker: string, more?: boolean) =>
-    h.button
-      .key(marker)
-      .attr('type', 'button')
-      .attr('role', 'menuitem')
-      .attr('data-settings-menu-item', marker)
-      .class(styles.menuItem)
-      .on('click', () => message)
-      .children(label, more === true ? h.span.class(iconMasks.chevron).attr('aria-hidden', 'true') : null)
+const menuEntries = (model: typeof SettingsSectionsModel.Type, section: FactsSection): ReadonlyArray<MenuEntry> => {
   const rail = keptOf(model.facts, section)
   const kept = rail?.panel ?? ''
   const folder = rail?.folder ?? ''
-  const items = model.folders
-    ? [
-        ...model.facts.folders
-          .filter(each => each.id !== folder)
-          .map(each => item(each.name === '' ? each.id : each.name, run('rail.folder.add', { panel: kept, onto: each.id }), `folder:${each.id}`)),
-        item('New folder', run('rail.folder.create', { panels: [kept] }), 'new-folder'),
-      ]
-    : [
-        kept === ''
-          ? item('Keep in sidebar', SettingsSectionsMessage.Opened({ kind: section.opens, section: section.value, title: section.label, docked: true }), 'keep')
-          : item('Remove from sidebar', SettingsSectionsMessage.Closed({ panel: kept }), 'unkeep'),
-        kept === '' ? null : item('Move to folder…', SettingsSectionsMessage.FoldersShown(), 'move', true),
-        kept === '' || folder === '' ? null : h.div.class(styles.menuRule).attr('role', 'separator'),
-        kept === '' || folder === '' ? null : item('Remove from folder', run('rail.folder.remove', { panel: kept }), 'remove-folder'),
-      ]
+  if (model.folders)
+    return [
+      ...model.facts.folders
+        .filter(each => each.id !== folder)
+        .map(each => ({
+          value: `folder:${each.id}`,
+          label: each.name === '' ? each.id : each.name,
+          message: run('rail.folder.add', { panel: kept, onto: each.id }),
+        })),
+      { value: 'new-folder', label: 'New folder', message: run('rail.folder.create', { panels: [kept] }) },
+    ]
+  if (kept === '')
+    return [
+      {
+        value: 'keep',
+        label: 'Keep in sidebar',
+        message: SettingsSectionsMessage.Opened({ kind: section.opens, section: section.value, title: section.label, docked: true }),
+      },
+    ]
   return [
-    h.div
-      .key('layer')
-      .class(styles.layer)
-      .attr('aria-hidden', 'true')
-      .on('click', () => SettingsSectionsMessage.MenuClosed()),
-    h.div
-      .key('menu')
-      .attr('role', 'menu')
-      .attr('aria-label', `${section.label} actions`)
-      .attr('data-settings-menu', section.value)
-      .attr('style', popupPlace(model.anchor, items.filter(each => each !== null).length, model.facts.phone))
-      .class(styles.menu)
-      .on('keydown', ({ key }) => (key === 'Escape' ? SettingsSectionsMessage.MenuDismissed({ value: section.value }) : undefined), { preventDefault: true })
-      .children(items),
+    { value: 'unkeep', label: 'Remove from sidebar', message: SettingsSectionsMessage.Closed({ panel: kept }) },
+    { value: 'move', label: 'Move to folder…', message: SettingsSectionsMessage.FoldersShown(), more: true },
+    ...(folder === '' ? [] : [{ value: 'remove-folder', label: 'Remove from folder', message: run('rail.folder.remove', { panel: kept }) }]),
   ]
+}
+
+/**
+ * The rows share one `@effect/ui-kit` Menu, anchored to the ⋯ of the row whose menu is open (the thread list's row menu
+ * does the same): the kit places it in the top layer, flips it above when the window leaves no room below, moves the
+ * focus into it and back to the ⋯, and closes it on Escape or a press outside.
+ */
+const menuView = SettingsSectionsDef.fragment((h, model: typeof SettingsSectionsModel.Type, sections: ReadonlyArray<FactsSection>) => {
+  const section = sections.find(each => each.value === model.menu)
+  const trigger = sections.find(each => each.value === model.trigger)
+  const entries = section === undefined ? [] : menuEntries(model, section)
+  return Menu(h, {
+    key: 'settings-section-menu',
+    props: {
+      open: section !== undefined,
+      id: menuId,
+      triggerId: trigger === undefined ? null : moreId(trigger),
+      items: entries.map(entry => ({ value: entry.value, label: entry.label })),
+      side: 'bottom',
+      align: 'end',
+    },
+    onEmit: {
+      Picked: ({ value }) => entries.find(entry => entry.value === value)?.message,
+      Highlighted: () => undefined,
+      RequestedQuery: () => undefined,
+      Settled: () => undefined,
+      RequestedOpen: () => undefined,
+      // A pick closes the menu through its own message; Move to folder… keeps it open on the folders.
+      RequestedClose: ({ reason }) => (reason === 'item-press' ? undefined : SettingsSectionsMessage.MenuClosed()),
+    },
+    view: menu =>
+      menu.positioner(h.div.class(styles.menuPositioner)).children(
+        menu
+          .popup(h.div.class(classes(styles.menu, popupHeight)))
+          .attr('aria-label', section === undefined ? 'Section actions' : `${section.label} actions`)
+          .attr('data-settings-menu', section?.value ?? '')
+          .children(
+            ...entries.flatMap(entry => [
+              ...(entry.value === 'remove-folder' ? [menu.separator(h.div.class(styles.menuRule))] : []),
+              menu
+                .item({ element: h.div, value: entry.value })
+                .class(styles.menuItem)
+                .attr('data-settings-menu-item', entry.value)
+                .children(entry.label, entry.more === true ? h.span.class(iconMasks.chevron).attr('aria-hidden', 'true') : null),
+            ]),
+          ),
+      ),
+  })
 })
 
 export const SettingsSections = SettingsSectionsDef.make({
-  init: $ =>
-    $.set({ facts: settingsSectionsFacts.current(), returning: false, menu: '', folders: false, anchor: { right: 0, top: 0, bottom: 0 }, placed: false }),
+  init: $ => $.set({ facts: settingsSectionsFacts.current(), returning: false, menu: '', folders: false, trigger: '' }),
   subscriptions: () => [Subscription.make('facts', settingsSectionsFacts.changes.pipe(Stream.map(facts => SettingsSectionsMessage.Received({ facts }))))],
   update: {
     Received: ($, { facts }) => {
@@ -358,25 +383,12 @@ export const SettingsSections = SettingsSectionsDef.make({
     BackPressed: $ => $.evolve({ returning: true }).emit(SettingsSectionsEvents.Back()),
     FocusMoved: $ => $,
     MenuToggled: ($, { value }) =>
-      $.model.menu === value
-        ? $.evolve({ menu: '', folders: false, placed: false })
-        : $.evolve({ menu: value, folders: false, placed: false }).run(
-            HtmlCommand.measure(moreRef(value), rect =>
-              Option.match(rect, {
-                onNone: () => SettingsSectionsMessage.MenuClosed(),
-                onSome: box => SettingsSectionsMessage.MenuPlaced({ value, right: box.right, top: box.top, bottom: box.bottom }),
-              }),
-            ),
-          ),
-    // Measured after the press: drawn without an anchor, the popup flashed at the window's corner for a frame.
-    MenuPlaced: ($, { value, right, top, bottom }) => ($.model.menu === value ? $.evolve({ anchor: { right, top, bottom }, placed: true }) : $),
-    // The ⋯ holds the focus after the press, so it answers Escape, before the dialog's own listener does.
+      $.model.menu === value ? $.evolve({ menu: '', folders: false }) : $.evolve({ menu: value, folders: false, trigger: value }),
+    // Escape on the row that opened the menu with the context-menu key: the menu closes, the dialog stays, the focus goes to its ⋯.
     MenuDismissed: ($, { value }) =>
-      $.model.menu === value
-        ? $.evolve({ menu: '', folders: false, placed: false }).run(HtmlCommand.focus(moreRef(value), () => SettingsSectionsMessage.FocusMoved()))
-        : $,
+      $.model.menu === value ? $.evolve({ menu: '', folders: false }).run(HtmlCommand.focus(moreRef(value), () => SettingsSectionsMessage.FocusMoved())) : $,
     FoldersShown: $ => $.evolve({ folders: true }),
-    MenuClosed: $ => $.evolve({ menu: '', folders: false, placed: false }),
+    MenuClosed: $ => $.evolve({ menu: '', folders: false }),
     Ran: ($, { command }) => $.evolve({ menu: '', folders: false }).emit(SettingsSectionsEvents.Ran({ command })),
     Opened: ($, opened) => $.evolve({ menu: '', folders: false }).emit(SettingsSectionsEvents.OpenedPanel(opened)),
     Closed: ($, { panel }) => $.evolve({ menu: '', folders: false }).emit(SettingsSectionsEvents.ClosedPanel({ panel })),
@@ -495,30 +507,28 @@ export const SettingsSections = SettingsSectionsDef.make({
                         .children(
                           tab,
                           // DSH's row ⋯ (Keep in sidebar, Move to folder…, Remove from folder); the context-menu key on the row opens it too.
-                          h.button
-                            .ref(moreRef(section.value))
-                            .attr('type', 'button')
-                            .attr('tabindex', '-1')
-                            .attr('aria-label', `More for ${section.label}`)
-                            .attr('aria-haspopup', 'menu')
-                            .attr('aria-expanded', String(open))
-                            .attr('data-settings-more', section.value)
-                            .class(styles.more)
-                            .on('click', () => SettingsSectionsMessage.MenuToggled({ value: section.value }))
-                            .on(
-                              'keydown',
-                              ({ key }) =>
-                                key === 'Escape' && model.menu === section.value ? SettingsSectionsMessage.MenuDismissed({ value: section.value }) : undefined,
-                              { preventDefault: true },
-                            )
-                            .children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
-                          open && model.placed ? menuView(h, model, section) : null,
+                          MenuTrigger(h, {
+                            element: h.button
+                              .ref(moreRef(section.value))
+                              .attr('type', 'button')
+                              .attr('id', moreId(section))
+                              .attr('tabindex', '-1')
+                              .attr('aria-label', `More for ${section.label}`)
+                              .attr('data-settings-more', section.value)
+                              // The kit's final-focus mark: the trigger loses its open state as the menu closes, so the ⋯
+                              // that opened it says where the focus goes back.
+                              .attr('data-final-focus', model.trigger === section.value ? menuId : undefined)
+                              .class(styles.more),
+                            props: { open, popupId: menuId },
+                            onPress: SettingsSectionsMessage.MenuToggled({ value: section.value }),
+                          }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
                         )
                     }),
                   ),
               ),
             ),
         ),
+      menuView(h, model, flat),
     )
   },
 })

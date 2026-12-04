@@ -1,6 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
-import { Html, HtmlCommand } from '@effect/ui/html'
-import { Button } from '@effect/ui-kit'
+import { Html } from '@effect/ui/html'
+import { Button, Popover } from '@effect/ui-kit'
 import { agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { agentContext } from '@maocode/agent-loop/context'
 import { agentMode, agentPlanApprove } from '@maocode/agent-loop/modes'
@@ -65,7 +65,6 @@ const ThreadContextMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String },
   Toggled: {},
   Closed: {},
-  Focused: {},
   SwitchedMode: { mode: Schema.Literals(['build', 'plan']) },
   ApprovedPlan: {},
   Approved: { runId: Schema.NullOr(Schema.String) },
@@ -168,9 +167,6 @@ const commandsRan = (threadId: string) =>
     Stream.filter(request => request._tag === 'Ran' && request.threadId === threadId && request.operation === 'agent.mode'),
     Stream.map(() => ThreadContextMessage.Refresh()),
   )
-
-/** Each part's meter: Escape and Close give focus back to the one that opened the sheet. */
-const MeterButton = Html.ref('ContextMeter', 'button')
 
 const finishedTurns = (threadId: string) =>
   Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
@@ -304,15 +300,12 @@ const styles = {
     _hover: { backgroundColor: 'accent-subtle' },
   }),
   approve: css.class({ gap: 0.5 }),
-  dismiss: css.class({ position: 'fixed', inset: 0, zIndex: 19 }),
+  // The kit's portal and positioner: the popover sits in the top layer, so no pane clips it.
+  floating: css.class({ margin: 0, padding: 0, border: 0, backgroundColor: 'transparent', overflow: 'visible', outline: 'none' }),
   popover: css.class({
-    position: 'absolute',
-    right: 0,
-    bottom: 'calc(100% + 8px)',
-    zIndex: 20,
     display: 'grid',
     gap: 1.5,
-    width: '300px',
+    width: 'min(300px, calc(100vw - 16px))',
     padding: 2,
     borderWidth: '1px',
     borderStyle: 'solid',
@@ -321,7 +314,7 @@ const styles = {
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
     fontSize: 'sm',
-    phone: { position: 'fixed', right: '8px', left: '8px', bottom: '96px', width: 'auto' },
+    outline: 'none',
   }),
   head: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, margin: 0 }),
   share: css.class({ color: 'fg-muted', fontVariantNumeric: 'tabular-nums', '& > strong': { color: 'fg', fontWeight: 'medium' } }),
@@ -356,70 +349,104 @@ type View = Html.H<ThreadContextMessage>
 
 const approx = (count: number) => `~${tokens(count)}`
 
-const popover = (h: View, model: ThreadContextModel, report: Report) => {
+const sheet = (h: View, model: ThreadContextModel, report: Report) => {
   const id = (base: string) => headerId(model.facts, base)
   const grouped = groups.map(group => ({
     ...group,
     tokens: report.sections.filter(part => group.sections.includes(part.section)).reduce((sum, part) => sum + part.tokens, 0),
   }))
   const left = Math.max(0, report.compactAt - report.used)
-  return h.div
-    .attr('id', id('context-sheet'))
-    .class(classes(styles.popover, phoneTargets))
-    .attr('role', 'dialog')
-    .attr('aria-label', 'Context window')
-    .on('keydown', ({ key }) => (key === 'Escape' ? ThreadContextMessage.Closed() : undefined), { preventDefault: true })
-    .children(
-      h.p
-        .attr('id', id('context-window'))
-        .class(styles.head)
-        .children(
-          h.span.class(styles.share).children(h.strong.children(`${report.percent}%`), ' of context used'),
-          h.span.class(styles.window).children(`${approx(report.used)} / ${tokens(report.size)}`),
+  return [
+    h.p
+      .attr('id', id('context-window'))
+      .class(styles.head)
+      .children(
+        h.span.class(styles.share).children(h.strong.children(`${report.percent}%`), ' of context used'),
+        h.span.class(styles.window).children(`${approx(report.used)} / ${tokens(report.size)}`),
+      ),
+    h.div
+      .class(styles.bar)
+      .attr('aria-hidden', 'true')
+      .children(
+        ...grouped.map(group =>
+          h.div
+            .key(group.id)
+            .class(styles.barPart)
+            .attr('data-group', group.id)
+            .style({ width: `${report.size === 0 ? 0 : Math.min(100, (group.tokens / report.size) * 100)}%` }),
         ),
-      h.div
-        .class(styles.bar)
-        .attr('aria-hidden', 'true')
-        .children(
-          ...grouped.map(group =>
-            h.div
-              .key(group.id)
-              .class(styles.barPart)
-              .attr('data-group', group.id)
-              .style({ width: `${report.size === 0 ? 0 : Math.min(100, (group.tokens / report.size) * 100)}%` }),
+      ),
+    h.ul
+      .attr('id', id('context-sections'))
+      .class(styles.legend)
+      .attr('aria-label', 'Where the tokens go')
+      .children(
+        ...grouped.map(group =>
+          h.li
+            .key(group.id)
+            .class(styles.row)
+            .attr('data-section', group.id)
+            .children(h.span.class(swatches[group.id]).attr('aria-hidden', 'true'), group.label, h.span.class(styles.rowTokens).children(approx(group.tokens))),
+        ),
+      ),
+    h.div
+      .attr('id', id('context-compaction'))
+      .class(styles.compaction)
+      .children(
+        h.p
+          .class(styles.compactionHead)
+          .children(
+            h.span.class(iconMasks.compact).attr('aria-hidden', 'true'),
+            report.compaction.wouldRun ? 'Compacts before the next call' : `Compacts in ${approx(left)}`,
           ),
-        ),
-      h.ul
-        .attr('id', id('context-sections'))
-        .class(styles.legend)
-        .attr('aria-label', 'Where the tokens go')
-        .children(
-          ...grouped.map(group =>
-            h.li
-              .key(group.id)
-              .class(styles.row)
-              .attr('data-section', group.id)
-              .children(
-                h.span.class(swatches[group.id]).attr('aria-hidden', 'true'),
-                group.label,
-                h.span.class(styles.rowTokens).children(approx(group.tokens)),
+        h.p.class(styles.note).children(compactionLine(report)),
+      ),
+    model.error === '' ? null : h.p.class(inlineError).attr('role', 'alert').children(model.error),
+  ]
+}
+
+/**
+ * The sheet on `@effect/ui-kit`'s Popover, the page's one popover system (the model picker and the account cards use
+ * it): in the top layer above the composer card, at the ring's end, flipped and shifted inside the window, closed by Escape or a press outside, with
+ * the focus back on the ring.
+ */
+const popover = (h: View, model: ThreadContextModel) => {
+  const id = (base: string) => headerId(model.facts, base)
+  const report = model.report
+  return Popover(h, {
+    key: 'context-sheet',
+    props: {
+      open: model.open && report !== null,
+      id: id('context-sheet-layer'),
+      triggerId: id('context-meter'),
+      // Above the composer card, as the model picker opens: on a phone it leaves the draft readable.
+      anchor: id('composer-card'),
+      side: 'top',
+      align: 'end',
+      sideOffset: 8,
+      collisionPadding: 8,
+    },
+    onEmit: { RequestedOpen: () => undefined, RequestedClose: () => ThreadContextMessage.Closed(), Settled: () => undefined },
+    view: parts => {
+      const portal = parts.portal(h.dialog.class(styles.floating))
+      return h.span.children(
+        ...(portal === undefined || report === null
+          ? []
+          : [
+              portal.children(
+                parts.positioner(h.div.class(styles.floating)).children(
+                  parts
+                    .popup(h.div)
+                    .attr('id', id('context-sheet'))
+                    .class(classes(styles.popover, phoneTargets))
+                    .attr('aria-label', 'Context window')
+                    .children(...sheet(h, model, report)),
+                ),
               ),
-          ),
-        ),
-      h.div
-        .attr('id', id('context-compaction'))
-        .class(styles.compaction)
-        .children(
-          h.p
-            .class(styles.compactionHead)
-            .children(
-              h.span.class(iconMasks.compact).attr('aria-hidden', 'true'),
-              report.compaction.wouldRun ? 'Compacts before the next call' : `Compacts in ${approx(left)}`,
-            ),
-          h.p.class(styles.note).children(compactionLine(report)),
-        ),
-      model.error === '' ? false : h.p.class(inlineError).attr('role', 'alert').children(model.error),
-    )
+            ]),
+      )
+    },
+  })
 }
 
 /** The context ring beside Send: its title says the share, a click opens the popover above it. */
@@ -428,25 +455,28 @@ const meter = (h: View, model: ThreadContextModel) => {
   const report = model.report
   const level = report === null ? 'low' : levelOf(report.percent, report.compactAt, report.size)
   const label = report === null ? 'Context window' : `${report.percent}% of context used`
-  return h.button
-    .ref(MeterButton)
-    .attr('id', id('context-meter'))
-    .class(meterButton)
-    .attr('type', 'button')
-    .attr('data-level', level)
-    .attr('data-percent', report === null ? '' : String(report.percent))
-    .attr('aria-label', label)
-    .attr('aria-expanded', model.open ? 'true' : 'false')
-    .attr('aria-haspopup', 'dialog')
-    .attr('aria-controls', id('context-sheet'))
-    .attr('data-tip', label)
-    .on('click', ThreadContextMessage.Toggled())
-    .children(
-      h.span
-        .class(rings[level])
-        .style({ '--context-fill': `${Math.min(100, Math.max(report?.percent ?? 0, 1))}%` })
-        .attr('aria-hidden', 'true'),
-    )
+  return (
+    h.button
+      .attr('id', id('context-meter'))
+      .class(meterButton)
+      .attr('type', 'button')
+      .attr('data-level', level)
+      .attr('data-percent', report === null ? '' : String(report.percent))
+      .attr('aria-label', label)
+      .attr('aria-expanded', model.open ? 'true' : 'false')
+      .attr('aria-haspopup', 'dialog')
+      .attr('aria-controls', id('context-sheet'))
+      .attr('data-tip', label)
+      .on('click', ThreadContextMessage.Toggled())
+      // A click leaves the focus on the ring, outside the popover's own Escape: the ring closes it then.
+      .on('keydown', ({ key }) => (key === 'Escape' && model.open ? ThreadContextMessage.Closed() : undefined), { preventDefault: true })
+      .children(
+        h.span
+          .class(rings[level])
+          .style({ '--context-fill': `${Math.min(100, Math.max(report?.percent ?? 0, 1))}%` })
+          .attr('aria-hidden', 'true'),
+      )
+  )
 }
 
 /** DSH's `+` at the row's start: it opens this composer's menu of commands and skills, the one `/` opens too. */
@@ -503,8 +533,7 @@ const ThreadContextNoDeps = ThreadContextDef.make({
         : $.evolve({ report: $.model.report !== null && $.model.report.through > report.through ? $.model.report : report, busy: false, error: '' }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
     Toggled: $ => ($.model.open ? $.evolve({ open: false }) : $.evolve({ open: true }).run(...loadFor($.model.facts.threadId))),
-    Closed: $ => $.evolve({ open: false }).run(HtmlCommand.focus(MeterButton, () => ThreadContextMessage.Focused())),
-    Focused: $ => $,
+    Closed: $ => $.evolve({ open: false }),
     SwitchedMode: ($, { mode }) =>
       $.model.busy || $.model.facts.threadId === ''
         ? $
@@ -524,16 +553,7 @@ const ThreadContextNoDeps = ThreadContextDef.make({
     if (h.props.part === 'plus') return plusButton(h, model)
     if (model.facts.threadId === '') return h.span
     const report = model.report
-    if (h.props.part === 'meter')
-      return h.span
-        .class(styles.anchor)
-        .on('keydown', ({ key }) => (key === 'Escape' && model.open ? ThreadContextMessage.Closed() : undefined), { preventDefault: true })
-        .children(
-          meter(h, model),
-          // A click anywhere else closes it, as DSH's popover does; the layer is transparent and holds no focus.
-          model.open ? h.div.class(styles.dismiss).attr('aria-hidden', 'true').on('click', ThreadContextMessage.Closed()) : false,
-          model.open && report !== null ? popover(h, model, report) : false,
-        )
+    if (h.props.part === 'meter') return h.span.class(styles.anchor).children(meter(h, model), popover(h, model))
     const id = (base: string) => headerId(model.facts, base)
     // DSH keeps plan mode out of the row until it is on (the `+` menu and /plan turn it on): then a chip says so, its ×
     // leaves it, and Approve hands the plan to a build turn.
