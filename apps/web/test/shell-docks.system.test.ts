@@ -50,9 +50,10 @@ describe('the shell as docklayout areas', () => {
           const page = yield* open(desktop)
           const shoot = (name: string) => paths.shoot(page, `shell-desktop-${name}.png`)
           yield* ready(page)
-          // Usage and Traces are their plugins' rail views: Traces, offered last, says the rail is complete.
-          yield* wait(page.locator('[data-wb-rail="left"] [data-wb-rail-item][data-tip="Traces"]'))
-          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 3, 'Threads, Usage and Traces in the rail')
+          // Usage, Traces and the VCS graph are their plugins' rail views, the VCS graph offered last (round 12 gave it a
+          // rail tab on purpose, like DSH's Jujutsu page): it says the rail is complete.
+          yield* wait(page.locator('[data-wb-rail="left"] [data-wb-rail-item][data-tip="VCS graph"]'))
+          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 4, 'Threads, Usage, Traces and the VCS graph in the rail')
           yield* wait(page.locator('[data-wb-dock="left"] #thread-search'))
           yield* shoot('01-rail')
 
@@ -60,15 +61,15 @@ describe('the shell as docklayout areas', () => {
           const rail = yield* centerOf(page, '[data-wb-rail="left"] [role="tablist"]')
           yield* drag(page, page.locator('[data-wb-center] [data-wb-tab]').first(), { x: rail.x, y: rail.y + 120 })
           yield* wait(page.locator('[data-wb-dock="left"] [data-thread-panel]'))
-          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 4)
+          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 5)
           yield* wait(page.locator('#main-new-thread'))
           yield* shoot('02-thread-in-sidebar')
 
           // And back: the rail item dragged onto the main area makes it a tab there again.
           const main = yield* centerOf(page, '[data-wb-center]')
-          yield* drag(page, page.locator('[data-wb-rail="left"] [data-wb-rail-item]').last(), main)
+          yield* drag(page, page.locator('[data-wb-rail="left"] [data-wb-rail-item][data-tip="New thread"]'), main)
           yield* wait(page.locator('[data-wb-center] [data-thread-panel]'))
-          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 3)
+          assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 4)
 
           // The shown rail item collapses its sidebar (the rail stays); clicking Threads opens it on the list again.
           yield* Effect.promise(() => page.locator('[data-wb-rail="left"] [data-wb-rail-item][aria-selected="true"]').click())
