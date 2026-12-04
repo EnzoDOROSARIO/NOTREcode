@@ -152,6 +152,31 @@ describe('the shortcut sheet', () => {
     }).pipe(Effect.scoped),
   )
 
+  it.effect('Tab past either end of the sheet wraps inside it, never onto the page behind the modal', () =>
+    Effect.gen(function* () {
+      const host = document.body.appendChild(document.createElement('div'))
+      yield* Effect.addFinalizer(() => Effect.sync(() => host.remove()))
+      const focusedOn = (id: string) =>
+        Effect.callback<void>(resume => {
+          const check = () => {
+            if (document.activeElement?.id === id) resume(Effect.void)
+          }
+          document.addEventListener('focusin', check)
+          check()
+          return Effect.sync(() => document.removeEventListener('focusin', check))
+        })
+      yield* BrowserHost.mountEffect(Shortcuts, {}, host, { head: false })
+      yield* appeared(host, '#shortcuts')
+      yield* focusedOn('shortcuts-search')
+      // Tab from the last stop lands on the end guard; Shift+Tab from the first lands on the start guard.
+      host.querySelector<HTMLElement>('[data-focus-guard="end"]')?.focus()
+      yield* focusedOn('shortcuts-close')
+      host.querySelector<HTMLElement>('[data-focus-guard="start"]')?.focus()
+      yield* focusedOn('shortcuts-search')
+      assert.isTrue(host.querySelector('#shortcuts')?.contains(document.activeElement), 'focus stays inside the sheet')
+    }).pipe(Effect.scoped),
+  )
+
   it.layer(NodeServices.layer)(it => {
     it.effect('the sheet lists the shell’s real bindings, and no row names a key no handler answers', () =>
       Effect.gen(function* () {

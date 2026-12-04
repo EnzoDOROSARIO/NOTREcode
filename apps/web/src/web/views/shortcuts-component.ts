@@ -18,6 +18,8 @@ const ShortcutsMessage = UiSchema.TaggedEnum({
   Searched: { value: Schema.String },
   ClickedClose: {},
   Focused: {},
+  /** Tab ran off one end of the sheet onto its guard: the focus wraps to the other end. */
+  Wrapped: { to: Schema.Literals(['first', 'last']) },
 })
 type ShortcutsMessage = typeof ShortcutsMessage.Type
 
@@ -30,6 +32,7 @@ const touchScreen = (): boolean => globalThis.matchMedia?.('(hover: none)').matc
 
 const SheetDialog = Html.ref('ShortcutsDialog', 'section')
 const SheetSearch = Html.ref('ShortcutsSearch', 'input')
+const SheetClose = Html.ref('ShortcutsClose', 'button')
 
 // A sequence reads as the two keys in turn: "G then N", never "G+N", which would name a chord nobody presses.
 const keysLabel = (shortcut: Shortcut, apple: boolean): string =>
@@ -108,6 +111,8 @@ const styles = {
   // Selected whole on a click, so the id is ready to copy into a script.
   command: css.class({ color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs', userSelect: 'all', overflowWrap: 'anywhere' }),
   commandSeparator: css.class({ color: 'fg-subtle', fontFamily: 'mono', fontSize: 'xs' }),
+  // A focus guard: a Tab stop with no size, so Tab off either end of the sheet lands on it and wraps, never on the page.
+  guard: css.class({ position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', opacity: 0, outline: 'none' }),
   keys: css.class({
     display: 'inline-block',
     paddingBlock: 0.25,
@@ -196,6 +201,10 @@ export const Shortcuts = ShortcutsDef.make({
     Searched: ($, { value }) => $.set({ query: value }),
     ClickedClose: $ => $.emit(ShortcutsEvents.Closed()),
     Focused: $ => $,
+    Wrapped: ($, { to }) =>
+      $.run(
+        to === 'first' ? HtmlCommand.focus(SheetClose, () => ShortcutsMessage.Focused()) : HtmlCommand.focus(SheetSearch, () => ShortcutsMessage.Focused()),
+      ),
   },
   view: (h, model) => {
     const apple = isApple()
@@ -219,10 +228,18 @@ export const Shortcuts = ShortcutsDef.make({
           // Escape closes the sheet from inside it too; the shell's own binding closes it from anywhere.
           .on('keydown', ({ key }) => (key === 'Escape' ? ShortcutsMessage.ClickedClose() : undefined))
           .children(
+            // The focus guards Radix and react-focus-lock put at a modal's two ends: Shift+Tab from the first stop lands
+            // on the start guard and goes to the last stop, Tab from the last lands on the end guard and goes to Close.
+            h.span
+              .attr('tabindex', '0')
+              .attr('data-focus-guard', 'start')
+              .class(styles.guard)
+              .on('focus', () => ShortcutsMessage.Wrapped({ to: 'last' })),
             h.header.class(styles.head).children(
               h.h2.attr('id', 'shortcuts-title').class(styles.title).children('Keyboard shortcuts'),
               Button(h, { props: { type: 'button' }, onPress: ShortcutsMessage.ClickedClose() })
                 .attr('id', 'shortcuts-close')
+                .ref(SheetClose)
                 .class(buttonClasses.ghostSm)
                 .children('Close'),
             ),
@@ -241,6 +258,11 @@ export const Shortcuts = ShortcutsDef.make({
                   .attr('id', 'shortcuts-groups')
                   .class(styles.groups)
                   .children(...groups.map(group => groupView(h, group, apple))),
+            h.span
+              .attr('tabindex', '0')
+              .attr('data-focus-guard', 'end')
+              .class(styles.guard)
+              .on('focus', () => ShortcutsMessage.Wrapped({ to: 'first' })),
           ),
       )
   },
