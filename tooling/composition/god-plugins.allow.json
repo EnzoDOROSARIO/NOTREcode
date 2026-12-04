@@ -317,6 +317,24 @@
       "verdict": "keep",
       "concerns": ["subagent runs", "their report"],
       "reason": "A coordinator's children are one record: starting them (agent.delegate), what each does now (delegation.activity, the composer stack's rows), the list (agent.children) and the report back read the same runs and threads; the panels are views of that one record, not a second backend."
+    },
+    {
+      "plugin": "plugins/agents",
+      "verdict": "keep",
+      "concerns": ["agent directory", "directory view"],
+      "reason": "The agent definitions a person saves, enables and starts threads from, and the web directory that edits them: past the line threshold because the view (`ui/agents.ts`) is two thirds of it. The store is the only backend and the view reads nothing else."
+    },
+    {
+      "plugin": "plugins/annotations",
+      "verdict": "keep",
+      "concerns": ["draft annotations", "selection layer and drafts view"],
+      "reason": "Quoted passages with comments waiting for the next message: one draft store, and the selection layer, chip and panel that write and read it. Past the line threshold on its views, with one store and no second implementation of either half."
+    },
+    {
+      "plugin": "plugins/tweet-context",
+      "verdict": "keep",
+      "concerns": ["x post reading", "frame sampling"],
+      "reason": "Reading a public X post and sampling stills from a local animation share one ffmpeg runner and one image store; X is the only post source and ffmpeg the only sampler, so neither half has a second adapter to cut around."
     }
   ]
 }
