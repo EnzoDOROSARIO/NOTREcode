@@ -5,7 +5,7 @@ import { describe, it } from '@effect/vitest'
 import { PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
 import type { Item } from '../src/web/timeline.ts'
-import { CopyMessage, ReachTop, RevealQuote, Timeline, TimelineEvents, TimelineMessage } from '../src/web/views/timeline-component.ts'
+import { CopyMessage, MentionCards, ReachTop, RevealQuote, Timeline, TimelineEvents, TimelineMessage } from '../src/web/views/timeline-component.ts'
 import { type TimelineFacts, timelineChannels } from '../src/web/views/timeline-facts.ts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
 
@@ -65,7 +65,9 @@ const facts = (seed: Partial<TimelineFacts> = {}): TimelineFacts => ({
 const opened = (panel: string, seed: Partial<TimelineFacts> = {}) =>
   Effect.gen(function* () {
     timelineChannels.of(panel).publish(facts(seed))
-    return yield* HtmlScene.make(Timeline, { panel })
+    const s = yield* HtmlScene.make(Timeline, { panel })
+    s.expectMount(MentionCards({}))
+    return s
   })
 
 describe('the timeline draws the rows the thread view publishes', () => {

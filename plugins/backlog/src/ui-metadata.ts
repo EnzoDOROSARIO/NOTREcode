@@ -71,4 +71,10 @@ export const backlogMentionSource = {
   handle: ['b:{id}'],
   detail: ['{status|words}'],
   search: ['{id} {title}'],
+  chip: {
+    read: { operation: 'backlog.get', input: { id: '{target}' } },
+    label: ['{item.title}'],
+    card: ['b:{item.id} · {item.status|words}'],
+    open: { command: 'page.panel.open', input: { kind: 'backlog.board' } },
+  },
 } satisfies UiContribution

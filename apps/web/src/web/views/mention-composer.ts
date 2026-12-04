@@ -17,10 +17,10 @@ import { Effect, Fiber, Queue, Stream } from 'effect'
 import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
-import { iconMasks, isMask } from '@maocode/web-plugin/icons'
+import { iconMasks } from '@maocode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
 import { composerRequest, composerRequests } from './composer-requests.ts'
-import { mentionMasks } from './mention-chips.ts'
+import { mentionIcon } from './mention-chips.ts'
 import { bindChips } from './mention-overlay.ts'
 import { type CommandRun, type MentionRow, MentionRows } from './mention-rows.ts'
 
@@ -77,13 +77,6 @@ export class MentionCompletion {
     const row = input.list.rows[input.index]
     return row === undefined ? null : MentionCompletion.chosen({ draft: input.draft, list: input.list, key: row.key })
   }
-}
-
-/** A row's icon: one of these, then one of the page's, then a generic mark. */
-const iconClass = (name: string): string => {
-  const own = Object.entries(mentionMasks).find(([key]) => key === name)?.[1]
-  if (own !== undefined) return own
-  return isMask(name) ? iconMasks[name] : iconMasks.dots
 }
 
 const styles = {
@@ -162,7 +155,7 @@ const rowButton = (input: { readonly row: MentionRow; readonly active: boolean; 
   button.setAttribute('role', 'option')
   button.setAttribute('aria-selected', String(input.active))
   const icon = document.createElement('span')
-  icon.className = `${iconClass(input.row.icon)} ${styles.icon}`
+  icon.className = `${mentionIcon(input.row.icon)} ${styles.icon}`
   icon.setAttribute('aria-hidden', 'true')
   const label = document.createElement('span')
   label.className = styles.label

@@ -1,4 +1,4 @@
-import { Command, Mount, Subscription, UiSchema, type View } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-tokens'
 import { ToolViews } from '@maocode/runtime-contracts/tool-view'
 import { Html } from '@effect/ui/html'
@@ -16,7 +16,7 @@ import { buttonClasses } from '../ui/button-classes.ts'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import type { IslandEvents } from '@maocode/web-plugin'
 import { Attachments } from './attachments.ts'
-import { chipStyles, type MentionFace, MentionChips, MentionLabels } from './mention-chips.ts'
+import { chipStyles, MentionChips, MentionLabels } from './mention-chips.ts'
 import { MentionLabelReads } from './mention-labels.ts'
 import { type MarkdownRefs, markdownNodes, refNodes } from './markdown-view.ts'
 import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
@@ -133,6 +133,15 @@ export const ReachTop = Mount.makeStream('TimelineReachTop', { args: {} }, (row:
 
 /** One mount value for every draw: a fresh one each render would observe again. */
 const reachTop = ReachTop({}).pipe(Mount.map(() => TimelineMessage.ShowedEarlier()))
+
+/** The references' hover cards and clicks (`mention-card.ts`), loaded with the first timeline and bound on its root. */
+export const MentionCards = Mount.makeStream('TimelineMentionCards', { args: {} }, (root: Element) =>
+  root instanceof HTMLElement
+    ? Stream.fromEffect(Effect.scoped(Effect.promise(() => import('./mention-card.ts')).pipe(Effect.flatMap(cards => cards.bindMentionCards({ root })))))
+    : Stream.empty,
+)
+
+const mentionCards = MentionCards({}).pipe(Mount.map(() => Component.noop))
 
 const statusWords = {
   running: 'Running',
@@ -653,14 +662,14 @@ const TimelineModel = Schema.Struct({
   mentionLabels: MentionLabels,
 })
 
-/** The references the messages name (a person's or an answer's) that the model has no label for yet: a file needs none. */
+/** The references the messages name (a person's or an answer's) that the model has no label for yet. */
 const unlabelled = (model: typeof TimelineModel.Type): ReadonlyArray<MentionSpan> => {
   const seen = new Set<string>()
   return model.facts.items.flatMap(item =>
     item._tag === 'User' || (item._tag === 'Prose' && !item.live)
       ? Mentions.spans(item.text).filter(span => {
           const key = MentionChips.key(span)
-          if (span.kind === 'file' || model.mentionLabels[key] !== undefined || seen.has(key)) return false
+          if (model.mentionLabels[key] !== undefined || seen.has(key)) return false
           seen.add(key)
           return true
         })
@@ -837,39 +846,31 @@ export const Timeline = TimelineDef.make({
       return [image(), h.p.class(styles.previewName).attr('data-part', 'image-preview-name').children(name)]
     }
 
-    /** A reference the person picked, as the chip the composer drew it with; a thread's chip opens that thread. */
+    /**
+     * A reference in a message, as DSH draws one: accent text with its icon, its card on hover (`mention-card.ts`, bound
+     * on the timeline's root) and the page command its plugin declares on a click. A kind no plugin declares stays text.
+     */
     const chipView = (span: MentionSpan) => {
-      const face: MentionFace = MentionChips.faceOf(span, model.mentionLabels[MentionChips.key(span)])
-      const mark =
-        face.mark._tag === 'Icon'
-          ? h.span.class(classes(face.mark.mask, chipStyles.icon)).attr('aria-hidden', 'true')
-          : h.span
-              .class(classes(chipStyles.tile, face.mark.tile))
-              .attr('aria-hidden', 'true')
-              .children(face.mark.mask === '' ? face.mark.letter : h.span.class(classes(face.mark.mask, chipStyles.tileMark)))
-      const words = [
-        mark,
-        h.span.class(chipStyles.label).children(face.label),
-        ...(face.detail === '' ? [] : [h.span.class(chipStyles.detail).children(face.detail)]),
-      ]
-      if (span.kind === 'thread' && face.state !== 'unknown')
-        return h.button
-          .attr('type', 'button')
-          .class(classes(chipStyles.chip, chipStyles.action))
-          .attr('data-mention-chip', span.kind)
-          .attr('data-mention-target', span.target)
-          .attr('data-state', face.state)
-          .attr('title', face.tip)
-          .attr('aria-label', `Open thread ${face.label}`)
-          .on('click', TimelineMessage.OpenedPanel({ kind: 'thread', params: { threadId: span.target } }))
-          .children(...words)
-      return h.span
-        .class(chipStyles.chip)
+      const face = MentionChips.faceOf(span, model.mentionLabels[MentionChips.key(span)])
+      if (face === null) return Mentions.token(span)
+      const mark = face.icon === '' ? [] : [h.span.class(classes(face.icon, chipStyles.icon)).attr('aria-hidden', 'true')]
+      const prefix = face.prefix === '' ? [] : [h.span.class(chipStyles.prefix).children(face.prefix)]
+      return h.button
+        .attr('type', 'button')
+        .class(classes(chipStyles.chip, face.tone))
         .attr('data-mention-chip', span.kind)
         .attr('data-mention-target', span.target)
         .attr('data-state', face.state)
-        .attr('title', face.tip)
-        .children(...words)
+        .attr('data-card', face.card.join('\n'))
+        .attr('data-open-command', face.open?.command ?? '')
+        .attr('data-open-input', face.open === null ? '' : JSON.stringify(face.open.input))
+        .attr('aria-label', MentionChips.describe(face))
+        .children(
+          h.span
+            .attr('data-part', 'chip-face')
+            .class(chipStyles.face)
+            .children(...mark, h.span.class(chipStyles.label).children(...prefix, face.label)),
+        )
     }
 
     const steerView = (steer: SteerStatus) =>
@@ -1318,6 +1319,7 @@ export const Timeline = TimelineDef.make({
         return h.div
           .attr('id', id('messages'))
           .class(styles.timeline)
+          .onMount(mentionCards)
           .attr('role', 'log')
           .attr('aria-label', 'Conversation')
           .children(

@@ -1,78 +1,132 @@
 /**
- * What a chip says about the reference it draws, read through the operations every other view reads (`threads.get`,
- * `agents.list`, `skills.list`, `backlog.get`) and kept for the page's life: a message that mentions a thread twice, or
- * the composer redrawing on every keystroke, asks once. A file needs no read: its token is its path.
+ * What a reference says about itself, read the way its plugin declares in its `MentionSource`'s `chip`: the query that
+ * reads one target (or the list that holds it), the label and the card's lines over that row, and the page command a
+ * click runs. The page knows no kind by name. A kind no source declares a chip for stays text.
  *
- * A thread with no title yet is not kept: the auto-title lands after its first answer, and the next draw asks again.
+ * Kept for the page's life: a message that mentions a thread twice, or the composer redrawing on every keystroke, asks
+ * once. A read whose label fills nothing (a thread with no title yet: the auto-title lands after its first answer) is
+ * not kept, and the next draw asks again.
  */
-import { agentsList } from '@maocode/agent-loop/contracts'
-import { backlogGet } from '@maocode/backlog/contracts'
 import type { Mention } from '@maocode/runtime-contracts/mention-tokens'
-import { skillsList } from '@maocode/skills/contracts'
-import { threadsGet } from '@maocode/threads/contracts'
-import { Effect } from 'effect'
+import { type MentionChip, type MentionSource, uiContributions } from '@maocode/runtime-contracts/ui'
+import { AgentTones } from '@maocode/agents/agent-glyphs'
+import { Clock, Effect, type Schema } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
 import { type MentionLabel, type MentionLabels, MentionChips } from './mention-chips.ts'
+import { MentionTemplating } from './mention-templates.ts'
 
 const learned = new Map<string, MentionLabel>()
 
-const missing: MentionLabel = { found: false, label: '', glyph: '', tone: null }
+/** The sources the page read once; `null` until a read answered. */
+let declared: ReadonlyArray<MentionSource> | null = null
 
-const found = (label: string): MentionLabel => ({ found: true, label, glyph: '', tone: null })
+const plain: MentionLabel = { chip: false, found: false, label: '', prefix: '', icon: '', card: [], tone: null, open: null }
 
-/** One read's answer, or `missing` when it failed: a chip says "nothing answers for this", never an error banner. */
-const orMissing = <A, E>(effect: Effect.Effect<A, E, KernelClient>, label: (answer: A) => MentionLabel) =>
-  effect.pipe(
-    Effect.map(label),
-    Effect.orElseSucceed(() => missing),
-  )
+const sourcesRead = Effect.fn('mention sources read')(function* () {
+  if (declared !== null) return declared
+  const client = yield* KernelClient
+  const entries = yield* client.invoke(uiContributions, {}).pipe(Effect.option)
+  if (entries._tag === 'None') return null
+  declared = entries.value.flatMap(entry => (entry._tag === 'MentionSource' && entry.chip !== undefined ? [entry] : []))
+  return declared
+})
+
+/** `{target}` in a template's string values, filled. */
+const withTarget = (template: Readonly<Record<string, Schema.Json>>, target: string): Record<string, Schema.Json> =>
+  Object.fromEntries(Object.entries(template).map(([key, value]) => [key, typeof value === 'string' ? value.replaceAll('{target}', target) : value]))
+
+/** What a row (or `null`: nothing answered) says about one target, as its source's chip declares. */
+const labelOf = (input: {
+  readonly source: MentionSource
+  readonly chip: MentionChip
+  readonly target: string
+  readonly row: Schema.Json | null
+  readonly now: number
+}) => {
+  const chip = input.chip
+  const base = { chip: true, prefix: chip.prefix ?? '', icon: input.source.icon ?? 'dots' }
+  if (input.row === null) return { ...base, found: false, label: '', card: [], tone: null, open: null } satisfies MentionLabel
+  const over = { row: input.row, now: input.now, target: input.target }
+  const tone = chip.tone === undefined ? undefined : MentionTemplating.fieldOf(input.row, chip.tone)
+  return {
+    ...base,
+    found: true,
+    label: MentionTemplating.filled(chip.label, over)[0] ?? '',
+    card: MentionTemplating.filled(chip.card, over),
+    tone: chip.tone === undefined ? null : AgentTones.of({ handle: input.target, tone: typeof tone === 'number' ? tone : null }),
+    open: chip.open === undefined ? null : { command: chip.open.command, input: withTarget(chip.open.input, input.target) },
+  } satisfies MentionLabel
+}
+
+/** The rows one source's chip reads for its targets: one list read for a `match`, one read per target otherwise. */
+const readRows = (source: MentionSource, chip: MentionChip, targets: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const read = chip.read
+    if (read === undefined) return targets.map((): Schema.Json => ({}))
+    const client = yield* KernelClient
+    const rowsAt = (answer: Schema.Json) => (read.list === undefined ? answer : (MentionTemplating.fieldOf(answer, read.list) ?? null))
+    const match = read.match
+    if (match !== undefined) {
+      const answer = yield* client.invokeById(read.operation, withTarget(read.input, '')).pipe(Effect.orElseSucceed((): Schema.Json => null))
+      const list = rowsAt(answer)
+      const rows = Array.isArray(list) ? list : []
+      return targets.map(target => rows.find(row => MentionTemplating.textOf(MentionTemplating.fieldOf(row, match)) === target) ?? null)
+    }
+    return yield* Effect.forEach(
+      targets,
+      target =>
+        client.invokeById(read.operation, withTarget(read.input, target)).pipe(
+          Effect.map(rowsAt),
+          Effect.orElseSucceed((): Schema.Json => null),
+        ),
+      { concurrency: 4 },
+    )
+  }).pipe(Effect.withSpan('mention chip read', { attributes: { kind: source.kind, targets: targets.length } }))
 
 /** The labels for `mentions`: the ones learned before, and one read per kind for the rest. */
 const resolve = Effect.fn('mention labels resolve')(function* (mentions: ReadonlyArray<Mention>) {
-  const asked = mentions.filter(mention => mention.kind !== 'file' && !learned.has(MentionChips.key(mention)))
+  const unnamed = new Set<string>()
+  const asked = mentions.filter(mention => !learned.has(MentionChips.key(mention)))
   if (asked.length > 0) {
-    const client = yield* KernelClient
-    const wants = (kind: Mention['kind']) => asked.filter(mention => mention.kind === kind)
-    const agents = wants('agent')
-    const skills = wants('skill')
-    const [agentList, skillList, threads, items] = yield* Effect.all(
-      [
-        agents.length === 0 ? Effect.succeed([]) : client.invoke(agentsList, {}).pipe(Effect.orElseSucceed(() => [])),
-        skills.length === 0 ? Effect.succeed([]) : client.invoke(skillsList, {}).pipe(Effect.orElseSucceed(() => [])),
-        Effect.forEach(wants('thread'), mention => orMissing(client.invoke(threadsGet, { thread: mention.target }), thread => found(thread.title)), {
-          concurrency: 4,
+    const sources = yield* sourcesRead()
+    const now = yield* Clock.currentTimeMillis
+    const kinds = [...new Set(asked.map(mention => mention.kind))]
+    yield* Effect.forEach(
+      kinds,
+      kind =>
+        Effect.gen(function* () {
+          const targets = [...new Set(asked.filter(mention => mention.kind === kind).map(mention => mention.target))]
+          const source = sources?.find(candidate => candidate.kind === kind)
+          const chip = source?.chip
+          if (source === undefined || chip === undefined) {
+            // Only a list that answered says a kind is undeclared: a failed read is asked again on the next draw.
+            if (sources !== null) for (const target of targets) learned.set(MentionChips.key({ kind, target }), plain)
+            return
+          }
+          const rows = yield* readRows(source, chip, targets)
+          for (const [index, target] of targets.entries()) {
+            const label = labelOf({ source, chip, target, row: rows[index] ?? null, now })
+            if (label.found && label.label === '' && chip.label !== undefined) unnamed.add(MentionChips.key({ kind, target }))
+            learned.set(MentionChips.key({ kind, target }), label)
+          }
         }),
-        Effect.forEach(wants('backlog'), mention => orMissing(client.invoke(backlogGet, { id: mention.target }), detail => found(detail.item.title)), {
-          concurrency: 4,
-        }),
-      ],
       { concurrency: 4 },
     )
-    for (const mention of agents) {
-      const agent = agentList.find(candidate => candidate.id === mention.target)
-      learned.set(
-        MentionChips.key(mention),
-        agent === undefined ? missing : { found: true, label: agent.name ?? agent.id, glyph: agent.glyph ?? '', tone: agent.tone ?? null },
-      )
-    }
-    for (const mention of skills) learned.set(MentionChips.key(mention), skillList.some(skill => skill.name === mention.target) ? found('') : missing)
-    for (const [index, mention] of wants('thread').entries()) learned.set(MentionChips.key(mention), threads[index] ?? missing)
-    for (const [index, mention] of wants('backlog').entries()) learned.set(MentionChips.key(mention), items[index] ?? missing)
   }
   const labels: Record<string, MentionLabel> = {}
   for (const mention of mentions) {
     const label = learned.get(MentionChips.key(mention))
     if (label !== undefined) labels[MentionChips.key(mention)] = label
   }
-  // An untitled thread answers this draw and is asked again on the next one.
-  for (const [key, label] of Object.entries(labels)) if (key.startsWith('thread:') && label.found && label.label === '') learned.delete(key)
+  // A reference whose label filled nothing answers this draw and is asked again on the next one.
+  for (const key of unnamed) learned.delete(key)
   return labels satisfies MentionLabels
 })
 
-/** The labels a page has learned for its chips. */
+/** The labels a page has learned for its references. */
 export class MentionLabelReads {
   static readonly resolve = resolve
-  /** What is already known, with no read: the first draw of a chip a page has seen before. */
+  /** What is already known, with no read: the first draw of a reference a page has seen before. */
   static readonly known = (mentions: ReadonlyArray<Mention>): MentionLabels =>
     Object.fromEntries(
       mentions.flatMap(mention => {

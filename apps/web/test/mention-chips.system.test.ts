@@ -4,11 +4,12 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 import { fill, maoCli, openSession, platform, press, seeText, type Viewport } from './dev-session.ts'
 
 /**
- * Owner round 11 (r11-img1): the composer showed `@thread:f10d4d36-… @skill:… @agent:… @file:…` as raw text. Each
- * picked reference is now DSH's chip — a thread's title, a skill's name, an agent's name on its tile, a file's basename
- * with its folder muted — while the field keeps the tokens the agent reads. Backspace takes a chip whole and Undo puts it
+ * Owner rounds 11 and 13 (r11-img1, r13-img14/15): the composer showed `@thread:f10d4d36-… @skill:… @agent:… @file:…` as raw text. Each
+ * picked reference reads as DSH's inline reference — accent text with an icon: a thread's title, `/` and a skill's name,
+ * `@` and an agent's name in its colour, a file's name — while the field keeps the tokens the agent reads; each kind has
+ * its own hover card and click. Backspace takes a chip whole and Undo puts it
  * back, the chips come back with the draft after a reload, and the sent message draws the same chips (a thread chip
- * opens that thread). `MAOCODE_SCREENSHOTS=1` writes `artifacts/mention-chips/*-{desktop,phone}.png`.
+ * opens that thread). `MAOCODE_SCREENSHOTS=1` writes `artifacts/chips-r13/*-{desktop,phone}.png`.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -87,7 +88,7 @@ describe('web: picked @ references are chips', () => {
                 yield* Effect.promise(() => page.goto(`${new URL(page.url()).origin}/?thread=${mine.id}`))
                 yield* Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 15_000 }))
                 yield* Effect.promise(() => page.locator(field).waitFor({ timeout: 15_000 }))
-                const shoot = (name: string) => paths.shoot(page, `mention-chips/${name}-${viewport.name}.png`)
+                const shoot = (name: string) => paths.shoot(page, `chips-r13/${name}-${viewport.name}.png`)
 
                 yield* fill(page, field, 'compare ')
                 yield* pick(page, { query: '@t:login', kind: 'thread', label: 'Fix the login flow' })
@@ -113,8 +114,6 @@ describe('web: picked @ references are chips', () => {
                   `every chip resolved: ${JSON.stringify(drawn)}`,
                 )
                 yield* seeText(page, `${chips} [data-mention-chip="thread"]`, 'Fix the login flow')
-                // The room the thread's token leaves after its title holds its short id.
-                yield* seeText(page, `${chips} [data-mention-chip="thread"]`, other.id.slice(0, 8))
                 yield* seeText(page, `${chips} [data-mention-chip="file"]`, 'mention-chips.ts')
                 assert.strictEqual(yield* Effect.promise(() => page.locator(field).getAttribute('data-chips')), 'true')
                 // The raw tokens are not what the person sees: the field's own text is transparent over its chips.
@@ -163,7 +162,28 @@ describe('web: picked @ references are chips', () => {
                 yield* Effect.promise(() => page.locator('#messages [data-part="context-updated-body"]:not([hidden])').waitFor({ timeout: 10_000 }))
                 yield* paths.shoot(page, `follow-ups/02-context-updated-${viewport.name}.png`)
 
-                // A thread chip opens the thread it names.
+                // Each kind's card: a pointer on the skill shows its description; a tap pins it (a phone has no hover).
+                const card = '[data-part="mention-card"]'
+                const skillChip = page.locator(`${sent} [data-mention-chip="skill"]`).last()
+                yield* seeText(page, `${sent} [data-mention-chip="skill"]`, '/release-notes')
+                if (viewport.touch === true) yield* Effect.promise(() => skillChip.tap())
+                else yield* Effect.promise(() => skillChip.hover())
+                yield* seeText(page, card, 'Write release notes by area.')
+                yield* shoot('03-skill-card')
+                yield* Effect.promise(() => page.keyboard.press('Escape'))
+                yield* Effect.promise(() => page.locator(card).waitFor({ state: 'detached', timeout: 5_000 }))
+                // The file's card holds its whole path.
+                const fileChip = page.locator(`${sent} [data-mention-chip="file"]`).last()
+                yield* Effect.promise(() => fileChip.click())
+                yield* seeText(page, card, 'apps/web/src/web/views/mention-chips.ts')
+                yield* Effect.promise(() => page.keyboard.press('Escape'))
+                // The agent's card: its description.
+                yield* Effect.promise(() => page.locator(`${sent} [data-mention-chip="agent"]`).last().click())
+                yield* Effect.promise(() => page.locator(card).waitFor({ timeout: 5_000 }))
+                yield* shoot('04-agent-card')
+                yield* Effect.promise(() => page.keyboard.press('Escape'))
+
+                // A thread's click opens the thread it names, beside this one.
                 yield* Effect.promise(() => page.locator(`${sent} [data-mention-chip="thread"]`).last().click())
                 yield* Effect.promise(() => page.waitForFunction(id => new URL(location.href).searchParams.get('thread') === id, other.id, { timeout: 10_000 }))
                 yield* Effect.promise(() => page.close())

@@ -17,9 +17,9 @@ import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
 import { type ComposerCommand, type MentionSource, type UiContribution, uiContributions } from '@maocode/runtime-contracts/ui'
 import { Clock, Effect, Schema } from 'effect'
 import { describeError } from '../errors.ts'
-import { Format } from '../format.ts'
 import { fuzzyRank } from '../fuzzy.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { MentionTemplating } from './mention-templates.ts'
 
 /** A row is a mention (its source's kind), a folder the `@` list steps into, or a command or a skill the slash menu offers. */
 type RowKind = string
@@ -114,44 +114,9 @@ interface MentionInput {
   readonly sources: ReadonlyArray<SourceRows>
 }
 
-const isRecord = (value: Schema.Json | undefined): value is { readonly [key: string]: Schema.Json } =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
+const { fieldOf, textOf } = MentionTemplating
 
-/** The value a dotted path names in an answer, or undefined when the answer has none there. */
-const fieldOf = (value: Schema.Json | undefined, path: string): Schema.Json | undefined =>
-  path.split('.').reduce<Schema.Json | undefined>((current, key) => (isRecord(current) ? current[key] : undefined), value)
-
-const textOf = (value: Schema.Json | undefined): string => (typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '')
-
-/** `~/dev/maocode`'s last two folders, as a row's muted caption names a project. */
-const tail = (path: string) =>
-  path
-    .split('/')
-    .filter(part => part !== '')
-    .slice(-2)
-    .join('/')
-
-/** `in-progress` → `In progress`: an id read as words. */
-const words = (id: string) => {
-  const spaced = id.replace(/[-_]+/gu, ' ').trim()
-  return `${spaced.slice(0, 1).toUpperCase()}${spaced.slice(1)}`
-}
-
-/** One template over one row, or `''` when a field it names is missing or empty. */
-const fill = (template: string, row: Schema.Json, now: number): string => {
-  let empty = false
-  const filled = template.replace(/\{([A-Za-z0-9_.]+)(?:\|(ago|tail|words))?\}/gu, (_, path: string, format: string | undefined) => {
-    const value = fieldOf(row, path)
-    const text = format === 'ago' && typeof value === 'number' ? Format.relativeTime({ now, at: value }) : textOf(value)
-    if (text === '') empty = true
-    if (format === 'tail') return tail(text)
-    return format === 'words' ? words(text) : text
-  })
-  return empty ? '' : filled
-}
-
-const filled = (templates: ReadonlyArray<string> | undefined, row: Schema.Json, now: number) =>
-  (templates ?? []).map(template => fill(template, row, now)).filter(text => text !== '')
+const filled = (templates: ReadonlyArray<string> | undefined, row: Schema.Json, now: number) => MentionTemplating.filled(templates, { row, now })
 
 /**
  * The folders a list of paths holds under `inside` (`''`: the workspace), one level down: what DSH offers beside the

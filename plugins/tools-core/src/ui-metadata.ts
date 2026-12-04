@@ -28,4 +28,5 @@ export const filesMentionSource = {
   list: 'paths',
   layout: 'paths',
   needsThread: true,
+  chip: { label: ['{target|name}'], card: ['{target}'] },
 } satisfies UiContribution

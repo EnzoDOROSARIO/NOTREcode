@@ -447,6 +447,13 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               detail: ['{description}'],
               search: ['{id} {description}'],
               skip: { field: 'enabled', equals: false },
+              chip: {
+                read: { operation: 'agents.list', input: {}, match: 'id' },
+                label: ['{name}', '{id}'],
+                prefix: '@',
+                card: ['{description}', '{model}'],
+                tone: 'tone',
+              },
             },
             {
               _tag: 'ComposerCommand',

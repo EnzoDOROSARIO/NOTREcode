@@ -30,4 +30,5 @@ export const skillsMentionSource = {
   target: 'name',
   detail: ['{description}'],
   search: ['{name}'],
+  chip: { read: { operation: 'skills.list', input: {}, match: 'name' }, prefix: '/', card: ['{description}'] },
 } satisfies UiContribution

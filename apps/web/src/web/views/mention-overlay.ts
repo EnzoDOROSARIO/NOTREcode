@@ -15,7 +15,8 @@
  */
 import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-tokens'
 import { Effect, Queue } from 'effect'
-import { chipStyles, type MentionLabels, MentionChips } from './mention-chips.ts'
+import { css } from '../design/css.ts'
+import { type MentionLabels, MentionChips } from './mention-chips.ts'
 import { MentionLabelReads } from './mention-labels.ts'
 
 /** The field's layout the mirror copies, so it wraps every line where the field does. */
@@ -41,6 +42,35 @@ const mirrorProperties = [
   'text-indent',
   'tab-size',
 ] as const
+
+const styles = {
+  /** The mirror under the composer's field: placed and sized by its mount to the field's own box. */
+  mirror: css.class({
+    position: 'absolute',
+    overflow: 'hidden',
+    borderStyle: 'solid',
+    borderColor: 'transparent',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'break-word',
+    pointerEvents: 'none',
+  }),
+  /** The token's own place in the field: its text hidden, so every caret position, wrap and scroll stays the field's. */
+  slot: css.class({ position: 'relative', color: 'transparent' }),
+  /** The reference's face over the token's first line, in DSH's accent. */
+  cover: css.class({
+    position: 'absolute',
+    inset: 0,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.5,
+    minWidth: 0,
+    color: 'accent-ink',
+    overflow: 'hidden',
+    whiteSpace: 'nowrap',
+    '&[data-state="pending"]': { color: 'fg-muted' },
+    '&[data-state="gone"]': { color: 'danger-ink', textDecorationLine: 'line-through' },
+  }),
+}
 
 /** The attribute the composer writes its draft into on the mirror's host. */
 const draftAttribute = 'data-draft'
@@ -104,7 +134,7 @@ export const bindChips = Effect.fn('composer chips bind')(function* (input: { re
   let labels: MentionLabels = {}
   const asked = new Set<string>()
   let composing = false
-  layer.className = chipStyles.mirror
+  layer.className = styles.mirror
   layer.setAttribute('aria-hidden', 'true')
 
   const place = () => {
@@ -141,19 +171,20 @@ export const bindChips = Effect.fn('composer chips bind')(function* (input: { re
     const nodes: Array<Node> = []
     let at = 0
     for (const span of spans) {
+      const face = MentionChips.faceOf(span, labels[MentionChips.key(span)])
+      if (face === null) continue
       if (span.start > at) nodes.push(document.createTextNode(value.slice(at, span.start)))
       const slot = document.createElement('span')
-      slot.className = chipStyles.slot
+      slot.className = styles.slot
       slot.dataset.mentionChip = span.kind
       slot.dataset.mentionTarget = span.target
-      const face = MentionChips.faceOf(span, labels[MentionChips.key(span)])
       slot.dataset.state = face.state
-      slot.dataset.tip = face.tip
+      slot.dataset.tip = MentionChips.describe(face)
       const cover = document.createElement('span')
-      cover.className = chipStyles.cover
+      cover.className = styles.cover
       cover.dataset.part = 'chip-cover'
       cover.dataset.state = face.state
-      cover.append(...MentionChips.coverNodes(face))
+      cover.append(...MentionChips.faceNodes(face))
       slot.append(document.createTextNode(value.slice(span.start, span.end)), cover)
       nodes.push(slot)
       at = span.end
@@ -175,7 +206,7 @@ export const bindChips = Effect.fn('composer chips bind')(function* (input: { re
     field.dataset.chips = 'true'
     place()
     fit()
-    const unasked = spans.filter(span => span.kind !== 'file' && labels[MentionChips.key(span)] === undefined && !asked.has(MentionChips.key(span)))
+    const unasked = spans.filter(span => labels[MentionChips.key(span)] === undefined && !asked.has(MentionChips.key(span)))
     for (const span of unasked) asked.add(MentionChips.key(span))
     if (unasked.length > 0) Queue.offerUnsafe(asks, unasked)
   }

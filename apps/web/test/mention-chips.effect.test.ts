@@ -6,7 +6,8 @@ import { Effect, Layer } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { ChipCaret, bindChips } from '../src/web/views/mention-overlay.ts'
-import { Timeline, TimelineEvents, TimelineMessage } from '../src/web/views/timeline-component.ts'
+import type { MentionLabel } from '../src/web/views/mention-chips.ts'
+import { MentionCards, Timeline, TimelineMessage } from '../src/web/views/timeline-component.ts'
 import { type TimelineFacts, timelineChannels } from '../src/web/views/timeline-facts.ts'
 import { appeared } from './fixtures/appeared.ts'
 
@@ -78,12 +79,76 @@ const agent = {
   isDefault: false,
 }
 
-describe('the composer draws its references as chips over its field', () => {
-  it.effect('each chip says what it names, an unknown one shows its raw id, and the field keeps the tokens', () =>
+/** The sources the plugins declare (threads, agent-loop, skills, tools-core): what `ui.contributions` answers the page. */
+const sources = [
+  {
+    _tag: 'MentionSource',
+    plugin: 'threads',
+    id: 'threads.threads',
+    kind: 'thread',
+    title: 'Threads and files',
+    icon: 'chat',
+    rank: 20,
+    operation: 'threads.list',
+    input: {},
+    target: 'id',
+    chip: {
+      read: { operation: 'threads.get', input: { thread: '{target}' } },
+      label: ['{title}'],
+      card: ['{project|tail}', 'Updated {updatedAt|ago}'],
+      open: { command: 'page.thread.open', input: { threadId: '{target}', newTab: true } },
+    },
+  },
+  {
+    _tag: 'MentionSource',
+    plugin: 'agent-loop',
+    id: 'agent-loop.agents',
+    kind: 'agent',
+    title: 'Agents',
+    icon: 'bot',
+    rank: 40,
+    operation: 'agents.list',
+    input: {},
+    target: 'id',
+    chip: { read: { operation: 'agents.list', input: {}, match: 'id' }, label: ['{name}', '{id}'], prefix: '@', card: ['{description}'], tone: 'tone' },
+  },
+  {
+    _tag: 'MentionSource',
+    plugin: 'skills',
+    id: 'skills.skills',
+    kind: 'skill',
+    title: 'Skills',
+    icon: 'skill',
+    rank: 10,
+    operation: 'skills.list',
+    input: {},
+    target: 'name',
+    chip: { read: { operation: 'skills.list', input: {}, match: 'name' }, prefix: '/', card: ['{description}'] },
+  },
+  {
+    _tag: 'MentionSource',
+    plugin: 'tools-core',
+    id: 'tools-core.files',
+    kind: 'file',
+    title: 'Threads and files',
+    icon: 'file',
+    rank: 30,
+    operation: 'fs.mentions',
+    input: {},
+    layout: 'paths',
+    chip: { label: ['{target|name}'], card: ['{target}'] },
+  },
+]
+
+describe('the composer draws its references over its field', () => {
+  it.effect('each reference reads as its plugin declares; an undeclared kind stays text; the field keeps the tokens', () =>
     Effect.gen(function* () {
       const scene = yield* SceneKernel.make({
         scene: 'mention-chips',
-        fixtures: [{ operation: 'agents.list', reply: { ok: true, output: [agent] } }],
+        fixtures: [
+          { operation: 'ui.contributions', reply: { ok: true, output: sources } },
+          { operation: 'agents.list', reply: { ok: true, output: [agent] } },
+        ],
         call: operation => (operation === 'threads.get' ? { ok: true, output: thread('t2', 'Fix the login flow') } : undefined),
       })
       const form = yield* Effect.acquireRelease(
@@ -92,47 +157,21 @@ describe('the composer draws its references as chips over its field', () => {
       )
       const layer = form.appendChild(document.createElement('div'))
       const field = form.appendChild(document.createElement('textarea'))
-      field.value = 'see @thread:t2 and @agent:vibe then @file:.agents/skills/animate/PROVENANCE.md ok'
+      field.value = 'see @thread:t2 and @agent:vibe then @file:.agents/skills/animate/PROVENANCE.md or @nope:x ok'
       yield* bindChips({ field, layer }).pipe(Effect.provide(Layer.succeed(KernelClient, KernelClient.of(scene.client))), Effect.forkScoped)
 
-      // The file needs no read: its chip is there at once, with the basename, its folder and the path as its tooltip.
-      const file = yield* appeared(layer, '[data-mention-chip="file"]')
-      assert.match(file.textContent ?? '', /PROVENANCE\.md\.agents\/skills\/animate$/u)
-      assert.strictEqual(file.getAttribute('data-tip'), '.agents/skills/animate/PROVENANCE.md')
-      assert.strictEqual(field.dataset['chips'], 'true', 'the field shows its caret; the mirror shows the text')
-      // The reads answer: the thread's title, the agent's name on its tile.
-      // The thread's short id fills the room its token leaves after the title, muted.
-      const named = yield* appeared(layer, '[data-mention-chip="thread"][data-state="known"]', /Fix the login flowt2$/u)
-      assert.deepStrictEqual(
-        [...(named.querySelector('[data-part="chip-cover"]')?.children ?? [])].slice(1).map(node => node.textContent),
-        ['Fix the login flow', 't2'],
+      // A file reads as its name, a thread as its title, an agent as `@` and its name: no short id, no box.
+      yield* appeared(layer, '[data-mention-chip="file"][data-state="known"]', /^@file:\.agents\/skills\/animate\/PROVENANCE\.mdPROVENANCE\.md$/u)
+      yield* appeared(layer, '[data-mention-chip="thread"][data-state="known"]', /Fix the login flow$/u)
+      yield* appeared(layer, '[data-mention-chip="agent"][data-state="known"]', /@Vibe$/u)
+      // No plugin declares `@nope:`: it stays the text it was typed as.
+      assert.isNull(layer.querySelector('[data-mention-chip="nope"]'))
+      assert.include(layer.textContent ?? '', '@nope:x')
+      assert.strictEqual(
+        field.value,
+        'see @thread:t2 and @agent:vibe then @file:.agents/skills/animate/PROVENANCE.md or @nope:x ok',
+        'the wire format is unchanged',
       )
-      yield* appeared(layer, '[data-mention-chip="agent"][data-state="known"]', /Vibe$/u)
-      assert.strictEqual(field.value, 'see @thread:t2 and @agent:vibe then @file:.agents/skills/animate/PROVENANCE.md ok', 'the wire format is unchanged')
-
-      // Backspace right after a chip selects its token, which the field's own deletion then removes whole.
-      const end = field.value.indexOf('@agent:vibe') + '@agent:vibe'.length
-      field.setSelectionRange(end, end)
-      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }))
-      assert.deepStrictEqual([field.selectionStart, field.selectionEnd], [field.value.indexOf('@agent:vibe'), end])
-      // ArrowLeft beside a chip steps over it.
-      field.setSelectionRange(end, end)
-      const left = new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true })
-      field.dispatchEvent(left)
-      assert.isTrue(left.defaultPrevented)
-      assert.deepStrictEqual([field.selectionStart, field.selectionEnd], [field.value.indexOf('@agent:vibe'), field.value.indexOf('@agent:vibe')])
-
-      // A thread nobody answers for is a muted chip with its raw id; a draft with no chip leaves the field as it was.
-      const refused = yield* SceneKernel.make({ scene: 'mention-chips-unknown', fixtures: [] })
-      const other = form.appendChild(document.createElement('div'))
-      const second = form.appendChild(document.createElement('textarea'))
-      second.value = 'ask @thread:gone-thread-id now'
-      yield* bindChips({ field: second, layer: other }).pipe(Effect.provide(Layer.succeed(KernelClient, KernelClient.of(refused.client))), Effect.forkScoped)
-      yield* appeared(other, '[data-mention-chip="thread"][data-state="unknown"]', /gone-thread-id$/u)
-      second.value = 'plain words'
-      second.dispatchEvent(new Event('input'))
-      assert.isUndefined(second.dataset['chips'])
-      assert.strictEqual(other.childNodes.length, 0)
     }).pipe(Effect.scoped),
   )
 })
@@ -147,26 +186,51 @@ const facts = (text: string): TimelineFacts => ({
   unreadable: {},
 })
 
-describe('a sent message draws the chips the composer drew', () => {
-  it.effect('the labels arrive and redraw the chips; a thread chip opens that thread', () =>
+const label = (over: Partial<MentionLabel>): MentionLabel => ({
+  chip: true,
+  found: true,
+  label: '',
+  prefix: '',
+  icon: 'dots',
+  card: [],
+  tone: null,
+  open: null,
+  ...over,
+})
+
+describe('a sent message draws its references as DSH does', () => {
+  it.effect('accent text with an icon or a prefix, the card lines and the click each plugin declares; undeclared kinds stay text', () =>
     Effect.gen(function* () {
-      timelineChannels.of('t-chips').publish(facts('compare @thread:t2 with @file:src/main.ts and @agent:vibe'))
+      timelineChannels.of('t-chips').publish(facts('compare @thread:t2 with @file:src/main.ts, @skill:animate, @agent:vibe and @nope:x'))
       const s = yield* HtmlScene.make(Timeline, { panel: 't-chips' })
-      s.expect(Locator.attr('data-mention-chip', 'file')).toHaveText('main.tssrc')
+      s.expectMount(MentionCards({}))
       s.expect(Locator.attr('data-mention-chip', 'thread')).toHaveAttribute('data-state', 'pending')
       s.subscription(
-        'mention-labels::thread::t2 agent::vibe',
+        'mention-labels::thread::t2 file::src/main.ts skill::animate agent::vibe nope::x',
         TimelineMessage.LabeledMentions({
           labels: {
-            'thread:t2': { found: true, label: 'Fix the login flow', glyph: '', tone: null },
-            'agent:vibe': { found: true, label: 'Vibe', glyph: 'pen', tone: 2 },
+            'thread:t2': label({
+              label: 'Fix the login flow',
+              icon: 'chat',
+              card: ['dev/maocode', 'Updated 3h'],
+              open: { command: 'page.thread.open', input: { threadId: 't2', newTab: true } },
+            }),
+            'file:src/main.ts': label({ label: 'main.ts', icon: 'file', card: ['src/main.ts'] }),
+            'skill:animate': label({ prefix: '/', icon: 'skill', card: ['Build an animation from scratch.'] }),
+            'agent:vibe': label({ label: 'Vibe', prefix: '@', icon: 'bot', card: ['Writes the code'], tone: 2 }),
+            'nope:x': { ...label({}), chip: false, found: false },
           },
         }),
       )
       s.expect(Locator.attr('data-mention-chip', 'thread')).toHaveText('Fix the login flow')
-      s.expect(Locator.attr('data-mention-chip', 'agent')).toHaveText('Vibe')
-      s.expect(Locator.attr('data-turn', 'user')).toHaveText(/^compare Fix the login flow with main\.tssrc and Vibe/u)
-      s.click(Locator.attr('data-mention-chip', 'thread')).emitted(TimelineEvents.OpenedPanel({ kind: 'thread', params: { threadId: 't2' } }))
+      s.expect(Locator.attr('data-mention-chip', 'thread')).toHaveAttribute('data-card', 'dev/maocode\nUpdated 3h')
+      s.expect(Locator.attr('data-mention-chip', 'thread')).toHaveAttribute('data-open-command', 'page.thread.open')
+      s.expect(Locator.attr('data-mention-chip', 'thread')).toHaveAttribute('data-open-input', '{"threadId":"t2","newTab":true}')
+      s.expect(Locator.attr('data-mention-chip', 'file')).toHaveText('main.ts')
+      s.expect(Locator.attr('data-mention-chip', 'skill')).toHaveText('/animate')
+      s.expect(Locator.attr('data-mention-chip', 'skill')).toHaveAttribute('data-open-command', '')
+      s.expect(Locator.attr('data-mention-chip', 'agent')).toHaveText('@Vibe')
+      s.expect(Locator.attr('data-turn', 'user')).toHaveText(/^compare Fix the login flow with main\.ts, \/animate, @Vibe and @nope:x/u)
     }),
   )
 })

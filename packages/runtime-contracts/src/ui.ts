@@ -141,6 +141,38 @@ const FieldPath = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*(
 const MentionTemplates = Schema.Array(Schema.String)
 
 /**
+ * How a picked `@<kind>:<target>` reads once it is in a message (DSH's inline references): an icon and a label in the
+ * accent colour, a card on hover with what the reference is, and what a click does. Templates fill over the row `read`
+ * answers; `{target}` is the token's own target and `{target|name}` its last path segment. A kind whose source declares
+ * no `chip` stays plain text.
+ */
+const MentionChip = Schema.Struct({
+  /**
+   * The query that reads one target (`{target}` in `input`): the row is the answer, or with `match` the row of the list
+   * at `list` whose `match` field is the target. Without it the token names itself; a read that fails or finds no row
+   * draws the reference as gone.
+   */
+  read: Schema.optionalKey(
+    Schema.Struct({
+      operation: Schema.NonEmptyString,
+      input: JsonObject,
+      list: Schema.optionalKey(FieldPath),
+      match: Schema.optionalKey(FieldPath),
+    }),
+  ),
+  /** The first template that fills is the label (default: the target). */
+  label: Schema.optionalKey(MentionTemplates),
+  /** Drawn before the label instead of the icon (`/` for a skill, as DSH writes one). */
+  prefix: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(2))),
+  /** The hover card's lines under the label: every template that fills. */
+  card: Schema.optionalKey(MentionTemplates),
+  /** The row field holding an identity tone (an agent's), drawn as the label's colour on its own wash. */
+  tone: Schema.optionalKey(FieldPath),
+  /** The page command a click runs (`{target}` in its input: `page.thread.open`); without one a click pins the card. */
+  open: Schema.optionalKey(Schema.Struct({ command: Schema.NonEmptyString, input: JsonObject })),
+})
+
+/**
  * What a page command does: call an operation, open a panel, or copy a text an operation answers (`Copy`: the query's
  * `field`, a dotted path into its answer, goes onto the page's clipboard, as DSH's Copy URL does). A string value
  * `{threadId}` in `input` or `params` is the focused thread's id and `{input.<field>}` is that field of the command's own
@@ -334,6 +366,7 @@ export const UiContribution = Schema.Union([
     needsThread: Schema.optionalKey(Schema.Boolean),
     /** Rows whose `field` holds `equals` are left out (an agent turned off). */
     skip: Schema.optionalKey(Schema.Struct({ field: FieldPath, equals: Schema.Json })),
+    chip: Schema.optionalKey(MentionChip),
   }).check(
     Schema.makeFilter(source =>
       source.layout === 'paths' || source.target !== undefined
@@ -369,6 +402,7 @@ export type ComposerCommand = Extract<UiContribution, { readonly _tag: 'Composer
 export type PageCommand = Extract<UiContribution, { readonly _tag: 'PageCommand' }>
 export type SettingsSection = Extract<UiContribution, { readonly _tag: 'SettingsSection' }>
 export type MentionSource = Extract<UiContribution, { readonly _tag: 'MentionSource' }>
+export type MentionChip = typeof MentionChip.Type
 
 export const uiContributions = defineOperation({
   id: 'ui.contributions',

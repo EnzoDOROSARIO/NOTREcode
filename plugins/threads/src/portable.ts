@@ -204,6 +204,12 @@ export const makePortableThreadsPlugin = (
               label: ['{title}'],
               detail: ['{project|tail}', '{updatedAt|ago}'],
               needsThread: true,
+              chip: {
+                read: { operation: 'threads.get', input: { thread: '{target}' } },
+                label: ['{title}'],
+                card: ['{project|tail}', 'Updated {updatedAt|ago}'],
+                open: { command: 'page.thread.open', input: { threadId: '{target}', newTab: true } },
+              },
             },
             {
               _tag: 'ComposerCommand',
