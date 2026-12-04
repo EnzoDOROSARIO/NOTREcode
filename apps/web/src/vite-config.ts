@@ -172,7 +172,7 @@ const pageDependencies = [
   'effect/http',
   'effect/socket',
   'effect/sql',
-  'pele/lazy',
+  '@maocode/web-plugin > pele/lazy',
   '@maocode/invites > uqr',
   '@maocode/docklayout > xstate',
   '@maocode/docklayout > xstate/fsm',

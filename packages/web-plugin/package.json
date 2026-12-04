@@ -19,6 +19,7 @@
     "./module": "./src/module.ts",
     "./errors": "./src/errors.ts",
     "./chunk-load": "./src/chunk-load.ts",
+    "./diagram-frame": "./src/diagram-frame.ts",
     "./dialog": "./src/dialog.ts",
     "./ask-person": "./src/ask-person.ts",
     "./select-field": "./src/select-field.ts",
@@ -45,6 +46,7 @@
     "@maocode/kernel": "workspace:*",
     "@maocode/transport": "workspace:*",
     "@maocode/ui-control": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "pele": "1.8.0"
   }
 }

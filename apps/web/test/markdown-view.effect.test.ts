@@ -7,7 +7,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
 import { InlineRefs } from '../src/web/inline-refs.ts'
 import { parseBlocks } from '../src/web/markdown-blocks.ts'
-import { type MarkdownRefs, MermaidDiagram, markdownNodes } from '../src/web/views/markdown-view.ts'
+import { MermaidDiagram } from '@maocode/web-plugin/diagram-frame'
+import { type MarkdownRefs, markdownNodes } from '../src/web/views/markdown-view.ts'
 
 /** The timeline's Markdown on Effect UI (`views/markdown-view.ts`): the parser's blocks drawn as elements, never HTML. */
 const Prose = Html.component({

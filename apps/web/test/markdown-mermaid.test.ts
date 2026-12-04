@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { MermaidDocument } from '../src/web/markdown-blocks.ts'
+import { MermaidDocument } from '@maocode/web-plugin/diagram-frame'
 
 const source = 'flowchart LR\n  A --> B'
 const hostile = 'flowchart LR\n  A["</pre><img src=x onerror=alert(1)><script>alert(2)</script>"] --> B'

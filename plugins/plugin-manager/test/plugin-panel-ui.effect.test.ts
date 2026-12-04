@@ -1,10 +1,11 @@
-// @vitest-environment happy-dom
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { IslandEvents } from '@maocode/web-plugin'
+import { MermaidDiagram, MermaidDocument } from '@maocode/web-plugin/diagram-frame'
 import { Effect } from 'effect'
 import type { PluginAnatomy, PluginDetail } from '../src/contracts.ts'
+import { AnatomyCard } from '../src/ui/anatomy-card.ts'
 import { LoadPlugin, PluginPanelMessage, PluginPanelNoDeps } from '../src/ui/plugin.ts'
 
 const detail = (id: string, extra: Partial<PluginDetail> = {}): PluginDetail => ({
@@ -110,4 +111,51 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
         .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'config:inbox' } }))
     }),
   )
+
+  it.effect('the Overview draws the generated anatomy: needs → plugin → reaches', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
+      s.resolve(LoadPlugin, inbox)
+        .emitted(IslandEvents.TitleChanged({ title: 'inbox' }))
+        .expect(Locator.attr('data-anatomy-column', 'needs'))
+        .toHaveText('NeedsPluginsthreads')
+        .expect(Locator.attr('data-anatomy-column', 'plugin'))
+        .toHaveText('inboxinbox.list')
+        .expect(Locator.attr('data-anatomy-column', 'reaches'))
+        .toHaveText('ReachesUIUnread notices · thread.row.badges')
+    }),
+  )
+
+  it.effect('over 40 nodes each group folds to a count with an expander; the diagram frame starts on its readable source', () =>
+    Effect.gen(function* () {
+      const operations = Array.from({ length: 45 }, (_, index) => `big.op${index}`)
+      const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
+      s.resolve(LoadPlugin, PluginPanelMessage.Loaded({ detail: detail('big'), anatomy: anatomy('big', { operations }) }))
+        .emitted(IslandEvents.TitleChanged({ title: 'big' }))
+        .expect(Locator.attr('data-anatomy-group', 'operations'))
+        .toHaveText('45 operations')
+        .click(Locator.attr('data-anatomy-expand', 'operations'))
+        .expect(Locator.attr('data-anatomy-group', 'operations'))
+        .toHaveText(`45 operations${operations.join('')}`)
+        .click(Locator.attr('id', 'plugin-anatomy-diagram'))
+        .expectMount(MermaidDiagram({ source: AnatomyCard.mermaid(anatomy('big', { operations })) }))
+        .expect(Locator.attr('data-anatomy-mermaid', ''))
+        .toHaveAttribute('srcdoc', MermaidDocument.code(AnatomyCard.mermaid(anatomy('big', { operations }))))
+    }),
+  )
+
+  it('offers the diagram only under 60 nodes, and draws one mermaid node per group', () => {
+    const small = anatomy('inbox', { operations: ['inbox.list'], requires: [{ id: 'threads', range: null, found: '0.3.0', on: true }] })
+    assert.isTrue(AnatomyCard.diagramOffered(small))
+    assert.isFalse(AnatomyCard.diagramOffered(anatomy('big', { operations: Array.from({ length: 60 }, (_, index) => `big.op${index}`) })))
+    const source = AnatomyCard.mermaid(small)
+    assert.include(source, 'flowchart LR')
+    assert.include(source, 'threads')
+    assert.include(source, 'plugin["inbox · inbox.list"]')
+    assert.include(source, 'need0["threads"] --> plugin')
+    assert.include(
+      AnatomyCard.mermaid(anatomy('big', { operations: ['a.b', 'a.c'], contributions: [{ operation: 'runs.start', phase: 'observe' }] })),
+      'plugin --> reach0["observe · runs.start"]',
+    )
+  })
 })

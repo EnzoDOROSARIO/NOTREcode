@@ -355,6 +355,16 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/plugins-desktop-06-plugin-panel.png",
           "phone": "apps/web/artifacts/plugins-phone-06-plugin-panel.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/plugin-panel-ui.effect.test.ts",
+          "test": "over 40 nodes each group folds to a count with an expander; the diagram frame starts on its readable source"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/plugins-desktop-08-anatomy-diagram.png",
+          "phone": "apps/web/artifacts/plugins-phone-08-anatomy-diagram.png"
         }
       ]
     }

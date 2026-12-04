@@ -155,6 +155,14 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* Effect.promise(() => page.locator('#plugin-panel [data-plugin-tab="contributions"]').click())
             yield* seeText(page, '#plugin-panel [data-plugin-section="ui"]', 'thread.row.badges')
             yield* shoot('06-plugin-panel')
+            // No screenshots: the Overview draws the generated anatomy, and the same graph as a diagram on its toggle.
+            yield* Effect.promise(() => page.locator('#plugin-panel [data-plugin-tab="overview"]').click())
+            yield* seeText(page, '#plugin-anatomy [data-anatomy-column="needs"]', 'threads')
+            yield* shoot('07-anatomy')
+            yield* Effect.promise(() => page.locator('#plugin-anatomy-diagram').click())
+            yield* seeAttached(page, '#plugin-anatomy iframe[data-anatomy-mermaid]')
+            yield* Effect.promise(() => page.frameLocator('#plugin-anatomy iframe').locator('svg').waitFor({ timeout: 0 }))
+            yield* shoot('08-anatomy-diagram')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

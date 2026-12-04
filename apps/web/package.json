@@ -88,7 +88,6 @@
     "@maocode/webmcp": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",
     "effect": "catalog:",
-    "pele": "1.8.0",
     "yjs": "13.6.33",
     "yumcss": "catalog:"
   },

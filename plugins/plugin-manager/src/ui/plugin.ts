@@ -1,8 +1,9 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, IslandParams, type IslandModule } from '@maocode/web-plugin'
+import { MermaidDiagram, MermaidDocument } from '@maocode/web-plugin/diagram-frame'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { settingsNote } from '@maocode/web-plugin/design'
@@ -11,6 +12,7 @@ import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { settingsCategoryTitles } from '@maocode/runtime-contracts/settings-category'
 import { Effect, Schema } from 'effect'
 import { PluginAnatomy, PluginDetail, pluginsAnatomy, pluginsInfo } from '../contracts.ts'
+import { type AnatomyColumn, AnatomyCard } from './anatomy-card.ts'
 
 /**
  * One plugin as a dock panel (VS Code's extension editor, JetBrains' plugin details): a header with its name, version,
@@ -28,6 +30,10 @@ export const PluginPanelMessage = UiSchema.TaggedEnum({
   Retried: {},
   ChoseTab: { tab: PluginTab },
   ClickedEditSettings: {},
+  /** The Anatomy card's Diagram toggle: the same graph as a mermaid flowchart. */
+  ToggledDiagram: {},
+  /** A folded group of the Anatomy card opened, or closed again. */
+  ToggledGroup: { group: Schema.String },
 })
 export type PluginPanelMessage = typeof PluginPanelMessage.Type
 
@@ -59,6 +65,9 @@ const PluginPanelModel = Schema.Struct({
   detail: Schema.NullOr(PluginDetail),
   anatomy: Schema.NullOr(PluginAnatomy),
   error: Schema.String,
+  diagram: Schema.Boolean,
+  /** The folded groups a person opened. */
+  opened: Schema.Array(Schema.String),
 })
 type PluginPanelModel = typeof PluginPanelModel.Type
 
@@ -109,6 +118,44 @@ const styles = {
   mono: css.class({ fontFamily: 'mono', fontSize: 'xs' }),
   muted: css.class({ color: 'fg-muted' }),
   tabs: css.class({ overflowX: 'auto', maxWidth: '100%' }),
+  // Three columns needs → plugin → reaches; one under the other on a phone (plans/work/plugins-page.md §4.1).
+  card: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr)',
+    gap: 1.5,
+    padding: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
+  }),
+  column: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
+  columnTitle: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
+  core: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.75,
+    padding: 1,
+    borderRadius: 'md',
+    backgroundColor: 'bg-muted',
+  }),
+  coreName: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
+  group: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
+  groupTitle: css.class({ margin: 0, fontSize: 'xs', fontWeight: 'medium', color: 'fg-muted' }),
+  chips: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.25,
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+    overflowWrap: 'anywhere',
+  }),
+  cardHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }),
+  diagram: css.class({ display: 'block', width: '100%', height: '360px', borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg' }),
   body: css.class({ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }),
 }
 
@@ -127,6 +174,72 @@ const listSection = PluginPanelDef.fragment(
           ),
 )
 
+const columnTitles = { needs: 'Needs', plugin: '', reaches: 'Reaches' } satisfies Record<AnatomyColumn, string>
+
+const groupView = PluginPanelDef.fragment((h, model: PluginPanelModel, group: ReturnType<typeof AnatomyCard.groups>[number], folds: boolean) => {
+  const folded = folds && !model.opened.includes(group.id)
+  return h.div
+    .key(group.id)
+    .attr('data-anatomy-group', group.id)
+    .class(styles.group)
+    .children(
+      group.title === '' ? null : h.p.class(styles.groupTitle).children(group.title),
+      folds
+        ? h.button
+            .attr('type', 'button')
+            .attr('data-anatomy-expand', group.id)
+            .attr('aria-expanded', String(!folded))
+            .class(buttonClasses.ghostXs)
+            .on('click', () => PluginPanelMessage.ToggledGroup({ group: group.id }))
+            .children(`${group.items.length} ${group.noun}`)
+        : null,
+      folded ? null : h.ul.class(styles.chips).children(...group.items.map(item => h.li.key(item).children(item))),
+    )
+})
+
+/** The generated picture of a plugin (§4.1): needs → plugin → reaches, or the same graph as a mermaid flowchart. */
+const anatomyView = PluginPanelDef.fragment((h, model: PluginPanelModel, anatomy: PluginAnatomy) => {
+  const groups = AnatomyCard.groups(anatomy)
+  const folds = AnatomyCard.folds(anatomy)
+  const column = (id: AnatomyColumn) =>
+    h.div
+      .attr('data-anatomy-column', id)
+      .class(id === 'plugin' ? `${styles.column} ${styles.core}` : styles.column)
+      .children(
+        id === 'plugin' ? h.p.class(styles.coreName).children(anatomy.name) : h.p.class(styles.columnTitle).children(columnTitles[id]),
+        ...groups.filter(group => group.column === id).map(group => groupView(h, model, group, folds)),
+      )
+  const source = AnatomyCard.mermaid(anatomy)
+  return h.section
+    .attr('id', 'plugin-anatomy')
+    .class(styles.section)
+    .children(
+      h.div.class(styles.cardHead).children(
+        h.h2.class(styles.sectionTitle).children('Anatomy'),
+        AnatomyCard.diagramOffered(anatomy)
+          ? h.button
+              .attr('type', 'button')
+              .attr('id', 'plugin-anatomy-diagram')
+              .attr('aria-pressed', String(model.diagram))
+              .class(buttonClasses.ghostSm)
+              .on('click', () => PluginPanelMessage.ToggledDiagram())
+              .children('Diagram')
+          : null,
+      ),
+      model.diagram && AnatomyCard.diagramOffered(anatomy)
+        ? h.iframe
+            .key(`mermaid:${source}`)
+            .attr('aria-label', `${anatomy.name} anatomy`)
+            .attr('sandbox', '')
+            .attr('referrerpolicy', 'no-referrer')
+            .attr('data-anatomy-mermaid', '')
+            .attr('srcdoc', MermaidDocument.code(source))
+            .class(styles.diagram)
+            .onMount(MermaidDiagram({ source }).pipe(Mount.map(() => Component.noop)))
+        : h.div.attr('data-anatomy', '').class(styles.card).children(column('needs'), column('plugin'), column('reaches')),
+    )
+})
+
 const overviewView = PluginPanelDef.fragment((h, _model: PluginPanelModel, detail: PluginDetail, anatomy: PluginAnatomy) => {
   const facts: ReadonlyArray<readonly [string, string]> = [
     ['Status', statusWords[detail.status]],
@@ -142,6 +255,7 @@ const overviewView = PluginPanelDef.fragment((h, _model: PluginPanelModel, detai
       h.dl.class(styles.facts).children(...facts.flatMap(([term, value]) => [h.dt.children(term), h.dd.children(value)])),
       ...detail.missing.map(requirement => PanelParts.error(h, { message: `Needs ${requirement.id}`, recovery: requirement.fix })),
       ...detail.diagnostics.map(line => h.p.class(panelClasses.error).children(line)),
+      anatomyView(h, _model, anatomy),
     )
 })
 
@@ -217,7 +331,7 @@ const tabView = PluginPanelDef.fragment((h, model: PluginPanelModel, detail: Plu
 })
 
 export const PluginPanelNoDeps = PluginPanelDef.make({
-  init: $ => $.set({ tab: 'overview', detail: null, anatomy: null, error: '' }).run(LoadPlugin.make()),
+  init: $ => $.set({ tab: 'overview', detail: null, anatomy: null, error: '', diagram: false, opened: [] }).run(LoadPlugin.make()),
   update: {
     Loaded: ($, { detail, anatomy }) => {
       const tab = tabsOf(detail, anatomy).includes($.model.tab) ? $.model.tab : 'overview'
@@ -226,6 +340,9 @@ export const PluginPanelNoDeps = PluginPanelDef.make({
     Failed: ($, { message }) => $.evolve({ error: message }),
     Retried: $ => $.evolve({ error: '' }).run(LoadPlugin.make()),
     ChoseTab: ($, { tab }) => $.evolve({ tab }),
+    ToggledDiagram: $ => $.evolve({ diagram: !$.model.diagram }),
+    ToggledGroup: ($, { group }) =>
+      $.evolve({ opened: $.model.opened.includes(group) ? $.model.opened.filter(each => each !== group) : [...$.model.opened, group] }),
     ClickedEditSettings: $ =>
       $.model.detail === null ? $ : $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: `config:${$.model.detail.id}` } })),
   },

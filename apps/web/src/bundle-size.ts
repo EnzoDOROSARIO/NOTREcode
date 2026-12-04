@@ -557,7 +557,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * marks themselves are stylesheet masks. Tried first: rounding the long mask paths (no entry change: the masks are not
  * in the entry's JS). Not tried: a lazy mark for the chip, which would draw it a frame late.
  */
-export const webBudgets = { entryGzipBytes: 58_960, initialGzipBytes: 315_850 } as const
+/*
+ * Initial +40 B (314 080 → 314 120 on main) on 2026-12-04 for one Mermaid frame shared by the chat and plugin panels (golden rule 15):
+ * measured 314 058 → 314 090 B gz on this Mac. The renderer and the frame stay lazy (`@maocode/web-plugin/diagram-frame`,
+ * a 965 B gz shared chunk); what grew is the preload list of the views that import it (entry +7, thread view +23). Tried
+ * first: a page-named renderer hook in the entry (314 190), the hook named from the first plugin island (314 119), and
+ * the frame grouped with the markdown parser (315 274: the group joined the initial chunks).
+ */
+export const webBudgets = { entryGzipBytes: 58_960, initialGzipBytes: 315_890 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
