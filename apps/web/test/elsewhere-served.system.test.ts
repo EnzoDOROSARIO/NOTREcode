@@ -104,13 +104,33 @@ const shown = (page: Page, selector: string) => Effect.promise(() => page.locato
 const count = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).count())
 const textOf = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().innerText())
 
-/** The palette action that opens a registered island's panel, by its own title. */
-const palette = (page: Page, query: string) =>
+/**
+ * The palette action that opens a registered island's panel, by its own title. A row's text is its label plus the key
+ * caps the palette prints at its far end (`[data-row-keys]`, `aria-hidden`), so the label is read without them. Bounded,
+ * and it lists what it did show: a stale label fails in seconds instead of stalling to the test's own deadline.
+ */
+const palette = (page: Page, label: string) =>
   Effect.promise(async () => {
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
-    await page.fill('#palette-input', query)
+    await page.fill('#palette-input', label)
     // The active row, not the palette: the unfiltered list also holds rows, and Enter runs whichever row is active.
-    await page.locator('#palette [role="option"][aria-selected="true"]', { hasText: new RegExp(`^${query}$`, 'iu') }).waitFor({ timeout: 0 })
+    await page
+      .waitForFunction(
+        expected => {
+          const row = document.querySelector('#palette [role="option"][aria-selected="true"]')
+          if (row === null) return false
+          const copy = row.cloneNode(true)
+          if (!(copy instanceof Element)) return false
+          for (const caps of copy.querySelectorAll('[data-row-keys]')) caps.remove()
+          return (copy.textContent ?? '').replace(/\s+/gu, ' ').trim() === expected
+        },
+        label,
+        { timeout: 10_000 },
+      )
+      .catch(async (error: Error) => {
+        const listed = await page.locator('#palette [role="option"]').allInnerTexts()
+        throw new Error(`the palette made no row "${label}" active; it listed: ${listed.join(' | ')} (${error.message})`)
+      })
     await page.press('#palette-input', 'Enter')
   })
 
