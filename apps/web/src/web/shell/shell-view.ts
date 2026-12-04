@@ -422,6 +422,7 @@ export const makeShellView = (options: ShellViewOptions) => {
     if (!model.picker.open) return h.div.key('picker:closed').attr('hidden', '')
     return h.div
       .key('picker:open')
+      .class(shellStyles.pickerIsland)
       .attr('data-picker-island', '')
       .children(
         PickerChild(h, {

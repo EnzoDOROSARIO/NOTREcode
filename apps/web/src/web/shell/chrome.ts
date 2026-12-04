@@ -176,6 +176,8 @@ export const shellStyles = {
   }),
   /** The chip's box in the composer row: the picker it opens is positioned on the card, not on this. */
   chipHost: css.class({ display: 'contents' }),
+  /** The open picker's island: out of the row's flow, so opening it adds no gap and moves no chip (owner round 17). */
+  pickerIsland: css.class({ position: 'absolute', width: 0, height: 0 }),
   chipLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg', paneTight: { display: 'none' } }),
   // The short name a tight pane draws instead: whole up to about twelve letters, never cut to one.
   chipShort: css.class({

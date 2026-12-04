@@ -86,5 +86,46 @@ describe('web: one popover contract', () => {
       // Justified: one dev process and Chromium.
       90_000,
     )
+
+    it.effect(
+      'the model picker focuses its search, moves nothing, and closes on its chip, a press outside or Escape',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors, paths } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          const page = yield* open(desktop)
+          // The chip and the card stay where they were (r17-img3, r17-img4); the page's own late loads may still move
+          // the row down, so the check is across the row.
+          yield* seeVisible(page, '#onboarding', 15_000)
+          const chipBefore = yield* box(page, '#model-chip')
+          const cardBefore = yield* box(page, '[data-part="composer-card"]')
+          yield* clickAt(page, '#model-chip')
+          yield* seeVisible(page, '#model-picker')
+          yield* seeFocusOn(page, '#picker-search', 'the search has the focus')
+          const chipAfter = yield* box(page, '#model-chip')
+          assert.deepStrictEqual([chipAfter.x, chipAfter.width], [chipBefore.x, chipBefore.width], 'opening the picker moves no chip')
+          const cardAfter = yield* box(page, '[data-part="composer-card"]')
+          assert.deepStrictEqual(
+            [cardAfter.x, cardAfter.width, cardAfter.height],
+            [cardBefore.x, cardBefore.width, cardBefore.height],
+            'opening the picker moves no card',
+          )
+          yield* paths.shoot(page, 'popovers-r17/desktop-02-picker.png')
+          // A press on the chip closes it (r17-img5), as does one outside; Escape gives the focus back to the chip.
+          yield* clickAt(page, '#model-chip')
+          yield* seeHidden(page, '#model-picker', 'the chip closes the picker')
+          yield* clickAt(page, '#model-chip')
+          yield* seeFocusIn(page, '#model-picker', 'the picker opens again')
+          yield* pressOutside(page)
+          yield* seeHidden(page, '#model-picker', 'a press outside closes the picker')
+          yield* clickAt(page, '#model-chip')
+          yield* seeFocusIn(page, '#model-picker', 'the picker opens a third time')
+          yield* Effect.promise(() => page.keyboard.press('Escape'))
+          yield* seeHidden(page, '#model-picker', 'Escape closes the picker')
+          yield* seeFocusOn(page, '#model-chip', 'Escape gives the focus back to the chip')
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: one dev process and Chromium.
+      90_000,
+    )
   })
 })
