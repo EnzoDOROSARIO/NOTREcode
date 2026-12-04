@@ -52,6 +52,7 @@ import { SettingsSectionsPart } from './settings-sections-part.ts'
 import { TabMenu } from './tab-menu.ts'
 import { type ShellBodyRequirements, type ShellRegistry, shellKinds, shellSlots, slotOverflow } from './shell-layout.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
+import { modelShortName } from './model-short-name.ts'
 import { ShellRead } from './shell-read.ts'
 import { sidebarView } from './sidebar.ts'
 import { type ThreadPanelModel, ThreadPanelPart } from './thread/thread-panel-part.ts'
@@ -301,6 +302,8 @@ export const makeShellView = (options: ShellViewOptions) => {
               // DSH's chip: the maker's mark before the model's name.
               providerIcon(h, { agent: threadView.agent.id, provider: '', model: shownModel }),
               h.span.class(shellStyles.chipLabel).attr('data-part', 'chip-label').children(chipLabel),
+              // A tight pane swaps in the short name, whole (`paneTight`): the mark and a name, never one letter.
+              h.span.class(shellStyles.chipShort).attr('data-part', 'chip-short').children(modelShortName(chipLabel)),
               ...(threadView.effort === '' ? [] : [h.span.class(shellStyles.chipEffort).children(`· ${effortLabel(threadView.effort)}`)]),
               h.i.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
             ),

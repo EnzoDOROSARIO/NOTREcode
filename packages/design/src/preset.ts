@@ -176,6 +176,8 @@ export const maocodePreset = define.preset(
        */
       paneNarrow: '@container (inline-size < 28rem)',
       paneCompact: '@container (inline-size < 42rem)',
+      /** A thread pane too tight for the composer's whole row: the folder chip folds into ⋯, the model chip shortens. */
+      paneTight: '@container (inline-size < 22rem)',
       /** A pointer that cannot hover: hover-revealed controls stay visible. */
       touch: '@media (hover: none)',
     },

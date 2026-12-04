@@ -9,6 +9,7 @@ import { iconMasks, isMask } from '@maocode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { composerRequest } from './composer-requests.ts'
+import { folderMask } from './folder-mask.ts'
 
 /**
  * DSH's more-actions menu beside the composer's model (owner round 5, r5-img7): the actions a thread's plugins offer
@@ -27,17 +28,41 @@ const Entry = Schema.Struct({
 })
 type Entry = typeof Entry.Type
 
-const MoreProps = Schema.Struct({ id: Schema.String, threadId: Schema.String })
+/** `folderId`: the composer's folder picker, which a tight pane folds into this menu. */
+const MoreProps = Schema.Struct({ id: Schema.String, threadId: Schema.String, folderId: Schema.String })
+
+/** The folder chip this menu stands in for while a tight pane hides it: its name, and whether it can still be chosen. */
+const FoldedFolder = Schema.Struct({ name: Schema.String, choosable: Schema.Boolean })
 
 const MoreMessage = UiSchema.TaggedEnum({
   Toggled: { open: Schema.Boolean },
   Loaded: { entries: Schema.Array(Entry) },
+  Folded: { folder: Schema.NullOr(FoldedFolder) },
   Picked: { value: Schema.String },
   Ran: { error: Schema.String },
 })
 
 /** The page's own entry, after the plugins': the last message you sent, back in the box. */
 const reuse = 'page:reuse'
+/** The folder chip, folded into this menu by a tight pane (`paneTight`). */
+const folderEntry = 'page:folder'
+
+/**
+ * Whether the composer this menu sits in shows its folder chip: the container query (`paneTight`) decides on screen,
+ * and the menu reads that once as it opens, so the two never disagree.
+ */
+const ReadFolder = Command.make('composer-more/ReadFolder', { args: { menuId: Schema.String } }, ({ menuId }) =>
+  Effect.sync(() => {
+    const chip = document.getElementById(menuId)?.closest('[data-part="composer-card"]')?.querySelector<HTMLElement>('[data-project-chip]')
+    if (chip === null || chip === undefined || chip.checkVisibility({ visibilityProperty: true })) return MoreMessage.Folded({ folder: null })
+    return MoreMessage.Folded({ folder: { name: chip.textContent.trim(), choosable: chip.tagName === 'BUTTON' } })
+  }),
+)
+
+/** The folded chip's entry: its picker opens where the chip sits, as a press on the chip would. */
+const OpenFolder = Command.make('composer-more/OpenFolder', { args: { pickerId: Schema.String } }, ({ pickerId }) =>
+  Effect.sync(() => (composerRequest({ _tag: 'OpenFolder', pickerId }), MoreMessage.Ran({ error: '' }))),
+)
 
 const entryOf = (command: ComposerCommand): Entry => ({
   id: command.id,
@@ -128,7 +153,7 @@ const styles = {
 const MoreDef = Html.component({
   name: 'ComposerMore',
   props: MoreProps,
-  model: Schema.Struct({ open: Schema.Boolean, entries: Schema.Array(Entry), error: Schema.String }),
+  model: Schema.Struct({ open: Schema.Boolean, entries: Schema.Array(Entry), error: Schema.String, folder: Schema.NullOr(FoldedFolder) }),
   message: MoreMessage,
 })
 
@@ -136,12 +161,19 @@ const MoreDef = Html.component({
 const sectionOrder = ['thread', 'commands', 'mcp']
 
 const ComposerMoreNoDeps = MoreDef.make({
-  init: $ => $.set({ open: false, entries: [], error: '' }),
+  init: $ => $.set({ open: false, entries: [], error: '', folder: null }),
   update: {
-    Toggled: ($, { open }) => (open ? $.evolve({ open, error: '' }).run(LoadEntries.make()) : $.evolve({ open })),
+    Toggled: ($, { open }) =>
+      open
+        ? $.evolve({ open, error: '' })
+            .run(LoadEntries.make())
+            .run(ReadFolder.make({ menuId: $.props.id }))
+        : $.evolve({ open }),
     Loaded: ($, { entries }) => $.evolve({ entries }),
+    Folded: ($, { folder }) => $.evolve({ folder }),
     Picked: ($, { value }) => {
       const closed = $.evolve({ open: false })
+      if (value === folderEntry) return $.model.folder?.choosable === true ? closed.run(OpenFolder.make({ pickerId: $.props.folderId })) : closed
       if (value === reuse) return closed.run(RunEntry.make({ run: { _tag: 'Page', command: 'page.composer.reuse', input: {} }, threadId: $.props.threadId }))
       const entry = $.model.entries.find(each => each.id === value)
       return entry === undefined ? closed : closed.run(RunEntry.make({ run: entry.run, threadId: $.props.threadId }))
@@ -152,9 +184,14 @@ const ComposerMoreNoDeps = MoreDef.make({
     const usable = model.entries
       .filter(entry => h.props.threadId !== '' || !entry.needsThread)
       .toSorted((a, b) => sectionOrder.indexOf(a.section) - sectionOrder.indexOf(b.section))
-    const pageEntries = h.props.threadId === '' ? [] : [{ value: reuse, label: 'Reuse your last message', icon: 'copy' }]
-    const items = [...usable.map(entry => ({ value: entry.id, label: entry.title })), ...pageEntries.map(entry => ({ value: entry.value, label: entry.label }))]
-    const iconOf = (name: string) => (isMask(name) ? iconMasks[name] : iconMasks.dots)
+    const folder =
+      model.folder === null ? [] : [{ value: folderEntry, label: `Folder: ${model.folder.name}`, icon: 'folder', disabled: !model.folder.choosable }]
+    const pageEntries = [...folder, ...(h.props.threadId === '' ? [] : [{ value: reuse, label: 'Reuse your last message', icon: 'copy', disabled: false }])]
+    const items = [
+      ...usable.map(entry => ({ value: entry.id, label: entry.title })),
+      ...pageEntries.map(entry => ({ value: entry.value, label: entry.label, disabled: entry.disabled })),
+    ]
+    const iconOf = (name: string) => (name === 'folder' ? folderMask : isMask(name) ? iconMasks[name] : iconMasks.dots)
     return Menu(h, {
       key: 'composer-more',
       props: { open: model.open, id: `${h.props.id}-menu`, items, side: 'top', align: 'end' },

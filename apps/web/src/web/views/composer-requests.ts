@@ -11,6 +11,8 @@ export type ComposerRequest =
   | { readonly _tag: 'OpenCommands'; readonly menuId: string }
   | { readonly _tag: 'RunPage'; readonly command: PaletteCommand }
   | { readonly _tag: 'Ran'; readonly threadId: string; readonly operation: string }
+  /** ⋯'s folded folder chip: the folder picker named `pickerId` opens. */
+  | { readonly _tag: 'OpenFolder'; readonly pickerId: string }
 
 const listeners = new Set<(request: ComposerRequest) => void>()
 

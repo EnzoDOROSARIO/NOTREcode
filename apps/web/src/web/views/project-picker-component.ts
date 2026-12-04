@@ -1,11 +1,13 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
 import { BrowsedFolder, KnownProject, projectsAdd, projectsBrowse, projectsList } from '@maocode/threads/projects'
 import { threadsGet } from '@maocode/threads/contracts'
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, Stream } from 'effect'
 import { classes, phoneTargets, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
+import { composerRequests } from './composer-requests.ts'
+import { folderMask } from './folder-mask.ts'
 import { describeError } from '../errors.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
@@ -156,19 +158,6 @@ export class AddProject extends Command.Service<AddProject>()('project-picker/Ad
   )
 }
 
-/** The folder glyph, kept with the picker: the page's entry chunk never draws it. */
-const folderMask = css.class({
-  display: 'inline-flex',
-  flex: 'none',
-  width: '16px',
-  height: '16px',
-  backgroundColor: 'currentColor',
-  maskRepeat: 'no-repeat',
-  maskPosition: 'center',
-  maskSize: 'contain',
-  maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/%3E%3C/svg%3E")`,
-})
-
 const styles = {
   chip: css.class({
     display: 'inline-flex',
@@ -197,6 +186,8 @@ const styles = {
     overflow: 'visible',
     outline: 'none',
     zIndex: 30,
+    // A tight pane hides the chip it anchors to (`paneTight`, folded into ⋯): the popup it opens still shows.
+    visibility: 'visible',
     '&:not([style*="--anchor-width"])': { opacity: 0, pointerEvents: 'none' },
   }),
   popup: css.class({
@@ -367,6 +358,17 @@ export const ProjectPickerNoDeps = PickerDef.make({
     // The chip names the server's own folder before it is ever opened.
     return $.props.mode === 'choose' ? base.run(LoadProjects.make()) : base
   },
+  // ⋯'s folded folder entry (a tight pane) opens this picker where its hidden chip sits.
+  subscriptions: $ => [
+    $.props.mode === 'choose' && $.props.threadId === ''
+      ? Subscription.make('folded', $.props.id, id =>
+          composerRequests.pipe(
+            Stream.filter(request => request._tag === 'OpenFolder' && request.pickerId === id),
+            Stream.map(() => PickerMessage.Toggled({ open: true })),
+          ),
+        )
+      : false,
+  ],
   update: {
     Toggled: ($, { open }) => {
       if (!open) return $.evolve({ open })

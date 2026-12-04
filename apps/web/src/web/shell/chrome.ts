@@ -176,8 +176,21 @@ export const shellStyles = {
   }),
   /** The chip's box in the composer row: the picker it opens is positioned on the card, not on this. */
   chipHost: css.class({ display: 'contents' }),
-  chipLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
-  chipEffort: css.class({ flex: 'none', whiteSpace: 'nowrap' }),
+  chipLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg', paneTight: { display: 'none' } }),
+  // The short name a tight pane draws instead: whole up to about twelve letters, never cut to one.
+  chipShort: css.class({
+    display: 'none',
+    // The start group's chips give way first (they scroll); inside the chip's 112 px it shrinks to six letters, never one.
+    flex: '0 1 auto',
+    minWidth: '6ch',
+    maxWidth: '12ch',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    color: 'fg',
+    paneTight: { display: 'block' },
+  }),
+  chipEffort: css.class({ flex: 'none', whiteSpace: 'nowrap', paneTight: { display: 'none' } }),
   /** A view drawn on the shared panel page (`@maocode/web-plugin/panel`) owns its inset, so the host adds none. */
   panelPadding: css.class({
     boxSizing: 'border-box',

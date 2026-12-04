@@ -525,9 +525,6 @@ const styles = {
     paddingTop: 0.5,
     paddingBottom: 1,
     paddingInline: 1,
-    // A pane narrower than a phone (a sidebar, a stacked half; a phone keeps its one row) puts the model, the ring and Send
-    // on their own row under the start group.
-    '@container (inline-size < 22rem)': { flexWrap: 'wrap', rowGap: 0.5 },
   }),
   // The start group gives way first: on a phone it scrolls sideways under the model chip, the ring and Send.
   // DSH's back-to-bottom (owner round 5): a 36 px round button floating above the stack's right edge, in line with the
@@ -572,9 +569,9 @@ const styles = {
     minWidth: 0,
     overflowX: 'auto',
     scrollbarWidth: 'none',
-    '@container (inline-size < 22rem)': { flexBasis: '100%' },
   }),
-  // In a pane as narrow as a sidebar the model chip gives way too (its name ellipsises), so Send stays in the card.
+  // A pane narrower than a phone (a sidebar, a stacked half) keeps one row: the folder chip folds into ⋯ and the model
+  // chip draws its short name (`paneTight`), so Send stays in the card.
   barEnd: css.class({
     display: 'flex',
     flex: 'none',
@@ -582,7 +579,13 @@ const styles = {
     gap: 1,
     marginLeft: 'auto',
     phone: { gap: 0.5 },
-    '@container (inline-size < 22rem)': { flex: '0 1 auto', minWidth: 0, gap: 0.5 },
+    paneTight: { flex: '0 1 auto', minWidth: 0, gap: 0.5 },
+  }),
+  // The folder chip's seat (`core:folder`): a tight pane folds it into ⋯ (`composer-more-component.ts`). It stays laid
+  // out at the card's start, unseen and out of the tab order, so the picker ⋯ opens still has its anchor there.
+  folderSeat: css.class({
+    display: 'contents',
+    paneTight: { display: 'block', position: 'absolute', left: 0, bottom: 0, visibility: 'hidden', pointerEvents: 'none' },
   }),
 }
 
@@ -820,18 +823,22 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                           'core:attach': () => contextView(h, { panel: inputs.panel, part: 'plus', wrap: inputs.wrap }),
                           'core:plan': () => contextView(h, { panel: inputs.panel, part: 'plan', wrap: inputs.wrap }),
                           'core:folder': () =>
-                            h.span.key(`folder:${inputs.panel}:${model.threadView.threadId}`).children(
-                              ProjectPicker(h, {
-                                key: `folder:${inputs.panel}:${model.threadView.threadId}`,
-                                props: {
-                                  id: scopedId('thread-folder'),
-                                  mode: 'choose',
-                                  project: model.threadView.project,
-                                  threadId: model.threadView.threadId,
-                                },
-                                onEmit: event => (event._tag === 'Chose' ? toThreadView(ThreadViewMessage.ChoseFolder({ project: event.project })) : undefined),
-                              }),
-                            ),
+                            h.span
+                              .key(`folder:${inputs.panel}:${model.threadView.threadId}`)
+                              .class(styles.folderSeat)
+                              .children(
+                                ProjectPicker(h, {
+                                  key: `folder:${inputs.panel}:${model.threadView.threadId}`,
+                                  props: {
+                                    id: scopedId('thread-folder'),
+                                    mode: 'choose',
+                                    project: model.threadView.project,
+                                    threadId: model.threadView.threadId,
+                                  },
+                                  onEmit: event =>
+                                    event._tag === 'Chose' ? toThreadView(ThreadViewMessage.ChoseFolder({ project: event.project })) : undefined,
+                                }),
+                              ),
                         }),
                       ),
                       h.div.class(classes(styles.barEnd, phoneTargets)).children(
@@ -840,7 +847,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                           'core:more': () =>
                             ComposerMore(h, {
                               key: `more:${inputs.panel}`,
-                              props: { id: scopedId('composer-more'), threadId: model.threadView.threadId },
+                              props: { id: scopedId('composer-more'), threadId: model.threadView.threadId, folderId: scopedId('thread-folder') },
                             }),
                           'core:model': () => inputs.model(),
                           'core:running': () => runningView(h, model),

@@ -12,6 +12,8 @@ import { fill, openSession, openSettings, platform, press, seeText, seeVisible, 
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
+/** A pane under 22rem (352 px): the smallest phones, and a thread docked in a sidebar on a desk. */
+const tight: Viewport = { name: 'tight', width: 340, height: 740, touch: true }
 
 const fontSizeOf = (page: Page, selector: string) =>
   Effect.promise(() =>
@@ -20,6 +22,8 @@ const fontSizeOf = (page: Page, selector: string) =>
       .first()
       .evaluate(element => getComputedStyle(element).fontSize),
   )
+
+const shown = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().isVisible())
 
 const prepare = (paths: { readonly artifacts: string }) =>
   globalThis.process?.env.MAOCODE_SCREENSHOTS === '1'
@@ -72,6 +76,58 @@ describe('web: owner round 13, the four small answers', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
       // Justified: one dev process and one Chromium, a turn, a Settings save and a second page.
+      120_000,
+    )
+
+    it.effect(
+      'a pane under 22rem folds the folder chip into ⋯ and keeps the model chip’s icon with a short name',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession('[]')
+          yield* prepare(paths)
+          const wide = yield* open(desktop)
+          yield* seeVisible(wide, '[data-project-chip]', 20_000)
+          yield* Effect.promise(() => wide.locator('[id$="composer-more"]').first().click())
+          yield* seeVisible(wide, '[data-composer-more]')
+          assert.strictEqual(yield* Effect.promise(() => wide.locator('[data-more-entry="page:folder"]').count()), 0, 'a wide pane keeps its chip')
+          yield* Effect.promise(() => wide.keyboard.press('Escape'))
+
+          for (const [viewport, name] of [
+            [tight, 'tight'],
+            [phone, 'phone'],
+          ] as const) {
+            const page = yield* open(viewport)
+            yield* seeVisible(page, '[data-part="composer-bar"]', 20_000)
+            yield* Effect.promise(() => page.locator('[data-project-chip]').first().waitFor({ state: 'attached', timeout: 20_000 }))
+            const folded = !(yield* shown(page, '[data-project-chip]'))
+            assert.strictEqual(folded, viewport === tight, `${name}: the folder chip folds only under 22rem`)
+            const label = yield* Effect.promise(() => page.locator('[data-part="chip-short"]').first().isVisible())
+            assert.strictEqual(label, viewport === tight, `${name}: the short name swaps in only under 22rem`)
+            if (viewport === tight) {
+              const short = yield* Effect.promise(() => page.locator('[data-part="chip-short"]').first().innerText())
+              assert.isAtLeast(short.replace('…', '').length, 2, `the model chip keeps a name, not one letter (${short})`)
+              const bar = yield* Effect.promise(() => page.locator('[data-part="composer-bar"]').first().boundingBox())
+              assert.isAtMost(bar?.height ?? 0, 56, 'one row: Send stays beside the model')
+            }
+            yield* paths.shoot(page, `small-r13/composer-${name}-01-bar.png`)
+            if (viewport !== tight) continue
+            yield* Effect.promise(() => page.locator('[id$="composer-more"]').first().click())
+            yield* seeVisible(page, '[data-more-entry="page:folder"]')
+            yield* paths.shoot(page, `small-r13/composer-${name}-02-menu.png`)
+            const short = yield* Effect.promise(() =>
+              page
+                .locator('[data-part="chip-short"]')
+                .first()
+                .evaluate(element => element.scrollWidth <= element.clientWidth),
+            )
+            assert.isTrue(short, 'the short name is drawn whole beside the plugins’ chips')
+            yield* Effect.promise(() => page.locator('[data-more-entry="page:folder"]').click())
+            yield* seeVisible(page, '[data-project-picker="choose"]')
+            yield* paths.shoot(page, `small-r13/composer-${name}-03-folder.png`)
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }),
+      // Justified: one dev process and one Chromium, three viewports.
       120_000,
     )
 

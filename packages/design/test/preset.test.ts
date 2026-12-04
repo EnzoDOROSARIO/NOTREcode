@@ -163,6 +163,7 @@ describe('@maocode/design preset', () => {
     const thresholds = [
       ['paneNarrow', 28],
       ['paneCompact', 42],
+      ['paneTight', 22],
     ] as const
     const generated = (name: (typeof thresholds)[number][0]) =>
       createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate([css.raw({ [name]: { padding: '8px' } })])

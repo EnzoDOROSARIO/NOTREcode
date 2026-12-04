@@ -434,8 +434,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * acts on to `<html data-focused-thread>` on each update, and the layout handing each body its panel id
  * (`IslandInstance`). Tried first, measured: a publisher module with listeners (+127), the same on an `EventTarget`
  * (+124), a write only on change (+108); the reader (`FocusedThread`) loads with the views that follow it.
+ *
+ * Entry 57 700 → 57 850 and initial 359 500 → 359 850 for R13-K: the model chip's short name in a tight pane (the
+ * helper and its span sit in the shell's entry), the conversation's `web.fontSize` follower and the composer's folded
+ * folder seat (the thread view and panel, first frame). Measured with `node apps/web/src/bundle-size.ts` on this Mac
+ * (Node 24): main 57 602 / 359 419, with R13-K 57 735 / 359 766 B gz. Tried first: the short name as one regex (−4 B);
+ * the chip, the fold and the follower draw on the first frame, so none of them can load lazily.
  */
-export const webBudgets = { entryGzipBytes: 57_700, initialGzipBytes: 359_500 } as const
+export const webBudgets = { entryGzipBytes: 57_850, initialGzipBytes: 359_850 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
