@@ -156,6 +156,7 @@ describe('server profile over loopback', () => {
              * is a review event, not something the sweep may absorb by reading `adminOperations` back at run time.
              */
             const carveOut = [
+              'artifacts.reveal',
               'events.recent',
               'improve.apply',
               'improve.dismiss',
