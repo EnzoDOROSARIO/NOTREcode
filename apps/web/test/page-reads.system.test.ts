@@ -104,6 +104,14 @@ describe('webmcp page reads: what the page shows, read back as bounded data', ()
             assert.notInclude(JSON.stringify(errors), pairing, 'a read never copies the pairing id')
 
             // Completion is an event: a quiet page answers `waited: false`, and a later update answers `waited: true`.
+            // The tab pairs on load, so the reads above can run inside the layout's debounced save (400 ms after the
+            // load's last layout change), whose `Saved` is a real render (`data-wb-saved`): wait for a quiet second first.
+            let settled = stateOf(yield* call('page.state')).renderRevision
+            for (let attempt = 0; attempt < 10; attempt++) {
+              const settling = Schema.decodeUnknownSync(Waited)((yield* call('page.wait', { renderRevision: settled, timeoutMs: 1_000 })).structuredContent)
+              if (!settling.waited) break
+              settled = settling.renderRevision
+            }
             const before = stateOf(yield* call('page.state'))
             const quiet = Schema.decodeUnknownSync(Waited)(
               (yield* call('page.wait', { renderRevision: before.renderRevision, timeoutMs: 200 })).structuredContent,
@@ -112,7 +120,6 @@ describe('webmcp page reads: what the page shows, read back as bounded data', ()
             assert.strictEqual(quiet.renderRevision, before.renderRevision)
             const created = yield* call('threads.create', { title: `Waited ${viewport.name}` })
             assert.isFalse(created.isError)
-            // The old field name still works for one release: a caller sending `after` waits the same way.
             const landed = Schema.decodeUnknownSync(Waited)(
               (yield* call('page.wait', { renderRevision: before.renderRevision, timeoutMs: 5_000 })).structuredContent,
             )
