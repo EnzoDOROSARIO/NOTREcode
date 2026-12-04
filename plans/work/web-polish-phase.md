@@ -32,7 +32,7 @@ phase". Written so any model can pick a slice and execute it without this conver
 | PP8 | Threads UI owned by the threads plugin, staged (a) list + new-thread page, (b) `thread-ui` | ○ | (b) after (a) |
 | PP9 | Narrow-dock quality pass for every panel | ○ | PP5 |
 | PP10 | Browser tests red on main | ○ (dsh executor running) | — |
-| PP11 | Inline HTML cards in the transcript and HTML previews in agent questions, plus the nudge that makes agents use them | ○ | — |
+| PP11 | Inline HTML cards in the transcript and HTML previews in agent questions, plus the nudge that makes agents use them | ◐ `r14-d` (cards existed; added theme + full screen, the nudge, question previews; open: live theme repaint, open in tab, copy HTML) | — |
 | PP12 | Composer ↑ recalls earlier messages (per-thread history) | ○ | — |
 
 ### PP1 — drag from anywhere (r14-img1, img2, img3)
