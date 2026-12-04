@@ -2,11 +2,11 @@
   "antislop(no-conditional-empty-object-spread)": 388,
   "antislop(no-known-value-widening)": 17,
   "antislop(no-runtime-typeof)": 6,
-  "antislop(no-unknown-parameters)": 41,
+  "antislop(no-unknown-parameters)": 40,
   "antislop(no-unknown-returns)": 1,
   "antislop(no-unsafe-dictionary-type)": 6,
   "effect-antislop(no-domain-effect-run)": 3,
-  "maocode(no-effect-gen-arrow)": 910,
-  "maocode(no-inline-schema-decode)": 74,
+  "maocode(no-effect-gen-arrow)": 907,
+  "maocode(no-inline-schema-decode)": 73,
   "maocode(no-wall-clock-in-tests)": 87
 }
