@@ -419,13 +419,13 @@ describe('Settings › Config on Effect UI', () => {
       const deprecated = info({
         key: 'x.poll',
         jsonSchema: jsonOf(Schema.Int),
-        deprecated: { since: '2026-11-01', removeAfter: '2027-03-01', replacement: 'runs.leaseMillis', reason: 'Leases replaced polling.' },
+        deprecated: { since: '2026-11-01', replacement: 'runs.leaseMillis', reason: 'Leases replaced polling.' },
       })
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
       s.resolve(LoadConfig, loaded({ infos: [deprecated], values: [setting({ key: 'x.poll', value: 1000 })] }))
         .click(Locator.attr('id', 'config-group-x'))
         .expect(Locator.attr('data-setting-deprecated', 'x.poll'))
-        .toHaveText('Deprecated since 2026-11-01, removed after 2027-03-01. Leases replaced polling. Use runs.leaseMillis instead.')
+        .toHaveText('Deprecated since 2026-11-01. Leases replaced polling. Use runs.leaseMillis instead.')
     }),
   )
 

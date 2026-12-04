@@ -228,10 +228,8 @@ export const configDiff = defineOperation({
   output: Schema.Struct({
     groups: Schema.Array(DiffGroup),
     count: Schema.Int,
-    /** Modified settings whose Schema field carries `maocode/deprecated`, and whether `removeAfter` has passed. */
-    stale: Schema.optionalKey(
-      Schema.Array(Schema.Struct({ key: Schema.String, plugin: Schema.String, deprecated: SettingDeprecation, removalPassed: Schema.Boolean })),
-    ),
+    /** Modified settings whose Schema field carries `maocode/deprecated`. */
+    stale: Schema.optionalKey(Schema.Array(Schema.Struct({ key: Schema.String, plugin: Schema.String, deprecated: SettingDeprecation }))),
   }),
   error: ReadErrors,
 })

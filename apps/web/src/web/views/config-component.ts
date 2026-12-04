@@ -485,11 +485,10 @@ const matches = (props: ConfigProps, setting: EffectiveSetting) => {
     .every(word => haystack.includes(word))
 }
 
-/** What a deprecated setting says: since when, when it goes away, why, and what to use instead. */
-const deprecationText = (deprecation: { readonly since: string; readonly removeAfter?: string; readonly replacement?: string; readonly reason: string }) =>
+/** What a deprecated setting says: since when, why, and what to use instead. */
+const deprecationText = (deprecation: { readonly since: string; readonly replacement?: string; readonly reason: string }) =>
   [
     `Deprecated since ${deprecation.since}`,
-    deprecation.removeAfter === undefined ? '' : `, removed after ${deprecation.removeAfter}`,
     `. ${deprecation.reason}`,
     deprecation.replacement === undefined ? '' : ` Use ${deprecation.replacement} instead.`,
   ].join('')

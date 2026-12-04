@@ -21,16 +21,14 @@ import {
 const builtins = withConfigBuiltin(builtinPlugins)
 const registry = SettingsCatalog.make({ builtins })
 
-/** A built-in whose config carries two deprecated fields: one past its removal date, one before it. */
+/** A built-in whose config carries two deprecated fields: one with a replacement, one without. */
 const deprecatedFixture = builtin({
   id: 'fixture-old',
   description: 'x',
   enabledByDefault: false,
   config: Schema.Struct({
-    oldKnob: Schema.optionalKey(
-      Schema.Int.annotate(deprecatedSetting({ since: '2020-01-01', removeAfter: '2021-01-01', replacement: 'fixture-old.newKnob', reason: 'renamed' })),
-    ),
-    soonKnob: Schema.optionalKey(Schema.Int.annotate(deprecatedSetting({ since: '2026-01-01', removeAfter: '2999-01-01', reason: 'going away' }))),
+    oldKnob: Schema.optionalKey(Schema.Int.annotate(deprecatedSetting({ since: '2020-01-01', replacement: 'fixture-old.newKnob', reason: 'renamed' }))),
+    soonKnob: Schema.optionalKey(Schema.Int.annotate(deprecatedSetting({ since: '2026-01-01', reason: 'going away' }))),
     newKnob: Schema.optionalKey(Schema.Int),
   }),
   plugins: () => [],
@@ -120,13 +118,11 @@ describe('settings registry', () => {
   it('reads maocode/deprecated from the config Schema: the annotated fields carry it, the others do not', () => {
     assert.deepStrictEqual(fixtureRegistry.byKey.get('fixture-old.oldKnob')?.info.deprecated, {
       since: '2020-01-01',
-      removeAfter: '2021-01-01',
       replacement: 'fixture-old.newKnob',
       reason: 'renamed',
     })
     assert.deepStrictEqual(fixtureRegistry.byKey.get('fixture-old.soonKnob')?.info.deprecated, {
       since: '2026-01-01',
-      removeAfter: '2999-01-01',
       reason: 'going away',
     })
     assert.isUndefined(fixtureRegistry.byKey.get('fixture-old.newKnob')?.info.deprecated)
@@ -277,23 +273,19 @@ describe('diff and search', () => {
     }),
   )
 
-  live('a deprecated setting the installation sets is stale: past its removal date or not, with the annotation', () =>
+  live('a deprecated setting the installation sets is stale, with the annotation', () =>
     Effect.gen(function* () {
       const fixture = yield* setup({
         registry: fixtureRegistry,
         installation: { plugins: { builtin: { 'fixture-old': { config: { oldKnob: 1, soonKnob: 2, newKnob: 3 } } } } },
       })
       const diff = yield* fixture.service.diff({})
-      assert.deepStrictEqual(
-        diff.stale?.map(stale => [stale.key, stale.plugin, stale.removalPassed]),
-        [
-          ['fixture-old.oldKnob', 'fixture-old', true],
-          ['fixture-old.soonKnob', 'fixture-old', false],
-        ],
-      )
+      assert.deepStrictEqual(diff.stale, [
+        { key: 'fixture-old.oldKnob', plugin: 'fixture-old', deprecated: { since: '2020-01-01', replacement: 'fixture-old.newKnob', reason: 'renamed' } },
+        { key: 'fixture-old.soonKnob', plugin: 'fixture-old', deprecated: { since: '2026-01-01', reason: 'going away' } },
+      ])
       assert.deepStrictEqual(diff.stale?.[0]?.deprecated, {
         since: '2020-01-01',
-        removeAfter: '2021-01-01',
         replacement: 'fixture-old.newKnob',
         reason: 'renamed',
       })
@@ -301,7 +293,7 @@ describe('diff and search', () => {
       const settings = groups.get('fixture-old') ?? []
       assert.deepInclude(
         settings.find(setting => setting.key === 'fixture-old.oldKnob'),
-        { value: 1, deprecated: { since: '2020-01-01', removeAfter: '2021-01-01', replacement: 'fixture-old.newKnob', reason: 'renamed' } },
+        { value: 1, deprecated: { since: '2020-01-01', replacement: 'fixture-old.newKnob', reason: 'renamed' } },
       )
       assert.isUndefined(settings.find(setting => setting.key === 'fixture-old.newKnob')?.deprecated, 'a field with no annotation carries none')
       // The effective setting carries it too, so `config.get` reads the same field.

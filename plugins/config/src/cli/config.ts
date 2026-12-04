@@ -232,22 +232,12 @@ const removeSetting = (options: Where & { readonly key: string }) =>
     )
   })
 
-/**
- * The lines under a diff row whose setting is deprecated: when it started, when it goes away and what replaces it, then
- * the nudge to move once its removal date has passed (`stale` comes from `config.diff`, which compares that date to today).
- */
-export const deprecationLines = (setting: DiffEntry, stale: { readonly removalPassed: boolean } | undefined): ReadonlyArray<string> => {
+/** The line under a diff row whose setting is deprecated: when it started, what replaces it, and why. */
+export const deprecationLines = (setting: DiffEntry): ReadonlyArray<string> => {
   const deprecated = setting.deprecated
   if (deprecated === undefined) return []
-  const details = [
-    `since ${deprecated.since}`,
-    ...(deprecated.removeAfter === undefined ? [] : [`removed after ${deprecated.removeAfter}`]),
-    ...(deprecated.replacement === undefined ? [] : [`use ${deprecated.replacement}`]),
-  ]
-  return [
-    `    deprecated ${details.join('; ')} — ${deprecated.reason}`,
-    ...(stale?.removalPassed === true ? [`    past its removal date: move it now (mao config unset ${setting.key})`] : []),
-  ]
+  const details = [`since ${deprecated.since}`, ...(deprecated.replacement === undefined ? [] : [`use ${deprecated.replacement}`])]
+  return [`    deprecated ${details.join('; ')} — ${deprecated.reason}`]
 }
 
 /**
@@ -295,13 +285,12 @@ const showDiff = (options: { readonly plugins: ReadonlyArray<string>; readonly t
             group =>
               Effect.gen(function* () {
                 yield* out.line(group.plugin)
-                const stale = new Map((result.stale ?? []).map(row => [row.key, row]))
                 for (const setting of group.settings) {
                   const unloaded = setting.layers
                     .filter(layer => !layer.active)
                     .map(layer => `${layer.source} sets ${show(layer.value)}, not loaded until \`mao trust\``)
                   for (const line of diffRow({ setting, unloaded, width })) yield* out.line(line)
-                  for (const line of deprecationLines(setting, stale.get(setting.key))) yield* out.line(line)
+                  for (const line of deprecationLines(setting)) yield* out.line(line)
                 }
               }),
             { discard: true },

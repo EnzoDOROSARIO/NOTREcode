@@ -363,21 +363,9 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
         setting => !setting.hasDefault || !ConfigDocument.sameJson(setting.value, setting.default) || setting.layers.some(layer => !layer.active),
       )
       const plugins = [...new Set(meaningful.map(setting => setting.plugin))]
-      const now = yield* Clock.currentTimeMillis
-      const today = new Date(now).toISOString().slice(0, 10)
-      const stale = modified.flatMap(setting => {
-        const deprecated = setting.deprecated
-        if (deprecated === undefined) return []
-        return [
-          {
-            key: setting.key,
-            plugin: setting.plugin,
-            deprecated,
-            // ISO dates compare as strings; a setting with no removal date is deprecated, never stale.
-            removalPassed: deprecated.removeAfter !== undefined && deprecated.removeAfter < today,
-          },
-        ]
-      })
+      const stale = modified.flatMap(setting =>
+        setting.deprecated === undefined ? [] : [{ key: setting.key, plugin: setting.plugin, deprecated: setting.deprecated }],
+      )
       return {
         groups: plugins.map(plugin => ({
           plugin,

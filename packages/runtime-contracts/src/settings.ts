@@ -140,12 +140,11 @@ export const runtimeSettings: RuntimeSettingTable = {
 const IsoDate = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/))
 
 /**
- * What a setting's `maocode/deprecated` annotation says: when it started being deprecated, the date it goes away (and
- * what replaces it), and why. A setting past `removeAfter` is stale: the value still resolves, the diff says to move it.
+ * What a setting's `maocode/deprecated` annotation says: when it started being deprecated, what replaces it, and why.
+ * The value still resolves; the diff lists it as stale so the user moves it.
  */
 export const SettingDeprecation = Schema.Struct({
   since: IsoDate,
-  removeAfter: Schema.optionalKey(IsoDate),
   replacement: Schema.optionalKey(Schema.String),
   reason: Schema.String,
 })
@@ -157,7 +156,7 @@ export type SettingDeprecation = typeof SettingDeprecation.Type
  */
 export const settingDeprecationKey = 'maocode/deprecated'
 
-/** `Schema.Int.annotate(deprecatedSetting({ since: '2026-11-01', removeAfter: '2027-03-01', replacement: 'runs.leaseMillis', reason: '…' }))` */
+/** `Schema.Int.annotate(deprecatedSetting({ since: '2026-11-01', replacement: 'runs.leaseMillis', reason: '…' }))` */
 export const deprecatedSetting = (deprecation: SettingDeprecation) => ({ [settingDeprecationKey]: deprecation })
 
 /** The runtime key a path in the effective config belongs to: `server.port` for `['server', 'port']`, `secrets` for `['secrets', 'X']`. */
