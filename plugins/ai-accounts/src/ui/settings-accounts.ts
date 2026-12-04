@@ -73,54 +73,82 @@ const exhaustedText = (until: number | null): string =>
   `Quota spent, so routing skips this account${until === null ? '' : ` until ${AccountParts.momentText(until)}`}. Wait for the reset, top up, or add another account.`
 
 const styles = {
-  kinds: css.class({ display: 'flex', flexDirection: 'column', gap: 2, margin: 0, padding: 0, listStyle: 'none' }),
-  kind: css.class({
+  // One bordered list, a hairline between kinds: DSH's settings rows and Linear's integrations, not a card per CLI.
+  kinds: css.class({
     display: 'flex',
     flexDirection: 'column',
-    gap: 1.5,
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
-    borderRadius: 'lg',
-    paddingBlock: 1.5,
-    paddingInline: 2,
-    phone: { paddingInline: 1.5 },
+    borderRadius: 'md',
   }),
-  kindHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }),
+  kind: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    paddingBlock: 1,
+    paddingInline: 1.5,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+  }),
+  kindHead: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 1.5,
+    flexWrap: 'wrap',
+    minHeight: '32px',
+    phone: { minHeight: '44px' },
+  }),
   kindName: css.class({ fontSize: 'md', fontWeight: 'medium' }),
+  toolbar: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', justifyContent: 'flex-end' }),
+  disclosure: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    minHeight: '28px',
+    paddingInline: 0.75,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    '&:hover': { backgroundColor: 'bg-hover', color: 'fg' },
+    phone: { minHeight: '44px' },
+  }),
   banner: css.class({
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 2,
     flexWrap: 'wrap',
-    paddingBlock: 1.25,
-    paddingInline: 2,
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    fontSize: 'md',
+    paddingBlock: 1,
+    paddingInline: 1.5,
+    borderRadius: 'md',
+    backgroundColor: 'bg-muted',
+    fontSize: 'sm',
   }),
   account: css.class({
     display: 'flex',
     flexDirection: 'column',
-    gap: 1.5,
-    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', paddingTop: 1.5 },
+    gap: 1,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'dashed', borderTopColor: 'border', paddingTop: 1 },
   }),
   row: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
   name: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, fontSize: 'md' }),
   meta: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  // A state dot and a word, as DSH's account rows read: no pill.
   chip: css.class({
     display: 'inline-flex',
     alignItems: 'center',
-    height: '26px',
-    paddingInline: 1,
-    borderRadius: 'full',
+    gap: 0.75,
     fontSize: 'xs',
-    fontWeight: 'medium',
-    backgroundColor: 'bg-muted',
     color: 'fg-muted',
-    '&[data-auth="signed in"]': { backgroundColor: 'success-subtle', color: 'success-ink' },
-    '&[data-auth="signed out"]': { backgroundColor: 'danger-subtle', color: 'danger-ink' },
+    '&::before': { content: '""', width: '6px', height: '6px', borderRadius: 'full', backgroundColor: 'fg-subtle' },
+    '&[data-auth="signed in"]::before': { backgroundColor: 'success' },
+    '&[data-auth="signed out"]::before': { backgroundColor: 'danger' },
   }),
   windows: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   window: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, fontSize: 'xs', color: 'fg-muted' }),
@@ -186,6 +214,8 @@ const AccountsModel = Schema.Struct({
   copied: Schema.String,
   busy: Schema.Boolean,
   error: Schema.String,
+  /** The accounts whose sign-in details are open: presentation state, read as data like every other. */
+  opened: Schema.Array(Schema.String),
 })
 
 export const AccountsMessage = UiSchema.TaggedEnum({
@@ -202,6 +232,10 @@ export const AccountsMessage = UiSchema.TaggedEnum({
   Copied: { account: Schema.String },
   TypedProvider: { value: Schema.String },
   TypedAlias: { value: Schema.String },
+  /** An account's Details disclosure was pressed: its sign-in prose shown, or hidden again. */
+  ToggledDetails: { account: Schema.String },
+  /** Open AI accounts: the panel holding each account's usage, models and settings, instead of a copy of it here. */
+  ClickedOpenPanel: {},
 })
 type AccountsMessage = typeof AccountsMessage.Type
 
@@ -209,7 +243,11 @@ type AccountsMessage = typeof AccountsMessage.Type
  * What a write tells its host: an account was adopted, added or checked, so a first-run step that reads it can re-check.
  * The Settings section ignores it (its own rows are the DOM); the first-run card reloads its checklist on it.
  */
-export const AccountsEvents = UiSchema.TaggedEnum({ Changed: {} })
+export const AccountsEvents = UiSchema.TaggedEnum({
+  Changed: {},
+  /** The page's own `IslandEvents.OpenPanel`: Settings opens the AI accounts panel on it. */
+  OpenPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json) },
+})
 
 const failed = (error: unknown) => Effect.succeed(AccountsMessage.Failed({ message: describeError(error) }))
 
@@ -374,7 +412,9 @@ const windowBar = (h: H, { label, usedPercent, resetsAt, used, limit, currency }
 
 export const AccountsNoDeps = AccountsDef.make({
   init: $ =>
-    $.set({ logins: [], accounts: [], instructions: {}, adding: false, provider: '', alias: '', copied: '', busy: false, error: '' }).run(LoadAccounts.make()),
+    $.set({ logins: [], accounts: [], instructions: {}, adding: false, provider: '', alias: '', copied: '', busy: false, error: '', opened: [] }).run(
+      LoadAccounts.make(),
+    ),
   update: {
     Loaded: ($, { logins, accounts, instructions }) =>
       $.evolve({
@@ -405,6 +445,8 @@ export const AccountsNoDeps = AccountsDef.make({
     Copied: ($, { account }) => $.evolve({ copied: account }),
     TypedProvider: ($, { value }) => $.evolve({ provider: value }),
     TypedAlias: ($, { value }) => $.evolve({ alias: value }),
+    ToggledDetails: ($, { account }) => $.evolve({ opened: open => (open.includes(account) ? open.filter(each => each !== account) : [...open, account]) }),
+    ClickedOpenPanel: $ => $.emit(AccountsEvents.OpenPanel({ kind: 'ai-accounts', params: {} })),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
   view: (h, model) => {
@@ -417,6 +459,8 @@ export const AccountsNoDeps = AccountsDef.make({
       const line = loginLine(account, model.instructions[account.id])
       const state = authText(view)
       const windows = view.quota?.windows ?? []
+      const prose = line === '' ? '' : (model.instructions[account.id]?.instructions ?? '')
+      const open = model.opened.includes(account.id)
       return h.div
         .attr('data-account', account.id)
         .attr('data-auth', state)
@@ -454,14 +498,7 @@ export const AccountsNoDeps = AccountsDef.make({
                 .class(styles.note)
                 .children(exhaustedText(view.quota.exhaustedUntil))
             : null,
-          line === ''
-            ? null
-            : h.div
-                .class(styles.field)
-                .children(
-                  h.pre.class(styles.shell).children(h.code.attr('id', id(`login-${account.id}`)).children(line)),
-                  h.p.class(styles.note).children(model.instructions[account.id]?.instructions ?? ''),
-                ),
+          line === '' ? null : h.pre.class(styles.shell).children(h.code.attr('id', id(`login-${account.id}`)).children(line)),
           h.div.class(styles.actions).children(
             line === ''
               ? null
@@ -473,7 +510,23 @@ export const AccountsNoDeps = AccountsDef.make({
               .attr('id', id(`check-${account.id}`))
               .class(buttonClasses.secondarySm)
               .children('Check again'),
+            // Linear's "How to fix": the long sign-in prose waits behind a quiet disclosure; the line above is the action.
+            prose === ''
+              ? null
+              : h.button
+                  .attr('type', 'button')
+                  .attr('id', id(`details-${account.id}`))
+                  .attr('aria-expanded', String(open))
+                  .class(styles.disclosure)
+                  .on('click', () => AccountsMessage.ToggledDetails({ account: account.id }))
+                  .children('Details'),
           ),
+          open && prose !== ''
+            ? h.p
+                .attr('id', id(`details-body-${account.id}`))
+                .class(styles.note)
+                .children(prose)
+            : null,
         )
     }
     const kindRow = (kind: CliKind) => {
@@ -507,6 +560,14 @@ export const AccountsNoDeps = AccountsDef.make({
       .attr('id', scope)
       .class(settingsPanel)
       .children(
+        scope !== 'accounts' || empty
+          ? null
+          : h.div.class(styles.toolbar).children(
+              Button(h, { props: { type: 'button' }, onPress: AccountsMessage.ClickedOpenPanel() })
+                .attr('id', id('open-panel'))
+                .class(buttonClasses.secondarySm)
+                .children('Open AI accounts'),
+            ),
         pending.length === 0
           ? null
           : h.div.class(styles.banner).children(
@@ -532,13 +593,18 @@ export const AccountsNoDeps = AccountsDef.make({
           : h.ul
               .attr('id', id('kinds'))
               .class(styles.kinds)
-              .children(...cliKinds.map(kindRow)),
-        apiAccounts.length === 0
-          ? null
-          : h.div
-              .attr('id', id('api'))
-              .class(styles.kind)
-              .children(h.div.class(styles.kindHead).children(h.span.class(styles.kindName).children(kindLabels.api)), ...apiAccounts.map(accountRow)),
+              .children(
+                ...cliKinds
+                  .filter(kind => model.accounts.some(view => view.account.kind === kind) || model.logins.some(login => login.kind === kind))
+                  .map(kindRow),
+                apiAccounts.length === 0
+                  ? null
+                  : h.li
+                      .attr('id', id('api'))
+                      .attr('data-kind', 'api')
+                      .class(styles.kind)
+                      .children(h.div.class(styles.kindHead).children(h.span.class(styles.kindName).children(kindLabels.api)), ...apiAccounts.map(accountRow)),
+              ),
         model.adding
           ? h.div
               .attr('id', id('add-panel'))

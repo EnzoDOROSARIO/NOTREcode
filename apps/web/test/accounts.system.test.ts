@@ -128,6 +128,9 @@ describe('Settings › Accounts', () => {
             // 390 px: the Settings column still fits the phone.
             const width = yield* Effect.promise(() => page.locator('#accounts').evaluate(element => element.getBoundingClientRect().width))
             assert.isAtMost(width, viewport.width)
+            // PP4: usage, models and settings per account live in the AI accounts panel; Settings links to it.
+            yield* Effect.promise(() => page.locator('#accounts-open-panel').click())
+            yield* seeAttached(page, '[data-ai-accounts-panel]')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

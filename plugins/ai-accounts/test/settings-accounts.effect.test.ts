@@ -83,6 +83,27 @@ describe('Accounts on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: compact rows — only kinds with a login or an account, the prose behind Details, and a link to AI accounts (PP4)', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccountsNoDeps, {})
+      s.resolve(LoadAccounts, loaded())
+        .expect(Locator.attr('data-kind', 'codex'))
+        .toExist()
+        .expect(Locator.attr('data-kind', 'claude'))
+        .toExist()
+        // A CLI with no login on this machine and no account is a choice in Add an account, not an empty card.
+        .expect(Locator.attr('data-kind', 'copilot'))
+        .toBeAbsent()
+        .expect(Locator.text(instructions.instructions))
+        .toBeAbsent()
+        .click(Locator.attr('id', 'accounts-details-claude-1'))
+        .expect(Locator.text(instructions.instructions))
+        .toExist()
+        .click(byRole('button', 'Open AI accounts'))
+        .emitted(AccountsEvents.OpenPanel({ kind: 'ai-accounts', params: {} }))
+    }),
+  )
+
   it.effect('scene: reads both Mistral billing buckets and names any missing allowance', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AccountsNoDeps, {})
