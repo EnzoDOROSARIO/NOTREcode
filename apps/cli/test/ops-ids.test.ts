@@ -58,6 +58,7 @@ agents.get
 agents.list
 agents.remove
 agents.save
+agents.templates
 agents.threads
 annotations.add
 annotations.list

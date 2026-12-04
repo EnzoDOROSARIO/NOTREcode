@@ -1,9 +1,9 @@
 import { whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { agentsEnable, agentsEvents, agentsRemove, agentsSave, agentsThreads } from './contracts.ts'
+import { agentsEnable, agentsEvents, agentsRemove, agentsSave, agentsTemplates, agentsThreads } from './contracts.ts'
 
 /**
- * The directory on every channel: agent tools, MCP tools and `mao agents save|remove|enable|threads|events`. Removing is
+ * The directory on every channel: agent tools, MCP tools and `mao agents save|remove|enable|threads|events|templates`. Removing is
  * destructive (it takes `confirm: true`); the reads render one line per row.
  */
 export const exposures = whenLoaded(
@@ -11,6 +11,20 @@ export const exposures = whenLoaded(
     name: 'agents',
     entries: [
       { _tag: 'Tool', operation: agentsSave.id, render: { _tag: 'Text', lines: ['saved @{handle}'] } },
+      {
+        _tag: 'Tool',
+        operation: agentsTemplates.id,
+        render: {
+          _tag: 'Text',
+          lines: [
+            {
+              each: '',
+              lines: ['{id}\t{preset}\t{reasoningEffort}\tready {ready}', { each: 'routes', lines: ['  {state}\t{model}{slot}\t{reason}'] }],
+              empty: 'no templates',
+            },
+          ],
+        },
+      },
       { _tag: 'Tool', operation: agentsEnable.id, cli: { positional: ['handle'] }, render: { _tag: 'Text', lines: ['@{handle}\tenabled {enabled}'] } },
       {
         _tag: 'Tool',

@@ -4,9 +4,10 @@ import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { migrate } from '@maocode/storage'
 import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { agentsEnable, agentsEvents, agentsRemove, agentsSave, agentsThreads, operations } from './contracts.ts'
+import { agentsEnable, agentsEvents, agentsRemove, agentsSave, agentsTemplates, agentsThreads, operations } from './contracts.ts'
 import { makeDirectory } from './directory.ts'
 import { exposures } from './exposures.ts'
+import type { AgentsOptions } from './options.ts'
 import { makeStore, migrations } from './store.ts'
 import { agentsPanel, agentsSettingsLink } from './ui-metadata.ts'
 
@@ -14,9 +15,10 @@ import { agentsPanel, agentsSettingsLink } from './ui-metadata.ts'
  * The agent directory, ported from `@dshfiles/agents` (MIT): saved agents as identities (a handle, a name, a glyph and a
  * colour) with a brief, a model, a reasoning effort and a tool preset, and the record of what each one did. The agents
  * live in the loop's configuration (`agent-loop.agents`), which this plugin writes; its own SQLite tables hold the
- * threads each agent ran in and its history. The Agents panel is its island (`./ui/agents`).
+ * threads each agent ran in and its history. `agents.templates` lists the roles an agent can be created from, with the
+ * routes this install can call. The Agents panel is its island (`./ui/agents`).
  */
-export const agentsPlugin = () =>
+export const agentsPlugin = (options: AgentsOptions = {}) =>
   definePlugin({
     id: 'agents',
     version: '0.1.0',
@@ -24,13 +26,14 @@ export const agentsPlugin = () =>
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'agents', migrations })
-      const directory = makeDirectory(makeStore(sql))
+      const directory = makeDirectory(makeStore(sql), options)
       return [
         contribute(agentsSave).impl({ name: 'config', strength: 'default', run: directory.save }),
         contribute(agentsEnable).impl({ name: 'config', strength: 'default', run: directory.enable }),
         contribute(agentsRemove).impl({ name: 'config', strength: 'default', run: directory.remove }),
         contribute(agentsThreads).impl({ name: 'sqlite', strength: 'default', run: directory.threads }),
         contribute(agentsEvents).impl({ name: 'sqlite', strength: 'default', run: directory.events }),
+        contribute(agentsTemplates).impl({ name: 'builtin', strength: 'default', run: () => directory.templates }),
         // Every turn an agent starts adds its thread to that agent's list before `agent.run` answers, so the Threads tab
         // a caller opens next has it; a record that fails is logged and never fails the turn.
         whenLoaded(

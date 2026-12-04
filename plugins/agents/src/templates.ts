@@ -1,0 +1,180 @@
+import { Kernel } from '@maocode/kernel'
+import { accountsList } from '@maocode/ai-accounts/contracts'
+import { modelsList } from '@maocode/models/contracts'
+import { Effect, Option } from 'effect'
+import type { AgentTemplateView, TemplateRouteView } from './contracts.ts'
+import type { AgentTemplate, AgentsOptions, SlotRoute, TemplateRoute } from './options.ts'
+
+/** Claude Opus on the owner's Claude work account (its DSH route), then the same account's provider. */
+const opus: ReadonlyArray<TemplateRoute> = [{ model: 'claude_work_51c00034cc344e32b40449e27f2be4d9/claude-opus-5-5' }, { model: 'claude_work/claude-opus-5-5' }]
+/** GPT-6.2 Sol on every Codex account that serves it. */
+const sol: ReadonlyArray<TemplateRoute> = [{ model: 'codex-emialex/gpt-6.2-sol' }, { model: 'codex-alex2/gpt-6.2-sol' }]
+const terra: TemplateRoute = { model: 'codex-emialex/gpt-6.1-terra' }
+/** DeepSeek 4.1 Flash on every account and provider that serves it, so one running out of usage falls to the next. */
+const flash: ReadonlyArray<TemplateRoute> = [
+  { model: 'opencode-go-alex/deepseek-v4.1-flash' },
+  { model: 'opencode-go_mathias/deepseek-v4.1-flash' },
+  { model: 'opencode-go/deepseek-v4.1-flash' },
+]
+/** The last resort: only once every Flash route is out of usage. */
+const luna: TemplateRoute = { model: 'codex-alex2/gpt-6-luna' }
+
+/**
+ * The roles the maocode lead and the owner decided (plans/work/agent-profiles-and-evals.md): the model each is
+ * strongest on first, then the routes that take over when an account is missing or out of usage.
+ */
+const builtinTemplates: ReadonlyArray<AgentTemplate> = [
+  {
+    id: 'designer',
+    name: 'Designer',
+    glyph: 'pen',
+    description: 'UI, copy and visual polish from screenshots.',
+    instructions: 'Design from screenshots: change the UI and its copy, and prove each change on desktop and phone.',
+    preset: 'designer',
+    reasoningEffort: 'high',
+    routes: opus,
+  },
+  {
+    id: 'ui-reviewer',
+    name: 'UI reviewer',
+    glyph: 'search',
+    description: 'Reviews UI changes from screenshots; never edits.',
+    instructions: 'Review the UI change from its screenshots and code: rank what looks or behaves wrong, with the fix.',
+    preset: 'reviewer',
+    reasoningEffort: 'high',
+    routes: opus,
+  },
+  {
+    id: 'planner',
+    name: 'Planner',
+    glyph: 'compass',
+    description: 'Writes a read-only plan: goal, chunks, failing-first tests.',
+    instructions: 'Plan, do not build: the goal, disjoint chunks file by file, the failing-first test of each, the open questions.',
+    preset: 'planner',
+    reasoningEffort: 'high',
+    routes: [...opus, ...sol, terra],
+  },
+  {
+    id: 'executor',
+    name: 'Executor',
+    glyph: 'wrench',
+    description: 'Carries out one written plan chunk in its own workspace.',
+    instructions: 'Carry out the plan chunk you are given, failing test first, one described revision per change.',
+    preset: 'executor',
+    reasoningEffort: 'high',
+    routes: [...flash, terra],
+  },
+  {
+    id: 'cheap-executor',
+    name: 'Cheap executor',
+    glyph: 'wrench',
+    description: 'One small mechanical chunk: a rename, a regen.',
+    instructions: 'Carry out the small mechanical chunk you are given exactly as written; ask when it is not mechanical.',
+    preset: 'executor',
+    reasoningEffort: 'medium',
+    routes: [...flash, luna],
+  },
+  {
+    id: 'reconciler',
+    name: 'Reconciler',
+    glyph: 'bolt',
+    description: 'Fixes what blocks a landing: conflicts, red checks, rebases.',
+    instructions: 'Make the batch land: resolve conflicts on the target line, fix the red checks, keep each fix its own revision.',
+    preset: 'executor',
+    reasoningEffort: 'high',
+    routes: [terra],
+  },
+  {
+    id: 'reviewer',
+    name: 'Reviewer',
+    glyph: 'shield',
+    description: 'Ranks the findings in a diff; never edits.',
+    instructions: 'Review the diff: rank findings by impact, cite file and line, say how to fix each.',
+    preset: 'reviewer',
+    reasoningEffort: 'high',
+    routes: [...opus, terra],
+  },
+  {
+    id: 'researcher',
+    name: 'Researcher',
+    glyph: 'book',
+    description: 'Compares references and docs, writes a note under plans/.',
+    instructions: 'Research the question across the code, the references and the web; write the note with sources under plans/.',
+    preset: 'researcher',
+    reasoningEffort: 'medium',
+    routes: [terra, ...flash],
+  },
+  {
+    id: 'qa-tester',
+    name: 'QA tester',
+    glyph: 'flask',
+    description: 'Drives the real app and CLI like a user, then writes ranked findings; never edits product code.',
+    instructions:
+      'Test like a user: drive the real app and CLI on a scratch home (the verify-maocode and quality-session skills), take the screenshots, and write ranked findings with how to reproduce each. Do not change product code.',
+    preset: 'qa-tester',
+    reasoningEffort: 'medium',
+    routes: [...flash, terra],
+  },
+  {
+    id: 'lead',
+    name: 'Lead',
+    glyph: 'compass',
+    description: 'Plans, delegates to the other roles, integrates their work and lands it.',
+    instructions:
+      'Lead the work: plan it, delegate each chunk to the role that fits (subagents allowed), integrate and verify their results yourself, then land.',
+    preset: null,
+    reasoningEffort: 'high',
+    routes: [...opus, ...sol],
+  },
+]
+
+/** The command that fills a slot, as the person types it. */
+const fillSlot = (slot: string) => `mao config set plugins.builtin.agents.config.slots.${slot} '{"model":"<provider/model>"}'`
+
+/**
+ * The templates with each route checked against this install: a model is ready when `models.list` offers it with an
+ * account, and a named account when `accounts.list` has it switched on (without the accounts plugin the model's own
+ * check stands).
+ */
+const resolveTemplates = (options: AgentsOptions) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const loaded = (id: string) => Effect.map(Effect.option(kernel.operation(id)), Option.isSome)
+    const models = (yield* loaded(modelsList.id)) ? yield* kernel.invoke(modelsList, {}) : []
+    const callable = new Set(models.flatMap(model => (model.available ? [model.id] : [])))
+    const accounts = (yield* loaded(accountsList.id))
+      ? new Set((yield* kernel.invoke(accountsList, { enabled: true }).pipe(Effect.orElseSucceed(() => []))).map(view => view.account.id))
+      : undefined
+    const slots = options.slots ?? {}
+    const named = (route: SlotRoute, slot: string | null): TemplateRouteView => {
+      const base = { model: route.model, account: route.account ?? null, slot }
+      if (!callable.has(route.model))
+        return {
+          ...base,
+          state: 'missing',
+          reason: 'no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)',
+        }
+      if (route.account !== undefined && accounts !== undefined && !accounts.has(route.account))
+        return {
+          ...base,
+          state: 'missing',
+          reason: `account ${route.account} is not set up or is off: \`mao accounts list\`, then \`mao accounts add\` or \`mao accounts enable\``,
+        }
+      return { ...base, state: 'ready', reason: '' }
+    }
+    const view = (route: TemplateRoute): TemplateRouteView => {
+      if (!('slot' in route)) return named(route, null)
+      const filled = slots[route.slot]
+      return filled === undefined
+        ? { model: null, account: null, slot: route.slot, state: 'unfilled', reason: `slot ${route.slot} is empty: fill it with \`${fillSlot(route.slot)}\`` }
+        : named(filled, route.slot)
+    }
+    return (options.templates ?? builtinTemplates).map((template): AgentTemplateView => {
+      const routes = template.routes.map(view)
+      return { ...template, routes, ready: routes.some(route => route.state === 'ready') }
+    })
+  }).pipe(Effect.withSpan('agent templates resolve'))
+
+export class AgentTemplates {
+  static readonly resolve = resolveTemplates
+}

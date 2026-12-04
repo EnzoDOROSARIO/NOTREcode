@@ -1,0 +1,48 @@
+$ mao agents templates
+designer	designer	high	ready false
+  missing	claude_work_51c00034cc344e32b40449e27f2be4d9/claude-opus-5-5	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	claude_work/claude-opus-5-5	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+ui-reviewer	reviewer	high	ready false
+  missing	claude_work_51c00034cc344e32b40449e27f2be4d9/claude-opus-5-5	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	claude_work/claude-opus-5-5	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+planner	planner	high	ready false
+  missing	claude_work_51c00034cc344e32b40449e27f2be4d9/claude-opus-5-5	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	claude_work/claude-opus-5-5	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	codex-emialex/gpt-6.2-sol	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	codex-alex2/gpt-6.2-sol	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	codex-emialex/gpt-6.1-terra	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+executor	executor	high	ready false
+  missing	opencode-go-alex/deepseek-v4.1-flash	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	opencode-go_mathias/deepseek-v4.1-flash	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	opencode-go/deepseek-v4.1-flash	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	codex-emialex/gpt-6.1-terra	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+cheap-executor	executor	medium	ready false
+  missing	opencode-go-alex/deepseek-v4.1-flash	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	opencode-go_mathias/deepseek-v4.1-flash	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	opencode-go/deepseek-v4.1-flash	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	codex-alex2/gpt-6-luna	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+reconciler	executor	high	ready false
+  missing	codex-emialex/gpt-6.1-terra	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+reviewer	reviewer	high	ready false
+  missing	claude_work_51c00034cc344e32b40449e27f2be4d9/claude-opus-5-5	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	claude_work/claude-opus-5-5	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	codex-emialex/gpt-6.1-terra	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+researcher	researcher	medium	ready false
+  missing	codex-emialex/gpt-6.1-terra	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	opencode-go-alex/deepseek-v4.1-flash	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	opencode-go_mathias/deepseek-v4.1-flash	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	opencode-go/deepseek-v4.1-flash	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+qa-tester	qa-tester	medium	ready false
+  missing	opencode-go-alex/deepseek-v4.1-flash	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	opencode-go_mathias/deepseek-v4.1-flash	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	opencode-go/deepseek-v4.1-flash	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	codex-emialex/gpt-6.1-terra	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+lead		high	ready false
+  missing	claude_work_51c00034cc344e32b40449e27f2be4d9/claude-opus-5-5	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	claude_work/claude-opus-5-5	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	codex-emialex/gpt-6.2-sol	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+  missing	codex-alex2/gpt-6.2-sol	no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)
+
+$ mao agents save --agent.handle builder --create --from executor
+error: none of the Executor template's routes can be called on this install
+hint: Set up one of opencode-go-alex/deepseek-v4.1-flash, opencode-go_mathias/deepseek-v4.1-flash, opencode-go/deepseek-v4.1-flash, codex-emialex/gpt-6.1-terra: no account serves this model: add one with `mao accounts add` (`mao models list` shows what is callable)

@@ -8,13 +8,39 @@ setting, and the agent `agent.run { agent }` runs is the one the directory saved
 and their edits; its own SQLite tables hold what a configuration file cannot: the threads each agent ran in and its
 history.
 
-| Operation        | What it does                                                                                     |
-| ---------------- | ------------------------------------------------------------------------------------------------ |
-| `agents.save`    | Creates (`create: true`) or edits an agent; a field left out keeps its saved value.              |
-| `agents.enable`  | Turns an agent on or off: an agent that is off is left out of the `@` menu and mentions.         |
-| `agents.remove`  | Removes an agent (`confirm: true`); its threads stay. The built-in `@default` cannot be removed. |
-| `agents.threads` | The threads an agent ran in, newest first, with how many and when it last ran.                   |
-| `agents.events`  | Its history: created, edited (which fields), turned on or off, removed, each thread it started.  |
+| Operation          | What it does                                                                                                                                                  |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agents.save`      | Creates (`create: true`) or edits an agent; a field left out keeps its saved value. `from: <template>` fills the fields the draft leaves out from a template. |
+| `agents.templates` | The roles an agent can be created from, with which of their routes this install can call.                                                                     |
+| `agents.enable`    | Turns an agent on or off: an agent that is off is left out of the `@` menu and mentions.                                                                      |
+| `agents.remove`    | Removes an agent (`confirm: true`); its threads stay. The built-in `@default` cannot be removed.                                                              |
+| `agents.threads`   | The threads an agent ran in, newest first, with how many and when it last ran.                                                                                |
+| `agents.events`    | Its history: created, edited (which fields), turned on or off, removed, each thread it started.                                                               |
 
 The Agents panel (`Open Agents` in the palette) lists the loop's own agents beside an editor with Settings, Threads and
 Events tabs. Start thread runs `page.thread.new { agent }`: a new tab whose first message runs that agent.
+
+## Templates
+
+A template is an agent draft, not a third concept (Claude Code subagents, opencode agents and Raycast's "Create from
+template" do the same): a role with a brief, a restricted [agent preset](../agent-presets/README.md), an effort and a
+**preferred route list**. `agents.save { from }` makes the first route this install can call the agent's model and the
+rest its fallbacks, so a missing account falls through to the next route instead of pinning one model; with no callable
+route it refuses and names the account or slot to set up.
+
+| Template         | Preset       | Routes, first to last                                     |
+| ---------------- | ------------ | --------------------------------------------------------- |
+| `designer`       | `designer`   | Claude Opus (claude_work)                                 |
+| `ui-reviewer`    | `reviewer`   | Claude Opus (claude_work)                                 |
+| `planner`        | `planner`    | Claude Opus, then GPT-6.2 Sol, then GPT-6.1 Terra         |
+| `executor`       | `executor`   | DeepSeek 4.1 Flash on every account, then GPT-6.1 Terra   |
+| `cheap-executor` | `executor`   | DeepSeek 4.1 Flash on every account, then GPT-6 Luna last |
+| `reconciler`     | `executor`   | GPT-6.1 Terra                                             |
+| `reviewer`       | `reviewer`   | Claude Opus, then GPT-6.1 Terra                           |
+| `researcher`     | `researcher` | GPT-6.1 Terra, then DeepSeek 4.1 Flash                    |
+| `qa-tester`      | `qa-tester`  | DeepSeek 4.1 Flash on every account, then GPT-6.1 Terra   |
+| `lead`           | host default | Claude Opus, then GPT-6.2 Sol                             |
+
+`plugins.builtin.agents.config.templates` replaces the list whole. A template route may name a slot (`{ "slot":
+"<name>" }`) for a model nobody can name yet; `slots.<name>` fills it (`mao config set
+plugins.builtin.agents.config.slots.<name> '{"model":"<provider/model>"}'`).

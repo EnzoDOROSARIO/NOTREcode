@@ -2,6 +2,9 @@ import { AgentRoute, AgentTone } from '@maocode/agent-loop/contracts'
 import { defineOperation } from '@maocode/kernel'
 import { ReasoningEffort } from '@maocode/models/contracts'
 import { Schema } from 'effect'
+import { agentGlyphNames, AgentTemplate } from './options.ts'
+
+export { agentGlyphNames, AgentTemplate }
 
 /**
  * The agent directory's contracts, ported from `@dshfiles/agents` `src/agent.ts` (MIT, 0.1.0): an agent is a saved
@@ -18,8 +21,6 @@ const AgentHandle = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$
 /** The loop's own agent, always present; it may be edited and switched off, never removed. */
 export const builtInHandle = 'default'
 
-/** The marks an agent can wear, drawn as outlined icons on its colour tile; `''` draws its name's first letter. */
-export const agentGlyphNames = ['bot', 'search', 'compass', 'wrench', 'pen', 'flask', 'ruler', 'shield', 'book', 'bolt'] as const
 export const AgentGlyph = Schema.Literals(['', ...agentGlyphNames])
 export type AgentGlyph = typeof AgentGlyph.Type
 
@@ -129,6 +130,13 @@ export class AgentBuiltIn extends Schema.TaggedError<AgentBuiltIn>()('AgentBuilt
   hint: Schema.String,
 }) {}
 
+/** A template that does not exist, or none of whose routes this install can call; `hint` names the accounts or slots to set up. */
+export class AgentTemplateFailure extends Schema.TaggedError<AgentTemplateFailure>()('AgentTemplateFailure', {
+  template: Schema.String,
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 /** The configuration or the history store could not be read or written; `hint` says what to check. */
 export class AgentDirectoryFailure extends Schema.TaggedError<AgentDirectoryFailure>()('AgentDirectoryFailure', {
   message: Schema.String,
@@ -145,9 +153,45 @@ export const agentsSave = defineOperation({
     create: Schema.optionalKey(
       Schema.Boolean.annotate({ description: 'Create a new agent; refused when the handle exists. Without it an unknown handle is refused.' }),
     ),
+    from: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description:
+          'A template id (`mao agents templates`): fills every field the draft leaves out, and sets the model and fallbacks from the template routes this install can call.',
+      }),
+    ),
   }),
   output: Schema.Struct({ handle: Schema.String, created: Schema.Boolean, changed: Schema.Array(Schema.String) }),
-  error: Schema.Union([AgentUnknown, AgentHandleTaken, AgentDirectoryFailure]),
+  error: Schema.Union([AgentUnknown, AgentHandleTaken, AgentTemplateFailure, AgentDirectoryFailure]),
+})
+
+/** One template route as this install sees it: `ready` routes become the agent's model and fallbacks, in order. */
+export const TemplateRouteView = Schema.Struct({
+  /** The model, or `null` for a slot nobody filled yet. */
+  model: Schema.NullOr(Schema.String),
+  account: Schema.NullOr(Schema.String),
+  /** The slot the route comes from, or `null` for a named model. */
+  slot: Schema.NullOr(Schema.String),
+  state: Schema.Literals(['ready', 'missing', 'unfilled']),
+  /** Why it is not ready, with the step that makes it ready; empty when ready. */
+  reason: Schema.String,
+})
+export type TemplateRouteView = typeof TemplateRouteView.Type
+
+export const AgentTemplateView = Schema.Struct({
+  ...AgentTemplate.fields,
+  routes: Schema.Array(TemplateRouteView),
+  /** True when at least one route is ready, so `agents.save { from }` can create the agent. */
+  ready: Schema.Boolean,
+})
+export type AgentTemplateView = typeof AgentTemplateView.Type
+
+export const agentsTemplates = defineOperation({
+  id: 'agents.templates',
+  kind: 'query',
+  description:
+    'The roles an agent can be created from (designer, planner, executor, reviewer…): each one’s brief, tool preset, effort and preferred routes in order, with which routes this install can call and, for the others, the account or slot to set up. Create one with agents.save { from }. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Array(AgentTemplateView),
 })
 
 export const agentsRemove = defineOperation({
@@ -202,4 +246,4 @@ export const agentsEvents = defineOperation({
   error: AgentDirectoryFailure,
 })
 
-export const operations = [agentsSave, agentsRemove, agentsEnable, agentsThreads, agentsEvents] as const
+export const operations = [agentsSave, agentsRemove, agentsEnable, agentsThreads, agentsEvents, agentsTemplates] as const

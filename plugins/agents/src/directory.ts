@@ -8,6 +8,7 @@ import {
   type AgentDraft,
   AgentHandleTaken,
   agentLimits,
+  AgentTemplateFailure,
   agentsEnable,
   agentsEvents,
   agentsRemove,
@@ -16,7 +17,9 @@ import {
   AgentUnknown,
   builtInHandle,
 } from './contracts.ts'
+import type { AgentsOptions } from './options.ts'
 import type { DirectoryStore } from './store.ts'
+import { AgentTemplates } from './templates.ts'
 
 /** The loop's setting the directory writes: the agents are configuration, so they export, import and diff like any. */
 const agentsSetting = 'agent-loop.agents'
@@ -104,7 +107,42 @@ const unknownAgent = (handle: string, known: ReadonlyArray<string>) =>
  * The directory over the loop's configuration and its own history store. Every write is one `config.set` of the whole
  * `agent-loop.agents` list at the installation scope, so the running loop swaps in the new agents as one generation.
  */
-export const makeDirectory = (store: DirectoryStore) => {
+export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => {
+  const templates = AgentTemplates.resolve(options)
+
+  /** The draft a template gives: its fields, the first route this install can call as the model, the rest as fallbacks. */
+  const fromTemplate = (id: string) =>
+    Effect.gen(function* () {
+      const listed = yield* templates
+      const template = listed.find(entry => entry.id === id)
+      if (template === undefined)
+        return yield* new AgentTemplateFailure({
+          template: id,
+          message: `there is no agent template called ${id}`,
+          hint: `Use one of ${listed.map(entry => entry.id).join(', ')} (\`mao agents templates\`).`,
+        })
+      const ready = template.routes.flatMap(route => (route.state === 'ready' && route.model !== null ? [{ model: route.model, account: route.account }] : []))
+      const [first, ...rest] = ready
+      if (first === undefined)
+        return yield* new AgentTemplateFailure({
+          template: id,
+          message: `none of the ${template.name} template's routes can be called on this install`,
+          hint: `Set up one of ${template.routes.map(route => route.model ?? `slot ${route.slot}`).join(', ')}: ${[...new Set(template.routes.map(route => route.reason))].join('; ')}`,
+        })
+      const draft: Omit<AgentDraft, 'handle'> = {
+        name: template.name,
+        glyph: template.glyph,
+        description: template.description,
+        instructions: template.instructions,
+        preset: template.preset,
+        reasoningEffort: template.reasoningEffort,
+        model: first.model,
+        account: first.account,
+        fallbacks: rest.map(route => (route.account === null ? { model: route.model } : { model: route.model, account: route.account })),
+      }
+      return draft
+    })
+
   const installationAgents = Effect.gen(function* () {
     const kernel = yield* Kernel
     const read = yield* kernel
@@ -133,8 +171,8 @@ export const makeDirectory = (store: DirectoryStore) => {
     })
 
   const save = Effect.fn('agent save')(function* (input: typeof agentsSave.input.Type) {
-    const agent = input.agent
-    yield* Effect.annotateCurrentSpan({ handle: agent.handle, create: input.create === true })
+    const agent: AgentDraft = input.from === undefined ? input.agent : { ...(yield* fromTemplate(input.from)), ...input.agent }
+    yield* Effect.annotateCurrentSpan({ handle: agent.handle, create: input.create === true, template: input.from ?? '' })
     const known = yield* handles
     if (input.create === true && known.taken.includes(agent.handle))
       return yield* new AgentHandleTaken({
@@ -203,5 +241,5 @@ export const makeDirectory = (store: DirectoryStore) => {
     yield* store.ranIn({ handle, threadId: input.threadId, title: thread.title.slice(0, 200), at })
   })
 
-  return { save, enable, remove, threads, events, turnStarted }
+  return { save, enable, remove, threads, events, turnStarted, templates }
 }

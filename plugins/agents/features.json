@@ -29,7 +29,10 @@
           "file": "plugins/agents/test/agents-ui.effect.test.ts",
           "test": "two panels keep their own selection and edits"
         },
-        { "kind": "cli", "recording": "plugins/agents/artifacts/agents-cli.txt" },
+        {
+          "kind": "cli",
+          "recording": "plugins/agents/artifacts/agents-cli.txt"
+        },
         {
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/agents/editor-desktop.png",
@@ -55,7 +58,10 @@
           "file": "plugins/agents/test/agents-ui.effect.test.ts",
           "test": "Start thread asks the page for a new thread that runs the agent"
         },
-        { "kind": "cli", "recording": "plugins/agents/artifacts/agents-cli.txt" },
+        {
+          "kind": "cli",
+          "recording": "plugins/agents/artifacts/agents-cli.txt"
+        },
         {
           "kind": "system",
           "file": "apps/web/test/agents-panel.system.test.ts",
@@ -65,6 +71,30 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/agents/threads-desktop.png",
           "phone": "apps/web/artifacts/agents/list-phone.png"
+        }
+      ]
+    },
+    {
+      "id": "templates",
+      "title": "Create an agent from a role template with a preferred route list",
+      "summary": "agents.templates lists the built-in roles (designer, UI reviewer, planner, executor, cheap executor, reconciler, reviewer, researcher), each with a restricted preset, an effort and routes in order, marking which this install can call; agents.save { from } creates the agent on the first callable route with the rest as fallbacks, and refuses with the account or slot to set up when none is callable.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["agents.templates", "agents.save"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/agents/test/templates.test.ts",
+          "test": "ship the lead’s roles, each with a preferred route list and a restricted preset, never one hardcoded model"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/agents/test/templates.test.ts",
+          "test": "skips routes this install cannot call, fills a slot from config, and creates an agent from the first route left"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/agents-templates.txt"
         }
       ]
     }
