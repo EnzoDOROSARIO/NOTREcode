@@ -63,13 +63,19 @@ describe('creating a profile from Settings', () => {
           // Starting from what this installation has now, not from an empty profile: the page's own select, opened.
           yield* tap(page, '#profile-create-from')
           yield* seeVisible(page, '[data-select-option="profile-create-from"][data-value="current"]')
-          // Its list opens under its trigger, not at the page's corner: the popup is anchored to the field it belongs to.
+          // Its list opens against its trigger, not at the page's corner: the popup is anchored to the field it belongs to.
+          // Since fa6801be4 the field is a narrow control at the right of its row, low in the Settings column: the popup
+          // flips above it when the room below is short, and is wider than the trigger, so it spans the trigger's center.
           yield* Effect.promise(() =>
             page.waitForFunction(
               () => {
                 const trigger = document.querySelector('#profile-create-from')?.getBoundingClientRect()
-                const option = document.querySelector('[data-select-option="profile-create-from"]')?.getBoundingClientRect()
-                return trigger !== undefined && option !== undefined && option.top >= trigger.bottom && Math.abs(option.left - trigger.left) < 24
+                const popup = document.querySelector('[data-select-option="profile-create-from"]')?.closest('[popover]')?.getBoundingClientRect()
+                if (trigger === undefined || popup === undefined) return false
+                const below = popup.top >= trigger.bottom && popup.top - trigger.bottom <= 8
+                const above = popup.bottom <= trigger.top && trigger.top - popup.bottom <= 8
+                const center = (trigger.left + trigger.right) / 2
+                return (below || above) && popup.left <= center && center <= popup.right
               },
               undefined,
               { timeout: 5_000 },
