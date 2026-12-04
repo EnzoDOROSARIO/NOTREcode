@@ -14,6 +14,9 @@ type Get = (
   Kernel
 >
 
+/** Images Anthropic, the strictest of the vision providers, reads in one request (OpenAI reads 500, Gemini 3000). */
+const providerImageCap = 100
+
 /** What a model can be sent as a file part (vision models); the models plugin describes them to others. */
 const viewable: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'])
 
@@ -32,7 +35,8 @@ const sizeLabel = (size: number) => (size < 1024 ? `${size} B` : size < 1024 * 1
 
 /**
  * Resolves `artifact:` references in a model request just before the provider sees it: images and PDFs become file
- * parts (the most recent `maxImagesPerRequest`), text is inlined up to `maxInlineTextChars`, anything else and missing
+ * parts (every image of the newest message that has any, up to the provider cap, and at least the most recent
+ * `maxImagesPerRequest` overall), text is inlined up to `maxInlineTextChars`, anything else and missing
  * artifacts become a one-line description with what to do. Images a tool result points at (a screenshot the agent
  * stored) are attached in a user turn right after that result, so the model sees what its tool produced.
  */
@@ -67,11 +71,19 @@ export const modelsAttachments = (options: { readonly get: Get; readonly maxInli
               if (attachment._tag !== 'Ref' || artifactIdOf(attachment.uri) === undefined) return []
               const found = loaded.get(attachment.uri)
               if (found === undefined || typeof found === 'string') return []
-              return viewable.has(found.artifact.mediaType) && found.base64 !== null ? [`${messageIndex}:${attachmentIndex}`] : []
+              return viewable.has(found.artifact.mediaType) && found.base64 !== null
+                ? [{ key: `${messageIndex}:${attachmentIndex}`, messageIndex, uri: attachment.uri }]
+                : []
             })
           : [],
       )
-      const sendable = new Set(images.slice(Math.max(0, images.length - options.maxImagesPerRequest)))
+      // Every distinct image of the newest message that has any is what the person just sent: it always fits the budget.
+      const newest = images.at(-1)?.messageIndex
+      const newestCount = new Set(images.filter(image => image.messageIndex === newest).map(image => image.uri)).size
+      const budget = options.maxImagesPerRequest === 0 ? 0 : Math.min(providerImageCap, Math.max(options.maxImagesPerRequest, newestCount))
+      const sent = images.slice(Math.max(0, images.length - budget))
+      const sendable = new Set(sent.map(image => image.key))
+      const sentUris = new Set(sent.map(image => image.uri))
       const messages = withToolImages.map((message, messageIndex): ModelMessage => {
         if (message.role !== 'user' || message.attachments === undefined) return message
         const kept: Array<UserAttachment> = []
@@ -90,7 +102,11 @@ export const modelsAttachments = (options: { readonly get: Get; readonly maxInli
           const artifact = found.artifact
           if (viewable.has(artifact.mediaType)) {
             if (!sendable.has(`${messageIndex}:${attachmentIndex}`) || found.base64 === null) {
-              notes.push(`[earlier image ${label} (${sizeLabel(artifact.size)}) omitted to bound the prompt; artifacts.get ${artifact.id} shows it again]`)
+              notes.push(
+                messageIndex === newest && budget > 0 && !sentUris.has(attachment.uri)
+                  ? `[image ${label} (${sizeLabel(artifact.size)}) not sent with this request: a model reads at most ${providerImageCap} images per request; call artifacts.get ${artifact.id} to view it]`
+                  : `[earlier image ${label} (${sizeLabel(artifact.size)}) omitted to bound the prompt; artifacts.get ${artifact.id} shows it again]`,
+              )
               continue
             }
             kept.push({ _tag: 'File', mediaType: artifact.mediaType, data: found.base64, ...(artifact.name === null ? {} : { name: artifact.name }) })

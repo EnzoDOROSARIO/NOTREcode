@@ -102,9 +102,13 @@ export const ArtifactsOptions = Schema.Struct({
   maxInlineTextChars: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 2_000_000 }))).annotate({
     description: 'Characters of a text attachment inlined into a model prompt. Default 50000.',
   }),
-  /** Images sent with one model request (the most recent ones); older images are described instead. Default 8. */
+  /**
+   * Images sent with one model request (the most recent ones); older images are described instead. Every image of the
+   * newest message is sent anyway, up to 100; 0 sends none. Default 8.
+   */
   maxImagesPerRequest: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))).annotate({
-    description: 'Images sent with one model request (the most recent ones); older images are described instead. Default 8.',
+    description:
+      'Images sent with one model request (the most recent ones); older images are described instead. Every image of the newest message is sent anyway, up to 100; 0 sends none. Default 8.',
   }),
   /** Let `url` sources reach loopback and private networks. Off by default: a model could otherwise probe the LAN. */
   allowPrivateUrls: Schema.optionalKey(Schema.Boolean).annotate({
