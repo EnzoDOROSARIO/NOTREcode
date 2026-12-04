@@ -26,8 +26,14 @@
  * tabs, split and group buttons, a sidebar's actions, the composer's model chip and context meter, the rail's foot
  * and the onboarding rows. A pointer that cannot hover is a finger: every one of them grows
  * to the 44 px target the design asks for (QA 2026-11-28 item 8), and a hovering pointer keeps the dense layout.
- * A plugin module styled inline (no media query of its own) opts in with `data-touch-targets` on its root.
+ * A plugin module styled inline (no media query of its own) opts in with `data-touch-targets` on its root, and sizes
+ * its controls with `var(--mao-touch-target, 32px)`: an inline `min-height` outranks the rule below, the variable does not.
  */
+@media (hover: none), (max-width: 767px) {
+  [data-touch-targets] {
+    --mao-touch-target: 44px;
+  }
+}
 @media (hover: none) {
   [data-wb-close],
   [data-wb-tabs-menu],

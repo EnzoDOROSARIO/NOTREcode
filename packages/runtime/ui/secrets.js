@@ -5,8 +5,11 @@
 // operation requires.
 export default api => effectUi(api)
 
+/** The page sets `--mao-touch-target` to 44 px under a finger or on a phone; inline styles have no media query. */
+const target = 'var(--mao-touch-target, 32px)'
+
 const control = {
-  minHeight: '32px',
+  minHeight: target,
   padding: '0 10px',
   border: '1px solid var(--mao-color-border)',
   borderRadius: '6px',
@@ -18,7 +21,7 @@ const control = {
 }
 
 const field = {
-  minHeight: '32px',
+  minHeight: target,
   minWidth: '0',
   boxSizing: 'border-box',
   padding: '0 10px',
