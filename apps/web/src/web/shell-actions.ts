@@ -266,6 +266,23 @@ const ThreadId = Schema.String.check(Schema.isNonEmpty()).annotate({ description
 /** The thread the chrome acts on, as an island's `threadId` param: `''` when no thread tab is open. */
 const focusedThreadId = (model: ShellModel): string => model.threads[model.currentPanel]?.threadView.threadId ?? ''
 
+/** The threads plugin's list kind: `/` focuses its search. */
+const threadListKind = 'threads'
+
+/**
+ * The thread one step down (`1`) or up (`-1`) the list from the current one, in the order the list draws it, else the
+ * order `threads.list` answers (a page without the list). Off the list, down starts at the top and up at the bottom.
+ */
+const steppedThread = (call: ActionCall, step: 1 | -1): ReadonlyArray<ShellMessage> | string => {
+  const order = call.model.threadOrder.length > 0 ? call.model.threadOrder : call.model.threadTitles.map(thread => thread.threadId)
+  if (order.length === 0) return 'No thread to go to yet: start one with page.thread.new.'
+  const at = order.indexOf(focusedThreadId(call.model))
+  const target = at === -1 ? order.at(step === 1 ? 0 : -1) : order[at + step]
+  if (target === undefined) return []
+  const title = call.model.threadTitles.find(thread => thread.threadId === target)?.title ?? ''
+  return [call.m.PaletteRan({ action: { _tag: 'SwitchThread', threadId: target, title } })]
+}
+
 /** What opening a panel reads off its kind (`PanelKind`, or a built-in island's entry): the params it declares and where it opens. */
 interface PanelOpening {
   readonly id: string
@@ -1531,6 +1548,42 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     input: noInput,
     run: call => [call.m.SteppedHistory({ delta: 1 })],
     palette: () => [{ label: 'Go forward', keywords: 'forward next history navigate', input: empty, onQuery: true }],
+  }),
+  action({
+    name: 'thread.next',
+    webmcpLocal: true,
+    title: 'Next thread',
+    description:
+      'Shows the thread below the current one in the thread list, in the order the list draws it (folded sections skipped), as Alt+↓ does; from the new-thread page it shows the first. At the end of the list nothing changes.',
+    input: noInput,
+    run: call => steppedThread(call, 1),
+    palette: () => [{ label: 'Next thread', keywords: 'next thread down list switch', input: empty, onQuery: true }],
+  }),
+  action({
+    name: 'thread.previous',
+    webmcpLocal: true,
+    title: 'Previous thread',
+    description:
+      'Shows the thread above the current one in the thread list, as Alt+↑ does; from the new-thread page it shows the last. At the top of the list nothing changes.',
+    input: noInput,
+    run: call => steppedThread(call, -1),
+    palette: () => [{ label: 'Previous thread', keywords: 'previous thread up list switch', input: empty, onQuery: true }],
+  }),
+  action({
+    name: 'threads.search.focus',
+    webmcpLocal: true,
+    title: 'Search threads',
+    description: 'Shows the thread list (on a phone, its Threads view) and puts the caret in its search, as / does.',
+    input: noInput,
+    run: call => {
+      const shown = Object.values(call.model.panels.layout.panels).find(panel => panel.kind === threadListKind)
+      if (shown !== undefined) return [call.m.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: shown.id }) }), call.m.FocusedThreadSearch()]
+      const kind = registry.kind(threadListKind)
+      if (kind === undefined) return 'The thread list is off: turn on the threads plugin in Settings › Plugins.'
+      const opened = openPanel(call, kind, {})
+      return typeof opened === 'string' ? opened : [...opened, call.m.FocusedThreadSearch()]
+    },
+    palette: () => [{ label: 'Search threads', keywords: 'find thread search filter list', input: empty, onQuery: true }],
   }),
   action({
     name: 'palette.open',

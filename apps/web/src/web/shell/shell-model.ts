@@ -147,6 +147,8 @@ export const ShellModel = Schema.Struct({
   closedThreads: Schema.Array(Schema.String),
   /** The titles the shell names threads by (`threads.list`, kept current with `threads.watch`). */
   threadTitles: Schema.Array(ThreadTitle),
+  /** The thread ids in the order the thread list draws them (`@maocode/web-plugin/thread-order`): what Alt+↑/↓ walk. */
+  threadOrder: Schema.Array(Schema.String),
   /** Every thread tab's live panel, keyed by the layout's panel id. */
   threads: Schema.Record(Schema.String, ThreadPanelModel),
   threadList: EmptyModel,
@@ -250,6 +252,9 @@ export const ShellMessage = UiSchema.TaggedEnum({
   RequestedThreadPanel: { request: ThreadPanelRequest },
   SyncedThreadPanels: {},
   ReceivedThreadTitles: { threads: Schema.Array(ThreadTitle) },
+  ReceivedThreadOrder: { threads: Schema.Array(Schema.String) },
+  /** `page.threads.search.focus` opened the thread list: the caret goes to its search once the list is drawn. */
+  FocusedThreadSearch: {},
   LoadedPluginUi: { entries: Schema.Int, enabled: Schema.Array(Schema.String) },
   /** A panel kind's badge query answered: how many things wait in that view now. */
   ReceivedBadge: { kind: Schema.String, count: Schema.Int },

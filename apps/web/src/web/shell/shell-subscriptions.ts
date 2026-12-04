@@ -7,6 +7,7 @@ import { modelsList } from '@maocode/models/contracts'
 import { threadsList, threadsWatch } from '@maocode/threads/contracts'
 import { loadChunk } from '@maocode/web-plugin/chunk-load'
 import { focusedThreadAttribute } from '@maocode/web-plugin/page-focus'
+import { threadOrderChannel } from '@maocode/web-plugin/shell-channel'
 import { Clock, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { installEvents } from '../install.ts'
@@ -82,9 +83,15 @@ const once = (message: ShellMessage | null) => (message === null ? Stream.empty 
 
 const isMod = (event: KeyboardEvent) => event.metaKey || event.ctrlKey
 
+/** A control that answers Alt+↑/↓ itself (a queued message moves with them) or a multi-line field, whose caret they move. */
+const ownsAltArrows = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || target instanceof HTMLTextAreaElement || target.closest('[aria-keyshortcuts*="Alt+ArrowUp"]') !== null)
+
 /**
  * ⌘K / Ctrl-K anywhere, and Escape while an overlay or the phone drawer is open: the two keys the page answers outside
- * a field's own. The drawer's Escape is here too: the focus may still be on the button that opened it.
+ * a field's own. The drawer's Escape is here too: the focus may still be on the button that opened it. `/` outside a
+ * field goes to the thread search (Linear's), and Alt+↑/↓ to the previous or next thread (Slack's, VS Code's).
  */
 const keys = (open: { readonly palette: boolean; readonly picker: boolean; readonly sidebar: boolean }) =>
   Stream.fromEventListener<KeyboardEvent>(document, 'keydown').pipe(
@@ -97,6 +104,21 @@ const keys = (open: { readonly palette: boolean; readonly picker: boolean; reado
       if (event.key === 'Escape' && (open.palette || open.picker || open.sidebar)) {
         event.preventDefault()
         return Stream.make(ShellMessage.PressedShortcut({ keys: 'Escape', from: '' }))
+      }
+      if (event.key === '/' && !isMod(event) && !event.altKey && !editable(event.target)) {
+        event.preventDefault()
+        return Stream.make(ShellMessage.PressedShortcut({ keys: '/', from: '' }))
+      }
+      if (
+        event.altKey &&
+        !isMod(event) &&
+        !event.shiftKey &&
+        (event.key === 'ArrowUp' || event.key === 'ArrowDown') &&
+        !event.defaultPrevented &&
+        !ownsAltArrows(event.target)
+      ) {
+        event.preventDefault()
+        return Stream.make(ShellMessage.PressedShortcut({ keys: `Alt+${event.key}`, from: '' }))
       }
       return Stream.empty
     }),
@@ -341,6 +363,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         ),
       ),
       Subscription.make('thread-titles', connected, on => (on ? threadTitles : Stream.empty)),
+      Subscription.make('thread-order', threadOrderChannel.changes.pipe(Stream.map(threads => ShellMessage.ReceivedThreadOrder({ threads: [...threads] })))),
       Subscription.make('threads-leaving', connected, on => (on ? threadsLeaving : Stream.empty)),
       Subscription.make('settings-placement', connected, on => (on ? settingsPlacement : Stream.empty)),
       Subscription.make('region-layout', connected, on => (on ? regionLayout : Stream.empty)),

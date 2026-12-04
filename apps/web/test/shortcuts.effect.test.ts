@@ -27,6 +27,9 @@ const handlers: ReadonlyArray<{ readonly file: string; readonly binding: string;
   { file: 'shell/shell-subscriptions.ts', binding: 'Mod+K', source: "isMod(event) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k'" },
   { file: 'shell/shell-subscriptions.ts', binding: 'Escape', source: "event.key === 'Escape'" },
   { file: 'shell/chrome-parts.ts', binding: '?', source: "event.key === '?'" },
+  { file: 'shell/shell-subscriptions.ts', binding: '/', source: "event.key === '/' && !isMod(event) && !event.altKey && !editable(event.target)" },
+  { file: 'shell/shell-subscriptions.ts', binding: 'Alt+ArrowUp', source: "(event.key === 'ArrowUp' || event.key === 'ArrowDown')" },
+  { file: 'shell/shell-subscriptions.ts', binding: 'Alt+ArrowDown', source: "(event.key === 'ArrowUp' || event.key === 'ArrowDown')" },
   // A sequence, not a chord: the two keys are read one after the other, so the row names the second key's table.
   { file: 'shell/key-sequence.ts', binding: 'G N', source: "sequenceKeys: ReadonlyArray<string> = ['N', 'S']" },
   { file: 'shell/key-sequence.ts', binding: 'G S', source: "sequenceKeys: ReadonlyArray<string> = ['N', 'S']" },

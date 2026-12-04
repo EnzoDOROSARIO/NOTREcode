@@ -529,7 +529,22 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * Entry 58 050 → 58 150 on 2026-12-04: the same sources build to 58 009 B gz on this Mac and 58 113 on the Linux test host
  * (cachyos, as CI), so the Mac number alone left the Linux build over. Initial measured 314 497 here, 314 371 there.
  */
-export const webBudgets = { entryGzipBytes: 58_150, initialGzipBytes: 314_500 } as const
+/*
+ * Entry 57 750 → 58 400 and initial 314 080 → 314 900 on 2026-12-04 for the keyboard slices S3 and S4
+ * (plans/work/web-keyboard-and-navigation.md), measured with `node apps/web/src/bundle-size.ts` on this Mac: entry
+ * 57 651 (main) → 58 342, initial 313 982 → 314 834 B gz. The entry keeps the always-on key table and its formatter
+ * (`ui-control/key-bindings.ts`, which the boot chrome's tips print: Linear's "New thread (G then N)"), the `/` and
+ * Alt+↑/↓ listener, and the shell's `threadOrder`. Tried first: the table in `commands.ts` (the chrome's import made that
+ * 4 kB catalog an initial chunk: 57 975 / 318 572), the table with its frame-dependent keys (pulled `snapshot.ts` into the
+ * entry: 59 419), the thread order as its own module (folded into `shell-channel.ts`, −87) and a focus command that waits
+ * for the list to draw (dropped for `MoveFocus`, −115). The palette's key caps stay in its lazy chunk.
+ */
+/*
+ * Combined stack on 2026-12-04 (sign-in off on loopback, plugin-off harness, request dedup L2/L3/L4, thread-list keys
+ * S1b-S4), measured on this Mac at the stack tip: entry 58 780, initial 315 426 B gz. Each budget sits ~100 B above
+ * because the Linux lander reads ~100 B more than this Mac.
+ */
+export const webBudgets = { entryGzipBytes: 58_880, initialGzipBytes: 315_530 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

@@ -194,9 +194,13 @@ describe('the web command catalog', () => {
       'thread.mark',
       'thread.mention',
       'thread.new',
+      // Alt+↓ / Alt+↑ and / (keyboard plan S3): they show a thread or the list's search, and change nothing.
+      'thread.next',
       'thread.open',
+      'thread.previous',
       'thread.rename',
       'thread.width',
+      'threads.search.focus',
       'timeline.calls.toggle',
       'timeline.earlier',
       'timeline.message.lines',

@@ -309,7 +309,7 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
     )
 
     it.effect(
-      'the thread list is one Tab stop: the arrows and J/K move it, Enter opens the thread with focus in its composer',
+      'the thread list is one Tab stop (J/K, arrows, Enter into the composer); Alt+Up/Down step threads and / searches',
       () =>
         Effect.gen(function* () {
           const { home, open, pageErrors } = yield* openSession(JSON.stringify([]))
@@ -348,6 +348,34 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
                 ),
             )
             assert.strictEqual(landed, 'composer', `Enter on a row lands in the opened thread's composer at ${viewport.name}`)
+            // Out of the composer (whose caret Alt+↑/↓ move), Alt+↓ shows the next thread in the list's order.
+            const threadOf = () => Effect.promise(() => page.evaluate(() => new URLSearchParams(location.search).get('thread') ?? ''))
+            const opened = yield* threadOf()
+            yield* Effect.promise(() => page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined)))
+            yield* pressKey(page, 'Alt+ArrowDown')
+            const stepped = yield* Effect.promise(() =>
+              page
+                .waitForFunction(from => new URLSearchParams(location.search).get('thread') !== from, opened, { timeout: 5_000 })
+                .then(
+                  () => true,
+                  () => false,
+                ),
+            )
+            assert.isTrue(stepped, `Alt+ArrowDown opens the next thread at ${viewport.name}`)
+            yield* Effect.promise(() => page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined)))
+            yield* pressKey(page, 'Alt+ArrowUp')
+            yield* Effect.promise(() =>
+              page.waitForFunction(from => new URLSearchParams(location.search).get('thread') === from, opened, { timeout: 5_000 }).catch(() => undefined),
+            )
+            assert.strictEqual(yield* threadOf(), opened, `Alt+ArrowUp goes back at ${viewport.name}`)
+            // Linear's `/`: the caret lands in the list's search (a phone brings its Threads view forward first).
+            yield* Effect.promise(() => page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined)))
+            yield* pressKey(page, '/')
+            assert.strictEqual(
+              yield* focusedOnceIt(page, { id: 'thread-search', on: true }),
+              'input#thread-search',
+              `/ focuses the thread search at ${viewport.name}`,
+            )
             assert.deepStrictEqual(pageErrors, [], `no page errors at ${viewport.name}`)
             yield* Effect.promise(() => page.close())
           }

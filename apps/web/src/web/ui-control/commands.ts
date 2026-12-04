@@ -140,6 +140,10 @@ const specs = {
   'panel.open': { affects: ['layout.panels'] },
   'palette.open': { affects: [Overlays] },
   'history.back': { affects: [Place, Tabs] },
+  'thread.next': { affects: [Place, Tabs] },
+  'thread.previous': { affects: [Place, Tabs] },
+  // The caret goes to the list's search: on a phone its Threads view comes to the front first.
+  'threads.search.focus': { affects: ['layout.panels'] },
   'history.forward': { affects: [Place, Tabs] },
   'palette.tool': { affects: [Overlays] },
   'overlays.dismiss': { affects: [Overlays], when: snapshot => snapshot.overlays.length > 0 },
@@ -307,6 +311,10 @@ export class WebCommands {
     // Go to: two keys in turn, not a chord (`shell/key-sequence.ts` folds them and sends `G N`).
     { keys: 'G N', command: WebCommands.id('thread.new') },
     { keys: 'G S', command: WebCommands.id('settings.open') },
+    // Linear's `/` searches; Slack's and VS Code's Alt+↑/↓ step through conversations (a queued message keeps them).
+    { keys: '/', command: WebCommands.id('threads.search.focus') },
+    { keys: 'Alt+ArrowUp', command: WebCommands.id('thread.previous') },
+    { keys: 'Alt+ArrowDown', command: WebCommands.id('thread.next') },
   ]
 
   /** The command a key press runs on this frame: the first binding for the key whose `when` holds, as the page answers it. */

@@ -532,6 +532,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step(model.railUndo?.panel === message.panel ? { ...model, railUndo: null } : model)
       case 'ReceivedThreadTitles':
         return step({ ...model, threadTitles: message.threads })
+      case 'ReceivedThreadOrder':
+        return step({ ...model, threadOrder: message.threads })
+      case 'FocusedThreadSearch':
+        return step(model, [MoveFocus.make({ selector: '#thread-search' })])
       // The browser landed on another URL: Back, Forward, a reload, a link. The page follows the address bar.
       case 'ChangedUrl':
         return appliedUrl(model, PageUrl.decode(message.search))
@@ -969,6 +973,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       dialog: null,
       dialogDrawn: null,
       threadTitles: [],
+      threadOrder: [],
       threads: {},
       threadList: {},
       config: {},

@@ -18,7 +18,7 @@ import {
 import { Clock, Duration, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, srOnly, truncate } from '@maocode/web-plugin/design'
 import { css } from '@maocode/design/css'
-import { shellChannel, ShellSnapshot } from '@maocode/web-plugin/shell-channel'
+import { shellChannel, ShellSnapshot, threadOrderChannel } from '@maocode/web-plugin/shell-channel'
 import { pageSlots, pageTurns } from '@maocode/web-plugin/page-sources'
 import { registryVersions, slotItems } from '@maocode/web-plugin/slot-items'
 import { describeError } from '@maocode/web-plugin/errors'
@@ -2619,6 +2619,8 @@ const makeThreadList = (compact: boolean) =>
               : listed.groups.filter(group => !group.collapsed).flatMap(group => rowsIn(group.threads))),
             ...listed.extras.filter(extra => model.collapsed.includes(`extra:${extra.key}`)).flatMap(extra => extra.threads),
           ].map(thread => thread.id)
+      // The dock's list is what Alt+↑/↓ walk (`page.thread.next`); the phone landing's short list is not.
+      if (!model.compact) threadOrderChannel.publish(order)
       const rover = rovingRow(order, model.cursor, model.activeThreadId)
       const cursorMove = (threadId: string, key: string) => {
         const target = cursorTarget(order, threadId, key)
