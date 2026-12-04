@@ -176,6 +176,11 @@ export const ThreadViewModel = Schema.Struct({
    */
   sendable: Schema.Array(Schema.Struct({ threadId: Schema.String, item: Schema.String, count: Schema.Number })),
   /**
+   * Thread settings the new thread's composer items drafted (`IslandEvents.ThreadSettingDrafted`, the tools a new thread
+   * starts with), by key: written on the thread when its first message creates it, before that message's turn.
+   */
+  drafted: Schema.Record(Schema.String, Schema.String),
+  /**
    * Image thumbnails by uri: sent attachments (`artifact:`) and the images messages name once read (a workspace path or
    * an artifact); `''` while loading or when unavailable.
    */
@@ -316,6 +321,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   OpenedPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) },
   /** An item of the composer's attachment row now holds `count` things a message carries without words. */
   ChangedSendable: { threadId: Schema.String, item: Schema.String, count: Schema.Number },
+  /** A composer item of the new thread drafted a thread setting; `null` drops it. A thread that exists ignores it. */
+  DraftedSetting: { key: Schema.String, value: Schema.NullOr(Schema.String) },
   /** `/` on an empty draft: the command list, the same one the Commands chip and ⌘K open. */
 })
 export type ThreadViewMessage = typeof ThreadViewMessage.Type
@@ -469,28 +476,53 @@ class RevealImage extends Command.Service<RevealImage>()('RevealImage', { args: 
   )
 }
 
-/** The first message of a new thread names it; the thread is created before the message is sent. */
+/**
+ * The first message of a new thread names it; the thread is created before the message is sent. The settings its
+ * composer drafted (the tools it starts with) are written on it first, so the first turn already runs with them; one
+ * that cannot be written stops the send instead of running the turn without it.
+ */
 class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
-  args: { text: Schema.String, title: Schema.String, project: Schema.String, start: Start, correlationId: Schema.String },
+  args: {
+    text: Schema.String,
+    title: Schema.String,
+    project: Schema.String,
+    start: Start,
+    settings: Schema.Record(Schema.String, Schema.String),
+    correlationId: Schema.String,
+  },
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ text, title, project, start, correlationId }) => {
+      // The start chunk loads only when a new thread drafted a setting: most first messages carry none.
+      const settle = (threadId: string, settings: Readonly<Record<string, string>>, correlationId: string) =>
+        Object.keys(settings).length === 0
+          ? Effect.void
+          : Effect.flatMap(startChunk, chunk => chunk.ThreadStart.settle(client, { threadId, settings, correlationId }))
+      return ({ text, title, project, start, settings, correlationId }) => {
         const named = Format.titleFrom(title)
         const isolated = start.mode === 'workspace' && start.vcs !== null
         // No folder is a plain chat: its tools ask for one instead of using the server's own folder.
         if (start.host === '' && !isolated)
           return client.invoke(threadsCreate, project === '' ? { title: named, folder: 'none' } : { title: named, project }, correlated(correlationId)).pipe(
+            Effect.tap(thread => settle(thread.id, settings, correlationId)),
             Effect.map(thread => ThreadViewMessage.CreatedThread({ threadId: thread.id, title: thread.title, text, correlationId })),
             Effect.catch(failed),
           )
         // Its own workspace, or another machine: the owner plugins' operations, in a chunk of their own.
         return startChunk.pipe(
           Effect.flatMap(chunk =>
-            chunk.startThread(client, { title: named, text, project, host: start.host, workspace: isolated ? { base: start.base } : null, correlationId }),
+            chunk.ThreadStart.startThread(client, {
+              title: named,
+              text,
+              project,
+              host: start.host,
+              workspace: isolated ? { base: start.base } : null,
+              correlationId,
+            }),
           ),
+          Effect.tap(started => (started._tag === 'here' ? settle(started.threadId, settings, correlationId) : Effect.void)),
           Effect.map(started =>
             started._tag === 'here'
               ? ThreadViewMessage.CreatedThread({ threadId: started.threadId, title: started.title, text, correlationId })
@@ -513,7 +545,7 @@ class SetThreadFolder extends Command.Service<SetThreadFolder>()('SetThreadFolde
       const client = yield* KernelClient
       return ({ threadId, project }) =>
         startChunk.pipe(
-          Effect.flatMap(chunk => chunk.setFolder(client, { threadId, project })),
+          Effect.flatMap(chunk => chunk.ThreadStart.setFolder(client, { threadId, project })),
           Effect.as(ThreadViewMessage.FolderSet({ project, error: '' })),
           Effect.catch(error => Effect.succeed(ThreadViewMessage.FolderSet({ project, error: describeError(error) }))),
         )
@@ -791,7 +823,14 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
     return {
       model: { ...model, draft: '', busy: true, error: '', elsewhere: null },
       commands: [
-        CreateThread.make({ text, title: text === '' ? (model.pending[0]?.name ?? 'Files') : text, project: model.project, start: model.start, correlationId }),
+        CreateThread.make({
+          text,
+          title: text === '' ? (model.pending[0]?.name ?? 'Files') : text,
+          project: model.project,
+          start: model.start,
+          settings: model.drafted,
+          correlationId,
+        }),
       ],
     }
   return {
@@ -909,7 +948,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return submitted(model, message.correlationId ?? '')
     case 'CreatedThread':
       return {
-        model: { ...model, threadId: message.threadId, title: message.title, pending: [] },
+        model: { ...model, threadId: message.threadId, title: message.title, pending: [], drafted: {} },
         commands: [
           SendMessage.make({
             threadId: message.threadId,
@@ -937,6 +976,11 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       })
     case 'RemovedFile':
       return only({ ...model, pending: model.pending.filter((_, at) => at !== message.index) })
+    case 'DraftedSetting': {
+      if (model.threadId !== '') return only(model)
+      const { [message.key]: _replaced, ...others } = model.drafted
+      return only({ ...model, drafted: message.value === null ? others : { ...others, [message.key]: message.value } })
+    }
     case 'ChangedSendable': {
       const others = model.sendable.filter(entry => entry.threadId !== message.threadId || entry.item !== message.item)
       return only({
@@ -1287,6 +1331,7 @@ const emptyModel: ThreadViewModel = {
   askedNames: [],
   pending: [],
   sendable: [],
+  drafted: {},
   thumbs: {},
   unreadable: {},
   named: [],

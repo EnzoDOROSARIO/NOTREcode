@@ -2,6 +2,7 @@ import { describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
+import { IslandEvents } from '@maocode/web-plugin'
 import { Effect } from 'effect'
 import { Load, Message, Save, ThreadToolsNoDeps } from '../src/ui/tools.ts'
 
@@ -30,6 +31,35 @@ describe('the thread tools control', () => {
       s.expectExact(Load.make()).resolve(Load, Message.Loaded({ thread: 't-1', presets, fallback: 'careful', current: 'careful', selectedBy: 'default' }))
       s.expect(trigger).toHaveText('Careful')
       s.expect(Locator.attr('data-agent-preset', 'careful')).toExist()
+    }),
+  )
+
+  it.effect("a new thread starts on its agent's tools, drafts another pick and hands it to the page without saving", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ThreadToolsNoDeps, {})
+      const presets = [
+        { id: 'careful', name: 'Careful', description: 'asks first', tools: { deny: ['fs.write'] } },
+        { id: 'reviewer', name: 'Reviewer', description: 'reads only', tools: { allow: ['fs.read'] } },
+      ]
+      // The thread does not exist yet: its agent (`@reviewer`) names the preset it starts with.
+      // Loading again (its agent changed) drops an earlier pick: the tools follow the agent.
+      s.expectExact(Load.make())
+        .resolve(Load, Message.Loaded({ thread: '', presets, fallback: 'careful', current: 'reviewer', selectedBy: 'agent' }))
+        .emitted(IslandEvents.ThreadSettingDrafted({ key: 'agent-presets.preset', value: null }))
+      const trigger = Locator.attr('id', 'thread-tools')
+      s.expect(trigger).toHaveText('Reviewer')
+      s.expect(trigger).toHaveAttribute('title', 'Reviewer')
+      // A pick is a draft: no write (no thread to write it on), the page takes it to `threads.create`.
+      s.childEmit(Menu, 'thread-tools', MenuEvents.Picked({ value: 'careful' })).emitted(
+        IslandEvents.ThreadSettingDrafted({ key: 'agent-presets.preset', value: 'careful' }),
+      )
+      s.expect(trigger).toHaveText('Careful')
+      // Reset drops the draft: the agent's own tools again.
+      s.childEmit(Menu, 'thread-tools', MenuEvents.Picked({ value: 'inherit' })).emitted(
+        IslandEvents.ThreadSettingDrafted({ key: 'agent-presets.preset', value: null }),
+      )
+      s.expect(trigger).toHaveText('Reviewer')
+      s.expectNone()
     }),
   )
 })

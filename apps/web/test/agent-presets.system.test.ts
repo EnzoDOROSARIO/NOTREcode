@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import { openSession, platform, seeAttached, seeText, type Viewport, webmcpBrowser } from './dev-session.ts'
+import { fill, openSession, platform, press, seeAttached, seeText, type Viewport, webmcpBrowser } from './dev-session.ts'
 import { pairedTools } from './paired-page.ts'
 
 /**
@@ -16,6 +16,8 @@ const variants: ReadonlyArray<Viewport> = [
 ]
 
 const CreatedThread = Schema.Struct({ id: Schema.String })
+const Listed = Schema.Struct({ threads: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String })) })
+const Resolved = Schema.Struct({ preset: Schema.NullOr(Schema.Struct({ id: Schema.String })), selectedBy: Schema.String })
 const Shown = Schema.Struct({ thread: Schema.Struct({ panel: Schema.String, threadId: Schema.String }) })
 
 describe('web: the agent preset picker', () => {
@@ -82,6 +84,43 @@ describe('web: the agent preset picker', () => {
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }).pipe(Effect.scoped),
       // Justified: one dev server boot and Chromium, then two viewports that each create a thread, pick a preset and reload.
+      90_000,
+    )
+
+    it.effect(
+      'a new thread picks its tools before its first message, and that first turn already runs with them',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }, { text: ['Noted.'] }]), {
+            browserArgs: webmcpBrowser,
+          })
+          for (const viewport of variants) {
+            const page = yield* open(viewport)
+            const tools = yield* pairedTools(page, viewport)
+            yield* tools.call('page.thread.new', {})
+            // No thread exists yet, and the control is already live.
+            yield* seeAttached(page, '[data-thread-tools]:not([disabled])')
+            yield* Effect.promise(() => page.locator('[data-thread-tools]').click())
+            yield* seeAttached(page, '[data-preset-option="reviewer"]')
+            yield* paths.shoot(page, `presets-${viewport.name}-03-new-thread-picker.png`)
+            yield* Effect.promise(() => page.locator('[data-preset-option="reviewer"]').click())
+            yield* seeText(page, '[data-thread-tools]', 'Reviewer')
+            const title = `Before the first message ${viewport.name}`
+            yield* fill(page, '#message-draft', title)
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeText(page, '#messages', 'Noted.')
+            yield* seeAttached(page, '[data-agent-preset="reviewer"]')
+            yield* paths.shoot(page, `presets-${viewport.name}-04-new-thread-sent.png`)
+            const listed = Schema.decodeUnknownSync(Listed)((yield* tools.call('threads.list', {})).structuredContent)
+            const thread = listed.threads.find(candidate => candidate.title === title)
+            assert.isDefined(thread, 'the first message created the thread')
+            const resolved = Schema.decodeUnknownSync(Resolved)((yield* tools.call('agentPresets.resolve', { threadId: thread?.id ?? '' })).structuredContent)
+            assert.deepStrictEqual({ preset: resolved.preset?.id, selectedBy: resolved.selectedBy }, { preset: 'reviewer', selectedBy: 'thread' })
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }).pipe(Effect.scoped),
+      // Justified: one dev server boot and Chromium, then two viewports that each start a thread with a scripted turn.
       90_000,
     )
   })

@@ -168,8 +168,22 @@ describe('thread view messages', () => {
       title: 'New topic',
       project: '',
       start: { mode: 'folder', base: '', host: '', vcs: null },
+      settings: {},
       correlationId: '',
     })
+  })
+
+  it('a new thread takes the settings its composer drafted when its first message creates it; a thread that exists keeps none', () => {
+    const fresh = { ...threadViewInitial('', ''), draft: 'Review it' }
+    const drafted = send(fresh, ThreadViewMessage.DraftedSetting({ key: 'agent-presets.preset', value: 'careful' })).model
+    const other = send(drafted, ThreadViewMessage.DraftedSetting({ key: 'other.setting', value: 'x' })).model
+    const dropped = send(other, ThreadViewMessage.DraftedSetting({ key: 'other.setting', value: null })).model
+    const created = send(dropped, { _tag: 'Submitted' })
+    assert.deepInclude(argsOf(created.commands[0]), { settings: { 'agent-presets.preset': 'careful' } })
+    const after = send(created.model, ThreadViewMessage.CreatedThread({ threadId: 't9', title: 'Review it', text: 'Review it', correlationId: '' })).model
+    assert.deepStrictEqual(after.drafted, {}, 'the thread holds them now')
+    const existing = threadViewInitial('t1', 'Fix login')
+    assert.deepStrictEqual(send(existing, ThreadViewMessage.DraftedSetting({ key: 'agent-presets.preset', value: 'careful' })).model.drafted, {})
   })
 
   it('the start bar picks where the new thread works and the machine it runs on; a thread that exists never moves', () => {
@@ -309,6 +323,7 @@ describe('thread view attachments', () => {
       title: 'dot.png',
       project: '',
       start: { mode: 'folder', base: '', host: '', vcs: null },
+      settings: {},
       correlationId: '',
     })
     const sent = send(created.model, { _tag: 'CreatedThread', threadId: 't9', title: 'dot.png', text: '', correlationId: '' })

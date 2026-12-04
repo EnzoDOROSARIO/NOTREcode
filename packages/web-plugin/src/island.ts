@@ -37,6 +37,12 @@ export const IslandEvents = UiSchema.TaggedEnum({
    */
   SendableChanged: { count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) },
   /**
+   * An item of a new thread's composer holds a thread setting (`key`, as `mao config set --thread` writes it) the thread
+   * takes when its first message creates it, before that message's turn runs; `null` drops the draft. A thread that
+   * exists writes its settings itself.
+   */
+  ThreadSettingDrafted: { key: Schema.NonEmptyString, value: Schema.NullOr(Schema.String) },
+  /**
    * Runs one of the page's commands (`page.<command>`, as the palette and WebMCP do) with `input`, decoded by that
    * command's own Schema: an empty table's "Start a thread" is `{ command: 'thread.new', input: {} }`.
    */

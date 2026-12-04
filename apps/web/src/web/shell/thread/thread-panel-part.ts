@@ -754,6 +754,20 @@ const headerView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thread
 
 const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
   const toThreadView = (message: ThreadViewMessage) => inputs.wrap(fromThreadView(message))
+  /**
+   * What a composer item asks of the panel: an attachment-row item holds something a message carries without words (Send
+   * reads it); a new thread's item drafts a setting (its tools) that `CreateThread` writes before the first turn.
+   */
+  const itemEvent = (item: string, event: Schema.Json) =>
+    Option.match(decodeIslandEvent(event), {
+      onNone: () => undefined,
+      onSome: decoded =>
+        decoded._tag === 'SendableChanged'
+          ? toThreadView(ThreadViewMessage.ChangedSendable({ threadId: model.threadView.threadId, item, count: decoded.count }))
+          : decoded._tag === 'ThreadSettingDrafted'
+            ? toThreadView(ThreadViewMessage.DraftedSetting({ key: decoded.key, value: decoded.value }))
+            : undefined,
+    })
   // The new-thread page puts the composer first, so Tab reaches the draft before the first-run card (R13-N item 4); a
   // thread puts it after the timeline it answers, as Slack's and Linear's do, behind a skip link. Both are keyed, so the
   // first send moves the column instead of drawing it again, and the field keeps its focus (`composer-editor.ts`).
@@ -853,15 +867,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         inputs.region(
                           ThreadRegions.composerAttachments,
                           { 'core:files': () => ThreadViewPart.view(h, model.threadView, { part: 'files', panel: inputs.panel, wrap: toThreadView }) },
-                          // An item says what it holds that a message carries without words: Send reads it.
-                          (item, event) =>
-                            Option.match(decodeIslandEvent(event), {
-                              onNone: () => undefined,
-                              onSome: decoded =>
-                                decoded._tag === 'SendableChanged'
-                                  ? toThreadView(ThreadViewMessage.ChangedSendable({ threadId: model.threadView.threadId, item, count: decoded.count }))
-                                  : undefined,
-                            }),
+                          itemEvent,
                         ),
                       ),
                     ThreadViewPart.view(h, model.threadView, { part: 'composer', panel: inputs.panel, wrap: toThreadView }),
@@ -870,13 +876,17 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                       .attr('data-part', 'composer-bar')
                       .children(
                         h.div.class(classes(styles.barStart, phoneTargets)).children(
-                          inputs.region(ThreadRegions.composerStart, {
-                            'core:attach': () => contextView(h, { panel: inputs.panel, part: 'plus', wrap: inputs.wrap }),
-                            'core:plan': () => contextView(h, { panel: inputs.panel, part: 'plan', wrap: inputs.wrap }),
-                            // A tight pane folds the open thread's chip into ⋯ (`folderSeat`); a new thread picks it in the start bar.
-                            'core:folder': () =>
-                              model.threadView.threadId === '' ? null : folderChip(h, model, { panel: inputs.panel, seat: styles.folderSeat, toThreadView }),
-                          }),
+                          inputs.region(
+                            ThreadRegions.composerStart,
+                            {
+                              'core:attach': () => contextView(h, { panel: inputs.panel, part: 'plus', wrap: inputs.wrap }),
+                              'core:plan': () => contextView(h, { panel: inputs.panel, part: 'plan', wrap: inputs.wrap }),
+                              // A tight pane folds the open thread's chip into ⋯ (`folderSeat`); a new thread picks it in the start bar.
+                              'core:folder': () =>
+                                model.threadView.threadId === '' ? null : folderChip(h, model, { panel: inputs.panel, seat: styles.folderSeat, toThreadView }),
+                            },
+                            itemEvent,
+                          ),
                         ),
                         h.div.class(classes(styles.barEnd, phoneTargets)).children(
                           inputs.region(ThreadRegions.composerEnd, {

@@ -255,7 +255,15 @@ export const makeShellView = (options: ShellViewOptions) => {
         name: ThreadRegionName,
         core: Readonly<Record<string, () => Content | null>>,
         onItemEvent?: (item: string, event: Schema.Json) => ShellMessage | undefined,
-      ): Content => region(h, model, { name, input: { threadId }, key: `${panel}:${threadId}`, core, onItemEvent }),
+      ): Content =>
+        region(h, model, {
+          name,
+          // A new thread has no record yet: its items read the agent its first message runs (its tools follow it).
+          input: threadId === '' ? { threadId, agent: threadView.agent.id } : { threadId },
+          key: `${panel}:${threadId}`,
+          core,
+          onItemEvent,
+        }),
     }
   }
 

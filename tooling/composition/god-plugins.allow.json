@@ -295,6 +295,12 @@
       "reason": "Who takes part in a thread, the defaults a new thread gets, and the store that holds both."
     },
     {
+      "plugin": "plugins/agent-presets",
+      "verdict": "keep",
+      "concerns": ["preset catalog", "thread binding and tool policy"],
+      "reason": "A preset file and the thread that runs it: the catalog reads the files, the binding and the policy apply one to a turn, and the tools picker only edits that policy. Past the line threshold by its picker, not past a seam."
+    },
+    {
       "plugin": "plugins/agent-browser",
       "verdict": "keep",
       "concerns": ["driver", "sidecar supervisor"],

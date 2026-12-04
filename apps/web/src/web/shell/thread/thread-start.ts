@@ -21,10 +21,29 @@ export type StartedThread =
   | { readonly _tag: 'elsewhere'; readonly threadId: string; readonly link: string }
 
 /** A plain chat's folder, picked once it needs one (`threads.setProject`). */
-export const setFolder = (client: typeof KernelClient.Service, request: { readonly threadId: string; readonly project: string }) =>
+const setFolder = (client: typeof KernelClient.Service, request: { readonly threadId: string; readonly project: string }) =>
   client.invokeById('threads.setProject', { thread: request.threadId, project: request.project })
 
-export const startThread = (
+/**
+ * The thread settings a new thread's composer drafted (its tools), written on it before its first turn, as
+ * `mao config set --thread` does.
+ */
+const settle = (
+  client: typeof KernelClient.Service,
+  request: { readonly threadId: string; readonly settings: Readonly<Record<string, string>>; readonly correlationId: string },
+) =>
+  Effect.forEach(
+    Object.entries(request.settings),
+    ([key, value]) =>
+      client.invokeById(
+        'config.set',
+        { key, value, scope: 'thread', thread: request.threadId },
+        request.correlationId === '' ? undefined : { correlationId: request.correlationId },
+      ),
+    { discard: true },
+  )
+
+const startThread = (
   client: typeof KernelClient.Service,
   request: {
     readonly title: string
@@ -53,4 +72,11 @@ export const startThread = (
     Effect.flatMap(decodeStarted),
     Effect.map(started => ({ _tag: 'here' as const, threadId: started.thread.id, title: started.thread.title })),
   )
+}
+
+/** The start chunk's operations, loaded together on the first send that needs one. */
+export class ThreadStart {
+  static readonly setFolder = setFolder
+  static readonly settle = settle
+  static readonly startThread = startThread
 }

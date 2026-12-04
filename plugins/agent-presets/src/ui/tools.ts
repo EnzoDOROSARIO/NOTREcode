@@ -5,6 +5,7 @@ import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { describeError } from '@maocode/web-plugin/errors'
+import { agentsGet } from '@maocode/agent-loop/contracts'
 import { Effect, Schema } from 'effect'
 import { agentPresetsList, agentPresetsResolve, agentPresetsSet } from '../contracts.ts'
 
@@ -12,9 +13,13 @@ import { agentPresetsList, agentPresetsResolve, agentPresetsSet } from '../contr
  * DSH's \"All tools\" control in the composer row (`thread.composer.start`): the thread's agent preset, named by what it
  * lets the agent do, and a popover to change it for this thread. Switch to a preset (`agentPresets.set`), All tools
  * (`none`: no preset's limits), or Reset to the installation default (`inherit`); each applies from the thread's next
- * request. A dot on the button says the thread changed it. The slot hands the island its thread (`IslandParams`); a new
- * thread draws the button, disabled, until its first message gives it an id to keep the choice on.
+ * request. A dot on the button says the thread changed it. The slot hands the island its thread (`IslandParams`). A new
+ * thread has no id to keep a choice on yet: it starts on the tools of the agent it will run (`agent`), and a pick is a
+ * draft the page writes when the first message creates the thread, before that message's turn
+ * (`IslandEvents.ThreadSettingDrafted`).
  */
+
+const presetSetting = 'agent-presets.preset'
 
 const inherit = 'inherit'
 const none = 'none'
@@ -46,9 +51,23 @@ export class Load extends Command.Service<Load>()('agent-presets-tools/Load', { 
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const threadId = (yield* IslandParams).threadId ?? ''
+      const params = yield* IslandParams
+      const threadId = params.threadId ?? ''
+      const agent = params.agent ?? ''
+      // A new thread runs the agent its page picked: that agent's preset stands in for the default, as on its first turn.
+      const agentPreset =
+        agent === ''
+          ? Effect.succeed(undefined)
+          : client.invoke(agentsGet, { id: agent }).pipe(
+              Effect.map(found => found.preset ?? undefined),
+              Effect.orElseSucceed(() => undefined),
+            )
+      const resolved =
+        threadId === ''
+          ? Effect.flatMap(agentPreset, preset => client.invoke(agentPresetsResolve, preset === undefined ? {} : { agentPreset: preset }))
+          : client.invoke(agentPresetsResolve, { threadId })
       return () =>
-        Effect.all([client.invoke(agentPresetsList, {}), threadId === '' ? Effect.succeed(null) : client.invoke(agentPresetsResolve, { threadId })]).pipe(
+        Effect.all([client.invoke(agentPresetsList, {}), resolved]).pipe(
           Effect.map(([list, resolved]) =>
             Message.Loaded({
               thread: threadId,
@@ -59,8 +78,8 @@ export class Load extends Command.Service<Load>()('agent-presets-tools/Load', { 
                 tools: preset.tools ?? null,
               })),
               fallback: list.default,
-              current: resolved?.preset?.id ?? list.default,
-              selectedBy: resolved?.selectedBy ?? (list.default === null ? 'none' : 'default'),
+              current: resolved.preset?.id ?? null,
+              selectedBy: resolved.selectedBy,
             }),
           ),
           Effect.catch(error => Effect.succeed(Message.Failed({ error: failure(error, 'read') }))),
@@ -199,6 +218,8 @@ const Model = Schema.Struct({
   fallback: Schema.NullOr(Schema.String),
   current: Schema.NullOr(Schema.String),
   selectedBy: SelectedBy,
+  /** What the new thread starts with before any pick (its agent's preset, else the default): Reset returns to it. */
+  start: Schema.Struct({ current: Schema.NullOr(Schema.String), selectedBy: SelectedBy }),
   open: Schema.Boolean,
   busy: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
@@ -209,20 +230,46 @@ type Parts = Component.Headless.Parts<typeof Menu>
 const ToolsDef = Html.component({ name: 'ThreadTools', model: Model, message: Message, events: IslandEvents })
 
 export const ThreadToolsNoDeps = ToolsDef.make({
-  init: $ => $.set({ threadId: '', presets: [], fallback: null, current: null, selectedBy: 'none', open: false, busy: true, error: null }).run(Load.make()),
+  init: $ =>
+    $.set({
+      threadId: '',
+      presets: [],
+      fallback: null,
+      current: null,
+      selectedBy: 'none',
+      start: { current: null, selectedBy: 'none' },
+      open: false,
+      busy: true,
+      error: null,
+    }).run(Load.make()),
   update: {
-    Loaded: ($, { thread, presets, fallback, current, selectedBy }) =>
-      $.evolve({ threadId: thread, presets, fallback, current, selectedBy, busy: false, error: null }),
+    Loaded: ($, { thread, presets, fallback, current, selectedBy }) => {
+      const next = $.evolve({ threadId: thread, presets, fallback, current, selectedBy, start: { current, selectedBy }, busy: false, error: null })
+      // A new thread's chip loads again when its agent changes: the tools follow the new agent, so no older pick stays drafted.
+      return thread === '' ? next.emit(IslandEvents.ThreadSettingDrafted({ key: presetSetting, value: null })) : next
+    },
     Failed: ($, { error }) => $.evolve({ busy: false, error }),
     Toggled: ($, { open }) => $.evolve({ open }),
-    Picked: ($, { value }) => $.evolve({ open: false, busy: true, error: null }).run(Save.make({ preset: value })),
+    // A new thread has nowhere to write yet: the pick is a draft the page applies when the thread is created.
+    Picked: ($, { value }) => {
+      if ($.model.threadId !== '') return $.evolve({ open: false, busy: true, error: null }).run(Save.make({ preset: value }))
+      const next =
+        value === inherit
+          ? $.model.start
+          : value === none
+            ? { current: null, selectedBy: 'opted-out' as const }
+            : { current: value, selectedBy: 'thread' as const }
+      return $.evolve({ ...next, open: false, error: null }).emit(
+        IslandEvents.ThreadSettingDrafted({ key: presetSetting, value: value === inherit ? null : value }),
+      )
+    },
     Saved: $ => $.run(Load.make()),
   },
   view: (h, model) => {
     // Two tabs draw two of these: each popup is named by its thread, so a trigger opens its own.
     const suffix = model.threadId === '' ? '' : `-${model.threadId}`
     const nameOf = (id: string | null) => model.presets.find(preset => preset.id === id)?.name ?? id ?? ''
-    const following = model.selectedBy === 'default' || model.selectedBy === 'none'
+    const following = model.selectedBy === 'default' || model.selectedBy === 'none' || model.selectedBy === 'agent'
     const allTools = model.selectedBy === 'opted-out' || model.selectedBy === 'none'
     const label = allTools ? 'All tools' : nameOf(model.current)
     const changed = !following
@@ -235,7 +282,7 @@ export const ThreadToolsNoDeps = ToolsDef.make({
     ]
     return Menu(h, {
       key: 'thread-tools',
-      props: { open: model.open, id: `thread-tools-menu${suffix}`, items, side: 'top', align: 'start', disabled: model.busy || model.threadId === '' },
+      props: { open: model.open, id: `thread-tools-menu${suffix}`, items, side: 'top', align: 'start', disabled: model.busy },
       onEmit: {
         Picked: ({ value }) => Message.Picked({ value }),
         Highlighted: () => undefined,
@@ -252,11 +299,7 @@ export const ThreadToolsNoDeps = ToolsDef.make({
             .attr('id', `thread-tools${suffix}`)
             .attr('data-thread-tools', '')
             .attr('aria-label', `Tools for this thread: ${label}`)
-            .attr(
-              'title',
-              model.error ??
-                (model.threadId === '' ? 'Choose the tools once the thread has its first message' : changed ? `${label}, changed for this thread` : label),
-            )
+            .attr('title', model.error ?? (changed ? `${label}, changed for this thread` : label))
             .class(styles.trigger)
             .children(
               h.span.class(icons.wrench).attr('aria-hidden', 'true'),
@@ -313,7 +356,7 @@ export const ThreadToolsNoDeps = ToolsDef.make({
                   ),
                 h.div.class(styles.separator),
                 ...(model.error === null ? [] : [h.p.class(styles.alert).attr('role', 'alert').children(model.error)]),
-                h.p.class(styles.foot).children("Applies from this thread's next request."),
+                h.p.class(styles.foot).children(model.threadId === '' ? 'Applies from the first message.' : "Applies from this thread's next request."),
               ),
           ),
         ),
