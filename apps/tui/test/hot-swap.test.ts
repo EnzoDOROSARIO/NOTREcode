@@ -135,8 +135,12 @@ describe('TUI code swap', () => {
           yield* Queue.offer(tui.hot, {
             label: 'view.ts',
             modelVersion: MODEL_VERSION,
-            step: () => {
-              throw new Error('step exploded')
+            // Only the person's key breaks it: a background message (a subscription, a status read) may reach the new step
+            // first, and the scheduler decides when (effect 4.1.7 delivers them sooner than 4.1.5 did); those it serves
+            // as the old code would, so the revert below is the key's.
+            step: (model, msg, hits) => {
+              if (msg._tag === 'Input' && msg.event._tag === 'Key' && msg.event.key.text === 'd') throw new Error('step exploded')
+              return step(model, msg, hits)
             },
             view: titled('TUI v2'),
           })

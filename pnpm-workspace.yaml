@@ -15,20 +15,20 @@ packages:
 saveExact: true
 
 catalog:
-  '@effect/ai-anthropic': 4.1.5
-  '@effect/ai-openai': 4.1.5
-  '@effect/ai-openai-compat': 4.1.5
+  '@effect/ai-anthropic': 4.1.7
+  '@effect/ai-openai': 4.1.7
+  '@effect/ai-openai-compat': 4.1.7
   # Effect UI is not on npm: one snapshot sha for all its packages, upgraded in its own commit (plans/30-effect-ui.md).
   '@effect/ui': https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec
   '@effect/ui-kit': https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec
   '@effect/ui-devtools': https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@4d6d7ec
-  '@effect/sql-sqlite-bun': 4.1.5
-  '@effect/sql-sqlite-node': 4.1.5
-  '@effect/sql-sqlite-do': 4.1.5
+  '@effect/sql-sqlite-bun': 4.1.7
+  '@effect/sql-sqlite-node': 4.1.7
+  '@effect/sql-sqlite-do': 4.1.7
   '@alchemy.run/cloudflare': 2.0.0-beta.87
   '@alchemy.run/aws': 2.0.0-beta.87
   'xstate': 6.0.0-beta.5
-  '@effect/platform-browser': 4.1.5
+  '@effect/platform-browser': 4.1.7
   'vite': 8.3.8
   yumcss: 0.0.0
   oxc-parser: 0.148.0
@@ -38,12 +38,12 @@ catalog:
   'ws': 8.23.0
   'wrangler': 4.167.0
   '@cloudflare/workers-types': 5.20261123.1
-  '@effect/platform-node': 4.1.5
-  '@effect/vitest': 4.1.5
+  '@effect/platform-node': 4.1.7
+  '@effect/vitest': 4.1.7
   '@types/node': 24.19.2
   '@types/ws': 8.18.2
   alchemy: 2.0.0-beta.87
-  effect: 4.1.5
+  effect: 4.1.7
   oxfmt: 0.80.0
   oxlint: 1.95.0
   tsrs: 7.1.0-beta.tsrs4

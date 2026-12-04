@@ -1,13 +1,26 @@
 import { assert, describe, it } from '@effect/vitest'
 import { EventBus, EventBuses } from '@maocode/events-bus'
 import { CurrentInvocation, makeKernel } from '@maocode/kernel'
-import { Effect, Layer, Stream } from 'effect'
+import { Effect, Latch, Layer, Stream } from 'effect'
 import { draftsWatch } from '../src/contracts.ts'
-import { makeDraftsPlugin } from '../src/index.ts'
+import { draftsTopicName, makeDraftsPlugin } from '../src/index.ts'
 import { alice, bob, clientFrom, createDraft, database, push } from './harness.ts'
 
-/** One event per topic: the second write evicts the first, so a watcher that has not pulled yet lags. */
-const tinyBus = Layer.effect(EventBus, EventBuses.inProcess({ capacity: 1 }))
+/**
+ * One event per topic: the second write evicts the first, so a watcher that has not read yet lags. `hold` keeps the
+ * watcher's reads of the drafts topic closed until the test opens it: whether a forked reader runs between two writes is
+ * the scheduler's choice (effect 4.1.7 runs it sooner than 4.1.5 did), so the test makes "has not read yet" a signal.
+ */
+const hold = Latch.makeUnsafe(false)
+const tinyBus = Layer.effect(
+  EventBus,
+  Effect.map(EventBuses.inProcess({ capacity: 1 }), bus => ({
+    backend: bus.backend,
+    publish: bus.publish,
+    subscribe: (topic, options) =>
+      Effect.map(bus.subscribe(topic, options), deliveries => (topic.name === draftsTopicName ? Stream.unwrap(Effect.as(hold.await, deliveries)) : deliveries)),
+  })),
+)
 
 describe('slow draft watcher', () => {
   it.live('lags past the live bus capacity and gets a fresh snapshot instead of silence', () =>
@@ -32,8 +45,9 @@ describe('slow draft watcher', () => {
       otherEditor.append('?')
       yield* push(kernel, other.draft.id, otherEditor, bob)
 
-      // The pull held at the opened snapshot left its bus cursor at position 0: the retained event names another draft,
-      // so the fresh snapshot proves the `Lagged` branch, not a delta that happened to survive.
+      // The held watcher's bus cursor is still at position 0: the retained event names another draft, so the fresh
+      // snapshot proves the `Lagged` branch, not a delta that happened to survive.
+      yield* hold.open
       const caught = yield* pull
       assert.deepStrictEqual(
         caught.map(event => event._tag),

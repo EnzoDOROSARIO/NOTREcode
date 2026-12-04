@@ -21,7 +21,9 @@ import { rolldown } from 'rolldown'
 // entered the chunk: the sharing code is the client's own.
 // 75 230 → 75 320 (2026-12-04): a shared stream replays to a late subscriber only when asked (`StreamOptions.replay`):
 // 75 132 → 75 223 B gz on this Mac.
-const budgetGzipBytes = 75_320
+// 75 320 → 75 650 (2026-12-05): effect 4.1.5 → 4.1.7 grew the chunk 75 223 → 75 547 B gz on this Mac with no new module
+// in it: the growth is Effect's own Schema and runtime code, which the client cannot load later.
+const budgetGzipBytes = 75_650
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

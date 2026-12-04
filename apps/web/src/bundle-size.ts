@@ -571,6 +571,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * the Linux lander. The new views load lazily (plugin panel, anatomy, secret picker); what grew the entry is the slot and
  * tooltip wiring the shell draws at boot.
  */
+/*
+ * Initial 314 080 → 314 700 on 2026-12-05 for effect 4.1.5 → 4.1.7, measured with `node apps/web/src/bundle-size.ts`
+ * on this Mac: 313 745 → 314 600 B gz (entry 57 182 → 57 175). The vendor chunk holds the same modules and renders
+ * 4.1 kB smaller (427 818 → 423 699 B) but gzips 808 B larger: the growth is the library's own code, not a module that
+ * moved into the page, so there is nothing to make lazy.
+ */
 export const webBudgets = { entryGzipBytes: 59_130, initialGzipBytes: 316_380 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
