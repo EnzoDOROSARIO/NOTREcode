@@ -1,10 +1,59 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
+import { Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
 import { recordOutput, runCliIn, runMainIn, scratch, startCli, withScript } from './harness.ts'
 
+/** The pnpm release the repository pins (`packageManager`): the floor the `tools` check holds a checkout to. */
+const pinnedPnpm = '12.23.0'
+
+/**
+ * The toolchain the `tools` check reads, as fixtures in front of the host's own `PATH`: `pnpm` prints `pnpm`, and `git`
+ * and `jj` answer `--version` at their floors and hand every other call to the host's binary. Without it the check reads
+ * whatever the machine running the test has first on `PATH` (a lander with pnpm 12.9.0 from nix failed every test).
+ * Node stays the host's: it is the process running this test. The release puts `PATH` back.
+ */
+const toolchainOnPath = (pnpm: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-doctor-tools-' })
+    const hostPath = process.env.PATH ?? ''
+    const onHost = (tool: string) =>
+      Effect.findFirst(
+        hostPath.split(':').filter(directory => directory.length > 0),
+        directory => fs.exists(path.join(directory, tool)).pipe(Effect.orElseSucceed(() => false)),
+      ).pipe(Effect.map(found => Option.getOrNull(Option.map(found, directory => path.join(directory, tool)))))
+    const stub = (tool: string, banner: string) =>
+      Effect.gen(function* () {
+        const host = yield* onHost(tool)
+        const rest = host === null ? 'exit 127' : `exec "${host}" "$@"`
+        yield* fs.writeFileString(path.join(bin, tool), `#!/bin/sh\nif [ "$1" = --version ]; then echo '${banner}'; exit 0; fi\n${rest}\n`)
+        yield* fs.chmod(path.join(bin, tool), 0o755)
+      })
+    yield* stub('pnpm', pnpm)
+    yield* stub('git', 'git version 2.45.0')
+    yield* stub('jj', 'jj 0.46.0')
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        process.env.PATH = `${bin}:${hostPath}`
+      }),
+      () =>
+        Effect.sync(() => {
+          process.env.PATH = hostPath
+        }),
+    )
+  })
+
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
-  it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
+  it.live(
+    name,
+    () =>
+      Effect.gen(function* () {
+        yield* toolchainOnPath(pinnedPnpm)
+        yield* test()
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
+    timeout,
+  )
 
 const Report = Schema.fromJsonString(
   Schema.Struct({
@@ -50,6 +99,32 @@ const expectedText = (report: Report) => {
 }
 
 describe('mao doctor', () => {
+  it.live(
+    'tools holds a checkout to the pinned pnpm: a release below it fails with the upgrade, the pinned one is ok',
+    () =>
+      Effect.gen(function* () {
+        const tools = (pnpm: string) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              yield* toolchainOnPath(pnpm)
+              const dirs = yield* scratch
+              const json = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['doctor', '--json'] })
+              return reportOf(json.stdout).findings.find(finding => finding.check === 'tools')
+            }),
+          )
+        const below = yield* tools('12.9.0')
+        assert.strictEqual(below?.status, 'fail', 'a checkout cannot build with a pnpm below the pin')
+        assert.strictEqual(below?.summary, `pnpm 12.9.0 is below ${pinnedPnpm}`)
+        assert.include(below?.hint ?? '', `corepack install -g pnpm@${pinnedPnpm}`)
+        const pinned = yield* tools(pinnedPnpm)
+        assert.strictEqual(pinned?.status, 'ok', pinned?.summary)
+        assert.include(pinned?.summary ?? '', `pnpm ${pinnedPnpm}`)
+        assert.isNull(pinned?.hint ?? null)
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
+    // Two full CLI profiles in this process (SQLite, every capability): over 2 s at load 30.
+    60_000,
+  )
+
   live(
     'is the generated command of installation.doctor: --json carries findings, the text shows each hint, and an invalid config fails before it runs',
     () =>
