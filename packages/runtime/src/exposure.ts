@@ -334,6 +334,7 @@ export const clientOperations: ReadonlyArray<string> = [
 export const adminOperations: ReadonlyArray<string> = [
   // Pairing reads the current browser tab and can dispatch actions. None of these belong to a default or guest token.
   'webmcp.tab',
+  'webmcp.pairings',
   'page.tools',
   'page.call',
   // A terminal pairing reads a person’s screen and drives their composer: never a default, @ui or guest credential.

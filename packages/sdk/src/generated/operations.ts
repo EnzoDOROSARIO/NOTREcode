@@ -369,6 +369,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "web.servers",
   "web.sessions",
   "webmcp.page",
+  "webmcp.pairings",
   "workflows.run",
 ]
 
@@ -821,8 +822,8 @@ export interface ExposedOperations {
   readonly "packs.preview": { readonly kind: "query"; readonly input: { readonly name?: string; readonly pack?: PacksExportOutput | Pack; readonly source?: string; readonly plugin?: string; readonly path?: string; readonly scope?: "installation" | "project" }; readonly output: { readonly pack: string; readonly version: string | null; readonly description: string; readonly origin: "maocode" | "claude-code"; readonly source: string | null; readonly installed: boolean; readonly scope?: "installation" | "project"; readonly fingerprint?: string; readonly items: ReadonlyArray<ItemsItem>; readonly unmapped: ReadonlyArray<UnmappedItem>; readonly warnings: ReadonlyArray<string>; readonly readme: string | null } }
   readonly "packs.remove": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly restore?: "patched" | "restored"; readonly choices?: ReadonlyArray<ChoicesItem>; readonly confirm: true }; readonly output: { readonly pack: string; readonly items: ReadonlyArray<{ readonly kind: "files" | "plugin" | "agent" | "skill" | "mcp" | "trigger" | "prompt"; readonly id: string; readonly outcome: "removed" | "restored" | "patched" | "kept"; readonly reason: string | null }>; readonly files: ReadonlyArray<FilesItem2>; readonly generation: Generation | null } }
   readonly "packs.update": { readonly kind: "mutation"; readonly input: { readonly name: string; readonly pack?: PacksExportOutput | Pack; readonly source?: string; readonly plugin?: string; readonly path?: string; readonly grant?: ReadonlyArray<string>; readonly expect?: string; readonly confirm: true }; readonly output: PacksInstallOutput }
-  readonly "page.call": { readonly kind: "mutation"; readonly input: { readonly pairing: string; readonly tool: string; readonly input?: { readonly [key: string]: Json } }; readonly output: { readonly page: Page; readonly tool: string; readonly text: string; readonly structuredContent?: unknown } }
-  readonly "page.tools": { readonly kind: "query"; readonly input: { readonly pairing: string }; readonly output: { readonly page: Page; readonly tools: ReadonlyArray<{ readonly name: string; readonly title?: string; readonly description?: string; readonly readOnly: boolean; readonly consequential: boolean; readonly inputSchema?: unknown }> } }
+  readonly "page.call": { readonly kind: "mutation"; readonly input: { readonly pairing?: string; readonly tool: string; readonly input?: { readonly [key: string]: Json } }; readonly output: { readonly page: Page; readonly tool: string; readonly text: string; readonly structuredContent?: unknown } }
+  readonly "page.tools": { readonly kind: "query"; readonly input: { readonly pairing?: string }; readonly output: { readonly page: Page; readonly tools: ReadonlyArray<{ readonly name: string; readonly title?: string; readonly description?: string; readonly readOnly: boolean; readonly consequential: boolean; readonly inputSchema?: unknown }> } }
   readonly "participants.avatar": { readonly kind: "query"; readonly input: { readonly hash: string }; readonly output: ParticipantsAvatarOutput }
   readonly "participants.get": { readonly kind: "query"; readonly input: { readonly participant?: string }; readonly output: ParticipantsGetOutput }
   readonly "participants.list": { readonly kind: "query"; readonly input: unknown; readonly output: ParticipantsListOutput }
@@ -996,5 +997,6 @@ export interface ExposedOperations {
   readonly "web.servers": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly servers: ReadonlyArray<{ readonly name: string; readonly url: string }> } }
   readonly "web.sessions": { readonly kind: "query"; readonly input: { readonly includeRevoked?: boolean }; readonly output: { readonly sessions: ReadonlyArray<WebExtendOutput> } }
   readonly "webmcp.page": { readonly kind: "query"; readonly input: { readonly origin: string }; readonly output: { readonly allowed: boolean; readonly reason: string; readonly operations: boolean; readonly pageActions: boolean; readonly reads: boolean; readonly surface: Surface; readonly origins: ReadonlyArray<string>; readonly autoPair: boolean; readonly strip: "shown" | "folded" } }
+  readonly "webmcp.pairings": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly pairings: ReadonlyArray<{ readonly id: string; readonly origin: string; readonly participant: string; readonly openedAt: number; readonly auto: boolean }> } }
   readonly "workflows.run": { readonly kind: "mutation"; readonly input: { readonly steps: readonly [StepsItem5, ...ReadonlyArray<StepsItem5>]; readonly concurrency?: number }; readonly output: { readonly steps: ReadonlyArray<{ readonly id: string; readonly state: "done" | "failed" | "skipped"; readonly thread: string | null; readonly answer: string | null; readonly reason: string | null }> } }
 }

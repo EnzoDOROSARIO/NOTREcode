@@ -20,7 +20,7 @@ import { human } from '@maocode/kernel-test/invocation'
 import { Effect, FileSystem, Fiber, Layer, Path, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { type ModelContextTool, WebMcpBridge } from '../src/bridge.ts'
-import { defaultOrigins, type PageTool, pageAction, pageCallOp, pageToolsOp, webmcpPage, webmcpTab, WebMcpOptions } from '../src/contracts.ts'
+import { defaultOrigins, type PageTool, pageAction, pageCallOp, pageToolsOp, webmcpPage, webmcpPairings, webmcpTab, WebMcpOptions } from '../src/contracts.ts'
 import { originAllowed } from '../src/origins.ts'
 import { makeWebMcpPlugin, settingsSection } from '../src/plugin.ts'
 import { Devtools } from '../src/devtools.ts'
@@ -246,7 +246,9 @@ describe('current WebMCP authority', () => {
   /** One browser connection: the shape only matters for identity, never for authority. */
   type Connection = { readonly pairedAt: number }
   const source = {}
-  const authority = (options: { readonly participant?: typeof owner; readonly grant?: ReadonlySet<string>; readonly owner?: boolean } = {}) => ({
+  const authority = (
+    options: { readonly participant?: { readonly id: string; readonly kind: 'human' }; readonly grant?: ReadonlySet<string>; readonly owner?: boolean } = {},
+  ) => ({
     participant: options.participant ?? owner,
     scope: {},
     owner: options.owner ?? true,
@@ -346,6 +348,47 @@ describe('current WebMCP authority', () => {
       )
       const opened = yield* open({ kernel: on, origin: 'http://127.0.0.1:7340' })
       assert.strictEqual(opened._tag, 'Opened')
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('webmcp.pairings lists only the caller’s own tabs, and an omitted pairing resolves to the only one', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([makeWebMcpPlugin()])
+      const withListing = new Set([...exact, webmcpPairings.id])
+      const guest = { id: 'guest', kind: 'human' } as const
+      const ownerTab = credential(() => authority({ grant: withListing }), { pairedAt: 0 })
+      const guestTab = credential(() => authority({ grant: withListing, participant: guest, owner: false }), { pairedAt: 1 })
+      const ownerCli = credential(() => authority({ grant: withListing }))
+      const guestCli = credential(() => authority({ grant: withListing, participant: guest, owner: false }))
+      const as = <A, E>(session: CallerSessionShape, who: { readonly id: string }, effect: Effect.Effect<A, E, never>) =>
+        effect.pipe(Effect.provideService(CallerSession, session), Effect.provideService(CurrentInvocation, human(who.id, { correlationId: 'test' })))
+      const open = (session: CallerSessionShape, who: { readonly id: string }) =>
+        as(session, who, kernel.invoke(webmcpTab, { _tag: 'Open', origin: 'http://127.0.0.1:7340' }))
+      const first = yield* open(ownerTab, owner)
+      yield* open(guestTab, guest)
+      if (first._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
+      const listed = yield* as(ownerCli, owner, kernel.invoke(webmcpPairings, {}))
+      assert.deepStrictEqual(
+        listed.pairings.map(pairing => ({ id: pairing.id, origin: pairing.origin, participant: pairing.participant, auto: pairing.auto })),
+        [{ id: first.pairing, origin: 'http://127.0.0.1:7340', participant: owner.id, auto: false }],
+        'the guest’s tab is never listed to the owner',
+      )
+      assert.strictEqual((yield* as(guestCli, guest, kernel.invoke(webmcpPairings, {}))).pairings.length, 1)
+      // No pairing named: the owner's only tab answers.
+      const call = yield* as(ownerCli, owner, kernel.invoke(pageCallOp, { tool: 'page.state' })).pipe(Effect.forkScoped)
+      const offered = yield* as(ownerTab, owner, kernel.invoke(webmcpTab, { _tag: 'Poll', pairing: first.pairing }))
+      assert.strictEqual(offered._tag, 'Offered', 'the call reached the owner’s only tab')
+      yield* Fiber.interrupt(call)
+      // A second owner tab: omitting the pairing is ambiguous, and the refusal names both and the list command.
+      const second = yield* open(
+        credential(() => authority({ grant: withListing }), { pairedAt: 2 }),
+        owner,
+      )
+      if (second._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
+      const ambiguous = JSON.stringify(yield* Effect.flip(as(ownerCli, owner, kernel.invoke(pageToolsOp, {}))))
+      assert.include(ambiguous, first.pairing)
+      assert.include(ambiguous, second.pairing)
+      assert.include(ambiguous, 'mao webmcp pairings')
     }).pipe(Effect.scoped),
   )
 

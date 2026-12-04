@@ -440,6 +440,7 @@ watchtower.runs
 watchtower.scan
 watchtower.sources
 webmcp.page
+webmcp.pairings
 webmcp.tab
 whiteboard.create
 whiteboard.draw

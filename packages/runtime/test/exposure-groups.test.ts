@@ -16,7 +16,7 @@ const mayCall = (groups: ReadonlyArray<string>, operation: string) => exposureOf
  */
 describe('exposure groups the web UI depends on', () => {
   it('requires @admin to pair, read, or drive a browser tab', () => {
-    for (const operation of ['webmcp.tab', 'page.tools', 'page.call']) {
+    for (const operation of ['webmcp.tab', 'webmcp.pairings', 'page.tools', 'page.call']) {
       assert.isTrue(mayCall(['@admin'], operation))
       assert.isFalse(mayCall(['@default', '@ui', guestExposure], operation))
     }

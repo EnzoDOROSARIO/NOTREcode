@@ -80,11 +80,16 @@ export const WebMcpOptions = Schema.Struct({
 })
 export type WebMcpOptions = typeof WebMcpOptions.Type
 
-const PairingId = Schema.String.check(Schema.isPattern(/^[a-f0-9-]{36}$/u)).annotate({
-  description: 'Exact pairing id shown in the selected browser tab. Pair the tab first.',
-})
+const PairingId = Schema.String.check(Schema.isPattern(/^[a-f0-9-]{36}$/u))
 
-export const PageChannel = Schema.Struct({ pairing: PairingId })
+/** Omitted: the caller's only live pairing (`webmcp.pairings` lists them); refused when there are none or several. */
+export const PageChannel = Schema.Struct({
+  pairing: Schema.optionalKey(
+    PairingId.annotate({
+      description: 'Pairing id of the tab to drive (`webmcp.pairings` lists yours). Omit it when you have exactly one paired tab.',
+    }),
+  ),
+})
 export type PageChannel = typeof PageChannel.Type
 
 /** The page a call went through, for the answer. */
@@ -209,7 +214,7 @@ export const pageToolsOp = defineOperation({
   id: 'page.tools',
   kind: 'query',
   description:
-    'The tools an open maocode web page registered on `document.modelContext`: its page actions (`page.state`, `page.layout.open`, …) and the exposed operations. Requires the exact id shown in the paired tab, and an authenticated session with the same principal, scope and grant. Read-only.',
+    'The tools an open maocode web page registered on `document.modelContext`: its page actions (`page.state`, `page.layout.open`, …) and the exposed operations. Takes the pairing id (`webmcp.pairings` lists yours; omit it when you have one paired tab), and an authenticated session with the same principal, scope and grant. Read-only.',
   input: PageChannel,
   output: Schema.Struct({ page: PageTarget, tools: Schema.Array(PageTool) }),
   error: PageUnavailable,
@@ -277,7 +282,29 @@ export const webmcpTab = defineOperation({
   error: PageUnavailable,
 })
 
-export const operations = [webmcpPage, pageToolsOp, pageCallOp, webmcpTab] as const
+/** One live pairing of the caller's own principal: never another person's tab. */
+export const PagePairing = Schema.Struct({
+  id: Schema.String,
+  origin: Schema.String,
+  participant: Schema.String,
+  /** Epoch milliseconds the tab paired. */
+  openedAt: Schema.Int,
+  /** The tab paired itself on load (`webmcp.autoPair`) instead of on a click. */
+  auto: Schema.Boolean,
+})
+export type PagePairing = typeof PagePairing.Type
+
+export const webmcpPairings = defineOperation({
+  id: 'webmcp.pairings',
+  kind: 'query',
+  description:
+    'The browser tabs paired with this server by the calling principal (the owner’s own loopback tab pairs itself on load): each pairing id, origin, participant, when it paired and whether it paired itself. Another person’s tabs are never listed. Pass an id to `page.tools` / `page.call`, or omit it there when exactly one is listed. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ pairings: Schema.Array(PagePairing) }),
+  error: PageUnavailable,
+})
+
+export const operations = [webmcpPage, webmcpPairings, pageToolsOp, pageCallOp, webmcpTab] as const
 
 /**
  * A UI-only action, declared once next to the Messages it sends: the bridge registers it as the tool `page.<name>`

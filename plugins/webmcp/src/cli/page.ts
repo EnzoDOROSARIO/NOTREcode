@@ -12,28 +12,8 @@ const needRemote = (caller: CallerShape) =>
   caller.remote
     ? Effect.void
     : Effect.fail(
-        failure(
-          'Page tools need an authenticated server connection.',
-          'Pass --remote (or --server), then use the pairing id shown by Pair WebMCP in the selected tab.',
-        ),
+        failure('Page tools need an authenticated server connection.', 'Pass --remote (or --server); `mao webmcp pairings --remote` lists your paired tabs.'),
       )
-
-/**
- * `--pairing` was required by the flag the hand-written command declared. It is an optional key here because a required
- * field makes the contributed help print `(required)` in front of the description, and the recorded CLI evidence for
- * `mao page call` (`apps/cli/artifacts/page-cli-refusal.txt`) has no such word: the module refuses a missing one in the
- * words the parser itself used for it (`mao page tools needs --pairing`).
- */
-const pairingOf = (route: string, pairing: string | undefined) =>
-  pairing === undefined
-    ? Effect.fail(
-        failure(
-          `mao ${route} needs --pairing`,
-          `Run \`mao ${route} --help\` for its arguments and flags; \`mao guide commands\` lists every command.`,
-          'missing_required',
-        ),
-      )
-    : Effect.succeed(pairing)
 
 const ToolInput = Schema.fromJsonString(Schema.JsonObject)
 
@@ -66,7 +46,7 @@ export class PageToolsLayout {
         result.page.url,
         ...presentation.emptyState({
           subject: 'no tools on this page',
-          next: { command: 'Pair WebMCP in the tab and pass the id it shows as --pairing <id>' },
+          next: { command: 'mao webmcp pairings --remote' },
         }),
       ]
     const writes = tools.filter(tool => !tool.readOnly).length
@@ -90,9 +70,8 @@ const tools = (pairing: string | undefined) =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
-    const authorized = yield* pairingOf('page tools', pairing)
     yield* needRemote(caller)
-    const result = yield* caller.invoke(pageToolsOp, { pairing: authorized })
+    const result = yield* caller.invoke(pageToolsOp, pairing === undefined ? {} : { pairing })
     yield* render(
       result,
       Effect.gen(function* () {
@@ -110,17 +89,21 @@ const call = (options: { readonly tool: string; readonly pairing: string | undef
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
-    const authorized = yield* pairingOf('page call', options.pairing)
     yield* needRemote(caller)
     const input = yield* inputOf(options.input)
-    const result = yield* caller.invoke(pageCallOp, { pairing: authorized, tool: options.tool, input })
+    const result = yield* caller.invoke(
+      pageCallOp,
+      options.pairing === undefined ? { tool: options.tool, input } : { pairing: options.pairing, tool: options.tool, input },
+    )
     yield* render(result, out.line(result.text.length === 0 ? '{}' : result.text))
   })
 
 export const pageToolsCommand = defineCliCommand({
   args: Schema.Struct({}),
   flags: Schema.Struct({
-    pairing: Schema.optionalKey(Schema.String.annotate({ description: 'Exact id shown by Pair WebMCP in the selected browser tab.' })),
+    pairing: Schema.optionalKey(
+      Schema.String.annotate({ description: 'Pairing id of the tab (`mao webmcp pairings` lists yours); omit it when one tab is paired.' }),
+    ),
   }),
   run: ({ flags }) => tools(flags.pairing),
 })
@@ -129,7 +112,9 @@ export const pageCallCommand = defineCliCommand({
   args: Schema.Struct({ tool: Schema.String.annotate({ description: 'Tool name, `mao page tools` lists them.' }) }),
   flags: Schema.Struct({
     input: Schema.optionalKey(Schema.String.annotate({ description: 'The tool input as one JSON object, or - for stdin. Defaults to {}.' })),
-    pairing: Schema.optionalKey(Schema.String.annotate({ description: 'Exact id shown by Pair WebMCP in the selected browser tab.' })),
+    pairing: Schema.optionalKey(
+      Schema.String.annotate({ description: 'Pairing id of the tab (`mao webmcp pairings` lists yours); omit it when one tab is paired.' }),
+    ),
   }),
   run: ({ args, flags }) => call({ tool: args.tool, pairing: flags.pairing, input: flags.input }),
 })

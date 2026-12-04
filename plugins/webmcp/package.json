@@ -42,7 +42,7 @@
           "page",
           "tools"
         ],
-        "summary": "List tools for a tab paired with this authenticated server: --remote --pairing <id>.",
+        "summary": "List tools for a tab paired with this authenticated server: --remote [--pairing <id>].",
         "module": "./cli/page",
         "export": "pageToolsCommand",
         "operations": [
@@ -56,7 +56,7 @@
           "page",
           "call"
         ],
-        "summary": "Call a tool on a paired tab: --remote --pairing <id> --input <json>.",
+        "summary": "Call a tool on a paired tab: --remote [--pairing <id>] --input <json>.",
         "module": "./cli/page",
         "export": "pageCallCommand",
         "operations": [

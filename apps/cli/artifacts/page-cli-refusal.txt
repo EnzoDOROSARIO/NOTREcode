@@ -1,10 +1,10 @@
 $ mao page tools --pairing 3f5c9a2b   # a pairing id alone is not authority
 error: Page tools need an authenticated server connection.
-hint: Pass --remote (or --server), then use the pairing id shown by Pair WebMCP in the selected tab.
+hint: Pass --remote (or --server); `mao webmcp pairings --remote` lists your paired tabs.
 
 $ mao page call
 DESCRIPTION
-  Call a tool on a paired tab: --remote --pairing <id> --input <json>.
+  Call a tool on a paired tab: --remote [--pairing <id>] --input <json>.
 
 --json: {page: {id, title, url}, tool, text, structuredContent?}
 
@@ -16,7 +16,7 @@ ARGUMENTS
 
 FLAGS
   --input string         The tool input as one JSON object, or - for stdin. Defaults to {}.
-  --pairing string       Exact id shown by Pair WebMCP in the selected browser tab.
+  --pairing string       Pairing id of the tab (`mao webmcp pairings` lists yours); omit it when one tab is paired.
   --remote               Call it on this installation's running `mao serve` (server.host:server.port); work it starts keeps running there.
   --remote-url string    Like --remote, at this `mao serve` address (e.g. after `mao serve --port 0`).
   --server string        Like --remote, at a server `mao servers add` paired: its address and its own token, never this installation’s first one.

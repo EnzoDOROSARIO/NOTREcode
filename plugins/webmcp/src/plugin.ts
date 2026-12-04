@@ -4,7 +4,7 @@ import { CallerSession, callerRootedAtOwner, contribute, definePlugin, whenLoade
 import { exposeTools } from '@maocode/mcp/contracts'
 import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
 import { Effect, Option, Schema } from 'effect'
-import { defaultOrigins, operations, pageCallOp, pageToolsOp, webmcpPage, webmcpTab, WebMcpOptions } from './contracts.ts'
+import { defaultOrigins, operations, pageCallOp, pageToolsOp, webmcpPage, webmcpPairings, webmcpTab, WebMcpOptions } from './contracts.ts'
 import { originAllowed } from './origins.ts'
 import { pairLauncher, settingsSection } from './ui-metadata.ts'
 import { makePageChannel } from './pages.ts'
@@ -21,6 +21,22 @@ const exposures = exposeTools({
       render: {
         _tag: 'Text',
         lines: ['allowed: {allowed}', 'operations: {operations}', 'page actions: {pageActions}', 'origins: {origins|join: , }', '{reason}'],
+      },
+    },
+    {
+      _tag: 'Tool',
+      operation: webmcpPairings.id,
+      title: 'Your paired browser tabs',
+      cli: { capabilities: [] },
+      render: {
+        _tag: 'Table',
+        rows: 'pairings',
+        columns: [
+          { label: 'PAIRING', value: '{id}' },
+          { label: 'ORIGIN', value: '{origin}' },
+          { label: 'AUTO', value: '{auto}' },
+        ],
+        empty: 'no paired tab: open the web UI on this machine, or click Pair WebMCP in a tab',
       },
     },
     {
@@ -137,6 +153,7 @@ export const makeWebMcpPlugin = (options: WebMcpOptions = {}) =>
             }),
         }),
         contribute(webmcpTab).impl({ name: 'pairing', run: channel.tab }),
+        contribute(webmcpPairings).impl({ name: 'pairing', run: channel.pairings }),
         contribute(pageToolsOp).impl({ name: 'pairing', run: channel.tools }),
         contribute(pageCallOp).impl({ name: 'pairing', run: channel.call }),
         whenLoaded(exposures),

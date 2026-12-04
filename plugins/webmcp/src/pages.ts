@@ -1,7 +1,19 @@
 import { CallerGrant, CallerOwner, CallerSession, type CallerSessionShape, CurrentInvocation, Kernel } from '@maocode/kernel'
 import { toolsList } from '@maocode/mcp/contracts'
 import { Clock, Deferred, Effect, Schema } from 'effect'
-import { PageUnavailable, pageCallOp, pageReadTools, pageToolsOp, type TabDispatch, type TabResult, webmcpPage, webmcpTab, type Writable } from './contracts.ts'
+import {
+  type PagePairing,
+  PageUnavailable,
+  pageCallOp,
+  pageReadTools,
+  pageToolsOp,
+  type TabDispatch,
+  type TabResult,
+  webmcpPage,
+  webmcpPairings,
+  webmcpTab,
+  type Writable,
+} from './contracts.ts'
 
 /**
  * A paired tab polls at least every 12 s while it is open, and each poll renews its pairing (owner round 13): the
@@ -55,8 +67,9 @@ const sameParticipant = (left: Authority['participant'] | undefined, right: Auth
 }
 const sameGrant = (left: Authority['grant'], right: Authority['grant']) =>
   left === undefined || right === undefined ? left === right : left.size === right.size && [...left].every(id => right.has(id))
-const sameAuthority = (left: Authority, right: Authority) =>
-  left.owner === right.owner && sameParticipant(left.participant, right.participant) && sameScope(left.scope, right.scope) && sameGrant(left.grant, right.grant)
+const samePrincipal = (left: Authority, right: Authority) =>
+  left.owner === right.owner && sameParticipant(left.participant, right.participant) && sameScope(left.scope, right.scope)
+const sameAuthority = (left: Authority, right: Authority) => samePrincipal(left, right) && sameGrant(left.grant, right.grant)
 
 const currentSession = (operation: string) =>
   Effect.gen(function* () {
@@ -82,6 +95,8 @@ interface Tab {
   readonly id: string
   readonly origin: string
   readonly generation: number
+  readonly openedAt: number
+  readonly auto: boolean
   /** Renewed by every request of the tab's own connection; past it the pairing was abandoned. */
   expiresAt: number
   readonly session: CallerSessionShape
@@ -182,6 +197,8 @@ export const makePageChannel = () => {
         tabs.set(id, {
           id,
           origin: input.origin,
+          openedAt: now,
+          auto: input.auto === true,
           expiresAt: now + abandonedMillis,
           generation: generation.id,
           session: caller.session,
@@ -229,10 +246,51 @@ export const makePageChannel = () => {
       return { _tag: 'Done' }
     })
 
+  /** The live tabs the caller's own principal paired, oldest first; never another person's. */
+  const ownTabs = (authority: Authority) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const generation = yield* (yield* Kernel).generation
+      return [...tabs.values()]
+        .filter(tab => tab.generation === generation.id && tab.expiresAt > now && samePrincipal(tab.authority, authority))
+        .toSorted((left, right) => left.openedAt - right.openedAt)
+    })
+
+  const pairings = () =>
+    Effect.gen(function* () {
+      const caller = yield* currentSession(webmcpPairings.id)
+      const own = yield* ownTabs(caller.authority)
+      return {
+        pairings: own.map((tab): PagePairing => ({
+          id: tab.id,
+          origin: tab.origin,
+          participant: tab.authority.participant.id,
+          openedAt: tab.openedAt,
+          auto: tab.auto,
+        })),
+      }
+    })
+
+  /** The named tab, or the caller's only one when none is named; none or several is refused with the list command. */
+  const resolve = (options: { readonly pairing: string | undefined; readonly authority: Authority }) =>
+    Effect.gen(function* () {
+      if (options.pairing !== undefined) return yield* lookup(options.pairing)
+      const own = yield* ownTabs(options.authority)
+      const only = own[0]
+      if (only !== undefined && own.length === 1) return only
+      return yield* new PageUnavailable({
+        message:
+          own.length === 0
+            ? 'No browser tab is paired for you. Open the web UI on this machine (the owner’s loopback tab pairs itself) or click Pair WebMCP.'
+            : `${own.length} tabs are paired for you (${own.map(tab => `${tab.id} ${tab.origin}`).join(', ')}): name one with pairing.`,
+        hint: 'Run `mao webmcp pairings` to list your paired tabs, then pass --pairing <id>.',
+      })
+    })
+
   const tools = (input: typeof pageToolsOp.input.Type) =>
     Effect.gen(function* () {
       const caller = yield* currentSession(pageToolsOp.id)
-      const tab = yield* lookup(input.pairing)
+      const tab = yield* resolve({ pairing: input.pairing, authority: caller.authority })
       yield* checked({ tab, caller: caller.session, channel: pageToolsOp.id })
       const config = yield* configOf(tab)
       const answer = yield* send({ tab, caller: caller.session, operation: pageToolsOp.id, dispatch: { _tag: 'List' } })
@@ -254,7 +312,7 @@ export const makePageChannel = () => {
   const call = (input: typeof pageCallOp.input.Type) =>
     Effect.gen(function* () {
       const caller = yield* currentSession(pageCallOp.id)
-      const tab = yield* lookup(input.pairing)
+      const tab = yield* resolve({ pairing: input.pairing, authority: caller.authority })
       yield* checked({ tab, caller: caller.session, channel: pageCallOp.id })
       const policy = yield* configOf(tab)
       const declared = yield* approvals
@@ -314,5 +372,5 @@ export const makePageChannel = () => {
       if (text.length > 65_536) return yield* unavailable('The operation output exceeds the WebMCP response limit.')
       return { page, tool: input.tool, text, structuredContent: value }
     })
-  return { tab, tools, call }
+  return { tab, pairings, tools, call }
 }
