@@ -14,7 +14,7 @@ import {
   Item,
   ItemDetail,
 } from '@maocode/backlog/contracts'
-import { configSet } from '@maocode/config/contracts'
+import { pluginsEnable } from '@maocode/plugin-manager/contracts'
 import { Context, Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
@@ -222,7 +222,7 @@ export class EnableBacklog extends Command.Service<EnableBacklog>()('backlog-isl
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return () => writeThenLoad(client)(client.invoke(configSet, { key: 'backlog.enabled', value: true }))
+      return () => writeThenLoad(client)(client.invoke(pluginsEnable, { id: 'backlog' }))
     }),
   )
 }

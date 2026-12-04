@@ -14,7 +14,7 @@ import {
   budgetsSet,
   HeldRun,
 } from '@maocode/budgets/contracts'
-import { configSet } from '@maocode/config/contracts'
+import { pluginsEnable } from '@maocode/plugin-manager/contracts'
 import { runsResume, runsRetry, runsWatch } from '@maocode/runs/contracts'
 import { Context, Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
@@ -99,7 +99,7 @@ export class SaveBudget extends Command.Service<SaveBudget>()('budgets-island/Sa
       return ({ draft, enable }: { readonly draft: Draft; readonly enable: boolean }) =>
         writeThenLoad(
           client,
-          (enable ? client.invoke(configSet, { key: 'budgets.enabled', value: true }) : Effect.void).pipe(
+          (enable ? client.invoke(pluginsEnable, { id: 'budgets' }) : Effect.void).pipe(
             Effect.andThen(
               client.invoke(budgetsSet, {
                 budget: { id: draft.id.trim(), scope: draft.scope, metric: draft.metric, window: draft.window, limit: Number(draft.limit) },

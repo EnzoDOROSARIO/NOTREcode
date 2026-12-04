@@ -2,7 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { SelectField } from '@maocode/web-plugin/select-field'
-import { configSet } from '@maocode/config/contracts'
+import { pluginsEnable } from '@maocode/plugin-manager/contracts'
 import { runsInspect, tracesGet, tracesList } from '@maocode/observability/traces'
 import { type InspectorEvent, RunInspection, TraceDetail, type TraceSpan, TraceSummary } from '@maocode/observability/traces-schemas'
 import { Context, Effect, Schema, Stream } from 'effect'
@@ -212,7 +212,7 @@ export class TurnOnTracing extends Command.Service<TurnOnTracing>()('traces-isla
     Effect.gen(function* () {
       const client = yield* KernelClient
       return () =>
-        client.invoke(configSet, { key: 'tracing.enabled', value: true }).pipe(
+        client.invoke(pluginsEnable, { id: 'tracing' }).pipe(
           Effect.andThen(listTraces(client)),
           Effect.catch(error => Effect.succeed(TracesMessage.Failed({ message: describeError(error) }))),
         )
