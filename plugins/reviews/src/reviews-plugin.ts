@@ -10,6 +10,7 @@ import { Clock, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { RunChanges } from './changes.ts'
 import { Humans } from './guards.ts'
 import {
+  type DiffFile,
   type GateOutcome,
   Integration,
   QuoteNotFound,
@@ -38,7 +39,7 @@ import {
   type ReviewSummary,
   threadCommentsPartKind,
 } from './contracts.ts'
-import { reviewsThreadComment, reviewsThreadDiff, threadDiffOperations, type ThreadComment, type ThreadDiff } from './thread-diff.ts'
+import { reviewsMarkViewed, reviewsThreadComment, reviewsThreadDiff, threadDiffOperations, type ThreadComment, type ThreadDiff } from './thread-diff.ts'
 import { reviewExposures } from './exposures.ts'
 import { ReviewNotices } from './notification.ts'
 import { anchorExists } from './diff.ts'
@@ -109,7 +110,7 @@ const ThreadDeliveries = Schema.Struct({ threadId: Schema.String, ids: Schema.Ar
 const decodeThreadDeliveries = Schema.decodeUnknownOption(ThreadDeliveries)
 
 /** The index of the hunk that shows `line` on `side`, or null when the current diff no longer holds it. */
-const hunkOf = (files: ThreadDiff['files'], comment: { readonly file: string; readonly line: number; readonly side: 'new' | 'old' }) => {
+const hunkOf = (files: ReadonlyArray<DiffFile>, comment: { readonly file: string; readonly line: number; readonly side: 'new' | 'old' }) => {
   const file = files.find(candidate => candidate.path === comment.file || candidate.oldPath === comment.file)
   if (file === undefined) return null
   const index = file.hunks.findIndex(hunk => hunk.lines.some(line => (comment.side === 'new' ? line.newLine === comment.line : line.oldLine === comment.line)))
@@ -608,12 +609,15 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
       const threadDiff = (input: typeof reviewsThreadDiff.input.Type) =>
         Effect.gen(function* () {
           const changes = yield* RunChanges.thread({ threadId: input.threadId, maxBytes: input.maxBytes ?? maxPatchBytes })
-          const comments = yield* store.threadComments(input.threadId)
+          const [comments, viewed] = yield* Effect.all([store.threadComments(input.threadId), store.viewedFiles(input.threadId)])
           const value: ThreadDiff = {
             threadId: input.threadId,
             base: changes.base,
             source: changes.source,
-            files: changes.files,
+            files: changes.files.map(file => {
+              const fingerprint = RunChanges.fingerprint(file)
+              return { ...file, fingerprint, viewed: viewed.get(file.path) === fingerprint }
+            }),
             stats: changes.stats,
             repos: changes.repos,
             comments: comments.map(comment => ({ ...comment, hunk: hunkOf(changes.files, comment) })),
@@ -621,6 +625,15 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             note: changes.note,
           }
           return value
+        })
+
+      /** Viewed marks: each names the version it was read at, so no diff is read here and a stale one never applies. */
+      const markViewed = (input: typeof reviewsMarkViewed.input.Type) =>
+        Effect.gen(function* () {
+          const by = yield* decidedBy
+          const at = yield* Clock.currentTimeMillis
+          yield* store.markViewed({ threadId: input.threadId, files: input.files, viewed: input.viewed, by, at })
+          return input.files.map(file => ({ path: file.path, fingerprint: file.fingerprint, viewed: input.viewed }))
         })
 
       /** A line comment on the thread's change set: it needs a file and a line the current diff shows. */
@@ -755,6 +768,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
         contribute(reviewsComment).impl({ name: 'store', run: comment }),
         contribute(reviewsThreadDiff).impl({ name: 'workspace', run: threadDiff }),
         contribute(reviewsThreadComment).impl({ name: 'store', run: threadComment }),
+        contribute(reviewsMarkViewed).impl({ name: 'store', run: markViewed }),
         contribute(reviewsSubmit).impl({ name: 'store', run: submit }),
         contribute(reviewsAccept).admit({ name: 'humans-decide', guard: () => Humans.only('accept a review') }),
         contribute(reviewsRequestChanges).admit({ name: 'humans-decide', guard: () => Humans.only('request changes on a review') }),

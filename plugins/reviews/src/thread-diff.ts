@@ -37,6 +37,18 @@ const ThreadDiffStats = Schema.Struct({
 /** One repository of a multi-repo thread workspace that holds changes. */
 const ThreadDiffRepo = Schema.Struct({ name: Schema.String, base: Schema.String })
 
+/**
+ * One file of a thread's change set, with what a reviewer's Viewed mark needs: `fingerprint` names this version of the
+ * file's change, and `viewed` is true while the mark was set on this same version. A later edit of the file is a new
+ * fingerprint, so it reads as not viewed again (GitHub's Viewed checkbox; dshfiles `diff-viewed`).
+ */
+export const ThreadDiffFile = Schema.Struct({
+  ...DiffFile.fields,
+  fingerprint: Schema.String,
+  viewed: Schema.Boolean,
+})
+export type ThreadDiffFile = typeof ThreadDiffFile.Type
+
 /** A thread's whole change set against the base its workspace branched from, grouped by file. */
 export const ThreadDiff = Schema.Struct({
   threadId: Schema.String,
@@ -44,7 +56,7 @@ export const ThreadDiff = Schema.Struct({
   base: Schema.String,
   /** `jj`: the workspace against its base; `none`: no workspace yet (see `note`). */
   source: Schema.Literals(['jj', 'none']),
-  files: Schema.Array(DiffFile),
+  files: Schema.Array(ThreadDiffFile),
   stats: ThreadDiffStats,
   /** One entry per member repository of a multi-repo workspace; empty for a single-repo project. */
   repos: Schema.Array(ThreadDiffRepo),
@@ -83,5 +95,30 @@ export const reviewsThreadComment = defineOperation({
   error: ReviewError,
 })
 
-/** The two operations of a thread's change set, registered by `reviewsPlugin` next to the review ones. */
-export const threadDiffOperations = [reviewsThreadDiff, reviewsThreadComment]
+/** One file's Viewed mark as stored: the version of its change it was set on. */
+export const ViewedMark = Schema.Struct({ path: Schema.String, fingerprint: Schema.String, viewed: Schema.Boolean })
+export type ViewedMark = typeof ViewedMark.Type
+
+export const reviewsMarkViewed = defineOperation({
+  id: 'reviews.markViewed',
+  kind: 'mutation',
+  description:
+    "Marks files of a thread's change set as viewed (or not, with `viewed: false`) for the version `reviews.threadDiff` showed: each file's `fingerprint`. A file the agent changes again reads as not viewed. Runs only when the user asked.",
+  input: Schema.Struct({
+    threadId: Schema.String.annotate({ description: 'The thread whose change set is reviewed.' }),
+    files: Schema.Array(
+      Schema.Struct({
+        path: Schema.NonEmptyString.annotate({ description: 'The file path as `reviews.threadDiff` lists it.' }),
+        fingerprint: Schema.NonEmptyString.annotate({ description: "The file's `fingerprint` from `reviews.threadDiff`: the version being marked." }),
+      }),
+    )
+      .check(Schema.isMinLength(1), Schema.isMaxLength(5_000))
+      .annotate({ description: 'The files to mark, each with the version it was read at.' }),
+    viewed: Schema.Boolean.annotate({ description: 'true marks the files viewed; false clears their marks.' }),
+  }),
+  output: Schema.Array(ViewedMark),
+  error: ReviewsFailure,
+})
+
+/** The operations of a thread's change set, registered by `reviewsPlugin` next to the review ones. */
+export const threadDiffOperations = [reviewsThreadDiff, reviewsThreadComment, reviewsMarkViewed]

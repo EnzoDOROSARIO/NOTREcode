@@ -13,7 +13,7 @@ import {
   reviewsRequestChanges,
   reviewsSubmit,
 } from './contracts.ts'
-import { reviewsThreadComment, reviewsThreadDiff } from './thread-diff.ts'
+import { reviewsMarkViewed, reviewsThreadComment, reviewsThreadDiff } from './thread-diff.ts'
 
 /**
  * A decision's result: the review it decided first (whole id, alone, to inspect with `mao review show`), then the status
@@ -137,6 +137,11 @@ export const reviewExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: reviewsThreadComment.id,
     render: { _tag: 'Text', lines: commentLines },
+  },
+  {
+    _tag: 'Tool',
+    operation: reviewsMarkViewed.id,
+    render: { _tag: 'Text', lines: [{ each: '', lines: ['{viewed|yes:viewed}{viewed|no:not viewed}  {path}'] }] },
   },
 ]
 

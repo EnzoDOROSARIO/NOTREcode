@@ -7,7 +7,7 @@ import { workspaceJjPlugin } from '@maocode/workspace-jj'
 import { workspacesCreate } from '@maocode/workspace-jj/contracts'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
-import { reviewsThreadComment, reviewsThreadDiff } from '../src/index.ts'
+import { reviewsMarkViewed, reviewsThreadComment, reviewsThreadDiff } from '../src/index.ts'
 import { messagesOf, scratch, session, startThread } from './harness.ts'
 
 const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
@@ -144,6 +144,97 @@ describe("a thread's whole change set and its line comments", () => {
             )
             const delivered = yield* kernel.invoke(reviewsThreadDiff, { threadId })
             assert.strictEqual(delivered.comments[0]?.delivered, true)
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    60_000,
+  )
+
+  it.live(
+    'a file marked viewed stays viewed until its change moves, and the mark is reversible',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const repo = yield* initRepo
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            reviews: { mode: 'off' },
+            plugins: [workspaceJjPlugin({ environment: jjEnvironment })],
+            turns: [{ text: ['nothing to do'] }],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('edit files')
+            const workspace = yield* kernel.invoke(workspacesCreate, { thread: threadId, project: repo })
+            yield* kernel.invoke(agentRun, { threadId, wait: true })
+            yield* fs.writeFileString(path.join(workspace.path, 'feature.txt'), 'first\nsecond\n')
+            yield* fs.writeFileString(path.join(workspace.path, 'README.md'), 'base\nsecond\nthird\n')
+
+            const before = yield* kernel.invoke(reviewsThreadDiff, { threadId })
+            assert.deepStrictEqual(
+              before.files.map(file => [file.path, file.viewed]),
+              [
+                ['README.md', false],
+                ['feature.txt', false],
+              ],
+            )
+            const marks = yield* kernel.invoke(reviewsMarkViewed, {
+              threadId,
+              files: before.files.map(file => ({ path: file.path, fingerprint: file.fingerprint })),
+              viewed: true,
+            })
+            assert.deepStrictEqual(
+              marks.map(mark => [mark.path, mark.viewed]),
+              [
+                ['README.md', true],
+                ['feature.txt', true],
+              ],
+            )
+            const marked = yield* kernel.invoke(reviewsThreadDiff, { threadId })
+            assert.deepStrictEqual(
+              marked.files.map(file => [file.path, file.viewed]),
+              [
+                ['README.md', true],
+                ['feature.txt', true],
+              ],
+            )
+
+            // The agent edits README.md again: that file is a new review, feature.txt keeps its mark.
+            yield* fs.writeFileString(path.join(workspace.path, 'README.md'), 'base\nsecond\nthird\nfourth\n')
+            const moved = yield* kernel.invoke(reviewsThreadDiff, { threadId })
+            assert.deepStrictEqual(
+              moved.files.map(file => [file.path, file.viewed]),
+              [
+                ['README.md', false],
+                ['feature.txt', true],
+              ],
+            )
+            assert.notStrictEqual(moved.files[0]?.fingerprint, before.files[0]?.fingerprint)
+
+            // A mark for a version the reviewer never saw (a stale fingerprint) does not mark the current one.
+            yield* kernel.invoke(reviewsMarkViewed, {
+              threadId,
+              files: [{ path: 'README.md', fingerprint: before.files[0]?.fingerprint ?? '' }],
+              viewed: true,
+            })
+            assert.strictEqual((yield* kernel.invoke(reviewsThreadDiff, { threadId })).files[0]?.viewed, false)
+
+            yield* kernel.invoke(reviewsMarkViewed, {
+              threadId,
+              files: [{ path: 'feature.txt', fingerprint: moved.files[1]?.fingerprint ?? '' }],
+              viewed: false,
+            })
+            assert.deepStrictEqual(
+              (yield* kernel.invoke(reviewsThreadDiff, { threadId })).files.map(file => [file.path, file.viewed]),
+              [
+                ['README.md', false],
+                ['feature.txt', false],
+              ],
+            )
           }),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

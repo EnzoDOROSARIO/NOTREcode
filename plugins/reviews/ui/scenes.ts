@@ -62,6 +62,8 @@ const changeSet = {
       additions: 3,
       deletions: 1,
       binary: false,
+      fingerprint: 'v1',
+      viewed: false,
       hunks: appHunks,
     },
     {
@@ -71,6 +73,8 @@ const changeSet = {
       additions: 0,
       deletions: 0,
       binary: false,
+      fingerprint: 'v2',
+      viewed: false,
       hunks: [],
     },
     {
@@ -80,6 +84,8 @@ const changeSet = {
       additions: 0,
       deletions: 0,
       binary: true,
+      fingerprint: 'v3',
+      viewed: false,
       hunks: [],
     },
   ],

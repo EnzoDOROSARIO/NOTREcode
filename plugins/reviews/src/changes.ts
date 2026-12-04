@@ -1,7 +1,7 @@
 import { Kernel } from '@maocode/kernel'
 import { type Message, messagesList } from '@maocode/threads/contracts'
 import { workspacesDiff } from '@maocode/workspace-jj/contracts'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Hash, Option, Schema } from 'effect'
 import type { ChangeSet, CommandRun, DiffFile } from './contracts.ts'
 import type { ThreadDiff } from './thread-diff.ts'
 import { ReviewsFailure } from './contracts.ts'
@@ -95,6 +95,9 @@ const defaultChanges = (input: { readonly threadId: string; readonly runId: stri
     return { source: files.length === 0 ? 'none' : 'tool-calls', files, truncated: false } satisfies ChangeSet
   })
 
+/** What a workspace says about a thread's change set, before the comments and Viewed marks are added to it. */
+type ThreadChanges = Omit<ThreadDiff, 'threadId' | 'comments' | 'files'> & { readonly files: ReadonlyArray<DiffFile> }
+
 const noFiles: ThreadDiff['stats'] = { files: 0, additions: 0, deletions: 0, binary: 0 }
 
 /** Totals over a change set: file count, added and removed lines, and how many files are binary. */
@@ -118,7 +121,7 @@ const threadChanges = (input: { readonly threadId: string; readonly maxBytes: nu
         ...empty,
         source: 'none',
         note: 'workspace-jj is not loaded: a thread needs its own workspace, so its change set cannot be read.',
-      } satisfies Omit<ThreadDiff, 'threadId' | 'comments'>
+      } satisfies ThreadChanges
     const outcome = yield* Effect.result(kernel.invoke(workspacesDiff, { thread: input.threadId, maxBytes: input.maxBytes }))
     if (outcome._tag === 'Failure') {
       if (outcome.failure._tag === 'WorkspaceNotFound')
@@ -126,7 +129,7 @@ const threadChanges = (input: { readonly threadId: string; readonly maxBytes: nu
           ...empty,
           source: 'none',
           note: 'This thread has no workspace yet: create one with `mao workspaces create --thread <thread> --project <path>` (or let the agent create one) and its change set appears here.',
-        } satisfies Omit<ThreadDiff, 'threadId' | 'comments'>
+        } satisfies ThreadChanges
       return yield* Effect.fail(
         new ReviewsFailure({
           message: `reading the thread's change set failed: ${outcome.failure._tag}`,
@@ -148,11 +151,23 @@ const threadChanges = (input: { readonly threadId: string; readonly maxBytes: nu
           )
         : parseGitPatch(value.patch)
     const repos: ThreadDiff['repos'] = value.repos.map(repo => ({ name: repo.name, base: repo.base }))
-    return { base: value.base, source: 'jj', files, stats: statsOf(files), repos, truncated: value.truncated, note: null } satisfies Omit<
-      ThreadDiff,
-      'threadId' | 'comments'
-    >
+    return { base: value.base, source: 'jj', files, stats: statsOf(files), repos, truncated: value.truncated, note: null } satisfies ThreadChanges
   })
+
+/**
+ * The version of one file's change: its path, status and every hunk line, hashed with its length. A Viewed mark names it,
+ * so the next edit of the file (a new fingerprint) reads as not viewed again. A binary file's patch carries no content,
+ * so its fingerprint moves only with its status or path.
+ */
+const fingerprintOf = (file: DiffFile): string => {
+  const text = [
+    file.status,
+    file.oldPath ?? '',
+    file.path,
+    ...file.hunks.flatMap(hunk => [hunk.header, ...hunk.lines.map(line => `${line.kind[0]}${line.text}`)]),
+  ].join('\n')
+  return `${(Hash.string(text) >>> 0).toString(16)}-${text.length.toString(16)}`
+}
 
 /** A unified rendering of the files, for a reviewer agent's prompt. Capped at `limit` characters. */
 const renderChanges = (changes: ChangeSet, limit = 60_000) => {
@@ -180,4 +195,5 @@ export class RunChanges {
   static readonly thread = threadChanges
   static readonly stats = statsOf
   static readonly render = renderChanges
+  static readonly fingerprint = fingerprintOf
 }

@@ -100,7 +100,7 @@
     {
       "id": "thread-diff",
       "title": "Review a thread's whole change set in one diff",
-      "summary": "reviews.threadDiff reads the thread workspace's jj range against the base it branched from and groups it by file with hunks, added and removed lines, renames and binary markers, the totals and the line comments on it; a thread with no workspace says so instead of reporting an empty change. reviews.threadComment anchors a comment to file:line of that change set with no review open, refuses a line the diff does not show, and the comment rides the next message a person sends to the thread. `mao threads changes <thread>` prints the grouped list.",
+      "summary": "reviews.threadDiff reads the thread workspace's jj range against the base it branched from and groups it by file with hunks, added and removed lines, renames and binary markers, the totals and the line comments on it; a thread with no workspace says so instead of reporting an empty change. reviews.threadComment anchors a comment to file:line of that change set with no review open, refuses a line the diff does not show, and the comment rides the next message a person sends to the thread. reviews.markViewed marks files viewed at the version the diff showed (each file's fingerprint); a file changed again reads as not viewed. `mao threads changes <thread>` prints the grouped list.",
       "surfaces": ["web", "cli", "tui", "agent"],
       "evidence": {
         "web": {
@@ -114,7 +114,7 @@
           "recordings": ["apps/cli/artifacts/threads-changes.txt"]
         }
       },
-      "operations": ["reviews.threadDiff", "reviews.threadComment"],
+      "operations": ["reviews.threadDiff", "reviews.threadComment", "reviews.markViewed"],
       "settings": ["reviews.maxPatchBytes"],
       "proof": [
         {

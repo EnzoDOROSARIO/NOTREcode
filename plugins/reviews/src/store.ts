@@ -41,6 +41,20 @@ const reviewMigrations: ReadonlyArray<Migration> = [
       ),
     ),
   },
+  {
+    id: '003-viewed-files',
+    run: Effect.flatMap(
+      Effect.service(SqlClient.SqlClient),
+      sql => sql`CREATE TABLE viewed_files (
+          thread_id TEXT NOT NULL,
+          path TEXT NOT NULL,
+          fingerprint TEXT NOT NULL,
+          viewed_by TEXT NOT NULL,
+          viewed_at INTEGER NOT NULL,
+          PRIMARY KEY (thread_id, path)
+        )`,
+    ),
+  },
 ]
 
 const envelopeMigrations: ReadonlyArray<Migration> = [
@@ -71,6 +85,8 @@ const decodeThreadComment = Schema.decodeUnknownEffect(ThreadCommentJson)
 const encodeThreadComment = Schema.encodeEffect(ThreadCommentJson)
 const ThreadCommentDocs = Schema.Array(Schema.Struct({ doc: Schema.String, delivered: Schema.Union([Schema.Number, Schema.Boolean]) }))
 const decodeThreadCommentDocs = Schema.decodeUnknownEffect(ThreadCommentDocs)
+const ViewedRows = Schema.Array(Schema.Struct({ path: Schema.String, fingerprint: Schema.String }))
+const decodeViewedRows = Schema.decodeUnknownEffect(ViewedRows)
 const Docs = Schema.Array(Schema.Struct({ doc: Schema.String }))
 const decodeDocs = Schema.decodeUnknownEffect(Docs)
 
@@ -172,7 +188,49 @@ export const makeReviewStore = Effect.gen(function* () {
       Effect.mapError(reviewsFailure('mark thread comments delivered')),
     )
 
-  return { save, find, list, withUndelivered, update, threadComments, undeliveredThreadComments, addThreadComment, markThreadCommentsDelivered }
+  /** The version of each file of a thread's change set its Viewed mark was set on, by path. */
+  const viewedFiles = (threadId: string) =>
+    Effect.flatMap(sql`SELECT path, fingerprint FROM viewed_files WHERE thread_id = ${threadId}`, decodeViewedRows).pipe(
+      Effect.map(rows => new Map(rows.map(row => [row.path, row.fingerprint]))),
+      Effect.mapError(reviewsFailure('read viewed files')),
+    )
+
+  /** Sets (or clears) the Viewed mark of each file at the version it names, in one transaction. */
+  const markViewed = (input: {
+    readonly threadId: string
+    readonly files: ReadonlyArray<{ readonly path: string; readonly fingerprint: string }>
+    readonly viewed: boolean
+    readonly by: string
+    readonly at: number
+  }) =>
+    sql
+      .withTransaction(
+        Effect.forEach(
+          input.files,
+          file =>
+            input.viewed
+              ? sql`INSERT INTO viewed_files (thread_id, path, fingerprint, viewed_by, viewed_at)
+                  VALUES (${input.threadId}, ${file.path}, ${file.fingerprint}, ${input.by}, ${input.at})
+                  ON CONFLICT (thread_id, path) DO UPDATE SET fingerprint = excluded.fingerprint, viewed_by = excluded.viewed_by, viewed_at = excluded.viewed_at`
+              : sql`DELETE FROM viewed_files WHERE thread_id = ${input.threadId} AND path = ${file.path}`,
+          { discard: true },
+        ),
+      )
+      .pipe(Effect.mapError(reviewsFailure('mark viewed files')))
+
+  return {
+    save,
+    find,
+    list,
+    withUndelivered,
+    update,
+    threadComments,
+    undeliveredThreadComments,
+    addThreadComment,
+    markThreadCommentsDelivered,
+    viewedFiles,
+    markViewed,
+  }
 })
 
 /** What `store.list` narrows envelopes by: both fields are set only when the caller asked for them. */

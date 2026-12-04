@@ -17,7 +17,7 @@
 │ │   ● plans                builtin · 0.1.0 · 12 ops                        │ │
 │ │   ● handoff              builtin · 0.1.0 · 3 ops                         │ │
 │ │   ○ advisor              builtin · no version · 1 op                     │ │
-│ │   ● reviews              builtin · 0.1.0 · 18 ops                        │─┘
+│ │   ● reviews              builtin · 0.1.0 · 19 ops                        │─┘
 │ │ [i] Info  [e] Enable twice  [x] Disable twice  [c] Config  [esc] close   │─┐
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 └──────────────────────┘└──────────────────────────────────────────────────────┘

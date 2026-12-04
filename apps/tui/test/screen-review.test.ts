@@ -42,6 +42,8 @@ const changeSet: ThreadDiff = {
       additions: 2,
       deletions: 0,
       binary: false,
+      fingerprint: 'v1',
+      viewed: false,
       hunks: [
         {
           header: '@@ -0,0 +1,2 @@',
@@ -63,6 +65,8 @@ const changeSet: ThreadDiff = {
       additions: 1,
       deletions: 1,
       binary: false,
+      fingerprint: 'v2',
+      viewed: false,
       hunks: [
         {
           header: '@@ -1,2 +1,2 @@',
@@ -85,6 +89,8 @@ const changeSet: ThreadDiff = {
       additions: 0,
       deletions: 1,
       binary: false,
+      fingerprint: 'v3',
+      viewed: false,
       hunks: [
         {
           header: '@@ -1 +0,0 @@',
