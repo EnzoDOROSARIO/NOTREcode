@@ -631,7 +631,10 @@ export const ConfigNoDeps = ConfigDef.make({
                         .on('click', () => ConfigMessage.ToggledGroup({ plugin: group.plugin.id }))
                         .children(group.plugin.title ?? group.plugin.id),
                     ),
-                  h.span.class(styles.groupCount).attr('id', `config-group-${group.plugin.id}-count`).children(`${group.rows.length} settings`),
+                  h.span
+                    .class(styles.groupCount)
+                    .attr('id', `config-group-${group.plugin.id}-count`)
+                    .children(`${group.rows.length} ${group.rows.length === 1 ? 'setting' : 'settings'}`),
                 ),
                 group.plugin.description === '' ? [] : h.p.class(styles.groupDescription).children(group.plugin.description),
               ),

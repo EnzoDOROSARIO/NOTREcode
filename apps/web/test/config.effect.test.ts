@@ -82,6 +82,9 @@ describe('Settings › Config on Effect UI', () => {
         .click(Locator.attr('id', 'config-group-x'))
         .expect(Locator.attr('id', 'config-count'))
         .toHaveText('1 of 1 settings')
+        // Dogfood 2026-12-04 #4: a one-setting group read `1 settings`.
+        .expect(Locator.attr('id', 'config-group-x-count'))
+        .toHaveText('1 setting')
         .expect(row('runs.pollIntervalMillis'))
         .toHaveAttribute('data-modified', 'false')
         .change(Locator.attr('id', 'setting-runs-pollIntervalMillis'), '250')
