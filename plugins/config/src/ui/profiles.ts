@@ -1,20 +1,24 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
+import { css } from '@maocode/design/css'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
+import { describeError } from '@maocode/web-plugin/errors'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { Context, Effect, Schema, Stream } from 'effect'
-import { inlineError, settingsNote, settingsPanel } from '../design/common.ts'
-import { css } from '../design/css.ts'
-import { describeError } from '../errors.ts'
-import { KernelClient } from '../kernel-client.ts'
-import { buttonClasses } from '../ui/button-classes.ts'
-import { ProfileLook } from '../shell/chrome-parts.ts'
+
+/** What the active profile asks of the page; `null` fields ask nothing. */
+export const ProfileLook = Schema.Struct({ profile: Schema.NullOr(Schema.String), theme: Schema.NullOr(Schema.String), layout: Schema.NullOr(Schema.String) })
+export type ProfileLook = typeof ProfileLook.Type
 
 /**
  * The user profiles (`profiles.*`, plugins/config): which one applies here and why, the others to switch to. Called by
  * id with the fields it reads decoded here, so the page does not carry the profile contracts (they import the runtime's
  * config module). Every tag below is the contract's own, spelled out rather than widened to `string`:
- * `apps/web/test/profiles-contract.test.ts` fails the typecheck when the contract renames or retypes one.
+ * `plugins/config/test/profiles-ui-contract.test.ts` fails the typecheck when the contract renames or retypes one.
  */
 export const ProfileRow = Schema.Struct({
   name: Schema.String,
@@ -35,11 +39,11 @@ export const ProfileList = Schema.Struct({ active: Schema.NullOr(ActiveProfile),
 export type ProfileList = typeof ProfileList.Type
 
 /**
- * Settings › Profile as an Effect UI island (`effect-ui/island.ts`): the active profile with where it came from, one row
+ * Settings › Profile, the config plugin's `SettingsSection`: the active profile with where it came from, one row
  * per profile with a switch, the way back to the defaults, and the form that creates a profile. It reads and writes
  * through `profiles.*` only — by operation id, with the fields it reads decoded here, so the page never carries the
- * profile contracts (they import the runtime's config module) — and tells the page what the active profile asks of it, so
- * a switch repaints the theme and applies the layout preset (`plans/30-effect-ui.md`, phase 1).
+ * profile contracts (they import the runtime's config module) — and tells the page what the active profile asks of it
+ * (`IslandEvents.LookAsked`), so a switch repaints the theme and applies the layout preset.
  */
 
 const ProfileDocument = Schema.Struct({
@@ -86,10 +90,12 @@ export const ProfilesMessage = UiSchema.TaggedEnum({
 })
 
 /**
- * What the island tells the page: the profiles as they now stand, and what the active one asks of the page. A read and a
- * switch both end here, because both leave a look the page applies (a theme to repaint with, a preset to lay out).
+ * What the island tells the page: what the active profile asks of it. A read and a switch both end here, because both
+ * leave a look the page applies (a theme to repaint with, a preset to lay out).
  */
-export const ProfilesEvents = UiSchema.TaggedEnum({ Switched: { list: ProfileList, look: ProfileLook } })
+export const ProfilesEvents = IslandEvents
+
+const lookAsked = (look: ProfileLook) => ProfilesEvents.LookAsked({ owner: look.profile ?? '', theme: look.theme, layout: look.layout })
 
 type ProfilesMessage = typeof ProfilesMessage.Type
 
@@ -375,8 +381,8 @@ export const ProfilesNoDeps = ProfilesDef.make({
     ),
   update: {
     Refresh: $ => $.run(LoadProfiles.make({})),
-    Loaded: ($, { list, look }) => $.evolve({ list, look, busy: '', error: '' }).emit(ProfilesEvents.Switched({ list, look })),
-    Used: ($, { notice, list, look }) => $.evolve({ list, look, busy: '', notice, error: '' }).emit(ProfilesEvents.Switched({ list, look })),
+    Loaded: ($, { list, look }) => $.evolve({ list, look, busy: '', error: '' }).emit(lookAsked(look)),
+    Used: ($, { notice, list, look }) => $.evolve({ list, look, busy: '', notice, error: '' }).emit(lookAsked(look)),
     // A created profile is not the active one: the look the page applies does not change, so nothing is emitted.
     Created: ($, { notice, list, look }) =>
       $.evolve({ list, look, creating: false, notice, error: '', draft: { ...$.model.draft, name: '', description: '' } }),
@@ -443,3 +449,5 @@ export const ProfilesNoDeps = ProfilesDef.make({
 
 /** Profiles on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */
 export const Profiles = ProfilesNoDeps.pipe(Component.provide([LoadProfiles.layer, UseProfile.layer, CreateProfile.layer]))
+
+export default { component: Profiles, events: ProfilesEvents } satisfies IslandModule

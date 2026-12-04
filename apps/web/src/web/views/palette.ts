@@ -27,8 +27,6 @@ export const loadedShellActions = (): ReadonlyArray<ShellAction> | undefined => 
 export const PaletteAction = Schema.Union([
   Schema.TaggedStruct('NewThread', {}),
   Schema.TaggedStruct('SwitchThread', { threadId: Schema.String, title: Schema.String }),
-  /** Settings › Profile: the active profile, where it came from, the others to switch to. */
-  Schema.TaggedStruct('OpenProfiles', {}),
   Schema.TaggedStruct('ChangeModel', {}),
   // `correlationId`: the WebMCP call that asked (`webmcp:page.<name>:<n>`), carried by the kernel call.
   Schema.TaggedStruct('Approve', { runId: Schema.String, approval: Schema.String, correlationId: Schema.optionalKey(Schema.String) }),

@@ -463,6 +463,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return runCommand({ ...model, settings: { ...model.settings, isOpen: false } }, { id: pageCommandId(decoded.command), input: decoded.input })
       case 'Changed':
         return update(model, ShellMessage.GotBudgetsMessage({ message: ChromeParts.budgetsRefresh() }))
+      case 'LookAsked':
+        return step({ ...model, look: { owner: decoded.owner, theme: decoded.theme, layout: decoded.layout } })
       default:
         return undefined
     }
@@ -737,8 +739,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           lifted(next.commands, inner => ShellMessage.GotThemeMessage({ message: inner })),
         )
       }
-      case 'GotProfilesMessage':
-        return step({ ...model, profiles: ChromeParts.profilesUpdate(model.profiles, message.message) })
       case 'GotPanelsMessage': {
         const drop = layout.helpers.droppedSource(model.panels, message.message)
         if (drop !== undefined && drop.source.kind === shellKinds.thread) return droppedThread(model, drop)
@@ -874,8 +874,6 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       }
       case 'SwitchThread':
         return step(openThreadFrom(model, action.threadId, action.title), [focusComposer(model)])
-      case 'OpenProfiles':
-        return openSettings({ ...model, sidebarOpen: false, palette: paletteInitial, settingsTab: 'profile' })
       case 'ChangeModel':
         return step({ ...model, palette: paletteInitial, picker: { ...pickerInitial, open: true, loading: true } }, [
           MoveFocus.make({ selector: '#picker-search' }),
@@ -939,7 +937,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       shortcuts: { open: false },
       budgets: { statuses: [] },
       theme: theme.model,
-      profiles: ChromeParts.profilesInitial,
+      look: ChromeParts.lookInitial,
       accounts: {},
       harnesses: {},
       panels: panels.model,

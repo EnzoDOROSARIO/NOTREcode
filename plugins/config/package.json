@@ -10,18 +10,26 @@
     "./builtin": "./src/builtin.ts",
     "./cli/config": "./src/cli/config.ts",
     "./tui/config": "./src/tui/config.ts",
-    "./tui/profiles": "./src/tui/profiles.ts"
+    "./tui/profiles": "./src/tui/profiles.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/profiles": "./src/ui/profiles.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runtime": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/kernel-test": "workspace:*"
+    "@maocode/kernel-test": "workspace:*",
+    "happy-dom": "catalog:"
   },
   "maocode": {
     "id": "config",

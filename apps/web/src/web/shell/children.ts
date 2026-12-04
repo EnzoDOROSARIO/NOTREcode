@@ -13,7 +13,6 @@ export const ThreadListChild = Component.lazy('ThreadList', () => import('../vie
 export const ConfigChild = Component.lazy('Config', () => import('../views/config-component.ts').then(module => module.Config))
 export const PluginManagerChild = Component.lazy('PluginManager', () => import('../views/plugin-manager-component.ts').then(module => module.PluginManager))
 export const PluginsChild = Component.lazy('Plugins', () => import('../views/plugins-component.ts').then(module => module.Plugins))
-export const ProfilesChild = Component.lazy('Profiles', () => import('../views/profiles-component.ts').then(module => module.Profiles))
 export const ShortcutsChild = Component.lazy('Shortcuts', () => import('../views/shortcuts-component.ts').then(module => module.Shortcuts))
 export const OnboardingChild = Component.lazy('Onboarding', () => import('../views/onboarding-component.ts').then(module => module.Onboarding))
 export const PaletteChild = Component.lazy('Palette', () => import('../views/palette-component.ts').then(module => module.PaletteBody))

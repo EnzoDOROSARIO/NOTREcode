@@ -1,5 +1,6 @@
 import { contribute, definePlugin, KernelHandle, type KernelHandleShape, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { type BuiltinPlugin, ConfigStore, LiveConfig, RuntimeConfig, Secrets, TrustStore } from '@maocode/runtime'
 import { Config, ConfigProvider, Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import {
@@ -16,6 +17,7 @@ import {
   configWrite,
   operations,
 } from './contracts.ts'
+import { profileSettingsSection } from './ui-metadata.ts'
 import type { Applied } from './contracts.ts'
 import {
   profileOperations,
@@ -160,6 +162,7 @@ export const configPlugin = (options: ConfigPluginOptions) =>
         contribute(profilesRemove).impl({ name: 'store', run: input => Effect.flatMap(profiles, each => each.remove(input)) }),
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         ...[exposeTools({ name: 'profiles', entries: profileExposures })].map(whenLoaded),
+        contributeUi({ plugin: 'config', entries: [profileSettingsSection] }),
       ]
     }),
   })

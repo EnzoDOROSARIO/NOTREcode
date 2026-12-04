@@ -211,22 +211,12 @@ const onboardingUpdate = (model: OnboardingModel, message: OnboardingMessage): O
   }
 }
 
-/** What the active profile asks of the page; `null` fields ask nothing. */
-/** What the active profile asks of the page; `null` fields ask nothing. */
-export const ProfileLook = Schema.Struct({ profile: Schema.NullOr(Schema.String), theme: Schema.NullOr(Schema.String), layout: Schema.NullOr(Schema.String) })
-export type ProfileLook = typeof ProfileLook.Type
-
-/** The active profile's look, which the shell's theme and layout subscriptions apply; the panel reads the rest itself. */
-export const ProfilesModel = Schema.Struct({ look: ProfileLook })
-export type ProfilesModel = typeof ProfilesModel.Type
-export const ProfilesMessage = UiSchema.TaggedEnum({
-  Loaded: { look: ProfileLook },
-  /** The panel's chunk loaded. */
-  Ready: {},
-})
-export type ProfilesMessage = typeof ProfilesMessage.Type
-
-const profilesUpdate = (model: ProfilesModel, message: ProfilesMessage): ProfilesModel => (message._tag === 'Loaded' ? { look: message.look } : model)
+/**
+ * What an island asked the page to look like (`IslandEvents.LookAsked`, the active profile's): the theme the shell's
+ * theme part repaints with and the layout preset it applies once per owner and preset; `null` fields ask nothing.
+ */
+export const PageLook = Schema.Struct({ owner: Schema.String, theme: Schema.NullOr(Schema.String), layout: Schema.NullOr(Schema.String) })
+export type PageLook = typeof PageLook.Type
 
 export class ChromeParts {
   /** What the children's Commands need: the page's connection. */
@@ -234,7 +224,7 @@ export class ChromeParts {
   static readonly loadBudgets = LoadBudgets.make
   static readonly loadOnboarding = LoadOnboarding.make
   static readonly onboardingInitial: OnboardingModel = { placed: 0, report: 'null', dismissed: false, visible: false, blocking: null, error: '' }
-  static readonly profilesInitial: ProfilesModel = { look: { profile: null, theme: null, layout: null } }
+  static readonly lookInitial: PageLook = { owner: '', theme: null, layout: null }
   static readonly pluginManagerUpdate = pluginManagerUpdate
   static readonly shortcutsUpdate = shortcutsUpdate
   static readonly shortcutsSubscriptions = shortcutsSubscriptions
@@ -243,5 +233,4 @@ export class ChromeParts {
   /** An island wrote state (`IslandEvents.Changed`, Settings › Budgets saving one): the chip reads the statuses again. */
   static readonly budgetsRefresh = () => BudgetsMessage.Refresh()
   static readonly onboardingUpdate = onboardingUpdate
-  static readonly profilesUpdate = profilesUpdate
 }

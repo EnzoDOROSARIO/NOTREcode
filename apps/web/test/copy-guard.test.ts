@@ -175,13 +175,16 @@ const copyRoots: ReadonlyArray<string> = [
   'src/web/shell',
   // The page's own views, moved into the plugins they show (`plans/work/web-ui-ownership-audit.md` B1): still panes.
   '../../plugins/activity/src/ui',
+  '../../plugins/budgets/src/ui',
   '../../plugins/checkpoints/src/ui',
+  '../../plugins/config/src/ui',
   '../../plugins/instructions/src/ui',
   '../../plugins/invites/src/ui',
   '../../plugins/mcp/src/ui',
   '../../plugins/members/src/ui',
   '../../plugins/memory/src/ui',
   '../../plugins/models/src/ui',
+  '../../plugins/observability/src/ui',
   '../../plugins/portals/src/ui',
   '../../plugins/reviews/src/ui',
   '../../plugins/self-improve/src/ui',
@@ -203,7 +206,7 @@ const generated = '.gen.ts'
  */
 const copyBaseline = {
   // A setting's example value, not a label: `your-name` is what a person types into the field.
-  'src/web/views/profiles-component.ts': { ...noDebt(), 'internal-scaffolding': 1 },
+  '../../plugins/config/src/ui/profiles.ts': { ...noDebt(), 'internal-scaffolding': 1 },
   // `ALIAS` names the credential reference a person writes (`secret:ALIAS`) in a placeholder.
   'src/web/views/setting-controls.ts': { ...noDebt(), 'all-caps': 1 },
   '../../plugins/portals/src/ui/portals.ts': { ...noDebt(), 'raw-error': 4 },

@@ -1,11 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
 import { expectTypeOf } from 'vitest'
-import type { ProfileList as ContractProfileList, ProfileRow as ContractProfileRow } from '../../../plugins/config/src/profile-contracts.ts'
-import type { ProfileList, ProfileRow } from '../src/web/views/profiles-component.ts'
+import type { ProfileList as ContractProfileList, ProfileRow as ContractProfileRow } from '../src/profile-contracts.ts'
+import type { ProfileList, ProfileRow } from '../src/ui/profiles.ts'
 
 /**
  * The profile view decodes `profiles.list` and `profiles.get` itself, by operation id, because the config plugin's
- * profile contracts import the runtime and the page cannot carry it (`profiles-component.ts`). These pins keep that
+ * profile contracts import the runtime and the page cannot carry it (`src/ui/profiles.ts`). These pins keep that
  * mirror honest: each one compiles only while the field the view renders still exists in `ProfileRow`/`ProfileList` of
  * `plugins/config/src/profile-contracts.ts` with the same type, so a renamed, retyped or dropped field fails
  * `node --run typecheck` here and nothing else has to notice (audit web-7).

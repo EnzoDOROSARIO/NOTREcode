@@ -46,11 +46,12 @@ describe('the shell as docklayout areas', () => {
       'moves a thread into the sidebar and back, docks on the right, collapses, keeps it all over a reload',
       () =>
         Effect.gen(function* () {
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]))
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]), { env: { MAOCODE_WEB_ENABLE: 'tracing' } })
           const page = yield* open(desktop)
           const shoot = (name: string) => paths.shoot(page, `shell-desktop-${name}.png`)
           yield* ready(page)
-          yield* wait(page.locator('[data-wb-rail="left"] [data-wb-rail-item]').first())
+          // Usage and Traces are their plugins' rail views: Traces, offered last, says the rail is complete.
+          yield* wait(page.locator('[data-wb-rail="left"] [data-wb-rail-item][title="Traces"]'))
           assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 3, 'Threads, Usage and Traces in the rail')
           yield* wait(page.locator('[data-wb-dock="left"] #thread-search'))
           yield* shoot('01-rail')
@@ -226,7 +227,8 @@ describe('the shell as docklayout areas', () => {
             yield* ready(page)
             yield* Effect.promise(() => page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k'))
             yield* Effect.promise(() => page.fill('#palette-input', 'switch profile'))
-            yield* wait(page.locator('#palette', { hasText: 'Switch profile' }))
+            // Profile is the config plugin's Settings section: the palette finds it by its words.
+            yield* wait(page.locator('#palette', { hasText: 'Settings: Profile' }))
             yield* Effect.promise(() => page.press('#palette-input', 'Enter'))
             yield* wait(page.locator('#profiles [data-profile="tester"]'))
             if (viewport === desktop) {

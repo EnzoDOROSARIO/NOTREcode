@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { assert, describe, it } from '@effect/vitest'
+import { describe, it } from '@effect/vitest'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
 import {
@@ -12,9 +12,9 @@ import {
   ProfilesEvents,
   ProfilesMessage,
   ProfilesNoDeps,
+  type ProfileLook,
   UseProfile,
-} from '../src/web/views/profiles-component.ts'
-import { ChromeParts, type ProfileLook, ProfilesMessage as Message } from '../src/web/shell/chrome-parts.ts'
+} from '../src/ui/profiles.ts'
 
 /**
  * Settings › Profile as scenes: one row per profile with the active one marked, `Use` asking for exactly that profile,
@@ -38,6 +38,9 @@ const lookOf = (profile: string | null, theme: string | null = null, layout: str
   layout,
 })
 
+/** The look a read or a switch hands the page (`IslandEvents.LookAsked`). */
+const asked = (look: ProfileLook) => ProfilesEvents.LookAsked({ owner: look.profile ?? '', theme: look.theme, layout: look.layout })
+
 const listOf = (profiles: ReadonlyArray<ProfileRow>, active: ProfileList['active']): ProfileList => ({
   active,
   chosen: active !== null,
@@ -57,7 +60,7 @@ describe('Profiles on Effect UI', () => {
       const s = yield* HtmlScene.make(ProfilesNoDeps, {})
       s.expectExact(LoadProfiles.make({}))
       s.resolve(LoadProfiles, ProfilesMessage.Loaded({ list: underTest, look: testersLook }))
-        .emitted(ProfilesEvents.Switched({ list: underTest, look: testersLook }))
+        .emitted(asked(testersLook))
         .expect(byId('profile-active'))
         .toHaveAttribute('data-active-profile', 'tester')
         .expect(byId('profile-active'))
@@ -91,11 +94,11 @@ describe('Profiles on Effect UI', () => {
       const minimalLook = lookOf('minimal')
       const s = yield* HtmlScene.make(ProfilesNoDeps, {})
       s.resolve(LoadProfiles, ProfilesMessage.Loaded({ list: underTest, look: testersLook }))
-        .emitted(ProfilesEvents.Switched({ list: underTest, look: testersLook }))
+        .emitted(asked(testersLook))
         .click(byId('profile-use-minimal'))
         .expectExact(UseProfile.make({ name: 'minimal' }))
         .resolve(UseProfile, ProfilesMessage.Used({ notice: 'Switched to minimal.', list: switched, look: minimalLook }))
-        .emitted(ProfilesEvents.Switched({ list: switched, look: minimalLook }))
+        .emitted(asked(minimalLook))
         .expect(Locator.text('Switched to minimal.'))
         .toExist()
         .expect(byId('profile-active'))
@@ -113,11 +116,11 @@ describe('Profiles on Effect UI', () => {
       const noLook = lookOf(null)
       const s = yield* HtmlScene.make(ProfilesNoDeps, {})
       s.resolve(LoadProfiles, ProfilesMessage.Loaded({ list: underTest, look: testersLook }))
-        .emitted(ProfilesEvents.Switched({ list: underTest, look: testersLook }))
+        .emitted(asked(testersLook))
         .click(byId('profile-clear'))
         .expectExact(UseProfile.make({ name: null }))
         .resolve(UseProfile, ProfilesMessage.Used({ notice: 'Back to the defaults.', list: defaults, look: noLook }))
-        .emitted(ProfilesEvents.Switched({ list: defaults, look: noLook }))
+        .emitted(asked(noLook))
         .expect(byId('profile-active'))
         .toHaveText('The defaults (minimal): no profile applies here.')
         .expect(byId('profile-active'))
@@ -149,7 +152,7 @@ describe('Profiles on Effect UI', () => {
       const look = lookOf('tester')
       const s = yield* HtmlScene.make(ProfilesNoDeps, {})
       s.resolve(LoadProfiles, ProfilesMessage.Loaded({ list: chosen, look }))
-        .emitted(ProfilesEvents.Switched({ list: chosen, look }))
+        .emitted(asked(look))
         .expect(byId('profile-active'))
         .toHaveText('tester, chosen with --profile or MAOCODE_PROFILE.')
     }),
@@ -162,7 +165,7 @@ describe('Profiles on Effect UI', () => {
       const notice = 'Try it once with `mao --profile newcomer …`; make it your default with `mao profiles use newcomer`.'
       const s = yield* HtmlScene.make(ProfilesNoDeps, {})
       s.resolve(LoadProfiles, ProfilesMessage.Loaded({ list: underTest, look: testersLook }))
-        .emitted(ProfilesEvents.Switched({ list: underTest, look: testersLook }))
+        .emitted(asked(testersLook))
         .type(byId('profile-create-name'), 'newcomer')
         .type(byId('profile-create-description'), 'My work account')
         // Starting from the settings this page is looking at: the install's own plugin switches and approval mode.
@@ -191,7 +194,7 @@ describe('Profiles on Effect UI', () => {
       const blank = yield* HtmlScene.make(ProfilesNoDeps, {})
       blank
         .resolve(LoadProfiles, ProfilesMessage.Loaded({ list: underTest, look: testersLook }))
-        .emitted(ProfilesEvents.Switched({ list: underTest, look: testersLook }))
+        .emitted(asked(testersLook))
         .expect(byId('profile-create'))
         .toBeDisabled()
         .type(byId('profile-create-name'), '   ')
@@ -202,7 +205,7 @@ describe('Profiles on Effect UI', () => {
       const named = yield* HtmlScene.make(ProfilesNoDeps, {})
       named
         .resolve(LoadProfiles, ProfilesMessage.Loaded({ list: underTest, look: testersLook }))
-        .emitted(ProfilesEvents.Switched({ list: underTest, look: testersLook }))
+        .emitted(asked(testersLook))
         .type(byId('profile-create-name'), '  newcomer  ')
         .click(byId('profile-create'))
         .expectExact(CreateProfile.make({ name: 'newcomer', description: '', fromCurrent: false }))
@@ -215,7 +218,7 @@ describe('Profiles on Effect UI', () => {
       const reason = 'ProfileRefused: a profile named minimal is a built-in profile'
       const s = yield* HtmlScene.make(ProfilesNoDeps, {})
       s.resolve(LoadProfiles, ProfilesMessage.Loaded({ list: underTest, look: testersLook }))
-        .emitted(ProfilesEvents.Switched({ list: underTest, look: testersLook }))
+        .emitted(asked(testersLook))
         .type(byId('profile-create-name'), 'minimal')
         .click(byId('profile-create'))
         .resolve(CreateProfile, ProfilesMessage.Failed({ message: reason }))
@@ -227,21 +230,4 @@ describe('Profiles on Effect UI', () => {
         .toBeDisabled(false)
     }),
   )
-})
-
-/**
- * The page's side of Settings › Profile is a host and the active profile's look, which its theme and layout
- * subscriptions apply: the rows, the badge and the switch live in the island, and a read of its own would show a second,
- * disagreeing answer.
- */
-describe('Profiles: the page keeps only the look', () => {
-  it('a switch the island reports hands the page the look, and nothing else', () => {
-    // The update is the shell's own: it returns the next Model and starts no Command.
-    assert.deepStrictEqual(ChromeParts.profilesUpdate({ look: lookOf(null) }, Message.Loaded({ look: testersLook })), { look: testersLook })
-  })
-
-  it('the chunk arriving changes nothing but which view the page draws', () => {
-    const shown = { look: testersLook }
-    assert.strictEqual(ChromeParts.profilesUpdate(shown, Message.Ready()), shown)
-  })
 })

@@ -1,10 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { PluginsMessage, ThreadListMessage } from '../src/web/shell/chrome-parts.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { ShellRead } from '../src/web/shell/shell-read.ts'
-import { pageCommandId } from '../src/web/ui-control/palette-command.ts'
 import { appeared } from './fixtures/appeared.ts'
 import { bootModel, bootShell, commandMessages, shellUpdate } from './fixtures/shell-root.ts'
 // @vitest-environment happy-dom
@@ -42,14 +40,6 @@ const hostIn = (section: string, selector: string) =>
   })
 
 describe('web: every empty view offers one next action, and the shell answers it', () => {
-  it('a plugin island’s Start a thread (Usage, Traces: `RunCommand thread.new`) runs the page’s thread.new with Settings closed', () => {
-    const asked = LayoutMessage.BodyEmitted({ instance: 'settings', body: 'slot:settings.sections:usage', event: { _tag: 'RunCommand', command: 'thread.new', input: {} } })
-    const next = shell.update(settingsOn('plugins')(onThread(bootModel())), ShellMessage.GotPanelsMessage({ message: asked }))
-    // The page's own `thread.new`, as the palette runs it (queued until the actions' chunk is here).
-    assert.deepStrictEqual(next.model.pageRun, { id: pageCommandId('thread.new'), input: {} })
-    assert.isFalse(next.model.settings.isOpen)
-  })
-
   it.effect('plugins: its host is in Settings, and its Install a plugin opens the manager’s install form', () =>
     Effect.gen(function* () {
       yield* hostIn('plugins', '#plugins-island')
@@ -57,15 +47,6 @@ describe('web: every empty view offers one next action, and the shell answers it
       assert.isTrue(next.model.pluginManager.installOpen)
     }).pipe(Effect.scoped),
   )
-
-  it('an island that wrote state (Settings › Budgets saving one) makes the shell reread the budgets for its header chip', () => {
-    const changed = LayoutMessage.BodyEmitted({ instance: 'settings', body: 'slot:settings.sections:budgets', event: { _tag: 'Changed' } })
-    const next = shell.update(bootModel(), ShellMessage.GotPanelsMessage({ message: changed }))
-    assert.deepStrictEqual(
-      next.commands.map(command => command.name),
-      ['LoadBudgets'],
-    )
-  })
 
   it.effect('the thread list: the root draws its host, and its Start a thread opens the new-thread page', () =>
     Effect.gen(function* () {

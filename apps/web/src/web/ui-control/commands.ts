@@ -81,7 +81,6 @@ const specs = {
   'app.install': { affects: ['install'] },
   'webmcp.pair': { affects: [`items.${WebItems.webmcp}`] },
   'settings.tab': { affects: [Overlays, Tabs] },
-  'settings.profiles': { affects: [Overlays] },
   'settings.section': { affects: [Overlays] },
   // Settings' Expand button: the dialog must be open, and the frame says whether it already fills the window.
   'settings.expand': { affects: ['settings.expanded'], when: snapshot => snapshot.overlays.some(overlay => overlay.id === WebOverlays.settings) },
@@ -220,7 +219,6 @@ const rowBindings = {
     id: WebCommands.id('thread.open'),
     input: { threadId: action.threadId, title: action.title, newTab: false },
   }),
-  OpenProfiles: () => ({ id: WebCommands.id('settings.profiles'), input: {} }),
   ChangeModel: () => ({ id: WebCommands.id('picker.open'), input: {} }),
   // A decision reads the frame for the run and the approval it answers: the id is enough, and a stale row cannot name one.
   Approve: () => ({ id: WebCommands.id('approval.approve'), input: {} }),

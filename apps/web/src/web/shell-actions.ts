@@ -1031,19 +1031,6 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () => themeRows,
   }),
   action({
-    name: 'settings.profiles',
-    webmcpLocal: true,
-    title: 'Switch profile',
-    description: 'Opens Settings on its Profile tab: the active profile, where it came from, and the others to switch to.',
-    input: noInput,
-    // A phone pushes the Profile panel past the section list: the row names the section, the list is a step not asked for.
-    run: call => [
-      call.m.PaletteRan({ action: { _tag: 'OpenProfiles' } }),
-      call.m.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Opened({ value: 'profile', push: call.model.panels.phone }) }),
-    ],
-    palette: () => [{ label: 'Switch profile', keywords: 'user person minimal full', input: empty, onQuery: true }],
-  }),
-  action({
     name: 'settings.section',
     webmcpLocal: true,
     title: 'Open a Settings section',

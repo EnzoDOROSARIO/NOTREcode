@@ -163,7 +163,6 @@ describe('the web command catalog', () => {
       'rail.reset',
       'settings.expand',
       'settings.open',
-      'settings.profiles',
       'settings.section',
       'settings.tab',
       'shortcuts.open',

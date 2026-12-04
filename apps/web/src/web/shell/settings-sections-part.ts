@@ -131,17 +131,6 @@ const shellSections: ReadonlyArray<SettingsSection> = [
     keywords: 'install enable disable update revert versions',
     description: 'Install, turn on or off, update and revert plugins.',
   },
-  // Still drawn by the shell; each offers to turn its plugin on, so it is listed while the plugin is off.
-  {
-    value: 'profile',
-    label: 'Profile',
-    group: 'harness',
-    category: 'models',
-    plugin: 'config',
-    icon: iconMasks.users,
-    keywords: 'profiles switch theme layout preset',
-    description: 'The active profile, where it comes from, and the others to switch to.',
-  },
 ]
 
 /** Where each built-in Settings island sits and its one line; one not named here is Advanced, so it is never dropped. */

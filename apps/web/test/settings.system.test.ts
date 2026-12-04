@@ -38,9 +38,12 @@ describe('Settings as a tab', () => {
           assert.isAtLeast(yield* Effect.promise(() => page.getByRole('tab', { name: 'Settings' }).count()), 1, 'Settings is a tab in the layout')
           // The plugins' sections arrive with the page's plugin UI.
           yield* seeVisible(page, section('plugin:webmcp.settings'), 20_000)
-          // The sections the shell still draws stay listed beside the plugins' own.
-          for (const value of ['general', 'plugins', 'profile', 'usage', 'traces', 'budgets', 'plugin:ai-accounts.accounts', 'plugin:ai-accounts.harnesses'])
+          // The shell's own two sections beside the plugins' (Profile is config's, Usage is usage's).
+          for (const value of ['general', 'plugins', 'plugin:profile', 'plugin:usage', 'plugin:ai-accounts.accounts', 'plugin:ai-accounts.harnesses'])
             yield* seeVisible(page, section(value))
+          // Budgets and Traces are their plugins' sections, and both plugins are off until turned on (a Plugins row).
+          assert.strictEqual(yield* Effect.promise(() => page.locator(section('plugin:budgets')).count()), 0, 'no Budgets while budgets is off')
+          assert.strictEqual(yield* Effect.promise(() => page.locator(section('plugin:traces')).count()), 0, 'no Traces while tracing is off')
           yield* seeVisible(page, `${panel} #settings-section-title`)
           yield* seeAttached(page, `${panel} #config-count[aria-busy="false"]`)
           yield* shoot('01-general')
@@ -65,6 +68,8 @@ describe('Settings as a tab', () => {
           yield* Effect.promise(() => page.locator('#config-modified').click())
 
           // A section is listed only while its plugin is on.
+          yield* maoCli(home, ['plugins', 'enable', 'budgets'])
+          yield* seeVisible(page, section('plugin:budgets'), 20_000)
           yield* maoCli(home, ['plugins', 'disable', 'webmcp'])
           yield* seeGone(page, section('plugin:webmcp.settings'))
           yield* Effect.promise(() => page.close())

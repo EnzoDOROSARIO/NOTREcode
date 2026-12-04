@@ -375,18 +375,15 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
             )
           : Stream.empty,
       ),
-      // The active profile's theme repaints (the person's own pick still wins); its layout preset applies once per
-      // profile and preset on this browser, so a later change to the arrangement is not undone at reload.
-      Subscription.make(
-        'profile-look',
-        [model.profiles.look.profile ?? '', model.profiles.look.theme ?? '', model.profiles.look.layout ?? ''],
-        ([profile, theme, layout]) =>
-          Stream.fromIterable<ShellMessage>([
-            ShellMessage.GotThemeMessage({ message: ThemeMessage.ProfileAsked({ theme: theme === '' ? null : theme }) }),
-            ...(profile !== '' && layout !== '' && presetDue(profile, layout)
-              ? [ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChosePreset({ name: layout }) })]
-              : []),
-          ]),
+      // The look an island asked for (the active profile's) repaints the theme (the person's own pick still wins); its
+      // layout preset applies once per owner and preset on this browser, so a later rearrangement is not undone at reload.
+      Subscription.make('page-look', [model.look.owner, model.look.theme ?? '', model.look.layout ?? ''], ([profile, theme, layout]) =>
+        Stream.fromIterable<ShellMessage>([
+          ShellMessage.GotThemeMessage({ message: ThemeMessage.ProfileAsked({ theme: theme === '' ? null : theme }) }),
+          ...(profile !== '' && layout !== '' && presetDue(profile, layout)
+            ? [ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChosePreset({ name: layout }) })]
+            : []),
+        ]),
       ),
       // WebMCP: while that plugin is on and the browser can take tools, agents get every exposed operation and page
       // action as a tool; `on` alone restarts it, and it reads the newest Model.

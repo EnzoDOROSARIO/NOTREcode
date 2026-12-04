@@ -29,7 +29,6 @@ import {
   SetupNoticeChild,
   PluginManagerChild,
   PluginsChild,
-  ProfilesChild,
   ShortcutsChild,
   ThreadListChild,
 } from './children.ts'
@@ -39,7 +38,6 @@ import {
   OnboardingMessage,
   PluginManagerMessage,
   PluginsMessage,
-  ProfilesMessage,
   SettingsDialogMessage,
   ShortcutsMessage,
   ThreadListMessage,
@@ -381,12 +379,6 @@ export const makeShellView = (options: ShellViewOptions) => {
           .attr('id', 'plugins-island')
           .children(PluginsChild(h, { key: 'plugins', onEmit: () => ShellMessage.GotPluginsMessage({ message: PluginsMessage.Install() }) })),
       )
-    if (value === 'profile')
-      return h.div
-        .attr('id', 'profiles-island')
-        .children(
-          ProfilesChild(h, { key: 'profiles', onEmit: event => ShellMessage.GotProfilesMessage({ message: ProfilesMessage.Loaded({ look: event.look }) }) }),
-        )
     const id = value.slice(7)
     if (value.startsWith('island:')) {
       const entry = islands.find(candidate => candidate.id === id)
