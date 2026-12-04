@@ -27,6 +27,8 @@ export const SettingsSectionsMessage = UiSchema.TaggedEnum({
   MenuToggled: { value: Schema.String },
   /** The ⋯ button's box, measured once it is pressed: the popup sits under it, right-aligned. */
   MenuPlaced: { value: Schema.String, right: Schema.Number, top: Schema.Number, bottom: Schema.Number },
+  /** Escape with the menu open: the menu closes, the dialog stays, and the focus goes back to its ⋯. */
+  MenuDismissed: { value: Schema.String },
   /** Move to folder…: the menu lists the rail's folders. */
   FoldersShown: {},
   MenuClosed: {},
@@ -327,7 +329,7 @@ const menuView = SettingsSectionsDef.fragment((h, model: typeof SettingsSections
       .attr('data-settings-menu', section.value)
       .attr('style', popupPlace(model.anchor, items.filter(each => each !== null).length, model.facts.phone))
       .class(styles.menu)
-      .on('keydown', ({ key }) => (key === 'Escape' ? SettingsSectionsMessage.MenuClosed() : undefined))
+      .on('keydown', ({ key }) => (key === 'Escape' ? SettingsSectionsMessage.MenuDismissed({ value: section.value }) : undefined), { preventDefault: true })
       .children(items),
   ]
 })
@@ -363,6 +365,11 @@ export const SettingsSections = SettingsSectionsDef.make({
           ),
     // Measured after the press: drawn without an anchor, the popup flashed at the window's corner for a frame.
     MenuPlaced: ($, { value, right, top, bottom }) => ($.model.menu === value ? $.evolve({ anchor: { right, top, bottom }, placed: true }) : $),
+    // The ⋯ holds the focus after the press, so it answers Escape, before the dialog's own listener does.
+    MenuDismissed: ($, { value }) =>
+      $.model.menu === value
+        ? $.evolve({ menu: '', folders: false, placed: false }).run(HtmlCommand.focus(moreRef(value), () => SettingsSectionsMessage.FocusMoved()))
+        : $,
     FoldersShown: $ => $.evolve({ folders: true }),
     MenuClosed: $ => $.evolve({ menu: '', folders: false, placed: false }),
     Ran: ($, { command }) => $.evolve({ menu: '', folders: false }).emit(SettingsSectionsEvents.Ran({ command })),
@@ -444,6 +451,8 @@ export const SettingsSections = SettingsSectionsDef.make({
                           ({ key }) => {
                             if (key === 'Enter' || key === ' ') return choose(section)
                             if (key === 'ContextMenu') return SettingsSectionsMessage.MenuToggled({ value: section.value })
+                            // Escape closes this row's menu and leaves the dialog, as Escape with the menu's focus does.
+                            if (key === 'Escape' && model.menu === section.value) return SettingsSectionsMessage.MenuDismissed({ value: section.value })
                             const target = targetIndex(flat.length, section.index, key)
                             const next = flat[target]
                             return target === section.index || next === undefined ? undefined : SettingsSectionsMessage.Moved({ value: next.value })
@@ -480,6 +489,12 @@ export const SettingsSections = SettingsSectionsDef.make({
                             .attr('data-settings-more', section.value)
                             .class(styles.more)
                             .on('click', () => SettingsSectionsMessage.MenuToggled({ value: section.value }))
+                            .on(
+                              'keydown',
+                              ({ key }) =>
+                                key === 'Escape' && model.menu === section.value ? SettingsSectionsMessage.MenuDismissed({ value: section.value }) : undefined,
+                              { preventDefault: true },
+                            )
                             .children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
                           open && model.placed ? menuView(h, model, section) : null,
                         )

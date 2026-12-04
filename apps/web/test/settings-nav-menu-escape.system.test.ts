@@ -1,0 +1,86 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { Page } from '@playwright/test'
+import { Effect } from 'effect'
+import { openSession, openSettings, platform, seeVisible, type Viewport } from './dev-session.ts'
+
+/**
+ * A settings row's ⋯ menu is the innermost layer Escape closes: the press opens the menu with the focus on its ⋯, so
+ * Escape there closed the whole Settings dialog instead of the menu (found while fixing PP2). Escape must take one layer
+ * at a time — the menu first and the focus back to its ⋯, the dialog on the next press — as any popup over a dialog does.
+ */
+
+const viewports: ReadonlyArray<Viewport> = [
+  { name: 'desktop', width: 1280, height: 900 },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]
+
+/** The list's own island: the dialog's sections and a Settings tab's carry the same ids, and the island holds one. */
+const panel = '#settings-sections-island'
+
+/** What the page shows: the dialog, the row's menu, and what holds the focus. */
+const state = (page: Page, section: string) =>
+  Effect.promise(() =>
+    page.evaluate(
+      ({ value }) => {
+        const focused = document.activeElement
+        return {
+          // The Settings dialog itself: other `<dialog>`s on the page are the rail's and the composer's menus.
+          dialog: document.querySelectorAll('[role="dialog"]:has(#settings-title)').length,
+          menu: document.querySelectorAll(`[data-settings-menu="${value}"]`).length,
+          focus: focused?.getAttribute('data-settings-more') ?? focused?.id ?? focused?.tagName ?? '',
+          focusOnMore: focused?.getAttribute('data-settings-more') === value,
+        }
+      },
+      { value: section },
+    ),
+  )
+
+describe('Settings row menu over the Settings dialog', () => {
+  it.layer(platform, { excludeTestServices: true })(it => {
+    for (const viewport of viewports)
+      it.effect(
+        `closes the menu first and the dialog second at ${viewport.width}px`,
+        () =>
+          Effect.gen(function* () {
+            const { open, pageErrors } = yield* openSession('[]')
+            const page = yield* open(viewport)
+            yield* openSettings(page, viewport)
+            yield* seeVisible(page, `${panel} [data-settings-section="general"]`, 30_000)
+
+            const section = 'general'
+            const row = `${panel} [data-settings-section="${section}"]`
+            const more = `${panel} [data-settings-more="${section}"]`
+            const menu = `${panel} [data-settings-menu="${section}"]`
+            yield* Effect.promise(() => page.locator(row).hover())
+            yield* Effect.promise(() => page.locator(more).click())
+            yield* seeVisible(page, menu)
+            const opened = yield* state(page, section)
+            assert.isTrue(opened.focusOnMore, `the ⋯ holds the focus while its menu is open (${opened.focus})`)
+
+            // The first Escape: the menu closes, the dialog stays, and the focus lands back on the ⋯.
+            yield* Effect.promise(() => page.keyboard.press('Escape'))
+            // Either answer is a signal: the menu closes, or (before the fix) the dialog under it does.
+            yield* Effect.promise(() =>
+              page.waitForFunction(
+                ({ menu: selector, dialog }) => document.querySelector(selector) === null || document.querySelector(dialog) === null,
+                { menu, dialog: '[role="dialog"]:has(#settings-title)' },
+                { timeout: 20_000 },
+              ),
+            )
+            const closed = yield* state(page, section)
+            assert.strictEqual(closed.menu, 0, 'the menu is gone')
+            assert.strictEqual(closed.dialog, 1, 'the dialog stays open on the menu’s Escape')
+            assert.isTrue(closed.focusOnMore, `the focus goes back to the row's ⋯ (${closed.focus})`)
+
+            // The second Escape: nothing is open over the dialog now, so it closes as before.
+            yield* Effect.promise(() => page.keyboard.press('Escape'))
+            yield* Effect.promise(async () => {
+              await page.locator('[role="dialog"]:has(#settings-title)').waitFor({ state: 'detached', timeout: 20_000 })
+            })
+            assert.deepStrictEqual(pageErrors, [])
+          }).pipe(Effect.scoped),
+        // Boots the dev server (Vite + the runtime) and Chromium, then opens the Settings dialog.
+        180_000,
+      )
+  })
+})
