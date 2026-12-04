@@ -59,10 +59,31 @@ Every call leaves one `jev classify` span and one record in the adapter's audit 
 took, the verdict, Jev's probability, the tokens the endpoint reported and a content address of the inputs. The key,
 the question, the criteria and the text are never recorded.
 
+## Who asks the judge, and adding a judge from config
+
+`decide.callers` (`mao decide callers`, Settings › Decide) lists every place that asks `decide.ask` in this generation:
+the plugin, the operation whose run asks, the question, the setting that turns it on and whether it is on. A plugin
+that asks declares itself next to its other contributions, inert while no judge is loaded:
+
+```ts
+DecisionCallers.declare({ plugin: 'backlog', callers: [{ id: 'readiness', operation: 'backlog.start', question, setting: 'backlog.readinessAdvice', active }] })
+```
+
+Today's callers: a plan step's `Judge` condition (`plans`), backlog readiness, goal stalls, memory supersede and
+rerank, watchtower's weak detections, delegation hand-backs, the integration queue's flakes, self-improve signals, the
+approval risk advice and notification urgency.
+
+`decide.gates` adds a judge in front of any operation without code: each entry
+(`{ operation, question, criteria, model? }`) is one `admit` guard on that operation. Before the call runs, the judge
+reads the question and criteria against the call's input (its first 8 000 characters); a `fail` refuses the call with
+the judge's reason, and a judge that cannot answer refuses it too, because the owner asked for the gate. The judge's
+own `decide.*` operations cannot be gated. None by default: each gated call spends one judge call.
+
 ## Settings
 
 1. `decide.model`: the model the default judge uses when the call names none.
 2. `decide.maxOutputTokens`: output tokens one verdict may spend (default 1 000).
+3. `decide.gates`: judges in front of operations, above (none by default).
 
 ## Status
 

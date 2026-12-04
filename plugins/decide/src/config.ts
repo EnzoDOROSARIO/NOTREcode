@@ -67,3 +67,18 @@ export const JevConfig = Schema.Struct({
   ),
 })
 export type JevConfig = typeof JevConfig.Type
+
+/**
+ * `plugins.builtin.decide.config.gates`: a judge in front of an operation, declared in config instead of code. Each
+ * entry adds one `admit` guard to the operation it names: before the call runs, `decide.ask` reads the question, the
+ * criteria and the call's input, and a `fail` refuses the call with the judge's reason. Empty by default: a gate spends
+ * one judge call per guarded call.
+ */
+export const DecisionGate = Schema.Struct({
+  /** The operation to guard (`messages.send`); `mao ops list` names them. The judge's own operations cannot be gated. */
+  operation: Schema.NonEmptyString.annotate({ description: 'The operation to guard, as `mao ops list` names it (`messages.send`).' }),
+  question: Schema.NonEmptyString.annotate({ description: 'What the judge decides before the call runs, as one yes-or-no question.' }),
+  criteria: Schema.NonEmptyString.annotate({ description: 'What a pass requires; the judge reads them against the call’s input.' }),
+  model: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The model this gate judges with; the judge model when unset.' }),
+})
+export type DecisionGate = typeof DecisionGate.Type

@@ -1,3 +1,4 @@
+import { DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { modelsInvoke } from '@maocode/models/contracts'
@@ -264,6 +265,17 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
             ]
 
       return [
+        DecisionCallers.declare({
+          plugin: 'watchtower',
+          callers: [
+            {
+              id: 'weak-detection',
+              question: 'Does this source really ship the feature a weak detection found?',
+              setting: 'watchtower.advisory',
+              active: settings.advisory === 'decide',
+            },
+          ],
+        }),
         contribute(watchtowerSources).impl({
           name: 'config',
           run: () =>

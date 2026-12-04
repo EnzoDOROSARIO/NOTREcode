@@ -1,9 +1,10 @@
-import { contribute, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
+import { contribute, contributeEach, definePlugin, Kernel, Verdict, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { modelsInvoke, modelsRecommend } from '@maocode/models'
 import { Context, Effect, Layer, Schema, Stream } from 'effect'
 import { FetchHttpClient, type HttpClient } from 'effect/http'
-import { JevConfig } from './config.ts'
+import { type DecisionGate, JevConfig } from './config.ts'
+import { decisionCallers } from '@maocode/runtime-contracts/decision-advice'
 import { DecideNotConfigured, DecideRefused, decideAsk, type DecideOutcome, operations } from './contracts.ts'
 import { decideExposures } from './exposures.ts'
 import { makeJevClassifier, type JevClassifier, type ResolveSecret } from './jev.ts'
@@ -15,6 +16,8 @@ export interface DecideOptions {
   readonly model?: string
   /** Output tokens one verdict may spend. Default 1_000: a verdict is a JSON line, not an essay. */
   readonly maxOutputTokens?: number
+  /** Judges in front of operations, declared in config: one `admit` guard per entry. None by default. */
+  readonly gates?: ReadonlyArray<DecisionGate> | undefined
   /** TypeSafe's Jev classifier as a second opinion before the judge turn; off unless `enabled`. */
   readonly jev?: JevConfig | undefined
   /** Resolves the Jev key's `secret:ALIAS` server-side; the runtime passes its Secrets service. */
@@ -57,6 +60,50 @@ const jevContribution = (classifier: JevClassifier, context: Context.Context<Htt
         ),
       ),
   })
+
+/** How much of a gated call's input the judge reads: enough for a command or a message, never a whole file. */
+const gateEvidenceChars = 8_000
+
+/**
+ * The config-declared gates, as `admit` guards: the judge reads the gate's question and criteria against the call's
+ * input, and a `fail` refuses the call with its reason. A judge that cannot answer refuses too: the owner put the gate
+ * there, so an unjudged call does not slip through.
+ */
+const gateContributions = (gates: ReadonlyArray<DecisionGate>) => {
+  const byOperation = new Map(gates.filter(gate => !gate.operation.startsWith('decide.')).map(gate => [gate.operation, gate] as const))
+  if (byOperation.size === 0) return []
+  return [
+    contributeEach({
+      select: operation => byOperation.has(operation.id),
+      build: operation => ({
+        phase: 'admit',
+        name: 'decision-gate',
+        guard: (input: Schema.Json) =>
+          Effect.gen(function* () {
+            const gate = byOperation.get(operation.id)
+            if (gate === undefined) return Verdict.allow
+            const kernel = yield* Kernel
+            const question = {
+              question: gate.question,
+              criteria: gate.criteria,
+              evidence: `${operation.id} input:\n${JSON.stringify(input).slice(0, gateEvidenceChars)}`,
+            }
+            const outcome = yield* kernel.invoke(decideAsk, gate.model === undefined ? question : { ...question, model: gate.model })
+            return outcome.verdict === 'pass' ? Verdict.allow : Verdict.deny(`the ${operation.id} gate's judge said no: ${outcome.reason}`)
+          }).pipe(
+            Effect.catch(error =>
+              Effect.succeed(
+                Verdict.deny(
+                  `the ${operation.id} gate could not ask its judge (${error.message}); fix the judge in Settings › Decide, or remove the gate from decide.gates`,
+                ),
+              ),
+            ),
+            Effect.withSpan('decide gate', { attributes: { operation: operation.id } }),
+          ),
+      }),
+    }),
+  ]
+}
 
 /** What this plugin contributes: the default judge implementation and the seam's exposure. */
 const decideEntriesOf = (options: DecideOptions) => {
@@ -131,6 +178,23 @@ const decideEntriesOf = (options: DecideOptions) => {
 
   return [
     contribute(decideAsk).impl({ name: 'judge-turn', strength: 'default', run: ask }),
+    // Callers append themselves in `finalize` (`DecisionCallers.declare`); the gates are this plugin's own.
+    contribute(decisionCallers).impl({
+      name: 'gates',
+      strength: 'default',
+      run: () =>
+        Effect.succeed(
+          (options.gates ?? []).map(gate => ({
+            id: `gate:${gate.operation}`,
+            plugin: 'decide',
+            operation: gate.operation,
+            question: gate.question,
+            setting: 'decide.gates',
+            active: !gate.operation.startsWith('decide.'),
+          })),
+        ),
+    }),
+    ...gateContributions(options.gates ?? []),
     ...[exposeTools({ name: 'decide', entries: decideExposures })].map(whenLoaded),
   ]
 }
@@ -147,7 +211,7 @@ export const decidePlugin = (options: DecideOptions = {}) =>
   definePlugin({
     id: 'decide',
     version: '0.1.0',
-    operations,
+    operations: [...operations, decisionCallers],
     setup: Effect.gen(function* () {
       const entries = decideEntriesOf(options)
       // The seam stays bare unless the owner turned the classifier on: no around, no HTTP layer, no cache.

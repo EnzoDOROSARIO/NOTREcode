@@ -1,3 +1,4 @@
+import { DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { threadFactsContribution } from './thread-facts.ts'
 import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, withInvocation, whenLoaded } from '@maocode/kernel'
@@ -617,6 +618,17 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
 
       return [
         contribute(agentDelegate).impl({ name: 'threads', run: delegate }),
+        DecisionCallers.declare({
+          plugin: 'delegation',
+          callers: [
+            {
+              id: 'handback',
+              question: 'Did the subagent finish its task, or hand it back?',
+              setting: 'delegation.handbackAdvice',
+              active: handbackAdvice === 'decide',
+            },
+          ],
+        }),
         contribute(delegationActivity).impl({ name: 'threads', run: activity }),
         contribute(delegationReport).impl({ name: 'threads', run: report }),
         contribute(agentChildren).impl({ name: 'threads', run: children }),

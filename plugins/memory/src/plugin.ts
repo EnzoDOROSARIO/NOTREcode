@@ -1,7 +1,7 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { memorySettingsSection } from './ui-metadata.ts'
 import { contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape } from '@maocode/kernel'
-import { DecisionAdvice, type DecisionQuestion } from '@maocode/runtime-contracts/decision-advice'
+import { DecisionAdvice, type DecisionQuestion, DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
 import { migrate } from '@maocode/storage'
 import { Clock, Effect, Option } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -162,6 +162,18 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
         })
 
       return [
+        DecisionCallers.declare({
+          plugin: 'memory',
+          callers: [
+            {
+              id: 'supersede',
+              operation: 'memory.note',
+              question: 'Does the new note contradict and replace an older one?',
+              active: options.supersedeAdvice === 'decide',
+            },
+            { id: 'rerank', operation: 'memory.search', question: 'Is this note relevant to the search?', active: options.rerank === 'decide' },
+          ],
+        }),
         // The memory tools' timeline rows: the note it filed, the search it ran; and Settings › Memory.
         contributeUi({
           plugin: 'memory',

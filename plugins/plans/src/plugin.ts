@@ -1,3 +1,4 @@
+import { DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
 import { todosGet } from '@maocode/agent-plan/contracts'
 import {
   CallerGrant,
@@ -497,6 +498,10 @@ export const plansPlugin = (options: PlansOptions = {}) =>
         )
 
       return [
+        DecisionCallers.declare({
+          plugin: 'plans',
+          callers: [{ id: 'judge-step', operation: 'plans.start', question: 'Does a Judge step’s condition hold against its evidence?', active: true }],
+        }),
         contribute(plansStart).impl({ name: 'runs', strength: 'default', run: start }),
         planFromTodos(),
         contribute(plansPreviewOrders).admit({ name: 'granted-route', guard: previewGranted }),

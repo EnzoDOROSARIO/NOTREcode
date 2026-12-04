@@ -1,4 +1,5 @@
 import type { Exposure } from '@maocode/mcp/contracts'
+import { decisionCallersId } from '@maocode/runtime-contracts/decision-advice'
 import { decideAsk } from './contracts.ts'
 
 /**
@@ -10,5 +11,21 @@ export const decideExposures: ReadonlyArray<Exposure> = [
     _tag: 'Internal',
     operation: decideAsk.id,
     reason: 'a seam a plan step’s Judge condition calls; a plugin replaces its implementation instead of calling it by hand',
+  },
+  // Who asks the judge: a read every channel gets (`mao decide callers`), and what Settings › Decide lists.
+  {
+    _tag: 'Tool',
+    operation: decisionCallersId,
+    cli: { path: ['decide', 'callers'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: ['{active|map:true=on,*=off}  {plugin}/{id}  {question}', '[[     {operation}]][[  ({setting})]]'],
+          empty: 'nothing asks the judge',
+        },
+      ],
+    },
   },
 ]

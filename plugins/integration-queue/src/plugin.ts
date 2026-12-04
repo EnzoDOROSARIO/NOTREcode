@@ -1,3 +1,4 @@
+import { DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
 import {
   type Invocation,
   type KernelShape,
@@ -1019,6 +1020,17 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
         )
 
       return [
+        DecisionCallers.declare({
+          plugin: 'integration-queue',
+          callers: [
+            {
+              id: 'flake',
+              question: 'Was the failure the gate accepted as a flake really a flake?',
+              setting: 'integration-queue.flakeAdvice',
+              active: flakeAdvice === 'decide',
+            },
+          ],
+        }),
         contribute(integrationsEnqueue).impl({ name: 'sqlite', strength: 'default', run: enqueue }),
         contribute(integrationsList).impl({
           name: 'sqlite',

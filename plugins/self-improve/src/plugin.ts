@@ -1,3 +1,4 @@
+import { DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { improveSettingsSection } from './ui-metadata.ts'
 import {
@@ -810,6 +811,17 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
 
       return [
         whenLoaded(exposures),
+        DecisionCallers.declare({
+          plugin: 'self-improve',
+          callers: [
+            {
+              id: 'signal',
+              question: 'Does this session really show the pattern the classifier fired on?',
+              setting: 'self-improve.signalAdvice',
+              active: options.signalAdvice === 'decide',
+            },
+          ],
+        }),
         ...collectorContributions,
         contributeUi({ plugin: 'self-improve', entries: [improveSettingsSection] }),
         contribute(improveRecord).impl({

@@ -1,5 +1,5 @@
 import { contribute, contributeEach, CurrentInvocation, definePlugin, type Invocation, Kernel, type ParticipantKind, Verdict } from '@maocode/kernel'
-import { DecisionAdvice } from '@maocode/runtime-contracts/decision-advice'
+import { DecisionAdvice, DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
 import { Effect, Option, Schema } from 'effect'
 import {
   type ApprovalMode,
@@ -216,6 +216,16 @@ export const approvalsPlugin = (options: ApprovalsOptions = {}) =>
           }),
       })
 
-      return [guard, getMode, setMode]
+      return [
+        guard,
+        getMode,
+        setMode,
+        DecisionCallers.declare({
+          plugin: 'approvals',
+          callers: [
+            { id: 'risk', question: 'Is this call low risk for this workspace?', setting: 'tools.riskAdvice', active: (options.riskAdvice ?? 'off') !== 'off' },
+          ],
+        }),
+      ]
     }),
   })

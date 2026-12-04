@@ -1,3 +1,4 @@
+import { DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
 import { backlogMentions } from './mentions.ts'
 import { contribute, definePlugin, KernelHandle, withInvocation, whenLoaded } from '@maocode/kernel'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
@@ -192,6 +193,18 @@ export const backlogPlugin = (options: BacklogPluginOptions = {}) =>
       // `@backlog:<id>` in a person's message: the item reaches the thread's turns (`mentions.ts`).
       const mentions = yield* backlogMentions(id => backlog.get(id))
       return [
+        DecisionCallers.declare({
+          plugin: 'backlog',
+          callers: [
+            {
+              id: 'readiness',
+              operation: 'backlog.start',
+              question: 'Is this backlog item specified enough to start?',
+              setting: 'backlog.readinessAdvice',
+              active: settings.readinessAdvice === 'decide',
+            },
+          ],
+        }),
         ...mentions,
         contribute(backlogList).impl({ name: 'sqlite', strength: 'default', run: backlog.list }),
         contribute(backlogGet).impl({ name: 'sqlite', strength: 'default', run: input => backlog.get(input.id) }),

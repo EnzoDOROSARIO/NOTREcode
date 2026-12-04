@@ -1,4 +1,4 @@
-import { JevConfig } from '@maocode/decide/config'
+import { DecisionGate, JevConfig } from '@maocode/decide/config'
 import { definePlugin } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
@@ -11,6 +11,11 @@ const DecideConfig = Schema.Struct({
   /** Output tokens one verdict may spend. Default 1000: a verdict is a JSON line, not an essay. */
   maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32_000 }))).annotate({
     description: 'Output tokens one verdict may spend. Default 1000.',
+  }),
+  /** Judges in front of operations, declared here instead of in a plugin: one `admit` guard per entry. */
+  gates: Schema.optionalKey(Schema.Array(DecisionGate)).annotate({
+    description:
+      'A judge in front of an operation: before each call, `decide.ask` reads the question and criteria against the call’s input, and a fail refuses the call with the reason. None by default; each gated call spends one judge call.',
   }),
   /** TypeSafe's Jev classifier before the judge turn: off by default, abstains on every failure. */
   jev: Schema.optionalKey(JevConfig).annotate({

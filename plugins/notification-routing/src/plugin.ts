@@ -1,3 +1,4 @@
+import { DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
 import { CallerGrant, contribute, CurrentInvocation, definePlugin, type Invocation, Kernel, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { reportHealth } from '@maocode/observability/health'
@@ -399,6 +400,10 @@ export const notificationRoutingPlugin = (options: NotificationRoutingOptions = 
         })
 
       return [
+        DecisionCallers.declare({
+          plugin: 'notification-routing',
+          callers: [{ id: 'urgency', operation: 'notify.route', question: urgencyQuestion, active: urgencyAdvice === 'decide' }],
+        }),
         contribute(notifyRoute).impl({
           name: 'sqlite',
           strength: 'default',

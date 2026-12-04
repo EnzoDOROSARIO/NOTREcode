@@ -1,4 +1,4 @@
-import type { KernelShape, WireError } from '@maocode/kernel'
+import { contribute, defineOperation, type KernelShape, type WireError, whenLoaded } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
 
 /**
@@ -60,4 +60,46 @@ export class DecisionAdvice {
 
   /** The verdict, its reason and who decided, for a caller that keeps the answer as evidence a reader can trace. */
   static readonly attributed = Schema.decodeUnknownOption(Schema.Struct({ verdict: DecisionVerdict, reason: Schema.String, decidedBy: Schema.String }))
+}
+
+/**
+ * One place that asks the judge: the plugin and the operation whose run calls `decide.ask`, what it asks, and the
+ * setting that turns it on. A caller declares itself with `DecisionCallers.declare`, so Settings › Decide lists every
+ * caller the current generation loaded, and a disabled plugin drops out with its contributions.
+ */
+export const DecisionCaller = Schema.Struct({
+  /** Stable within its plugin: `readiness`, `stall`, `gate:messages.send`. */
+  id: Schema.NonEmptyString,
+  plugin: Schema.NonEmptyString,
+  /** The operation whose run asks (`backlog.start`); absent when the ask is not tied to one operation. */
+  operation: Schema.optionalKey(Schema.NonEmptyString),
+  /** What it asks, as the person reads it: the question itself. */
+  question: Schema.NonEmptyString,
+  /** The setting that turns this caller on or off (`backlog.readinessAdvice`); absent when nothing switches it. */
+  setting: Schema.optionalKey(Schema.NonEmptyString),
+  /** Whether it asks with this generation's settings: `false` when its setting keeps it off. */
+  active: Schema.Boolean,
+})
+export type DecisionCaller = typeof DecisionCaller.Type
+
+export const decisionCallersId = 'decide.callers'
+
+export const decisionCallers = defineOperation({
+  id: decisionCallersId,
+  kind: 'query',
+  description:
+    'Lists every place that asks the judge (`decide.ask`) in this generation: the plugin, the operation whose run asks, the question, the setting that turns it on and whether it is on. Each caller declares itself; `decide.gates` adds config-declared gates. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Array(DecisionCaller),
+})
+
+/** How a plugin that asks the judge says so, for `decide.callers`; inert while no judge plugin is loaded. */
+export class DecisionCallers {
+  static readonly declare = (options: { readonly plugin: string; readonly callers: ReadonlyArray<Omit<DecisionCaller, 'plugin'>> }) =>
+    whenLoaded(
+      contribute(decisionCallers).finalize({
+        name: `decision-callers-${options.plugin}`,
+        map: entries => Effect.succeed([...entries, ...options.callers.map(caller => ({ ...caller, plugin: options.plugin }))]),
+      }),
+    )
 }

@@ -1,7 +1,7 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { contribute, CurrentInvocation, definePlugin, Kernel, minIdPrefix, type Participant, resolveIdPrefix, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { DecisionAdvice } from '@maocode/runtime-contracts/decision-advice'
+import { DecisionAdvice, DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
 import { type RunState, runsGet, runsList } from '@maocode/runs'
 import { migrate } from '@maocode/storage'
 import { messagesList, messagesSend, threadsArchiveHolds, threadsGet } from '@maocode/threads/contracts'
@@ -738,6 +738,10 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
 
       return [
         contribute(goalsCreate).impl({ name: 'sqlite', strength: 'default', run: create }),
+        DecisionCallers.declare({
+          plugin: 'goals',
+          callers: [{ id: 'stall', question: 'Has meaningful progress occurred on this goal while it ran?', active: stallAdvice === 'decide' }],
+        }),
         contribute(goalsGet).impl({
           name: 'sqlite',
           strength: 'default',
