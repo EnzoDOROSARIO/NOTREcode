@@ -29,7 +29,8 @@ export const panelStyles = {
     fontWeight: 'medium',
     fontVariantNumeric: 'tabular-nums',
   }),
-  subtitle: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
+  // One line: a notice in its place never grows the header.
+  subtitle: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   body: css.class({
     display: 'grid',
     gridTemplateColumns: '300px minmax(0, 1fr)',

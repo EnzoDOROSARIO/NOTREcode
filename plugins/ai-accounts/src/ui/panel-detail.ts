@@ -28,11 +28,23 @@ const backButton = (h: H) =>
         .children(h.span.class(panelGlyphs.back).attr('aria-hidden', 'true')),
     )
 
+/** Check again for one account: `Checking…` and disabled while its check runs. */
+const checkButton = (h: H, model: PanelModel, account: string, marker: string) =>
+  h.button
+    .attr('type', 'button')
+    .attr(marker, '')
+    .attr('disabled', model.busy || model.checking !== '' ? '' : undefined)
+    .attr('aria-busy', model.checking === account ? 'true' : undefined)
+    .class(buttonClasses.secondarySm)
+    .on('click', PanelMessage.PressedCheck({ account }))
+    .children(model.checking === account ? 'Checking…' : 'Check again')
+
 const accountHeader = (h: H, model: PanelModel, view: AccountView) => {
   const account = view.account
-  const status = AccountParts.accountStatus(view)
+  const read = AccountParts.accountStatus(view)
+  const status = model.checking === account.id ? AccountParts.checkingStatus(read) : read
   const checked = view.auth === null ? null : `Checked ${AccountParts.momentText(view.auth.checkedAt)}`
-  const meta = [AccountParts.kindLabels[account.kind], status.identity, checked].filter(part => part !== null).join(' · ')
+  const meta = [AccountParts.kindLabels[account.kind], read.identity, checked].filter(part => part !== null).join(' · ')
   return h.header
     .class(styles.detailHead)
     .attr('data-detail-head', account.id)
@@ -147,15 +159,7 @@ const settingsTab = PanelDef.fragment((h, model: PanelModel, view: AccountView) 
         ),
         ...fact(h, 'Last checked', view.auth === null ? 'Never' : AccountParts.momentText(view.auth.checkedAt)),
       ),
-      h.div.children(
-        h.button
-          .attr('type', 'button')
-          .attr('data-settings-check', '')
-          .attr('disabled', model.busy ? '' : undefined)
-          .class(buttonClasses.secondarySm)
-          .on('click', PanelMessage.PressedCheck({ account: account.id }))
-          .children('Check again'),
-      ),
+      h.div.children(checkButton(h, model, account.id, 'data-settings-check')),
     ),
     section(
       h,
@@ -279,15 +283,7 @@ const usageTab = (h: H, model: PanelModel, view: AccountView) => {
             .children(
               `Extra usage ${extra.enabled ? 'on' : 'off'}${extra.used === null || extra.monthlyLimit === null ? '' : ` · ${extra.used.toFixed(2)} / ${extra.monthlyLimit.toFixed(2)} ${extra.currency ?? ''}`}`,
             ),
-      h.div.children(
-        h.button
-          .attr('type', 'button')
-          .attr('data-usage-check', '')
-          .attr('disabled', model.busy ? '' : undefined)
-          .class(buttonClasses.secondarySm)
-          .on('click', PanelMessage.PressedCheck({ account: view.account.id }))
-          .children('Check again'),
-      ),
+      h.div.children(checkButton(h, model, view.account.id, 'data-usage-check')),
     ),
   )
 }

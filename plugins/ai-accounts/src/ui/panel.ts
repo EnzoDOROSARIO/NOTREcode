@@ -46,6 +46,7 @@ const initial: PanelModel = {
   recoveryOpen: false,
   menu: null,
   busy: false,
+  checking: '',
   notice: '',
   error: '',
 }
@@ -89,7 +90,7 @@ const menuEntries = (model: PanelModel): ReadonlyArray<{ readonly value: string;
   const at = peers.findIndex(view => view.account.id === account)
   return [
     { value: 'rename', label: 'Rename account' },
-    { value: 'check', label: 'Check again' },
+    { value: 'check', label: model.checking === '' ? 'Check again' : 'Checking…', disabled: model.checking !== '' },
     ...(target === 'header'
       ? [{ value: 'catalog', label: 'Refresh model catalog' }]
       : [
@@ -111,7 +112,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
   init: $ => $.set(initial).run(LoadAccounts.make()),
   update: {
     Loaded: ($, { accounts, recovery, focus }) => {
-      const next = $.evolve({ accounts, recovery, loaded: true, busy: false })
+      const next = $.evolve({ accounts, recovery, loaded: true, busy: false, checking: '' })
       const current = $.model.selected
       if (current !== '' && accounts.some(view => `account:${view.account.id}` === current)) return next.run(LoadSettings.make({ account: accountOf(current) }))
       const focused = current === '' ? accounts.find(view => view.account.id === focus) : undefined
@@ -122,7 +123,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     },
     LoadedSettings: ($, { settings }) => $.evolve({ settings, busy: false, error: '' }),
     Changed: ($, { notice }) => $.evolve({ busy: false, notice, error: '' }).run(LoadAccounts.make()),
-    Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    Failed: ($, { message }) => $.evolve({ busy: false, checking: '', error: message }),
     Selected: ($, { target }) => {
       const next = $.evolve({ ...selection(target, true), menu: null })
       const account = accountOf(target)
@@ -158,7 +159,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
       if (value === 'remove') return closed.run(RemoveAccount.make({ account, name: view.account.displayName }))
       if (value === 'earlier' || value === 'later')
         return closed.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Move', account, direction: value } }))
-      return closed.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Check', account } }))
+      return closed.evolve({ checking: account, notice: '', error: '' }).run(WriteAccount.make({ write: { _tag: 'Check', account } }))
     },
     ToggledShown: ($, { account, enabled }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Enable', account, enabled } })),
     ToggledExtraUsage: ($, { account, enabled }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'ExtraUsage', account, enabled } })),
@@ -189,7 +190,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     CancelledName: $ => $.evolve({ renaming: false }),
     ToggledRecovery: $ => $.evolve({ recoveryOpen: open => !open }),
     PressedLiftHold: ($, { account }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'LiftHold', account } })),
-    PressedCheck: ($, { account }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Check', account } })),
+    PressedCheck: ($, { account }) => $.evolve({ checking: account, notice: '', error: '' }).run(WriteAccount.make({ write: { _tag: 'Check', account } })),
     PressedMove: ($, { account, direction }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Move', account, direction } })),
     PressedAddAccount: $ => $.evolve({ adding: true }),
     ClosedAddAccount: ($, { added }) => {
@@ -314,21 +315,19 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
       .attr('data-ai-accounts-panel', '')
       .attr('data-view', model.showDetail ? 'detail' : 'list')
       .children(
-        h.header
-          .class(styles.head)
-          .children(
-            h.div
-              .class(styles.headText)
-              .children(
-                h.h2
-                  .class(styles.title)
-                  .children('AI accounts', h.span.class(styles.count).attr('data-accounts-count', '').children(String(model.accounts.length))),
-                h.p.class(styles.subtitle).children('Manage your accounts and model settings.'),
-              ),
-            addButton('head'),
+        h.header.class(styles.head).children(
+          h.div.class(styles.headText).children(
+            h.h2
+              .class(styles.title)
+              .children('AI accounts', h.span.class(styles.count).attr('data-accounts-count', '').children(String(model.accounts.length))),
+            // A notice takes the subtitle's line instead of pushing the panel down (owner round 13).
+            model.notice === ''
+              ? h.p.class(styles.subtitle).children('Manage your accounts and model settings.')
+              : h.p.attr('role', 'status').attr('data-panel-notice', '').class(styles.subtitle).children(model.notice),
           ),
+          addButton('head'),
+        ),
         model.error === '' ? null : h.p.attr('role', 'alert').attr('data-panel-error', '').class(styles.notice, inlineError).children(model.error),
-        model.notice === '' ? null : h.p.attr('role', 'status').attr('data-panel-notice', '').class(styles.notice).children(model.notice),
         h.div.class(styles.body).children(
           h.div
             .class(model.showDetail ? styles.narrowHidden : '')

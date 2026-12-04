@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect } from 'effect'
+import { Effect, FileSystem } from 'effect'
 import { fill, maoCli, openSession, platform, press, pressKey, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
@@ -92,6 +92,59 @@ describe("web: DSH's AI accounts panel", () => {
           yield* fill(page, '[data-account-search]', 'claude')
           yield* Effect.promise(() => page.locator('[data-account-card="codex-alex"]').waitFor({ state: 'detached', timeout: 10_000 }))
           yield* seeAttached(page, '[data-account-card="claude-work"]')
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      180_000,
+    )
+
+    it.effect(
+      'Check again says Checking… at once, shifts nothing, and a Copilot sign-in the CLI recorded reads Connected',
+      () =>
+        Effect.gen(function* () {
+          const { open, home, paths, pageErrors } = yield* openSession('[]')
+          const added = yield* maoCli(home, ['ops', 'run', 'accounts.add', JSON.stringify({ id: 'copilot-r13', kind: 'copilot', displayName: 'Copilot' })])
+          const profileDir = /"profileDir":\s*"([^"]+)"/u.exec(added)?.[1] ?? ''
+          assert.notStrictEqual(profileDir, '', 'accounts.add answers the profile it made')
+          const page = yield* open(desktop)
+          yield* seeAttached(page, '#connection[data-status="connected"]')
+          yield* openFromPalette(page)
+          yield* seeVisible(page, '[data-detail-head="copilot-r13"] [data-status="Not checked"]', 60_000)
+          // What `copilot login` leaves in the profile: the server reads who signed in, never the token.
+          const fs = yield* FileSystem.FileSystem
+          yield* fs.writeFileString(
+            `${profileDir}/config.json`,
+            `// copilot\n${JSON.stringify({ lastLoggedInUser: { host: 'https://github.com', login: 'octo' } })}\n`,
+          )
+          // Every status the header shows from the press on, and where the detail column starts.
+          yield* Effect.promise(() =>
+            page.evaluate(() => {
+              const seen: Array<string> = []
+              const head = document.querySelector('[data-detail-head="copilot-r13"]')
+              if (head === null) return
+              new MutationObserver(() => {
+                const label = head.querySelector('[data-status]')?.getAttribute('data-status') ?? ''
+                if (seen.at(-1) !== label) seen.push(label)
+                document.body.dataset['seenStatuses'] = seen.join('|')
+              }).observe(head, { subtree: true, childList: true, attributes: true, characterData: true })
+            }),
+          )
+          const topOf = () => Effect.promise(() => page.locator('[data-column="detail"]').evaluate(element => element.getBoundingClientRect().top))
+          const before = yield* topOf()
+          yield* Effect.promise(() => page.locator('[data-header-menu]').click())
+          yield* Effect.promise(() => page.locator('[data-panel-menu] [data-menu-item="check"]').click())
+          yield* seeVisible(page, '[data-detail-head="copilot-r13"] [data-status="Connected"]', 20_000)
+          const statuses = (yield* Effect.promise(() => page.evaluate(() => document.body.dataset['seenStatuses'] ?? ''))).split('|')
+          assert.deepInclude(statuses, 'Checking…', 'the press shows its pending state before the answer')
+          assert.strictEqual(yield* topOf(), before, 'no line pushes the panel down')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-panel-notice]').count()), 0)
+          yield* seeText(page, '[data-detail-head="copilot-r13"]', 'octo')
+          yield* paths.shoot(page, 'accounts-r13/accounts-r13-desktop-checked.png')
+          yield* Effect.promise(() => page.setViewportSize({ width: phone.width, height: phone.height }))
+          // A narrow pane shows the list first: the card carries the same verdict, then its detail.
+          yield* seeVisible(page, '[data-account-card="copilot-r13"][data-health="healthy"]', 10_000)
+          yield* Effect.promise(() => page.locator('[data-account-select="copilot-r13"]').click())
+          yield* seeVisible(page, '[data-detail-head="copilot-r13"] [data-status="Connected"]', 10_000)
+          yield* paths.shoot(page, 'accounts-r13/accounts-r13-phone-checked.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       180_000,

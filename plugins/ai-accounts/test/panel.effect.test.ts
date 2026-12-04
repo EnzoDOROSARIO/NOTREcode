@@ -194,6 +194,50 @@ describe('AI accounts panel', () => {
     }),
   )
 
+  it.effect('scene: Check again says Checking… at once, adds no line above the panel, and the status is the answer', () =>
+    Effect.gen(function* () {
+      const vibe = view('vibe-1', { kind: 'vibe', displayName: 'Mistral Vibe 1' })
+      const before: AccountView = { ...vibe, auth: null }
+      const after: AccountView = {
+        ...vibe,
+        auth: {
+          account: 'vibe-1',
+          state: 'unknown',
+          method: null,
+          detail: 'Mistral Vibe has no status command: run accounts.login.',
+          checkedAt: 1_767_225_660_000,
+        },
+      }
+      const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [before], recovery: [], focus: '' }))
+        .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-1') }))
+        .expect(Locator.attr('data-detail-head', 'vibe-1'))
+        .toHaveText(/Not checked yet.*Not checked/)
+        .click(Locator.attr('data-tab', 'settings'))
+        .click(Locator.attr('data-settings-check', ''))
+        .expectExact(WriteAccount.make({ write: { _tag: 'Check', account: 'vibe-1' } }))
+        // Pending, before any answer: the header's status and the button both say so.
+        .expect(Locator.inside(Locator.attr('data-detail-head', 'vibe-1'), Locator.attr('data-status', 'Checking…')))
+        .toExist()
+        .expect(Locator.attr('data-settings-check', ''))
+        .toHaveText('Checking…')
+        .expect(Locator.attr('data-settings-check', ''))
+        .toBeDisabled()
+        .resolve(WriteAccount, PanelMessage.Changed({ notice: '' }))
+        .expect(Locator.attr('data-panel-notice', ''))
+        .toBeAbsent()
+        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [after], recovery: [], focus: '' }))
+        .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-1') }))
+        // A check that could not confirm the sign-in is Unconfirmed, with its reason on hover, never Not checked.
+        .expect(Locator.inside(Locator.attr('data-detail-head', 'vibe-1'), Locator.attr('data-status', 'Unconfirmed')))
+        .toHaveAttribute('title', 'Mistral Vibe has no status command: run accounts.login.')
+        .expect(Locator.attr('data-detail-head', 'vibe-1'))
+        .toHaveText(/Sign-in unconfirmed/)
+        .expect(Locator.attr('data-settings-check', ''))
+        .toHaveText('Check again')
+    }),
+  )
+
   it.effect('scene: a failed read says why', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})

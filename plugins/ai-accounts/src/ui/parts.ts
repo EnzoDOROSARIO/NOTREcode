@@ -132,25 +132,37 @@ const providerMark = <M>(
 const momentText = (millis: number): string =>
   new Date(millis).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-type AccountHealth = 'healthy' | 'limited' | 'down' | 'unchecked'
+type AccountHealth = 'healthy' | 'limited' | 'down' | 'unchecked' | 'checking'
 
 interface AccountStatus {
   readonly health: AccountHealth
-  /** `Connected`, `Limit reached`, `Sign-in expired`, `Not checked`. */
+  /** `Connected`, `Limit reached`, `Sign-in expired`, `Unconfirmed`, `Not checked`, `Checking…`. */
   readonly label: string
-  /** What the card's second line says after the plan: the login method, else whether credentials are there. */
+  /** What the card's second line says after the plan: the login method, else what the last check knows. */
   readonly identity: string
+  /** The last check's own words (its recovery path), for the status's tooltip. */
+  readonly detail: string | null
 }
 
-/** Port of DSH's `AccountConnection.status`, over the recorded readings `accounts.list` answers. */
+/**
+ * Port of DSH's `AccountConnection.status`, over the recorded readings `accounts.list` answers. A check that ran but
+ * could not confirm the sign-in is `Unconfirmed`, never `Not checked` (owner round 13), and nothing claims credentials
+ * the reading never saw.
+ */
 const accountStatus = (view: AccountView): AccountStatus => {
-  const method = view.auth?.method ?? null
-  if (view.auth?.state === 'unauthenticated') return { health: 'down', label: 'Sign-in expired', identity: method ?? 'Not signed in' }
-  if (view.quota?.exhausted === true) return { health: 'limited', label: 'Limit reached', identity: method ?? 'Credentials available' }
-  if (view.auth?.state === 'authenticated' || (view.account.kind === 'api' && view.account.secret !== null))
-    return { health: 'healthy', label: 'Connected', identity: method ?? 'Credentials available' }
-  return { health: 'unchecked', label: 'Not checked', identity: method ?? 'Credentials available' }
+  const auth = view.auth
+  const method = auth?.method ?? null
+  const detail = auth?.detail ?? null
+  if (auth?.state === 'unauthenticated') return { health: 'down', label: 'Sign-in expired', identity: method ?? 'Not signed in', detail }
+  const signedIn = auth?.state === 'authenticated' || (view.account.kind === 'api' && view.account.secret !== null)
+  if (view.quota?.exhausted === true) return { health: 'limited', label: 'Limit reached', identity: method ?? 'Signed in', detail: view.quota.reason ?? detail }
+  if (signedIn) return { health: 'healthy', label: 'Connected', identity: method ?? (view.account.kind === 'api' ? 'API key' : 'Signed in'), detail }
+  if (auth?.state === 'unknown') return { health: 'unchecked', label: 'Unconfirmed', identity: method ?? 'Sign-in unconfirmed', detail }
+  return { health: 'unchecked', label: 'Not checked', identity: 'Not checked yet', detail }
 }
+
+/** The status while a check runs: shown at once, so the press is never seconds of nothing. */
+const checkingStatus = (status: AccountStatus): AccountStatus => ({ ...status, health: 'checking', label: 'Checking…' })
 
 const dotStyles = {
   dot: css.class({
@@ -163,6 +175,7 @@ const dotStyles = {
     '&[data-health="healthy"]': { backgroundColor: 'success' },
     '&[data-health="limited"]': { backgroundColor: 'warning' },
     '&[data-health="down"]': { backgroundColor: 'danger' },
+    '&[data-health="checking"]': { backgroundColor: 'accent' },
   }),
   words: css.class({
     display: 'inline-flex',
@@ -179,9 +192,14 @@ const dotStyles = {
 /** The status dot: alone while healthy (its words for assistive tech), with its words in its colour otherwise. */
 const statusDot = <M>(h: Html.Tags<M>, status: AccountStatus, options: { readonly words: 'always' | 'unhealthy' }) => {
   const dot = h.span.class(dotStyles.dot).attr('data-health', status.health).attr('aria-hidden', 'true')
+  const words = h.span
+    .class(dotStyles.words)
+    .attr('data-health', status.health)
+    .attr('data-status', status.label)
+    .attr('title', status.detail ?? undefined)
   if (options.words === 'unhealthy' && (status.health === 'healthy' || status.health === 'unchecked'))
-    return h.span.class(dotStyles.words).attr('data-health', status.health).attr('data-status', status.label).attr('aria-label', status.label).children(dot)
-  return h.span.class(dotStyles.words).attr('data-health', status.health).attr('data-status', status.label).children(dot, status.label)
+    return words.attr('aria-label', status.label).children(dot)
+  return words.attr('role', status.health === 'checking' ? 'status' : undefined).children(dot, status.label)
 }
 
 const cardStyles = {
@@ -400,6 +418,7 @@ export class AccountParts {
   static readonly providerMark = providerMark
   static readonly momentText = momentText
   static readonly accountStatus = accountStatus
+  static readonly checkingStatus = checkingStatus
   static readonly statusDot = statusDot
   static readonly accountCard = accountCard
   static readonly switchControl = switchControl

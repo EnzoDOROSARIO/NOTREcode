@@ -53,6 +53,8 @@ export const PanelModel = Schema.Struct({
   recoveryOpen: Schema.Boolean,
   menu: Schema.NullOr(OpenMenu),
   busy: Schema.Boolean,
+  /** The account a Check again runs for, or empty: its status reads `Checking…` until the answer lands. */
+  checking: Schema.String,
   notice: Schema.String,
   error: Schema.String,
 })
@@ -195,7 +197,8 @@ export class WriteAccount extends Command.Service<WriteAccount>()('ai-accounts-p
             return Effect.gen(function* () {
               yield* client.invoke(accountsStatus, { account: write.account })
               yield* client.invoke(accountsQuota, { account: write.account })
-              return 'Checked just now.'
+              // The answer is the status itself (and its `Checked …` time), not a line above the panel.
+              return ''
             })
           case 'LiftHold':
             return Effect.as(client.invoke(accountsClearRefusal, { account: write.account }), 'Hold lifted: routing may try this account again.')
