@@ -104,6 +104,25 @@ describe('the backlog board on Effect UI', () => {
     }),
   )
 
+  it.effect('opened on an item (the palette’s Backlog row): its sheet opens once, and a later read leaves a closed sheet closed', () =>
+    Effect.gen(function* () {
+      const found = boardOf('backlog-populated')
+      const s = yield* HtmlScene.make(BacklogNoDeps, {})
+      s.resolve(LoadBoard, BacklogMessage.Loaded({ columns: [...found.columns], items: [...found.items], item: 'k3f9' }))
+      s.expect(cardAt('k3f9')).toHaveAttribute('data-selected', 'true')
+      const shown = found.items.find(each => each.id === 'k3f9')
+      assert.isDefined(shown)
+      s.resolve(LoadItem, BacklogMessage.LoadedDetail({ detail: detail(shown) })).keydown(board, 'Escape')
+      s.expect(cardAt('k3f9')).toHaveAttribute('data-selected', 'false')
+      // The watch reads the board again: the param already showed its card, so the closed sheet stays closed.
+      s.subscription('boardChanges', BacklogMessage.Refresh()).resolve(
+        LoadBoard,
+        BacklogMessage.Loaded({ columns: [...found.columns], items: [...found.items], item: 'k3f9' }),
+      )
+      s.expect(cardAt('k3f9')).toHaveAttribute('data-selected', 'false')
+    }),
+  )
+
   it.effect('scene: the empty board keeps its columns and says no item exists yet', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BacklogNoDeps, {})

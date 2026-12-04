@@ -2,7 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule, PluginUrl } from '@maocode/web-plugin'
+import { IslandEvents, type IslandModule, IslandParams, PluginUrl } from '@maocode/web-plugin'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
@@ -48,7 +48,8 @@ export const urlFilter = (): BoardFilter =>
   Option.getOrElse(Schema.decodeUnknownOption(BoardFilter)(PluginUrlState.current({ plugin: boardKind, params: urlParams }).filter), (): BoardFilter => 'all')
 
 export const BacklogMessage = UiSchema.TaggedEnum({
-  Loaded: { columns: Schema.Array(Column), items: Schema.Array(Item) },
+  /** `item`: the card the panel was opened on (its `item` param), whose sheet the first read opens. */
+  Loaded: { columns: Schema.Array(Column), items: Schema.Array(Item), item: Schema.optionalKey(Schema.String) },
   Failed: { message: Schema.String },
   Selected: { id: Schema.String },
   ClosedSheet: {},
@@ -86,9 +87,11 @@ const dragType = 'application/x-maocode-backlog'
 type BacklogReply = typeof BacklogMessage.Type
 
 /** The board read, as one Message: the columns and items, the plugin's off state, or why the read failed. */
-const readBoard = (client: Context.Service.Shape<typeof KernelClient>) =>
+const readBoard = (client: Context.Service.Shape<typeof KernelClient>, item = '') =>
   client.invoke(backlogList, {}).pipe(
-    Effect.map(board => BacklogMessage.Loaded({ columns: board.columns, items: board.items })),
+    Effect.map(board =>
+      BacklogMessage.Loaded(item === '' ? { columns: board.columns, items: board.items } : { columns: board.columns, items: board.items, item }),
+    ),
     Effect.catch(error => Effect.succeed(BacklogMessage.Failed({ message: describeError(error) }))),
   )
 
@@ -109,7 +112,8 @@ export class LoadBoard extends Command.Service<LoadBoard>()('backlog-island/Load
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return (): Effect.Effect<BacklogReply> => readBoard(client)
+      const item = (yield* IslandParams).item ?? ''
+      return (): Effect.Effect<BacklogReply> => readBoard(client, item)
     }),
   )
 }
@@ -367,6 +371,8 @@ const BacklogModel = Schema.Struct({
   filter: BoardFilter,
   /** The item the sheet shows; '' when closed. */
   selected: Schema.String,
+  /** The panel's `item` param was shown: it opens the sheet once per mount, not on every read after. */
+  opened: Schema.Boolean,
   detail: Schema.NullOr(ItemDetail),
   /** The card a drag carries: the columns outline while it is set. */
   dragging: Schema.String,
@@ -726,6 +732,7 @@ export const BacklogNoDeps = BacklogDef.make({
       items: [],
       filter: urlFilter(),
       selected: '',
+      opened: false,
       detail: null,
       dragging: '',
       draft: '',
@@ -738,9 +745,10 @@ export const BacklogNoDeps = BacklogDef.make({
     Refresh: $ => ($.model.busy ? $ : $.run(LoadBoard.make(), ...($.model.selected === '' ? [] : [LoadItem.make({ id: $.model.selected })]))),
     // A write reloads the board; an open sheet follows that reload, so the comment it just sent (or the status a move
     // changed) is drawn without reopening the item.
-    Loaded: ($, { columns, items }) => {
-      const loaded = { available: 'on' as const, columns, items, busy: false, error: '' }
-      return $.model.selected === '' ? $.evolve(loaded) : $.evolve(loaded).run(LoadItem.make({ id: $.model.selected }))
+    Loaded: ($, { columns, items, item }) => {
+      const asked = $.model.opened || item === undefined || item === '' ? $.model.selected : item
+      const loaded = { available: 'on' as const, columns, items, busy: false, error: '', selected: asked, opened: true }
+      return asked === '' ? $.evolve(loaded) : $.evolve(loaded).run(LoadItem.make({ id: asked }))
     },
     Failed: ($, { message }) => $.evolve({ busy: false, error: message, available: $.model.available === 'loading' ? 'failed' : $.model.available }),
     Selected: ($, { id }) => $.evolve({ selected: id, detail: null, comment: '' }).run(LoadItem.make({ id })),

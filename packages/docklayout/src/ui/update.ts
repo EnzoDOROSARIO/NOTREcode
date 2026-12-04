@@ -557,8 +557,13 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       existing === undefined || message.to === undefined || message.move !== true
         ? model.layout
         : Layouts.movePanel(model.layout, { panel: existing.id, to: message.to })
-    if (existing !== undefined)
-      return commit(model, Layouts.activatePanel(moved, { panel: existing.id }), [FocusSelector.make({ selector: tabSelector(existing.id, model.phone) })])
+    if (existing !== undefined) {
+      // An open naming params goes there, as a Linear link navigates the open view: the palette's Backlog row opens the
+      // one board on its item. An open with none only shows the panel as it is.
+      const retarget = Object.keys(message.params).length > 0 && JSON.stringify(existing.params) !== JSON.stringify(message.params)
+      const shown = retarget ? Layouts.retargetPanel(moved, { panel: existing.id, params: message.params }) : moved
+      return commit(model, Layouts.activatePanel(shown, { panel: existing.id }), [FocusSelector.make({ selector: tabSelector(existing.id, model.phone) })])
+    }
     const into = openTarget(model)
     const group = into === undefined ? undefined : model.layout.groups[into]
     const focused = group === undefined ? undefined : model.layout.panels[group.active]

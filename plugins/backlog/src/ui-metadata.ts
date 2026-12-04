@@ -32,6 +32,8 @@ export const boardPanel = {
   description: 'The kanban board: every backlog item by column, its sheet, and the agent that works on it.',
   icon: 'panel',
   multiple: false,
+  /** `item`: the card whose sheet opens with the board (the palette's Backlog row); omitted opens the board alone. */
+  params: ['item'],
   paletteLabel: 'Open the board',
   source: { _tag: 'Island', module: '@maocode/backlog/ui/board' },
 } satisfies UiContribution
@@ -79,7 +81,7 @@ export const backlogMentionSource = {
   },
 } satisfies UiContribution
 
-/** The palette's Backlog tab (`b:`): board items by title, their column beside them; a pick opens the board. */
+/** The palette's Backlog tab (`b:`): board items by title, their column beside them; a pick opens the board on that item. */
 export const backlogPaletteScope = {
   _tag: 'PaletteScope',
   plugin: 'backlog',
@@ -96,5 +98,5 @@ export const backlogPaletteScope = {
     label: ['{title}'],
     detail: ['b:{id}', '{status|words}', '{updatedAt|ago}'],
   },
-  open: { command: 'page.panel.open', input: { kind: 'backlog.board' } },
+  open: { command: 'page.panel.open', input: { kind: 'backlog.board', params: { item: '{target}' } } },
 } satisfies UiContribution

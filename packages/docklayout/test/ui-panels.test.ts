@@ -148,6 +148,20 @@ describe('layout update', () => {
     expect(current().layout.groups.g1?.active).toBe('p2')
   })
 
+  it('goes to the params an open of a single-instance kind names, and keeps them on an open with none', async () => {
+    const { send, current } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'counter', params: {} }))
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    send(LayoutMessage.OpenedPanel({ kind: 'counter', params: { item: 'b1' } }))
+    expect(Object.values(current().layout.panels).map(panel => [panel.kind, panel.params])).toEqual([
+      ['counter', { item: 'b1' }],
+      ['notes', {}],
+    ])
+    expect(current().layout.groups.g1?.active, 'the open instance is shown, not duplicated').toBe('p0')
+    send(LayoutMessage.OpenedPanel({ kind: 'counter', params: {} }))
+    expect(current().layout.panels.p0?.params, 'an open with no params only shows it').toEqual({ item: 'b1' })
+  })
+
   it('shows another instance in the focused panel on replace, and opens a tab when the focused panel is another kind', async () => {
     const { send, current } = await setup()
     send(LayoutMessage.OpenedPanel({ kind: 'thread', params: { threadId: 't1' }, title: 'One' }))
