@@ -1,5 +1,5 @@
 import { Kernel } from '@maocode/kernel'
-import { Effect } from 'effect'
+import { Effect, type Schema } from 'effect'
 import { AgentLoopFailure } from './contracts.ts'
 import { registered } from './registry.ts'
 import { agentPresetsResolve, type PresetOverlay, type PresetToolPolicy } from './seams.ts'
@@ -15,6 +15,30 @@ const permits = (policy: PresetToolPolicy, operationId: string) =>
 const filterTools = (agent: ResolvedAgent, operationIds: ReadonlyArray<string>) => {
   const preset = agent.preset
   return preset === undefined ? operationIds : operationIds.filter(operationId => permits(preset.tools, operationId))
+}
+
+/** A pattern that does not compile refuses every call of its tool: a rule that cannot be read must not let calls through. */
+const inputMatches = (match: string, input: string) => {
+  if (match === '') return true
+  try {
+    return new RegExp(match, 'u').test(input)
+  } catch {
+    return true
+  }
+}
+
+/**
+ * The refusal the model reads when a rule of the agent's preset matches this call, or `undefined`: the reason and the
+ * step that grants it, so the agent can tell its user instead of retrying.
+ */
+const refusal = (agent: ResolvedAgent, operationId: string, input: typeof Schema.Json.Type) => {
+  const preset = agent.preset
+  if (preset === undefined) return undefined
+  const text = JSON.stringify(input) ?? ''
+  const rule = (preset.tools.rules ?? []).find(candidate => matches(candidate.tool, operationId) && inputMatches(candidate.match, text))
+  return rule === undefined
+    ? undefined
+    : `preset ${preset.id} refuses this ${operationId} call: ${rule.reason}. It was not run; do not retry it. To allow it, the user can: ${rule.grant}`
 }
 
 /**
@@ -53,4 +77,5 @@ export class AgentPresets {
   static readonly presetFor = presetFor
   static readonly withPreset = withPreset
   static readonly filterTools = filterTools
+  static readonly refusal = refusal
 }

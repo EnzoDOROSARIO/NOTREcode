@@ -17,13 +17,29 @@ export const PresetChoice = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0
 /** An operation id or `prefix.*`. */
 const ToolPattern = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*(\.\*)?$/))
 
+/** A call the preset refuses, with why and the one step that allows it (`PresetCallRule` in the agent loop). */
+export const CallRule = Schema.Struct({
+  tool: ToolPattern,
+  /** A regular expression over the call's input as JSON; empty refuses every call of the tool. */
+  match: Schema.String,
+  reason: Schema.NonEmptyString,
+  /** What a person does to allow the call: a command or a setting, in their words. */
+  grant: Schema.NonEmptyString,
+})
+export type CallRule = typeof CallRule.Type
+
 /**
- * `inherit` (default): the agent's tools unchanged. Otherwise `allow` keeps only the matching tools (omitted: all) and
- * `deny` removes the matching ones. Either way a preset only filters the agent's tools, it never adds one.
+ * `inherit` (default): the agent's tools unchanged. Otherwise `allow` keeps only the matching tools (omitted: all),
+ * `deny` removes the matching ones and `rules` refuse single calls of the tools left. Either way a preset only filters
+ * the agent's tools, it never adds one.
  */
 export const ToolPolicy = Schema.Union([
   Schema.Literal('inherit'),
-  Schema.Struct({ allow: Schema.optionalKey(Schema.Array(ToolPattern)), deny: Schema.optionalKey(Schema.Array(ToolPattern)) }),
+  Schema.Struct({
+    allow: Schema.optionalKey(Schema.Array(ToolPattern)),
+    deny: Schema.optionalKey(Schema.Array(ToolPattern)),
+    rules: Schema.optionalKey(Schema.Array(CallRule)),
+  }),
 ])
 export type ToolPolicy = typeof ToolPolicy.Type
 

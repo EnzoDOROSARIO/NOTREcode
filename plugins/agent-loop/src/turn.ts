@@ -248,6 +248,8 @@ const runTool = (call: ToolCallRecord, as: Invocation, agent: ResolvedAgent, mod
       const operation = yield* Effect.option(kernel.operation(call.operationId))
       if (operation._tag === 'None' || operation.value.kind !== 'query') return planRefusal(call.operationId)
     }
+    const refused = AgentPresets.refusal(agent, call.operationId, call.input)
+    if (refused !== undefined) return { _tag: 'Done', output: { error: refused }, isError: true } satisfies ToolOutcome
     const input = call.operationId === toolsSearch.id ? yield* DeferredTools.scopeSearch(agent, call.input) : call.input
     const notes = yield* Ref.make<ReadonlyArray<ToolFeedbackNote>>([])
     const feedback = { add: (note: ToolFeedbackNote) => Ref.update(notes, current => [...current, note]) }
@@ -530,7 +532,13 @@ export const turnBody = (deps: TurnDeps) => (input: TurnInput) =>
         const name = `step:${step}:tool:${index}:${call.operationId ?? call.toolName}`
         const operation = call.operationId === null ? undefined : yield* kernel.operation(call.operationId)
         // Plan mode refuses mutations outright, so asking for approval first would only make the user answer for nothing.
-        const asksFirst = mode === 'build' && agent.approvalMode === 'ask' && operation !== undefined && operation.kind === 'mutation'
+        // A call the preset refuses is refused at once: a person is never asked to approve what cannot run.
+        const asksFirst =
+          mode === 'build' &&
+          agent.approvalMode === 'ask' &&
+          operation !== undefined &&
+          operation.kind === 'mutation' &&
+          AgentPresets.refusal(agent, operation.id, call.input) === undefined
         const first = yield* activity(
           name,
           Effect.gen(function* () {

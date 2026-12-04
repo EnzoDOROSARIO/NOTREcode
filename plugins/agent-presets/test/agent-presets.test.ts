@@ -136,6 +136,46 @@ describe('agent presets', () => {
   )
 
   live(
+    'a call rule refuses a matching call before it runs and names the reason and how to grant it; other calls run',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const requests: Array<ModelRequest> = []
+        const rule = { tool: 'fs.write', match: 'secret', reason: 'this role never writes secret files', grant: 'run `mao presets set none` on the thread' }
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model },
+            presets: { presets: [preset('guarded', { tools: { rules: [rule] } })] },
+            turns: [
+              {
+                toolCalls: [
+                  { id: 'write-secret', name: 'fs_write', params: { path: 'secret.txt', content: 'x' } },
+                  { id: 'write-plain', name: 'fs_write', params: { path: 'plain.txt', content: 'x' } },
+                ],
+              },
+              answer(requests),
+            ],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('Write two files.')
+            yield* kernel.invoke(agentPresetsSet, { threadId, preset: 'guarded' })
+            const done = yield* kernel.invoke(agentRun, { threadId, wait: true })
+            assert.strictEqual(done.state, 'completed')
+            assert.isFalse(yield* dirs.exists(`${dirs.workspace}/secret.txt`), 'the refused call never ran')
+            assert.isTrue(yield* dirs.exists(`${dirs.workspace}/plain.txt`), 'a call the rule does not match runs')
+            const results = JSON.stringify(requests[0]?.messages ?? [])
+            assert.include(results, 'this role never writes secret files')
+            assert.include(results, 'mao presets set none')
+          }),
+        )
+      }),
+    boot,
+  )
+
+  live(
     'a preset can only make approvals stricter, and an agent cannot switch to a looser preset without a person',
     () =>
       Effect.gen(function* () {
@@ -475,5 +515,14 @@ describe('preset policy', () => {
     assert.include(PresetPolicy.loosening(base, overlay({ tools: { allow: ['fs.*'], deny: ['fs.write'] }, budget: { maxSteps: 11 } })) ?? '', 'step cap')
     assert.include(PresetPolicy.loosening(base, overlay({ approvals: 'ask', tools: { allow: ['fs.*'], deny: ['fs.write'] } })) ?? '', 'approvals')
     assert.isUndefined(PresetPolicy.loosening(null, overlay({})))
+  })
+
+  it('treats dropping or changing a call rule as loosening, and adding one as narrowing', () => {
+    const rule = { tool: 'shell.run', match: 'git push', reason: 'executors never push', grant: 'ask the lead to push' }
+    const guarded = overlay({ tools: { rules: [rule] } })
+    assert.isUndefined(PresetPolicy.loosening(null, guarded))
+    assert.isUndefined(PresetPolicy.loosening(guarded, overlay({ tools: { rules: [rule, { ...rule, match: 'pnpm add' }] } })))
+    assert.include(PresetPolicy.loosening(guarded, overlay({})) ?? '', 'executors never push')
+    assert.include(PresetPolicy.loosening(guarded, overlay({ tools: { rules: [{ ...rule, match: 'git push --force' }] } })) ?? '', 'executors never push')
   })
 })

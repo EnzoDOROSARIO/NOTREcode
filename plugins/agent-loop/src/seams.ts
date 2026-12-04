@@ -27,12 +27,26 @@ export const ToolFeedback = Context.Reference<ToolFeedbackShape>('maocode/agent-
 })
 
 /**
+ * A call a preset refuses while the tool stays offered: `tool` is an operation id or `prefix.*`, `match` a regular
+ * expression over the call's input as JSON (empty: every call). The refusal the model reads names `reason` and `grant`,
+ * the step a person takes to allow it.
+ */
+const PresetCallRule = Schema.Struct({
+  tool: Schema.String,
+  match: Schema.String,
+  reason: Schema.String,
+  grant: Schema.String,
+})
+
+/**
  * Which tools a preset leaves the agent: `allow` (`null`: every tool the agent has) narrowed by `deny`. Patterns are
- * operation ids or `prefix.*`. A policy only filters what the agent already has; it never adds a tool.
+ * operation ids or `prefix.*`. A policy only filters what the agent already has; it never adds a tool. `rules` refuse
+ * single calls of a tool the agent keeps (absent: none).
  */
 export const PresetToolPolicy = Schema.Struct({
   allow: Schema.NullOr(Schema.Array(Schema.String)),
   deny: Schema.Array(Schema.String),
+  rules: Schema.optionalKey(Schema.Array(PresetCallRule)),
 })
 export type PresetToolPolicy = typeof PresetToolPolicy.Type
 
