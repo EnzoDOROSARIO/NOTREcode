@@ -545,7 +545,7 @@ export const HarnessesNoDeps = HarnessesDef.make({
           h.div.class(styles.rowHead).children(
             h.div
               .class(styles.name)
-              .attr('title', target.resolvedPath ?? target.executable)
+              .attr('data-tip', target.resolvedPath ?? target.executable)
               .children(
                 h.span.class(styles.title).children(providerLabels[target.provider]),
                 // A CLI this machine does not have has no version and no installer to name.
