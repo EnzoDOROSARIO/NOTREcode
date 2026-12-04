@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, layer } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@maocode/kernel'
+import { CallerGrant, CallerOwner, contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@maocode/kernel'
 import { toolsExposed } from '@maocode/mcp/contracts'
 import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
 import { accountsList } from '../src/contracts.ts'
@@ -347,6 +347,33 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
           .invoke(accountsImportFrom, { source: 'dsh', from: dshHome })
           .pipe(withInvocation({ participant: { id: 'local', kind: 'human' }, scope: {}, correlationId: 'person' }))
         assert.isFalse(asHuman.applied)
+        // The owner's own browser session speaks for whichever participant the installation names, not only `local`.
+        const owner = { participant: { id: 'web-dev', kind: 'human' as const }, scope: {}, correlationId: 'owner' }
+        const asOwner = yield* kernel
+          .invoke(accountsImportFrom, { source: 'dsh', from: dshHome })
+          .pipe(withInvocation(owner), Effect.provideService(CallerOwner, true))
+        assert.isFalse(asOwner.applied)
+        // A person's credential the server granted this owner-only operation (the admin group) is served; one granted
+        // other operations only (a paired device, a guest) is refused, as is an agent whatever its grant.
+        const granted = yield* kernel
+          .invoke(accountsImportFrom, { source: 'dsh', from: dshHome })
+          .pipe(withInvocation(owner), Effect.provideService(CallerGrant, new Set(['accounts.importFrom'])))
+        assert.isFalse(granted.applied)
+        const paired = yield* Effect.exit(
+          kernel
+            .invoke(accountsImportFrom, { source: 'dsh', from: dshHome })
+            .pipe(withInvocation(owner), Effect.provideService(CallerGrant, new Set(['accounts.list']))),
+        )
+        assert.include(failureOf(paired), 'AccountsImportFailed')
+        const grantedAgent = yield* Effect.exit(
+          kernel
+            .invoke(accountsImportFrom, { source: 'dsh', from: dshHome })
+            .pipe(
+              withInvocation({ participant: { id: 'agent-1', kind: 'agent' }, scope: {}, correlationId: 'agent-1' }),
+              Effect.provideService(CallerGrant, new Set(['accounts.importFrom'])),
+            ),
+        )
+        assert.include(failureOf(grantedAgent), 'AccountsImportFailed')
         assert.strictEqual(asHuman.rows.length, 18)
       }),
     )

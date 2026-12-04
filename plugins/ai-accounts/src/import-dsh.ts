@@ -1,4 +1,4 @@
-import { CallerGrant, CurrentInvocation, Kernel } from '@maocode/kernel'
+import { CallerGrant, callerRootedAtOwner, CurrentInvocation, Kernel } from '@maocode/kernel'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import type { Exposure } from '@maocode/mcp/contracts'
 import { AccountsImportFailed, accountsImportFrom, type ImportResult, type ImportRow } from './import-contracts.ts'
@@ -477,14 +477,20 @@ const place = (input: {
  * caller, a guest, a project config or a shared profile is refused before a file is looked at or an account changes.
  */
 const personOnly = Effect.gen(function* () {
-  const invocation = yield* CurrentInvocation
-  const grant = yield* CallerGrant
-  if (invocation.participant.kind === 'human' && invocation.participant.id === 'local' && grant === undefined) return
-  return yield* failed(
-    `only a person at this installation may import DSH accounts (${invocation.participant.kind} ${invocation.participant.id} asked)`,
+  const participant = (yield* CurrentInvocation).participant
+  if (participant.kind !== 'human') return yield* refusedCaller(participant)
+  // The person at this machine (in process, or the owner's own session), or a person's credential the server granted
+  // this owner-only operation by name: never a grant that only covers other operations.
+  if (yield* callerRootedAtOwner) return
+  if ((yield* CallerGrant)?.has(accountsImportFrom.id) === true) return
+  return yield* refusedCaller(participant)
+})
+
+const refusedCaller = (participant: { readonly kind: string; readonly id: string }) =>
+  failed(
+    `only a person at this installation may import DSH accounts (${participant.kind} ${participant.id} asked)`,
     'Run `mao accounts import-from dsh` yourself (add --apply to create the accounts), or press Import from DSH in Settings › AI accounts; an agent, a remote caller or a project config cannot read the DSH store or attach a CLI home.',
   )
-})
 
 /** One environment variable, as the process the runtime booted in sees it; absent is absent, never a failure. */
 const variable = (name: string) => Config.option(Config.String(name)).pipe(Effect.orElseSucceed((): Option.Option<string> => Option.none()))
