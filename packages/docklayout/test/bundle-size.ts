@@ -139,7 +139,12 @@ const pureCalls = [
  * (a header grip and a tile marked `data-grip`), which must answer the first pointerdown; the drop-target reading and
  * the key map stay lazy (`dom.ts`, `keys.ts`, `preset-calls.ts`).
  */
-export const layoutBudgets = { eagerGzipBytes: 30_500 } as const
+/*
+ * Lowered 30 500 → 30 480 on 2026-12-04 for the web polish batch (PP12, PP5, PP3, PP7, PP8a), measured with
+ * `node packages/docklayout/test/print-bundle-size.ts` on this Mac: main 30 357 B, PP12 through PP7 30 357, PP8a's plugin
+ * view page seams 30 378 (+21).
+ */
+export const layoutBudgets = { eagerGzipBytes: 30_480 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
