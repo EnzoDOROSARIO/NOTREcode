@@ -3,7 +3,7 @@
 │ │   ○ Project checks       builtin · no version · 1 op                     │ │
 │ │   ● Self-improve         builtin · 0.1.0 · 10 ops                        │ │
 │ │   ● Agent presets        builtin · 0.1.0 · 7 ops                         │ │
-│ │   ● Agents               builtin · 0.1.0 · 5 ops · 1 missing             │ │
+│ │   ● Agents               builtin · 0.1.0 · 6 ops · 1 missing             │ │
 │ │   ● Agent toolkit        builtin · 0.1.0 · 1 op                          │ │
 │ │   ● Timestamps           builtin · 0.1.0 · 0 ops                         │ │
 │ │   ● Annotations          builtin · 0.1.0 · 6 ops                         │ │
