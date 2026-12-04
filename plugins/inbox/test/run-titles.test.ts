@@ -1,0 +1,19 @@
+import { assert, describe, it } from '@effect/vitest'
+import { RunTitles } from '../src/run-titles.ts'
+
+/** Dogfood 2026-12-04 #3: the notifications popover read `Run finished: agent.turn` under the thread's title. */
+describe('a run notice title', () => {
+  it('names an agent turn in words', () => {
+    assert.deepStrictEqual(
+      (['finished', 'failed', 'needsApproval'] as const).map(kind => RunTitles.of(kind, 'agent.turn')),
+      ['Turn finished', 'Turn failed', 'Approval needed'],
+    )
+  })
+
+  it('keeps the kind of any other run, its only name', () => {
+    assert.deepStrictEqual(
+      (['finished', 'failed', 'needsApproval'] as const).map(kind => RunTitles.of(kind, 'fixture.approval')),
+      ['Run finished: fixture.approval', 'Run failed: fixture.approval', 'Approval needed: fixture.approval'],
+    )
+  })
+})

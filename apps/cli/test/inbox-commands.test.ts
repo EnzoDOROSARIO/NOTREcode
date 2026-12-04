@@ -89,7 +89,7 @@ describe('mao inbox list and mao notifications list reach the recorded rows', ()
         // The title is the one cell that gives way at 80 columns (an id is the value a reader copies), so it may end in `…`.
         assert.match(
           inbox.stdout,
-          new RegExp(`^ {2}✓ finished {2,}Run finished: agent\\.tu\\S* {2,}(?:now|\\d+[mhd] ago|[A-Z][a-z]{2} \\d{1,2}) {2,}${id}$`, 'mu'),
+          new RegExp(`^ {2}✓ finished {2,}Turn finished {2,}(?:now|\\d+[mhd] ago|[A-Z][a-z]{2} \\d{1,2}) {2,}${id}$`, 'mu'),
           inbox.stdout,
         )
         // The way on: the one command that clears a row, and the one that widens the listing to the rows already read.

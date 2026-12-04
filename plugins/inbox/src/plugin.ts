@@ -64,6 +64,7 @@ import {
   operations,
 } from './contracts.ts'
 import { type MentionCandidate, parseMentions, resolveMentions } from './mentions.ts'
+import { RunTitles } from './run-titles.ts'
 import { executeAction, neutralRefusal } from './center/actions.ts'
 import { CenterModel } from './center/model.ts'
 import { type AudienceResolver, routeRequestOf } from './center/storage-contract.ts'
@@ -188,9 +189,6 @@ interface RunRecipient {
   readonly body: string
   readonly notify: boolean
 }
-
-const runTitle = (kind: AttentionKind, run: RunSummary): string =>
-  kind === 'needsApproval' ? `Approval needed: ${run.kind}` : kind === 'failed' ? `Run failed: ${run.kind}` : `Run finished: ${run.kind}`
 
 const runBody = (kind: AttentionKind, run: RunSummary, thread: Thread | undefined): string => {
   if (kind === 'needsApproval') return run.pendingApproval?.reason ?? `Run ${run.runId} is waiting for an approval.`
@@ -382,7 +380,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
       const recipientsFor = (run: RunSummary, kind: AttentionKind, invocation: Invocation) =>
         Effect.gen(function* () {
           const thread = yield* threadOf(run.threadId)
-          const title = runTitle(kind, run)
+          const title = RunTitles.of(kind, run.kind)
           const body = runBody(kind, run, thread)
           if (kind === 'finished') {
             if (thread === undefined || thread.createdBy.kind !== 'human') return [] satisfies ReadonlyArray<RunRecipient>

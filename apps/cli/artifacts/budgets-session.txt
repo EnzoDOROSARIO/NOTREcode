@@ -48,8 +48,8 @@ daily-calls  installation  calls       2      1     0  11h     ✗ exhausted
 $ mao inbox
 1 needs you, 3 for information.
 <id-3>	!	*	failed	<time>	Budget daily-calls refused a call	
-<id-4>	 	*	finished	<time>	Run finished: agent.turn	run <id-2>
-<id-5>	 	*	finished	<time>	Run finished: agent.turn	run <id-1>
+<id-4>	 	*	finished	<time>	Turn finished	run <id-2>
+<id-5>	 	*	finished	<time>	Turn finished	run <id-1>
 <id-6>	 	*	finished	<time>	Budget daily-calls at 100%	
 `mao inbox read <id…>` marks items read; `mao inbox --all` shows read items too.
 
