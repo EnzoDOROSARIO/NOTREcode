@@ -130,23 +130,44 @@ describe('the client merges identical calls in flight', () => {
       }),
     )
 
-    it.effect('identical streams share one subscription; a late subscriber gets what it missed; the last to leave cancels it', () =>
+    it.effect('a late subscriber to a change feed gets no earlier event: it opens its own stream', () =>
       Effect.gen(function* () {
         const t = yield* start
         const early = yield* Queue.unbounded<number>()
         const late = yield* Queue.unbounded<number>()
-        const earlyFiber = yield* Effect.forkScoped(Stream.runForEach(t.client.stream(feed, { key: 'f' }), value => Queue.offer(early, value)))
+        yield* Effect.forkScoped(Stream.runForEach(t.client.stream(feed, { key: 'f' }), value => Queue.offer(early, value)))
+        yield* Queue.take(t.feedStarted)
+        assert.strictEqual(yield* Queue.take(early), 0)
+        yield* PubSub.publish(t.bus, 1)
+        assert.strictEqual(yield* Queue.take(early), 1)
+        yield* Effect.forkScoped(Stream.runForEach(t.client.stream(feed, { key: 'f' }), value => Queue.offer(late, value)))
+        yield* Queue.take(t.feedStarted)
+        assert.strictEqual(yield* Ref.get(t.feeds), 2, 'the late subscriber has its own server stream')
+        assert.strictEqual(yield* Queue.take(late), 0, 'what the server sends it, not what the first stream sent')
+        yield* PubSub.publish(t.bus, 2)
+        assert.deepStrictEqual([yield* Queue.take(early), yield* Queue.take(late)], [2, 2], 'event 1 is never replayed to it')
+      }),
+    )
+
+    it.effect('with replay, identical streams share one subscription; a late subscriber gets what it missed; the last to leave cancels it', () =>
+      Effect.gen(function* () {
+        const t = yield* start
+        const early = yield* Queue.unbounded<number>()
+        const late = yield* Queue.unbounded<number>()
+        const earlyFiber = yield* Effect.forkScoped(
+          Stream.runForEach(t.client.stream(feed, { key: 'f' }, { replay: true }), value => Queue.offer(early, value)),
+        )
         yield* Queue.take(t.feedStarted)
         assert.strictEqual(yield* Queue.take(early), 0, 'the snapshot')
         yield* PubSub.publish(t.bus, 1)
         assert.strictEqual(yield* Queue.take(early), 1)
-        const lateFiber = yield* Effect.forkScoped(Stream.runForEach(t.client.stream(feed, { key: 'f' }), value => Queue.offer(late, value)))
+        const lateFiber = yield* Effect.forkScoped(Stream.runForEach(t.client.stream(feed, { key: 'f' }, { replay: true }), value => Queue.offer(late, value)))
         assert.deepStrictEqual([yield* Queue.take(late), yield* Queue.take(late)], [0, 1], 'the late subscriber starts from the snapshot')
         yield* PubSub.publish(t.bus, 2)
         assert.deepStrictEqual([yield* Queue.take(early), yield* Queue.take(late)], [2, 2])
         assert.strictEqual(yield* Ref.get(t.feeds), 1, 'one Stream reached the server')
 
-        const other = yield* Effect.forkScoped(Stream.runDrain(t.client.stream(feed, { key: 'g' })))
+        const other = yield* Effect.forkScoped(Stream.runDrain(t.client.stream(feed, { key: 'g' }, { replay: true })))
         assert.strictEqual(yield* Queue.take(t.feedStarted), 'g', 'a different input is its own stream')
         yield* Fiber.interrupt(other)
         assert.strictEqual(yield* Queue.take(t.feedEnded), 'g')
@@ -157,7 +178,7 @@ describe('the client merges identical calls in flight', () => {
         yield* Fiber.interrupt(lateFiber)
         assert.strictEqual(yield* Queue.take(t.feedEnded), 'f', 'the last subscriber leaving cancels it on the server')
 
-        const again = yield* Effect.forkScoped(Stream.runDrain(t.client.stream(feed, { key: 'f' })))
+        const again = yield* Effect.forkScoped(Stream.runDrain(t.client.stream(feed, { key: 'f' }, { replay: true })))
         yield* Queue.take(t.feedStarted)
         assert.strictEqual(yield* Ref.get(t.feeds), 3, 'a stream opened after the last one left is a new subscription')
         yield* Fiber.interrupt(again)

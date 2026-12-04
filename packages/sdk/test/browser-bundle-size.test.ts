@@ -19,7 +19,9 @@ import { rolldown } from 'rolldown'
 // 74 620 → 75 230 (2026-12-04): the transport client shares identical queries in flight and identical subscriptions
 // (plans/work/web-load-and-fetch.md L3): main measured 74 519 B gz, this slice 75 132, on this Mac. No new module
 // entered the chunk: the sharing code is the client's own.
-const budgetGzipBytes = 75_230
+// 75 230 → 75 320 (2026-12-04): a shared stream replays to a late subscriber only when asked (`StreamOptions.replay`):
+// 75 132 → 75 223 B gz on this Mac.
+const budgetGzipBytes = 75_320
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

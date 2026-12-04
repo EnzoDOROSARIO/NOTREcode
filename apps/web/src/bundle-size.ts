@@ -544,7 +544,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * S1b-S4), measured on this Mac at the stack tip: entry 58 780, initial 315 426 B gz. Each budget sits ~100 B above
  * because the Linux lander reads ~100 B more than this Mac.
  */
-export const webBudgets = { entryGzipBytes: 58_880, initialGzipBytes: 315_530 } as const
+/*
+ * Entry 58 880 → 58 960 and initial 315 530 → 315 610 on 2026-12-04 for the shared-stream replay opt-in in the transport
+ * client (no replay to a late subscriber unless `StreamOptions.replay`): measured 58 780 → 58 862 / 315 426 → 315 503 B gz
+ * on this Mac at the stack tip. The client opens the page's first call, so it cannot be lazy.
+ */
+export const webBudgets = { entryGzipBytes: 58_960, initialGzipBytes: 315_610 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

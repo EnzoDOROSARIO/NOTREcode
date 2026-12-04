@@ -4,10 +4,11 @@ import { type InboxEvent, inboxWatch } from '../contracts.ts'
 
 /**
  * The reader's unread inbox, live: the one `inbox.watch` the bell, the Notifications panel and every thread row's badge
- * follow. The transport client shares identical subscriptions and replays what a late one missed, so a page holds one
- * server stream however many rows it draws; a different input per island would open one each.
+ * follow. The feed is a snapshot then its changes, each folded in order, so it asks the transport client to replay what
+ * a late row missed: a page holds one server stream however many rows it draws; a different input per island would open
+ * one each.
  */
-export const unreadInbox = Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(inboxWatch, {}))))
+export const unreadInbox = Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(inboxWatch, {}, { replay: true }))))
 
 /** One thread's part of the unread inbox: its rows of a snapshot, and its rows' changes. */
 export const threadInbox = (threadId: string) =>
