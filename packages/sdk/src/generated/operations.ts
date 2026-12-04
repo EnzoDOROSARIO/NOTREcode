@@ -156,6 +156,7 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "models.catalog.refresh",
   "models.limits",
   "models.list",
+  "models.providers",
   "models.recommend",
   "notifications.categories",
   "notifications.mute",
@@ -770,6 +771,7 @@ export interface ExposedOperations {
   readonly "models.catalog.refresh": { readonly kind: "mutation"; readonly input: unknown; readonly output: { readonly models: number; readonly skipped: number; readonly fetchedAt: number; readonly source: string } }
   readonly "models.limits": { readonly kind: "query"; readonly input: { readonly model: string }; readonly output: { readonly contextWindow: number; readonly maxOutputTokens: number | null } | null }
   readonly "models.list": { readonly kind: "query"; readonly input: { readonly provider?: string }; readonly output: ReadonlyArray<{ readonly id: string; readonly provider: string; readonly available: boolean; readonly price: { readonly inputPerMillion: number; readonly outputPerMillion: number; readonly cachedInputPerMillion?: number; readonly cacheWritePerMillion?: number } | null; readonly vision?: boolean; readonly contextWindow?: number; readonly maxOutputTokens?: number }> }
+  readonly "models.providers": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<{ readonly id: string; readonly label: string; readonly models: number; readonly available: boolean }> }
   readonly "models.recommend": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly recommended: string; readonly choices: ReadonlyArray<string>; readonly fallback: boolean; readonly usable: boolean; readonly reason: string; readonly agents?: ReadonlyArray<string>; readonly runtimesMissing?: ReadonlyArray<string> } }
   readonly "notifications.categories": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly categories: ReadonlyArray<{ readonly id: string; readonly title: string; readonly kinds: readonly ["needsApproval" | "failed" | "mentioned" | "finished" | "notification", ...ReadonlyArray<"needsApproval" | "failed" | "mentioned" | "finished" | "notification">]; readonly sources?: ReadonlyArray<string>; readonly channels: ReadonlyArray<"desktop" | "push" | "inApp">; readonly sound: string | null }> } }
   readonly "notifications.mute": { readonly kind: "mutation"; readonly input: NotificationsMuteInput; readonly output: NotificationsMuteOutput }
