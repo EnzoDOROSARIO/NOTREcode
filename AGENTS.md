@@ -121,7 +121,7 @@ Load the matching project skill from `.agents/skills/` before the work it covers
 2. `migrate-dsh-plugin` — porting one DSH or dshfiles plugin onto operations and contributions.
 3. `principles-audit` — auditing a plugin, package or feature against PRINCIPLES.md before it lands.
 4. `self-improve` — a retro over the friction the self-improve plugin recorded.
-5. `unslop`, `emil-design-eng`, `break-ui`, `mobile-native`, `learn-taste` — web UI work, after [apps/web/DESIGN.md](apps/web/DESIGN.md).
+5. `ux-patterns`, `unslop`, `emil-design-eng`, `break-ui`, `mobile-native`, `learn-taste` — web UI work, after [apps/web/DESIGN.md](apps/web/DESIGN.md); `ux-patterns` is the borrowed-behaviour checklist (optimistic writes and undo, command menu, keyboard, empty and error states, loading).
 6. `animate`, `review-animations`, `remove-animations`, `animation-performance` — adding, reviewing or removing motion in the web UI.
 7. `verify-maocode` — proving a change on the running app: one scripted scratch instance (no tokens), CLI and browser evidence, the feature map of existing evidence.
 8. `quality-session` — a real-user QA pass on one surface (CLI, web, TUI, remote) and host (macOS, Linux over ssh or a DSH remote thread, Mac against a Linux server) on a scratch home, written up as a ranked report and the cheapest fixes; before a release, or once enough user-facing changes landed since the last report.
