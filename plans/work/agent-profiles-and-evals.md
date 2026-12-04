@@ -1,5 +1,5 @@
-> Status (2026-12-04): **Validated by the maocode lead; steps 1–2 built** (presets with call rules, role templates).
-> Owner round 17 item 11. Resume here: §6 step 3 (the evals plugin's first slice).
+> Status (2026-12-04): **Validated by the maocode lead; steps 1–3 built** (presets with call rules, role templates, the
+> evals plugin's first slice). Owner round 17 item 11. Resume here: the first real-model eval (§9 row 1).
 
 # Plan: agent templates mapped to routes, and an eval plugin to prove them
 
@@ -143,7 +143,17 @@ best-of-N batch per case with the matrix as its candidate list, plus isolated ho
 | Skill evals, and a `skill-eval-builder` role launched from a button next to a skill with no evals. | CANDIDATE |
 | A `role-maker` role (a button on every role, itself included) that tunes a role's tools, skills, MCP servers, instructions, model and effort from its eval results. | CANDIDATE |
 
-## 8. Open questions
+## 8. Deferred from the first evals slice
+
+| Item | Status | Why |
+| ---- | ------ | --- |
+| Real-model runs: give each scratch home the accounts its configuration needs (per-account profile copies, never the live profile) | OPEN | A scratch home starts with no account, so today only dry runs and refusals are proven; the gate and the budget are in place. |
+| Reasoning effort as a configuration axis | DEFERRED | `mao chat` has no effort flag; it needs one, or the run sets the agent's effort in its home first. |
+| Rubric scorer (a reviewer grades against a rubric), Pareto front, run-to-run diff, web panel | DEFERRED | The checks scorer and the table answer the first question (pass, cost, time per configuration). |
+| Evals built on `bestof.*` | REJECTED | A best-of batch shares one installation; an eval needs a home per run so nothing leaks between configurations. |
+| Concurrent runs | DEFERRED | Sequential runs keep wall times comparable; a `concurrency` knob once runs are real and slow. |
+
+## 9. Open questions
 
 1. The exact route ids for Opus, Sol, Terra, Luna and DeepSeek 4.1 Flash on the owner's install, and which account
    pays each (`mao models list`, `mao agents list`).

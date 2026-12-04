@@ -1746,6 +1746,9 @@ importers:
       '@maocode/dsh-compat':
         specifier: workspace:*
         version: link:../../plugins/dsh-compat
+      '@maocode/evals':
+        specifier: workspace:*
+        version: link:../../plugins/evals
       '@maocode/events-bus':
         specifier: workspace:*
         version: link:../../plugins/events-bus
@@ -4232,6 +4235,54 @@ importers:
       '@maocode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/evals:
+    dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../models
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/evals/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@maocode/config':
+        specifier: workspace:*
+        version: link:../../config
+      '@maocode/evals':
+        specifier: workspace:*
+        version: link:..
+      '@maocode/host':
+        specifier: workspace:*
+        version: link:../../../packages/host
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/models':
+        specifier: workspace:*
+        version: link:../../models
+      '@maocode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
       effect:
         specifier: 'catalog:'
         version: 4.1.5

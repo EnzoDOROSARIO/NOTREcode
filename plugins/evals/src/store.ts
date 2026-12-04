@@ -1,0 +1,107 @@
+import type { Migration } from '@maocode/storage'
+import { Effect, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { EvalFailure, EvalResult } from './contracts.ts'
+
+export const migrations: ReadonlyArray<Migration> = [
+  {
+    id: '001-evals-results',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        Effect.all([
+          sql`CREATE TABLE evals_results (
+            eval_id TEXT NOT NULL,
+            seq INTEGER NOT NULL,
+            at INTEGER NOT NULL,
+            task TEXT NOT NULL,
+            config TEXT NOT NULL,
+            model TEXT,
+            preset TEXT,
+            attempt INTEGER NOT NULL,
+            dry INTEGER NOT NULL,
+            pass INTEGER NOT NULL,
+            detail TEXT NOT NULL,
+            cost_micros INTEGER NOT NULL,
+            input_tokens INTEGER NOT NULL,
+            output_tokens INTEGER NOT NULL,
+            millis INTEGER NOT NULL,
+            budget_micros INTEGER NOT NULL,
+            PRIMARY KEY (eval_id, seq)
+          )`,
+          sql`CREATE INDEX evals_results_by_at ON evals_results (at DESC)`,
+        ]),
+      ),
+    ),
+  },
+]
+
+const Row = Schema.Struct({
+  eval_id: Schema.String,
+  at: Schema.Number,
+  task: Schema.String,
+  config: Schema.String,
+  model: Schema.NullOr(Schema.String),
+  preset: Schema.NullOr(Schema.String),
+  attempt: Schema.Number,
+  dry: Schema.Number,
+  pass: Schema.Number,
+  detail: Schema.String,
+  cost_micros: Schema.Number,
+  input_tokens: Schema.Number,
+  output_tokens: Schema.Number,
+  millis: Schema.Number,
+  budget_micros: Schema.Number,
+})
+const decodeRows = Schema.decodeUnknownEffect(Schema.Array(Row))
+const decodeNewest = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ eval_id: Schema.String })))
+const asResult = Schema.decodeUnknownEffect(EvalResult)
+
+const storageFailure = (cause: { readonly message: string }) =>
+  new EvalFailure({
+    message: `the eval results could not be read or written: ${cause.message}`,
+    hint: 'Check that the SQLite database is writable and not locked by another process, then retry.',
+  })
+
+/** The results table: one row per run, in the order the eval ran them. */
+export const makeStore = (sql: SqlClient.SqlClient) => {
+  const record = (result: EvalResult, seq: number) =>
+    sql`INSERT INTO evals_results (eval_id, seq, at, task, config, model, preset, attempt, dry, pass, detail, cost_micros, input_tokens, output_tokens, millis, budget_micros)
+        VALUES (${result.evalId}, ${seq}, ${result.at}, ${result.task}, ${result.config}, ${result.model}, ${result.preset}, ${result.attempt},
+                ${result.dry ? 1 : 0}, ${result.pass ? 1 : 0}, ${result.detail}, ${result.costMicros}, ${result.inputTokens}, ${result.outputTokens},
+                ${result.millis}, ${result.budgetMicros})`.pipe(Effect.asVoid, Effect.mapError(storageFailure))
+
+  const newest = sql`SELECT eval_id FROM evals_results ORDER BY at DESC, seq DESC LIMIT 1`.pipe(
+    Effect.flatMap(decodeNewest),
+    Effect.map(rows => rows[0]?.eval_id ?? null),
+    Effect.mapError(storageFailure),
+  )
+
+  const results = (evalId: string) =>
+    sql`SELECT * FROM evals_results WHERE eval_id = ${evalId} ORDER BY seq`.pipe(
+      Effect.flatMap(decodeRows),
+      Effect.flatMap(rows =>
+        Effect.forEach(rows, row =>
+          asResult({
+            evalId: row.eval_id,
+            at: row.at,
+            task: row.task,
+            config: row.config,
+            model: row.model,
+            preset: row.preset,
+            attempt: row.attempt,
+            dry: row.dry === 1,
+            pass: row.pass === 1,
+            detail: row.detail,
+            costMicros: row.cost_micros,
+            inputTokens: row.input_tokens,
+            outputTokens: row.output_tokens,
+            millis: row.millis,
+            budgetMicros: row.budget_micros,
+          }),
+        ),
+      ),
+      Effect.mapError(storageFailure),
+    )
+
+  return { record, newest, results }
+}

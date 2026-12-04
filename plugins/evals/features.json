@@ -1,0 +1,29 @@
+{
+  "plugin": "evals",
+  "features": [
+    {
+      "id": "run",
+      "title": "Run deterministic tasks under several agent configurations, isolated and cost-gated",
+      "summary": "evals.estimate shows one estimate per run and the total before anything starts; evals.run refuses a plan above the accepted total or a run above its hard budget, runs each task under each configuration in its own scratch home and workspace (removed afterwards, the budget held in that home), checks the files it left and stores pass, cost, tokens and time; evals.results reads the table back. Dry runs replay scripted transcripts at zero tokens.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["evals.tasks", "evals.estimate", "evals.run", "evals.results"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/evals/test/evals.system.test.ts",
+          "test": "runs the built-in tasks dry at zero tokens, each in a scratch home removed afterwards, and stores one row per run"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/evals/test/evals.system.test.ts",
+          "test": "scores a run whose files differ as failed, and refuses a plan above the accepted total or an unpriced real run"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/evals-session.txt"
+        }
+      ]
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import { agentToolkitBuiltin } from '@maocode/agent-toolkit/builtin'
 import { agentsBuiltin } from '@maocode/agents/builtin'
 import { annotationsBuiltin } from '@maocode/annotations/builtin'
 import { dropBuiltin } from '@maocode/drop/builtin'
+import { evalsBuiltin } from '@maocode/evals/builtin'
 import { timestampsBuiltin } from '@maocode/timestamps/builtin'
 import { tweetContextBuiltin } from '@maocode/tweet-context/builtin'
 import { webmcpBuiltin } from '@maocode/webmcp/builtin'
@@ -25,6 +26,7 @@ export type CarriedPackages = {
   readonly '@maocode/agents': typeof import('@maocode/agents')
   readonly '@maocode/annotations': typeof import('@maocode/annotations')
   readonly '@maocode/drop': typeof import('@maocode/drop')
+  readonly '@maocode/evals': typeof import('@maocode/evals')
   readonly '@maocode/timestamps': typeof import('@maocode/timestamps')
   readonly '@maocode/tweet-context': typeof import('@maocode/tweet-context')
   readonly '@maocode/webmcp': typeof import('@maocode/webmcp')
@@ -39,6 +41,7 @@ export const pluginBuiltinEntries = {
   '@maocode/agents': () => builtin(agentsBuiltin),
   '@maocode/annotations': () => builtin(annotationsBuiltin),
   '@maocode/drop': () => builtin(dropBuiltin),
+  '@maocode/evals': () => builtin(evalsBuiltin),
   '@maocode/timestamps': () => builtin(timestampsBuiltin),
   '@maocode/tweet-context': () => builtin(tweetContextBuiltin),
   '@maocode/webmcp': () => builtin(webmcpBuiltin),

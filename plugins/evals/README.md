@@ -1,0 +1,60 @@
+# @maocode/evals
+
+Measure, not guess, whether an agent configuration pays: the same small deterministic tasks under several
+configurations (model, agent preset), each run isolated, cost-gated and recorded, so "Flash with the executor preset
+passes as often as Terra at a fifth of the cost" is a row in a table with a command behind it. Inspect AI's task / solver
+/ scorer split on maocode's own CLI ([plan](../../plans/work/agent-profiles-and-evals.md) §5).
+
+**Off by default**: a real eval spends tokens, money and machine time. Turn it on with `mao plugins enable evals`.
+
+| Operation        | Kind     | What it does                                                                                                                |
+| ---------------- | -------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `evals.tasks`    | query    | The task set: prompt, starting files, expected files, token guess.                                                          |
+| `evals.estimate` | query    | One estimate per run (task × configuration × repeat), the total, and why `evals.run` would refuse the plan. Spends nothing. |
+| `evals.run`      | mutation | Runs the plan and stores one row per run: pass, detail, cost, tokens, time.                                                 |
+| `evals.results`  | query    | The stored table of one eval (default: the newest), with totals per configuration.                                          |
+
+## Isolation and cost
+
+1. **One scratch home and workspace per run**, made under the system temporary directory (or `scratchRoot`) and removed
+   when the run ends, whatever happened: no memory, agents, presets or threads leak between runs or from your own home.
+2. **Hard per-run budget** (`budgetMicros`, required): a run estimated above it is refused before anything starts, and the
+   run's own home holds a `budgets` limit at that amount, so the budgets plugin refuses a model call past it.
+3. **Accepted total** (`acceptTotalMicros`, required): `evals.estimate` shows the total first; a plan estimated above
+   what you accepted is refused. A model with no known price cannot be gated, so its real runs are refused.
+4. **Dry runs** (`dry: true`) replay each task's scripted transcript instead of a model: the whole pipeline (scratch home,
+   budget, preset, turn, file check, usage, table) at zero tokens.
+
+A run starts `mao` in its scratch home three or four times: `budgets set`, `presets set` when the configuration names a
+preset, `chat <prompt> --yes --json`, and `usage.report` for the turn's thread.
+
+## Tasks
+
+| Id             | What the agent must do                                 |
+| -------------- | ------------------------------------------------------ |
+| `create-file`  | Create `hello.txt` with exact contents.                |
+| `bump-version` | Bump `package.json` from 1.0.0 to 1.1.0, nothing else. |
+| `fix-typo`     | Fix the first word of `README.md`, nothing else.       |
+
+A run passes when its turn completed and every expected file has exactly the expected contents.
+
+## Configuration (`plugins.builtin.evals.config`)
+
+| Key           | Default                   | Meaning                                       |
+| ------------- | ------------------------- | --------------------------------------------- |
+| `tasks`       | the three above           | Replaces the task set whole.                  |
+| `cli`         | `{ command: "mao" }`      | How a run starts maocode in its scratch home. |
+| `scratchRoot` | the system temp directory | Where runs make their scratch directories.    |
+
+## Reuse
+
+The fan-out is not `bestof.*`: a best-of batch runs every attempt in one installation, and an eval needs a home per run
+so nothing leaks between configurations. The evidence is the same kind best-of collects (usage per thread, a verdict per
+attempt), read from the same operations.
+
+## Tests
+
+`pnpm exec vitest run plugins/evals/test/evals.system.test.ts` (system: it starts this checkout's `mao`): the three tasks
+run dry under the `executor` preset at 0 µ$, every scratch directory is gone afterwards, and `evals.results` reads the
+rows back; a transcript that never writes its file fails with the file named; an unpriced real run and a plan above the
+accepted total are refused before a scratch directory exists.

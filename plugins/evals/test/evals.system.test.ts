@@ -1,0 +1,140 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { withConfigBuiltin } from '@maocode/config/builtin'
+import { evalsBuiltin, type EvalsOptions } from '@maocode/evals/builtin'
+import { evalsEstimate, evalsResults, evalsRun, evalsTasks, type EvalTask } from '@maocode/evals/contracts'
+import { evalsPlugin } from '@maocode/evals'
+import { Host } from '@maocode/host'
+import { Kernel } from '@maocode/kernel'
+import { modelsPlugin, scriptedModels } from '@maocode/models'
+import { builtin, builtinPlugins, local, type Runtime } from '@maocode/runtime'
+import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
+
+/** The repository's own `mao`, so a run starts the code under test rather than an installed release. */
+const mao = new URL('../../../apps/cli/src/main.ts', import.meta.url).pathname
+
+/** A home for the installation that runs the eval, and the directory its runs make their scratch homes in. */
+const scratch = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-evals-test-' })
+  const runs = path.join(root, 'runs')
+  yield* fs.makeDirectory(runs, { recursive: true })
+  return { home: path.join(root, 'home'), runs, left: fs.readDirectory(runs) }
+})
+
+/** One process on `home` with the evals built-in switched on, starting runs with this checkout's `mao`. */
+const session = <A, E>(options: { readonly home: string; readonly evals: EvalsOptions }, use: Effect.Effect<A, E, Kernel | Runtime>) =>
+  Effect.gen(function* () {
+    const host = yield* Host
+    const evals: EvalsOptions = { cli: { command: host.execPath, args: ['--no-warnings', mao] }, ...options.evals }
+    // A priced scripted model, so the estimate has a price to gate on; the runs themselves start their own `mao`.
+    const models = builtin({
+      id: 'models',
+      description: 'Models with a priced scripted provider.',
+      enabledByDefault: true,
+      config: Schema.Struct({}),
+      plugins: () => [modelsPlugin(), scriptedModels({ turns: [], price: { inputPerMillion: 1_000_000, outputPerMillion: 1_000_000 } })],
+    })
+    const entries = [
+      ...builtinPlugins.filter(entry => entry.id !== 'evals' && entry.id !== 'models'),
+      models,
+      builtin({ ...evalsBuiltin, enabledByDefault: true, load: async () => [evalsPlugin(evals)] }),
+    ]
+    const runtime = local({ project: null, pluginLoad: 'off', builtins: withConfigBuiltin(entries), plugins: [] })
+    const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { MAOCODE_HOME: options.home } })))
+    return yield* use.pipe(Effect.provide(runtime.pipe(Layer.provide(environment))))
+  })
+
+const idle: EvalTask = {
+  id: 'idle',
+  title: 'A transcript that never writes the file',
+  prompt: 'Create done.txt containing done.',
+  files: {},
+  expect: { 'done.txt': 'done\n' },
+  tokenGuess: { input: 1000, output: 100 },
+  script: [{ text: ['I did nothing.'] }],
+}
+
+// Each run starts `mao` three times on its own scratch home (budget, turn, usage): about 3 s each on an Apple M4.
+const timeout = 120_000
+
+describe('evals', () => {
+  it.live(
+    'runs the built-in tasks dry at zero tokens, each in a scratch home removed afterwards, and stores one row per run',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, evals: { scratchRoot: dirs.runs } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const tasks = yield* kernel.invoke(evalsTasks, {})
+            assert.deepStrictEqual(
+              tasks.map(task => task.id),
+              ['create-file', 'bump-version', 'fix-typo'],
+            )
+
+            const plan = { configs: [{ label: 'executor', preset: 'executor' }], dry: true, budgetMicros: 1 }
+            const estimate = yield* kernel.invoke(evalsEstimate, plan)
+            assert.deepStrictEqual([estimate.runs.length, estimate.totalMicros, estimate.refusals], [3, 0, []], 'a dry run costs nothing')
+
+            const ran = yield* kernel.invoke(evalsRun, { ...plan, acceptTotalMicros: 0 })
+            assert.deepStrictEqual(
+              ran.results.map(row => [row.task, row.config, row.preset, row.pass, row.detail, row.costMicros]),
+              [
+                ['create-file', 'executor', 'executor', true, '', 0],
+                ['bump-version', 'executor', 'executor', true, '', 0],
+                ['fix-typo', 'executor', 'executor', true, '', 0],
+              ],
+            )
+            assert.deepInclude(ran.summary[0], { config: 'executor', runs: 3, passed: 3, costMicros: 0 })
+            assert.deepStrictEqual(yield* dirs.left, [], 'every scratch home and workspace is removed after its run')
+
+            const stored = yield* kernel.invoke(evalsResults, {})
+            assert.strictEqual(stored.evalId, ran.evalId)
+            assert.deepStrictEqual(stored.results, ran.results, 'the table reads back what the run stored')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
+    'scores a run whose files differ as failed, and refuses a plan above the accepted total or an unpriced real run',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session(
+          { home: dirs.home, evals: { scratchRoot: dirs.runs, tasks: [idle] } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const ran = yield* kernel.invoke(evalsRun, { configs: [{ label: 'plain' }], dry: true, budgetMicros: 1, acceptTotalMicros: 0 })
+            assert.deepStrictEqual(
+              ran.results.map(row => [row.task, row.pass]),
+              [['idle', false]],
+            )
+            assert.include(ran.results[0]?.detail ?? '', 'done.txt')
+
+            const unpriced = yield* Effect.flip(
+              kernel.invoke(evalsRun, { configs: [{ label: 'nowhere', model: 'nowhere/model' }], budgetMicros: 1_000_000, acceptTotalMicros: 1_000_000 }),
+            )
+            assert.strictEqual(unpriced._tag, 'EvalRefused')
+            assert.include(unpriced.hint, 'evals.estimate')
+            const estimate = yield* kernel.invoke(evalsEstimate, { configs: [{ label: 'nowhere', model: 'nowhere/model' }], budgetMicros: 1_000_000 })
+            assert.include(estimate.refusals.join('\n'), 'nowhere/model')
+            // A priced model: the estimate is shown before the run, and a run above the accepted total never starts.
+            const priced = { configs: [{ label: 'flash', model: 'scripted/default' }], budgetMicros: 1_000_000 }
+            const shown = yield* kernel.invoke(evalsEstimate, priced)
+            assert.isAbove(shown.totalMicros, 0)
+            assert.deepStrictEqual(shown.refusals, [])
+            const above = yield* Effect.flip(kernel.invoke(evalsRun, { ...priced, acceptTotalMicros: shown.totalMicros - 1 }))
+            assert.strictEqual(above._tag, 'EvalRefused')
+            assert.include(above.hint, `acceptTotalMicros: ${shown.totalMicros}`)
+            assert.deepStrictEqual(yield* dirs.left, [], 'a refused plan never made a scratch home')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+})

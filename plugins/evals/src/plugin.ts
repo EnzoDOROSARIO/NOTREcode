@@ -1,0 +1,41 @@
+import { contribute, definePlugin } from '@maocode/kernel'
+import { migrate } from '@maocode/storage'
+import { Effect, FileSystem, Path } from 'effect'
+import { ChildProcessSpawner } from 'effect/process'
+import { SqlClient } from 'effect/sql'
+import { evalsEstimate, evalsResults, evalsRun, evalsTasks, operations } from './contracts.ts'
+import { exposures } from './exposures.ts'
+import type { EvalsOptions } from './options.ts'
+import { makeRunner } from './runner.ts'
+import { makeStore, migrations } from './store.ts'
+
+/**
+ * Evals: the same small deterministic tasks under several agent configurations (model, preset), each run in a scratch
+ * home and workspace of its own that are removed afterwards, gated by a per-run budget and an accepted total, with pass,
+ * cost, tokens and time stored per run. Inspect AI's task / solver / scorer split on maocode's own CLI
+ * (plans/work/agent-profiles-and-evals.md §5).
+ */
+export const evalsPlugin = (options: EvalsOptions = {}) =>
+  definePlugin({
+    id: 'evals',
+    version: '0.1.0',
+    operations,
+    setup: Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* migrate({ plugin: 'evals', migrations })
+      const runner = makeRunner({
+        options,
+        store: makeStore(sql),
+        fs: yield* FileSystem.FileSystem,
+        path: yield* Path.Path,
+        spawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+      })
+      return [
+        contribute(evalsTasks).impl({ name: 'builtin', strength: 'default', run: () => Effect.succeed(runner.tasks) }),
+        contribute(evalsEstimate).impl({ name: 'builtin', strength: 'default', run: runner.estimate }),
+        contribute(evalsRun).impl({ name: 'cli', strength: 'default', run: runner.run }),
+        contribute(evalsResults).impl({ name: 'sqlite', strength: 'default', run: runner.read }),
+        exposures,
+      ]
+    }),
+  })

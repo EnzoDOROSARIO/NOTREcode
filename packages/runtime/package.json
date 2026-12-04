@@ -51,6 +51,7 @@
     "@maocode/drafts": "workspace:*",
     "@maocode/drop": "workspace:*",
     "@maocode/dsh-compat": "workspace:*",
+    "@maocode/evals": "workspace:*",
     "@maocode/events-bus": "workspace:*",
     "@maocode/external-hooks": "workspace:*",
     "@maocode/federation": "workspace:*",

@@ -1,0 +1,26 @@
+import { EvalsOptions } from './options.ts'
+
+export { EvalsOptions }
+
+/**
+ * The `evals` built-in entry, as data (the runtime builds it with its own `builtin()`, `builtin-entries.gen.ts`). Off by
+ * default: a real eval spends tokens, money and machine time, so it ships off until someone turns it on (`mao plugins
+ * enable evals`). It adds four operations and one table; a run starts maocode in a scratch home of its own.
+ */
+export const evalsBuiltin = {
+  id: 'evals',
+  description:
+    'Evals: run small deterministic tasks under several agent configurations, each run isolated and cost-gated, and compare pass, cost, tokens and time.',
+  enabledByDefault: false,
+  config: EvalsOptions,
+  manifest: {
+    name: 'Evals',
+    requires: { plugins: ['models'] },
+    capabilities: { operations: ['evals.tasks', 'evals.estimate', 'evals.run', 'evals.results'] },
+  },
+  // The plugin stays lazily imported: a boot never evaluates it until the entry is enabled.
+  load: async (config: EvalsOptions) => {
+    const { evalsPlugin } = await import('./index.ts')
+    return [evalsPlugin(config)]
+  },
+}
