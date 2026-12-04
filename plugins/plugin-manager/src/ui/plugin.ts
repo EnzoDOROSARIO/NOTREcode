@@ -10,8 +10,12 @@ import { settingsNote } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { settingsCategoryTitles } from '@maocode/runtime-contracts/settings-category'
-import { Effect, Schema } from 'effect'
-import { PluginAnatomy, PluginDetail, pluginsAnatomy, pluginsAsset, pluginsInfo } from '../contracts.ts'
+import { Effect, Layer, Schema } from 'effect'
+import { HistoryEntry, pluginsHistory, pluginsRevert } from '@maocode/plugin-host/contracts'
+import { PageDialog } from '@maocode/web-plugin/dialog'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { ChangeNote, PluginAnatomy, PluginDetail, pluginsAnatomy, pluginsAsset, pluginsInfo, pluginsWhatsNew } from '../contracts.ts'
+import { PluginVersions } from '../plugin-versions.ts'
 import { type AnatomyColumn, AnatomyCard } from './anatomy-card.ts'
 
 /**
@@ -21,7 +25,7 @@ import { type AnatomyColumn, AnatomyCard } from './anatomy-card.ts'
  * (AGENTS.md, Writing plugins 7): the plugin is the panel's `plugin` param, the tab is the panel's own Model.
  */
 
-export const PluginTab = Schema.Literals(['overview', 'settings', 'contributions', 'dependencies', 'permissions'])
+export const PluginTab = Schema.Literals(['overview', 'settings', 'contributions', 'dependencies', 'permissions', 'versions'])
 export type PluginTab = typeof PluginTab.Type
 
 export const PluginPanelMessage = UiSchema.TaggedEnum({
@@ -40,6 +44,11 @@ export const PluginPanelMessage = UiSchema.TaggedEnum({
   ChoseShot: { step: Schema.Literals([-1, 1]) },
   /** The carousel's desktop / phone switch, when the plugin has both. */
   ChoseSurface: { surface: Schema.Literals(['desktop', 'phone']) },
+  /** Its change notes (newest first, with the versions not read yet) and, for a plugin file, its recorded versions. */
+  VersionsLoaded: { notes: Schema.Array(ChangeNote), unread: Schema.Array(Schema.String), entries: Schema.Array(HistoryEntry) },
+  ClickedRevert: { to: Schema.Number },
+  ConfirmedRevert: { to: Schema.Number },
+  DeclinedRevert: {},
 })
 export type PluginPanelMessage = typeof PluginPanelMessage.Type
 
@@ -86,6 +95,82 @@ export class LoadShot extends Command.Service<LoadShot>()('plugin-panel/LoadShot
   )
 }
 
+/**
+ * The plugin's change notes from `plugins.whatsNew` (every one since the first release, and the ones not read yet), and
+ * for a plugin file its versions from `plugins.history`. A read only: marking notes read stays the What's new panel's.
+ */
+export class LoadVersions extends Command.Service<LoadVersions>()('plugin-panel/LoadVersions', {
+  args: { id: Schema.String, hot: Schema.Boolean },
+  success: PluginPanelMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id, hot }: { readonly id: string; readonly hot: boolean }) =>
+        Effect.all(
+          [
+            client.invoke(pluginsWhatsNew, { since: '0.0.0' }),
+            client.invoke(pluginsWhatsNew, {}),
+            hot ? client.invoke(pluginsHistory, {}) : Effect.succeed([]),
+          ],
+          { concurrency: 3 },
+        ).pipe(
+          Effect.match({
+            onSuccess: ([all, unread, entries]) =>
+              PluginPanelMessage.VersionsLoaded({
+                notes: all.notes.filter(note => note.plugin === id),
+                unread: unread.notes.filter(note => note.plugin === id).map(note => note.version),
+                entries,
+              }),
+            onFailure: error => PluginPanelMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** Reverting changes what every caller of the plugin's operations gets: a person says yes first. */
+export class AskRevertVersion extends Command.Service<AskRevertVersion>()('plugin-panel/AskRevertVersion', {
+  args: { id: Schema.String, to: Schema.Number },
+  success: PluginPanelMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({ id, to }: { readonly id: string; readonly to: number }) =>
+        askPerson<PluginPanelMessage>(dialogs, {
+          plugin: 'plugin-manager',
+          title: 'Revert to this version?',
+          body: `${id} serves version ${to} again, and its file is written back so a restart keeps it.`,
+          confirmLabel: 'Revert',
+          tone: 'primary',
+          yes: PluginPanelMessage.ConfirmedRevert({ to }),
+          no: PluginPanelMessage.DeclinedRevert(),
+          busy: message => PluginPanelMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
+/** `plugins.revert`, files written back; the panel reads the plugin again after it. */
+export class RevertVersion extends Command.Service<RevertVersion>()('plugin-panel/RevertVersion', {
+  args: { to: Schema.Number },
+  success: PluginPanelMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ to }: { readonly to: number }) =>
+        client.invoke(pluginsRevert, { to, restoreFiles: true }).pipe(
+          Effect.match({
+            onSuccess: () => PluginPanelMessage.Retried(),
+            onFailure: error => PluginPanelMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
 const PluginPanelModel = Schema.Struct({
   tab: PluginTab,
   detail: Schema.NullOr(PluginDetail),
@@ -99,6 +184,9 @@ const PluginPanelModel = Schema.Struct({
   shot: Schema.Number,
   /** The screenshots read so far, by file. */
   shots: Schema.Record(Schema.String, Schema.String),
+  notes: Schema.Array(ChangeNote),
+  unread: Schema.Array(Schema.String),
+  entries: Schema.Array(HistoryEntry),
 })
 type PluginPanelModel = typeof PluginPanelModel.Type
 
@@ -108,10 +196,15 @@ const tabTitles = {
   contributions: 'Contributions',
   dependencies: 'Dependencies',
   permissions: 'Permissions',
+  versions: 'Versions',
 } satisfies Record<PluginTab, string>
 
 /** The tabs with something to show, Overview always first (VS Code hides an extension's empty Feature Contributions). */
-const tabsOf = (detail: PluginDetail, anatomy: PluginAnatomy): ReadonlyArray<PluginTab> =>
+/** This plugin's file versions, newest first: only a plugin file has recorded versions. */
+const versionsOf = (model: Pick<PluginPanelModel, 'entries'>, detail: PluginDetail) =>
+  detail.kind === 'hot' ? PluginVersions.versionsOf(model.entries, PluginVersions.fileOfPlugin(model.entries, detail.version)) : []
+
+const tabsOf = (detail: PluginDetail, anatomy: PluginAnatomy, model: Pick<PluginPanelModel, 'entries' | 'notes'>): ReadonlyArray<PluginTab> =>
   PluginTab.literals.filter(tab => {
     switch (tab) {
       case 'overview':
@@ -124,6 +217,8 @@ const tabsOf = (detail: PluginDetail, anatomy: PluginAnatomy): ReadonlyArray<Plu
         return anatomy.requires.length + anatomy.dependents.turnsOff.length + anatomy.dependents.degrades.length > 0
       case 'permissions':
         return detail.permissions.length + detail.calls.length > 0 || detail.placement !== 'local'
+      case 'versions':
+        return model.notes.length > 0 || versionsOf(model, detail).length > 0
     }
   })
 
@@ -426,6 +521,64 @@ const permissionsView = PluginPanelDef.fragment((h, model: PluginPanelModel, det
     ),
 )
 
+/** Its changelog (JetBrains' What's New) and, for a plugin file, the versions it served with a revert each. */
+const versionsView = PluginPanelDef.fragment((h, model: PluginPanelModel, detail: PluginDetail) => {
+  const versions = versionsOf(model, detail)
+  return h.div.class(styles.body).children(
+    model.notes.length === 0
+      ? null
+      : h.section
+          .attr('data-plugin-section', 'changelog')
+          .class(styles.section)
+          .children(
+            h.h2.class(styles.sectionTitle).children('Changelog'),
+            h.ul.class(styles.rows).children(
+              ...model.notes.map(note =>
+                h.li
+                  .key(note.version)
+                  .attr('data-note', note.version)
+                  .attr('data-unread', String(model.unread.includes(note.version)))
+                  .children(
+                    h.strong.children(`${note.version}${model.unread.includes(note.version) ? ' · new' : ''}`),
+                    h.span.class(styles.muted).children(` ${note.date}`),
+                    h.ul.class(styles.rows).children(...note.lines.map(line => h.li.key(line).children(line))),
+                  ),
+              ),
+            ),
+          ),
+    versions.length === 0
+      ? null
+      : h.section
+          .attr('data-plugin-section', 'file-versions')
+          .class(styles.section)
+          .children(
+            h.h2.class(styles.sectionTitle).children('File versions'),
+            h.ul.class(styles.rows).children(
+              ...versions.map(entry =>
+                h.li
+                  .key(String(entry.id))
+                  .attr('data-version', String(entry.id))
+                  .attr('data-version-status', entry.status)
+                  .class(styles.cardHead)
+                  .children(
+                    h.span.children(
+                      `#${entry.id} · ${PluginVersions.whenText(entry.at)} · ${PluginVersions.versionWords[entry.status]}${entry.reason === undefined ? '' : ` — ${entry.reason}`}`,
+                    ),
+                    entry.status === 'active'
+                      ? null
+                      : h.button
+                          .attr('type', 'button')
+                          .attr('data-version-revert', String(entry.id))
+                          .class(buttonClasses.secondarySm)
+                          .on('click', () => PluginPanelMessage.ClickedRevert({ to: entry.id }))
+                          .children('Revert'),
+                  ),
+              ),
+            ),
+          ),
+  )
+})
+
 const tabView = PluginPanelDef.fragment((h, model: PluginPanelModel, detail: PluginDetail, anatomy: PluginAnatomy) => {
   switch (model.tab) {
     case 'overview':
@@ -438,26 +591,46 @@ const tabView = PluginPanelDef.fragment((h, model: PluginPanelModel, detail: Plu
       return dependenciesView(h, model, anatomy)
     case 'permissions':
       return permissionsView(h, model, detail)
+    case 'versions':
+      return versionsView(h, model, detail)
   }
 })
 
 export const PluginPanelNoDeps = PluginPanelDef.make({
   init: $ =>
-    $.set({ tab: 'overview', detail: null, anatomy: null, error: '', diagram: false, opened: [], surface: 'desktop', shot: 0, shots: {} }).run(
-      LoadPlugin.make(),
-    ),
+    $.set({
+      tab: 'overview',
+      detail: null,
+      anatomy: null,
+      error: '',
+      diagram: false,
+      opened: [],
+      surface: 'desktop',
+      shot: 0,
+      shots: {},
+      notes: [],
+      unread: [],
+      entries: [],
+    }).run(LoadPlugin.make()),
   update: {
     Loaded: ($, { detail, anatomy }) => {
-      const tab = tabsOf(detail, anatomy).includes($.model.tab) ? $.model.tab : 'overview'
+      const tab = tabsOf(detail, anatomy, $.model).includes($.model.tab) ? $.model.tab : 'overview'
       const surface = firstSurface(detail)
       const first = shotsOf(detail, surface)[0]
       const next = $.evolve({ detail, anatomy, tab, error: '', surface, shot: 0 }).emit(IslandEvents.TitleChanged({ title: detail.name }))
-      return first === undefined || $.model.shots[first.file] !== undefined ? next : next.run(LoadShot.make({ id: detail.id, file: first.file }))
+      const versions = LoadVersions.make({ id: detail.id, hot: detail.kind === 'hot' })
+      return first === undefined || $.model.shots[first.file] !== undefined
+        ? next.run(versions)
+        : next.run(LoadShot.make({ id: detail.id, file: first.file }), versions)
     },
     Failed: ($, { message }) => $.evolve({ error: message }),
     Retried: $ => $.evolve({ error: '' }).run(LoadPlugin.make()),
     ChoseTab: ($, { tab }) => $.evolve({ tab }),
     ToggledDiagram: $ => $.evolve({ diagram: !$.model.diagram }),
+    VersionsLoaded: ($, { notes, unread, entries }) => $.evolve({ notes, unread, entries }),
+    ClickedRevert: ($, { to }) => ($.model.detail === null ? $ : $.run(AskRevertVersion.make({ id: $.model.detail.id, to }))),
+    ConfirmedRevert: ($, { to }) => $.evolve({ error: '' }).run(RevertVersion.make({ to })),
+    DeclinedRevert: $ => $,
     ShotLoaded: ($, { file, src }) => $.evolve({ shots: { ...$.model.shots, [file]: src } }),
     ChoseShot: ($, { step }) => {
       const detail = $.model.detail
@@ -510,7 +683,7 @@ export const PluginPanelNoDeps = PluginPanelDef.make({
                 PanelParts.segmented(h, {
                   label: `${detail.name} details`,
                   value: model.tab,
-                  options: tabsOf(detail, anatomy).map(tab => ({ value: tab, label: tabTitles[tab] })),
+                  options: tabsOf(detail, anatomy, model).map(tab => ({ value: tab, label: tabTitles[tab] })),
                   onPick: value => PluginPanelMessage.ChoseTab({ tab: PluginTab.literals.find(tab => tab === value) ?? 'overview' }),
                   marker: 'data-plugin-tab',
                 }),
@@ -525,6 +698,8 @@ export const PluginPanelNoDeps = PluginPanelDef.make({
 /** What the panel tells the shell: its tab's title, and the Settings section to open. */
 export const PluginPanelEvents = IslandEvents
 
-export const PluginPanel = PluginPanelNoDeps.pipe(Component.provide([LoadPlugin.layer, LoadShot.layer]))
+export const PluginPanel = PluginPanelNoDeps.pipe(
+  Component.provide([LoadPlugin.layer, LoadShot.layer, LoadVersions.layer, RevertVersion.layer, AskRevertVersion.layer.pipe(Layer.provide(PageDialog.layer))]),
+)
 
 export default { component: PluginPanel, events: PluginPanelEvents } satisfies IslandModule

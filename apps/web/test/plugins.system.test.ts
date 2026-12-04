@@ -225,5 +225,28 @@ describe('Settings > Plugins and the first-run screen', () => {
       // One dev process and one Chromium; every wait is a DOM signal, so this deadline only bounds a hung run.
       60_000,
     )
+
+    it.effect(
+      "a plugin's Versions tab lists its change notes, the unread ones marked",
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession('[]')
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            yield* openSettings(page, viewport)
+            yield* settingsTab(page, 'Plugins')
+            yield* Effect.promise(() => page.locator('#plugin-list button[aria-label="Plugin manager details"]').click())
+            yield* Effect.promise(() => page.locator('#plugin-open-panel').click())
+            yield* Effect.promise(() => page.keyboard.press('Escape'))
+            yield* Effect.promise(() => page.locator('#plugin-panel [data-plugin-tab="versions"]').click())
+            yield* seeAttached(page, '#plugin-panel [data-plugin-section="changelog"] [data-note]')
+            yield* paths.shoot(page, `plugins-${viewport.name}-12-versions.png`)
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }),
+      // One dev process and one Chromium; every wait is a DOM signal, so this deadline only bounds a hung run.
+      60_000,
+    )
   })
 })

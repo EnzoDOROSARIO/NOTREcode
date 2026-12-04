@@ -6,7 +6,7 @@ import { MermaidDiagram, MermaidDocument } from '@maocode/web-plugin/diagram-fra
 import { Effect } from 'effect'
 import type { PluginAnatomy, PluginDetail } from '../src/contracts.ts'
 import { AnatomyCard } from '../src/ui/anatomy-card.ts'
-import { LoadPlugin, LoadShot, PluginPanelMessage, PluginPanelNoDeps } from '../src/ui/plugin.ts'
+import { AskRevertVersion, LoadPlugin, LoadShot, LoadVersions, PluginPanelMessage, PluginPanelNoDeps, RevertVersion } from '../src/ui/plugin.ts'
 
 const detail = (id: string, extra: Partial<PluginDetail> = {}): PluginDetail => ({
   id,
@@ -65,6 +65,8 @@ const inbox = PluginPanelMessage.Loaded({
   }),
 })
 
+const noVersions = PluginPanelMessage.VersionsLoaded({ notes: [], unread: [], entries: [] })
+
 const usage = PluginPanelMessage.Loaded({ detail: detail('usage'), anatomy: anatomy('usage', { operations: ['usage.report'] }) })
 
 describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', () => {
@@ -73,6 +75,7 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
       const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
       s.resolve(LoadPlugin, usage)
         .emitted(IslandEvents.TitleChanged({ title: 'usage' }))
+        .resolve(LoadVersions, noVersions)
         .expect(Locator.attr('data-plugin-tab', 'contributions'))
         .toExist()
         .expect(Locator.attr('data-plugin-tab', 'settings'))
@@ -86,8 +89,14 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
     Effect.gen(function* () {
       const first = yield* HtmlScene.make(PluginPanelNoDeps, {})
       const second = yield* HtmlScene.make(PluginPanelNoDeps, {})
-      first.resolve(LoadPlugin, inbox).emitted(IslandEvents.TitleChanged({ title: 'inbox' }))
-      second.resolve(LoadPlugin, usage).emitted(IslandEvents.TitleChanged({ title: 'usage' }))
+      first
+        .resolve(LoadPlugin, inbox)
+        .emitted(IslandEvents.TitleChanged({ title: 'inbox' }))
+        .resolve(LoadVersions, noVersions)
+      second
+        .resolve(LoadPlugin, usage)
+        .emitted(IslandEvents.TitleChanged({ title: 'usage' }))
+        .resolve(LoadVersions, noVersions)
       first
         .click(Locator.attr('data-plugin-tab', 'dependencies'))
         .expect(Locator.attr('id', 'plugin-panel'))
@@ -107,6 +116,7 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
       const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
       s.resolve(LoadPlugin, inbox)
         .emitted(IslandEvents.TitleChanged({ title: 'inbox' }))
+        .resolve(LoadVersions, noVersions)
         .click(Locator.attr('data-plugin-tab', 'settings'))
         .click(Locator.attr('id', 'plugin-panel-edit-settings'))
         .emitted(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'config:inbox' } }))
@@ -118,6 +128,7 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
       const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
       s.resolve(LoadPlugin, inbox)
         .emitted(IslandEvents.TitleChanged({ title: 'inbox' }))
+        .resolve(LoadVersions, noVersions)
         .expect(Locator.attr('data-anatomy-column', 'needs'))
         .toHaveText('NeedsPluginsthreads')
         .expect(Locator.attr('data-anatomy-column', 'plugin'))
@@ -133,6 +144,7 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
       const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
       s.resolve(LoadPlugin, PluginPanelMessage.Loaded({ detail: detail('big'), anatomy: anatomy('big', { operations }) }))
         .emitted(IslandEvents.TitleChanged({ title: 'big' }))
+        .resolve(LoadVersions, noVersions)
         .expect(Locator.attr('data-anatomy-group', 'operations'))
         .toHaveText('45 operations')
         .click(Locator.attr('data-anatomy-expand', 'operations'))
@@ -172,6 +184,7 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
         PluginPanelMessage.Loaded({ detail: detail('greeter', { kind: 'installed', screenshots: 2, gallery }), anatomy: anatomy('greeter') }),
       )
         .emitted(IslandEvents.TitleChanged({ title: 'greeter' }))
+        .resolve(LoadVersions, noVersions)
         .expectExact(LoadShot.make({ id: 'greeter', file: 'artifacts/greeter-desktop-1.png' }))
         .resolve(LoadShot, PluginPanelMessage.ShotLoaded({ file: 'artifacts/greeter-desktop-1.png', src: 'data:image/png;base64,AAAA' }))
         .expect(Locator.attr('id', 'plugin-shot-caption'))
@@ -185,6 +198,51 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
         .toHaveText('Its settings · 2 of 2')
         .expect(Locator.attr('id', 'plugin-shot'))
         .toHaveAttribute('src', 'data:image/png;base64,BBBB')
+    }),
+  )
+
+  it.effect('Versions lists its change notes newest first with the unread ones marked, and its file versions with a revert that asks first', () =>
+    Effect.gen(function* () {
+      const notes = [
+        { plugin: 'greeter', version: '1.1.0', date: '2026-12-03', lines: ['Greets in French.'] as const },
+        { plugin: 'greeter', version: '1.0.0', date: '2026-12-01', lines: ['First release.'] as const },
+      ]
+      const entry = (id: number, status: 'active' | 'good', hash: string) => ({
+        id,
+        at: Date.UTC(2026, 11, id),
+        manifest: `m${id}`,
+        files: { 'installation/greeter.plugin.ts': hash },
+        status,
+      })
+      const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
+      s.resolve(
+        LoadPlugin,
+        PluginPanelMessage.Loaded({ detail: detail('greeter', { kind: 'hot', version: '1.1.0+bbbbbbbbbbbbbbbb' }), anatomy: anatomy('greeter') }),
+      )
+        .emitted(IslandEvents.TitleChanged({ title: 'greeter' }))
+        .expectExact(LoadVersions.make({ id: 'greeter', hot: true }))
+        .resolve(
+          LoadVersions,
+          PluginPanelMessage.VersionsLoaded({
+            notes: notes.map(note => ({ ...note, lines: [...note.lines] })),
+            unread: ['1.1.0'],
+            entries: [entry(2, 'active', 'bbbbbbbbbbbbbbbbbbbb'), entry(1, 'good', 'aaaaaaaaaaaaaaaaaaaa')],
+          }),
+        )
+        .click(Locator.attr('data-plugin-tab', 'versions'))
+        .expect(Locator.attr('data-note', '1.1.0'))
+        .toHaveAttribute('data-unread', 'true')
+        .expect(Locator.attr('data-note', '1.0.0'))
+        .toHaveAttribute('data-unread', 'false')
+        .expect(Locator.attr('data-version', '2'))
+        .toHaveAttribute('data-version-status', 'active')
+        .click(Locator.attr('data-version-revert', '1'))
+        .expectExact(AskRevertVersion.make({ id: 'greeter', to: 1 }))
+        .resolve(AskRevertVersion, PluginPanelMessage.ConfirmedRevert({ to: 1 }))
+        .expectExact(RevertVersion.make({ to: 1 }))
+        .resolve(RevertVersion, PluginPanelMessage.Retried())
+        .expectExact(LoadPlugin.make())
+        .resolve(LoadPlugin, PluginPanelMessage.Failed({ message: 'scene' }))
     }),
   )
 })
