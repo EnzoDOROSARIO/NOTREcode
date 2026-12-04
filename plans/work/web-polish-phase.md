@@ -29,7 +29,7 @@ phase". Written so any model can pick a slice and execute it without this conver
 | PP5 | Activity panel, wide and narrow | ○ | — |
 | PP6 | Copy pass: no config keys, op ids or backticks in UI text | ✓ `r14-a` (42 strings; `ui-copy-guard.test.ts`) | — |
 | PP7 | Auth as plugins: maocode works with no sign-in (`web-auth`) | ○ | — |
-| PP8 | Threads UI owned by the threads plugin, staged (a) list + new-thread page, (b) `thread-ui` | ○ | (b) after (a) |
+| PP8 | Threads UI owned by the threads plugin, staged (a) list + new-thread page, (b) `thread-ui` | ◐ (a) in `agent-web-ux-pp8a-threads`; (b) planned below | (b) after (a) |
 | PP9 | Narrow-dock quality pass for every panel | ○ | PP5 |
 | PP10 | Browser tests red on main | ✓ `r14-e` (3 outdated tests, 1 phone header bug); thread-regions + empty-draft jump in pp10b | — |
 | PP11 | Inline HTML cards in the transcript and HTML previews in agent questions, plus the nudge that makes agents use them | ◐ `r14-d` (cards existed; added theme + full screen, the nudge, question previews; open: live theme repaint, open in tab, copy HTML) | — |
@@ -111,6 +111,65 @@ plugin (like the B1 moves in `web-ui-ownership-audit.md`). (b) after (a): a `thr
 panel kind (timeline + composer); the shell keeps only layout, dock, palette frame, dialog host and typed page commands;
 the kind loads lazily and the entry chunk must shrink (measure before and after). (c) inside (b): a conformance test where
 a scratch plugin overrides `thread` by id and the page draws it. Write (b)'s file-by-file plan before code.
+
+DECIDED (lead, 2026-12-04, scoping (a)): the new-thread page is not its own kind. It is the `thread` kind with
+`threadId: ''` and shares the thread panel's composer; the first send retargets the same tab. So (a) moved the thread
+list and the new-thread page's own list (the phone landing); the `thread` kind, `''` included, moves whole in (b).
+
+**(a) done** (workspace `agent-web-ux-pp8a-threads`, not landed): `refactor(web-plugin): give plugin views the page seams
+the thread list reads` and `feat(threads): the thread list is the threads plugin's panel kind`.
+1. `plugins/threads/src/ui/thread-list.ts` is the `threads` PanelKind (`ui-metadata.ts`), `thread-list-landing.ts` the
+   `shell.phone-landing` item; the shell's own `threads` kind, `ThreadListChild`, `ThreadListMessage`, the
+   `shell.threads` region and its two core items are gone. The default layout only names the kind.
+2. Row picked → `page.thread.open`; New thread / a project's `+` → `page.thread.new`; a press →
+   `IslandEvents.PressedSource` (the layout's drag); archive → the shell's own `threads.watch` `Removed`
+   (`ShellMessage.ThreadLeftList`), so a CLI archive closes tabs too. URL keys are `p.threads.{q,sort,filter,group,project}`.
+3. New seams in `@maocode/web-plugin`: `shell-channel`, `toast`, `viewer`, `host-call`, `slot-items` + `page-sources`
+   (slot source and turn steps, provided in `apps/web/src/web/shell/page-registry.ts`), `folder-picker`, `iconMasks.folder`.
+   `page-sources` turn steps exist because agent-loop depends on threads (the list cannot import `agent.events`).
+4. Bundle (`node apps/web/src/bundle-size.ts`, this Mac): entry 57925 → 56827 B gz, initial 361903 → 362021 B gz (budget
+   362100; two tiny seam modules are initial).
+5. Behaviour change to review: New thread from the list is now `page.thread.new` (a new tab when the focused tab holds a
+   thread), and picking a row moves focus to the composer (the palette's path).
+
+**(b) plan — `thread-ui` owns the `thread` kind.** Order b1 → b5; each a revision with a failing-first test.
+1. b1, facts out of the shell model. New `packages/web-plugin/src/thread-facts.ts`: each thread panel instance publishes
+   `{ panel, threadId, title, busy, empty, agent, model }`; the shell reads it instead of `model.threads[...]` in
+   `shell/shell-read.ts` (`currentThread`, `panelTitle`), `shell/tab-menu.ts`, `ui-control/snapshot.ts` (page.state),
+   `page-agent.ts`, `shell/shell-view.ts` (busy dot, `paletteContext`). Test: a scene publishes facts, page.state reads them.
+2. b2, thread commands as plugin page commands. `PageCommandRun` (`packages/runtime-contracts/src/ui.ts:196`) gains
+   `PanelEvent { kind, event }`, delivered to the focused instance of `kind` (`packages/docklayout/src/ui/body.ts`
+   routes it like `BodyEmitted`, reversed). Move from `apps/web/src/web/shell-actions.ts` (≈25 of its 43 thread reads):
+   `composer.{type,reuse,folder,where,host,starter,send,sendnow,queue,pickfiles,attach,removeattachment}`,
+   `thread.{folder,folder.pick,image.open,image.step,image.close,width,queue,rename,mark,copy,mention,holds}`. The shell
+   keeps `thread.new`, `thread.open`, `tab.*`, `layout.*`. Test: `page.thread-ui.composer.send` reaches a mounted panel.
+3. b3, the move. New `plugins/thread-ui` (`package.json` with `./ui/thread`, `plugin.ts`, `ui-metadata.ts`: PanelKind
+   `thread`, `params: ['threadId']`, `instanceKey: 'threadId'`, `opensIn: 'main'`). Move `apps/web/src/web/shell/thread/*`
+   (11 files, 3.7k lines) to `plugins/thread-ui/src/ui/`, turning `ThreadPanelPart` (a part of the root's Model, keyed
+   by panel in `model.threads`) into one component per panel whose init reads `IslandParams` (`threadId`, `agent`,
+   `project`). Move the views only it draws (`ast-outline grep` each before moving): timeline-*, composer-*, start-bar,
+   starter-tasks, starters-mount, start-memory, recent-threads, thread-context, run-control*, review-card*, queue*,
+   reminders, live-work, meter-line, turn-rail, mention-*, attachments, draft-store, image-gallery, image-menu,
+   column-handle, cursor-overlay, echoes, call-reveal, running-tool, thread-holds*, thread-header-facts, timeline-facts.
+   Shell edits: `shell-layout.ts` (drop the `thread` kind; default layout names it), `shell-model.ts` (drop `threads`,
+   `threadSync`, `threadPanelRequest`, `agentChoices`, `closedThreads`), `shell-update.ts` (`syncThreads`,
+   `droppedThread`, `openThreadFrom` become layout messages), `shell-view.ts` (`threadInputs`, the `thread` branch of
+   `panelView`, `landingThreads`), `shell-subscriptions.ts` (`closed-threads`, `threads-leaving` move to thread-ui).
+   Builtin preregistration in `packages/docklayout/src/ui/sources.ts` `builtins` so a cold boot does not wait on
+   `ui.contributions` for the first composer. Move tests: `thread-panel*.effect`, `timeline*`, `composer*` →
+   `plugins/thread-ui/test/`; system tests keep their selectors.
+4. b4, the conformance test (c): `apps/web/test/fixtures/plugin-island` gains a scratch plugin whose PanelKind is
+   `thread`; `apps/web/test/thread-override.system.test.ts` boots it and sees its body in the default tab, desktop and
+   phone. PanelKind has no `overrides` field today (`ui.ts:236`): b4 first pins what two registrations of one id do in
+   `packages/docklayout/src/ui/sources.ts`, then adds an explicit `overrides` if that is last-wins by load order
+   (architecture rule 3).
+5. b5, budgets: measure before/after (today entry 56827, initial 362021 B gz; `thread-view-part` 12169 and
+   `thread-tab-act` 17673 B gz are initial chunks); `apps/web/test/bundle-budget.test.ts` asserts both are lazy, and the
+   budgets in `apps/web/src/bundle-size.ts` go down with the measured numbers.
+Risks: (1) a plugin island remounts when its plugin's version moves, a thread panel would lose its draft: keep drafts in
+`draft-store` (already outside the Model); (2) first paint of the new-thread page waits on the lazy kind: the builtin
+preregistration in b3 covers it; (3) WebMCP `page.composer.*` names change to `page.thread-ui.*`: regen and update
+`packages/runtime/test/exposure-groups.test.ts`.
 
 ### PP9 — narrow-dock quality pass
 
