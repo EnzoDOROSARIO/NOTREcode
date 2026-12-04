@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option, Schema } from 'effect'
-import { click, openMenu, openSession, pickOption, platform, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
+import { click, openMenu, openSession, pickOption, platform, pressKey, seeAttached, seeGone, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * An attributed done on the board ([plans/17](../../../plans/17-verification-debt.md) AM3): a person publishes a task
@@ -109,7 +109,10 @@ describe('web: an attributed done on the board', () => {
             assert.include(spoken, `on behalf of dana: verified task b:${id}`, `and the person and the reason: ${spoken}`)
             yield* shoot('02-done-line')
             yield* Effect.promise(() => page.locator('#backlog-sheet-close').click())
-            yield* pressEscape(page)
+            yield* seeGone(page, '#backlog-sheet')
+            // The board is a panel (9075637c2): Escape with no sheet open leaves it, it closes with its tab.
+            yield* pressKey(page, 'Escape')
+            yield* seeVisible(page, '#backlog')
             assert.deepStrictEqual(pageErrors, [], `no page errors at ${viewport.name}`)
           }
         }).pipe(Effect.scoped),
@@ -118,6 +121,3 @@ describe('web: an attributed done on the board', () => {
     )
   })
 })
-
-/** Closes the board the way its own Escape handler does: the dialog listens on its root, not on the page. */
-const pressEscape = (page: import('@playwright/test').Page) => Effect.promise(() => page.locator('#backlog-close').press('Escape'))
