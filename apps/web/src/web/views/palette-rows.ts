@@ -3,7 +3,7 @@ import type { Schema } from 'effect'
 import { fuzzyRank } from '../fuzzy.ts'
 import type { PaletteEntry, PaletteQuery, ShellAction } from '../shell-actions.ts'
 import type { PaletteContext, PaletteRow } from './palette.ts'
-import type { ScopeRow } from './palette-scopes.ts'
+import { PaletteScopes, type ScopeRow } from './palette-scopes.ts'
 import type { PaletteTool } from './palette-tools.ts'
 
 /**
@@ -11,7 +11,7 @@ import type { PaletteTool } from './palette-tools.ts'
  */
 
 /** The headings of the palette's own rows; a scope's rows sit under its title, or its rows at rest under theirs. */
-const groups = { context: 'This thread', actions: 'Actions', tools: 'Operations' } as const
+const groups = { context: 'This thread', actions: 'Actions', tools: 'Operations', prefixes: 'Prefixes' } as const
 
 /** Rows per scope in Everything: a glance; the scope's own tab lists all it read. */
 const everythingPerScope = 4
@@ -127,6 +127,18 @@ const scopeRows = (scope: PaletteScope, rows: ReadonlyArray<ScopeRow>, group: st
     state: row.state,
   }))
 
+/** The `?` list: one row per prefix, a pick types it (`page.palette.open` with it as the query, for a caller outside). */
+const prefixRows = (scopes: ReadonlyArray<PaletteScope>): ReadonlyArray<PaletteRow> =>
+  PaletteScopes.prefixes(scopes).map(entry => ({
+    key: `prefix:${entry.prefix.replace(/:$/u, '')}`,
+    label: entry.title,
+    description: '',
+    keywords: '',
+    action: { _tag: 'Page', name: 'palette.open', input: { query: entry.prefix } },
+    group: groups.prefixes,
+    fills: entry.prefix,
+  }))
+
 /** What the scopes' last read answered: the scopes on offer and their rows by scope id. */
 export interface ScopedRows {
   readonly scopes: ReadonlyArray<PaletteScope>
@@ -168,6 +180,7 @@ export class PaletteRows {
     }
     const chosen = scoped.scopes.find(scope => scope.id === tab)
     if (chosen !== undefined) return listed(chosen, Number.POSITIVE_INFINITY)
+    if (tab === everything && query === PaletteScopes.help) return prefixRows(scoped.scopes)
     const actionsOf = (page?: string) =>
       fuzzyRank(
         actionRows({ actions: input.actions ?? [], query: { ...input.context, query: input.query }, queried: input.queried ?? {}, page }),

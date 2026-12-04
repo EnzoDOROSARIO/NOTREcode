@@ -66,12 +66,26 @@ const threadsScope: PaletteScope = {
   open: { command: 'page.thread.open', input: { threadId: '{target}' } },
 }
 
+const filesScope: PaletteScope = {
+  _tag: 'PaletteScope',
+  plugin: 'tools-core',
+  id: 'tools-core.files',
+  title: 'Files',
+  prefix: 'f',
+  rank: 30,
+  search: { operation: 'fs.mentions', input: { query: '{query}' }, list: 'paths' },
+  open: { command: 'page.composer.type', input: { text: ' @file:{target} ', append: true } },
+}
+
 /** The scopes' read for a query: the threads tab and one thread row, working. */
 const found = (query: string, rows: ReadonlyArray<{ readonly target: string; readonly label: string }> = []) =>
   PaletteMessage.ScopesFound({
     query,
     read: { scopes: [threadsScope], rows: { [threadsScope.id]: rows.map(row => ({ ...row, detail: 'Working · 10m', state: 'working' })) }, error: '' },
   })
+
+/** Two scopes with prefixes, nothing listed: the tabs and prefixes a plugin set contributes. */
+const twoScopes = (query: string) => PaletteMessage.ScopesFound({ query, read: { scopes: [threadsScope, filesScope], rows: {}, error: '' } })
 
 const input = Locator.attr('id', 'palette-input')
 
@@ -84,7 +98,6 @@ const restingRows = () =>
       scope: '',
       scoped: { scopes: [], rows: {}, error: '' },
       scopedQuery: '',
-      prefixes: false,
       pageTitle: '',
       loading: false,
       error: '',
@@ -257,6 +270,88 @@ describe('the palette lists and runs', () => {
       s.expectExact(ReadScopes.make({ query: 'new', threadId: 't1' }))
       s.expect(Locator.attr('id', 'palette-error')).toHaveText('')
       s.resolve(ReadScopes, found('new'))
+    }),
+  )
+})
+
+/** An opened palette whose first scopes read answered `read`. */
+const openedOn = (read: PaletteMessage, seed: Partial<PaletteProps> = {}) =>
+  Effect.gen(function* () {
+    yield* loadShellActions
+    const s = yield* HtmlScene.make(PaletteNoDeps, props(seed))
+    s.resolve(LoadTools, PaletteMessage.ToolsLoaded({ tools: [] })).resolve(HtmlCommand.Focus, { found: true })
+    s.resolve(ReadScopes, read)
+    return s
+  })
+
+describe("the palette's prefixes, from the scopes plugins contribute", () => {
+  it.effect('each tab shows its prefix, and the empty palette names them all on one line', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOn(twoScopes(''))
+      s.expect(Locator.attr('id', 'palette-tab-threads-threads')).toHaveText('Threadst:')
+      s.expect(Locator.attr('id', 'palette-tab-tools-core-files')).toHaveText('Filesf:')
+      s.expect(Locator.attr('id', 'palette-tab-everything')).toHaveText('Everything')
+      s.expect(Locator.attr('id', 'palette-prefix-hint')).toHaveText('t:Threadsf:Files>Commands')
+      s.type(input, 'lead')
+      s.expect(Locator.attr('id', 'palette-prefix-hint')).toBeAbsent()
+      s.resolve(ReadScopes, twoScopes('lead'))
+    }),
+  )
+
+  it.effect('? lists each prefix as a row, a pick opens its tab, and the Prefixes button lists them too', () =>
+    Effect.gen(function* () {
+      const s = yield* openedOn(twoScopes(''))
+      s.type(input, '?')
+      s.expect(Locator.attr('data-value', 'action:thread.new')).toBeAbsent()
+      s.expect(Locator.attr('data-value', 'prefix:t')).toHaveText('Threadst:')
+      s.expect(Locator.attr('data-value', 'prefix:f')).toHaveText('Filesf:')
+      s.expect(Locator.attr('data-value', 'prefix:>')).toHaveText('Commands>')
+      s.expect(Locator.attr('id', 'palette-prefixes')).toHaveAttribute('aria-expanded', 'true')
+      s.keydown(input, 'ArrowDown')
+      s.keydown(input, 'Enter').resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('id', 'palette-tab-tools-core-files')).toHaveAttribute('aria-selected', 'true')
+      s.expect(input).toHaveValue('')
+      s.resolve(ReadScopes, twoScopes(''))
+      s.keydown(input, 'Backspace').resolve(HtmlCommand.Focus, { found: true })
+      s.click(Locator.attr('id', 'palette-prefixes')).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(input).toHaveValue('?')
+      s.expect(Locator.attr('data-value', 'prefix:t')).toExist()
+    }),
+  )
+
+  it.effect('a prefix row runs page.palette.open with its prefix, and a seeded prefix opens its tab once the scopes are read', () =>
+    Effect.gen(function* () {
+      const rows = paletteRows(
+        {
+          query: '?',
+          active: '',
+          scope: '',
+          scoped: { scopes: [threadsScope], rows: {}, error: '' },
+          scopedQuery: '?',
+          pageTitle: '',
+          loading: false,
+          error: '',
+          tools: [],
+          actionsReady: true,
+          asked: [],
+          queried: {},
+          form: null,
+          result: null,
+          running: false,
+        },
+        context,
+      )
+      assert.deepStrictEqual(
+        rows.map(row => [row.key, row.command]),
+        [
+          ['prefix:t', { id: 'page.palette.open', input: { query: 't:' } }],
+          ['prefix:>', { id: 'page.palette.open', input: { query: '>' } }],
+        ],
+      )
+      const s = yield* openedOn(found('t:'), { query: 't:' })
+      s.expect(Locator.attr('id', 'palette-tab-threads-threads')).toHaveAttribute('aria-selected', 'true')
+      s.expect(input).toHaveValue('')
+      s.resolve(ReadScopes, found(''))
     }),
   )
 })

@@ -131,9 +131,20 @@ const prefixed = (query: string, scopes: ReadonlyArray<PaletteScope>): { readonl
   return scope === undefined ? null : { scope: scope.id, rest: match?.[2] ?? '' }
 }
 
+/** The query that lists the prefixes, as VS Code's and DSH's `?`. */
+const help = '?'
+
+/** Every prefix on offer: each scope's letter that has one, in rank order, then the palette's own `>` for the commands. */
+const prefixes = (scopes: ReadonlyArray<PaletteScope>): ReadonlyArray<{ readonly prefix: string; readonly title: string }> => [
+  ...scopes.flatMap(scope => (scope.prefix === undefined ? [] : [{ prefix: `${scope.prefix}:`, title: scope.title }])),
+  { prefix: '>', title: 'Commands' },
+]
+
 export class PaletteScopes {
   static readonly read = read
   static readonly prefixed = prefixed
   /** The tabs the last read offered, for a thread or none: what an open draws before its own read answers. */
   static readonly known = (threadId: string): ReadonlyArray<PaletteScope> => forThread(known, threadId)
+  static readonly help = help
+  static readonly prefixes = prefixes
 }

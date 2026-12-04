@@ -45,7 +45,8 @@ export const PaletteMessage = UiSchema.TaggedEnum({
   Closed: {},
   /** A tab chosen by a click, a typed prefix, or Backspace in an empty field (back to Everything). */
   ScopeChosen: { scope: Schema.String },
-  PrefixesToggled: {},
+  /** A prefix pressed (a `?` row, the hint line, the Prefixes button's `?`): the field takes the focus, then the prefix. */
+  PrefixPicked: { prefix: Schema.String },
   /** A row that opens a nested page (`Change theme…`): its rows alone, under its title, with an empty field. */
   PageOpened: { page: Schema.String, title: Schema.String },
   ScopesFound: { query: Schema.String, read: ScopesRead },
@@ -314,23 +315,39 @@ const styles = {
     _hover: { color: 'fg', backgroundColor: 'bg-hover' },
     phone: { minHeight: '44px' },
   }),
-  prefixList: css.class({
-    display: 'grid',
-    gridTemplateColumns: 'auto 1fr',
-    alignItems: 'center',
-    columnGap: 1.25,
-    rowGap: 0.5,
+  tabPrefix: css.class({ marginLeft: 0.75, color: 'fg-subtle', fontSize: 'xs' }),
+  prefixHint: css.class({
+    display: 'flex',
     flex: 'none',
+    alignItems: 'center',
+    gap: 0.5,
     margin: 0,
-    paddingInline: 2,
-    paddingBlock: 1,
-    borderBottomWidth: '1px',
-    borderBottomStyle: 'solid',
-    borderBottomColor: 'border',
-    fontSize: 'sm',
-    '& dt, & dd': { margin: 0 },
+    paddingInline: 1.25,
+    paddingBlock: 0.5,
+    overflowX: 'auto',
+    scrollbarWidth: 'none',
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    whiteSpace: 'nowrap',
   }),
-  prefixTitle: css.class({ color: 'fg-muted' }),
+  prefixPick: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 0.5,
+    minHeight: '28px',
+    paddingInline: 0.5,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
+    phone: { minHeight: '44px', minWidth: '44px', justifyContent: 'center' },
+  }),
   footer: css.class({
     display: 'flex',
     flex: 'none',
@@ -391,8 +408,6 @@ const PaletteModel = Schema.Struct({
   /** The scopes' last read: the tabs on offer and their rows for `scopedQuery`. */
   scoped: ScopesRead,
   scopedQuery: Schema.String,
-  /** The `?` list of prefixes is open. */
-  prefixes: Schema.Boolean,
   /** The open nested page's title, while `scope` is one (`page:<action>`). */
   pageTitle: Schema.String,
   loading: Schema.Boolean,
@@ -471,7 +486,6 @@ export const PaletteNoDeps = PaletteDef.make({
       scope: everything,
       scoped: { scopes: PaletteScopes.known($.props.context.threadId), rows: {}, error: '' },
       scopedQuery: '',
-      prefixes: false,
       pageTitle: '',
       loading: query.trim() !== '',
       error: $.props.error,
@@ -499,16 +513,18 @@ export const PaletteNoDeps = PaletteDef.make({
   update: {
     // A typed `t:` or `>` opens that tab and leaves the rest in the field, as DSH's prefixes and VS Code's `>` do.
     Typed: ($, { value }) => {
+      // `?` lists the prefixes in Everything, from any tab: nothing to search for.
+      if (value.trim() === PaletteScopes.help) return $.evolve({ query: value, scope: everything, active: '', loading: false, error: '' })
       const prefixed = PaletteScopes.prefixed(value, $.model.scoped.scopes)
       const query = prefixed?.rest ?? value
-      const typed = $.evolve({ query, scope: prefixed?.scope ?? $.model.scope, active: '', loading: query.trim() !== '', error: '', prefixes: false })
+      const typed = $.evolve({ query, scope: prefixed?.scope ?? $.model.scope, active: '', loading: query.trim() !== '', error: '' })
       const rows = rowReads(typed.model, $.props.context)
       return typed.evolve({ asked: rows.asked }).run(...rows.commands, ReadScopes.make({ query: query.trim(), threadId: $.props.context.threadId }))
     },
-    ScopeChosen: ($, { scope }) => $.evolve({ scope, active: '', prefixes: false }).run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused())),
-    PrefixesToggled: $ => $.evolve({ prefixes: !$.model.prefixes }),
+    ScopeChosen: ($, { scope }) => $.evolve({ scope, active: '' }).run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused())),
+    PrefixPicked: ($, { prefix }) => $.run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Typed({ value: prefix }))),
     PageOpened: ($, { page, title }) =>
-      $.evolve({ scope: page, pageTitle: title, query: '', active: '', prefixes: false }).run(
+      $.evolve({ scope: page, pageTitle: title, query: '', active: '' }).run(
         ReadScopes.make({ query: '', threadId: $.props.context.threadId }),
         HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()),
       ),
@@ -518,8 +534,14 @@ export const PaletteNoDeps = PaletteDef.make({
     Ran: ($, { command }) => $.emit(PaletteEvents.Ran({ command })),
     Closed: $ => $.emit(PaletteEvents.Closed()),
     // A tab whose plugin went off while the palette was open falls back to Everything.
-    ScopesFound: ($, { query, read }) =>
-      $.evolve({
+    ScopesFound: ($, { query, read }) => {
+      // A prefix seeded (`page.palette.open` with `t:`) or typed before the first read names its tab once the scopes are known.
+      const seeded = $.model.scope === everything ? PaletteScopes.prefixed($.model.query, read.scopes) : null
+      if (seeded !== null)
+        return $.evolve({ scoped: read, scope: seeded.scope, query: seeded.rest, active: '', loading: seeded.rest.trim() !== '' }).run(
+          ReadScopes.make({ query: seeded.rest.trim(), threadId: $.props.context.threadId }),
+        )
+      return $.evolve({
         scoped: read,
         scopedQuery: query,
         loading: false,
@@ -532,7 +554,8 @@ export const PaletteNoDeps = PaletteDef.make({
           read.scopes.some(scope => scope.id === $.model.scope)
             ? $.model.scope
             : everything,
-      }),
+      })
+    },
     ToolsLoaded: ($, { tools }) => $.evolve({ tools }),
     ActionsLoaded: $ => {
       const ready = $.evolve({ actionsReady: true })
@@ -579,8 +602,10 @@ export const PaletteNoDeps = PaletteDef.make({
     // DSH's Ask DSH: the query becomes a new thread's first message, in its box for the person to send.
     const ask = PaletteMessage.Ran({ command: { id: 'page.thread.new', input: { draft: model.query.trim() } } })
     /** A row runs its command, or opens its nested page (Linear's `Change theme…`). */
-    const chose = (row: BoundPaletteRow) =>
-      row.opens === undefined ? PaletteMessage.Ran({ command: row.command }) : PaletteMessage.PageOpened({ page: row.opens, title: row.label })
+    const chose = (row: BoundPaletteRow) => {
+      if (row.fills !== undefined) return PaletteMessage.PrefixPicked({ prefix: row.fills })
+      return row.opens === undefined ? PaletteMessage.Ran({ command: row.command }) : PaletteMessage.PageOpened({ page: row.opens, title: row.label })
+    }
     const ranOf = (key: string) => {
       const row = rows.find(candidate => candidate.key === key)
       return row === undefined ? undefined : chose(row)
@@ -644,7 +669,7 @@ export const PaletteNoDeps = PaletteDef.make({
           h.span
             .class(styles.lines)
             .children(labelView(row.label), ...(row.description === '' ? [] : [h.span.class(classes(styles.description, truncate)).children(row.description)])),
-          ...keysView(shortcut),
+          ...(row.fills === undefined ? keysView(shortcut) : [h.kbd.class(styles.key).children(row.fills)]),
           ...(row.opens === undefined ? [] : [h.span.class(styles.chevron).attr('aria-hidden', 'true').children('›')]),
         )
     }
@@ -685,8 +710,8 @@ export const PaletteNoDeps = PaletteDef.make({
       return id.startsWith('page:') ? 'page' : id.replace(/[^A-Za-z0-9_-]/gu, '-')
     }
 
-    /** DSH's tabs over the rows: Everything, then each scope a plugin contributes, in its rank order. */
-    const tab = (id: string, title: string) =>
+    /** DSH's tabs over the rows: Everything, then each scope a plugin contributes, in its rank order, with its prefix. */
+    const tab = (id: string, title: string, prefix?: string) =>
       h.button
         .key(`tab:${id}`)
         .attr('type', 'button')
@@ -696,7 +721,7 @@ export const PaletteNoDeps = PaletteDef.make({
         .attr('aria-controls', 'palette-list')
         .class(styles.tab)
         .on('click', PaletteMessage.ScopeChosen({ scope: id }))
-        .children(title)
+        .children(title, ...(prefix === undefined ? [] : [h.span.class(styles.tabPrefix).attr('aria-hidden', 'true').children(prefix)]))
 
     const tabsView = () =>
       h.div.class(styles.tabsRow).children(
@@ -706,30 +731,35 @@ export const PaletteNoDeps = PaletteDef.make({
           .class(styles.tabs)
           .children(
             tab(everything, 'Everything'),
-            ...scopes.map(scope => tab(scope.id, scope.title)),
-            ...(model.scope === commandsOnly ? [tab(commandsOnly, 'Commands')] : []),
+            ...scopes.map(scope => tab(scope.id, scope.title, scope.prefix === undefined ? undefined : `${scope.prefix}:`)),
+            ...(model.scope === commandsOnly ? [tab(commandsOnly, 'Commands', commandsOnly)] : []),
             ...(model.scope.startsWith('page:') ? [tab(model.scope, model.pageTitle)] : []),
           ),
         h.button
           .attr('type', 'button')
           .attr('id', 'palette-prefixes')
           .class(styles.prefixesButton)
-          .attr('aria-expanded', model.prefixes ? 'true' : 'false')
-          .attr('aria-controls', 'palette-prefix-list')
-          .on('click', PaletteMessage.PrefixesToggled())
+          .attr('aria-expanded', typed === PaletteScopes.help ? 'true' : 'false')
+          .attr('aria-controls', 'palette-list')
+          .on('click', PaletteMessage.PrefixPicked({ prefix: PaletteScopes.help }))
           .children(h.kbd.class(styles.key).children('?'), h.span.class(styles.hideOnPhone).children('Prefixes')),
       )
 
-    /** What each prefix opens, typed at the start of the field: the scopes' own letters, and `>` for the commands. */
-    const prefixesView = () =>
-      h.dl
-        .attr('id', 'palette-prefix-list')
-        .class(styles.prefixList)
+    /** The empty palette's one line of prefixes (VS Code's Quick Open hint, DSH's prefix line): a press types one. */
+    const prefixHintView = () =>
+      h.div
+        .attr('id', 'palette-prefix-hint')
+        .class(styles.prefixHint)
         .children(
-          ...[
-            { prefix: '>', title: 'Commands' },
-            ...scopes.flatMap(scope => (scope.prefix === undefined ? [] : [{ prefix: `${scope.prefix}:`, title: scope.title }])),
-          ].flatMap(entry => [h.dt.children(h.kbd.class(styles.key).children(entry.prefix)), h.dd.class(styles.prefixTitle).children(entry.title)]),
+          ...PaletteScopes.prefixes(scopes).map(entry =>
+            h.button
+              .key(`hint:${entry.prefix}`)
+              .attr('type', 'button')
+              .attr('aria-label', `${entry.title}: type ${entry.prefix}`)
+              .class(styles.prefixPick)
+              .on('click', PaletteMessage.PrefixPicked({ prefix: entry.prefix }))
+              .children(h.kbd.class(styles.key).children(entry.prefix), h.span.class(styles.hideOnPhone).children(entry.title)),
+          ),
         )
 
     /** The keys this list answers, as DSH's footer names them. */
@@ -889,7 +919,7 @@ export const PaletteNoDeps = PaletteDef.make({
         ),
         ...(model.form !== null && chosen !== undefined
           ? [formView(model.form, chosen)]
-          : [tabsView(), ...(model.prefixes ? [prefixesView()] : []), listView()]),
+          : [tabsView(), listView(), ...(model.query === '' && model.scope === everything ? [prefixHintView()] : [])]),
         model.error === ''
           ? h.p.attr('id', 'palette-error').children('')
           : h.p.attr('id', 'palette-error').class(inlineError).attr('role', 'alert').children(model.error),

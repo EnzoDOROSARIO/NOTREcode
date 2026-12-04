@@ -100,6 +100,8 @@ export interface PaletteRow {
   readonly state?: string
   /** The nested page this row opens instead of running (`page:<action>`), as Linear's `Change theme…`. */
   readonly opens?: string
+  /** What a pick types into the field instead of running: a prefix row's `t:`, as VS Code's `?` list fills its prefix. */
+  readonly fills?: string
 }
 
 /** The palette's seed: opening it, or reseeding the open one. Its rows are `palette-rows.ts`, in the palette's own chunk. */

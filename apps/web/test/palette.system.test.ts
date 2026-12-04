@@ -67,6 +67,18 @@ describe('web: the command palette is an Effect UI body the shell opens', () => 
             yield* pressKey(page, 'Backspace')
             yield* seeAttached(page, '#palette-tab-everything[aria-selected="true"]')
 
+            // VS Code's `?`: every prefix the scopes contribute, and `>`, as rows; the empty field names them on one line.
+            yield* seeAttached(page, '#palette-prefix-hint')
+            yield* Effect.promise(() => page.keyboard.type('?'))
+            yield* seeAttached(page, '#palette-list [data-value="prefix:t"]')
+            yield* seeAttached(page, '#palette-list [data-value="prefix:>"]')
+            yield* shoot('05-prefixes')
+            yield* Effect.promise(() => page.locator('#palette-list [data-value="prefix:t"]').click())
+            yield* seeAttached(page, '#palette-tab-threads-threads[aria-selected="true"]')
+            yield* waitFocused(page, 'palette-input')
+            yield* pressKey(page, 'Backspace')
+            yield* seeAttached(page, '#palette-tab-everything[aria-selected="true"]')
+
             // Escape closes it and the composer it was opened from has the focus again.
             yield* pressKey(page, 'Escape')
             yield* Effect.promise(() => page.locator('#palette-layer').waitFor({ state: 'detached', timeout: 5_000 }))
