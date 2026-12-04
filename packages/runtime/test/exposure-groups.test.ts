@@ -143,6 +143,7 @@ describe('exposure groups the web UI depends on', () => {
  * keeps the coverage they had under `apps/web/src`. The other `src/ui/` islands are not scanned yet (audit row 21).
  */
 const movedIslands: ReadonlyArray<string> = [
+  'plugins/activity/src/ui/activity.ts',
   'plugins/backlog/src/ui/board.ts',
   'plugins/checkpoints/src/ui/checkpoints.ts',
   'plugins/inbox/src/ui/notifications.ts',
@@ -158,6 +159,7 @@ const movedIslands: ReadonlyArray<string> = [
   'plugins/sessions/src/ui/past-sessions.ts',
   'plugins/side-chat/src/ui/side-chat.ts',
   'plugins/skills/src/ui/skills.ts',
+  'plugins/team/src/ui/team.ts',
   'plugins/tools-core/src/ui/approval-mode.ts',
   'plugins/triggers/src/ui/triggers.ts',
   'plugins/web-app/src/ui/access-requests.ts',

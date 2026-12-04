@@ -1,7 +1,6 @@
 import type { IslandParams } from '@maocode/web-plugin'
 import type { Registry } from '@maocode/docklayout/ui/body'
 import { documentVersion, type Layout, type LayoutDocument, type Panel } from '@maocode/docklayout/tree'
-import { Struct } from 'effect'
 import { islands } from '../effect-ui/islands.ts'
 import { iconMasks } from '../icons.ts'
 import type { KernelClient } from '../kernel-client.ts'
@@ -104,10 +103,9 @@ const registerShellKinds = (registry: ShellRegistry): void => {
       id: entry.id,
       title: entry.label,
       icon: entry.icon,
-      multiple: entry.params !== undefined,
+      multiple: false,
       // Each island draws per panel (`shell-view.ts` keys it by the panel), so a ⌘-drag may open a second one.
       copies: true,
-      ...Struct.pick(entry, ['params', 'opensIn', 'paletteLabel', 'badge']),
     })
   }
 }

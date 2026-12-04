@@ -1,4 +1,6 @@
 import { KeyIdentities, LocalInstallation } from '@maocode/federation'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { teamPanel } from './ui-metadata.ts'
 import { makeRedactor } from '@maocode/federation/redaction'
 import {
   FederatedRequest,
@@ -1256,6 +1258,7 @@ export const teamPlugin = definePlugin({
       })
 
     return [
+      contributeUi({ plugin: 'team', entries: [teamPanel] }),
       contribute(teamCreate).impl({ name: 'roster', strength: 'default', run: create }),
       contribute(teamInvite).impl({ name: 'roster', strength: 'default', run: invite }),
       contribute(teamJoin).impl({ name: 'roster', strength: 'default', run: join }),

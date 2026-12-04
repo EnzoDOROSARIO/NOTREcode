@@ -4,7 +4,6 @@ import { Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
 import { LayoutMessage } from '@maocode/docklayout'
 import { Effect, Layer, Queue, Schema } from 'effect'
-import { webBuiltins } from '../src/server/profile.ts'
 import { IslandEvents, IslandParams, mountIsland } from '../src/web/effect-ui/island.ts'
 import type { IslandEntry } from '../src/web/effect-ui/islands.ts'
 import { islands } from '../src/web/effect-ui/islands.ts'
@@ -42,19 +41,16 @@ const FakeIsland = Html.component({ name: 'FakeIsland', model: Schema.Struct({ t
   })
   .pipe(Component.provide([ReadParams.layer]))
 
-const entry = (id: string, label: string, place: IslandEntry['place'], params?: ReadonlyArray<string>, onLoad: () => void = () => undefined): IslandEntry => {
-  const base = {
-    id,
-    label,
-    icon: '',
-    place,
-    load: () => {
-      onLoad()
-      return Promise.resolve({ component: FakeIsland, events: IslandEvents })
-    },
-  }
-  return params === undefined ? base : { ...base, params }
-}
+const entry = (id: string, label: string, place: IslandEntry['place'], onLoad: () => void = () => undefined): IslandEntry => ({
+  id,
+  label,
+  icon: '',
+  place,
+  load: () => {
+    onLoad()
+    return Promise.resolve({ component: FakeIsland, events: IslandEvents })
+  },
+})
 
 const everything = {
   query: '',
@@ -79,8 +75,8 @@ const withThread = (threadId: string) => {
 }
 
 describe('islands registry', () => {
-  it('gives each island one palette row, whose panel row opens that kind with the focused thread', () => {
-    const [panelRow] = islandActions([entry('fake-panel', 'Fake panel', 'panel', ['threadId'])])
+  it('gives each island one palette row, whose panel row opens that kind', () => {
+    const [panelRow] = islandActions([entry('fake-panel', 'Fake panel', 'panel')])
     assert.isDefined(panelRow)
     if (panelRow === undefined) return
     assert.deepStrictEqual(
@@ -88,7 +84,7 @@ describe('islands registry', () => {
       ['Open Fake panel'],
     )
     assert.deepStrictEqual(panelRow.run({ m: ShellMessage, model: withThread('t1'), correlationId: '', input: {} }), [
-      ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'fake-panel', params: { threadId: 't1' } }) }),
+      ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'fake-panel', params: {} }) }),
     ])
   })
 
@@ -106,33 +102,11 @@ describe('islands registry', () => {
     ])
   })
 
-  /**
-   * The plugin whose operations each built-in view calls, pinned here: the palette leaves a view's row out while its
-   * plugin is off (`shell-actions.ts` `pluginOff`), so the id must be the one `plugins.list` reports: the built-in
-   * catalog's id, which can differ from the package that ships it (`plugins/workspace-jj` is served as `workspace`). A
-   * view the core always answers carries none.
-   */
-  const viewPlugins = {
-    activity: 'activity',
-    team: 'team',
-  } satisfies Record<string, string>
-
-  /** The views the core answers whatever is installed: their row and their action never wait on a plugin's switch. */
-  const coreViews: ReadonlyArray<string> = ['health', 'backup', 'discover']
-
-  it('names the plugin behind each view, and none for a view the core always answers', () => {
+  it('lists only views the core answers: a plugin’s view is its plugin’s own panel kind or Settings section', () => {
     assert.deepStrictEqual(
-      Object.fromEntries(islands.flatMap(each => (each.plugin === undefined ? [] : [[each.id, each.plugin]]))),
-      viewPlugins,
-      'set each entry’s plugin where the view calls one, and leave it off for the views the core answers',
+      islands.map(each => each.id),
+      ['health', 'backup', 'discover'],
     )
-    for (const id of coreViews) assert.isUndefined(islands.find(each => each.id === id)?.plugin, id)
-  })
-
-  it('names each view’s plugin by the id the web app’s built-in catalog serves, which is what plugins.list reports', () => {
-    const served = new Set(webBuiltins({ scriptedTurns: undefined, project: null, coreTools: false }).map(entry => entry.id))
-    for (const [id, plugin] of Object.entries(viewPlugins))
-      assert.isTrue(served.has(plugin), `the ${id} view names the ${plugin} plugin, which the web app's built-ins do not list`)
   })
 
   it('opens a plugin’s per-thread panel kind on the focused thread, as a built-in island did', () => {
@@ -154,14 +128,14 @@ describe('islands registry', () => {
 
   it('registers a panel kind per panel island: one without params opens once, a settings one none', () => {
     const registry = shellRegistry()
-    assert.strictEqual(registry.kind('activity')?.title, 'Activity')
+    assert.strictEqual(registry.kind('discover')?.title, 'Discover')
     assert.strictEqual(registry.kind('discover')?.multiple, false, 'a view without params opens once')
     assert.isUndefined(registry.kind('health'), 'a Settings island is a tab, not a kind')
   })
 
   it('loads an island’s component on its first draw, not when the shell names it', () => {
     let loads = 0
-    const fake = entry('fake-panel', 'Fake panel', 'panel', ['threadId'], () => loads++)
+    const fake = entry('fake-panel', 'Fake panel', 'panel', () => loads++)
     const first = islandChild(fake, { threadId: 't1' })
     assert.strictEqual(loads, 0, 'naming the child loads nothing')
     assert.strictEqual(islandChild(fake, { threadId: 't1' }), first, 'one child per entry and params, kept between draws')

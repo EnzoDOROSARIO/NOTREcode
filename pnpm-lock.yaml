@@ -2102,12 +2102,27 @@ importers:
 
   plugins/activity:
     dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5))(effect@4.1.5)
       '@maocode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@maocode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -2126,6 +2141,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/advisor:
     dependencies:
@@ -3419,6 +3437,9 @@ importers:
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/code-intel:
     dependencies:
@@ -4673,6 +4694,9 @@ importers:
       '@maocode/web-app':
         specifier: workspace:*
         version: link:../web-app
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/keep-awake:
     dependencies:
@@ -4959,6 +4983,9 @@ importers:
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/models:
     dependencies:
@@ -5453,9 +5480,6 @@ importers:
       '@maocode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
-      '@maocode/config':
-        specifier: workspace:*
-        version: link:../config
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design
@@ -6235,6 +6259,9 @@ importers:
       '@maocode/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/share-links:
     dependencies:
@@ -6341,6 +6368,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/skills:
     dependencies:
@@ -6386,6 +6416,9 @@ importers:
       '@maocode/skills':
         specifier: workspace:*
         version: link:..
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/spaces:
     dependencies:
@@ -6599,9 +6632,18 @@ importers:
 
   plugins/team:
     dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5))(effect@4.1.5)
       '@maocode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@maocode/federation':
         specifier: workspace:*
         version: link:../federation
@@ -6620,6 +6662,9 @@ importers:
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
       '@maocode/workspace-jj':
         specifier: workspace:*
         version: link:../workspace-jj
@@ -6674,6 +6719,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/thread-notify:
     dependencies:
@@ -6906,6 +6954,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.5
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/triggers:
     dependencies:
@@ -6972,6 +7023,9 @@ importers:
       '@maocode/triggers':
         specifier: workspace:*
         version: link:..
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/tui-mcp:
     dependencies:
@@ -7137,6 +7191,9 @@ importers:
       '@maocode/web-app':
         specifier: workspace:*
         version: link:..
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/web-tools:
     dependencies:

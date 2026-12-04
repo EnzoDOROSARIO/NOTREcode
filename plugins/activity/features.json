@@ -52,12 +52,12 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "apps/web/test/activity.effect.test.ts",
+          "file": "plugins/activity/test/activity-ui.effect.test.ts",
           "test": "scene: one row per entry, and a tap opens its detail and the command that digs in"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/activity.effect.test.ts",
+          "file": "plugins/activity/test/activity-ui.effect.test.ts",
           "test": "two panels keep their own filters: changing one leaves the other’s alone"
         },
         {

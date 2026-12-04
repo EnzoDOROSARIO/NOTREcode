@@ -19,6 +19,7 @@
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
   }
 }

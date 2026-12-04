@@ -8,6 +8,7 @@
     "@effect/vitest": "catalog:",
     "@maocode/activity": "workspace:*",
     "@maocode/kernel": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
   }
 }

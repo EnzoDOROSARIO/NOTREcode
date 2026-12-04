@@ -9,16 +9,21 @@
     "./contracts": "./src/contracts.ts",
     "./repo-key": "./src/repo-key.ts",
     "./settings": "./src/settings.ts",
-    "./tui/team": "./src/tui/team.ts"
+    "./tui/team": "./src/tui/team.ts",
+    "./ui/team": "./src/ui/team.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/federation": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage": "workspace:*",
     "@maocode/threads": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",
     "effect": "catalog:"
   },

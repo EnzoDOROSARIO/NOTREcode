@@ -95,7 +95,7 @@ const drawn = {
   activity: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('../src/web/views/islands/activity-component.ts'))
+        const module = yield* loading(() => import('@maocode/activity/ui/activity'))
         yield* mountIsland({ component: module.Activity, events: module.ActivityEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },

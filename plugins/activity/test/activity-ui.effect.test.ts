@@ -2,10 +2,9 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { ActivityEntry, KindReport } from '@maocode/activity/contracts'
+import type { ActivityEntry, KindReport } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { PageUrl } from '../src/web/url-state.ts'
-import { ActivityMessage, ActivityNoDeps, LoadActivity } from '../src/web/views/islands/activity-component.ts'
+import { ActivityMessage, ActivityNoDeps, LoadActivity } from '../src/ui/activity.ts'
 
 /**
  * The Activity panel (`plans/activity-log.md`, chunk D): one newest-first timeline over `activity.list`, one row per
@@ -52,12 +51,12 @@ describe('Activity on Effect UI', () => {
   it.effect('scene: a failed read offers one Retry that asks again with the same window, level and kinds', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ActivityNoDeps, {})
-      const url = PageUrl.read()
+      const url = new URLSearchParams(globalThis.location.search)
       s.resolve(LoadActivity, ActivityMessage.Failed({ message: 'ActivityStoreError: database is locked' }))
         .expect(Locator.attr('id', 'activity-retry'))
         .toHaveCount(1)
         .click(Locator.attr('id', 'activity-retry'))
-        .expectExact(LoadActivity.make({ since: url.activitySince, level: url.activityLevel, kinds: [] }))
+        .expectExact(LoadActivity.make({ since: url.get('p.activity.since') ?? '', level: url.get('p.activity.level') ?? '', kinds: [] }))
         .expect(HtmlLocator.role('alert'))
         .toBeAbsent()
         .resolve(LoadActivity, loaded([], [runReport]))

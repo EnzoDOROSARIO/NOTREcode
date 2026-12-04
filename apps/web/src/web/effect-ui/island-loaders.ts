@@ -15,8 +15,6 @@ type IslandLoad = () => Promise<IslandModule<IslandEvents, KernelClient | Island
 const loaders = {
   health: () => import('../views/islands/health-component.ts').then(module => ({ component: module.Health, events: module.HealthEvents })),
   backup: () => import('../views/islands/backup-component.ts').then(module => ({ component: module.Backup, events: module.BackupEvents })),
-  activity: () => import('../views/islands/activity-component.ts').then(module => ({ component: module.Activity, events: module.ActivityEvents })),
-  team: () => import('../views/islands/team-component.ts').then(module => ({ component: module.Team, events: module.TeamEvents })),
   discover: () => import('../views/discover-component.ts'),
 } as const satisfies Readonly<Record<string, IslandLoad>>
 

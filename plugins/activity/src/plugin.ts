@@ -1,4 +1,6 @@
 import { CallerGrant, CallerOwner, contribute, definePlugin, Kernel } from '@maocode/kernel'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { activityPanel } from './ui-metadata.ts'
 import { Clock, Effect, Option } from 'effect'
 import {
   type ActivityEntry,
@@ -158,6 +160,9 @@ export const activityPlugin = (options: ActivityOptions = {}) =>
           }
         }).pipe(Effect.withSpan('activity list', { attributes: { kinds: (input.kinds ?? configured).length } }))
 
-      return [contribute(activityList).impl({ name: 'fan-out', strength: 'default', run: list })]
+      return [
+        contributeUi({ plugin: 'activity', entries: [activityPanel] }),
+        contribute(activityList).impl({ name: 'fan-out', strength: 'default', run: list }),
+      ]
     }),
   })

@@ -278,23 +278,29 @@ const openPanel = (call: ActionCall, kind: PanelOpening, given: JsonObject): Rea
   return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel(to === undefined ? { kind: kind.id, params } : { kind: kind.id, params, to }) })]
 }
 
-const islandOpening = (entry: IslandEntry): PanelOpening => ({ id: entry.id, title: entry.label, params: entry.params, opensIn: entry.opensIn })
+const islandOpening = (entry: IslandEntry): PanelOpening => ({ id: entry.id, title: entry.label })
+
+/** Something a plugin owns, named for the person: a page action or a plugin's Settings section. */
+interface PluginOwned {
+  readonly label: string
+  readonly plugin?: string | undefined
+}
 
 /**
- * Whether the plugin a view calls is off: `plugins.list` answered, and it does not name it. A view the core answers has no
- * plugin, and nothing is off before `plugins.list` has answered — a slow one must not blank the palette.
+ * Whether the plugin a view calls is off: `plugins.list` answered, and it does not name it. Nothing is off before
+ * `plugins.list` has answered — a slow one must not blank the palette.
  */
-const pluginOff = (entry: Pick<IslandEntry, 'plugin'>, state: { readonly enabledPlugins: ReadonlyArray<string>; readonly pluginsLoaded: boolean }): boolean =>
+const pluginOff = (entry: Pick<PluginOwned, 'plugin'>, state: { readonly enabledPlugins: ReadonlyArray<string>; readonly pluginsLoaded: boolean }): boolean =>
   entry.plugin !== undefined && state.pluginsLoaded && !state.enabledPlugins.includes(entry.plugin)
 
 /** Why a view whose plugin is off refuses, in the same string shape the Processes opener returns: the way back, named. */
-const refusal = (entry: Pick<IslandEntry, 'label' | 'plugin'>): string =>
+const refusal = (entry: PluginOwned): string =>
   `${entry.label} is off: turn on the ${entry.plugin} plugin in Settings › Plugins, or run mao plugins enable ${entry.plugin}.`
 
 /**
- * One action per registered island: its panel opens in the layout (the layout keeps the tab), its Settings section opens
- * the Settings dialog on the island's own tab. Injected `entries` because a test builds its own example, `islands` in the
- * app.
+ * One action per registered core island: its panel opens in the layout (the layout keeps the tab), its Settings section
+ * opens the Settings dialog on the island's own tab. The core answers each, so no plugin switch hides one. Injected
+ * `entries` because a test builds its own example, `islands` in the app.
  */
 export const islandActions = (entries: ReadonlyArray<IslandEntry>): ReadonlyArray<ShellAction> =>
   entries.map(entry =>
@@ -302,33 +308,23 @@ export const islandActions = (entries: ReadonlyArray<IslandEntry>): ReadonlyArra
       ? action({
           name: `island.${entry.id}`,
           title: `Open ${entry.label}`,
-          description:
-            entry.opensIn === undefined
-              ? `Opens the ${entry.label} panel: its own view, which splits, moves and docks like any other tab.`
-              : `Opens the ${entry.label} panel where it belongs (the side chat opens in the right dock), leaving the current panel in place.`,
+          description: `Opens the ${entry.label} panel: its own view, which splits, moves and docks like any other tab.`,
           input: noInput,
-          run: call => (pluginOff(entry, call.model) ? refusal(entry) : openPanel(call, islandOpening(entry), {})),
-          palette: query =>
-            pluginOff(entry, query) || (showsThread(entry) && query.threadId === '')
-              ? []
-              : [{ label: entry.paletteLabel ?? `Open ${entry.label}`, keywords: `${entry.id} panel view`, input: empty }],
+          run: call => openPanel(call, islandOpening(entry), {}),
+          palette: () => [{ label: `Open ${entry.label}`, keywords: `${entry.id} panel view`, input: empty }],
         })
       : action({
           name: `island.${entry.id}`,
           title: `Settings: ${entry.label}`,
           description: `Opens Settings on its ${entry.label} section.`,
           input: noInput,
-          run: call =>
-            pluginOff(entry, call.model)
-              ? refusal(entry)
-              : [
-                  call.m.OpenedSettings(),
-                  call.m.GotSettingsSectionsMessage({
-                    message: SettingsSectionsMessage.Opened({ value: `island:${entry.id}`, push: call.model.panels.phone }),
-                  }),
-                ],
-          palette: query =>
-            pluginOff(entry, query) ? [] : [{ label: `Settings: ${entry.label}`, keywords: `${entry.id} settings preferences`, input: empty, onQuery: true }],
+          run: call => [
+            call.m.OpenedSettings(),
+            call.m.GotSettingsSectionsMessage({
+              message: SettingsSectionsMessage.Opened({ value: `island:${entry.id}`, push: call.model.panels.phone }),
+            }),
+          ],
+          palette: () => [{ label: `Settings: ${entry.label}`, keywords: `${entry.id} settings preferences`, input: empty, onQuery: true }],
         }),
   )
 

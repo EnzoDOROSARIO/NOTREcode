@@ -11,9 +11,9 @@ import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPa
 import { LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps, LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/web/views/traces-component.ts'
-import { LoadTeam, TeamMessage, TeamNoDeps } from '../src/web/views/islands/team-component.ts'
+import { LoadTeam, TeamMessage, TeamNoDeps } from '@maocode/team/ui/team'
 import { LoadNotes, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '@maocode/memory/ui/memory'
-import { ActivityMessage, ActivityNoDeps, LoadActivity } from '../src/web/views/islands/activity-component.ts'
+import { ActivityMessage, ActivityNoDeps, LoadActivity } from '@maocode/activity/ui/activity'
 import { LoadSkills, SkillsMessage, SkillsNoDeps } from '@maocode/skills/ui/skills'
 
 /**
@@ -296,11 +296,11 @@ const team = (): Surface => {
   let readUrl = () => {}
   let chosen = () => ''
   return {
-    surface: 'Settings › Team',
+    surface: 'Team',
     // The team panel keeps its owner filter in its own parameter (`PluginUrl`, `p.team.owner`), not the page's.
     key: 'p.team.owner',
     pick: 'agent:reviewer',
-    placement: { _tag: 'section', value: 'island:team' },
+    placement: { _tag: 'page' },
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(TeamNoDeps, {})
@@ -393,10 +393,10 @@ const activity = (): Surface => {
   let readUrl = () => {}
   let chosen = () => ''
   return {
-    surface: 'Settings › Activity',
-    key: 'activitySince',
+    surface: 'Activity',
+    key: 'p.activity.since',
     pick: '2h',
-    placement: { _tag: 'section', value: 'island:activity' },
+    placement: { _tag: 'page' },
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(ActivityNoDeps, {})
@@ -408,10 +408,10 @@ const activity = (): Surface => {
         readUrl = () => {
           panel = panel.send(
             ActivityMessage.FilteredByUrl({
-              since: PageUrl.read().activitySince,
-              level: PageUrl.read().activityLevel,
-              kinds: [...PageUrl.read().activityKinds],
-              entry: PageUrl.read().activityEntry,
+              since: parameter('p.activity.since'),
+              level: parameter('p.activity.level'),
+              kinds: parameter('p.activity.kinds') === '' ? [] : parameter('p.activity.kinds').split(','),
+              entry: parameter('p.activity.entry'),
             }),
           )
           panel = panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))

@@ -96,24 +96,6 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     assert.include(settings, 'Open settings as a tab')
   })
 
-  it('refuses a view whose plugin is off, and opens it again once plugins.list names it', async () => {
-    const actions = (await Effect.runPromise(loadShellActions))()
-    const activity = actions.find(action => action.name === 'island.activity')
-    assert.isDefined(activity)
-    if (activity === undefined) return
-    const off: PaletteQuery = { ...everything, query: 'activity', pluginsLoaded: true, enabledPlugins: [] }
-    assert.deepStrictEqual(activity.palette(off), [], 'the row is gone while the plugin is off')
-    assert.strictEqual(
-      activity.run({ m: ShellMessage, model: { ...withThread('draft'), pluginsLoaded: true, enabledPlugins: [] }, input: {}, correlationId: '' }),
-      'Activity is off: turn on the activity plugin in Settings › Plugins, or run mao plugins enable activity.',
-    )
-    const on: PaletteQuery = { ...off, enabledPlugins: ['activity'] }
-    assert.deepStrictEqual(
-      activity.palette(on).map(row => row.label),
-      ['Open Activity'],
-    )
-  })
-
   it('every shell action is a palette row, or says why the palette leaves it out', () => {
     const listed = new Set(
       ['', 'theme', 'profile', 'tab', 'attach'].flatMap(query =>

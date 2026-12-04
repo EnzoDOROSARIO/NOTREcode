@@ -2,10 +2,9 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { TeamComment, TeamFeedProblem, TeamFeedRow, TeamMember, TeamView } from '@maocode/team/contracts'
+import type { TeamComment, TeamFeedProblem, TeamFeedRow, TeamMember, TeamView } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { IslandEvents } from '../src/web/effect-ui/island.ts'
-import { PageUrl } from '../src/web/url-state.ts'
+import { IslandEvents } from '@maocode/web-plugin'
 import {
   AskRemoveMember,
   Comment,
@@ -19,7 +18,7 @@ import {
   SetRole,
   TeamMessage,
   TeamNoDeps,
-} from '../src/web/views/islands/team-component.ts'
+} from '../src/ui/team.ts'
 
 /**
  * The Team panel (`plans/team-space.md`, chunk E): the signed roster with its roles, the feed of teammates' visible
@@ -129,7 +128,7 @@ const button = (name: string) => HtmlLocator.role('button', { name })
 /** The address this page is served from: an invite link carries it as the owner's `at`, and `team.join` calls it. */
 const served = () => globalThis.location.origin
 /** One parameter of the address bar, `null` when the URL does not carry it. */
-const parameter = (name: string) => new URLSearchParams(PageUrl.search()).get(name)
+const parameter = (name: string) => new URLSearchParams(globalThis.location.search).get(name)
 const inRow = (locator: Locator.Locator) => Locator.inside(Locator.attr('data-feed-row', thread), locator)
 const inMember = (name: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-member', did(name)), locator)
 

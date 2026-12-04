@@ -123,7 +123,7 @@ describe('the activity and trigger choices live in the address bar', () => {
             // The severity filter lands in the address bar, and a reload boots on it.
             yield* Effect.promise(() => page.locator('[data-filter-level="warn"]').click())
             yield* seeAttribute(page, '[data-filter-level="warn"]', 'aria-pressed', 'true')
-            assert.strictEqual(yield* param(page, 'activityLevel'), 'warn', `the level is in the address bar (${viewport.name})`)
+            assert.strictEqual(yield* param(page, 'p.activity.level'), 'warn', `the level is in the address bar (${viewport.name})`)
             yield* Effect.promise(() => page.reload())
             yield* seeAttached(page, '#connection[data-status="connected"]')
             yield* seeActivity(page)
@@ -133,7 +133,7 @@ describe('the activity and trigger choices live in the address bar', () => {
             // reload brings them back together. The window keeps the run the thread just made, so the row is there.
             yield* Effect.promise(() => page.locator('[data-filter-level=""]').click())
             yield* seeAttribute(page, '[data-filter-level=""]', 'aria-pressed', 'true')
-            assert.isNull(yield* param(page, 'activityLevel'), `every level means no parameter (${viewport.name})`)
+            assert.isNull(yield* param(page, 'p.activity.level'), `every level means no parameter (${viewport.name})`)
             const row = yield* Effect.promise(async () => {
               // Click the row by the id just read: a row that arrives meanwhile moves `first()` to another one.
               const id = await page.locator('#activity-list [data-activity-toggle]').first().getAttribute('data-activity-toggle')
@@ -141,7 +141,7 @@ describe('the activity and trigger choices live in the address bar', () => {
               return id
             })
             assert.isNotNull(row, 'a row carries its id')
-            assert.strictEqual(yield* param(page, 'activityEntry'), row, `the open row is in the address bar (${viewport.name})`)
+            assert.strictEqual(yield* param(page, 'p.activity.entry'), row, `the open row is in the address bar (${viewport.name})`)
             yield* Effect.promise(() => page.locator('[data-filter-since="30m"]').click())
             yield* seeAttribute(page, '[data-filter-since="30m"]', 'aria-pressed', 'true')
 
@@ -152,12 +152,12 @@ describe('the activity and trigger choices live in the address bar', () => {
             yield* seeAttribute(page, `[data-activity-toggle="${row}"]`, 'aria-expanded', 'true')
 
             // Back and Forward are the choices the address bar names, not this instance's leftover state.
-            yield* pushSearch(page, { activitySince: '7d' })
+            yield* pushSearch(page, { 'p.activity.since': '7d' })
             yield* Effect.promise(() => page.goBack())
             yield* seeAttribute(page, '[data-filter-since="30m"]', 'aria-pressed', 'true')
             yield* Effect.promise(() => page.goForward())
             yield* seeAttribute(page, '[data-filter-since="7d"]', 'aria-pressed', 'true')
-            assert.strictEqual(yield* param(page, 'activitySince'), '7d', `Forward names the window again (${viewport.name})`)
+            assert.strictEqual(yield* param(page, 'p.activity.since'), '7d', `Forward names the window again (${viewport.name})`)
           }
           assert.deepStrictEqual(pageErrors, [], 'the page reported no error')
         }),

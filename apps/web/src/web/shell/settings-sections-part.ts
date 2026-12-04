@@ -180,10 +180,6 @@ const islandSections = new Map<string, { readonly category: SettingsCategory; re
   ['health', { category: 'advanced', description: 'What works, what does not, and how to fix it.' }],
 ])
 
-/** Off is known only once `plugins.list` answered: until then every section is listed. */
-const isOn = (plugin: string | undefined, enabled: ReadonlyArray<string> | undefined) =>
-  plugin === undefined || enabled === undefined || enabled.includes(plugin)
-
 /**
  * Every section Settings can list now: the shell's own, the built-in islands while their plugin is on, each registered
  * `SettingsSection`, then a settings form for each plugin with settings and no section of its own. A registered section
@@ -192,14 +188,14 @@ const isOn = (plugin: string | undefined, enabled: ReadonlyArray<string> | undef
  */
 const allSections = (registry: ShellRegistry, index: SettingsIndex, enabled: ReadonlyArray<string> | undefined): ReadonlyArray<SettingsSection> => {
   const builtIn = islands.flatMap(entry => {
-    if (entry.place !== 'settings' || !isOn(entry.plugin, enabled)) return []
+    if (entry.place !== 'settings') return []
     const known = islandSections.get(entry.id)
     const section: SettingsSection = {
       value: `island:${entry.id}`,
       label: entry.label,
       group: 'harness',
       category: known?.category ?? 'advanced',
-      plugin: entry.plugin ?? '',
+      plugin: '',
       icon: entry.icon,
       keywords: entry.id,
       description: known?.description ?? '',

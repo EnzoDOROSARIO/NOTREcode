@@ -391,7 +391,13 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * with the lookup and the slot name left in the entry, measured 58 965 against 58 900 here and over budget on the
  * lander's machine, which reads about 40 B more; taking the whole island load out got the entry back to 58 832.
  */
-export const webBudgets = { entryGzipBytes: 58_900, initialGzipBytes: 362_000 } as const
+/*
+ * Entry 58 900 → 58 700 and initial 362 000 → 361 000 as the plugin views leave the page (audit finding 3, M8b: twenty
+ * built-in islands moved into their plugins, the island registry lost its plugin, params and badge fields, PageUrl its
+ * plugin-owned keys): 58 514 and 360 103 B gz measured with `node apps/web/src/bundle-size.ts` on this Mac (Node 24.11),
+ * leaving the lander's machine its usual margin.
+ */
+export const webBudgets = { entryGzipBytes: 58_700, initialGzipBytes: 361_000 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

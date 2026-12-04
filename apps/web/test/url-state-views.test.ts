@@ -12,8 +12,8 @@ import { LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-co
 import { LoadPluginDetail, LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/web/views/traces-component.ts'
-import { LoadTeam, TeamMessage, TeamNoDeps } from '../src/web/views/islands/team-component.ts'
-import { ActivityMessage, ActivityNoDeps, LoadActivity } from '../src/web/views/islands/activity-component.ts'
+import { LoadTeam, TeamMessage, TeamNoDeps } from '@maocode/team/ui/team'
+import { ActivityMessage, ActivityNoDeps, LoadActivity } from '@maocode/activity/ui/activity'
 
 /**
  * Every view that owns a shareable choice writes it to the address bar, through `PageUrl`: this drives each view's own
@@ -241,17 +241,17 @@ describe('a view writes the choice it owns to the URL', () => {
       panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
       panel.send(ActivityMessage.ClickedSince({ since: '2h' })).expectExact(LoadActivity.make({ since: '2h', level: '', kinds: [] }))
       panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
-      assert.include(search(), 'activitySince=2h')
+      assert.include(search(), 'p.activity.since=2h')
       panel.send(ActivityMessage.ClickedLevel({ level: 'error' })).expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: [] }))
       panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
       panel.send(ActivityMessage.ToggledKind({ kind: 'run' })).expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: ['run'] }))
       panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
-      assert.include(search(), 'activityKinds=run')
+      assert.include(search(), 'p.activity.kinds=run')
       panel.send(ActivityMessage.ClickedEntry({ id: 'run:r1' }))
-      assert.include(search(), 'activityEntry=run%3Ar1')
+      assert.include(search(), 'p.activity.entry=run%3Ar1')
 
       // Back: the address bar names the window and level before the kind chip, and the panel is those again.
-      globalThis.history.replaceState(null, '', '/?activitySince=2h&activityLevel=error')
+      globalThis.history.replaceState(null, '', '/?p.activity.since=2h&p.activity.level=error')
       panel
         .send(ActivityMessage.FilteredByUrl({ since: '2h', level: 'error', kinds: [], entry: '' }))
         .expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: [] }))
@@ -260,7 +260,7 @@ describe('a view writes the choice it owns to the URL', () => {
       assert.strictEqual(panel.model.expanded, '')
 
       // A reload boots on the URL it names: the window, the level, the kind set and the open entry.
-      globalThis.history.replaceState(null, '', '/?activitySince=7d&activityLevel=warn&activityKinds=run%2Chealth&activityEntry=run%3Ar1')
+      globalThis.history.replaceState(null, '', '/?p.activity.since=7d&p.activity.level=warn&p.activity.kinds=run%2Chealth&p.activity.entry=run%3Ar1')
       const reloaded = yield* Story.make(ActivityNoDeps, {})
       reloaded.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
       assert.strictEqual(reloaded.model.since, '7d')

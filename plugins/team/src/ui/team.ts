@@ -17,20 +17,20 @@ import {
   teamPromote,
   teamRemove,
   teamVisibility,
-} from '@maocode/team/contracts'
+} from '../contracts.ts'
 import { PluginUrl } from '@maocode/web-plugin/url'
 import { Effect, Layer, Schema, Stream } from 'effect'
-import { classes, phoneTargets, settingsNote } from '../../design/common.ts'
+import { classes, phoneTargets, settingsNote } from '@maocode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
-import { css } from '../../design/css.ts'
-import { IslandEvents } from '../../effect-ui/island.ts'
-import { describeError } from '../../errors.ts'
-import { KernelClient } from '../../kernel-client.ts'
+import { css } from '@maocode/design/css'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { describeError } from '@maocode/web-plugin/errors'
+import { KernelClient } from '@maocode/web-plugin/client'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
-import { buttonClasses } from '../../ui/button-classes.ts'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { copyText } from '@maocode/web-plugin/clipboard'
-import { PageUrl } from '../../url-state.ts'
+import { PluginUrlState } from '@maocode/web-plugin/url-state'
 
 /**
  * The Team panel (`plans/team-space.md`, chunk E): the signed roster with its roles, the threads of every teammate this
@@ -89,18 +89,22 @@ const parseLink = (text: string): { readonly url: string; readonly code: string 
  * and the teammate whose rows it keeps. They are the island's own, not the page's, so a Team panel never has to agree
  * with the page — or with another panel — on a page-global name.
  */
-const TeamUrlParams = PluginUrl.declare({ picked: Schema.String, owner: Schema.String })
+export const urlParams = PluginUrl.declare({ picked: Schema.String, owner: Schema.String })
 
 /** What the address bar carries for this panel: the team it shows and the owner whose rows it keeps, `''` for none. */
 const urlParamsOf = () => {
-  const carried = PluginUrl.read({ plugin: 'team', params: TeamUrlParams, search: PageUrl.search() })
+  const carried = PluginUrlState.current({ plugin: 'team', params: urlParams })
   return { picked: carried['picked'] ?? '', owner: carried['owner'] ?? '' }
 }
 
+/**
+ * The address this page is served from (`https://host:7340`), without a path: what a teammate calls this installation at,
+ * so an invite link can name it. `''` outside a browser, where there is no page to reach.
+ */
+const served = (): string => (typeof globalThis.location === 'undefined' ? '' : globalThis.location.origin)
+
 /** Writes the pick: a default is no parameter at all, so a link carries only what a person chose. */
-const writeUrl = (values: { readonly picked?: string; readonly owner?: string }): void => {
-  PageUrl.write(PluginUrl.patch({ plugin: 'team', values }))
-}
+const writeUrl = (values: { readonly picked?: string; readonly owner?: string }): void => PluginUrlState.write({ plugin: 'team', values })
 
 /**
  * The invite link a teammate pastes into "Join with a link": the team's id, the address this installation answers at
@@ -526,7 +530,7 @@ const teamView = TeamDef.fragment((h, model: TeamModel, team: TeamView) =>
           )
         : [],
       model.invite !== null && model.invite.team === team.signed.roster.team
-        ? inviteView(h, { link: inviteLink(model.invite, PageUrl.served()), expiresAt: model.invite.expiresAt })
+        ? inviteView(h, { link: inviteLink(model.invite, served()), expiresAt: model.invite.expiresAt })
         : [],
     ),
 )
@@ -746,7 +750,7 @@ export const TeamNoDeps = TeamDef.make({
   },
   subscriptions: () => [
     // Whose rows the feed shows is what a link carries, so Back and Forward are that choice again.
-    Subscription.make('teamUrl', PageUrl.changes.pipe(Stream.map(() => TeamMessage.FilteredByUrl({ owner: urlParamsOf().owner })))),
+    Subscription.make('teamUrl', PluginUrlState.changes.pipe(Stream.map(() => TeamMessage.FilteredByUrl({ owner: urlParamsOf().owner })))),
   ],
   view: (h, model) => {
     const teams = model.teams
@@ -871,3 +875,5 @@ export const Team = TeamNoDeps.pipe(
     AskRemoveMember.layer.pipe(Layer.provide(PageDialog.layer)),
   ]),
 )
+
+export default { component: Team, events: TeamEvents, urlParams: urlParams } satisfies IslandModule

@@ -175,6 +175,7 @@ const sourceDirectories: ReadonlyArray<string> = [
   'src',
   '../../plugins/agent-browser/src/ui',
   // The page's own views, moved into the plugins they show (`plans/work/web-ui-ownership-audit.md` B1).
+  '../../plugins/activity/src/ui',
   '../../plugins/checkpoints/src/ui',
   '../../plugins/instructions/src/ui',
   '../../plugins/invites/src/ui',
@@ -188,6 +189,7 @@ const sourceDirectories: ReadonlyArray<string> = [
   '../../plugins/sessions/src/ui',
   '../../plugins/side-chat/src/ui',
   '../../plugins/skills/src/ui',
+  '../../plugins/team/src/ui',
   '../../plugins/tools-core/src/ui',
   '../../plugins/triggers/src/ui',
 ]

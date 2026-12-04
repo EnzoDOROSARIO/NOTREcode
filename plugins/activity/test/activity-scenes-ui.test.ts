@@ -3,13 +3,13 @@ import { Component } from '@effect/ui'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { ActivityEntry, activityList, KindReport } from '@maocode/activity/contracts'
+import { ActivityEntry, activityList, KindReport } from '../src/contracts.ts'
 import { Effect, Exit, Layer, Option, Schema } from 'effect'
-import scenes from '../../../plugins/activity/ui/scenes.ts'
+import scenes from '../ui/scenes.ts'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
-import { KernelClient } from '../src/web/kernel-client.ts'
-import { ActivityMessage, ActivityNoDeps, LoadActivity } from '../src/web/views/islands/activity-component.ts'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { ActivityMessage, ActivityNoDeps, LoadActivity } from '../src/ui/activity.ts'
 
 /**
  * The Activity panel from its scenes (`plugins/activity/ui/scenes.ts`, plans/sandbox.md chunk A): the timeline the island

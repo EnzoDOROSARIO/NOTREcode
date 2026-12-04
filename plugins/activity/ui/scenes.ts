@@ -2,7 +2,7 @@ import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 import type { ActivityEntry, KindReport } from '../src/contracts.ts'
 
 /**
- * The Activity panel's scenes (`apps/web/src/web/views/islands/activity-component.ts`, plans/sandbox.md chunk A): nothing
+ * The Activity panel's scenes (`plugins/activity/src/ui/activity.ts`, plans/sandbox.md chunk A): nothing
  * in the window with every kind read, the read still in flight, a read that failed, and the timeline a person meets — one
  * row per kind, with the kind the caller may not read reported beside the rows. A scene answers `activity.list` with the
  * output it sends, so the browser showcase, the screenshot runner and the scene test all render the same rows through the

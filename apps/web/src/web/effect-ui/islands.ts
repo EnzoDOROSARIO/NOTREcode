@@ -1,4 +1,3 @@
-import type { PanelBadge, PanelPlacement } from '@maocode/runtime-contracts/ui'
 import { iconMasks } from '../icons.ts'
 import type { IslandEvents, IslandModule, IslandParams } from './island.ts'
 import type { IslandId } from './island-loaders.ts'
@@ -6,45 +5,25 @@ import type { KernelClient } from '../kernel-client.ts'
 
 /**
  * One island's load: the specifier table (`effect-ui/island-loaders.ts`) is a chunk of its own, fetched with the first
- * island a page opens, so the page carries each entry's id, label, icon and place but none of the twenty `import()`s.
+ * island a page opens, so the page carries each entry's id, label, icon and place but none of the `import()`s.
  */
 const islandLoader = (id: IslandId) => (): Promise<IslandModule<IslandEvents, KernelClient | IslandParams>> =>
   import('./island-loaders.ts').then(module => module.loadIsland(id))
 
 /**
- * The web views the shell opens by id (the Effect UI components `effect-ui/island-loaders.ts` loads): a view
- * hands its registry entry (id, label, where it opens, its params) to the shell once, and the shell gives it a palette
- * row, a panel kind in the layout, or a Settings tab. The component itself loads with the entry's `load`, never at boot
+ * The core's own web views the shell opens by id (the Effect UI components `effect-ui/island-loaders.ts` loads): a view
+ * hands its registry entry (id, label, where it opens) to the shell once, and the shell gives it a palette row, a panel
+ * kind in the layout, or a Settings tab. A plugin's view is its plugin's `PanelKind` or `SettingsSection` instead. The component itself loads with the entry's `load`, never at boot
  * (`plans/ui-parity.md` W0; `plans/30-effect-ui.md`).
  */
 export interface IslandEntry {
   /** The panel kind in the layout and the palette row's key; also the Settings tab's `island:<id>` value. */
   readonly id: string
   readonly label: string
-  /** The palette row's words, when they are not `Open <label>` (`Invite people to this thread`). */
-  readonly paletteLabel?: string
-  /**
-   * The plugin whose operations this view calls; while `plugins.list` says it is off, the palette leaves the row out and
-   * the action refuses. Omitted for a view the core always answers.
-   */
-  readonly plugin?: string
   /** The mask class drawing the entry's glyph (`iconMasks`). */
   readonly icon: string
   /** `settings` opens as its own Settings tab; `panel` opens in the layout, from the palette or `layout.open`. */
   readonly place: 'settings' | 'panel'
-  /**
-   * Where the panel opens (`PanelKind.opensIn`), when a plain tab in the focused group is not the place: the side chat
-   * opens in the right dock, so the thread it is about keeps its own panel.
-   */
-  readonly opensIn?: PanelPlacement
-  /**
-   * The panel params the view reads (`IslandParams`, `PanelKind.params`): `['threadId']` for a view of one thread,
-   * `undefined` for a view that needs none. A parameterized kind allows one instance per thread; an unparameterized one
-   * allows one.
-   */
-  readonly params?: ReadonlyArray<string>
-  /** How many things wait in the view (`PanelKind.badge`): the pill on its rail item, its tab and its launcher row. */
-  readonly badge?: PanelBadge
   readonly load: () => Promise<IslandModule<IslandEvents, KernelClient | IslandParams>>
 }
 
@@ -69,23 +48,6 @@ export const islands: ReadonlyArray<IslandEntry> = [
     icon: iconMasks.install,
     place: 'settings',
     load: islandLoader('backup'),
-  },
-  {
-    id: 'activity',
-    plugin: 'activity',
-    label: 'Activity',
-    icon: iconMasks.clock,
-    place: 'panel',
-    load: islandLoader('activity'),
-  },
-  {
-    id: 'team',
-    plugin: 'team',
-    label: 'Team',
-    icon: iconMasks.users,
-    place: 'panel',
-    // One roster and one feed for the installation: the panel needs no param, and two panels keep their own owner filter.
-    load: islandLoader('team'),
   },
   {
     id: 'discover',

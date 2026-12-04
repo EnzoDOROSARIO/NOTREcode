@@ -53,8 +53,6 @@ describe('command palette rows', () => {
         'action:run.interrupt',
         'action:thread.holds',
         'action:shortcuts.open',
-        'action:island.activity',
-        'action:island.team',
         'action:island.discover',
       ],
     )
@@ -73,12 +71,17 @@ describe('command palette rows', () => {
     assert.notInclude(labels(), 'Open Processes')
   })
 
-  it('leaves out a built-in view whose plugin plugins.list reports off, and lists it before plugins.list answers', () => {
+  it('leaves out a plugin’s Settings section while plugins.list reports its plugin off, and lists it before plugins.list answers', () => {
     const labels = (query: string, over: Partial<PaletteContext>) => rowsOf({ query, hits: [], context: { ...context, ...over } }).map(row => row.label)
-    assert.notInclude(labels('Open Activity', { pluginsLoaded: true, enabledPlugins: [] }), 'Open Activity')
-    assert.include(labels('Open Activity', { pluginsLoaded: true, enabledPlugins: ['activity'] }), 'Open Activity')
-    // A slow plugins.list must not blank the palette: until it answers, every row is listed.
-    assert.include(labels('Open Activity', { pluginsLoaded: false, enabledPlugins: [] }), 'Open Activity')
+    const remove = pageRegistry.registerSettingsSection({ plugin: 'memory', id: 'memory', title: 'Memory', group: 'harness' })
+    try {
+      assert.notInclude(labels('Settings: Memory', { pluginsLoaded: true, enabledPlugins: [] }), 'Settings: Memory')
+      assert.include(labels('Settings: Memory', { pluginsLoaded: true, enabledPlugins: ['memory'] }), 'Settings: Memory')
+      // A slow plugins.list must not blank the palette: until it answers, every row is listed.
+      assert.include(labels('Settings: Memory', { pluginsLoaded: false, enabledPlugins: [] }), 'Settings: Memory')
+    } finally {
+      remove()
+    }
     // A view the core always answers carries no plugin, so the switch never hides it.
     assert.include(labels('Settings: Health', { pluginsLoaded: true, enabledPlugins: [] }), 'Settings: Health')
   })
@@ -117,8 +120,6 @@ describe('command palette rows', () => {
         ['action:budget.resume:daily', 'Resume runs held by daily', { _tag: 'Page', name: 'budget.resume', input: { budgetId: 'daily' } }],
         ['action:thread.holds', 'Archive holds', { _tag: 'Page', name: 'thread.holds', input: {} }],
         ['action:shortcuts.open', 'Keyboard shortcuts', { _tag: 'Page', name: 'shortcuts.open', input: {} }],
-        ['action:island.activity', 'Open Activity', { _tag: 'Page', name: 'island.activity', input: {} }],
-        ['action:island.team', 'Open Team', { _tag: 'Page', name: 'island.team', input: {} }],
         ['action:island.discover', 'Open Discover', { _tag: 'Page', name: 'island.discover', input: {} }],
       ],
     )
@@ -194,9 +195,7 @@ describe('command palette rows', () => {
     assert.strictEqual(Palette.nextKey(rows, '', 1), 'action:thread.new')
     assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', 1), 'action:picker.open')
     assert.strictEqual(Palette.nextKey(rows, 'action:thread.holds', 1), 'action:shortcuts.open')
-    assert.strictEqual(Palette.nextKey(rows, 'action:shortcuts.open', 1), 'action:island.activity')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.activity', 1), 'action:island.team')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.team', 1), 'action:island.discover')
+    assert.strictEqual(Palette.nextKey(rows, 'action:shortcuts.open', 1), 'action:island.discover')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.discover', 1), 'action:thread.new')
     assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', -1), 'action:island.discover')
   })

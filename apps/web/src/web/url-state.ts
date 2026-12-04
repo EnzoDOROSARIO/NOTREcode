@@ -75,11 +75,6 @@ export interface PageUrlState {
   /** Settings › Traces' list, narrowed to what a person picked: a status, and the operation a trace started from. */
   readonly traceStatus: TraceStatus
   readonly traceOp: string
-  /** Settings › Activity: the window its chips name, the level, the kinds it asks for, and the entry it has open. */
-  readonly activitySince: string
-  readonly activityLevel: string
-  readonly activityKinds: ReadonlyArray<string>
-  readonly activityEntry: string
   readonly q: string
   readonly sort: ThreadSort
   readonly filter: ThreadFilter
@@ -105,10 +100,6 @@ const initial: PageUrlState = {
   trace: '',
   traceStatus: 'all',
   traceOp: '',
-  activitySince: '',
-  activityLevel: '',
-  activityKinds: [],
-  activityEntry: '',
   q: '',
   sort: 'recent',
   filter: 'all',
@@ -152,10 +143,6 @@ export class PageUrl {
       trace: raw(params, 'trace'),
       traceStatus: decoded(TraceStatus, raw(params, 'traceStatus'), initial.traceStatus),
       traceOp: raw(params, 'traceOp'),
-      activitySince: raw(params, 'activitySince'),
-      activityLevel: raw(params, 'activityLevel'),
-      activityKinds: raw(params, 'activityKinds') === '' ? [] : raw(params, 'activityKinds').split(','),
-      activityEntry: raw(params, 'activityEntry'),
       q: raw(params, 'q'),
       sort: decoded(ThreadSort, raw(params, 'sort'), initial.sort),
       filter: decoded(ThreadFilter, raw(params, 'filter'), initial.filter),
@@ -214,13 +201,5 @@ export class PageUrl {
   /** The address bar's search as it stands, for the plugin parameters this module does not decode itself. */
   static search(): string {
     return where()?.search ?? ''
-  }
-
-  /**
-   * The address this page is served from (`https://host:7340`), without a path: what a teammate calls this installation
-   * at, so an invite link can name it. `''` outside a browser, where there is no page to reach.
-   */
-  static served(): string {
-    return where()?.origin ?? ''
   }
 }
