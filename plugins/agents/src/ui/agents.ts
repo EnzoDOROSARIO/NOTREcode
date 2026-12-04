@@ -30,6 +30,7 @@ import {
   builtInHandle,
 } from '../contracts.ts'
 import { AgentTones, chromeMasks, glyphMasks } from './agent-glyphs.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Agents panel, ported from `@dshfiles/agents` (`agents-panel.tsx`, `agent-list.tsx`, `agent-editor-form.tsx`,
@@ -58,18 +59,6 @@ const handleFrom = (name: string): string => {
 
 /** `3/60`, `1,204/8,000`: what a field holds against its bound. */
 const counter = (length: number, max: number): string => `${length.toLocaleString('en-US')}/${max.toLocaleString('en-US')}`
-
-const plural = (count: number, word: string): string => `${String(count)} ${word}${count === 1 ? '' : 's'}`
-
-/** `now`, `5m ago`, `3h ago`, `23d ago`: the short age DSH writes beside a date. */
-const ago = (at: number, now: number): string => {
-  const minutes = Math.max(0, Math.floor((now - at) / 60_000))
-  if (minutes < 1) return 'now'
-  if (minutes < 60) return `${String(minutes)}m ago`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${String(hours)}h ago`
-  return `${String(Math.floor(hours / 24))}d ago`
-}
 
 /** The editor's fields as text, as the form holds them; `''` is a select's default. */
 const Draft = Schema.Struct({
@@ -311,7 +300,7 @@ export class AskRemove extends Command.Service<AskRemove>()('agents-panel/AskRem
         askPerson<AgentsMessage>(dialogs, {
           plugin: 'agents',
           title: `Remove @${handle}?`,
-          body: `Its settings and its list of ${plural(threads, 'thread')} are deleted. The threads themselves stay, and mentions of @${handle} stop reaching it.`,
+          body: `Its settings and its list of ${TextKit.plural({ count: threads, one: 'thread' })} are deleted. The threads themselves stay, and mentions of @${handle} stop reaching it.`,
           confirmLabel: 'Remove agent',
           tone: 'danger',
           yes: AgentsMessage.RemoveConfirmed({ handle }),
@@ -1176,7 +1165,10 @@ const threadsView = AgentsDef.fragment((h, model: AgentsModel, agent: AgentInfo)
           .on('click', AgentsMessage.ClickedThread({ threadId: thread.threadId }))
           .children(
             h.span.class(truncate).children(thread.title === '' ? 'Untitled thread' : thread.title),
-            h.span.class(styles.facts).children(ago(thread.lastRunAt, model.now)),
+            h.span
+              .class(styles.facts)
+              .attr('title', TextKit.timestamp({ at: thread.lastRunAt }))
+              .children(TextKit.age({ now: model.now, at: thread.lastRunAt, style: 'row' })),
           ),
       ),
     )
@@ -1209,7 +1201,10 @@ const eventsView = AgentsDef.fragment((h, model: AgentsModel, agent: AgentInfo) 
           .class(styles.itemRow)
           .children(
             h.span.class(truncate).children(h.span.class(styles.eventKind).children(eventWords[event.kind]), event.detail === '' ? '' : ` · ${event.detail}`),
-            h.span.class(styles.facts).children(ago(event.at, model.now)),
+            h.span
+              .class(styles.facts)
+              .attr('title', TextKit.timestamp({ at: event.at }))
+              .children(TextKit.age({ now: model.now, at: event.at, style: 'row' })),
           ),
       ),
     )
@@ -1235,7 +1230,7 @@ const editorView = AgentsDef.fragment((h, model: AgentsModel) => {
   const usage = model.usage
   const facts = model.creating
     ? `@${handle} · not saved yet`
-    : `@${model.selected} · ${plural(usage?.total ?? 0, 'thread')}${usage?.lastUsedAt === null || usage?.lastUsedAt === undefined ? '' : ` · used ${ago(usage.lastUsedAt, model.now)}`}`
+    : `@${model.selected} · ${TextKit.plural({ count: usage?.total ?? 0, one: 'thread' })}${usage?.lastUsedAt === null || usage?.lastUsedAt === undefined ? '' : ` · used ${TextKit.age({ now: model.now, at: usage.lastUsedAt, style: 'detail' })}`}`
   return h.div.class(styles.field).children(
     Button(h, { props: { type: 'button' }, onPress: AgentsMessage.ClickedBack() })
       .attr('data-agent-back', '')

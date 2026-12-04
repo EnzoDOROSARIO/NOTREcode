@@ -157,7 +157,7 @@ describe('Other agents on Effect UI', () => {
       s.expect(Locator.attr('data-other'))
         .toHaveCount(2)
         .expect(Locator.attr('data-others-list'))
-        .toHaveText(/agent[\s\S]*running · 4\.2 s[\s\S]*thread thread-2[\s\S]*review[\s\S]*waitingApproval[\s\S]*thread thread-3/)
+        .toHaveText(/agent[\s\S]*running · 4\.2s[\s\S]*thread thread-2[\s\S]*review[\s\S]*waitingApproval[\s\S]*thread thread-3/)
         .expect(Locator.attr('data-other-step', 'run_approval'))
         .toHaveText(/Waiting for approval: run the migration/)
         .expect(Locator.attr('data-others-count'))

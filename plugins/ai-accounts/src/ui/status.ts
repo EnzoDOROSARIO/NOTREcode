@@ -18,6 +18,7 @@ import {
 } from '../contracts.ts'
 import { QuotaSummary } from '../quota-summary.ts'
 import { panelGlyphs } from './panel-styles.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * DSH's account chips in the status bar (`statusbar.items`), ported from `@dshfiles/ai-accounts`' `QuotaStatusLine`: one
@@ -252,15 +253,6 @@ const initials = (name: string) =>
     .slice(0, 3)
     .map(word => word[0]?.toUpperCase() ?? '')
     .join('')
-
-/** \"just now\", \"5m ago\", \"3h ago\": how old a reading is. */
-const ago = (at: number, now: number) => {
-  const minutes = Math.max(0, Math.round((now - at) / 60_000))
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`
-}
 
 /** "Working for 2 threads": what the chip's count stands for, said in full. */
 const workingWords = (count: number) => `Working for ${count} ${count === 1 ? 'thread' : 'threads'}`
@@ -810,7 +802,12 @@ export const AccountStatusNoDeps = StatusDef.make({
               ...(each.working === 0 ? [] : [h.p.class(styles.note).children(workingWords(each.working))]),
               ...(each.checkedAt === null
                 ? []
-                : [h.p.class(styles.note).children(`Updated ${ago(each.checkedAt, model.now)} · ${new Date(each.checkedAt).toLocaleString()}`)]),
+                : [
+                    h.p
+                      .class(styles.note)
+                      .attr('title', TextKit.timestamp({ at: each.checkedAt }))
+                      .children(`Updated ${TextKit.age({ now: model.now, at: each.checkedAt, style: 'detail' })}`),
+                  ]),
             ),
           h.div.class(styles.switchRow).children(
             h.button

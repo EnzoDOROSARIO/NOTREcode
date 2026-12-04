@@ -7,6 +7,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { PlanView, todosGet } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The plan's pinned step in the composer's dock (`thread.composer.dock`): "Step 2 of 5 · Fix the rounding bug · 12s",
@@ -55,16 +56,6 @@ export class LoadPlan extends Command.Service<LoadPlan>()('plan-step/LoadPlan', 
             )
     }),
   )
-}
-
-/** How long a step took, in the words the plan uses: `12s`, `3m 05s`, `1h 20m`. */
-const duration = (ms: number | null): string => {
-  if (ms === null) return ''
-  const seconds = Math.max(0, Math.round(ms / 1000))
-  if (seconds < 60) return `${String(seconds)}s`
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${String(minutes)}m ${String(seconds % 60).padStart(2, '0')}s`
-  return `${String(Math.floor(minutes / 60))}h ${String(minutes % 60).padStart(2, '0')}m`
 }
 
 const glyph = { completed: '✓', in_progress: '●', pending: '○' } as const
@@ -142,7 +133,9 @@ const activeStep = (plan: PlanView) => (plan.current === null ? undefined : plan
 const chipText = (model: typeof PlanStepModel.Type): string => {
   if (model.plan === null) return model.error === '' ? 'Plan' : 'Plan unavailable — retry'
   const step = activeStep(model.plan)
-  return [model.plan.label, step?.content, step === undefined ? '' : duration(step.elapsedMs)].filter(part => part !== '' && part !== undefined).join(' · ')
+  return [model.plan.label, step?.content, step === undefined || step.elapsedMs === null ? '' : TextKit.duration({ millis: step.elapsedMs })]
+    .filter(part => part !== '' && part !== undefined)
+    .join(' · ')
 }
 
 const PlanStepDef = Html.component({ name: 'PlanStep', model: PlanStepModel, message: PlanStepMessage, events: IslandEvents })
@@ -189,7 +182,9 @@ export const PlanStepNoDeps = PlanStepDef.make({
             h.span.class(styles.label).children(model.plan.label),
             step === undefined
               ? []
-              : h.span.class(styles.detail).children(` · ${step.content}${step.elapsedMs === null ? '' : ` · ${duration(step.elapsedMs)}`}`),
+              : h.span
+                  .class(styles.detail)
+                  .children(` · ${step.content}${step.elapsedMs === null ? '' : ` · ${TextKit.duration({ millis: step.elapsedMs })}`}`),
           ),
         // The plan read once survives a failed refresh, and the retry beside it says why it may be out of date.
         model.error === ''
@@ -214,7 +209,12 @@ export const PlanStepNoDeps = PlanStepDef.make({
                       h.span.class(styles.status).attr('aria-label', statusLabel[each.status]).children(glyph[each.status]),
                       h.span.class(each.status === 'completed' ? styles.contentDone : styles.content).children(each.content),
                       // A step that never started has no time to show: an empty seat says nothing rather than "0s".
-                      each.elapsedMs === null ? [] : h.span.class(styles.elapsed).attr('data-elapsed', '').children(duration(each.elapsedMs)),
+                      each.elapsedMs === null
+                        ? []
+                        : h.span
+                            .class(styles.elapsed)
+                            .attr('data-elapsed', '')
+                            .children(TextKit.duration({ millis: each.elapsedMs })),
                     ),
                 ),
               )

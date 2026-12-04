@@ -8,6 +8,7 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The "Other agents" panel (batch I, IN9 — Pine 0.67's sidebar): the runs that are live right now, beside the thread you
@@ -127,14 +128,6 @@ type OthersModel = typeof OthersModel.Type
 
 const OthersDef = Html.component({ name: 'Others', model: OthersModel, message: OthersMessage, events: IslandEvents })
 
-/** How long a run has been live, from its first write to its last: the age a person reads, not a wall clock. */
-const age = (run: OtherRun): string => {
-  const ms = Math.max(0, run.updatedAt - run.createdAt)
-  if (ms < 1_000) return `${ms} ms`
-  if (ms < 60_000) return `${(ms / 1_000).toFixed(1)} s`
-  return `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1_000)}s`
-}
-
 /** `2026-11-29 14:02` in UTC: when a parked run's timer fires, the same in every reader's browser. */
 const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
 
@@ -156,7 +149,12 @@ const listed = (model: OthersModel): ReadonlyArray<OtherRun> => (model.focused =
 const rowView = OthersDef.fragment((h, model: OthersModel, run: OtherRun) => {
   const thread = run.threadId
   const content = [
-    h.span.class(styles.line).children(h.span.class(styles.agent).children(run.kind), h.span.class(styles.facts).children(`${run.state} · ${age(run)}`)),
+    h.span
+      .class(styles.line)
+      .children(
+        h.span.class(styles.agent).children(run.kind),
+        h.span.class(styles.facts).children(`${run.state} · ${TextKit.duration({ millis: run.updatedAt - run.createdAt })}`),
+      ),
     h.span.class(styles.thread).children(thread === null ? 'no thread' : `thread ${thread.slice(0, 8)}`),
     step(run) === '' ? [] : h.span.attr('data-other-step', run.runId).class(styles.step).children(step(run)),
   ]

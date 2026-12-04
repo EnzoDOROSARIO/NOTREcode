@@ -103,7 +103,7 @@ describe('Update maocode', () => {
         .expect(Locator.attr('id', 'update-headline'))
         .toHaveText('2 new revisions for maocode: review them, then Update')
         .expect(Locator.attr('id', 'update-facts'))
-        .toHaveText('/srv/maocode· origin/main · at a1b2c3d4· fetched 3 h ago')
+        .toHaveText('/srv/maocode· origin/main · at a1b2c3d4· fetched 3h ago')
         .expect(Locator.attr('data-revision', 'yxvllqnt'))
         .toHaveText('yxvllqntfix(ui): align the backdrop fadeneolectron')
         .expect(Locator.text('dependencies changed: pnpm install'))

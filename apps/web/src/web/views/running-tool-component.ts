@@ -2,6 +2,7 @@ import { Command, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Clock, Duration, Effect, Schema, Stream } from 'effect'
 import { css } from '../design/css.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * DSH's running tool beside the composer's model (owner round 5, r5-img8): a spinner, the tool or command the turn runs
@@ -17,15 +18,6 @@ const RunningMessage = UiSchema.TaggedEnum({ Started: { at: Schema.Number }, Tic
 const ReadClock = Command.make('RunningToolClock', { args: {} }, () => Effect.map(Clock.currentTimeMillis, at => RunningMessage.Started({ at })))
 
 const ticks = Stream.tick(Duration.seconds(1)).pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => RunningMessage.Ticked({ now }))))
-
-/** `43s`, then `2m 05s`, then `1h 02m`: DSH's running clock. */
-const elapsed = (millis: number) => {
-  const seconds = Math.max(0, Math.floor(millis / 1000))
-  if (seconds < 60) return `${seconds}s`
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`
-}
 
 const styles = {
   chip: css.class({
@@ -83,6 +75,6 @@ export const RunningTool = RunningDef.make({
         h.span
           .class(styles.time)
           .attr('data-part', 'running-time')
-          .children(model.startedAt === 0 ? '' : elapsed(model.now - model.startedAt)),
+          .children(model.startedAt === 0 ? '' : TextKit.duration({ millis: model.now - model.startedAt })),
       ),
 })

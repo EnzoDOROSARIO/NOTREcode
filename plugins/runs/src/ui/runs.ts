@@ -10,6 +10,7 @@ import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { explainError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { RunSummary, runsList } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Runs panel (`plans/work/plugin-ui.md` §4, chunk G): the runs `runs.list` holds, newest first, one row each with
@@ -149,19 +150,11 @@ const RunsDef = Html.component({ name: 'Runs', model: RunsModel, message: RunsMe
 /** `2026-11-29 14:02` in UTC: when the run last moved, the same in every reader's browser. */
 const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
 
-/** How long a run took, from its first write to its last: minutes and seconds once it passes a minute. */
-const duration = (row: RunRow): string => {
-  const ms = Math.max(0, row.updatedAt - row.createdAt)
-  if (ms < 1_000) return `${ms} ms`
-  if (ms < 60_000) return `${(ms / 1_000).toFixed(1)} s`
-  return `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1_000)}s`
-}
-
 /** What the row says under its id: the state and kind, the thread it drives, how long it took, when it last moved. */
 const facts = (row: RunRow): string => {
   const parts: Array<string> = [row.state, row.kind]
   if (row.threadId !== null) parts.push(`thread ${row.threadId.slice(0, 8)}`)
-  parts.push(duration(row))
+  parts.push(TextKit.duration({ millis: row.updatedAt - row.createdAt }))
   parts.push(`updated ${moment(row.updatedAt)}`)
   return parts.join(' · ')
 }

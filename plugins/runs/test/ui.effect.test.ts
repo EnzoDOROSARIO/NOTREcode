@@ -80,7 +80,7 @@ describe('Runs on Effect UI', () => {
         .expect(Locator.attr('data-runs-list'))
         .toHaveText(/run_cccccccc[\s\S]*run_aaaaaaaa[\s\S]*run_bbbbbbbb/)
         .expect(Locator.attr('data-run', 'run_bbbbbbbb'))
-        .toHaveText(/failed · agent · thread thread-a · 2\.4 s/)
+        .toHaveText(/failed · agent · thread thread-a · 2\.4s/)
         .expect(Locator.attr('data-runs-empty'))
         .toBeAbsent()
     }),

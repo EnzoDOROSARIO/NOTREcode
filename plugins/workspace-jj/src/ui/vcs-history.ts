@@ -40,6 +40,7 @@ import {
 import { patchView } from './patch-view.ts'
 import { dragTypes, RevisionRow } from './revision-rows.ts'
 import { Rewrite, RewriteConfirm, type RewritePreview } from './rewrite-confirm.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The VCS graph (owner round 4, item 11; named for no one tool in round 12): DSH's Jujutsu page for a git or jj
@@ -726,20 +727,6 @@ const styles = {
 /** A file's status as the one letter jj and git print. */
 const statusLetter = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R', copied: 'C' } satisfies Record<VcsFileChange['status'], string>
 
-/** How long ago, in DSH's short form: `now`, `4m`, `2h`, `1d`, `3mo`, `2y`. */
-export const relativeAge = (now: number, timestamp: number): string => {
-  const seconds = Math.max(0, Math.floor((now - timestamp) / 1000))
-  if (seconds < 60) return 'now'
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h`
-  const days = Math.floor(hours / 24)
-  if (days < 30) return `${days}d`
-  const months = Math.floor(days / 30)
-  return months < 12 ? `${months}mo` : `${Math.floor(days / 365)}y`
-}
-
 /** The text search a person typed, over what a row shows and its ids. */
 const matches = (revision: VcsRevision, query: string): boolean => {
   const needle = query.trim().toLowerCase()
@@ -893,9 +880,6 @@ const aroundRevset = (vcs: VcsKind, revision: string) => (vcs === 'jj' ? `ancest
 
 const focusedOn = (revision: VcsRevision, focus: string) => revision.changeId.startsWith(focus) || revision.commitId.startsWith(focus)
 
-/** `now` reads as "just now", any other age as "4m ago". */
-const changedAgo = (age: string) => (age === 'now' ? 'just now' : `${age} ago`)
-
 /** A file's place in the tree view: its folder, and the name the row shows. */
 const splitPath = (path: string) => {
   const shown = path.split(' => ').at(-1) ?? path
@@ -978,7 +962,7 @@ const detailView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: 
             h.p
               .class(styles.meta)
               .children(
-                `${revision.author === '' ? 'no author' : revision.author} · Changed ${changedAgo(relativeAge(model.now, revision.timestamp))} · ${revision.commitId.slice(0, 12)}`,
+                `${revision.author === '' ? 'no author' : revision.author} · Changed ${TextKit.age({ now: model.now, at: revision.timestamp, style: 'detail' })} · ${revision.commitId.slice(0, 12)}`,
               ),
             h.div.class(styles.detailActions).children(
               Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ToggledPatch({ path: '' }) })
@@ -1072,9 +1056,9 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
             RevisionRow.summary(h, revision),
             h.span
               .attr('data-age', '')
-              .attr('title', new Date(revision.timestamp).toISOString())
+              .attr('title', TextKit.timestamp({ at: revision.timestamp }))
               .class(styles.age)
-              .children(relativeAge(model.now, revision.timestamp)),
+              .children(TextKit.age({ now: model.now, at: revision.timestamp, style: 'row' })),
             h.span.attr('data-change-id', '').attr('aria-hidden', 'true').class(styles.changeId).children(revision.shortId),
           ),
         ),

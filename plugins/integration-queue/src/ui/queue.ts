@@ -11,6 +11,7 @@ import { Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { IntegrationEntry, integrationsCancel, integrationsList, integrationsWatch, isCancellable } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Landing queue panel (work order NN1): until now the integration queue was a set of generated commands with no
@@ -170,21 +171,9 @@ const batchOf = (entries: ReadonlyArray<QueueEntry>, target: string): number =>
 /** `2026-11-29 09:04` in UTC: the same moment in every reader's browser. */
 const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
 
-/**
- * How long an entry has waited, in the unit a person reads it in; past a day the day itself is the useful answer, and a
- * date is one every reader reads the same way.
- */
-const age = (at: number, now: number): string => {
-  const minutes = Math.max(0, Math.round((now - at) / 60_000))
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes} min ago`
-  const hours = Math.round(minutes / 60)
-  return hours < 24 ? `${hours} h ago` : moment(at)
-}
-
 /** What the row says under its thread: when it was queued, how many attempts it used, and the run working it. */
 const facts = (entry: QueueEntry, now: number): string => {
-  const parts: Array<string> = [`queued ${age(entry.enqueuedAt, now)}`, moment(entry.enqueuedAt)]
+  const parts: Array<string> = [`queued ${TextKit.age({ now, at: entry.enqueuedAt, style: 'detail' })}`, moment(entry.enqueuedAt)]
   if (entry.attempts > 0) parts.push(`attempt ${entry.attempts}`)
   if (entry.runId !== null) parts.push(`run ${entry.runId.slice(0, 8)}`)
   return parts.join(' · ')

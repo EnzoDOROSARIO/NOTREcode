@@ -20,7 +20,6 @@ import VcsHistoryIsland, {
   VcsHistoryNoDeps,
   VcsPicks,
   VcsRowMenu,
-  relativeAge,
 } from '../src/ui/vcs-history.ts'
 import { dragTypes } from '../src/ui/revision-rows.ts'
 import { RewriteConfirm } from '../src/ui/rewrite-confirm.ts'
@@ -175,13 +174,6 @@ describe('VCS graph', () => {
     })
     assert.strictEqual(RewriteConfirm.anchor({ _tag: 'Rebase', revision: 'aaaaaaaa', onto: 'bbbbbbbb', what: 'branch' }), 'bbbbbbbb')
   })
-
-  it('ages read as DSH writes them', () => {
-    assert.deepStrictEqual(
-      [0, 59, 60, 59 * 60, 60 * 60, 23 * 3600, 24 * 3600, 29 * 86_400, 40 * 86_400, 400 * 86_400].map(seconds => relativeAge(now, now - seconds * 1000)),
-      ['now', 'now', '1m', '59m', '1h', '23h', '1d', '29d', '1mo', '1y'],
-    )
-  })
 })
 
 describe('VCS graph on Effect UI', () => {
@@ -210,7 +202,7 @@ describe('VCS graph on Effect UI', () => {
         const merge = logOf('jj').revisions.find(entry => entry.changeId === 'mmmmmmmm')
         assert.strictEqual(merge?.graph.outgoing.length, 2)
       })
-      s.expect(Locator.inside(row('kkkkkkkk'), Locator.attr('data-age'))).toHaveText('1mo')
+      s.expect(Locator.inside(row('kkkkkkkk'), Locator.attr('data-age'))).toHaveText('Dec 6, 2026')
       // The landmarks are one quiet picker (owner round 13); one the log does not hold is dimmed in its menu, never a guess.
       s.expect(Locator.attr('data-vcs-target')).toHaveAccessibleName('Go to a landmark: Current')
       s.expect(Locator.attr('data-vcs-landmark')).toHaveCount(4)

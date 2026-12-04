@@ -13,6 +13,7 @@ import { describeError } from '@maocode/web-plugin/errors'
 import { Clock, Effect, Layer, Schema } from 'effect'
 import { installationFetchUpdates, installationUpdate, installationUpdates, UpdateApplied, UpdateStatus } from '../contracts.ts'
 import { UpdateSignal } from './update-signal.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * Update maocode (owner round 9, ported from dshfiles' Settings › Update DSH): the revisions the checkout maocode runs
@@ -88,7 +89,7 @@ export class AskUpdate extends Command.Service<AskUpdate>()('update-island/AskUp
       return ({ behind, branch }: { readonly behind: number; readonly branch: string }) =>
         askPerson<Message>(dialogs, {
           plugin: 'plugin-manager',
-          title: `Update maocode to ${plural(behind, 'new revision')}?`,
+          title: `Update maocode to ${TextKit.plural({ count: behind, one: 'new revision' })}?`,
           body: `Moves the checkout onto ${branch}, keeping nothing it would overwrite. Nothing is pushed and the server does not restart.`,
           confirmLabel: 'Update',
           tone: 'primary',
@@ -116,17 +117,6 @@ export class ApplyUpdate extends Command.Service<ApplyUpdate>()('update-island/A
         )
     }),
   )
-}
-
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
-
-/** "3 min ago", "5 h ago", "2 d ago": DSH's fact, against the moment the answer came. */
-const ago = (then: number, now: number) => {
-  const minutes = Math.max(0, Math.round((now - then) / 60_000))
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes} min ago`
-  const hours = Math.round(minutes / 60)
-  return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`
 }
 
 const styles = {
@@ -219,7 +209,7 @@ const headlineOf = (status: UpdateStatus | null) => {
   if (status.unavailable !== null) return 'Not checked yet'
   const tracking = `${status.checkout.remote}/${status.checkout.branch}`
   if (status.behind === 0) return `maocode is up to date with ${tracking}`
-  return `${plural(status.behind, 'new revision')} for maocode: review them, then Update`
+  return `${TextKit.plural({ count: status.behind, one: 'new revision' })} for maocode: review them, then Update`
 }
 
 /** Where the checkout is and what it follows: DSH's facts line under the headline. */
@@ -229,7 +219,7 @@ const factsView = UpdateDef.fragment((h, model: UpdateModel, status: UpdateStatu
   const facts = [
     checkout.directory,
     `${checkout.remote}/${checkout.branch} · at ${checkout.head}`,
-    status.fetchedAt === null ? 'never fetched here' : `fetched ${ago(status.fetchedAt, model.now)}`,
+    status.fetchedAt === null ? 'never fetched here' : `fetched ${TextKit.age({ now: model.now, at: status.fetchedAt, style: 'detail' })}`,
   ]
   return h.ul
     .class(styles.facts)
@@ -311,7 +301,7 @@ const appliedView = UpdateDef.fragment((h, _model: UpdateModel, applied: UpdateA
       h.p
         .class(styles.done)
         .attr('role', 'status')
-        .children(`Updated ${applied.from} → ${applied.to}: ${plural(applied.count, 'revision')}`),
+        .children(`Updated ${applied.from} → ${applied.to}: ${TextKit.plural({ count: applied.count, one: 'revision' })}`),
       h.pre.class(styles.commands).children(applied.next.join('\n')),
     ),
 )

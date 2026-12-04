@@ -22,6 +22,7 @@ import { chipStyles, MentionChips, MentionLabels } from './mention-chips.ts'
 import { MentionLabelReads } from './mention-labels.ts'
 import { type MarkdownRefs, markdownNodes, refNodes } from './markdown-view.ts'
 import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * A thread tab's timeline as an Effect UI component (`plans/30-effect-ui.md`, phase 3): user bubbles, answers drawn as
@@ -635,15 +636,6 @@ const styles = {
     fontSize: 'sm',
     whiteSpace: 'pre-wrap',
   }),
-}
-
-/** "12s", "1m 12s", "1h 3m": how long a turn worked, as DSH writes it. */
-const elapsed = (ms: number): string => {
-  const seconds = Math.max(0, Math.floor(ms / 1000))
-  if (seconds < 60) return `${seconds}s`
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m ${seconds % 60}s`
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
 
 /** "21:40" today, "Yesterday 21:40", "Dec 1, 21:40" this year, "Dec 1, 2025, 21:40" before: DSH's date-aware clock. */
@@ -1279,7 +1271,7 @@ export const Timeline = TimelineDef.make({
               .attr('role', 'status')
               .children(
                 h.span.class(styles.workingLabel).children('Working'),
-                h.span.class(styles.workingClock).children(item.since === 0 ? '' : `for ${elapsed(Math.max(0, model.now - item.since))}`),
+                h.span.class(styles.workingClock).children(item.since === 0 ? '' : `for ${TextKit.duration({ millis: model.now - item.since })}`),
                 ...(item.thought === '' ? [] : [h.span.class(classes(styles.workingThought, truncate)).children(item.thought)]),
               ),
           ]
@@ -1295,7 +1287,10 @@ export const Timeline = TimelineDef.make({
               .on('click', TimelineMessage.ToggledTool({ callId: item.key }))
               .children(
                 h.span.class(iconMasks.chevron).attr('data-part', 'fold-chevron').attr('aria-hidden', 'true'),
-                [`Worked for ${elapsed(item.ms)}`, ...(item.count === 0 ? [] : [`${item.count} ${item.count === 1 ? 'tool call' : 'tool calls'}`])].join(' · '),
+                [
+                  `Worked for ${TextKit.duration({ millis: item.ms })}`,
+                  ...(item.count === 0 ? [] : [`${item.count} ${item.count === 1 ? 'tool call' : 'tool calls'}`]),
+                ].join(' · '),
                 ...(item.failed === 0 ? [] : [h.span.class(styles.foldFailed).attr('data-part', 'fold-failed').children(`${item.failed} failed`)]),
               ),
           ]
