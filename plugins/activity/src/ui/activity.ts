@@ -2,7 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button, Menu } from '@effect/ui-kit'
 import { ActivityEntry, activityList, KindReport } from '../contracts.ts'
-import { Effect, Schema, Stream } from 'effect'
+import { Clock, Effect, Schema, Stream } from 'effect'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule, PluginUrl } from '@maocode/web-plugin'
@@ -72,7 +72,8 @@ const urlState = () => {
 }
 
 export const ActivityMessage = UiSchema.TaggedEnum({
-  Loaded: { entries: Schema.Array(ActivityEntry), kinds: Schema.Array(KindReport) },
+  /** The timeline and the kinds' states, with when the read answered (epoch ms): what Today and Yesterday mean. */
+  Loaded: { entries: Schema.Array(ActivityEntry), kinds: Schema.Array(KindReport), now: Schema.Number },
   ClickedSince: { since: Schema.String },
   ClickedLevel: { level: Schema.String },
   ToggledKind: { kind: Schema.String },
@@ -108,8 +109,9 @@ export class LoadActivity extends Command.Service<LoadActivity>()('activity-isla
             ...optional('kinds', kinds.length === 0 ? undefined : [...kinds]),
           })
           .pipe(
+            Effect.zip(Clock.currentTimeMillis),
             Effect.match({
-              onSuccess: result => ActivityMessage.Loaded({ entries: result.entries, kinds: result.kinds }),
+              onSuccess: ([result, now]) => ActivityMessage.Loaded({ entries: result.entries, kinds: result.kinds, now }),
               onFailure: error => ActivityMessage.Failed({ message: describeError(error) }),
             }),
           )
@@ -125,10 +127,11 @@ const styles = {
     gap: 1.5,
     width: '100%',
     minHeight: '44px',
-    paddingBlock: 1,
-    paddingInline: 2,
+    paddingBlock: 0.75,
+    paddingInline: 1,
     borderWidth: 0,
     borderStyle: 'none',
+    borderRadius: 'md',
     backgroundColor: 'transparent',
     color: 'fg',
     fontFamily: 'sans',
@@ -136,19 +139,36 @@ const styles = {
     cursor: 'pointer',
     overflowWrap: 'anywhere',
     _hover: { backgroundColor: 'bg-hover' },
+    '&[aria-expanded="true"]': { backgroundColor: 'bg-hover' },
     _focusVisible: { outlineOffset: '-2px' },
-    phone: { flexWrap: 'wrap', paddingInline: 1.5, rowGap: 0.5 },
-    paneNarrow: { flexWrap: 'wrap', paddingInline: 1.5, rowGap: 0.5 },
   }),
-  item: css.class({ '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
+  // DSH's Activity feed: flat rows under a quiet day heading, no box around them.
+  list: css.class({ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column' }),
+  days: css.class({ display: 'flex', flexDirection: 'column', gap: 2 }),
+  day: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
+  dayLabel: css.class({ margin: 0, paddingInline: 1, fontSize: 'xs', fontWeight: 'medium', color: 'fg-subtle' }),
   at: css.class({ color: 'fg-subtle', fontFamily: 'mono', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', flexShrink: 0 }),
-  // A narrow pane puts the title on its own line under the moment and the kind: three nowrap facts do not share 390 px.
-  title: css.class({ flex: '1 1 auto', minWidth: '0px', fontSize: 'md', phone: { flexBasis: '100%', order: 1 }, paneNarrow: { flexBasis: '100%', order: 1 } }),
-  detail: css.class({ margin: 0, paddingInline: 2, paddingBottom: 1.25, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  title: css.class({ flex: '1 1 auto', minWidth: '0px', fontSize: 'sm' }),
+  // One drawn kind per width: the badge on a wide pane, a dot in the level's tone on a narrow one or a phone.
+  badge: css.class({ flexShrink: 0, paneNarrow: { display: 'none' }, phone: { display: 'none' } }),
+  dot: css.class({
+    display: 'none',
+    flex: 'none',
+    width: '8px',
+    height: '8px',
+    borderRadius: 'round',
+    paneNarrow: { display: 'inline-block' },
+    phone: { display: 'inline-block' },
+  }),
+  // One tone class per level and no default on the dot: two atomic background classes would race on stylesheet order.
+  dotInfo: css.class({ backgroundColor: 'fg-subtle' }),
+  dotWarning: css.class({ backgroundColor: 'warning' }),
+  dotDanger: css.class({ backgroundColor: 'danger' }),
+  detail: css.class({ margin: 0, paddingInline: 1, paddingTop: 0.5, paddingBottom: 1, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   inspect: css.class({
     display: 'block',
     margin: 0,
-    marginInline: 2,
+    marginInline: 1,
     marginBottom: 1.25,
     paddingBlock: 0.75,
     paddingInline: 1,
@@ -195,6 +215,8 @@ const ActivityModel = Schema.Struct({
   kindsFilter: Schema.Array(Schema.String),
   /** The entry whose detail is open; `''` when every row is collapsed. */
   expanded: Schema.String,
+  /** When the last read answered (epoch ms): the day headings name Today and Yesterday against it. */
+  now: Schema.Number,
   /** The filter menu that is open (`since`, `level`, `kinds`, `all`); `''` when none is. */
   menu: Schema.String,
   error: Schema.String,
@@ -208,6 +230,18 @@ const ActivityDef = Html.component({ name: 'Activity', model: ActivityModel, mes
 
 /** `2026-11-26 18:02` in UTC: the same moment in every reader's browser, short enough for a phone's one line. */
 const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
+
+/** `18:02` in UTC: a row under its day heading needs the time only. */
+const clock = (at: number): string => new Date(at).toISOString().slice(11, 16)
+
+/** The UTC day a moment falls on, `2026-11-26`: what rows group under. */
+const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 10)
+
+const dayFormat = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+
+/** A day heading: Today, Yesterday, else the date with its weekday (`Tue, Nov 14, 2023`). */
+const dayLabel = (day: string, now: number): string =>
+  day === dayOf(now) ? 'Today' : day === dayOf(now - 86_400_000) ? 'Yesterday' : dayFormat.format(new Date(`${day}T00:00:00Z`))
 
 const toggle = (values: ReadonlyArray<string>, value: string): ReadonlyArray<string> =>
   values.includes(value) ? values.filter(each => each !== value) : [...values, value]
@@ -344,7 +378,13 @@ interface ActivityRun {
 const runs = (entries: ReadonlyArray<ActivityRow>): ReadonlyArray<ActivityRun> =>
   entries.reduce<Array<ActivityRun>>((grouped, row) => {
     const last = grouped.at(-1)
-    if (last !== undefined && last.row.kind === row.kind && last.row.level === row.level && last.row.title === row.title) {
+    if (
+      last !== undefined &&
+      last.row.kind === row.kind &&
+      last.row.level === row.level &&
+      last.row.title === row.title &&
+      dayOf(last.row.at) === dayOf(row.at)
+    ) {
       grouped[grouped.length - 1] = { row: last.row, count: last.count + 1 }
       return grouped
     }
@@ -352,24 +392,43 @@ const runs = (entries: ReadonlyArray<ActivityRow>): ReadonlyArray<ActivityRun> =
     return grouped
   }, [])
 
-/** One row: the moment, the kind and the title, and how many times in a row it happened; a tap opens the newest one's detail. */
+/** The runs under the UTC day they happened on, newest day first: the entries already come newest first. */
+const byDay = (entries: ReadonlyArray<ActivityRow>): ReadonlyArray<{ readonly day: string; readonly runs: ReadonlyArray<ActivityRun> }> =>
+  runs(entries).reduce<Array<{ day: string; runs: Array<ActivityRun> }>>((days, run) => {
+    const day = dayOf(run.row.at)
+    const last = days.at(-1)
+    if (last !== undefined && last.day === day) last.runs.push(run)
+    else days.push({ day, runs: [run] })
+    return days
+  }, [])
+
+/** One row: the time, the kind and the title, and how many times in a row it happened; a tap opens the newest one's detail. */
 const entryRow = ActivityDef.fragment((h, model: ActivityModel, run: ActivityRun) => {
   const row = run.row
   return h.li
     .key(row.id)
     .attr('data-activity', row.id)
     .attr('data-activity-level', row.level)
-    .class(styles.item)
     .children(
       Button(h, { props: { type: 'button' }, onPress: ActivityMessage.ClickedEntry({ id: model.expanded === row.id ? '' : row.id }) })
         .attr('data-activity-toggle', row.id)
         .attr('aria-expanded', String(model.expanded === row.id))
         .class(styles.rowButton)
         .children(
-          h.span.class(styles.at).children(moment(row.at)),
+          h.span
+            .attr('data-activity-at', '')
+            .attr('title', `${moment(row.at)} UTC`)
+            .class(styles.at)
+            .children(clock(row.at)),
+          h.span
+            .attr('data-activity-dot', '')
+            .attr('title', row.kind)
+            .attr('aria-label', row.kind)
+            .attr('role', 'img')
+            .class(styles.dot, row.level === 'error' ? styles.dotDanger : row.level === 'warn' ? styles.dotWarning : styles.dotInfo),
           h.span
             .attr('data-activity-kind', row.kind)
-            .class(row.level === 'error' ? panelClasses.chipDanger : row.level === 'warn' ? panelClasses.chipWarning : panelClasses.chip)
+            .class(styles.badge, row.level === 'error' ? panelClasses.chipDanger : row.level === 'warn' ? panelClasses.chipWarning : panelClasses.chip)
             .children(row.kind),
           h.span.attr('data-activity-title', '').class(styles.title).children(row.title),
           run.count === 1 ? null : h.span.attr('data-activity-repeat', String(run.count)).class(panelClasses.chip).children(`×${run.count}`),
@@ -426,13 +485,14 @@ export const ActivityNoDeps = ActivityDef.make({
       kindsFilter,
       expanded: url.entry,
       menu: '',
+      now: 0,
       error: '',
     }).run(LoadActivity.make({ since: url.since, level: url.level, kinds: kindsFilter }))
   },
   update: {
     // A filter change asks again from this instance's own model: the answer carries the kinds' states for it.
-    Loaded: ($, { entries, kinds }) =>
-      $.evolve({ entries, kinds, error: '', catalog: $.model.kindsFilter.length === 0 ? kinds.map(kind => kind.kind) : $.model.catalog }),
+    Loaded: ($, { entries, kinds, now }) =>
+      $.evolve({ entries, kinds, now, error: '', catalog: $.model.kindsFilter.length === 0 ? kinds.map(kind => kind.kind) : $.model.catalog }),
     ClickedSince: ($, { since }) => {
       PluginUrlState.write({ plugin: 'activity', values: { since } })
       return $.evolve({ since, expanded: '', error: '' }).run(load({ ...$.model, since }))
@@ -509,10 +569,23 @@ export const ActivityNoDeps = ActivityDef.make({
                   text: 'Widen the window, lower the level, or clear the kind filter.',
                 }),
               )
-          : h.ul
+          : h.div
               .attr('id', 'activity-list')
-              .class(panelClasses.list)
-              .children(...runs(model.entries).map(run => entryRow(h, model, run))),
+              .class(styles.days)
+              .children(
+                ...byDay(model.entries).map(group => {
+                  const label = dayLabel(group.day, model.now)
+                  return h.section
+                    .key(group.day)
+                    .attr('data-activity-day', label === 'Today' ? 'today' : group.day)
+                    .attr('aria-label', label)
+                    .class(styles.day)
+                    .children(
+                      h.h2.attr('data-activity-day-label', '').class(styles.dayLabel).children(label),
+                      h.ul.class(styles.list).children(...group.runs.map(run => entryRow(h, model, run))),
+                    )
+                }),
+              ),
       ),
 })
 

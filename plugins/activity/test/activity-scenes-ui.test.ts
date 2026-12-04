@@ -48,7 +48,7 @@ const timelineOf = (scene: string) =>
 /** `activity.list`'s answer to the message the panel draws it from, as its own `LoadActivity` layer does. */
 const loaded = (scene: string) => {
   const timeline = timelineOf(scene)
-  return ActivityMessage.Loaded({ entries: [...timeline.entries], kinds: [...timeline.kinds] })
+  return ActivityMessage.Loaded({ entries: [...timeline.entries], kinds: [...timeline.kinds], now: 1_766_000_000_000 })
 }
 
 describe('the Activity panel from its scenes', () => {

@@ -403,10 +403,10 @@ const activity = (): Surface => {
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(ActivityNoDeps, {})
-        panel = panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
+        panel = panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
         choose = () => {
           panel = panel.send(ActivityMessage.ClickedSince({ since: '2h' }))
-          panel = panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
+          panel = panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
         }
         readUrl = () => {
           panel = panel.send(
@@ -417,7 +417,7 @@ const activity = (): Surface => {
               entry: parameter('p.activity.entry'),
             }),
           )
-          panel = panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
+          panel = panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
         }
         chosen = () => panel.model.since
       }),

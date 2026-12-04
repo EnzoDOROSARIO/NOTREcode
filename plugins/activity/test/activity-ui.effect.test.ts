@@ -30,7 +30,11 @@ const run = (at: number, over: Partial<ActivityEntry> = {}): ActivityEntry => ({
 const healthReport: KindReport = { kind: 'health', state: 'withheld', count: 0, message: 'Ask an admin, or run `mao activity` on the host.' }
 const runReport: KindReport = { kind: 'run', state: 'ok', count: 1, message: null }
 
-const loaded = (entries: ReadonlyArray<ActivityEntry>, kinds: ReadonlyArray<KindReport>) => ActivityMessage.Loaded({ entries: [...entries], kinds: [...kinds] })
+/** When every read in this file answered: 2023-11-16 22:13 UTC, two days after the rows' fixed moments. */
+const readAt = 1_700_172_800_000
+
+const loaded = (entries: ReadonlyArray<ActivityEntry>, kinds: ReadonlyArray<KindReport>) =>
+  ActivityMessage.Loaded({ entries: [...entries], kinds: [...kinds], now: readAt })
 
 const chip = (attribute: string, value: string) => Locator.attr(attribute, value)
 
@@ -53,6 +57,42 @@ describe('Activity on Effect UI', () => {
         .toHaveText('×3')
         .expect(Locator.attr('data-activity-repeat'))
         .toHaveCount(1)
+    }),
+  )
+
+  it.effect('scene: rows group by day under a day heading, a run never folds across two days, and each row carries its kind twice: a badge and a dot', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      const day = 86_400_000
+      // 2023-11-14 22:13 and 21:13 UTC, then the same title on 2023-11-13: three rows under two days.
+      const late = 1_700_000_000_000
+      const session = (at: number) => run(at, { id: `session:s${at}`, kind: 'session', title: 'local connected via websocket', inspect: null })
+      s.resolve(
+        LoadActivity,
+        loaded(
+          [session(late), session(late - 3_600_000), session(late - day), run(readAt, { id: 'run:now' })].toSorted((a, b) => b.at - a.at),
+          [runReport],
+        ),
+      )
+        // DSH's Activity feed: a quiet day heading, Today for today, then the date.
+        .expect(Locator.attr('data-activity-day'))
+        .toHaveCount(3)
+        .expect(Locator.inside(Locator.attr('data-activity-day', 'today'), Locator.attr('data-activity-day-label')))
+        .toHaveText('Today')
+        .expect(Locator.inside(Locator.attr('data-activity-day', '2023-11-14'), Locator.attr('data-activity-day-label')))
+        .toHaveText('Tue, Nov 14, 2023')
+        .expect(Locator.inside(Locator.attr('data-activity-day', '2023-11-14'), Locator.attr('data-activity-repeat', '2')))
+        .toHaveText('×2')
+        .expect(Locator.inside(Locator.attr('data-activity-day', '2023-11-13'), Locator.attr('data-activity')))
+        .toHaveCount(1)
+        // Under its day a row says the time only; the full moment is its tooltip.
+        .expect(Locator.inside(Locator.attr('data-activity', `session:s${late}`), Locator.attr('data-activity-at')))
+        .toHaveText('22:13')
+        .expect(Locator.inside(Locator.attr('data-activity', `session:s${late}`), Locator.attr('data-activity-at')))
+        .toHaveAttribute('title', '2023-11-14 22:13 UTC')
+        // A narrow pane shows the kind as a dot, named for a screen reader and a hover.
+        .expect(Locator.inside(Locator.attr('data-activity', `session:s${late}`), Locator.attr('data-activity-dot')))
+        .toHaveAttribute('title', 'session')
     }),
   )
 

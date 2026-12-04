@@ -237,14 +237,14 @@ describe('a view writes the choice it owns to the URL', () => {
   it.effect('the activity chips and the open entry, and Back restoring the ones before', () =>
     Effect.gen(function* () {
       const panel = yield* Story.make(ActivityNoDeps, {})
-      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
+      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
       panel.send(ActivityMessage.ClickedSince({ since: '2h' })).expectExact(LoadActivity.make({ since: '2h', level: '', kinds: [] }))
-      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
+      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
       assert.include(search(), 'p.activity.since=2h')
       panel.send(ActivityMessage.ClickedLevel({ level: 'error' })).expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: [] }))
-      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
+      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
       panel.send(ActivityMessage.ToggledKind({ kind: 'run' })).expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: ['run'] }))
-      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
+      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
       assert.include(search(), 'p.activity.kinds=run')
       panel.send(ActivityMessage.ClickedEntry({ id: 'run:r1' }))
       assert.include(search(), 'p.activity.entry=run%3Ar1')
@@ -254,14 +254,14 @@ describe('a view writes the choice it owns to the URL', () => {
       panel
         .send(ActivityMessage.FilteredByUrl({ since: '2h', level: 'error', kinds: [], entry: '' }))
         .expectExact(LoadActivity.make({ since: '2h', level: 'error', kinds: [] }))
-      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
+      panel.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
       assert.deepStrictEqual(panel.model.kindsFilter, [])
       assert.strictEqual(panel.model.expanded, '')
 
       // A reload boots on the URL it names: the window, the level, the kind set and the open entry.
       globalThis.history.replaceState(null, '', '/?p.activity.since=7d&p.activity.level=warn&p.activity.kinds=run%2Chealth&p.activity.entry=run%3Ar1')
       const reloaded = yield* Story.make(ActivityNoDeps, {})
-      reloaded.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
+      reloaded.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
       assert.strictEqual(reloaded.model.since, '7d')
       assert.strictEqual(reloaded.model.level, 'warn')
       assert.deepStrictEqual(reloaded.model.kindsFilter, ['run', 'health'])

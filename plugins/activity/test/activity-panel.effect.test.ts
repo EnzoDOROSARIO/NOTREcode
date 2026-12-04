@@ -24,7 +24,7 @@ describe('Activity is the activity plugin’s panel', () => {
       const first = yield* HtmlScene.make(ActivityNoDeps, {})
       const second = yield* HtmlScene.make(ActivityNoDeps, {})
       first.resolve(LoadActivity, ActivityMessage.Failed({ message: 'boom' }))
-      second.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [] }))
+      second.resolve(LoadActivity, ActivityMessage.Loaded({ entries: [], kinds: [], now: 0 }))
       first.expect(HtmlLocator.role('alert')).toExist().expect(Locator.attr('id', 'activity-empty')).toBeAbsent()
       second.expect(Locator.attr('id', 'activity-empty')).toExist().expect(HtmlLocator.role('alert')).toBeAbsent()
     }),
