@@ -70,6 +70,22 @@ const pollValue = setting({ key: 'runs.pollIntervalMillis', value: 1000 })
 
 const row = (key: string) => Locator.attr('data-key', key)
 
+const SelectNode = Schema.Struct({
+  _tag: Schema.Literal('Child'),
+  key: Schema.String,
+  props: Schema.Struct({ value: Schema.String, options: Schema.Array(Schema.Struct({ value: Schema.String, label: Schema.String })) }),
+})
+/** The props a SelectField child (drawn as a stub in a scene) was handed, found by its key under `node`. */
+const selectProps = (node: Locator.Node, key: string): (typeof SelectNode.Type)['props'] | undefined => {
+  const select = Schema.decodeUnknownOption(SelectNode)(node)
+  if (select._tag === 'Some' && select.value.key === key) return select.value.props
+  for (const child of node.children ?? []) {
+    const found = selectProps(child, key)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
 /** Settings › General: every plugin's settings, no search, every setting. */
 const every = { plugin: '', query: '', modifiedOnly: false }
 
@@ -258,16 +274,75 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: an optional choice keeps a (default) entry that takes the value back out', () =>
+  it.effect('scene: an optional choice keeps a Default entry that takes the value back out', () =>
     Effect.gen(function* () {
-      const prefs = info({ key: 'x.prefs', jsonSchema: jsonOf(Schema.Struct({ mode: Schema.optionalKey(Schema.Literals(['short', 'long'])) })) })
+      const many = Schema.Literals(['one', 'two', 'three', 'four', 'five'])
+      const prefs = info({ key: 'x.prefs', jsonSchema: jsonOf(Schema.Struct({ mode: Schema.optionalKey(many) })) })
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
-      s.resolve(LoadConfig, loaded({ infos: [prefs], values: [setting({ key: 'x.prefs', value: { mode: 'long' } })] }))
+      s.resolve(LoadConfig, loaded({ infos: [prefs], values: [setting({ key: 'x.prefs', value: { mode: 'two' } })] }))
         .click(Locator.attr('id', 'config-group-x'))
         .childEmit(SelectField, fieldId('x.prefs', ['mode']), SelectFieldEvents.Changed({ value: '' }))
         // An emptied optional field is a value taken out of the setting, so the save carries the whole value.
         .expectExact(SetConfigValue.make({ key: 'x.prefs', value: {} }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.prefs', message: 'scene' }))
+    }),
+  )
+
+  it.effect('scene: a few short choices are a segmented control, an unset one pressing Default (r14-img5)', () =>
+    Effect.gen(function* () {
+      const prefs = info({ key: 'x.surface', jsonSchema: jsonOf(Schema.Struct({ mode: Schema.optionalKey(Schema.Literals(['auto', 'flat'])) })) })
+      const segment = (name: string) => Locator.inside(row('x.surface'), HtmlLocator.role('button', { name }))
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      s.resolve(LoadConfig, loaded({ infos: [prefs], values: [setting({ key: 'x.surface', value: {} })] }))
+        .click(Locator.attr('id', 'config-group-x'))
+        .expect(segment('Default'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(segment('Flat'))
+        .toHaveAttribute('aria-pressed', 'false')
+        .click(segment('Flat'))
+        .expectExact(SetConfigValue.make({ key: 'x.surface', value: { mode: 'flat' } }))
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.surface', message: 'scene' }))
+    }),
+  )
+
+  it.effect('scene: choices too long to sit in one row open a select instead of wrapping (r14-img5)', () =>
+    Effect.gen(function* () {
+      const prefs = info({
+        key: 'x.surface',
+        jsonSchema: jsonOf(Schema.Struct({ mode: Schema.optionalKey(Schema.Literals(['auto', 'flat', 'progressive'])) })),
+      })
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      s.resolve(LoadConfig, loaded({ infos: [prefs], values: [setting({ key: 'x.surface', value: {} })] })).click(Locator.attr('id', 'config-group-x'))
+      const select = selectProps(s.get(row('x.surface')), fieldId('x.surface', ['mode']))
+      assert.deepStrictEqual(
+        select?.options.map(option => option.label),
+        ['Default', 'Auto', 'Flat', 'Progressive'],
+      )
+      assert.strictEqual(select?.value, '')
+    }),
+  )
+
+  it.effect('scene: an unset choice with no default reads Default, never an empty select (r14-img5)', () =>
+    Effect.gen(function* () {
+      const level = info({ key: 'x.level', hasDefault: false, jsonSchema: jsonOf(Schema.Literals(['one', 'two', 'three', 'four', 'five'])) })
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      s.resolve(LoadConfig, loaded({ infos: [level], values: [setting({ key: 'x.level', value: null, hasDefault: false })] })).click(
+        Locator.attr('id', 'config-group-x'),
+      )
+      const select = selectProps(s.get(row('x.level')), fieldId('x.level'))
+      const shown = select?.options.find(option => option.value === select.value)
+      assert.strictEqual(shown?.label, 'Default')
+      assert.deepStrictEqual(
+        select?.options.map(option => option.label),
+        ['Default', 'One', 'Two', 'Three', 'Four', 'Five'],
+      )
+      // A whole setting's Default is its Reset.
+      s.childEmit(SelectField, fieldId('x.level'), SelectFieldEvents.Changed({ value: 'two' }))
+        .expectExact(SetConfigValue.make({ key: 'x.level', value: 'two' }))
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.level', message: 'scene' }))
+        .childEmit(SelectField, fieldId('x.level'), SelectFieldEvents.Changed({ value: '' }))
+        .expectExact(UnsetConfigValue.make({ key: 'x.level' }))
+        .resolve(UnsetConfigValue, ConfigMessage.Refused({ key: 'x.level', message: 'scene' }))
     }),
   )
 

@@ -7,7 +7,12 @@ import { Option, Schema } from 'effect'
  */
 export type Shape =
   | { readonly kind: 'boolean' }
-  | { readonly kind: 'enum'; readonly options: ReadonlyArray<Schema.Json> }
+  | {
+      readonly kind: 'enum'
+      readonly options: ReadonlyArray<Schema.Json>
+      /** A literal's annotation title, by its displayed value. */
+      readonly titles?: { readonly [value: string]: string }
+    }
   | { readonly kind: 'number'; readonly integer: boolean; readonly minimum?: number; readonly maximum?: number }
   | { readonly kind: 'string'; readonly secret: boolean }
   | { readonly kind: 'list'; readonly item: Shape }
@@ -137,8 +142,18 @@ const unionShape = (branches: ReadonlyArray<JsonObject>, secret: boolean): Shape
 const innerUnionShape = (withoutNull: ReadonlyArray<JsonObject>, shapes: ReadonlyArray<Shape>): Shape => {
   const only = shapes[0]
   if (withoutNull.length === 1 && only !== undefined) return only
-  if (withoutNull.every(branch => Array.isArray(branch['enum']) || 'const' in branch))
-    return { kind: 'enum', options: withoutNull.flatMap(branch => ('const' in branch ? [branch['const'] ?? null] : asArray(branch['enum']))) }
+  if (withoutNull.every(branch => Array.isArray(branch['enum']) || 'const' in branch)) {
+    const titles = Object.fromEntries(
+      withoutNull.flatMap(branch => {
+        const title = branch['title']
+        const only = 'const' in branch ? [branch['const'] ?? null] : asArray(branch['enum'])
+        return typeof title === 'string' && only.length === 1 ? only.map(option => [display(option), title] as const) : []
+      }),
+    )
+    const options = withoutNull.flatMap(branch => ('const' in branch ? [branch['const'] ?? null] : asArray(branch['enum'])))
+    if (Object.keys(titles).length === 0) return { kind: 'enum', options }
+    return { kind: 'enum', options, titles }
+  }
   if (shapes.some(shape => shape.kind === 'json')) return { kind: 'json' }
   return { kind: 'union', ...variantsOf(shapes) }
 }

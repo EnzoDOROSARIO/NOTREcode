@@ -246,6 +246,16 @@ const unsetAt = (model: ConfigModel, key: string, path: ReadonlyArray<string>): 
   return applyRoot(model, key, omitIn(model.pending[key] ?? setting.value, path))
 }
 
+const reset = (apply: ConfigSetter & { readonly model: ConfigModel }, key: string) =>
+  apply
+    .set({
+      ...apply.model,
+      pending: withoutKey(apply.model.pending, key),
+      drafts: withoutPrefix(apply.model.drafts, `${key}::`),
+      errors: withoutKey(apply.model.errors, key),
+    })
+    .run(UnsetConfigValue.make({ key }))
+
 const commitAt = (model: ConfigModel, key: string, path: ReadonlyArray<string>, text: string): ConfigStep => {
   const info = infoOf(model, key)
   const setting = model.settings.find(entry => entry.key === key)
@@ -551,6 +561,8 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
           label: info.key,
           unit: options.unit,
           invalid: model.errors[info.key] !== undefined,
+          // With no default of its own, an unset setting reads Default, and picking Default unsets it again.
+          optional: !info.hasDefault,
           idOf: path => fieldId(info.key, path),
           draftOf: path => model.drafts[draftKey(info.key, path)],
           events: {
@@ -770,13 +782,9 @@ export const ConfigNoDeps = ConfigDef.make({
     EditedAt: ($, { key, path, text }) => $.evolve({ drafts: { ...$.model.drafts, [draftKey(key, path)]: text } }),
     CommittedAt: ($, { key, path, text }) => step($, commitAt($.model, key, path, text)),
     SetAt: ($, { key, path, value }) => step($, setAt($.model, key, path, value)),
-    UnsetAt: ($, { key, path }) => step($, unsetAt($.model, key, path)),
-    Reset: ($, { key }) =>
-      $.evolve({
-        pending: withoutKey($.model.pending, key),
-        drafts: withoutPrefix($.model.drafts, `${key}::`),
-        errors: withoutKey($.model.errors, key),
-      }).run(UnsetConfigValue.make({ key })),
+    // A whole setting's Default is its Reset: the value leaves the config file.
+    UnsetAt: ($, { key, path }) => (path.length === 0 ? reset($, key) : step($, unsetAt($.model, key, path))),
+    Reset: ($, { key }) => reset($, key),
     Saved: ($, { key, notice }) =>
       $.evolve({
         notice,

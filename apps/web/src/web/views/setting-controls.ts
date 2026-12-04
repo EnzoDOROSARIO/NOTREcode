@@ -1,7 +1,9 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
+import { PanelParts } from '@maocode/web-plugin/panel'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import type { Schema } from 'effect'
+import { SettingsGroups } from '../settings-groups.ts'
 import { fieldId, styles } from './setting-styles.ts'
 import { type Shape, SettingShape } from './setting-shape.ts'
 
@@ -60,9 +62,14 @@ const boundsText = (shape: Extract<Shape, { readonly kind: 'number' }>) => {
   return ''
 }
 
-/** An optional field's `(default)` row: picking it takes the value back out, so the plugin or the Schema decides again. */
-/** An optional setting's way back to its default: the option a select offers last. */
-const unsetOption = { value: '', label: '(default)' }
+/** An optional value's way back to its default, offered first: picking it takes the value out, so the plugin or the Schema decides again. */
+const unsetOption = { value: '', label: 'Default' }
+
+const segmentedLimit = { choices: 4, characters: 20 }
+
+/** A literal as a person reads it: its annotation's title, else the value in words (`full-access` → Full access). */
+const optionLabel = (shape: Extract<Shape, { readonly kind: 'enum' }>, option: Schema.Json) =>
+  shape.titles?.[display(option)] ?? (typeof option === 'string' ? SettingsGroups.labelOf(option) : display(option))
 
 /** The attributes every text-like field carries: its id, its label, its refusal, its text, and the two events of an edit. */
 const textField = <Msg>(context: FieldContext<Msg>, path: ReadonlyArray<string>, value: string, label: string) => {
@@ -85,17 +92,20 @@ const control = <Msg>(context: FieldContext<Msg>, shape: Shape, path: ReadonlyAr
     case 'enum': {
       const shown = display(value)
       const chosen = shape.options.some(option => display(option) === shown) ? shown : ''
+      const choices = [...(optional ? [unsetOption] : []), ...shape.options.map(option => ({ value: display(option), label: optionLabel(shape, option) }))]
+      const pick = (picked: string) => (picked === '' ? context.events.unset(path) : context.events.committed(path, picked))
+      // Linear's and Raycast's settings: a few short choices are all on show as one segmented control; more, or longer
+      // ones that would wrap in a group's column or on a phone, open a select.
+      if (choices.length <= segmentedLimit.choices && choices.reduce((sum, choice) => sum + choice.label.length, 0) <= segmentedLimit.characters)
+        return h.div
+          .attr('id', context.idOf(path))
+          .attr('data-setting-choice', context.key)
+          .children(PanelParts.segmented(h, { label, value: chosen, options: choices, onPick: pick, marker: 'data-setting-option' }))
       return h.div.class(styles.select).children(
         SelectField(h, {
           key: context.idOf(path),
-          props: {
-            id: context.idOf(path),
-            label,
-            value: chosen,
-            wide: true,
-            options: [...shape.options.map(option => ({ value: display(option), label: display(option) })), ...(optional ? [unsetOption] : [])],
-          },
-          onEmit: event => (event.value === '' ? context.events.unset(path) : context.events.committed(path, event.value)),
+          props: { id: context.idOf(path), label, value: chosen, placeholder: unsetOption.label, wide: true, options: choices },
+          onEmit: event => pick(event.value),
         }),
       )
     }
@@ -165,7 +175,7 @@ const control = <Msg>(context: FieldContext<Msg>, shape: Shape, path: ReadonlyAr
               value: chosen?.label ?? '',
               placeholder: 'Pick one',
               wide: true,
-              options: [...shape.variants.map(variant => ({ value: variant.label, label: variant.label })), ...(optional && index !== -1 ? [unsetOption] : [])],
+              options: [...(optional && index !== -1 ? [unsetOption] : []), ...shape.variants.map(variant => ({ value: variant.label, label: variant.label }))],
             },
             onEmit: event => {
               if (event.value === '') return context.events.unset(path)
