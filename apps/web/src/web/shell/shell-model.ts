@@ -102,6 +102,8 @@ export const ShellModel = Schema.Struct({
   threadSync: Schema.Record(Schema.String, Schema.String),
   /** The thread tab the shell's chrome (picker, palette, page title) acts on: the focused one, else the last focused. */
   currentPanel: Schema.String,
+  /** The thread tab this device used last (stored): a reload with another kind of tab focused acts on it. */
+  lastThreadPanel: Schema.String,
   /** A run the next panel showing that thread follows (a handoff's), by thread id. */
   runFollow: Schema.Record(Schema.String, Schema.String),
   installable: Schema.Boolean,

@@ -15,6 +15,7 @@ import { PageUrl, type PageUrlState, SettingsOrigin } from '../url-state.ts'
 import { Palette, paletteInitial } from '../views/palette.ts'
 import { Picker, pickerClosed, pickerInitial, pickerOpened } from '../views/picker.ts'
 import { ChromeParts, type IslandHostMessage, SettingsDialogMessage, type ThreadListMessage } from './chrome-parts.ts'
+import { readLastThreadPanel, RememberLastThreadPanel } from './last-thread.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from './rail-offers.ts'
 import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sections-part.ts'
 import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-layout.ts'
@@ -343,9 +344,20 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       } else if (model.threadSync[panel.id] !== threadId && item.threadView.threadId !== threadId) threads[panel.id] = showThread(item, thread)
     }
     const focused = ShellRead.focusedPanel(model.panels.layout)
-    const currentPanel = focused?.kind === shellKinds.thread ? focused.id : open.has(model.currentPanel) ? model.currentPanel : (panels[0]?.id ?? '')
+    const currentPanel =
+      focused?.kind === shellKinds.thread ? focused.id : ([model.lastThreadPanel, model.currentPanel].find(panel => open.has(panel)) ?? panels[0]?.id ?? '')
+    // The default layout a page boots with is not the person's choice: only a restored layout's thread tab is remembered.
+    const remember = model.panels.restored && focused?.kind === shellKinds.thread && focused.id !== model.lastThreadPanel
+    if (remember) commands.push(RememberLastThreadPanel.make({ panel: focused.id }))
     return step(
-      { ...model, threads, threadSync: Object.fromEntries(panels.map(panel => [panel.id, ShellLayout.threadOf(panel)])), currentPanel, runFollow: {} },
+      {
+        ...model,
+        threads,
+        threadSync: Object.fromEntries(panels.map(panel => [panel.id, ShellLayout.threadOf(panel)])),
+        currentPanel,
+        lastThreadPanel: remember ? focused.id : model.lastThreadPanel,
+        runFollow: {},
+      },
       commands,
     )
   }
@@ -904,6 +916,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       closedThreads: [],
       threadSync: {},
       currentPanel: '',
+      lastThreadPanel: readLastThreadPanel(),
       runFollow: {},
       installable: false,
       enabledPlugins: [],

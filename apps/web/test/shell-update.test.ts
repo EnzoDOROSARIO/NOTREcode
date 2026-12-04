@@ -8,6 +8,7 @@ import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { Effect, Layer } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
+import { lastThreadPanelKey } from '../src/web/shell/last-thread.ts'
 import { railOfferedKey } from '../src/web/shell/rail-offers.ts'
 import { SettingsSectionsMessage } from '../src/web/shell/settings-sections-part.ts'
 import { type ShellBodyRequirements, ShellLayout } from '../src/web/shell/shell-layout.ts'
@@ -43,6 +44,7 @@ const fresh = (): void => {
   globalThis.history.replaceState(null, '', '/')
   globalThis.localStorage.removeItem(layoutKey)
   globalThis.localStorage.removeItem(railOfferedKey)
+  globalThis.localStorage.removeItem(lastThreadPanelKey)
 }
 
 /** The page's place writer and the layers its Commands run with, for one case. */
@@ -291,5 +293,26 @@ describe('the thread list: a keystroke refines the entry it types into, a sort i
       assert.include(search(), 'sort=title', 'the sort is in the address bar')
       assert.strictEqual(entries(), mark + 1, 'and the sort is one entry')
     }),
+  )
+})
+
+describe('a reload keeps the thread you used last', () => {
+  it.effect('with a non-thread tab focused, the chrome acts on the last thread tab you used, not the first', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const opened = yield* page.openSecondThread(yield* page.withThreadA)
+      assert.strictEqual(ShellRead.currentThreadId(opened), 'tB')
+      const usage = yield* page.step(opened, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ActivatedTab({ panel: 'p5' }) }))
+      assert.strictEqual(ShellRead.currentThreadId(usage), 'tB')
+
+      const reloaded = yield* page.step(
+        shell.init('').model,
+        ShellMessage.GotPanelsMessage({ message: LayoutMessage.Restored({ document: { version: 2, layout: usage.panels.layout, states: {} }, notice: '' }) }),
+      )
+      const synced = yield* page.step(reloaded, ShellMessage.SyncedThreadPanels())
+      assert.strictEqual(ShellRead.focusedPanel(synced.panels.layout)?.id, 'p5', 'the usage tab is still the focused one')
+      assert.strictEqual(ShellRead.currentThreadId(synced), 'tB', 'and the thread is the one used last, not the first thread tab')
+    }).pipe(Effect.scoped),
   )
 })
