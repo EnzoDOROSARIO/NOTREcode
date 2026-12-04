@@ -750,17 +750,23 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                 },
               }),
             ),
-          model.following
-            ? null
-            : h.button
-                .attr('type', 'button')
-                .attr('id', scopedId('to-bottom'))
-                .class(classes(styles.toBottom, phoneTargets))
-                .attr('aria-label', 'Back to the newest message')
-                .attr('data-tip', 'Back to the newest message')
-                .attr('data-tip-side', 'left')
-                .on('click', inputs.wrap(ThreadPanelMessage.PressedBottom()))
-                .children(h.span.class(iconMasks.arrowDown).attr('aria-hidden', 'true')),
+          // A host that is always there: the button coming and going with every scroll must not shift the composer and
+          // the meter line after it, which remounted them and blanked the line under the card (owner round 13).
+          h.span
+            .class(styles.host)
+            .children(
+              model.following
+                ? null
+                : h.button
+                    .attr('type', 'button')
+                    .attr('id', scopedId('to-bottom'))
+                    .class(classes(styles.toBottom, phoneTargets))
+                    .attr('aria-label', 'Back to the newest message')
+                    .attr('data-tip', 'Back to the newest message')
+                    .attr('data-tip-side', 'left')
+                    .on('click', inputs.wrap(ThreadPanelMessage.PressedBottom()))
+                    .children(h.span.class(iconMasks.arrowDown).attr('aria-hidden', 'true')),
+            ),
           inputs.region(ThreadRegions.composer, {
             'core:notices': () =>
               ThreadViewPart.view(h, model.threadView, { part: 'notices', showStarters: inputs.showStarters, panel: inputs.panel, wrap: toThreadView }),
