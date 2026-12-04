@@ -8,7 +8,12 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone', width: 390, height: 844 },
 ]
 
-const script = JSON.stringify([{ text: ['A blue chart titled build times, trending down.'] }, { text: ['A blue chart titled build times, trending down.'] }])
+const script = JSON.stringify([
+  { text: ['A blue chart titled build times, trending down.'] },
+  { text: ['The log ends with END.'] },
+  { text: ['A blue chart titled build times, trending down.'] },
+  { text: ['The log ends with END.'] },
+])
 
 /** Draws a small chart on a canvas and pastes it into the composer, as a screenshot pasted from the clipboard would be. */
 const pasteChart = (page: Page) =>
@@ -33,6 +38,18 @@ const pasteChart = (page: Page) =>
       document.querySelector<HTMLTextAreaElement>('#message-draft')?.focus()
       document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true }))
     }),
+  )
+
+/** Pastes `text` into the focused composer, as a long log copied from a terminal would be. */
+const pasteText = (page: Page, text: string) =>
+  Effect.promise(() =>
+    page.evaluate(pasted => {
+      const transfer = new DataTransfer()
+      transfer.setData('text/plain', pasted)
+      const draft = document.querySelector<HTMLElement>('#message-draft')
+      draft?.focus()
+      draft?.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }))
+    }, text),
   )
 
 describe('web: attachments', () => {
@@ -70,6 +87,16 @@ describe('web: attachments', () => {
             yield* seeText(page, '#messages', 'A blue chart titled build times')
             assert.strictEqual(yield* count(page, '#attachment-tray [data-part="pending-file"]', ''), 0, 'the tray empties once sent')
             yield* shoot('02-timeline')
+
+            // A 200 KB paste goes in as a text file the model reads whole, not into the draft (dshfiles' large paste).
+            yield* pasteText(page, `${'2026-12-05 00:12:01 INFO build step finished\n'.repeat(4_700)}END`)
+            yield* seeText(page, '#attachment-tray', 'pasted-')
+            assert.strictEqual((yield* Effect.promise(() => page.locator('#message-draft').innerText())).trim(), '', 'the draft stays empty')
+            yield* fill(page, '#message-draft', 'Why did the build slow down?')
+            yield* shoot('03-large-paste')
+            yield* press(page, '#message-draft', 'Enter')
+            yield* seeText(page, '#messages [data-part="file-chip"]', 'pasted-')
+            yield* shoot('04-large-paste-sent')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [])

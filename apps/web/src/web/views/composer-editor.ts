@@ -22,6 +22,7 @@
  * steps past it. Typing or Backspace while it is picked replaces or deletes it, as with any selection.
  */
 import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-tokens'
+import { Attachments } from './attachments.ts'
 import { composerDrafted, composerEditorTag, composerRecalled, mentionClose, mentionOpen } from './composer-field.ts'
 
 /** How one token reads: its face's nodes, or `null` when its kind stays text. */
@@ -467,7 +468,9 @@ export class ComposerEditor extends HTMLElement {
   readonly #onPaste = (event: ClipboardEvent) => {
     const text = event.clipboardData?.getData('text/plain') ?? ''
     event.preventDefault()
-    if (text !== '') this.#insert(text.replaceAll('\r\n', '\n'))
+    // The composer's paste listener attaches a large paste as a text file instead (`Attachments.pasted`).
+    const attached = (event.clipboardData?.files.length ?? 0) === 0 && Attachments.isLargePaste(text) && this.closest('[data-part="composer"]') !== null
+    if (text !== '' && !attached) this.#insert(text.replaceAll('\r\n', '\n'))
   }
 
   /**

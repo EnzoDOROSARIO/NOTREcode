@@ -14,6 +14,23 @@ export const PickedFile = Schema.declare(
 export const maxBytes = 20 * 1024 * 1024
 export const maxPending = maxAttachmentsPerMessage
 
+/**
+ * A paste this large goes in as a text file the model reads whole, instead of flooding the draft (ported from
+ * dshfiles' rich composer, `large-paste.ts`).
+ */
+const largePasteBytes = 32 * 1024
+
+const isLargePaste = (text: string): boolean => text.length * 3 >= largePasteBytes && new TextEncoder().encode(text).byteLength >= largePasteBytes
+
+const twoDigits = (value: number): string => String(value).padStart(2, '0')
+
+/** `pasted-20261205-000705.txt`, in local time so it matches the clock the person sees. */
+const pastedFile = (input: { readonly text: string; readonly at: Date }): globalThis.File => {
+  const at = input.at
+  const name = `pasted-${at.getFullYear()}${twoDigits(at.getMonth() + 1)}${twoDigits(at.getDate())}-${twoDigits(at.getHours())}${twoDigits(at.getMinutes())}${twoDigits(at.getSeconds())}.txt`
+  return new File([input.text], name, { type: 'text/plain', lastModified: at.getTime() })
+}
+
 const imageTypes: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 const isImage = (mediaType: string) => imageTypes.has(mediaType)
 
@@ -31,7 +48,8 @@ const holderOf = (threadId: string) => {
 }
 
 /**
- * Images pasted while this thread's composer has focus (text pastes go to the textarea as usual): every thread tab
+ * Images pasted while this thread's composer has focus, and a text paste into it of 32 KiB or more as a text file
+ * (shorter text goes to the textarea as usual): every thread tab
  * listens, so the paste goes to the panel whose composer holds the focus.
  *
  * The files are read inside the listener, not later in the stream: a real paste's `clipboardData` is emptied when the
@@ -46,9 +64,12 @@ const pastedFiles = (threadId: string): Stream.Stream<ReadonlyArray<globalThis.F
         Effect.acquireRelease(
           Effect.sync(() => {
             const listener = (event: ClipboardEvent) => {
-              const files = [...(event.clipboardData?.files ?? [])]
-              if (files.length === 0) return
               const composer = event.target instanceof Element ? event.target.closest('[data-part="composer"]') : null
+              const pasted = [...(event.clipboardData?.files ?? [])]
+              const text = pasted.length === 0 && composer !== null ? (event.clipboardData?.getData('text/plain') ?? '') : ''
+              const files = isLargePaste(text) ? [pastedFile({ text, at: new Date() })] : pasted
+              if (files.length === 0) return
+              if (files !== pasted) event.preventDefault()
               Queue.offerUnsafe(queue, { files, panel: composer?.closest('[data-thread-panel]')?.getAttribute('data-thread-panel') ?? undefined })
             }
             document.addEventListener('paste', listener)
@@ -66,6 +87,8 @@ const sizeLabel = (size: number) => (size < 1024 ? `${size} B` : size < 1024 * 1
 /** What decides an image and a paste, and a file's size as the composer's tray and the timeline write it. */
 export class Attachments {
   static readonly isImage = isImage
+  static readonly isLargePaste = isLargePaste
+  static readonly pastedFile = pastedFile
   static readonly pasted = pastedFiles
   static readonly sizeLabel = sizeLabel
 }
