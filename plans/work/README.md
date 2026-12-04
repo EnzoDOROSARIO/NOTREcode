@@ -259,3 +259,9 @@ content is the tracker they point at), `teams` (three lines, audit still running
 | Plan                                            | Status                          | What this file decides or records                                                                                                                                                                                                                                     |
 | ----------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [fleet-refused-repair](fleet-refused-repair.md) | One chunk landed; rest deferred | What a refused landing may turn into: one owner-approved repair round on the existing plans engine, with no auto-enqueue, no automatic extension and no durable cross-plan dedupe. The read-only tool's input contract and refusals; what R22's review already binds. |
+
+## 2026-12-04 — any plugin off (golden rule 1)
+
+| Plan                                | Status                             | What this file decides or records                                                                                                                                                   |
+| ----------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [any-plugin-off](any-plugin-off.md) | S1, S2 landed; S3–S6 open (ranked) | The first full matrix of every built-in off (96 rows, seven surfaces each, measured on Linux), the causes of the four broken rows, the CI subset and the periodic `plugins/any-off` |

@@ -1,0 +1,86 @@
+# Any plugin off: the measured matrix (2026-12-04)
+
+Golden rule 1 (AGENTS.md): any plugin, and any combination of plugins, can be disabled and maocode still boots and stays usable on CLI, web, TUI and MCP — degraded is fine, broken is not. This file is the first measurement of that rule across every built-in, the causes of what broke and the ranked mechanical slices that fix the rest. Ledger row: [PI6](../17-verification-debt.md).
+
+## How it is measured
+
+The harness is `verification/src/plugin-off/` (data half `matrix.ts`, unit-tested by `verification/test/plugin-off.test.ts`; process half `probe.ts` and `run.ts`). Each row is a fresh scratch home whose installation `config.json` sets `plugins.builtin.<id>.enabled = false` for the row's set, booted from one built CLI bundle (`apps/cli/build.ts --no-binaries`, so `mao serve` serves the real web UI) with no provider key, the scripted model and no `~/.maocode`. Seven surfaces per row:
+
+1. `help` — `mao --help`.
+2. `doctor` — `mao doctor --json`; broken only for a fatal finding (`home`, `database`, `config`, `plugins`) the defaults pass.
+3. `serve` — `mao serve --port 0` prints its address.
+4. `web` — Chromium on that address (through an owner login link when `web.login` serves one): the shell connects and ⌘K opens the palette.
+5. `mcp` — `mao mcp serve` over stdio: `initialize`, then `tools/list` lists a tool.
+6. `tui` — `mao tui` in a pty reaches `● idle`.
+7. `recover` — `mao plugins enable <first id>` exits 0: the way back every refusal names must itself run.
+
+A surface is `✓` (works), `→` (refuses, says why and names a command to copy) or `✗` (stack trace, blank page, hang, refusal with no next step, or a way back that does not run).
+
+Rows (96 with today's 65 enabled built-ins): the defaults; each enabled built-in off alone, with the closure a person reaches by following `mao plugins disable`'s refusals (`a, b require x`); every pair of the core seven (`threads`, `agent-loop`, `web-app`, `web-auth`, `docklayout`, `workspace`, `config`); each core one `raw:` (turned off by hand in `config.json`, its dependents left on, as an import or a hand edit does); `optional-off` (every built-in but the core seven, by hand); `all-off`.
+
+Run it: `node verification/src/plugin-off/main.ts [--rows baseline,off:threads] [--concurrency 4] [--json out.json]`.
+
+## Results (cachyos, Linux x86-64, 12 cores, `main@origin` + the S1 fix, 2026-12-04 19:14)
+
+`96 configurations, 4 with a broken surface`; 71 rows answer `✓` on all seven surfaces. Per surface (ok / guided / broken): help 96/0/0, doctor 92/4/0, serve 94/2/0, web 74/20/2, mcp 92/4/0, tui 94/2/0, recover 92/0/4.
+
+| row                | turned off | help | doctor | serve | web | mcp | tui | recover |
+| ------------------ | ---------- | ---- | ------ | ----- | --- | --- | --- | ------- |
+| off:threads        | 22         | ✓    | ✓      | ✓     | →   | ✓   | ✓   | ✓       |
+| off:mcp            | 1          | ✓    | ✓      | ✓     | ✓   | →   | ✓   | ✓       |
+| off:doctor         | 1          | ✓    | →      | ✓     | ✓   | ✓   | ✓   | ✓       |
+| off:docklayout     | 1          | ✓    | ✓      | ✓     | →   | ✓   | ✓   | ✓       |
+| off:web-app        | 2          | ✓    | ✓      | ✓     | →   | ✓   | ✓   | ✓       |
+| off:plugin-manager | 1          | ✓    | ✓      | ✓     | ✓   | ✓   | ✓   | ✗       |
+| raw:threads        | 1          | ✓    | →      | →     | ✗   | →   | →   | ✗       |
+| optional-off       | 58         | ✓    | →      | →     | ✗   | →   | →   | ✗       |
+| all-off            | 65         | ✓    | →      | ✓     | →   | →   | ✓   | ✗       |
+
+Every other row (the 59 remaining singles, the 21 core pairs whose only `→` is the web page when `web-app` or `docklayout` is in the closure, `raw:` of the other six core ones, the baseline) is `✓` or `→` everywhere. Full report: `verification/results/plugin-off/` from the periodic check, or the `--json` file of a manual run.
+
+What the guided answers say (all name a command that runs):
+
+- web-app off (alone, or in the closure of `threads`/`agent-loop`): the page reads `The web UI is turned off … mao plugins enable web-app` — S1, landed with this work (`fix(runtime): name the plugin to enable when a browser opens a server whose web UI is off`); before it, `GET /` answered the transport's JSON 404 (`all-off` web `✗`).
+- mcp off: `tools.list is not registered … hint: Enable the plugin that serves tools.list (mao plugins enable mcp)`.
+- doctor off: `the doctor plugin is built in and disabled, so mao doctor is not a command`, `hint: Enable it: mao plugins enable doctor`.
+- docklayout off: the sign-in page says `The server does not serve the UI operations the page calls. Add "@ui" to server.expose` — guided, but to the wrong cause (S4).
+
+### After S2 (same host, 19:40, rows rerun with `--rows`)
+
+| row            | turned off | help | doctor | serve | web | mcp | tui | recover |
+| -------------- | ---------- | ---- | ------ | ----- | --- | --- | --- | ------- |
+| raw:threads    | 1          | ✓    | ✓      | ✓     | →   | ✓   | ✓   | ✓       |
+| raw:agent-loop | 1          | ✓    | ✓      | ✓     | ✓   | ✓   | ✓   | ✓       |
+| raw:web-app    | 1          | ✓    | ✓      | ✓     | →   | ✓   | ✓   | ✓       |
+| raw:workspace  | 1          | ✓    | ✓      | ✓     | ✓   | ✓   | ✓   | ✓       |
+| raw:config     | 1          | ✓    | ✓      | ✓     | ✓   | ✓   | ✓   | ✓       |
+| optional-off   | 58         | ✓    | →      | ✓     | ✓   | →   | ✓   | ✗       |
+| all-off        | 65         | ✓    | →      | ✓     | →   | →   | ✓   | ✗       |
+
+`baseline` and `off:threads` unchanged. What remains broken is one cause, S3: the three rows that turn `plugin-manager` off (`off:plugin-manager`, `optional-off`, `all-off`) have no command that turns anything back on.
+
+## Causes of the breaks
+
+1. **A hand-disabled built-in rejected the whole generation** (`raw:threads`, `optional-off`). `resolveBuiltins` (`packages/runtime/src/builtins.ts`) honoured an explicit `enabled: false` over a dependent's `requires.plugins`, but still loaded the dependent; its contributions then targeted operations nobody defines and the generation failed (`UnknownOperation messages.send, threads.purge, threads.create`). `serve`, `mcp`, `tui` and `doctor` all refused with that sentence, the page had no server, and `mao plugins enable threads` refused with it too: the only way back was editing `config.json`.
+2. **`plugin-manager` off removes the way back** (`off:plugin-manager`, `all-off`). `mao plugins enable` calls `plugins.enable`, which only the plugin-manager built-in defines; the CLI's hint for an unregistered operation names `mao plugins enable plugin-manager`, a command that fails the same way. `mao config set plugins.builtin.plugin-manager.enabled true` answers `no setting is named …` (the plugins tree is not a setting).
+3. **The docklayout page blames `server.expose`** (`off:docklayout` and its pairs). With docklayout off the page's UI calls are unregistered; the sign-in page reads that as an expose problem and offers `mao config set server.expose`, which does not help.
+4. **The web and TUI Plugins pages drop `followUps`.** `plugins.disable` returns `followUps` (`plugins/plugin-manager/src/contracts.ts`, e.g. the processes that keep running once `processes` is off, added by `plugins/processes/src/supervisor-plugin.ts`); only the CLI prints them (`plugins/plugin-manager/src/cli/plugins.ts`). A person turning a plugin off from the web or the TUI is not told what it left running. Not a matrix row (the matrix drives the CLI's disable), found while reading the result type.
+
+## Slices, ranked
+
+| #   | Slice                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Size  | State                                                                                                                                                                                                             |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1  | `GET /` with web-app off answers a page naming `mao plugins enable web-app` (`packages/runtime/src/server.ts`, `packages/runtime/test/web-serve.test.ts`)                                                                                                                                                                                                                                                                                                              | S     | **landed in this batch**                                                                                                                                                                                          |
+| S2  | `resolveBuiltins` leaves out, transitively, every entry whose shipped required built-in stays off (`withoutOrphans`), so a hand-disabled core plugin degrades its dependents instead of rejecting the boot; `plugins.list` already reports them `settings only · needs threads: enable it: mao plugins enable threads`. Test: `packages/runtime/test/builtin-decode.test.ts` ("an entry turned off leaves what requires it unloaded…", fails before, passes after) | S     | **landed in this batch**; verified by hand: `raw:threads` home → `mao plugins enable threads` exits 0 (`generation 3: +agent-loop … +threads …`)                                                                  |
+| S3  | A way back with plugin-manager off. Mechanical: in `apps/cli/src/runtime.ts`, a `mao plugins …` command keeps `plugin-manager` in its boot set even when the config turns it off (like `keptForSecrets` keeps `secret-stores`), and the unregistered-operation hint stops naming a command that cannot run. Failing first: `knownBroken['all-off']` in `verification/src/plugin-off/matrix.ts` lists `recover`; the slice removes it and the CI test then fails until it lands | S     | open — needs the owner's call: is "the plugin manager always answers `mao plugins`" acceptable under rule 1, or must `plugins.enable` move to a core seam?                                                         |
+| S4  | With docklayout off, the page names `mao plugins enable docklayout` instead of `server.expose`: the sign-in/connect page asks `plugins.list` (or the server's `GET /` hint, like S1) which plugin serves the missing UI operations before it blames exposure                                                                                                                                                                                                          | S     | open                                                                                                                                                                                                              |
+| S5  | The web Settings › Plugins row and the TUI plugins screen show `followUps` after a disable (message + a copyable `next` command), like the CLI's `… Next: …` line; one test per surface that disables `processes` with a live supervisor and reads the follow-up                                                                                                                                                                                                       | M     | open                                                                                                                                                                                                              |
+| S6  | Widen the matrix: a row per built-in turned off **while the server runs** (`plugins.disable` live, make-before-break), the remote client (`--server`) per row, and installed (non-built-in) plugins                                                                                                                                                                                                                                                                  | M     | open                                                                                                                                                                                                              |
+
+## Checks
+
+- Unit: `verification/test/plugin-off.test.ts` (row derivation, refusal parsing, closure, verdicts, report).
+- CI, every push: `verification/test/plugin-off.system.test.ts` runs five rows (`baseline`, `off:activity`, `off:web-auth`, `off:docklayout`, `all-off`) in the `system` job. It fails on a break `knownBroken` does not list and on a listed break that went away, so each slice lands with its line removed.
+- Periodic: `plugins/any-off` (`verification/src/checks/plugin-off.ts`, `pnpm run verify:periodic`) runs all rows and writes the report under `verification/results/plugin-off/`; it fails while any row has a broken surface.
+
+**Resume here:** S3 waits on the owner's answer; S4 then S5 are independent and mechanical. After each, rerun `node verification/src/plugin-off/main.ts --rows <affected rows>` on a Linux host and update the results table.
