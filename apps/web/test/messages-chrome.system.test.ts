@@ -74,10 +74,12 @@ describe('web: message parts, the image menu and the busy tab', () => {
             assert.strictEqual(new Set(heights).size, 1, `one tile height: ${heights.join(', ')}`)
             yield* paths.shoot(page, `messages-chrome/parts-${viewport.name}-01-bubble.png`)
 
-            // A right click on a thumbnail: DSH's three entries, Show in Finder because this page is served by this machine.
+            // A right click on a thumbnail: DSH's three entries, the reveal one because this page is served by this machine.
+            // It names the file manager of the browser's platform (9174428b3): Finder on a Mac, the folder elsewhere.
+            const mac = yield* Effect.promise(() => page.evaluate(() => navigator.platform.startsWith('Mac')))
             yield* Effect.promise(() => thumbs.first().click({ button: 'right' }))
             yield* seeVisible(page, '[data-image-menu]')
-            assert.deepStrictEqual(yield* menuEntries(page), ['Copy image', 'Download', 'Show in Finder'])
+            assert.deepStrictEqual(yield* menuEntries(page), ['Copy image', 'Download', mac ? 'Show in Finder' : 'Show in folder'])
             yield* paths.shoot(page, `messages-chrome/image-menu-${viewport.name}-01-thumbnail.png`)
 
             // Copy image puts the picture itself on the clipboard.
