@@ -208,6 +208,7 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: typeof LiveW
     .class(classes(stackCard, stackRow.card))
     .attr('data-part', 'working')
     .attr('data-run', model.turn.runId)
+    .attr('data-dock-approval', current?.status === 'approval' ? '' : undefined)
     .children(
       h.div.class(classes(stackRow.line, phoneTargets)).children(
         h.button

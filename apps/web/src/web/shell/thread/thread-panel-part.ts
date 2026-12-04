@@ -625,6 +625,9 @@ const styles = {
     // Many rows (a running turn, reminders, a long queue, the goal) scroll inside a fifth of the window, so a short one
     // still shows the conversation above them (owner round 17, r17-img14).
     maxHeight: '20dvh',
+    // A row waiting on a person (`data-dock-approval`: a subagent or a step parked on an approval) gets twice the room, so
+    // its question and its answers stay readable without scrolling the stack.
+    '&:has([data-dock-approval])': { maxHeight: '40dvh' },
     overflowY: 'auto',
     overscrollBehavior: 'contain',
     // An item's host is there before its island knows it has nothing to show, and a flex gap spaces empty hosts too: the

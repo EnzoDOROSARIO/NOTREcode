@@ -104,4 +104,17 @@ describe('the subagent rows of the composer stack', () => {
       assert.deepStrictEqual([...s.subscriptions], [Subscription.keyOf('thread', 'parent')])
     }),
   )
+
+  it.effect('a child parked on an approval marks its row, so the stack above the composer may grow for it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(SubagentRowsNoDeps, {})
+      s.expectHas(LoadSubagentRows.make()).resolve(
+        LoadSubagentRows,
+        SubagentRowsMessage.Loaded({ threadId: 'parent', rows: [{ ...working, state: 'waitingApproval' }], now: 1_285_000 }),
+      )
+      s.expect(Locator.attr('data-dock-approval', '')).toHaveCount(1)
+      const quiet = yield* loaded
+      quiet.expect(Locator.attr('data-dock-approval', '')).toBeAbsent()
+    }),
+  )
 })

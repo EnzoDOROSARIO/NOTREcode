@@ -127,6 +127,17 @@ describe('the Working row', () => {
     }),
   )
 
+  it.effect('a call parked on an approval marks the row, so the stack above the composer may grow for it', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(LiveWork, { threadId: 't1', runId: 'r1', busy: true })
+      const turn = Subscription.keyOf('calls', ['t1'])
+      s.subscription(turn, LiveWorkMessage.Called({ runId: 'r1', callId: 'c0', tool: 'demo.write', detail: 'Demo write', at: 1_500 }))
+      s.expect(Locator.attr('data-dock-approval', '')).toBeAbsent()
+      s.subscription(turn, LiveWorkMessage.Parked({ runId: 'r1', callId: 'c0' }))
+      s.expect(Locator.attr('data-part', 'working')).toHaveAttribute('data-dock-approval', '')
+    }),
+  )
+
   it.effect('no turn running: no Working row, no turn watch, no tick', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(LiveWork, { threadId: 't1', runId: 'r1', busy: false })

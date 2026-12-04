@@ -146,11 +146,14 @@ const Def = Html.component({ name: 'SubagentRows', model: Model, message: Subage
 
 const rowView = Def.fragment((h, model: Model, row: ChildActivity) => {
   const open = model.open.includes(row.runId)
+  // A child waiting on a person may take more of the stack's height (`thread.composer.dock`'s cap).
+  const waitsOnPerson = row.state === 'waitingApproval'
   return h.div
     .key(row.runId)
     .class(classes(stackCard, stackRow.card))
     .attr('data-subagent-row', row.runId)
     .attr('data-subagent-state', row.state)
+    .attr('data-dock-approval', waitsOnPerson ? '' : undefined)
     .children(
       h.div.class(classes(stackRow.line, phoneTargets)).children(
         h.button
