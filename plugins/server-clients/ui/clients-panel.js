@@ -182,9 +182,9 @@ const titleStyle = { margin: '0', fontSize: '20px', fontWeight: '600', lineHeigh
 const subtitleStyle = { margin: '0', color: 'var(--mao-color-fg-muted)', fontSize: '13px' }
 const toolbarStyle = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }
 const segmentedStyle = { display: 'inline-flex', gap: '2px', padding: '2px', borderRadius: '6px', background: 'var(--mao-color-bg-muted)' }
-// An inline style has no phone rule: the segmented track stays 44 px tall everywhere, the touch target.
+// An inline style has no phone rule: each tab stays a 44 px target everywhere.
 const tabStyle = selected => ({
-  minHeight: '40px',
+  minHeight: '44px',
   minWidth: '44px',
   padding: '0 12px',
   border: '0',

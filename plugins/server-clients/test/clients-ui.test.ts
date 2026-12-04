@@ -175,6 +175,9 @@ describe('server clients web surface on Effect UI', () => {
         )
 
         // Switching one instance to History leaves the other on the live tab (rule 7).
+        // Each tab is itself a 44 px target: the track around it is not what a thumb or pointer hits.
+        for (const tab of one.querySelectorAll<HTMLElement>('button[role="tab"]'))
+          assert.isAtLeast(Number.parseFloat(tab.style.minHeight), 44, `the ${tab.textContent} tab is a 44 px target`)
         click(yield* appeared(one, 'button[role="tab"]', 'History'))
         yield* appeared(one, '[data-server-clients-panel="history"] [data-server-client="relay-b"]')
         const closed = [...one.querySelectorAll('[data-server-client]')]
