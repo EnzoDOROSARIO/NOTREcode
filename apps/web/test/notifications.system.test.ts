@@ -34,11 +34,15 @@ describe('maocode web app: terminal notifications', () => {
             yield* press(page, '#message-draft', 'Enter')
             yield* seeText(page, '#messages', 'It is up.')
 
-            // A thread open in a panel never wears a badge: move this panel to a new thread first.
+            // A thread open in a panel never wears a badge. New thread opens a tab of its own beside it (a9ab69565), so
+            // close the thread's tab from the new one.
             yield* pressKey(page, `${modKey}+k`)
             yield* fill(page, '#palette-input', 'new thread')
             yield* press(page, '#palette-input', 'Enter')
             yield* seeAttached(page, '#thread-view[data-empty="true"]')
+            yield* pressKey(page, `${modKey}+k`)
+            yield* fill(page, '#palette-input', 'close other tabs')
+            yield* press(page, '#palette-input', 'Enter')
             yield* openThreads(page, viewport)
             // Two unread rows on the thread: the dev-server notification and the finished turn.
             // This viewport's thread: another one's notices may still be on their way to read when this page opens.
