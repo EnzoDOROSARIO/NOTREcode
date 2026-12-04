@@ -207,12 +207,12 @@ const waitForShared = (page: Page) =>
       ),
   )
 
-/** The chip's own label names the other person: `2 watching` carries every watcher's name. */
+/** The chip's own tip names the other person: `2 watching` carries every watcher's name in its tooltip. */
 const waitForChipName = (page: Page, name: string) =>
   waitForText(
     page,
     `the presence chip naming ${name}`,
-    (expected: string) => (document.querySelector('[data-presence="watching"] button')?.getAttribute('title') ?? '').includes(expected),
+    (expected: string) => (document.querySelector('[data-presence="watching"] button')?.getAttribute('data-tip') ?? '').includes(expected),
     name,
   )
 
