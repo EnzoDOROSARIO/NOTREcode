@@ -1,6 +1,6 @@
 import { CallerGrant, CallerOwner, CallerSession, type CallerSessionShape, CurrentInvocation, Kernel } from '@maocode/kernel'
 import { toolsList } from '@maocode/mcp/contracts'
-import { Clock, Deferred, Effect, Schema } from 'effect'
+import { Clock, Deferred, type Duration, Effect, Schema } from 'effect'
 import {
   type PagePairing,
   PageUnavailable,
@@ -22,6 +22,8 @@ import {
  */
 const abandonedMillis = 5 * 60_000
 const maxTabs = 32
+/** A tab answers within 10 s, except a tool that waits on the person: `page.pick` waits for their click (≤110 s). */
+const answerWithin = (tool: string): Duration.Input => (tool === 'page.pick' ? '2 minutes' : '10 seconds')
 const unavailable = (message: string) =>
   new PageUnavailable({
     message,
@@ -147,7 +149,13 @@ export const makePageChannel = () => {
       return caller
     })
 
-  const send = (options: { readonly tab: Tab; readonly caller: CallerSessionShape; readonly operation: string; readonly dispatch: TabDispatch }) =>
+  const send = (options: {
+    readonly tab: Tab
+    readonly caller: CallerSessionShape
+    readonly operation: string
+    readonly dispatch: TabDispatch
+    readonly within?: Duration.Input
+  }) =>
     Effect.gen(function* () {
       const tab = options.tab
       const gate = yield* Deferred.make<TabResult, PageUnavailable>()
@@ -163,7 +171,7 @@ export const makePageChannel = () => {
       tab.pending = pending
       yield* Deferred.succeed(tab.signal, undefined)
       return yield* Deferred.await(gate).pipe(
-        Effect.timeout('10 seconds'),
+        Effect.timeout(options.within ?? '10 seconds'),
         Effect.catchTag('TimeoutError', () => unavailable('The paired tab did not answer in time. Check that it is open and not suspended.')),
         Effect.ensuring(
           Effect.sync(() => {
@@ -324,7 +332,13 @@ export const makePageChannel = () => {
         if (!pageReadTools.has(input.tool) && !policy.pageActions) return yield* unavailable('Page actions are disabled for this tab.')
         if (/^page\.(?:approval|review)\./u.test(input.tool))
           return yield* unavailable('A person must decide the exact pending approval or review using its in-page controls.')
-        const answer = yield* send({ tab, caller: caller.session, operation: pageCallOp.id, dispatch: { _tag: 'Call', tool: input.tool, input: target.input } })
+        const answer = yield* send({
+          tab,
+          caller: caller.session,
+          operation: pageCallOp.id,
+          dispatch: { _tag: 'Call', tool: input.tool, input: target.input },
+          within: answerWithin(input.tool),
+        })
         yield* checked({ tab, caller: caller.session, channel: pageCallOp.id })
         if (answer._tag === 'Refused') return yield* unavailable(answer.message)
         if (answer._tag !== 'Called') return yield* unavailable('The paired tab did not complete the action.')

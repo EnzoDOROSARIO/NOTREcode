@@ -173,6 +173,29 @@ export const PageAccessibilitySnapshot = Schema.Struct({
 })
 export type PageAccessibilitySnapshot = typeof PageAccessibilitySnapshot.Type
 
+/**
+ * What `page.pick` answers about the element a person clicked: where its code is (`source`, the dev server's stamp;
+ * absent on a production build), what draws it, what it shows (bounded, redacted, never a field's value) and a crop.
+ */
+export const PagePicked = Schema.Struct({
+  tag: Schema.String,
+  /** A CSS path of at most four levels, ids and `data-part` names only. */
+  selector: Schema.String,
+  source: Schema.optionalKey(Schema.Struct({ file: Schema.String, line: Schema.Int })),
+  /** The innermost Effect UI component, `components[0]`. */
+  component: Schema.optionalKey(Schema.String),
+  components: Schema.Array(Schema.String),
+  part: Schema.optionalKey(Schema.String),
+  role: Schema.optionalKey(Schema.String),
+  name: Schema.optionalKey(Schema.String),
+  text: Schema.String,
+  /** The attributes the element declares (`data-part`, `role`, `aria-*`, `type`, …): its props as the DOM shows them. */
+  props: Schema.Record(Schema.String, Schema.String),
+  rect: Schema.Struct({ x: Schema.Number, y: Schema.Number, width: Schema.Number, height: Schema.Number }),
+  crop: Schema.optionalKey(Schema.Struct({ mime: Schema.String, dataUrl: Schema.String, width: Schema.Int, height: Schema.Int })),
+})
+export type PagePicked = typeof PagePicked.Type
+
 /** Why the page channel could not reach a page or one of its tools; `hint` says what to change. */
 export class PageUnavailable extends Schema.TaggedError<PageUnavailable>()('PageUnavailable', {
   message: Schema.String,

@@ -7558,6 +7558,9 @@ importers:
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/whiteboard:
     dependencies:

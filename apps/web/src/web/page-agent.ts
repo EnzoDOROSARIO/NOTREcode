@@ -1,5 +1,6 @@
 import { toolsSurface } from '@maocode/mcp/contracts'
 import { type PageCall, WebMcpBridge } from '@maocode/webmcp/bridge'
+import { PagePick } from '@maocode/webmcp/pick'
 import { PageReads } from '@maocode/webmcp/reads'
 import { type PageTool, polyfillKey, type TabDispatch, type TabResult, webmcpPage, webmcpTab } from '@maocode/webmcp/contracts'
 import { Deferred, Duration, Effect, Queue, Schema, Stream } from 'effect'
@@ -200,9 +201,11 @@ export const pageAgent = (options: {
         }),
       ]
       const pageReads = PageReads.readTools(reads)
+      // Point at UI: waits on the person's click, so a page action (the click is their consent), not a read.
+      const pick = PagePick.tool(reads)
       /** What the tab registers now: page actions and `page.state` under the page actions policy, the reads under their own. */
       const registered = (access: { readonly pageActions: boolean; readonly reads: boolean }) => [
-        ...(access.pageActions ? actionTools() : []),
+        ...(access.pageActions ? [...actionTools(), pick] : []),
         ...(access.reads ? pageReads : []),
       ]
       const refusal = (message: string): TabResult => ({ _tag: 'Refused', message })

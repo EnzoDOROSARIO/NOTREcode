@@ -188,6 +188,35 @@
           "test": "follows its configuration"
         }
       ]
+    },
+    {
+      "id": "point-at-ui",
+      "title": "Point at UI: an agent asks, the person clicks, the agent gets the file",
+      "summary": "`page.pick` (a page tool through `page.call`) shows a crosshair in the paired tab and waits for one click (or Tab and Enter; Esc and a 44 px Cancel end it). The answer names the element's file:line and Effect UI component chain (the dev server stamps every `h.<tag>` builder with `data-mao-source`; a production build carries none), its `data-part`, tag, role, name, bounded redacted text (never a field's value, a draft or a private subtree), a props summary of its declared attributes, its rectangle and a PNG crop. The click picks and never presses the element underneath.",
+      "surfaces": ["web", "agent"],
+      "operations": ["page.call"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "apps/web/test/webmcp-pick.system.test.ts",
+          "test": "an agent call answers with the clicked button’s file:line, components and crop, and the button is not pressed"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/webmcp/test/pick.test.ts",
+          "test": "answers the clicked element and swallows that click, so the button underneath is not pressed"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/vite-ui-source.test.ts",
+          "test": "stamps each element builder with its file:line and the component defined around it"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/webmcp-pick-desktop.png",
+          "phone": "apps/web/artifacts/webmcp-pick-phone.png"
+        }
+      ]
     }
   ]
 }
