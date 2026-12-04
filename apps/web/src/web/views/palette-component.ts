@@ -240,7 +240,8 @@ const styles = {
     '&[data-state="failed"]': { color: 'danger-ink' },
     '&[data-state="done"]': { color: 'success-ink' },
   }),
-  keys: css.class({ display: 'inline-flex', flex: 'none', gap: 0.5 }),
+  // A phone has no keyboard to press them with.
+  keys: css.class({ display: 'inline-flex', flex: 'none', gap: 0.5, phone: { display: 'none' } }),
   chevron: css.class({ flex: 'none', color: 'fg-subtle' }),
   key: css.class({
     display: 'inline-flex',

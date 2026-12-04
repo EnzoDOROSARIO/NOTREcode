@@ -52,9 +52,18 @@ describe('web: the command palette is an Effect UI body the shell opens', () => 
             yield* Effect.promise(() => page.keyboard.type('t:'))
             yield* seeAttached(page, '#palette-tab-threads-threads[aria-selected="true"]')
             yield* Effect.promise(() => page.keyboard.type('palette'))
-            yield* seeAttached(page, '#palette-list [data-value^="scope:threads.threads:"] mark')
+            yield* seeAttached(page, '#palette-list [data-value^="scope:threads.threads:"] mark >> nth=0')
             yield* shoot('03-threads-tab')
             yield* Effect.promise(() => page.locator('#palette-input').fill(''))
+            yield* pressKey(page, 'Backspace')
+            yield* seeAttached(page, '#palette-tab-everything[aria-selected="true"]')
+
+            // Linear's nested page: Change theme… opens its rows, named beside the field.
+            yield* Effect.promise(() => page.locator('#palette-list [data-value="action:theme.choose:page"]').click())
+            yield* seeAttached(page, '#palette-tab-page[aria-selected="true"]')
+            yield* seeAttached(page, '#palette-list [data-value="action:theme.choose:dark"]')
+            yield* shoot('04-theme-page')
+            yield* waitFocused(page, 'palette-input')
             yield* pressKey(page, 'Backspace')
             yield* seeAttached(page, '#palette-tab-everything[aria-selected="true"]')
 
