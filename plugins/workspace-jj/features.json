@@ -260,7 +260,7 @@
     {
       "id": "history",
       "title": "The VCS graph: a git or jj repository's revision graph, with Fetch, Push and its writes",
-      "summary": "The VCS graph draws DSH's revision history for any git repository, and for a jj one through jj when its backend is on: a quiet git or jj badge in the header (the tab keeps the name VCS graph), one row per revision with DSH's lane graph, workspace badges and one badge per branch or bookmark name (marked when a remote holds it there too, dashed when only a remote does) and tag, its description or a muted \"No changes\", its age and, on hover, its id; on git the uncommitted changes (staged, unstaged, untracked) are the top row with their files and patches. A drop or a menu pick that rebases, abandons or moves a branch, bookmark or tag first shows an inline card under its row saying what moves where, with Cancel (or Escape) and the verb; git offers only what it can do (Set branch…, Set tag…, Revert onto HEAD), leaving out jj's rewrites and Undo rather than dimming them. The Current, main@origin, main and Default chips select their revision, a selected row reads its whole description and files, and Fetch, Push (after a confirmation) and Undo (jj only) run from its toolbar. The graph is laid out on the server (`vcs.log`), so every client draws the same lanes. Try `mao vcs log`, the rail's VCS graph tab, or the palette's Open VCS graph.",
+      "summary": "The VCS graph draws DSH's revision history for any git repository, and for a jj one through jj when its backend is on: a quiet git or jj badge in the header (the tab keeps the name VCS graph), one row per revision with DSH's lane graph, workspace badges and one badge per branch or bookmark name (marked when a remote holds it there too, dashed when only a remote does) and tag, its description or a muted \"No changes\", its age and, on hover, its id; on git the uncommitted changes (staged, unstaged, untracked) are the top row with their files and patches. A drop or a menu pick that rebases, abandons or moves a branch, bookmark or tag first shows an inline card under its row saying what moves where, with Cancel (or Escape) and the verb; git offers only what it can do (Set branch…, Set tag…, Revert onto HEAD), leaving out jj's rewrites and Undo rather than dimming them. The Current, main@origin, main and Default chips select their revision, a selected row reads its whole description and files, and Fetch, Push (after a confirmation) and Undo (jj only) run from its toolbar. The graph is laid out on the server (`vcs.log`), so every client draws the same lanes. Its repository is the one picked in its picker, which stays (in the address bar, per panel, through a reload, the phone layout and Back) until Follow focused thread clears it; else the thread the page acts on, followed as focus moves; with no thread focused it reads nothing and says so. Try `mao vcs log`, the rail's VCS graph tab, or the palette's Open VCS graph.",
       "surfaces": ["web", "cli", "agent"],
       "evidence": {
         "web": {
@@ -274,7 +274,13 @@
             "apps/web/artifacts/vcs-graph/phone-01-rows.png",
             "apps/web/artifacts/vcs-graph/desktop-03-patch.png",
             "apps/web/artifacts/vcs-graph/phone-03-patch.png",
-            "apps/web/artifacts/vcs-graph/desktop-06-confirm-branch.png"
+            "apps/web/artifacts/vcs-graph/desktop-06-confirm-branch.png",
+            "apps/web/artifacts/vcs-graph/desktop-00-no-thread.png",
+            "apps/web/artifacts/vcs-graph/phone-00-no-thread.png",
+            "apps/web/artifacts/vcs-r13/desktop-04-follows-focused.png",
+            "apps/web/artifacts/vcs-r13/desktop-05-picker-follow.png",
+            "apps/web/artifacts/vcs-r13/desktop-06-picked-sticks.png",
+            "apps/web/artifacts/vcs-r13/phone-02-picked-sticks.png"
           ],
           "recordings": []
         },
@@ -286,6 +292,16 @@
       },
       "operations": ["vcs.log", "vcs.show", "vcs.diff", "vcs.fetch", "vcs.push", "vcs.undo", "vcs.bookmark.set", "vcs.tag.set", "vcs.revert"],
       "proof": [
+        {
+          "kind": "system",
+          "file": "apps/web/test/vcs-follow.system.test.ts",
+          "test": "focus A reads A, focus B reads B; a picked C stays while A is focused, after a reload and on a phone"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/vcs-history.effect.test.ts",
+          "test": "story: a pick sticks while another thread is focused, goes into the address bar, and Follow focused thread clears it"
+        },
         {
           "kind": "system",
           "file": "plugins/workspace-jj/test/vcs-history.system.test.ts",

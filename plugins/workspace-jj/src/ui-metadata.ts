@@ -69,8 +69,8 @@ export const workspacesPanel = {
 
 /**
  * The VCS graph: a git or jj repository's revision graph, its landmarks and its writes. Named for no one tool (owner
- * round 12): a header badge says which reads the repository. Its repository is the thread workspace when the shell
- * opens it from a thread (`threadId`), else the installation's workspace root. `rail: true` gives it a tab in the left
+ * round 12): a header badge says which reads the repository. Its repository is the one picked in its picker, else its
+ * own thread's (`threadId`), else the focused thread's, followed as focus moves; with none, nothing. `rail: true` gives it a tab in the left
  * rail once per device, like DSH's Jujutsu page; two panels keep their own selection and filter.
  */
 export const vcsHistoryPanel = {

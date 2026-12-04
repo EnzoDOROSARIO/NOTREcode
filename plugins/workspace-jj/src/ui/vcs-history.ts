@@ -1,16 +1,19 @@
-import { Command, Component, Mount, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button, Menu } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule, IslandParams, PluginUrl } from '@maocode/web-plugin'
+import { IslandEvents, IslandInstance, type IslandModule, IslandParams, PluginUrl } from '@maocode/web-plugin'
+import { FocusedThread } from '@maocode/web-plugin/focused-thread'
+import { PluginUrlState } from '@maocode/web-plugin/url-state'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { inlineError, phoneTargets, settingsNote, srOnly, truncate } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { headerChip } from '@maocode/web-plugin/header-chip'
-import { Clock, Effect, Option, Queue, Schema, Stream } from 'effect'
+import { Clock, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { projectsList } from '@maocode/threads/projects'
+import { workspaceRoot } from '@maocode/tools-core/contracts'
 import { workspacesList } from '../contracts.ts'
 import {
   VcsCheckout,
@@ -47,7 +50,43 @@ import { Rewrite, RewriteConfirm, type RewritePreview } from './rewrite-confirm.
  * A thin view: the revisions, their lanes and the landmarks come from `vcs.log`, a row's details from `vcs.show`, and
  * every button is an operation (`vcs.fetch`, `vcs.push`, `vcs.undo`). The panel's own state is which repository, the
  * selection, the search text and the revset typed in Filter, per panel instance.
+ *
+ * Which repository (owner 2026-12-04): the one picked in the picker, which sticks until "Follow focused thread" clears
+ * it; else the panel's own thread (`threadId`); else the page's focused thread (`FocusedThread`), followed as it
+ * changes; with none, nothing, never a guess. The pick is the panel's URL parameter (`p.vcs-history.root`, one
+ * `<panel>:<root>` line per panel), so a reload, a phone redraw and Back keep it and two panels keep their own.
  */
+
+/** The panel's URL parameters: the thread and the revision a link opens it on, and each panel's picked repository. */
+const urlParams = PluginUrl.declare({ threadId: Schema.String, revision: Schema.String, root: Schema.String })
+
+/** The picker's value that clears a pick: roots are absolute paths, so it names none. */
+const followValue = 'follow'
+
+/** `p.vcs-history.root` as text: one `<panel>:<root>` line per panel that picked a repository. */
+export class VcsPicks {
+  static readonly parse = (text: string): ReadonlyMap<string, string> =>
+    new Map(
+      text.split('\n').flatMap(line => {
+        const at = line.indexOf(':')
+        return at <= 0 || at === line.length - 1 ? [] : [[line.slice(0, at), line.slice(at + 1)] as const]
+      }),
+    )
+
+  /** The text with `instance`'s pick set to `root`, or dropped for `''`; every other panel's kept. */
+  static readonly put = (options: { readonly text: string; readonly instance: string; readonly root: string }): string => {
+    const picks = new Map(VcsPicks.parse(options.text))
+    if (options.root === '') picks.delete(options.instance)
+    else picks.set(options.instance, options.root)
+    return [...picks].map(([panel, picked]) => `${panel}:${picked}`).join('\n')
+  }
+}
+
+const picksText = () => PluginUrlState.current({ plugin: 'vcs-history', params: urlParams })['root'] ?? ''
+const currentPicks = () => VcsPicks.parse(picksText())
+
+/** The panel this island is drawn as; `''` outside a layout. */
+const instanceId = Effect.map(Effect.serviceOption(IslandInstance), Option.match({ onNone: () => '', onSome: instance => instance.id }))
 
 const Log = Schema.Struct({
   root: Schema.String,
@@ -85,7 +124,13 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   LoadFailed: { problem: Problem },
   RootsLoaded: { roots: Schema.Array(RootOption) },
   ClickedRefresh: {},
+  /** A pick in the repository picker: a root, or `follow` to follow the thread again. */
   PickedRoot: { root: Schema.String },
+  /** Back or Forward changed the address bar: this panel's pick there (`''` for none). */
+  PickedByUrl: { root: Schema.String },
+  /** The page's focused thread now (`''` for none). */
+  FollowedThread: { threadId: Schema.String },
+  Remembered: {},
   /** The target picker: its menu opened or closed, and the landmark picked from it. */
   ToggledTarget: { open: Schema.Boolean },
   PickedLandmark: { id: Schema.String },
@@ -102,8 +147,11 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   ToggledFilter: {},
   TypedRevset: { revset: Schema.String },
   AppliedRevset: {},
-  /** The panel was opened on one revision (`IslandParams['revision']`, a revision chip's click); empty for none. */
-  FocusAsked: { revision: Schema.String },
+  /**
+   * What the panel opened with: the revision a revision chip's click asked for (`''` for none), its own thread
+   * (`IslandParams['threadId']`), its pick in the address bar and the page's focused thread, each `''` for none.
+   */
+  Opened: { revision: Schema.String, thread: Schema.String, pick: Schema.String, focused: Schema.String },
   /** Hide or show the revisions that change nothing (owner round 8: hidden by default, the current one kept). */
   ToggledEmpty: {},
   /** The list's end came into view: read more revisions when the view was cut short. */
@@ -151,25 +199,19 @@ const pageSize = 200
 const mostRevisions = 1_000
 
 /**
- * The revision graph of the panel's repository: the root the picker named, else the panel's thread workspace
- * (`IslandParams['threadId']`), else the installation's workspace root. An empty `revset` reads the current view.
+ * The revision graph of one repository: `root` when it names one, else the workspace of `thread`. An empty `revset`
+ * reads the current view.
  */
 export class LoadLog extends Command.Service<LoadLog>()('vcs-history/LoadLog', {
-  args: { root: Schema.NullOr(Schema.String), revset: Schema.String, hideEmpty: Schema.Boolean, limit: Schema.Number },
+  args: { root: Schema.String, thread: Schema.String, revset: Schema.String, hideEmpty: Schema.Boolean, limit: Schema.Number },
   success: VcsHistoryMessage,
   mode: 'switch',
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const params = yield* IslandParams
-      const thread = params['threadId'] ?? ''
-      const located = (root: string | null) => {
-        if (root !== null) return { root }
-        return thread === '' ? {} : { thread }
-      }
-      return (args: { readonly root: string | null; readonly revset: string; readonly hideEmpty: boolean; readonly limit: number }) => {
-        const input = { ...located(args.root), hideEmpty: args.hideEmpty, limit: args.limit }
+      return (args: { readonly root: string; readonly thread: string; readonly revset: string; readonly hideEmpty: boolean; readonly limit: number }) => {
+        const input = { ...(args.root === '' ? { thread: args.thread } : { root: args.root }), hideEmpty: args.hideEmpty, limit: args.limit }
         return client.invoke(vcsLog, args.revset.trim() === '' ? input : { ...input, revset: args.revset.trim() }).pipe(
           Effect.flatMap(log => Effect.map(Clock.currentTimeMillis, now => VcsHistoryMessage.Loaded({ log, now }))),
           Effect.catch(error => Effect.succeed(VcsHistoryMessage.LoadFailed({ problem: problemOf(error) }))),
@@ -179,17 +221,45 @@ export class LoadLog extends Command.Service<LoadLog>()('vcs-history/LoadLog', {
   )
 }
 
-/** The revision the panel was opened on (`revision`, what a revision chip passes), or `''`. */
-export class ReadFocus extends Command.Service<ReadFocus>()('vcs-history/ReadFocus', { args: {}, success: VcsHistoryMessage }) {
+/** What the panel opens on: its revision and thread params, this panel's pick in the address bar, the focused thread. */
+export class ReadOpening extends Command.Service<ReadOpening>()('vcs-history/ReadOpening', { args: {}, success: VcsHistoryMessage }) {
   static readonly layer = this.toLayer(
-    Effect.map(IslandParams, params => () => Effect.succeed(VcsHistoryMessage.FocusAsked({ revision: params['revision'] ?? '' }))),
+    Effect.gen(function* () {
+      const params = yield* IslandParams
+      const focused = yield* FocusedThread
+      const instance = yield* instanceId
+      return () =>
+        Effect.sync(() =>
+          VcsHistoryMessage.Opened({
+            revision: params['revision'] ?? '',
+            thread: params['threadId'] ?? '',
+            pick: currentPicks().get(instance) ?? '',
+            focused: focused.current(),
+          }),
+        )
+    }),
+  )
+}
+
+/** Writes this panel's pick into the address bar (`''` drops it) as a history entry, so Back returns to the last one. */
+export class RememberPick extends Command.Service<RememberPick>()('vcs-history/RememberPick', { args: { root: Schema.String }, success: VcsHistoryMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      instanceId,
+      instance =>
+        ({ root }: { readonly root: string }) =>
+          Effect.sync(() => {
+            PluginUrlState.write({ plugin: 'vcs-history', values: { root: VcsPicks.put({ text: picksText(), instance, root }) }, mode: 'push' })
+            return VcsHistoryMessage.Remembered()
+          }),
+    ),
   )
 }
 
 /**
- * The repositories the picker offers: the project folders threads run in, newest use first, then the thread workspaces
- * this installation recorded. Either list may be missing (no threads plugin, no workspaces without a project): the picker
- * then offers what the other has, and always the repository the log read.
+ * The repositories the picker offers: the server's own project (`--project`), the project folders threads run in, newest
+ * use first, then the thread workspaces this installation recorded, each once. Any list may be missing (no project, no
+ * threads plugin, no workspaces): the picker then offers what the others have, and always the repository the log read.
  */
 export class LoadRoots extends Command.Service<LoadRoots>()('vcs-history/LoadRoots', { args: {}, success: VcsHistoryMessage }) {
   static readonly layer = this.toLayer(
@@ -203,8 +273,15 @@ export class LoadRoots extends Command.Service<LoadRoots>()('vcs-history/LoadRoo
         Effect.map(listed => listed.map(workspace => ({ root: workspace.path, label: workspace.name }))),
         Effect.orElseSucceed(() => []),
       )
+      const installation = client.invoke(workspaceRoot, {}).pipe(
+        Effect.map(answer => [{ root: answer.root, label: answer.root.split('/').at(-1) ?? answer.root }]),
+        Effect.orElseSucceed(() => []),
+      )
       return () =>
-        Effect.map(Effect.all([projects, workspaces]), ([folders, checkouts]) => VcsHistoryMessage.RootsLoaded({ roots: [...folders, ...checkouts] }))
+        Effect.map(Effect.all([installation, projects, workspaces]), lists => {
+          const roots = lists.flat()
+          return VcsHistoryMessage.RootsLoaded({ roots: roots.filter((option, index) => roots.findIndex(each => each.root === option.root) === index) })
+        })
     }),
   )
 }
@@ -661,8 +738,14 @@ const matches = (revision: VcsRevision, query: string): boolean => {
 }
 
 const VcsHistoryModel = Schema.Struct({
-  /** The repository the picker named; null reads the panel's thread workspace, else the installation's root. */
+  /** The repository the picker named; null reads the panel's own thread, else the focused thread's. */
   root: Schema.NullOr(Schema.String),
+  /** The panel's own thread (`threadId`), `''` for one that follows the focused thread. */
+  ownThread: Schema.String,
+  /** The page's focused thread, `''` for none. */
+  followed: Schema.String,
+  /** `Opened` came: nothing is read before the panel knows its pick and its thread. */
+  opened: Schema.Boolean,
   log: Schema.NullOr(Log),
   /** When the log was read: every row's age is measured from it, so a redraw never changes one. */
   now: Schema.Number,
@@ -1140,9 +1223,15 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
     checkout === undefined || checkout.kind === 'root'
       ? (root.split('/').at(-1) ?? root)
       : `${checkout.repository.split('/').at(-1) ?? checkout.repository} · ${checkout.name}`
+  // Unpicked, the trigger names the thread's repository; the first entry clears a pick (VS Code's "follow" toggles).
+  const picked = model.root
+  const follow = model.ownThread === '' ? 'Focused thread' : 'This thread'
+  const pickedLabel = (pick: string) =>
+    pick === root ? rootLabel : (model.roots.find(option => option.root === pick)?.label ?? pick.split('/').at(-1) ?? pick)
   const options = [
-    ...(root === '' ? [] : [{ value: root, label: rootLabel }]),
-    ...model.roots.filter(option => option.root !== root).map(option => ({ value: option.root, label: option.label })),
+    { value: followValue, label: picked === null && root !== '' ? `${follow} · ${rootLabel}` : `Follow ${follow.toLowerCase()}` },
+    ...(picked === null ? [] : [{ value: picked, label: pickedLabel(picked) }]),
+    ...model.roots.filter(option => option.root !== picked).map(option => ({ value: option.root, label: option.label })),
   ]
   const busy = model.writing !== null || log === null
   const writeButton = (write: Write) =>
@@ -1160,7 +1249,7 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
         props: {
           id: 'vcs-history-root',
           label: 'Repository',
-          value: root,
+          value: picked ?? followValue,
           wide: true,
           disabled: options.length < 2,
           placeholder: model.loading ? 'Reading…' : 'No repository',
@@ -1330,6 +1419,26 @@ const uncommittedId = '@'
 
 type Step = Component.Step<VcsHistoryModel, typeof VcsHistoryMessage.Type, IslandEvents, any, any>
 
+/** The repository the panel reads: its pick, else its own thread's, else the focused thread's; null for none. */
+const targetOf = (model: VcsHistoryModel): { readonly root: string; readonly thread: string } | null => {
+  if (model.root !== null) return { root: model.root, thread: '' }
+  const thread = model.ownThread === '' ? model.followed : model.ownThread
+  return thread === '' ? null : { root: '', thread }
+}
+
+/** Reads the log the Model names (its repository, revset, empties and page size); with no repository, shows none. */
+const reading = (step: Step): Step => {
+  const model = step.model
+  const target = targetOf(model)
+  if (target === null) return step.evolve({ loading: false, log: null, problem: null, selected: null, detail: null })
+  return step
+    .evolve({ loading: true })
+    .run(LoadLog.make({ root: target.root, thread: target.thread, revset: model.revset, hideEmpty: model.hideEmpty, limit: model.limit }))
+}
+
+/** Another repository: the selection, the notice and the page size were the previous one's. */
+const moved = { selected: null, detail: null, detailProblem: null, patches: [], notice: '', limit: pageSize }
+
 /**
  * What a drop on a row means (DSH's drag and drop): a local bookmark or a tag moves there, a revision moves there with
  * its whole branch (`jj rebase -b`, as Rebase branch onto… does). A drop that changes nothing (onto itself, a bookmark already there) does nothing.
@@ -1373,9 +1482,7 @@ const rowAction = (step: Step, root: string, revision: VcsRevision, action: stri
     case 'focus': {
       // jj's ancestors revset; git lists a commit's ancestors when named alone.
       const revset = step.model.log?.vcs === 'git' ? changeId : `::${changeId}`
-      return step
-        .evolve({ revset, filtering: true, loading: true })
-        .run(LoadLog.make({ root: step.model.root, revset, hideEmpty: step.model.hideEmpty, limit: step.model.limit }))
+      return reading(step.evolve({ revset, filtering: true }))
     }
     case 'describe': {
       const whole = step.model.detail?.changeId === changeId ? step.model.detail.description : revision.description
@@ -1420,15 +1527,16 @@ const focusOn = (step: Step, focus: string): Step => {
     )
   const around = aroundRevset(log.vcs, focus)
   if (model.revset === around) return step.evolve({ focus: '', notice: `Revision ${focus} is not in this repository` })
-  return step
-    .evolve({ revset: around, filtering: true, loading: true })
-    .run(LoadLog.make({ root: model.root, revset: around, hideEmpty: model.hideEmpty, limit: model.limit }))
+  return reading(step.evolve({ revset: around, filtering: true }))
 }
 
 export const VcsHistoryNoDeps = VcsHistoryDef.make({
   init: $ =>
     $.set({
       root: null,
+      ownThread: '',
+      followed: '',
+      opened: false,
       log: null,
       now: 0,
       roots: [],
@@ -1457,7 +1565,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       dropOver: null,
       targetOpen: false,
       target: '',
-    }).run(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: pageSize }), LoadRoots.make(), ReadFocus.make()),
+    }).run(ReadOpening.make(), LoadRoots.make()),
   update: {
     Loaded: ($, { log, now }) => {
       const selected = log.revisions.some(revision => revision.changeId === $.model.selected) ? $.model.selected : null
@@ -1467,19 +1575,29 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const next = $.model.log === null ? evolved.emit(IslandEvents.TitleChanged({ title: '' })) : evolved
       return $.model.focus === '' ? next : focusOn(next, $.model.focus)
     },
-    FocusAsked: ($, { revision }) => {
-      if (revision === '') return $.evolve({})
-      const next = $.evolve({ focus: revision })
-      return $.model.log === null ? next : focusOn(next, revision)
+    Opened: ($, { revision, thread, pick, focused }) =>
+      reading($.evolve({ opened: true, focus: revision, ownThread: thread, root: pick === '' ? null : pick, followed: focused })),
+    FollowedThread: ($, { threadId }) => {
+      if (threadId === $.model.followed) return $.evolve({})
+      const next = $.evolve({ followed: threadId })
+      // A pick or the panel's own thread holds it: only a panel that follows reads the newly focused thread.
+      if (!$.model.opened || $.model.root !== null || $.model.ownThread !== '') return next
+      return reading(next.evolve(moved))
     },
     LoadFailed: ($, { problem }) => $.evolve({ loading: false, problem }),
     RootsLoaded: ($, { roots }) => $.evolve({ roots }),
-    ClickedRefresh: $ =>
-      $.evolve({ loading: true }).run(LoadLog.make({ root: $.model.root, revset: $.model.revset, hideEmpty: $.model.hideEmpty, limit: $.model.limit })),
-    PickedRoot: ($, { root }) =>
-      $.evolve({ root, loading: true, selected: null, detail: null, notice: '', limit: pageSize }).run(
-        LoadLog.make({ root, revset: $.model.revset, hideEmpty: $.model.hideEmpty, limit: pageSize }),
-      ),
+    ClickedRefresh: $ => reading($.evolve({})),
+    PickedRoot: ($, { root }) => {
+      const picked = root === followValue ? null : root
+      if (picked === $.model.root) return $.evolve({})
+      return reading($.evolve({ ...moved, root: picked })).run(RememberPick.make({ root: picked ?? '' }))
+    },
+    PickedByUrl: ($, { root }) => {
+      const picked = root === '' ? null : root
+      if (!$.model.opened || picked === $.model.root) return $.evolve({})
+      return reading($.evolve({ ...moved, root: picked }))
+    },
+    Remembered: $ => $.evolve({}),
     ClickedRow: ($, { changeId }) => {
       const root = $.model.log?.root
       const picking = $.model.picking
@@ -1511,10 +1629,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       return $.evolve({ writing: write, confirmingPush: false, notice: '', problem: null }).run(RunWrite.make({ write, root }))
     },
     CancelledPush: $ => $.evolve({ confirmingPush: false }),
-    Wrote: ($, { write, output }) =>
-      $.evolve({ writing: null, loading: true, notice: output === '' ? `${writeLabel[write]} done` : output }).run(
-        LoadLog.make({ root: $.model.root, revset: $.model.revset, hideEmpty: $.model.hideEmpty, limit: $.model.limit }),
-      ),
+    Wrote: ($, { write, output }) => reading($.evolve({ writing: null, notice: output === '' ? `${writeLabel[write]} done` : output })),
     WriteFailed: ($, { problem }) => $.evolve({ writing: null, problem }),
     ToggledSearch: $ => $.evolve({ searching: !$.model.searching, query: '' }),
     TypedSearch: ($, { query }) => $.evolve({ query }),
@@ -1576,27 +1691,19 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
     },
     CancelledRewrite: $ => $.evolve({ pending: null }),
     Focused: $ => $.evolve({}),
-    Rewrote: ($, { output }) =>
-      $.evolve({ rewriting: false, loading: true, notice: output === '' ? 'Done' : output }).run(
-        LoadLog.make({ root: $.model.root, revset: $.model.revset, hideEmpty: $.model.hideEmpty, limit: $.model.limit }),
-      ),
+    Rewrote: ($, { output }) => reading($.evolve({ rewriting: false, notice: output === '' ? 'Done' : output })),
     RewriteFailed: ($, { problem }) => $.evolve({ rewriting: false, problem }),
     Copied: ($, { id, copied }) =>
       copied ? $.evolve({ notice: `Copied ${id}` }) : $.evolve({ problem: { message: 'The browser refused the clipboard here.', hint: id } }),
     ToggledEmpty: $ => {
-      const hideEmpty = !$.model.hideEmpty
-      return $.evolve({ hideEmpty, loading: true }).run(LoadLog.make({ root: $.model.root, revset: $.model.revset, hideEmpty, limit: $.model.limit }))
+      return reading($.evolve({ hideEmpty: !$.model.hideEmpty }))
     },
     ReachedEnd: $ => {
       const log = $.model.log
       if (log === null || !log.truncated || $.model.loading || $.model.limit >= mostRevisions) return $.evolve({})
-      const limit = Math.min(mostRevisions, $.model.limit + pageSize)
-      return $.evolve({ limit, loading: true }).run(LoadLog.make({ root: $.model.root, revset: $.model.revset, hideEmpty: $.model.hideEmpty, limit }))
+      return reading($.evolve({ limit: Math.min(mostRevisions, $.model.limit + pageSize) }))
     },
-    AppliedRevset: $ =>
-      $.evolve({ loading: true, selected: null, detail: null }).run(
-        LoadLog.make({ root: $.model.root, revset: $.model.revset, hideEmpty: $.model.hideEmpty, limit: $.model.limit }),
-      ),
+    AppliedRevset: $ => reading($.evolve({ selected: null, detail: null })),
   },
   view: (h, model) => {
     const log = model.log
@@ -1668,7 +1775,11 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
               ),
         rowMenu(h, model),
         log === null
-          ? h.p.class(styles.status).children(model.loading ? 'Reading the history…' : '')
+          ? model.loading
+            ? h.p.class(styles.status).children('Reading the history…')
+            : targetOf(model) === null && model.opened
+              ? h.p.attr('data-vcs-empty', 'no-thread').class(styles.status).children('No thread focused: open a thread or pick a repository')
+              : null
           : h.ul
               .attr('role', 'listbox')
               .attr('aria-label', 'Revisions')
@@ -1688,21 +1799,48 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
               ),
       )
   },
+  subscriptions: () => [
+    Subscription.make(
+      'vcsFocusedThread',
+      Stream.unwrap(FocusedThread.use(focused => Effect.succeed(focused.changes))).pipe(Stream.map(threadId => VcsHistoryMessage.FollowedThread({ threadId }))),
+    ),
+    // Back and Forward: this panel's pick is what the address bar names now.
+    Subscription.make(
+      'vcsPickUrl',
+      PluginUrlState.changes.pipe(
+        Stream.mapEffect(() => Effect.map(instanceId, instance => VcsHistoryMessage.PickedByUrl({ root: currentPicks().get(instance) ?? '' }))),
+      ),
+    ),
+  ],
 })
 
 export const VcsHistoryEvents = IslandEvents
 
 /** The VCS graph on Effect UI: its Commands read and write through the page's own connection. */
 export const VcsHistory = VcsHistoryNoDeps.pipe(
-  Component.provide([LoadLog.layer, LoadRoots.layer, ReadFocus.layer, ShowRevision.layer, ReadPatch.layer, RunWrite.layer, RunRewrite.layer, CopyId.layer], {
-    local: true,
-  }),
+  Component.provide(
+    [
+      LoadLog.layer,
+      LoadRoots.layer,
+      ReadOpening.layer.pipe(Layer.provide(FocusedThread.layer)),
+      RememberPick.layer,
+      ShowRevision.layer,
+      ReadPatch.layer,
+      RunWrite.layer,
+      RunRewrite.layer,
+      CopyId.layer,
+      FocusedThread.layer,
+    ],
+    {
+      local: true,
+    },
+  ),
 )
 
 export default {
   component: VcsHistory,
   events: VcsHistoryEvents,
   // The thread as this plugin's URL parameter (`p.vcs-history.threadId`): a link opens on that thread's workspace.
-  // `revision`: the revision a link opens the panel on, selected once the log holds it.
-  urlParams: PluginUrl.declare({ threadId: Schema.String, revision: Schema.String }),
+  // `revision`: the revision a link opens the panel on, selected once the log holds it. `root`: each panel's pick.
+  urlParams,
 } satisfies IslandModule

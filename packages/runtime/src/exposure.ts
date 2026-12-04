@@ -695,6 +695,8 @@ export const uiOperations: ReadonlyArray<string> = [
   'vcs.log',
   'vcs.show',
   'vcs.diff',
+  // The graph's picker offers the server's own project (`--project`): the folder `vcs.log` already reads without a root.
+  'workspace.root',
   'checkpoints.list',
   'checkpoints.diff',
   // The Review panel: a thread's whole change set against its base, with the line comments on it (a read of the same

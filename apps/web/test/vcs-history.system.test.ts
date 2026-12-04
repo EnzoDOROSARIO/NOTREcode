@@ -127,6 +127,10 @@ describe('VCS graph on jj', () => {
             const selector = yield* paletteWith(page, { query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
             yield* Effect.promise(() => page.locator(selector).first().click())
             const scope = phone ? 'body' : centerGroup
+            // No thread is focused: the graph reads nothing until a repository is picked; the server's project is offered.
+            yield* seeVisible(page, `${scope} #vcs-history-panel [data-vcs-empty="no-thread"]`, 60_000)
+            yield* Effect.promise(() => page.locator(`${scope} #vcs-history-panel [data-select-field="vcs-history-root"]`).first().click())
+            yield* Effect.promise(() => page.locator('[data-select-option="vcs-history-root"][data-value$="/app"]').first().click())
             yield* seeVisible(page, `${panelIn(scope)} [data-vcs-rows]`, 60_000)
             const panel = page.locator(panelIn(scope)).first()
 
