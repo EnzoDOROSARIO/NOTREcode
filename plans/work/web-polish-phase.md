@@ -24,8 +24,8 @@ phase". Written so any model can pick a slice and execute it without this conver
 | --- | ----- | ----- | ------- |
 | PP1 | Drag from anywhere: panel header grip, launcher tiles, Settings nav rows | ✓ `r14-f` (one gesture: a grip, tiles and rows start the tab drag; budgets entry 58 200, initial 362 200, docklayout 30 500 measured) | — |
 | PP2 | Settings nav ⋯ does not move the row | ✓ `r14-a` (the menu drew inside the scrolling list; now a fixed layer; Escape closes the menu first) | — |
-| PP3 | Settings controls from the schema, with plugin-provided controls | ◐ integ14 (choices never empty, groups name fields, descriptions draw code, word lists are token lists; open: `SettingControl` contribution, section audit, secret/folder/duration pickers) | — |
-| PP4 | Harnesses and Accounts sections as real panels; every section audited (r17 #12, r18 #4-5) | ◐ r17-settings (audit of 66 sections below; Secrets, Skills, Past sessions redone; raw JSON behind Edit as JSON; `secret:` prefix only on references; open: Harnesses, Accounts, shared secret-ref control) | PP3 |
+| PP3 | Settings controls from the schema, with plugin-provided controls | ◐ integ14 (choices never empty, groups name fields, descriptions draw code, word lists are token lists); r18 `SettingControl` contribution + the secrets plugin's `secret-ref` picker; open: folder/duration pickers | — |
+| PP4 | Harnesses and Accounts sections as real panels; every section audited (r17 #12, r18 #4-5) | ✓ r17-settings (audit below; Secrets, Skills, Past sessions) + r18 (Harnesses and Accounts as compact rows, Accounts links to AI accounts, shared secret-ref control, Secrets mapping as rows, 44 px Secrets targets) | PP3 |
 | PP5 | Activity panel, wide and narrow | ✓ integ14 (compact filter menus, one Filter menu when narrow, day groups, kind dot, quiet notice; proven wide, phone and narrow dock) | — |
 | PP6 | Copy pass: no config keys, op ids or backticks in UI text | ✓ `r14-a` (42 strings; `ui-copy-guard.test.ts`) | — |
 | PP7 | Auth as plugins: maocode works with no sign-in (`web-auth`) | ✓ integ14 (sign-in moved into `plugins/web-auth`; with it off, loopback needs no sign-in and the served page opens straight into the app; sign-in stays on by default; op ids stay `web.*`) | — |
@@ -94,14 +94,14 @@ Verdicts: ✓ real panel, ◐ generic form that reads fine, ✗ raw or misleadin
    (`@maocode/runtime-contracts/secret-reference`).
 
 Still open, worst first:
-1. ✗ Harnesses (r14-img6): prose and a raw grant error in red; PP4 step 1 above.
-2. ✗ Accounts: the generic form (Profiles root, Strategy, Probe deadline) under the account list reads as config;
-   PP4 step 2, and r18 #8 (dshfiles AI accounts cards).
-3. ✗ Runtime › Secrets mapping (r18-img5): a record whose key carries a pattern loses its value type in the JSON Schema
-   (`additionalProperties: true`), so it is JSON-only; draw it as a key → variable list once the Schema says so.
-4. ✗ A shared `secret:ALIAS` control (r18 #4a): status, pick an alias, create one, owned by the secrets plugin through
-   PP3's `SettingControl` contribution; web-tools and compute-hetzner keep their own reference schema without the
-   format until they depend on runtime-contracts.
+1. ✓ Harnesses (r14-img6, r18): one compact row per CLI (version move, owner chip, state dot, Update); path and prose behind Details / How to update.
+2. ◐ Accounts (r18): one list of kinds with a login or an account, sign-in prose behind Details, Open AI accounts
+   links to the panel (DECIDED: link, not duplicate); the generic form under it stays, r18 #8 owns the cards.
+3. ✓ Runtime › Secrets mapping (r18-img5): the key's `isPattern` carries `/u`, so Effect exports `patternProperties`
+   and the form draws ALIAS → variable rows.
+4. ✓ A shared `secret:ALIAS` control (r18 #4a): `SettingControl { format: 'secret-ref' }` from the secrets plugin
+   (`ui/secret-control.js`): Set/Missing, pick, No secret, New secret through `secrets.set`; plain prefix field with
+   the plugin off. web-tools and compute-hetzner keep their own reference schema without the format.
 5. ◐ Leftovers: "workspace · unavailable · 0: Enable the plugin…" lines are dev phrasing.
 6. ◐ Models: the scripted/offline fallback card reads as a warning (r18 #6 removes it from the live app).
 7. ◐ Members, Memory, MCP servers, Improve, Triggers, Usage, Health, Backup, Profile, Signed-in browsers, Sign-out
