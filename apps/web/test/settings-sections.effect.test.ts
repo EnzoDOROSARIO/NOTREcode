@@ -76,6 +76,16 @@ describe('web: Settings sections island', () => {
     }),
   )
 
+  it.effect('Modified with nothing modified says nothing differs, not that a search missed (dogfood 2026-12-04 #16)', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.subscription('facts', SettingsSectionsMessage.Received({ facts: facts({ groups: [], modified: true, query: '', selected: '' }) }))
+      s.expect(Locator.attr('id', 'settings-sections-empty')).toHaveText('Nothing differs from the defaults.')
+      s.subscription('facts', SettingsSectionsMessage.Received({ facts: facts({ groups: [], modified: true, query: 'zzz', selected: '' }) }))
+      s.expect(Locator.attr('id', 'settings-sections-empty')).toHaveText('No section matches.')
+    }),
+  )
+
   it.effect('the All / maocode / Plugins switch reports the origin, and a narrowed list that matches nothing says so', () =>
     Effect.gen(function* () {
       const s = yield* opened()

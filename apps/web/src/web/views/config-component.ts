@@ -641,7 +641,12 @@ export const ConfigNoDeps = ConfigDef.make({
               open ? rows(group) : [],
             )
         }),
-        groups.length === 0 && model.settings.length > 0 ? h.p.attr('id', 'config-empty').class(settingsNote).children('No setting matches.') : [],
+        groups.length === 0 && model.settings.length > 0
+          ? h.p
+              .attr('id', 'config-empty')
+              .class(settingsNote)
+              .children(props.modifiedOnly && props.query.trim() === '' ? 'Nothing differs from the defaults.' : 'No setting matches.')
+          : [],
         searching ? [] : portableView(h, model),
         model.error === '' ? h.p.attr('id', 'config-error') : h.p.attr('id', 'config-error').class(inlineError).attr('role', 'alert').children(model.error),
       )

@@ -194,7 +194,13 @@ export const SettingsSections = SettingsSectionsDef.make({
           originButton('harness', 'maocode', facts.counts.harness),
           originButton('plugins', 'Plugins', facts.counts.plugins),
         ),
-      flat.length === 0 ? h.p.attr('id', 'settings-sections-empty').class(styles.empty).children('No section matches.') : null,
+      // Modified with nothing modified is not a search that missed: it says nothing differs (dogfood 2026-12-04 #16).
+      flat.length === 0
+        ? h.p
+            .attr('id', 'settings-sections-empty')
+            .class(styles.empty)
+            .children(facts.modified && facts.query.trim() === '' ? 'Nothing differs from the defaults.' : 'No section matches.')
+        : null,
       h.div
         .attr('role', 'tablist')
         .attr('aria-label', 'Settings sections')
