@@ -335,6 +335,24 @@
       "verdict": "keep",
       "concerns": ["x post reading", "frame sampling"],
       "reason": "Reading a public X post and sampling stills from a local animation share one ffmpeg runner and one image store; X is the only post source and ffmpeg the only sampler, so neither half has a second adapter to cut around."
+    },
+    {
+      "plugin": "plugins/invites",
+      "verdict": "keep",
+      "concerns": ["invite links", "their view"],
+      "reason": "The invite view moved in from apps/web (round 12, B1): it draws the same links the plugin mints and redeems, so the view and the store share one owner rather than a second backend."
+    },
+    {
+      "plugin": "plugins/skills",
+      "verdict": "keep",
+      "concerns": ["skill store", "their settings view"],
+      "reason": "The Skills settings view moved in from apps/web (round 12, B1): it lists and reads the same SKILL.md folders the operations serve; the view is not a separate concern."
+    },
+    {
+      "plugin": "plugins/memory",
+      "verdict": "keep",
+      "concerns": ["memory notes", "their settings view"],
+      "reason": "The Memory settings view moved in from apps/web (round 12, B1): it searches and edits the same notes the operations store; the view is not a separate concern."
     }
   ]
 }
