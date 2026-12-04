@@ -172,7 +172,10 @@ const styles = {
     '&[data-insert="after"]::after': { content: '""', position: 'absolute', right: '-1px', top: 0, bottom: 0, width: '2px', backgroundColor: 'accent' },
     touch: { minHeight: '44px' },
   }),
-  tabTitle: css.class({ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  tabTitle: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  // A phone's tab that is not shown keeps its name as its label, not on screen (Chrome on Android,
+  // Arc's compact strip): the strip holds every tab whole instead of a sliver of one at its edge (dogfood 2026-12-04 #12).
+  hiddenTitle: css.class({ display: 'none' }),
   // The `+` after a strip's last tab (DSH's New tab): a 28 px square on the tabs' own centre line, or centred under a rail.
   newTab: css.class(iconButtonBase, { width: '28px', height: '28px', alignSelf: 'center', marginInline: 0.5, touch: { width: '44px', height: '44px' } }),
   icon: css.class({ display: 'inline-flex', flex: '0 0 auto', color: 'fg-subtle', fontSize: 'xs' }),
@@ -339,7 +342,8 @@ const styles = {
     alignItems: 'center',
     flex: '0 0 auto',
     borderRadius: 'md',
-    '&[data-selected="true"]': { backgroundColor: 'bg', boxShadow: 'raised' },
+    // The shown tab gives way first, down to a readable width: its name ends in an ellipsis before the strip scrolls.
+    '&[data-selected="true"]': { backgroundColor: 'bg', boxShadow: 'raised', flexShrink: 1, minWidth: '120px' },
   }),
   switch: css.class({
     display: 'flex',
@@ -356,7 +360,8 @@ const styles = {
     font: 'inherit',
     fontSize: 'sm',
     cursor: 'pointer',
-    '&[aria-selected="true"]': { color: 'fg' },
+    '&[aria-selected="true"]': { color: 'fg', flexShrink: 1, minWidth: 0 },
+    '&[aria-selected="false"]': { justifyContent: 'center', minWidth: '44px', paddingInline: 0 },
   }),
   switchLead: css.class({ display: 'flex', alignItems: 'center', flex: '0 0 auto' }),
   switchMore: css.class({ position: 'relative' }),
@@ -1876,6 +1881,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                                 .class(styles.switch)
                                 .attr('data-wb-switch', panel.id)
                                 .attr('aria-selected', String(shown))
+                                .attr('aria-label', shown ? undefined : title)
                                 // One tab stop for the whole switcher: the shown panel's item, reached with the arrows.
                                 .attr('tabindex', shown ? '0' : '-1')
                                 .on('click', wrap(LayoutMessage.ActivatedTab({ panel: panel.id })))
@@ -1889,14 +1895,17 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                                   },
                                   { preventDefault: true },
                                 )
-                                .children(iconOf(panel), h.span.class(styles.tabTitle).children(title), badgeOf(panel, 'tab')),
-                              h.button
-                                .attr('type', 'button')
-                                .class(styles.iconButton)
-                                .attr('data-wb-switch-close', panel.id)
-                                .attr('aria-label', `Close ${title}`)
-                                .on('click', wrap(LayoutMessage.ClosedTab({ panel: panel.id })))
-                                .children(glyph('close')),
+                                .children(iconOf(panel), h.span.class(shown ? styles.tabTitle : styles.hiddenTitle).children(title), badgeOf(panel, 'tab')),
+                              // Only the shown tab closes from the strip; the others close from More panels or once shown.
+                              shown
+                                ? h.button
+                                    .attr('type', 'button')
+                                    .class(styles.iconButton)
+                                    .attr('data-wb-switch-close', panel.id)
+                                    .attr('aria-label', `Close ${title}`)
+                                    .on('click', wrap(LayoutMessage.ClosedTab({ panel: panel.id })))
+                                    .children(glyph('close'))
+                                : null,
                             )
                         }),
                       ),

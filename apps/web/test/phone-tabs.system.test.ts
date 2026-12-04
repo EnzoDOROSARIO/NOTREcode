@@ -79,14 +79,14 @@ describe('phone tabs', () => {
           yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Traces' }).locator('xpath=..').locator('[data-wb-switch-close]').click())
           yield* Effect.promise(() => page.locator('[data-wb-switch][aria-selected="true"]', { hasText: 'New thread' }).waitFor())
           yield* paths.shoot(page, 'phone-tabs-05-back.png')
-          // Every tab closes, the last one included; the main area then offers a new thread. Closed last first, so the
-          // thread tab (whose single-panel switcher the shell hides on purpose) is not the one left alone.
-          for (let attempt = 0; attempt < 6; attempt += 1) {
-            const closing = yield* Effect.promise(() => page.locator('[data-wb-switch-close]').count())
-            if (closing === 0) break
+          // Every tab closes, the last one included; the main area then offers a new thread. Only the shown tab has its
+          // × on a phone (dogfood 2026-12-04 #12), so each close shows the next tab and its ×.
+          for (let attempt = 0; attempt < 8; attempt += 1) {
+            const open = yield* Effect.promise(() => page.locator('[data-wb-switch]').count())
+            if (open === 0) break
             yield* Effect.promise(async () => {
-              await page.locator('[data-wb-switch-close]').last().click()
-              await page.waitForFunction(count => document.querySelectorAll('[data-wb-switch-close]').length < count, closing, { timeout: 10_000 })
+              await page.locator('[data-wb-switch-close]').first().click()
+              await page.waitForFunction(count => document.querySelectorAll('[data-wb-switch]').length < count, open, { timeout: 10_000 })
             })
           }
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-wb-switch]').count()), 0, 'every switcher item closed')

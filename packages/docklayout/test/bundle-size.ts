@@ -113,7 +113,14 @@ const pureCalls = [
  * measured 29 988 B for 7e790d648 (this Mac 29 940), so the 29 950 set from this Mac failed there. The budget is the Linux
  * measurement plus ~0.2 %.
  */
-export const layoutBudgets = { eagerGzipBytes: 30_050 } as const
+/*
+ * 2026-12-04: the phone switcher's compact tabs (dogfood 2026-12-04 #12): a tab not shown draws its icon only and keeps
+ * its name as its label, only the shown one has its ×, and the shown one's name gives way to an ellipsis instead of the
+ * strip cutting a tab at its edge: 29 943 → 30 012 B (+69 B) on this Mac (Node 24, bundle-budget test), so about 30 060 B
+ * on Linux by the +48 B the entry above measured there. The switcher is the phone's first frame, so it cannot load
+ * lazily. The budget is the Linux estimate plus ~0.3 %.
+ */
+export const layoutBudgets = { eagerGzipBytes: 30_150 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
