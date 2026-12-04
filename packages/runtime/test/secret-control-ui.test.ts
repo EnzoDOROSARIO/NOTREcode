@@ -6,6 +6,7 @@ import type { Component } from '@effect/ui'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { Kernel } from '@maocode/kernel'
 import { Context, Effect, Exit, Layer, Option, Schema } from 'effect'
+import { TestClock } from 'effect/testing'
 import { local, type ProfileOptions, type Runtime } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
@@ -20,9 +21,15 @@ const value = 'tok-3f9a-very-secret'
 
 const SetInput = Schema.Struct({ alias: Schema.String, value: Schema.String })
 
+const now = Date.UTC(2026, 11, 5, 12, 0, 0)
+const minute = 60_000
+
 interface Row {
   readonly alias: string
   readonly set: boolean
+  readonly uses?: ReadonlyArray<{ readonly source: string; readonly where: string }>
+  readonly updatedAt?: number
+  readonly lastUsedAt?: number
 }
 
 /** `secrets.list` and `secrets.set` answered from a list of rows, every call recorded. */
@@ -39,7 +46,10 @@ const server = (initial: ReadonlyArray<Row>) => {
             variable: `MAOCODE_SECRET_${row.alias}`,
             state: row.set ? 'set' : 'missing',
             store: row.set ? 'env' : null,
-            uses: [],
+            uses: row.uses ?? [],
+            createdAt: row.updatedAt ?? null,
+            updatedAt: row.updatedAt ?? null,
+            lastUsedAt: row.lastUsedAt ?? null,
           })),
           problems: [],
         }
@@ -89,6 +99,7 @@ const strings = (node: TestHost.TestNode): ReadonlyArray<string> =>
 /** The module mounted the way a settings form mounts it, for the setting `inbox.webPush.vapidKey` holding `current`. */
 const control = (invoke: ReturnType<typeof server>['invoke'], current: Schema.Json) =>
   Effect.gen(function* () {
+    yield* TestClock.setTime(now)
     const module: unknown = yield* Effect.promise(() => import(new URL('../ui/secret-control.js', import.meta.url).href))
     if (!isFactory(module)) return yield* Effect.die(new Error('ui/secret-control.js has no default export'))
     const answered = yield* Effect.exit(Effect.sync(() => module.default({ Schema, Effect, ui: Ui, html: HtmlModule, invoke, params: Params })))
@@ -209,6 +220,51 @@ describe('the secrets plugin’s control for secret:ALIAS fields', () => {
             strings(root.container).some(text => text.includes(value)),
             'the pasted value leaves the control once stored',
           )
+        }).pipe(Effect.provide(TestHost.layer())),
+      )
+    }),
+  )
+
+  it.effect('names each key’s store, the settings that use it and when it was replaced and used; arrow keys and Enter pick', () =>
+    Effect.gen(function* () {
+      const api = server([
+        {
+          alias: 'ANTHROPIC_API_KEY',
+          set: true,
+          uses: [{ source: 'accounts', where: 'accounts.acc_7' }],
+          updatedAt: now - 120 * minute,
+          lastUsedAt: now - 5 * minute,
+        },
+        { alias: 'TYPESAFE_API_KEY', set: true, uses: [{ source: 'installation', where: 'plugins.builtin.decide.config.jev.credential' }] },
+      ])
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* control(api.invoke, null)
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secret-control')), 'click')
+          yield* TestHost.settle
+          const anthropic = strings(root.get(Locator.attr('data-secret-option', 'ANTHROPIC_API_KEY'))).join(' ')
+          assert.include(anthropic, 'env')
+          assert.include(anthropic, 'Used by accounts.acc_7')
+          assert.include(anthropic, 'Updated 2h ago')
+          assert.include(anthropic, 'Used 5m ago')
+          const typesafe = strings(root.get(Locator.attr('data-secret-option', 'TYPESAFE_API_KEY'))).join(' ')
+          assert.include(typesafe, 'Used by decide.jev.credential')
+          assert.include(typesafe, 'Never used')
+          // The filter finds a key by the setting that uses it.
+          Locator.fire(root.get(Locator.attr('data-secret-filter')), 'input', { value: 'jev' })
+          yield* TestHost.settle
+          assert.deepStrictEqual(
+            Locator.all(root.container, Locator.attr('data-secret-option')).map(option => option.attrs['data-secret-option']),
+            ['TYPESAFE_API_KEY'],
+          )
+          Locator.fire(root.get(Locator.attr('data-secret-filter')), 'input', { value: '' })
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secret-filter')), 'keydown', { key: 'ArrowDown' })
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secret-filter')), 'keydown', { key: 'Enter' })
+          yield* TestHost.settle
+          assert.deepStrictEqual(root.emitted, [{ _tag: 'SettingChanged', value: 'secret:TYPESAFE_API_KEY' }])
         }).pipe(Effect.provide(TestHost.layer())),
       )
     }),
