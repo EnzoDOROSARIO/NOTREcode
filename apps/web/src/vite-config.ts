@@ -214,10 +214,10 @@ const effectUiDevtools = (env: Readonly<Record<string, string | undefined>>): De
 }
 
 /**
- * Set to a directory (relative to the web root) in the dev server's environment to keep its prebundled dependencies
+ * Set to a directory (absolute, or relative to the web root) in the dev server's environment to keep its prebundled dependencies
  * there instead of the shared `node_modules/.vite`. Two dev servers that share one directory both optimize a cold cache
  * at once, and the second commits its result by moving the first one's directory away while that server is still
- * serving from it; the browser tests give each Vitest worker its own (`test/dev-session.ts`).
+ * serving from it; each browser test session keeps its own in its temp directory (`test/dev-session.ts`).
  */
 const cacheDirEnv = 'MAOCODE_WEB_VITE_CACHE_DIR'
 

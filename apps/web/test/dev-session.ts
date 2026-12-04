@@ -48,11 +48,12 @@ const layout = Effect.map(Path.Path, path => {
 type Layout = Effect.Success<typeof layout>
 
 /**
- * Each Vitest worker's own prebundled dependencies: test files running in parallel start their dev servers together, and
- * on a cold cache two servers sharing `node_modules/.vite` would each optimize it and swap the directory under the other.
- * The files of one worker run one after another, so they share theirs and only the first one optimizes.
+ * Each session's own prebundled dependencies, inside its temp directory: two dev servers sharing one cache directory
+ * both optimize a cold cache at once and the second moves the first one's directory away while it still serves from it.
+ * A per-worker directory was not enough: workers on two checkouts or two Vitest runs still met. The temp directory goes
+ * with the session, so nothing is left behind.
  */
-const viteCacheDir = `node_modules/.vite-worker-${globalThis.process?.env.VITEST_POOL_ID ?? '0'}`
+export const sessionViteCacheDir = (options: { readonly path: Path.Path; readonly scratch: string }) => options.path.resolve(options.scratch, 'vite-cache')
 
 const devTailLines = 40
 
@@ -61,6 +62,7 @@ const startDev = (options: {
   readonly paths: Layout
   readonly home: string
   readonly scriptFile: string
+  readonly viteCacheDir: string
   readonly args: ReadonlyArray<string>
   /** A variable set to `undefined` is removed from the child's environment, as `ChildProcess` does. */
   readonly env: Readonly<Record<string, string | undefined>>
@@ -69,7 +71,7 @@ const startDev = (options: {
     const child = yield* ChildProcess.make(process.execPath, [options.paths.dev, '--port', '0', '--home', options.home, ...options.args], {
       cwd: options.paths.root,
       // A test that wants no model at all (a live install with no account) passes `MAOCODE_SCRIPTED_MODEL: undefined`.
-      env: { MAOCODE_SCRIPTED_MODEL: options.scriptFile, ...options.env, MAOCODE_OPEN: '0', MAOCODE_WEB_VITE_CACHE_DIR: viteCacheDir },
+      env: { MAOCODE_SCRIPTED_MODEL: options.scriptFile, ...options.env, MAOCODE_OPEN: '0', MAOCODE_WEB_VITE_CACHE_DIR: options.viteCacheDir },
       extendEnv: true,
     })
     // The child's last output lines, so a server that dies before READY names its cause in the test's own error.
@@ -149,9 +151,22 @@ export const openSession = (
     )
     // The suites written against the Settings dialog keep it; a test of the default passes `MAOCODE_WEB_SETTINGS_OPENS_IN: 'tab'`.
     const env = { MAOCODE_WEB_SETTINGS_OPENS_IN: 'overlay', ...options.env }
-    const [ready, browser] = yield* Effect.all([startDev({ paths, home, scriptFile, args: options.devArgs ?? [], env }), launch], {
-      concurrency: 'unbounded',
-    })
+    const [ready, browser] = yield* Effect.all(
+      [
+        startDev({
+          paths,
+          home,
+          scriptFile,
+          viteCacheDir: sessionViteCacheDir({ path, scratch }),
+          args: options.devArgs ?? [],
+          env,
+        }),
+        launch,
+      ],
+      {
+        concurrency: 'unbounded',
+      },
+    )
     const pageErrors: Array<string> = []
     const devArgs = options.devArgs ?? []
     const projectAt = devArgs.indexOf('--project')
