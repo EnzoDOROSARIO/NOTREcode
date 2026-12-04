@@ -132,6 +132,46 @@
       ]
     },
     {
+      "id": "rail-polish",
+      "title": "A rail icon hides with its ×, a ⌘-drag opens a second panel of it, and the rail's popovers close on a press outside",
+      "summary": "Hovering or focusing a rail icon shows a small × in its top-right corner that hides it from the rail in one click (Hide from rail, page.rail.hide); a finger keeps the long-press menu instead. A ⌘-drag (Ctrl elsewhere) of a tab or rail icon shows the copy cursor and a + in its ghost, and its drop opens a second panel of that view there with its own state while the icon stays (page.layout.move with copy); a thread, one tab per thread, and a view the shell draws from one shared state (Threads, Usage, Traces, Settings) are shown instead. A sidebar's new tab opens the rail's compact list, never a launcher in the sidebar. A press outside a rail folder's or the rail +'s popover closes it. On a phone the rail + sheet lists the rail's views first, its folders as sections that open in place. The thread column starts at 240 px, resizable, kept per device with the layout.",
+      "surfaces": ["web"],
+      "operations": [],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "packages/docklayout/test/rail-polish.test.ts",
+          "test": "opens a second instance of a single-instance view where it drops and keeps the rail icon; opening the kind shows the first"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/docklayout/test/rail-polish.test.ts",
+          "test": "shows a thread or a host-drawn single view instead of copying it, and page.layout.move copies without a pointer"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/docklayout/test/rail-polish.test.ts",
+          "test": "a rail icon's × hides it from the rail in one click and leaves its view open"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/docklayout/test/rail-polish.test.ts",
+          "test": "a phone's rail sheet lists the rail's views, its folders as sections that open in place"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/rail-polish/desktop-03-copy-drag.png",
+          "phone": "apps/web/artifacts/rail-polish/phone-01-folder-section.png"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/rail-polish.system.test.ts",
+          "test": "hides an icon with its ×, copies one with a ⌘-drag, closes the + on an outside press, and lists folders on a phone's sheet"
+        }
+      ]
+    },
+    {
       "id": "sidebar-stack",
       "title": "A sidebar holds two groups stacked, each with its tabs, a handle between them",
       "summary": "A tab or a thread row dragged over a sidebar's panel shows three zones: its top or bottom band stacks the dragged view there as a second group taking half the height (frame-layout's split sidebar), its middle adds it as a rail tab as before. Once two are stacked each half takes the drop into its group. The rail lists both groups' tabs apart with a hairline; the handle between the panes drags, nudges with the arrows and evens with Enter; the share is saved with the layout. Closing the last tab of either group makes the sidebar whole again. Every move is typed: page.layout.move and layout.open take a DockEdge target, page.layout.dock.split sets the share. A phone keeps its one-panel switcher.",

@@ -99,13 +99,15 @@ const registerShellKinds = (registry: ShellRegistry): void => {
       title: entry.label,
       icon: entry.icon,
       multiple: entry.params !== undefined,
+      // Each island draws per panel (`shell-view.ts` keys it by the panel), so a ⌘-drag may open a second one.
+      copies: true,
       ...Struct.pick(entry, ['params', 'opensIn', 'paletteLabel', 'badge']),
     })
   }
 }
 
-/** DSH's sidebar (frame-layout's 280 px default): a 220 px thread column beside its 60 px rail, no right edge (owner round 11). */
-const leftDock = { collapsed: false, width: 220 } as const
+/** A 240 px thread column beside its 60 px rail, no right edge (owner round 12; resizable, kept per device with the layout). */
+const leftDock = { collapsed: false, width: 240 } as const
 const rightDock = { group: null, collapsed: false, width: 320 } as const
 
 /** The left sidebar's rail holds Threads, Usage and Traces (the thread list shown), the main area the new-thread page. */

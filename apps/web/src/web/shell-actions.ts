@@ -504,11 +504,15 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'New tab',
     description:
-      "Opens a new tab at the end of a group's strip (`group`, a group id from page.state), as its `+` does: the view a plugin offers for a new tab (the launcher of views), else the new-thread page.",
+      "Opens a new tab at the end of a group's strip (`group`, a group id from page.state), as its `+` does: the view a plugin offers for a new tab (the launcher of views), else the new-thread page. A sidebar's group opens its rail's add list instead (`layout.menu` `add:<side>`).",
     input: Schema.Struct({ group: Schema.String }),
     run: call => {
       const group = call.input.group
       if (call.model.panels.layout.groups[group] === undefined) return `No group ${group}: page.state lists the groups (layout.groups).`
+      // A launcher squeezed into a sidebar's narrow list reads badly (owner round 12): the rail's own compact list instead.
+      const side = Layouts.dockOf(call.model.panels.layout, group)
+      if (side !== undefined)
+        return call.model.panels.menu === `add:${side}` ? [] : [call.m.GotPanelsMessage({ message: LayoutMessage.ToggledMenu({ menu: `add:${side}` }) })]
       const launcher = registry.kinds().find(kind => kind.newTab === true)
       return [
         call.m.GotPanelsMessage({

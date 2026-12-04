@@ -368,7 +368,17 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * actions (clipboard, download, `artifacts.reveal`'s contract) and the bubble's chip rendering stay lazy chunks. Tried
  * first, measured: one command service for the three image actions instead of three commands (entry 57 955, +10, reverted).
  */
-export const webBudgets = { entryGzipBytes: 58_100, initialGzipBytes: 361_400 } as const
+/*
+ * Entry 58 100 → 58 700 and initial 361 400 → 361 500 for the round-12 rail polish (owner round 12, M5): 57 951 → 58 628
+ * and 360 631 → 361 455 B gz measured with `node apps/web/src/bundle-size.ts` on this Mac (Node 24.11). What has to be at
+ * boot: the rail icon's × (drawn on the first frame), the ⌘-drag copy in the layout's drop and its copy cursor, the rail
+ * popovers' outside-press subscription, the sidebar new tab's route to the rail list (the layout, +872 B, see
+ * `packages/docklayout/test/bundle-size.ts`). Tried first, measured: the copy-key reading moved into the lazy `dom.ts`, the
+ * outside-press test and the phone sheet's rail sections into the lazy `rail-popovers.ts` (entry 58 709 → 58 628).
+ *
+ * Entry 58 700 → 58 800: the lander's machine measured 58 720 B gz for the same tree (this Mac 58 628).
+ */
+export const webBudgets = { entryGzipBytes: 58_800, initialGzipBytes: 361_500 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

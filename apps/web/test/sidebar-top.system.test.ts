@@ -4,8 +4,8 @@ import { Effect } from 'effect'
 import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**
- * DSH's sidebar (owner round 4, r4-img5): a 60 px labelled rail beside a 220 px thread column (frame-layout's 280 px
- * default) with no right edge but its own fill (owner round 11, r11-img5), under a head that hides and shows the sidebar
+ * DSH's sidebar (owner round 4, r4-img5): a 60 px labelled rail beside a 240 px thread column (owner round 12) with
+ * no right edge but its own fill (owner round 11, r11-img5), under a head that hides and shows the sidebar
  * and goes Back, Forward, to a New thread and to the command palette.
  */
 
@@ -23,7 +23,7 @@ describe("web: DSH's sidebar head", () => {
           const page = yield* open(desktop)
           yield* seeAttached(page, '[data-sidebar-top]')
           assert.strictEqual(yield* width(page, '[data-wb-rail="left"]'), 60, "DSH's 60 px rail")
-          assert.strictEqual(yield* width(page, '[data-wb-dock="left"]'), 220, "DSH's 220 px thread column")
+          assert.strictEqual(yield* width(page, '[data-wb-dock="left"]'), 240, 'a 240 px thread column (owner round 12)')
           const fills = yield* Effect.promise(() =>
             Promise.all(
               ['[data-wb-dock-splitter="left"]', '[data-wb-dock="left"]'].map(selector =>
@@ -65,11 +65,11 @@ describe("web: DSH's sidebar head", () => {
           for (const id of ['history-back', 'history-forward', 'sidebar-new-thread', 'sidebar-palette'])
             assert.isTrue(yield* Effect.promise(() => page.locator(`#${id}`).isVisible()), `#${id} stays while folded`)
           const head = yield* Effect.promise(() => page.locator('[data-wb-dock-top="left"] > *').first().boundingBox())
-          assert.strictEqual(Math.round(head?.width ?? 0), 280, "the head keeps DSH's open width")
+          assert.strictEqual(Math.round(head?.width ?? 0), 300, 'the head keeps its open width (60 px rail + 240 px column)')
           const firstTab = yield* Effect.promise(() => page.locator('[data-wb-center] [data-wb-tab]').first().boundingBox())
           assert.isAtLeast(firstTab?.x ?? 0, (head?.x ?? 0) + (head?.width ?? 0) - 1, 'the first tab starts after the head')
           const palette = yield* Effect.promise(() => page.locator('#sidebar-palette').boundingBox())
-          assert.isAtMost((palette?.x ?? 0) + (palette?.width ?? 0), 280, 'the palette button sits inside the head')
+          assert.isAtMost((palette?.x ?? 0) + (palette?.width ?? 0), 300, 'the palette button sits inside the head')
           yield* paths.shoot(page, 'web-thread-ux/sidebar-top-folded-desktop.png')
           yield* Effect.promise(() => page.locator('#sidebar-toggle').click())
           yield* seeAttached(page, '[data-wb-dock="left"]')
