@@ -617,6 +617,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => [call.m.PickerEffort({ effort: call.input.effort === 'default' ? '' : call.input.effort })],
     palette: () =>
       (['low', 'medium', 'high', 'default'] as const).map(effort => ({
+        key: effort,
         label: `Effort: ${effort}`,
         keywords: 'reasoning thinking effort model',
         input: { effort },
@@ -1101,8 +1102,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       query.threadId === ''
         ? []
         : [
-            { label: 'Wider conversation', keywords: 'width column resize wide', input: { width: 1200 }, onQuery: true },
-            { label: 'Default conversation width', keywords: 'width column resize reset', input: { width: 'default' as const }, onQuery: true },
+            { key: 'wide', label: 'Wider conversation', keywords: 'width column resize wide', input: { width: 1200 }, onQuery: true },
+            { key: 'default', label: 'Default conversation width', keywords: 'width column resize reset', input: { width: 'default' as const }, onQuery: true },
           ],
   }),
   action({
