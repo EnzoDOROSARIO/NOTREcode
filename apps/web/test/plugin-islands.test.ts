@@ -6,7 +6,7 @@ import { PluginUi } from '@maocode/docklayout/sources'
 import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
 import { Effect, FileSystem, Path } from 'effect'
 import { renderPluginIslands } from '../../../tooling/plugin-islands/generate.ts'
-import { pluginIsland } from '../src/web/shell/plugin-contributions.ts'
+import { pluginIsland } from '../src/web/shell/plugin-island.ts'
 import type { ShellBodyRequirements } from '../src/web/shell/shell-layout.ts'
 import hello from './fixtures/plugin-island/hello.ts'
 import panels from './fixtures/plugin-island/plugin.ts'
@@ -38,7 +38,7 @@ describe('plugin islands', () => {
         entries,
         builtins: {},
         invoke: kernel.invoke,
-        island: entry => pluginIsland({ entry, loaders }),
+        island: entry => pluginIsland({ entry, loaders, registry }),
       })
       assert.equal(registry.kind('hello')?.title, 'Hello')
       assert.equal(imports, 0)
@@ -54,8 +54,19 @@ describe('plugin islands', () => {
     }),
   )
 
+  it('wraps a slot item’s island so a refused read hides it, and leaves a panel’s island as the plugin bundled it', async () => {
+    const registry = createRegistry<ShellBodyRequirements>()
+    const loaders = { [fixtureModule]: () => import('./fixtures/plugin-island/hello.ts') }
+    assert.strictEqual(await pluginIsland({ entry: { id: 'hello', module: fixtureModule }, loaders, registry }), hello)
+    const item = await pluginIsland({ entry: { id: 'hello', module: fixtureModule, slot: 'thread.composer.dock' }, loaders, registry })
+    assert.notStrictEqual(item.component, hello.component, 'a slot item’s island reads its data through the wrapper')
+  })
+
   it('names the missing module and how to recover', async () => {
-    await expect(pluginIsland({ entry: { module: fixtureModule }, loaders: {} })).rejects.toThrow(/@fixture\/panels\/ui\/hello.*rebuild/i)
+    const registry = createRegistry<ShellBodyRequirements>()
+    await expect(pluginIsland({ entry: { id: 'hello', module: fixtureModule }, loaders: {}, registry })).rejects.toThrow(
+      /@fixture\/panels\/ui\/hello.*rebuild/i,
+    )
   })
 
   it.effect('commits a fresh import table and collects only literal UI exports', () =>

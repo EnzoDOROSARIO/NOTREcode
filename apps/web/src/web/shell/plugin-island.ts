@@ -1,5 +1,6 @@
 import { Component } from '@effect/ui'
 import { Effect, Layer, Stream } from 'effect'
+import { slotItemKey } from '@maocode/docklayout'
 import type { TransportClient } from '@maocode/transport/client'
 import { isNotExposed } from '@maocode/web-plugin/client'
 import type { IslandModule } from '@maocode/web-plugin'
@@ -24,7 +25,7 @@ const reportingNotExposed = (options: { readonly client: TransportClient; readon
  * registers it again, instead of drawing a refusal row in every thread's dock and header. A panel the person opened keeps
  * its refusal, and any other failure is still the item's own to show.
  */
-export const hiddenWhenNotExposed = <Events>(options: {
+const hiddenWhenNotExposed = <Events>(options: {
   readonly island: IslandModule<Events, ShellBodyRequirements>
   readonly hide: () => void
 }): IslandModule<Events, ShellBodyRequirements> => ({
@@ -38,3 +39,29 @@ export const hiddenWhenNotExposed = <Events>(options: {
     ]),
   ),
 })
+
+/**
+ * A plugin's island module, from the page's generated loader (`web/plugin-islands.gen.ts`); an island the page does not
+ * bundle says how to get it. A slot item's island also leaves its slot when what it reads is not exposed to this page.
+ *
+ * Here rather than in `plugin-contributions.ts`, which the page loads: the specifier lookup, its error message and the
+ * refusal wrapper arrive with the first island opened, which is also the first moment either can run.
+ */
+export const pluginIsland = (options: {
+  readonly entry: {
+    readonly id: string
+    readonly module: string
+    readonly slot?: string | undefined
+  }
+  readonly loaders: Readonly<Record<string, () => Promise<{ readonly default: IslandModule<unknown, ShellBodyRequirements> }>>>
+  readonly registry: { readonly hideSlotItem: (key: string) => void }
+}): Promise<IslandModule<unknown, ShellBodyRequirements>> => {
+  const load = Object.hasOwn(options.loaders, options.entry.module) ? options.loaders[options.entry.module] : undefined
+  if (load === undefined) return Promise.reject(new Error(`Island ${options.entry.module} is not bundled; rebuild the web app with the plugin's UI export`))
+  const slot = options.entry.slot
+  return load().then(module =>
+    slot === undefined
+      ? module.default
+      : hiddenWhenNotExposed({ island: module.default, hide: () => options.registry.hideSlotItem(slotItemKey({ slot, id: options.entry.id })) }),
+  )
+}

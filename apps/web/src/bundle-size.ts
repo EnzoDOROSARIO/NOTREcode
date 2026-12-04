@@ -382,14 +382,16 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * 361 918 B gz measured (the picker itself loads lazily).
  * Entry 58 800 → 58 900: the lander's machine measured 58 856 B gz for this tree (this Mac 58 726).
  *
- * Entry 58 900 → 59 000 and initial 362 000 → 362 300 for hiding a plugin slot item whose read this page is not exposed
- * to (a guest's dock drew a wall of refusal rows over the thread): 58 751 → 58 862 and 361 932 → 362 156 B gz measured
- * on this Mac. What has to be at boot: the registry's hidden set and `hideSlotItem` (slot items draw on the first frame)
- * and the slot name handed to the island loader. Tried first, measured: the connection wrapper moved into the lazy
- * `hidden-when-not-exposed.ts` (entry 58 955 → 58 872) and `isNotExposed` read with `Predicate` instead of a Schema
- * (58 872 → 58 862, initial 362 180 → 362 156).
+ * Hiding a plugin slot item whose read this page is not exposed to (a guest's dock drew a wall of refusal rows over the
+ * thread) fits under the budgets above, so nothing moves for it: 58 832 and 361 520 B gz measured with
+ * `node apps/web/src/bundle-size.ts` on this Mac (Node 24.11). What has to be at boot is the registry's hidden flag and
+ * `hideSlotItem` (slot items draw on the first frame). Everything else waits for the first island opened, which is the
+ * first moment it can run: the specifier lookup and its not-bundled error, `isNotExposed` and the connection wrapper that
+ * hides the item (`shell/plugin-island.ts`). Tried first, measured: the wrapper alone in a `hidden-when-not-exposed.ts`,
+ * with the lookup and the slot name left in the entry, measured 58 965 against 58 900 here and over budget on the
+ * lander's machine, which reads about 40 B more; taking the whole island load out got the entry back to 58 832.
  */
-export const webBudgets = { entryGzipBytes: 59_000, initialGzipBytes: 362_300 } as const
+export const webBudgets = { entryGzipBytes: 58_900, initialGzipBytes: 362_000 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
