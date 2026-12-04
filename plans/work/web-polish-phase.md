@@ -22,7 +22,7 @@ phase". Written so any model can pick a slice and execute it without this conver
 
 | Id  | Slice | State | Depends |
 | --- | ----- | ----- | ------- |
-| PP1 | Drag from anywhere: panel header grip, launcher tiles, Settings nav rows | ○ | — |
+| PP1 | Drag from anywhere: panel header grip, launcher tiles, Settings nav rows | ✓ `r14-f` (one gesture: a grip, tiles and rows start the tab drag; budgets entry 58 200, initial 362 200, docklayout 30 500 measured) | — |
 | PP2 | Settings nav ⋯ does not move the row | ✓ `r14-a` (the menu drew inside the scrolling list; now a fixed layer; Escape closes the menu first) | — |
 | PP3 | Settings controls from the schema, with plugin-provided controls | ○ | — |
 | PP4 | Harnesses and Accounts sections as real panels | ○ | PP3 |
@@ -31,7 +31,7 @@ phase". Written so any model can pick a slice and execute it without this conver
 | PP7 | Auth as plugins: maocode works with no sign-in (`web-auth`) | ○ | — |
 | PP8 | Threads UI owned by the threads plugin, staged (a) list + new-thread page, (b) `thread-ui` | ○ | (b) after (a) |
 | PP9 | Narrow-dock quality pass for every panel | ○ | PP5 |
-| PP10 | Browser tests red on main | ○ (dsh executor running) | — |
+| PP10 | Browser tests red on main | ✓ `r14-e` (3 outdated tests, 1 phone header bug); thread-regions + empty-draft jump in pp10b | — |
 | PP11 | Inline HTML cards in the transcript and HTML previews in agent questions, plus the nudge that makes agents use them | ◐ `r14-d` (cards existed; added theme + full screen, the nudge, question previews; open: live theme repaint, open in tab, copy HTML) | — |
 | PP12 | Composer ↑ recalls earlier messages (per-thread history) | ○ | — |
 
