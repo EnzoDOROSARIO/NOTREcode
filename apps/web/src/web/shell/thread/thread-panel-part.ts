@@ -622,6 +622,11 @@ const styles = {
     // Each item spans the column (the plan, the queue, reminders are rows); a pill inside keeps its own width.
     alignItems: 'stretch',
     marginBottom: 1,
+    // Many rows (a running turn, reminders, a long queue, the goal) scroll inside a fifth of the window, so a short one
+    // still shows the conversation above them (owner round 17, r17-img14).
+    maxHeight: '20dvh',
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
     // An item's host is there before its island knows it has nothing to show, and a flex gap spaces empty hosts too: the
     // dock grew and shrank under the card on every load. It shows, and spaces its rows, only for what draws something.
     '& [data-ui-item]:has(:is(button, a, p, li, [role])) ~ [data-ui-item]:has(:is(button, a, p, li, [role])) > *': {

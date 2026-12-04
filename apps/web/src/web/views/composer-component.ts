@@ -77,8 +77,9 @@ const styles = {
     boxSizing: 'border-box',
     minWidth: 0,
     minHeight: '44px',
-    // DSH's editor grows to about 14 lines, then scrolls.
-    maxHeight: '40dvh',
+    // DSH's editor grows to about 14 lines, then scrolls; a short window keeps it to 30 % so the conversation stays in
+    // sight while drafting (owner round 17, r17-img14).
+    maxHeight: 'min(40dvh, max(30dvh, calc(100dvh - 480px)))',
     overflowY: 'auto',
     paddingTop: 1.5,
     paddingBottom: 0.5,
