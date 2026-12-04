@@ -21,9 +21,21 @@ const samplingProblems = {
   'frames-unreadable': 'The sampled video frames could not be read.',
 } as const
 
+const samplingHints = {
+  'invalid-window': 'Pass startSeconds before endSeconds, both inside the video; leave both out to sample the first 60 seconds.',
+  'ffmpeg-missing': ffmpegMissingHint,
+  'scan-failed': 'Retry; if it persists, open the post in a browser to watch the video.',
+  'decode-failed': 'Retry; if it persists, open the post in a browser to watch the video.',
+  'no-frames': 'Check startSeconds/endSeconds against the video duration, then retry.',
+  'frames-unreadable': 'Retry; if it persists, check free space in the temporary folder.',
+} satisfies Record<keyof typeof samplingProblems, string>
+
 export class FrameSamplingFailed extends Schema.TaggedError<FrameSamplingFailed>()('FrameSamplingFailed', {
   reason: Schema.Literals(['invalid-window', 'ffmpeg-missing', 'scan-failed', 'decode-failed', 'no-frames', 'frames-unreadable']),
+  hint: Schema.String,
 }) {
+  static readonly of = (reason: keyof typeof samplingProblems) => new FrameSamplingFailed({ reason, hint: samplingHints[reason] })
+
   override get message(): string {
     return samplingProblems[this.reason]
   }
@@ -54,7 +66,7 @@ export const makeFrameSampler = Effect.fn('tweet context make frame sampler')(fu
   const ffmpeg = (input: { readonly args: ReadonlyArray<string>; readonly maxOutputBytes: number; readonly failure: 'scan-failed' | 'decode-failed' }) =>
     runFfmpeg(input).pipe(
       Effect.map(result => result.stdout),
-      Effect.mapError(cause => new FrameSamplingFailed({ reason: cause.reason === 'missing' ? 'ffmpeg-missing' : input.failure })),
+      Effect.mapError(cause => FrameSamplingFailed.of(cause.reason === 'missing' ? 'ffmpeg-missing' : input.failure)),
     )
 
   const scan = (input: { readonly videoPath: string; readonly startSeconds: number; readonly windowSeconds: number; readonly scanFps: number }) =>
@@ -129,12 +141,12 @@ export const makeFrameSampler = Effect.fn('tweet context make frame sampler')(fu
       request.durationSeconds,
     )
     if (!Number.isFinite(startSeconds) || !Number.isFinite(endSeconds) || startSeconds < 0 || startSeconds >= endSeconds)
-      return yield* new FrameSamplingFailed({ reason: 'invalid-window' })
+      return yield* FrameSamplingFailed.of('invalid-window')
     const windowSeconds = endSeconds - startSeconds
     const scanFps = Math.min(TweetLimits.videoScanFps, TweetLimits.maxScanCandidates / windowSeconds)
     const lowResolution = TweetModel.scanFrames(yield* scan({ videoPath: request.videoPath, startSeconds, windowSeconds, scanFps }))
     const selected = TweetModel.selectInformativeFrames(lowResolution, maxFrames)
-    if (selected.length === 0) return yield* new FrameSamplingFailed({ reason: 'no-frames' })
+    if (selected.length === 0) return yield* FrameSamplingFailed.of('no-frames')
     yield* extract({
       videoPath: request.videoPath,
       outputPattern: path.join(request.frameDirectory, 'frame-%02d.jpg'),
@@ -143,8 +155,8 @@ export const makeFrameSampler = Effect.fn('tweet context make frame sampler')(fu
       scanFps,
       frameIndexes: selected.map(frame => frame.index),
     })
-    const frames = yield* readFrames(request.frameDirectory).pipe(Effect.mapError(() => new FrameSamplingFailed({ reason: 'frames-unreadable' })))
-    if (frames.length === 0) return yield* new FrameSamplingFailed({ reason: 'no-frames' })
+    const frames = yield* readFrames(request.frameDirectory).pipe(Effect.mapError(() => FrameSamplingFailed.of('frames-unreadable')))
+    if (frames.length === 0) return yield* FrameSamplingFailed.of('no-frames')
     yield* Effect.annotateCurrentSpan({ 'tweet_context.frames': frames.length })
     return frames.map((data, index): SampledFrame => ({
       atSeconds: Math.round((startSeconds + (selected[index]?.index ?? 0) / scanFps) * 1_000) / 1_000,

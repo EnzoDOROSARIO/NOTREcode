@@ -73,6 +73,7 @@ export interface TweetReference {
 /** Why a video was skipped; the post keeps its text and gets a warning with this message. */
 export class VideoUnavailable extends Schema.TaggedError<VideoUnavailable>()('VideoUnavailable', {
   message: Schema.String,
+  hint: Schema.String,
 }) {}
 
 const allowedHosts = new Set(['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'])
@@ -92,12 +93,23 @@ const parseTweetUrl = (input: string): Effect.Effect<TweetReference, TweetContex
 
 const selectVideoFormat = (video: FxVideo): Effect.Effect<FxVideoFormat, VideoUnavailable> => {
   if (video.duration > TweetLimits.maxVideoDurationSeconds)
-    return Effect.fail(new VideoUnavailable({ message: 'Videos longer than 10 minutes are not sampled.' }))
+    return Effect.fail(
+      new VideoUnavailable({
+        message: 'Videos longer than 10 minutes are not sampled.',
+        hint: 'Download the video and read a trimmed clip of it with animations.frames.',
+      }),
+    )
   const selected = video.formats
     .filter(format => format.container === 'mp4')
     .filter(format => format.bitrate === undefined || (format.bitrate * video.duration) / 8 <= TweetLimits.maxVideoBytes)
     .toSorted((left, right) => (right.bitrate ?? 0) - (left.bitrate ?? 0))[0]
-  if (selected === undefined) return Effect.fail(new VideoUnavailable({ message: 'No size-limited MP4 video variant is available for this post.' }))
+  if (selected === undefined)
+    return Effect.fail(
+      new VideoUnavailable({
+        message: 'No size-limited MP4 video variant is available for this post.',
+        hint: 'Open the post in a browser to watch the video; only MP4 videos under 25 MB are sampled.',
+      }),
+    )
   return Effect.succeed(selected)
 }
 

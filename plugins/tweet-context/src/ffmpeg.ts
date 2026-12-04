@@ -14,12 +14,26 @@ const FfmpegLimits = {
 export const ffmpegMissingHint =
   'Install ffmpeg on the server (`brew install ffmpeg`, `apt install ffmpeg`), or run it through Nix with `mao config set tweet-context.ffmpeg \'["comma","ffmpeg"]\'`, then retry.'
 
+const FfmpegProblem = Schema.Literals(['missing', 'exit', 'output-limit', 'timeout', 'spawn'])
+
+const ffmpegHints = {
+  missing: ffmpegMissingHint,
+  spawn: ffmpegMissingHint,
+  exit: 'Export the file as MP4, WebM, MOV or GIF and retry.',
+  'output-limit': 'Narrow startSeconds/endSeconds or lower maxFrames, then retry.',
+  timeout: 'Retry, or narrow startSeconds/endSeconds to a shorter window.',
+} satisfies Record<typeof FfmpegProblem.Type, string>
+
 /** Why one ffmpeg run produced nothing usable; callers map it to their own user-facing reason. */
 export class FfmpegFailed extends Schema.TaggedError<FfmpegFailed>()('FfmpegFailed', {
-  reason: Schema.Literals(['missing', 'exit', 'output-limit', 'timeout', 'spawn']),
+  reason: FfmpegProblem,
   /** Bounded diagnostics of a run that exited non-zero, for callers that classify the refusal. */
   stderr: Schema.optionalKey(Schema.String),
-}) {}
+  hint: Schema.String,
+}) {
+  static readonly of = (reason: typeof FfmpegProblem.Type, stderr?: string) =>
+    stderr === undefined ? new FfmpegFailed({ reason, hint: ffmpegHints[reason] }) : new FfmpegFailed({ reason, stderr, hint: ffmpegHints[reason] })
+}
 
 interface FfmpegRun {
   readonly args: ReadonlyArray<string>
@@ -65,19 +79,19 @@ export const makeFfmpeg = Effect.fn('tweet context make ffmpeg')(function* (comm
       const handle = yield* spawner.spawn(ChildProcess.make(executable, [...leading, ...input.args], { stdin: 'ignore', forceKillAfter: Duration.seconds(1) }))
       const [stdout, stderr, exitCode] = yield* Effect.all(
         [
-          Bytes.bounded({ stream: handle.stdout, maxBytes: input.maxOutputBytes, onOverflow: () => new FfmpegFailed({ reason: 'output-limit' }) }),
+          Bytes.bounded({ stream: handle.stdout, maxBytes: input.maxOutputBytes, onOverflow: () => FfmpegFailed.of('output-limit') }),
           Bytes.truncatedText(handle.stderr, FfmpegLimits.maxStderrBytes),
           handle.exitCode,
         ],
         { concurrency: 'unbounded' },
       )
       yield* Effect.annotateCurrentSpan({ 'ffmpeg.exit_code': exitCode })
-      if (exitCode !== 0) return yield* new FfmpegFailed({ reason: 'exit', stderr })
+      if (exitCode !== 0) return yield* FfmpegFailed.of('exit', stderr)
       return { stdout, stderr }
     }).pipe(
       Effect.scoped,
-      Effect.catchTag('PlatformError', cause => Effect.fail(new FfmpegFailed({ reason: cause.reason._tag === 'NotFound' ? 'missing' : 'spawn' }))),
-      Effect.timeoutOrElse({ duration: FfmpegLimits.timeout, orElse: () => Effect.fail(new FfmpegFailed({ reason: 'timeout' })) }),
+      Effect.catchTag('PlatformError', cause => Effect.fail(FfmpegFailed.of(cause.reason._tag === 'NotFound' ? 'missing' : 'spawn'))),
+      Effect.timeoutOrElse({ duration: FfmpegLimits.timeout, orElse: () => Effect.fail(FfmpegFailed.of('timeout')) }),
     )
   return run
 })

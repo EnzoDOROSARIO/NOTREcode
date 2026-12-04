@@ -42,6 +42,18 @@ const photoProblems = {
   empty: 'The X photo response was empty.',
 } as const
 
+const openInBrowser = 'Open the post in a browser to see it'
+const photoHints = {
+  'unsupported-url': `${openInBrowser}; only photos on pbs.twimg.com are downloaded.`,
+  unreachable: 'Check the network connection and retry.',
+  'invalid-redirect': `Retry later, or ${openInBrowser.toLowerCase()}.`,
+  'too-many-redirects': `Retry later, or ${openInBrowser.toLowerCase()}.`,
+  'http-status': `Retry in a minute; if it persists, ${openInBrowser.toLowerCase()}.`,
+  'unsupported-type': `${openInBrowser}; only PNG, JPEG, WebP and GIF photos are read.`,
+  'too-large': `${openInBrowser}; photos over 10 MB are not downloaded.`,
+  empty: `Retry; if it persists, ${openInBrowser.toLowerCase()}.`,
+} satisfies Record<keyof typeof photoProblems | 'http-status', string>
+
 class PhotoUnavailable extends Schema.TaggedError<PhotoUnavailable>()('PhotoUnavailable', {
   reason: Schema.Literals([
     'unsupported-url',
@@ -54,7 +66,11 @@ class PhotoUnavailable extends Schema.TaggedError<PhotoUnavailable>()('PhotoUnav
     'empty',
   ]),
   status: Schema.optionalKey(Schema.Int),
+  hint: Schema.String,
 }) {
+  static readonly of = (reason: keyof typeof photoHints, status?: number) =>
+    status === undefined ? new PhotoUnavailable({ reason, hint: photoHints[reason] }) : new PhotoUnavailable({ reason, status, hint: photoHints[reason] })
+
   override get message(): string {
     if (this.reason === 'http-status') return `X photo download failed (HTTP ${String(this.status)}).`
     return photoProblems[this.reason]
@@ -74,6 +90,14 @@ const videoProblem = (reason: 'unsupported-url' | 'unreachable' | 'not-mp4' | 't
             empty: 'The X video response was empty.',
             'temp-directory': 'Could not prepare a private temporary directory for the X video.',
           }[reason],
+    hint: {
+      'unsupported-url': `${openInBrowser}; only videos on video.twimg.com are downloaded.`,
+      unreachable: 'Check the network connection and retry.',
+      'not-mp4': `${openInBrowser}; only MP4 videos are sampled.`,
+      'too-large': 'Download the video and read a trimmed clip of it with animations.frames.',
+      empty: `Retry; if it persists, ${openInBrowser.toLowerCase()}.`,
+      'temp-directory': 'Retry; if it persists, check free space and permissions in the temporary folder.',
+    }[reason],
   })
 
 type MediaError = PhotoUnavailable | VideoUnavailable | FrameSamplingFailed | ImagesUnavailable
@@ -132,33 +156,31 @@ export const makeTweetFetch = Effect.fn('tweet context make fetch')(function* (i
   const photoResponse = Effect.fnUntraced(function* (rawUrl: string) {
     let url = TweetModel.trustedMediaUrl(rawUrl, 'pbs.twimg.com')
     for (let redirects = 0; redirects <= TweetLimits.maxRedirects; redirects += 1) {
-      if (url === undefined) return yield* new PhotoUnavailable({ reason: 'unsupported-url' })
-      const response = yield* requestMedia(url, 'image/jpeg,image/png,image/webp,image/gif').pipe(
-        Effect.mapError(() => new PhotoUnavailable({ reason: 'unreachable' })),
-      )
+      if (url === undefined) return yield* PhotoUnavailable.of('unsupported-url')
+      const response = yield* requestMedia(url, 'image/jpeg,image/png,image/webp,image/gif').pipe(Effect.mapError(() => PhotoUnavailable.of('unreachable')))
       if (!isRedirect(response)) return response
       const location = response.headers['location']
-      if (location === undefined) return yield* new PhotoUnavailable({ reason: 'invalid-redirect' })
+      if (location === undefined) return yield* PhotoUnavailable.of('invalid-redirect')
       url = TweetModel.trustedMediaUrl(new URL(location, url).href, 'pbs.twimg.com')
     }
-    return yield* new PhotoUnavailable({ reason: 'too-many-redirects' })
+    return yield* PhotoUnavailable.of('too-many-redirects')
   })
 
   const downloadPhoto = Effect.fn('tweet context download photo', { kind: 'client', attributes: { 'server.address': 'pbs.twimg.com' } })(
     function* (rawUrl: string) {
       const response = yield* photoResponse(rawUrl)
-      if (response.status < 200 || response.status >= 300) return yield* new PhotoUnavailable({ reason: 'http-status', status: response.status })
+      if (response.status < 200 || response.status >= 300) return yield* PhotoUnavailable.of('http-status', response.status)
       const mediaType = decodeImageMediaType(contentType(response))
-      if (Result.isFailure(mediaType)) return yield* new PhotoUnavailable({ reason: 'unsupported-type' })
+      if (Result.isFailure(mediaType)) return yield* PhotoUnavailable.of('unsupported-type')
       const data = yield* Bytes.bounded({
         stream: response.stream,
         maxBytes: TweetLimits.maxPhotoBytes,
-        onOverflow: () => new PhotoUnavailable({ reason: 'too-large' }),
-      }).pipe(Effect.catchTag('HttpClientError', () => Effect.fail(new PhotoUnavailable({ reason: 'unreachable' }))))
-      if (data.byteLength === 0) return yield* new PhotoUnavailable({ reason: 'empty' })
+        onOverflow: () => PhotoUnavailable.of('too-large'),
+      }).pipe(Effect.catchTag('HttpClientError', () => Effect.fail(PhotoUnavailable.of('unreachable'))))
+      if (data.byteLength === 0) return yield* PhotoUnavailable.of('empty')
       return { data, mediaType: mediaType.success }
     },
-    Effect.timeoutOrElse({ duration: MEDIA_TIMEOUT, orElse: () => Effect.fail(new PhotoUnavailable({ reason: 'unreachable' })) }),
+    Effect.timeoutOrElse({ duration: MEDIA_TIMEOUT, orElse: () => Effect.fail(PhotoUnavailable.of('unreachable')) }),
   )
 
   const videoResponse = Effect.fnUntraced(function* (start: URL) {
@@ -292,7 +314,7 @@ export const makeTweetFetch = Effect.fn('tweet context make fetch')(function* (i
       const [image] = yield* storeImages([
         { ...photo, name: `tweet-${work.id}-photo-${String(work.output.photos.length + 1)}.${extension === 'jpeg' ? 'jpg' : extension}` },
       ])
-      if (image === undefined) return yield* new PhotoUnavailable({ reason: 'empty' })
+      if (image === undefined) return yield* PhotoUnavailable.of('empty')
       images.push(image)
       const photoEntry: Types.Mutable<Post['photos'][number]> = { image: image.uri }
       if (work.photo.altText !== undefined) photoEntry.altText = TweetModel.limitedText(work.photo.altText)
