@@ -15,6 +15,7 @@
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/tools-core": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
   }
 }

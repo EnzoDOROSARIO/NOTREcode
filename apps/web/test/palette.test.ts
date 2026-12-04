@@ -53,13 +53,7 @@ describe('command palette rows', () => {
         'action:run.interrupt',
         'action:thread.holds',
         'action:shortcuts.open',
-        'action:island.side-chat',
         'action:island.activity',
-        'action:island.invite',
-        'action:island.checkpoints',
-        'action:island.approval-mode',
-        'action:island.review',
-        'action:island.portals',
         'action:island.team',
         'action:island.discover',
       ],
@@ -81,12 +75,10 @@ describe('command palette rows', () => {
 
   it('leaves out a built-in view whose plugin plugins.list reports off, and lists it before plugins.list answers', () => {
     const labels = (query: string, over: Partial<PaletteContext>) => rowsOf({ query, hits: [], context: { ...context, ...over } }).map(row => row.label)
-    assert.notInclude(labels('Open Portals', { pluginsLoaded: true, enabledPlugins: [] }), 'Open Portals')
-    assert.include(labels('Open Portals', { pluginsLoaded: true, enabledPlugins: ['portals'] }), 'Open Portals')
+    assert.notInclude(labels('Open Activity', { pluginsLoaded: true, enabledPlugins: [] }), 'Open Activity')
+    assert.include(labels('Open Activity', { pluginsLoaded: true, enabledPlugins: ['activity'] }), 'Open Activity')
     // A slow plugins.list must not blank the palette: until it answers, every row is listed.
-    assert.include(labels('Open Portals', { pluginsLoaded: false, enabledPlugins: [] }), 'Open Portals')
-    assert.notInclude(labels('Settings: Memory', { pluginsLoaded: true, enabledPlugins: [] }), 'Settings: Memory')
-    assert.include(labels('Settings: Memory', { pluginsLoaded: true, enabledPlugins: ['memory'] }), 'Settings: Memory')
+    assert.include(labels('Open Activity', { pluginsLoaded: false, enabledPlugins: [] }), 'Open Activity')
     // A view the core always answers carries no plugin, so the switch never hides it.
     assert.include(labels('Settings: Health', { pluginsLoaded: true, enabledPlugins: [] }), 'Settings: Health')
   })
@@ -125,13 +117,7 @@ describe('command palette rows', () => {
         ['action:budget.resume:daily', 'Resume runs held by daily', { _tag: 'Page', name: 'budget.resume', input: { budgetId: 'daily' } }],
         ['action:thread.holds', 'Archive holds', { _tag: 'Page', name: 'thread.holds', input: {} }],
         ['action:shortcuts.open', 'Keyboard shortcuts', { _tag: 'Page', name: 'shortcuts.open', input: {} }],
-        ['action:island.side-chat', 'Ask in a side chat', { _tag: 'Page', name: 'island.side-chat', input: {} }],
         ['action:island.activity', 'Open Activity', { _tag: 'Page', name: 'island.activity', input: {} }],
-        ['action:island.invite', 'Invite people to this thread', { _tag: 'Page', name: 'island.invite', input: {} }],
-        ['action:island.checkpoints', 'Open Checkpoints', { _tag: 'Page', name: 'island.checkpoints', input: {} }],
-        ['action:island.approval-mode', 'Open Approval mode', { _tag: 'Page', name: 'island.approval-mode', input: {} }],
-        ['action:island.review', 'Open Review', { _tag: 'Page', name: 'island.review', input: {} }],
-        ['action:island.portals', 'Open Portals', { _tag: 'Page', name: 'island.portals', input: {} }],
         ['action:island.team', 'Open Team', { _tag: 'Page', name: 'island.team', input: {} }],
         ['action:island.discover', 'Open Discover', { _tag: 'Page', name: 'island.discover', input: {} }],
       ],
@@ -159,23 +145,12 @@ describe('command palette rows', () => {
     const settings = rowsOf({ query: 'sett', hits: [], context })
     assert.deepStrictEqual(
       settings.map(row => row.key),
-      [
-        'action:settings.open',
-        'action:settings.tab',
-        'action:island.health',
-        'action:island.backup',
-        // Its description names a place panels open, so the query's subsequence match reaches it too.
-        'action:island.side-chat',
-      ],
+      ['action:settings.open', 'action:settings.tab', 'action:island.health', 'action:island.backup'],
     )
     // A registered Settings island is listed for a query naming it, and never at rest: the strip has enough tabs.
     assert.deepStrictEqual(
-      rowsOf({ query: 'skills', hits: [], context }).map(row => [row.key, row.label]),
-      [['action:island.skills', 'Settings: Skills']],
-    )
-    assert.deepStrictEqual(
-      rowsOf({ query: 'memory', hits: [], context }).map(row => row.key),
-      ['action:island.memory'],
+      rowsOf({ query: 'backup', hits: [], context }).map(row => [row.key, row.label]),
+      [['action:island.backup', 'Settings: Backup']],
     )
     assert.deepStrictEqual(rowsOf({ query: 'dark', hits: [], context }).map(row => row.key)[0], 'action:theme.choose:dark')
   })
@@ -219,14 +194,8 @@ describe('command palette rows', () => {
     assert.strictEqual(Palette.nextKey(rows, '', 1), 'action:thread.new')
     assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', 1), 'action:picker.open')
     assert.strictEqual(Palette.nextKey(rows, 'action:thread.holds', 1), 'action:shortcuts.open')
-    assert.strictEqual(Palette.nextKey(rows, 'action:shortcuts.open', 1), 'action:island.side-chat')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.side-chat', 1), 'action:island.activity')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.activity', 1), 'action:island.invite')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.invite', 1), 'action:island.checkpoints')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.checkpoints', 1), 'action:island.approval-mode')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.approval-mode', 1), 'action:island.review')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.review', 1), 'action:island.portals')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.portals', 1), 'action:island.team')
+    assert.strictEqual(Palette.nextKey(rows, 'action:shortcuts.open', 1), 'action:island.activity')
+    assert.strictEqual(Palette.nextKey(rows, 'action:island.activity', 1), 'action:island.team')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.team', 1), 'action:island.discover')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.discover', 1), 'action:thread.new')
     assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', -1), 'action:island.discover')

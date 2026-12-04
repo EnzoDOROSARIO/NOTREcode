@@ -11,13 +11,15 @@
     "./settings": "./src/settings.ts",
     "./thread-diff": "./src/thread-diff.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
-    "./ui/pending": "./src/ui/pending.ts",
-    "./ui/diff-stat": "./src/ui/diff-stat.ts",
     "./cli/review": "./src/cli/review.ts",
-    "./tui/review": "./src/tui/review.ts"
+    "./tui/review": "./src/tui/review.ts",
+    "./ui/diff-stat": "./src/ui/diff-stat.ts",
+    "./ui/pending": "./src/ui/pending.ts",
+    "./ui/review": "./src/ui/review.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
     "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",

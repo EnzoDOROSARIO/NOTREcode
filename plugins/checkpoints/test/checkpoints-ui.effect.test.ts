@@ -2,10 +2,10 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { Checkpoint, CheckpointDiffResult, RewindResult } from '@maocode/checkpoints/contracts'
+import type { Checkpoint, CheckpointDiffResult, RewindResult } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { IslandEvents } from '../src/web/effect-ui/island.ts'
-import { AskConfirm, CheckpointsMessage, CheckpointsNoDeps, LoadCheckpoints, LoadDiff, Rewind } from '../src/web/views/islands/checkpoints-component.ts'
+import { IslandEvents } from '@maocode/web-plugin'
+import { AskConfirm, CheckpointsMessage, CheckpointsNoDeps, LoadCheckpoints, LoadDiff, Rewind } from '../src/ui/checkpoints.ts'
 
 /**
  * The Checkpoints panel (`plans/ui-parity.md` W1): one thread's rewind points from `checkpoints.list`, what changed since

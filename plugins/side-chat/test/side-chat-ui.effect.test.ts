@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { FollowAnswer, Ask, LoadSideChat, Promote, SideChatMessage, SideChatNoDeps } from '../src/web/views/islands/side-chat-component.ts'
+import { FollowAnswer, Ask, LoadSideChat, Promote, SideChatMessage, SideChatNoDeps } from '../src/ui/side-chat.ts'
 
 /**
  * The side-chat panel (VISION 3.24): it opens the thread's side chat, asks a question in it, follows the answer, and copies

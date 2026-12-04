@@ -1,18 +1,18 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { Checkpoint, CheckpointDiffResult, checkpointsDiff, checkpointsList, checkpointsRewind, RewindResult } from '@maocode/checkpoints/contracts'
+import { Checkpoint, CheckpointDiffResult, checkpointsDiff, checkpointsList, checkpointsRewind, RewindResult } from '../contracts.ts'
 import { Effect, Layer, Schema } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
-import { srOnly } from '../../design/common.ts'
+import { srOnly } from '@maocode/web-plugin/design'
 import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
-import { css } from '../../design/css.ts'
-import { IslandEvents, IslandParams } from '@maocode/web-plugin'
+import { css } from '@maocode/design/css'
+import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
-import { describeError } from '../../errors.ts'
-import { KernelClient } from '../../kernel-client.ts'
-import { buttonClasses } from '../../ui/button-classes.ts'
+import { describeError } from '@maocode/web-plugin/errors'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
 
 /**
  * The Checkpoints panel (`plans/ui-parity.md` §4.2): one thread's rewind points (`checkpoints.list`), what changed since
@@ -382,3 +382,5 @@ export const CheckpointsEvents = IslandEvents
 export const Checkpoints = CheckpointsNoDeps.pipe(
   Component.provide([LoadCheckpoints.layer, LoadDiff.layer, Rewind.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))], { local: true }),
 )
+
+export default { component: Checkpoints, events: CheckpointsEvents } satisfies IslandModule

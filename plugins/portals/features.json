@@ -25,7 +25,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/portals.effect.test.ts",
+          "file": "plugins/portals/test/portals-ui.effect.test.ts",
           "test": "scene: Open needs a port or a process, then opens exactly that on the open thread"
         },
         {
@@ -59,7 +59,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/portals.effect.test.ts",
+          "file": "plugins/portals/test/portals-ui.effect.test.ts",
           "test": "scene: a row names its port, its owner and the time it has left, and a closed one says so"
         },
         {
@@ -93,7 +93,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/portals.effect.test.ts",
+          "file": "plugins/portals/test/portals-ui.effect.test.ts",
           "test": "scene: Extend asks first and pushes the expiry out by the selected lifetime"
         },
         {
@@ -117,12 +117,12 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/portals.effect.test.ts",
+          "file": "plugins/portals/test/portals-ui.effect.test.ts",
           "test": "scene: Close asks first, then closes that portal and reads the list again"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/portals.effect.test.ts",
+          "file": "plugins/portals/test/portals-ui.effect.test.ts",
           "test": "scene: Cancel closes the confirmation without closing the portal"
         },
         {
@@ -151,12 +151,12 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/portals.effect.test.ts",
+          "file": "plugins/portals/test/portals-ui.effect.test.ts",
           "test": "scene: Open in browser mints a ticket and says which URL it opened"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/portals.effect.test.ts",
+          "file": "plugins/portals/test/portals-ui.effect.test.ts",
           "test": "scene: Copy link reads the mao-portal link for a teammate and shows it"
         },
         {

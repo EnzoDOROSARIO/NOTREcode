@@ -2,9 +2,9 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
-import type { Invite } from '@maocode/invites/contracts'
+import type { Invite } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { AskRevoke, CopyLink, CreateInvite, InviteMessage, InviteNoDeps, LoadInvites, RevokeInvite } from '../src/web/views/invite-component.ts'
+import { AskRevoke, CopyLink, CreateInvite, InviteMessage, InviteNoDeps, LoadInvites, RevokeInvite } from '../src/ui/invite.ts'
 
 /**
  * The Invite panel (plans/invite-collab.md C6): invite one person or anyone with the link, as a viewer or a member who

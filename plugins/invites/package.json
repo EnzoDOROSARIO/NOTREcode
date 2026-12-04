@@ -7,19 +7,27 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./settings": "./src/settings.ts"
+    "./settings": "./src/settings.ts",
+    "./ui/invite": "./src/ui/invite.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage": "workspace:*",
-    "effect": "catalog:"
+    "@maocode/web-plugin": "workspace:*",
+    "effect": "catalog:",
+    "uqr": "0.1.3"
   },
   "devDependencies": {
     "@maocode/kernel-test": "workspace:*",
     "@maocode/members": "workspace:*",
     "@maocode/participants": "workspace:*",
     "@maocode/threads": "workspace:*",
-    "@maocode/web-app": "workspace:*"
+    "@maocode/web-app": "workspace:*",
+    "happy-dom": "catalog:"
   }
 }

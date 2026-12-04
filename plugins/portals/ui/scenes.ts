@@ -2,7 +2,7 @@ import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 import type { PortalListed } from '../src/contracts.ts'
 
 /**
- * The Portals panel's scenes (`apps/web/src/web/views/islands/portals-component.ts`, plans/sandbox.md chunk A): no portal
+ * The Portals panel's scenes (`plugins/portals/src/ui/portals.ts`, plans/sandbox.md chunk A): no portal
  * on the thread, the read still in flight, a read that failed, and the two rows a thread keeps — one closed, one that ran
  * out — with the form under them. A scene answers `portals.list` and `processes.list`, so the browser showcase, the
  * screenshot runner and the TUI scene test all render the same rows through the real panel and the real `/portals` screen.

@@ -1,0 +1,16 @@
+import type { UiContribution } from '@maocode/runtime-contracts/ui'
+
+/** The side chat: one per thread, in the right dock, so the thread it is about keeps its own panel. */
+export const sideChatPanel = {
+  _tag: 'PanelKind',
+  plugin: 'side-chat',
+  id: 'side-chat',
+  title: 'Side chat',
+  icon: 'chat',
+  multiple: true,
+  params: ['threadId'],
+  opensIn: 'right',
+  paletteLabel: 'Ask in a side chat',
+  description: 'A side question about this thread, answered without touching it.',
+  source: { _tag: 'Island', module: '@maocode/side-chat/ui/side-chat' },
+} satisfies UiContribution

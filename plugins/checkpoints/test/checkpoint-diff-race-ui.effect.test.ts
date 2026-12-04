@@ -2,9 +2,9 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { Checkpoint, CheckpointDiffResult } from '@maocode/checkpoints/contracts'
+import type { Checkpoint, CheckpointDiffResult } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { CheckpointsMessage, CheckpointsNoDeps, LoadCheckpoints, LoadDiff } from '../src/web/views/islands/checkpoints-component.ts'
+import { CheckpointsMessage, CheckpointsNoDeps, LoadCheckpoints, LoadDiff } from '../src/ui/checkpoints.ts'
 
 /**
  * Two Diff buttons, one answer that comes back late: the panel shows the checkpoint a person clicked last, and a diff read

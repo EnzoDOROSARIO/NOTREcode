@@ -12,7 +12,7 @@ import {
   portalsList,
   portalsOpen,
   portalsTicket,
-} from '@maocode/portals/contracts'
+} from '../contracts.ts'
 import { Process, processesList } from '@maocode/processes/contracts'
 import { Clock, Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
@@ -20,12 +20,12 @@ import { PageDialog } from '@maocode/web-plugin/dialog'
 import { SelectField } from '@maocode/web-plugin/select-field'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
-import { css } from '../../design/css.ts'
-import { IslandEvents, IslandParams } from '@maocode/web-plugin'
+import { css } from '@maocode/design/css'
+import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
-import { describeError } from '../../errors.ts'
-import { KernelClient } from '../../kernel-client.ts'
-import { buttonClasses } from '../../ui/button-classes.ts'
+import { describeError } from '@maocode/web-plugin/errors'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
 
 /**
  * The Portals panel (`plans/portals.md` §2.9): one thread's local ports, each reachable by everyone who may read the
@@ -113,6 +113,9 @@ const ThreadParams = Schema.Struct({ threadId: ThreadId })
  * `portals.list` for the panel's own thread, with the read's clock so the time left is a model value, not a render, and
  * `portals.maxTtlSeconds` beside it so an extend preset knows the longest lifetime this installation allows.
  */
+/** What `config.get` answers, read by id so the panel needs no dependency on the config plugin. */
+const ConfiguredValue = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
+
 export class LoadPortals extends Command.Service<LoadPortals>()('portals-island/LoadPortals', {
   args: {},
   success: PortalsMessage,
@@ -124,8 +127,8 @@ export class LoadPortals extends Command.Service<LoadPortals>()('portals-island/
       // The panel's params are fixed when its host builds this layer: the panel is refused here, not retried later.
       const params = yield* IslandParams
       /** A run whose config is off reads no maximum: the presets then offer the two fixed lifetimes and no more. */
-      const limit = Effect.promise(() => import('@maocode/config/contracts')).pipe(
-        Effect.flatMap(contracts => client.invoke(contracts.configGet, { key: maxTtlKey })),
+      const limit = client.invokeById('config.get', { key: maxTtlKey }).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(ConfiguredValue)),
         Effect.map(result => {
           const value = result.settings[0]?.value
           return typeof value === 'number' ? value : 0
@@ -867,3 +870,5 @@ export const Portals = PortalsNoDeps.pipe(
     { local: true },
   ),
 )
+
+export default { component: Portals, events: PortalsEvents } satisfies IslandModule

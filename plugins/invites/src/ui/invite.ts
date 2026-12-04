@@ -1,18 +1,18 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { Invite as InviteRow, InviteRole, InviteTarget, invitesCreate, invitesList, invitesRevoke } from '@maocode/invites/contracts'
+import { Invite as InviteRow, InviteRole, InviteTarget, invitesCreate, invitesList, invitesRevoke } from '../contracts.ts'
 import { Effect, Layer, Option, Schema } from 'effect'
-import { classes, phoneTargets } from '../design/common.ts'
+import { classes, phoneTargets } from '@maocode/web-plugin/design'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
-import { css } from '../design/css.ts'
-import { IslandEvents, IslandParams } from '@maocode/web-plugin'
+import { css } from '@maocode/design/css'
+import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
-import { describeError } from '../errors.ts'
-import { KernelClient } from '../kernel-client.ts'
+import { describeError } from '@maocode/web-plugin/errors'
+import { KernelClient } from '@maocode/web-plugin/client'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
-import { buttonClasses } from '../ui/button-classes.ts'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
 
 /**
  * The Invite panel (plans/invite-collab.md C6): the thread's invitations, and the sheet that makes one — one person or
@@ -611,3 +611,5 @@ export const Invite = InviteNoDeps.pipe(
     local: true,
   }),
 )
+
+export default { component: Invite, events: InviteEvents } satisfies IslandModule

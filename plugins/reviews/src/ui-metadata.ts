@@ -32,3 +32,16 @@ export const diffStatChip = {
   title: 'Changes',
   source: { _tag: 'Island', module: '@maocode/reviews/ui/diff-stat' },
 } satisfies UiContribution
+
+/** Review: one change set per thread, read from the panel’s `threadId`, so two threads’ panels stay apart. */
+export const reviewPanel = {
+  _tag: 'PanelKind',
+  plugin: 'reviews',
+  id: 'review',
+  title: 'Review',
+  icon: 'branch',
+  multiple: true,
+  params: ['threadId'],
+  description: 'What this thread changed, file by file, with comments.',
+  source: { _tag: 'Island', module: '@maocode/reviews/ui/review' },
+} satisfies UiContribution

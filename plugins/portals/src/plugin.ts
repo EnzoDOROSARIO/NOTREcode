@@ -1,5 +1,6 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { portalsPanel } from './ui-metadata.ts'
 import { serveUiFolder } from '@maocode/docklayout/serve-ui'
 import { KeyIdentities, loadInstallationIdentity } from '@maocode/federation'
 import { type KeyIdentity } from '@maocode/federation/identity'
@@ -968,6 +969,8 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
         }),
         whenLoaded(exposures),
         ...ui,
+        // The thread's Portals panel, whatever the status bar shows.
+        contributeUi({ plugin: 'portals', entries: [portalsPanel] }),
       ]
     }),
   })

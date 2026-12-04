@@ -5,7 +5,7 @@ import { CommentSide, DiffFile, humansOnly, ReviewError, ReviewsFailure } from '
 /**
  * A thread's whole change set (`reviews.threadDiff`, `reviews.threadComment`): schemas and operations of their own, so the
  * page's thread panel — which imports `./contracts.ts` for `Review` — does not carry them; the Review panel's lazy island
- * (`apps/web/src/web/views/islands/review-component.ts`) and the screens that read them load this module instead.
+ * (`plugins/reviews/src/ui/review.ts`) and the screens that read them load this module instead.
  */
 
 /**

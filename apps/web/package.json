@@ -88,7 +88,6 @@
     "@maocode/workspace-jj": "workspace:*",
     "effect": "catalog:",
     "pele": "1.8.0",
-    "uqr": "0.1.3",
     "yjs": "13.6.33",
     "yumcss": "catalog:"
   },

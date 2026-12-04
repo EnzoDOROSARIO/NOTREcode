@@ -2,7 +2,7 @@ import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 import type { Checkpoint, CheckpointDiffResult } from '../src/contracts.ts'
 
 /**
- * The Checkpoints panel's scenes (`apps/web/src/web/views/islands/checkpoints-component.ts`, plans/sandbox.md chunk A): no
+ * The Checkpoints panel's scenes (`plugins/checkpoints/src/ui/checkpoints.ts`, plans/sandbox.md chunk A): no
  * rewind point on the thread, the read still in flight, a read that failed, and three checkpoints — one per kind a
  * checkpoint covers — with what changed since the oldest. A scene answers `checkpoints.list` and `checkpoints.diff` with
  * the outputs they send, so the browser showcase, the screenshot runner and the scene test all render the same rows

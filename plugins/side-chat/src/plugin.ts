@@ -1,4 +1,5 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { sideChatPanel } from './ui-metadata.ts'
 import { agentRun } from '@maocode/agent-loop/contracts'
 import { contribute, definePlugin, Kernel, type KernelShape, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
@@ -386,10 +387,11 @@ export const sideChatPlugin = (options: SideChatOptions = {}) =>
         ],
       })
 
-      // DSH's `/btw`: a side question about this thread, which stays untouched.
+      // The side chat panel, and DSH's `/btw` that opens it: a side question about this thread, which stays untouched.
       const command = contributeUi({
         plugin: 'side-chat',
         entries: [
+          sideChatPanel,
           {
             _tag: 'ComposerCommand',
             plugin: 'side-chat',

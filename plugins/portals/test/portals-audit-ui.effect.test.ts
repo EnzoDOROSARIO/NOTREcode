@@ -2,10 +2,10 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { Portal, PortalEvent } from '@maocode/portals/contracts'
-import { PortalListed } from '@maocode/portals/contracts'
+import type { Portal, PortalEvent } from '../src/contracts.ts'
+import { PortalListed } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { ExtendPortal, LoadAudit, LoadPortals, LoadProcesses, PortalsMessage, PortalsNoDeps } from '../src/web/views/islands/portals-component.ts'
+import { ExtendPortal, LoadAudit, LoadPortals, LoadProcesses, PortalsMessage, PortalsNoDeps } from '../src/ui/portals.ts'
 
 /**
  * The Portals panel's Audit tab (`portals.audit`) and its extend presets: the trail of who opened, connected to,

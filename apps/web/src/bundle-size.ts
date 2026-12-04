@@ -65,7 +65,7 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * still imported by the page (65 594). The seam costs the page 164 B gz.
  *
  * Not raised on 2026-11-28 (x-thread-diff2, `node apps/web/src/bundle-size.ts`, same Mac) when the Review panel landed:
- * its body is a lazy island (`views/islands/review-component.ts`, 5 419 B gz), so the registry entry was the whole eager
+ * its body is a lazy island (now `plugins/reviews/src/ui/review.ts`, 5 419 B gz), so the registry entry was the whole eager
  * cost and put the page 35 B over (entry 64 908 / initial 320 035). The seam paid itself back in the same commit: every
  * panel's glyph goes through one `sm` helper (15 entries, −60 B gz) and the panel's module exports its island shape
  * directly (−11 B gz), so the page is 64 837 / 319 964 — under both numbers, neither moved.

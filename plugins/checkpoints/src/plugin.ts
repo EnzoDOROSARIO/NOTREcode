@@ -1,5 +1,6 @@
 import { turnRunKind } from '@maocode/agent-loop'
 import { contribute, contributeEach, definePlugin } from '@maocode/kernel'
+import { checkpointsPanel } from './ui-metadata.ts'
 import { runsStart } from '@maocode/runs'
 import { migrate } from '@maocode/storage'
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
@@ -162,15 +163,15 @@ export const checkpointsPlugin = (options: CheckpointsOptions = {}) =>
     setup: Effect.map(buildServices(options), services => [
       ...operationsOf(services),
       ...(options.eachTurn === false ? [] : [turnContribution(services.recorder)]),
-      // DSH's "Rewind to an earlier turn…" in the composer's ⋯ menu: the thread's Checkpoints panel. Selected by id, so
-      // a kernel without the layout plugin keeps this plugin whole.
+      // The thread's Checkpoints panel, and DSH's "Rewind to an earlier turn…" in the composer's ⋯ menu that opens it.
+      // Selected by id, so a kernel without the layout plugin keeps this plugin whole.
       contributeEach({
         select: operation => operation.id === 'ui.contributions',
         build: () => ({
           phase: 'finalize',
           name: 'ui-checkpoints-rewind',
           map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
-            Effect.succeed(input.slot === undefined ? [...entries, rewindCommand] : entries),
+            Effect.succeed(input.slot === undefined ? [...entries, rewindCommand, checkpointsPanel] : entries),
         }),
       }),
     ]),

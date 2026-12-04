@@ -2,12 +2,12 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { Portal } from '@maocode/portals/contracts'
-import { PortalListed } from '@maocode/portals/contracts'
+import type { Portal } from '../src/contracts.ts'
+import { PortalListed } from '../src/contracts.ts'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import type { Process } from '@maocode/processes/contracts'
 import { Effect, Schema } from 'effect'
-import scenes from '../../../plugins/portals/ui/scenes.ts'
+import scenes from '../ui/scenes.ts'
 import {
   AskConfirm,
   ClosePortal,
@@ -19,7 +19,7 @@ import {
   OpenPortal,
   PortalsMessage,
   PortalsNoDeps,
-} from '../src/web/views/islands/portals-component.ts'
+} from '../src/ui/portals.ts'
 
 /**
  * The Portals panel: one thread's portals from `portals.list`, opened on a port or on a process this installation runs

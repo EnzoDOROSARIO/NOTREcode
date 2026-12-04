@@ -3,7 +3,7 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { ApprovalModeMessage, ApprovalModeNoDeps, AskConfirm, LoadMode, SetMode } from '../src/web/views/islands/approval-mode-component.ts'
+import { ApprovalModeMessage, ApprovalModeNoDeps, AskConfirm, LoadMode, SetMode } from '../src/ui/approval-mode.ts'
 
 /**
  * The Approval mode panel (`plans/channel-parity.md`, rank 2): one thread's tool policy from `approvals.getMode`, and

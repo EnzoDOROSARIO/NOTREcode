@@ -14,6 +14,7 @@
     "@maocode/runtime": "workspace:*",
     "@maocode/side-chat": "workspace:*",
     "@maocode/threads": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "happy-dom": "catalog:"
   }
 }

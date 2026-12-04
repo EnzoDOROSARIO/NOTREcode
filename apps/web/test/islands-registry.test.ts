@@ -8,7 +8,8 @@ import { webBuiltins } from '../src/server/profile.ts'
 import { IslandEvents, IslandParams, mountIsland } from '../src/web/effect-ui/island.ts'
 import type { IslandEntry } from '../src/web/effect-ui/islands.ts'
 import { islands } from '../src/web/effect-ui/islands.ts'
-import { islandActions } from '../src/web/shell-actions.ts'
+import { islandActions, panelOpenAction } from '../src/web/shell-actions.ts'
+import { pageRegistry } from '../src/web/shell/page-registry.ts'
 import { IslandHostMessage } from '../src/web/shell/chrome-parts.ts'
 import { islandChild } from '../src/web/shell/children.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
@@ -112,17 +113,12 @@ describe('islands registry', () => {
    * view the core always answers carries none.
    */
   const viewPlugins = {
-    'side-chat': 'side-chat',
     activity: 'activity',
-    invite: 'invites',
-    checkpoints: 'checkpoints',
-    review: 'reviews',
-    portals: 'portals',
     team: 'team',
   } satisfies Record<string, string>
 
   /** The views the core answers whatever is installed: their row and their action never wait on a plugin's switch. */
-  const coreViews: ReadonlyArray<string> = ['health', 'backup', 'approval-mode', 'discover']
+  const coreViews: ReadonlyArray<string> = ['health', 'backup', 'discover']
 
   it('names the plugin behind each view, and none for a view the core always answers', () => {
     assert.deepStrictEqual(
@@ -139,24 +135,26 @@ describe('islands registry', () => {
       assert.isTrue(served.has(plugin), `the ${id} view names the ${plugin} plugin, which the web app's built-ins do not list`)
   })
 
-  it('offers the approval mode panel for the focused thread', () => {
-    const approval = islandActions(islands).find(each => each.name === 'island.approval-mode')
-    assert.isDefined(approval, 'the registry lists the approval mode action')
-    if (approval === undefined) return
-    assert.deepStrictEqual(
-      approval.palette(everything).map(row => row.label),
-      ['Open Approval mode'],
-    )
-    // The panel's `threadId` param is the thread tab in focus, so two threads' panels never share one mode control.
-    assert.deepStrictEqual(approval.run({ m: ShellMessage, model: withThread('t1'), correlationId: '', input: {} }), [
-      ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'approval-mode', params: { threadId: 't1' } }) }),
-    ])
+  it('opens a plugin’s per-thread panel kind on the focused thread, as a built-in island did', () => {
+    // Approval mode is tools-core's panel now (audit finding 3): the generic opener reads its `params` and fills the
+    // focused thread, so two threads' panels never share one mode control.
+    const remove = pageRegistry.registerKind({ id: 'approval-mode', title: 'Approval mode', plugin: 'tools-core', multiple: true, params: ['threadId'] })
+    try {
+      assert.deepStrictEqual(
+        panelOpenAction.palette(everything).flatMap(row => (row.key === 'approval-mode' ? [row.label] : [])),
+        ['Open Approval mode'],
+      )
+      assert.deepStrictEqual(panelOpenAction.run({ m: ShellMessage, model: withThread('t1'), correlationId: '', input: { kind: 'approval-mode' } }), [
+        ShellMessage.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: 'approval-mode', params: { threadId: 't1' } }) }),
+      ])
+    } finally {
+      remove()
+    }
   })
 
-  it('registers a panel kind per panel island: a parameterized one allows several instances, a settings one none', () => {
+  it('registers a panel kind per panel island: one without params opens once, a settings one none', () => {
     const registry = shellRegistry()
-    assert.strictEqual(registry.kind('side-chat')?.title, 'Side chat')
-    assert.strictEqual(registry.kind('side-chat')?.multiple, true, 'a view of one thread opens once per thread')
+    assert.strictEqual(registry.kind('activity')?.title, 'Activity')
     assert.strictEqual(registry.kind('discover')?.multiple, false, 'a view without params opens once')
     assert.isUndefined(registry.kind('health'), 'a Settings island is a tab, not a kind')
   })

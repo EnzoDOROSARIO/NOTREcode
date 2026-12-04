@@ -1,16 +1,16 @@
 import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { type DiffFile, type DiffLine } from '@maocode/reviews/contracts'
-import { ThreadDiff, reviewsThreadComment, reviewsThreadDiff } from '@maocode/reviews/thread-diff'
+import { type DiffFile, type DiffLine } from '../contracts.ts'
+import { ThreadDiff, reviewsThreadComment, reviewsThreadDiff } from '../thread-diff.ts'
 import { Effect, Schema, Stream } from 'effect'
-import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../../design/common.ts'
-import { css } from '../../design/css.ts'
-import { IslandEvents, IslandParams } from '@maocode/web-plugin'
+import { classes, inlineError, settingsNote, settingsPanel, truncate } from '@maocode/web-plugin/design'
+import { css } from '@maocode/design/css'
+import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
-import { describeError } from '../../errors.ts'
-import { KernelClient } from '../../kernel-client.ts'
-import { buttonClasses } from '../../ui/button-classes.ts'
+import { describeError } from '@maocode/web-plugin/errors'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
 
 /**
  * The Review panel (`plans/ui-parity.md`): one thread's whole change set — `reviews.threadDiff` against the base its
@@ -804,8 +804,10 @@ export const ReviewNoDeps = ReviewDef.make({
   },
 })
 
-/** What the panel tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
-export const events = IslandEvents
+/** What the panel tells the shell: the one upward event an island has. */
+export const ReviewEvents = IslandEvents
 
 /** Review on Effect UI: its Commands read and write through the page's connection, provided by the island. */
-export const component = ReviewNoDeps.pipe(Component.provide([LoadThreadDiff.layer, Comment.layer], { local: true }))
+export const Review = ReviewNoDeps.pipe(Component.provide([LoadThreadDiff.layer, Comment.layer], { local: true }))
+
+export default { component: Review, events: ReviewEvents } satisfies IslandModule

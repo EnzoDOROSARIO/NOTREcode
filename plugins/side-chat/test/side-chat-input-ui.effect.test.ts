@@ -2,7 +2,7 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { Ask, LoadSideChat, SideChatMessage, SideChatNoDeps } from '../src/web/views/islands/side-chat-component.ts'
+import { Ask, LoadSideChat, SideChatMessage, SideChatNoDeps } from '../src/ui/side-chat.ts'
 
 /**
  * The side-chat composer's keyboard (VISION 3.24): Enter asks the side thread, and every Enter that is not a plain

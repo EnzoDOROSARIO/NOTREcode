@@ -55,18 +55,6 @@ export interface IslandEntry {
  */
 export const islands: ReadonlyArray<IslandEntry> = [
   {
-    id: 'side-chat',
-    plugin: 'side-chat',
-    label: 'Side chat',
-    paletteLabel: 'Ask in a side chat',
-    icon: iconMasks.chat,
-    place: 'panel',
-    // One side chat per thread, in the right dock: the thread's own panel stays visible next to it.
-    params: ['threadId'],
-    opensIn: 'right',
-    load: islandLoader('side-chat'),
-  },
-  {
     id: 'health',
     label: 'Health',
     icon: iconMasks.check,
@@ -89,56 +77,6 @@ export const islands: ReadonlyArray<IslandEntry> = [
     icon: iconMasks.clock,
     place: 'panel',
     load: islandLoader('activity'),
-  },
-  {
-    id: 'invite',
-    plugin: 'invites',
-    label: 'Invite people to this thread',
-    paletteLabel: 'Invite people to this thread',
-    icon: iconMasks.users,
-    place: 'panel',
-    // One invitation list per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
-    params: ['threadId'],
-    load: islandLoader('invite'),
-  },
-  {
-    id: 'checkpoints',
-    plugin: 'checkpoints',
-    label: 'Checkpoints',
-    icon: iconMasks.clock,
-    place: 'panel',
-    // One checkpoint list per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
-    params: ['threadId'],
-    load: islandLoader('checkpoints'),
-  },
-  {
-    id: 'approval-mode',
-    label: 'Approval mode',
-    icon: iconMasks.check,
-    place: 'panel',
-    // One mode control per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
-    params: ['threadId'],
-    load: islandLoader('approval-mode'),
-  },
-  {
-    id: 'review',
-    plugin: 'reviews',
-    label: 'Review',
-    icon: iconMasks.branch,
-    place: 'panel',
-    // One change set per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
-    params: ['threadId'],
-    load: islandLoader('review'),
-  },
-  {
-    id: 'portals',
-    plugin: 'portals',
-    label: 'Portals',
-    icon: iconMasks.expand,
-    place: 'panel',
-    // One portal list per thread: the panel reads its thread from `IslandParams`, so two threads' panels stay apart.
-    params: ['threadId'],
-    load: islandLoader('portals'),
   },
   {
     id: 'team',

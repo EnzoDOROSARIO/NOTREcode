@@ -1,17 +1,17 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { threadsSideAsk, threadsSideOpen, threadsSidePromote } from '@maocode/side-chat/contracts'
+import { threadsSideAsk, threadsSideOpen, threadsSidePromote } from '../contracts.ts'
 import { runsWatch } from '@maocode/runs/contracts'
 import type { Message } from '@maocode/threads/contracts'
 import { Effect, Schema, Stream } from 'effect'
-import { inlineError, settingsNote } from '../../design/common.ts'
-import { css } from '../../design/css.ts'
-import { IslandEvents, IslandParams } from '@maocode/web-plugin'
+import { inlineError, settingsNote } from '@maocode/web-plugin/design'
+import { css } from '@maocode/design/css'
+import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
 import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
-import { describeError } from '../../errors.ts'
-import { KernelClient } from '../../kernel-client.ts'
-import { buttonClasses } from '../../ui/button-classes.ts'
+import { describeError } from '@maocode/web-plugin/errors'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
 
 /**
  * The side-chat panel (VISION 3.24): a child conversation that reads the current thread's transcript as read-only
@@ -333,3 +333,5 @@ export const SideChatNoDeps = Definition.make({
 export const SideChat = SideChatNoDeps.pipe(Component.provide([LoadSideChat.layer, Ask.layer, FollowAnswer.layer, Promote.layer], { local: true }))
 
 export const SideChatEvents = IslandEvents
+
+export default { component: SideChat, events: SideChatEvents } satisfies IslandModule

@@ -13,15 +13,9 @@ type IslandLoad = () => Promise<IslandModule<IslandEvents, KernelClient | Island
 
 /** Every registered island's specifier, by the entry's `id`. Vite turns each `import()` into that island's own chunk. */
 const loaders = {
-  'side-chat': () => import('../views/islands/side-chat-component.ts').then(module => ({ component: module.SideChat, events: module.SideChatEvents })),
   health: () => import('../views/islands/health-component.ts').then(module => ({ component: module.Health, events: module.HealthEvents })),
   backup: () => import('../views/islands/backup-component.ts').then(module => ({ component: module.Backup, events: module.BackupEvents })),
   activity: () => import('../views/islands/activity-component.ts').then(module => ({ component: module.Activity, events: module.ActivityEvents })),
-  invite: () => import('../views/invite-component.ts').then(module => ({ component: module.Invite, events: module.InviteEvents })),
-  checkpoints: () => import('../views/islands/checkpoints-component.ts').then(module => ({ component: module.Checkpoints, events: module.CheckpointsEvents })),
-  'approval-mode': () => import('../views/islands/approval-mode-component.ts'),
-  review: () => import('../views/islands/review-component.ts'),
-  portals: () => import('../views/islands/portals-component.ts').then(module => ({ component: module.Portals, events: module.PortalsEvents })),
   team: () => import('../views/islands/team-component.ts').then(module => ({ component: module.Team, events: module.TeamEvents })),
   discover: () => import('../views/discover-component.ts'),
 } as const satisfies Readonly<Record<string, IslandLoad>>

@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, Exit, Option, Schema } from 'effect'
 import { IslandParams } from '@maocode/web-plugin'
 import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
-import { LoadThreadDiff, ReviewMessage, ReviewNoDeps } from '../src/web/views/islands/review-component.ts'
+import { LoadThreadDiff, ReviewMessage, ReviewNoDeps } from '@maocode/reviews/ui/review'
 
 /**
  * A panel's parameters are decoded once, by the island's own Schema (`islandParams`): a panel the host drew without its

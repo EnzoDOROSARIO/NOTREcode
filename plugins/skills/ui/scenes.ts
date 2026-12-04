@@ -2,7 +2,7 @@ import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 import type { SkillDetail, SkillSummary } from '../src/contracts.ts'
 
 /**
- * The Skills section's scenes (`apps/web/src/web/views/islands/skills-component.ts`, plans/sandbox.md chunk A): no skill at
+ * The Skills section's scenes (`plugins/skills/src/ui/skills.ts`, plans/sandbox.md chunk A): no skill at
  * all, the read still in flight, a read that failed, and the three rows a person meets — an installed skill, a skill that
  * lives in the project (its row offers no Remove, because `skills.remove` would not touch it) and one an installed pack
  * brought. A scene answers `skills.list` with the rows it shows and `skills.get` with the first row's instructions, so the

@@ -80,7 +80,7 @@ const drawn = {
   portals: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('../src/web/views/islands/portals-component.ts'))
+        const module = yield* loading(() => import('@maocode/portals/ui/portals'))
         yield* mountIsland({
           component: module.Portals,
           events: module.PortalsEvents,
@@ -102,7 +102,7 @@ const drawn = {
   checkpoints: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('../src/web/views/islands/checkpoints-component.ts'))
+        const module = yield* loading(() => import('@maocode/checkpoints/ui/checkpoints'))
         yield* mountIsland({
           component: module.Checkpoints,
           events: module.CheckpointsEvents,
@@ -124,10 +124,10 @@ const drawn = {
   reviews: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('../src/web/views/islands/review-component.ts'))
+        const module = yield* loading(() => import('@maocode/reviews/ui/review'))
         yield* mountIsland({
-          component: module.component,
-          events: module.events,
+          component: module.Review,
+          events: module.ReviewEvents,
           props: {},
           element,
           // The panel reads its thread from `IslandParams`, so a scene provides the one thread it declares a diff for.

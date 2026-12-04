@@ -175,14 +175,20 @@ const sourceDirectories: ReadonlyArray<string> = [
   'src',
   '../../plugins/agent-browser/src/ui',
   // The page's own views, moved into the plugins they show (`plans/work/web-ui-ownership-audit.md` B1).
+  '../../plugins/checkpoints/src/ui',
   '../../plugins/instructions/src/ui',
+  '../../plugins/invites/src/ui',
   '../../plugins/mcp/src/ui',
   '../../plugins/members/src/ui',
   '../../plugins/memory/src/ui',
   '../../plugins/models/src/ui',
+  '../../plugins/portals/src/ui',
+  '../../plugins/reviews/src/ui',
   '../../plugins/self-improve/src/ui',
   '../../plugins/sessions/src/ui',
+  '../../plugins/side-chat/src/ui',
   '../../plugins/skills/src/ui',
+  '../../plugins/tools-core/src/ui',
   '../../plugins/triggers/src/ui',
 ]
 
@@ -288,7 +294,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.success', property: 'boxShadow', value: 'inset 2px 0 0 var(--mao-color-success)', count: 1 },
   { file: 'src/web/ui/card-tones.ts', recipe: 'cardTones.warning', property: 'boxShadow', value: 'inset 2px 0 0 var(--mao-color-warning)', count: 1 },
   // A QR code is a bit grid: 6 px modules, off the type scale on purpose.
-  { file: 'src/web/views/invite-component.ts', recipe: 'styles.qr', property: 'fontSize', value: '6px', count: 1 },
+  { file: '../../plugins/invites/src/ui/invite.ts', recipe: 'styles.qr', property: 'fontSize', value: '6px', count: 1 },
   // The pill recipes ported from the design: a 7 px side pad between the 4 px and 8 px steps.
   { file: '../../plugins/self-improve/src/ui/improve.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
   { file: '../../plugins/instructions/src/ui/instructions.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },

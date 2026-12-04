@@ -174,14 +174,20 @@ const copyRoots: ReadonlyArray<string> = [
   'src/web/views',
   'src/web/shell',
   // The page's own views, moved into the plugins they show (`plans/work/web-ui-ownership-audit.md` B1): still panes.
+  '../../plugins/checkpoints/src/ui',
   '../../plugins/instructions/src/ui',
+  '../../plugins/invites/src/ui',
   '../../plugins/mcp/src/ui',
   '../../plugins/members/src/ui',
   '../../plugins/memory/src/ui',
   '../../plugins/models/src/ui',
+  '../../plugins/portals/src/ui',
+  '../../plugins/reviews/src/ui',
   '../../plugins/self-improve/src/ui',
   '../../plugins/sessions/src/ui',
+  '../../plugins/side-chat/src/ui',
   '../../plugins/skills/src/ui',
+  '../../plugins/tools-core/src/ui',
   '../../plugins/triggers/src/ui',
   '../../plugins/web-app/src/ui',
 ]
@@ -198,7 +204,7 @@ const copyBaseline = {
   'src/web/views/profiles-component.ts': { ...noDebt(), 'internal-scaffolding': 1 },
   // `ALIAS` names the credential reference a person writes (`secret:ALIAS`) in a placeholder.
   'src/web/views/setting-controls.ts': { ...noDebt(), 'all-caps': 1 },
-  'src/web/views/islands/portals-component.ts': { ...noDebt(), 'raw-error': 4 },
+  '../../plugins/portals/src/ui/portals.ts': { ...noDebt(), 'raw-error': 4 },
   // `Extend by ${String(days)} days` is a count in the button's words, not a caught error: the guard reads the `String(` tell.
   '../../plugins/web-app/src/ui/sign-out-timer.ts': { ...noDebt(), 'raw-error': 1 },
   'src/web/views/thread-holds-component.ts': { ...noDebt(), 'raw-error': 1 },

@@ -30,7 +30,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/checkpoints.effect.test.ts",
+          "file": "plugins/checkpoints/test/checkpoints-ui.effect.test.ts",
           "test": "scene: a checkpoint names its moment, its seq and what it covers"
         },
         {
@@ -64,7 +64,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/checkpoints.effect.test.ts",
+          "file": "plugins/checkpoints/test/checkpoints-ui.effect.test.ts",
           "test": "scene: Diff lists the files it would restore and the messages after it"
         },
         { "kind": "cli", "recording": "apps/cli/artifacts/checkpoints-diff.txt" },
@@ -94,7 +94,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/checkpoints.effect.test.ts",
+          "file": "plugins/checkpoints/test/checkpoints-ui.effect.test.ts",
           "test": "scene: Rewind asks first, then restores, forks and opens the fork"
         },
         {

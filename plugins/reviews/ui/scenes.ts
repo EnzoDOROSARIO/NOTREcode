@@ -1,7 +1,7 @@
 import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 
 /**
- * The Review island's scenes (`apps/web/src/web/views/islands/review-component.ts`): one thread's whole change set as
+ * The Review island's scenes (`plugins/reviews/src/ui/review.ts`): one thread's whole change set as
  * the panel draws it, and the same fixture at 390 px. Each scene answers `reviews.threadDiff` with the output the
  * operation sends — the files, their hunks, the totals and the comment anchored on the change set — so the `.effect`
  * tests, the browser showcase and the screenshot runner all render the same values through the real component.
