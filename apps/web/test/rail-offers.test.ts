@@ -52,9 +52,14 @@ describe('a panel kind asking for the rail', () => {
     const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed(() => [])), dialogs: makeDialogHost() })
     const booted = shell.init('')
     const left = booted.model.panels.layout.docks?.left.group ?? ''
+    const railShown = booted.model.panels.layout.groups[left]?.active
 
     const loaded = shell.update(booted.model, ShellMessage.LoadedPluginUi({ entries: 1, enabled: ['graph'] }))
     expect(kindsIn(loaded.model, left)).toContain('graph.rail')
+    // The offer lands quietly: the rail keeps showing the tab it showed (the thread list), not the offered one.
+    expect(railShown).toBeDefined()
+    expect(loaded.model.panels.layout.groups[left]?.active).toBe(railShown)
+    expect(loaded.model.panels.layout.active).toBe(booted.model.panels.layout.active)
     expect(loaded.model.railOffered).toEqual(['graph.rail'])
     expect(loaded.commands.map(command => command.name)).toContain('RememberRailOffered')
 
