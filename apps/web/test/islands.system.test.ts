@@ -231,8 +231,7 @@ describe('web: plugin islands', () => {
               yield* Effect.promise(() =>
                 page.locator('#palette-list [role="option"][data-value="action:panel.open:processes"]').waitFor({ state: 'detached', timeout: 15_000 }),
               )
-              // The scratch supervisor is stopped through `mao processes shutdown`, a command only the enabled plugin has.
-              yield* (yield* door(page))('plugins.enable', { id: 'processes' })
+              // Processes stays disabled: the scope's `mao processes shutdown` is the processes-supervisor plugin's, so it still stops the scratch supervisor.
             }
           }
           assert.deepStrictEqual(pageErrors, [])
