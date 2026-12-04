@@ -14,11 +14,12 @@ Every non-empty mutable head outside `main@origin` whose bookmark the lander nev
 
 | class | rows |
 |---|---|
-| LANDED | 211 |
-| SUPERSEDED | 64 |
-| ASK | 26 |
-| DROP | 19 |
-| LANDABLE (now on the ready stack) | 13 |
+| LANDED | 212 |
+| SUPERSEDED | 66 |
+| ASK | 9 |
+| DROP | 25 |
+| LANDABLE (now on the ready stack, or R13-F2's) | 17 |
+| DEFERRED (R13-F2, rows in plans/31) | 4 |
 
 Nothing was abandoned; every original revision is untouched. Phase 2 worked on duplicates only.
 
@@ -80,36 +81,49 @@ Dropped while landing: the gd11 fleet stack (superseded by ef2f285e6), the Event
 24. `e38f905f09` red-only test of a security gap (generic grant starts owner-only run); no fix exists — needs the owner-start fix before it can land green
 25. `06f74e1900` in flight: @ of workspace agent-web-ux-r13d-chips (R13-D) — leave to R13-D
 26. `c189394d8b` undescribed, 2026-12-04, 24 PNG captures only (mentions/follow-ups), no workspace holds it — owner of the R13 captures decides
+
+### Answers (R13-F2, 2026-12-04)
+
+The maocode lead answered for the owner; originals were duplicated onto `main@origin`, never rewritten or abandoned.
+
+1. 24 `e38f905f09` LANDABLE: the red test lands first, then `fix(runs): only the installation owner starts an owner-only run kind` (`ownerOnly` on `runKind`, one `ownerCaller` check on `runs.start` from any caller — CLI, trigger, plan step —, fork, resume, retry, skip, compensate and `runChild`).
+2. 20 `1d7d10d34d` LANDABLE: the required service leaked into 198 files on today's main, not ~30. Each kernel owns one bus: the runtime profile as before, `startInstallation` and `hostedKernel` provide an in-process one, and tests call `makeKernelWithBus` (`@maocode/events-bus/testing`); `node --run typecheck:all` clean.
+3. 21 `932fbdf42e` LANDED (`d056618f` is `1525b896` on main). 1 `14e6d51c2a` and 2 `b3fa73bb70` SUPERSEDED (main journals the approval policy as a Progress entry; main derives setup commands from the prompts and keeps probe-less subscriptions). 13 `8669af3125` LANDABLE (ported).
+4. 8 `eed5f3d0b5` LANDABLE: warning, ratchet cap 75.
+5. 7 `4beb791015` DROP: main already skips the manifest for the interactive and bare-flag argv (`interactive-pre-dispatch.test.ts` 5/5); the one argv form left (`mao -c --resume x`, a flag with a value) measured 529 ms against 481 ms median (10 alternating pairs, fresh homes, source entry, Apple M4, load 14-16), ranges 448-731 and 387-599 overlapping: no margin worth a port.
+6. 14, 15, 16, 19 DEFERRED: rows in [plans/31](../31-deferred.md#fleet-heads-triage-owner-answers-2026-12-04).
+7. 6, 10, 11, 12, 26 DROP: the keyboard and 390 px cards of 10 are row R13-F2 in [web-thread-ux.md](web-thread-ux.md); 11's mode hints and 12's quota meters are on main.
+
 ## All rows
 
 | change | commit | bookmark | class | title | evidence | plan |
 |---|---|---|---|---|---|---|
-| wntmqylyswkx | 14e6d51c2a | rescue/emi/dogfood-target-a2 | ASK | fix(agent-runtimes): warn when a turn cannot use the CLI's tools | dogfood-a2 fix "warn when a turn cannot use the CLI's tools" not on main; rescue copy, 4 files incl. VISION | still wanted? |
-| nkykmpporqvw | b3fa73bb70 | rescue/emi/dogfood-a1-target | ASK | fix(plugin-manager): render a setup step's command from this machine's answer | dogfood-a1 fixes (setup step command, subscription without status probe) not on main; 9+ files, conflicts | still wanted? |
+| wntmqylyswkx | 14e6d51c2a | rescue/emi/dogfood-target-a2 | SUPERSEDED | fix(agent-runtimes): warn when a turn cannot use the CLI's tools | dogfood-a2 fix "warn when a turn cannot use the CLI's tools" not on main; rescue copy, 4 files incl. VISION | R13-F2: main journals the approval policy as a Progress entry before the CLI starts (agent-runtimes turn.ts), not a log warning |
+| nkykmpporqvw | b3fa73bb70 | rescue/emi/dogfood-a1-target | SUPERSEDED | fix(plugin-manager): render a setup step's command from this machine's answer | dogfood-a1 fixes (setup step command, subscription without status probe) not on main; 9+ files, conflicts | R13-F2: main builds the step commands from the prompts' answers (plugin-manager `derivedCommands`) and keeps a probe-less subscription (ai-accounts `answersNoStatus`) |
 | roxnrnnoksqx | edbb47ed18 | rescue-a1-commands-to-plugins | ASK | feat(triggers): contribute `mao wake` and `mao triggers run` from the plugin manifest | head content on main; unlanded a162bd1c is the earlier cli-commands plan opus-a1 now owns | leave to opus-a1 |
 | wltwxvwuukrl | e3f0b0a4cb | next-15-accounts-scenes | ASK | feat(web): draw the Accounts island in three sandbox scenes | in flight (conflicted): @ of workspace imp-next-15-accounts-scenes | leave to its owner |
 | nvkmwwpzvpmy | e9441fd1b2 | push-nvkmwwpzvpmy | ASK | wip(perf): o9 perf-hunt notes and benches (unfinished) | in flight wip: @ of workspace agent-o9-perf-wins | leave to its owner |
-| qvlyuurstyzx | 7a89b01f29 | gm7-fleet-maintenance | ASK | docs(harness): say how a fleet worker is maintained | 4-commit fleet-channel maintenance stack; landing it replaces main's federation hint for an address-less peer (flow-harnesses snapshots) with a vaguer one | design call: fleet channel vs federation channel |
-| loywstwtoqou | 4beb791015 | go1-interactive-pre-dispatch | ASK | feat(cli): skip the cached manifest for argv that cannot reach a generated command | CLI pre-dispatch perf (3 commits, CONFLICTS verdict); main reworked manifest dispatch (3bb425087, "serve a command on the boot that wrote its manifest") | re-measure before re-port? |
-| vpnxyokmvvwy | eed5f3d0b5 | - | ASK | build(lint): enable maocode/no-inline-schema-decode as a warning | enables maocode/no-inline-schema-decode (rule + fixtures exist on main, not enabled in .oxlintrc.json) | enable rule? adds warnings under the ratchet |
+| qvlyuurstyzx | 7a89b01f29 | gm7-fleet-maintenance | DROP | docs(harness): say how a fleet worker is maintained | 4-commit fleet-channel maintenance stack; landing it replaces main's federation hint for an address-less peer (flow-harnesses snapshots) with a vaguer one | R13-F2 (owner): dropped; nothing abandoned |
+| loywstwtoqou | 4beb791015 | go1-interactive-pre-dispatch | DROP | feat(cli): skip the cached manifest for argv that cannot reach a generated command | CLI pre-dispatch perf (3 commits, CONFLICTS verdict); main reworked manifest dispatch (3bb425087, "serve a command on the boot that wrote its manifest") | R13-F2: main already skips the manifest for repl/tui/bare flags; the only delta (`mao -c --resume <id>`-style argv) measured 529 vs 481 ms median, overlapping ranges, load 14-16, Apple M4 — no margin |
+| vpnxyokmvvwy | eed5f3d0b5 | - | LANDABLE | build(lint): enable maocode/no-inline-schema-decode as a warning | enables maocode/no-inline-schema-decode (rule + fixtures exist on main, not enabled in .oxlintrc.json) | R13-F2: rule on as a warning, ratchet cap 75 (today's count) |
 | zptxymwrrypw | e54129919f | - | ASK | docs(plans): plan every cli command into its owning plugin and the cli assembled from the distribution | in flight: @ of workspace opus-a1 (cli-commands-to-plugins plan) | leave to opus-a1 |
-| smoqzsoqsyqn | 5d1d899789 | gx22-elsewhere-phone | ASK | test(web): capture the Running elsewhere panel at 390 and measure it | web: Running elsewhere cards at 390 + capture (4 commits), drawn against pre-Effect-UI views | re-port wanted? |
-| rsvzmxmxzmro | 085da18202 | gx11-approval-mode | ASK | docs(web): capture the approval mode panel's four cells | web: approval-mode explanations + captures (3 commits); main 14ddf988f has the mode, not the explanations | re-port wanted? |
-| wrwsxoqplrto | 5efdf6192f | gx13-accounts-quota | ASK | docs(web-app): capture the quota meters firing on Settings › Accounts, at 1280 and 390 px | web-app: quota meters + account cards at 390 (4 commits); not on main | re-port wanted? |
-| tqvprzspkrol | 8669af3125 | gb29-dogfood-backlog-cli | ASK | fix(backlog): say what `mao backlog reconcile` settled, and compare its recording | backlog reconcile summary + recording (cov 2/253); not on main | still wanted? |
-| rlolozwmvkws | 6bf44d2c64 | gu16-auto-land | ASK | feat(project-checks): take the queued landing back when done stops holding | project-checks auto-land (3 commits incl. red test): queue a finished thread for integration; not on main | feature wanted? |
-| spyzrvvvlzvw | e6609efd0e | gh6-run-checkpoint | ASK | feat(agent-loop): declare a native turn's move safe point after every receipt | fleet move: durable run safe points (2 commits); not on main | design call: fleet machine moves |
-| zvklyypunulz | 9a0487f4f3 | gh8-drain-move | ASK | feat(fleet): orchestrate a durable drain with one placement cutover | fleet move: durable drain with one placement cutover (1116 lines); not on main | design call: fleet machine moves |
+| smoqzsoqsyqn | 5d1d899789 | gx22-elsewhere-phone | DROP | test(web): capture the Running elsewhere panel at 390 and measure it | web: Running elsewhere cards at 390 + capture (4 commits), drawn against pre-Effect-UI views | R13-F2 (owner): dropped; its missing keyboard and 390 px cards are row R13-F2 in web-thread-ux.md |
+| rsvzmxmxzmro | 085da18202 | gx11-approval-mode | DROP | docs(web): capture the approval mode panel's four cells | web: approval-mode explanations + captures (3 commits); main 14ddf988f has the mode, not the explanations | R13-F2 (owner): dropped; per-mode hints are on main (tools-core approval-mode.ts) |
+| wrwsxoqplrto | 5efdf6192f | gx13-accounts-quota | DROP | docs(web-app): capture the quota meters firing on Settings › Accounts, at 1280 and 390 px | web-app: quota meters + account cards at 390 (4 commits); not on main | R13-F2 (owner): dropped; quota meters with local reset times are on main (ai-accounts panel-detail.ts) |
+| tqvprzspkrol | 8669af3125 | gb29-dogfood-backlog-cli | LANDABLE | fix(backlog): say what `mao backlog reconcile` settled, and compare its recording | backlog reconcile summary + recording (cov 2/253); not on main | R13-F2: ported onto main (README row re-added on main's table) |
+| rlolozwmvkws | 6bf44d2c64 | gu16-auto-land | DEFERRED | feat(project-checks): take the queued landing back when done stops holding | project-checks auto-land (3 commits incl. red test): queue a finished thread for integration; not on main | R13-F2 (owner): landing stays explicit; plans/31 row |
+| spyzrvvvlzvw | e6609efd0e | gh6-run-checkpoint | DEFERRED | feat(agent-loop): declare a native turn's move safe point after every receipt | fleet move: durable run safe points (2 commits); not on main | R13-F2 (owner): golden-rule-14 design note in plans/31 |
+| zvklyypunulz | 9a0487f4f3 | gh8-drain-move | DEFERRED | feat(fleet): orchestrate a durable drain with one placement cutover | fleet move: durable drain with one placement cutover (1116 lines); not on main | R13-F2 (owner): golden-rule-14 design note in plans/31 |
 | otrkmqqumsrl | 8ea4a2bd01 | - | ASK | fix(errors): keep the field, the guard reason and the operation hint in the plain view | in flight: @ of workspace imp-g6-error-renderer | leave to its owner |
 | vunlmyzorpus | de9a1d54e9 | - | ASK | test(reviews): give the thread review test the time a scratch session costs | in flight (conflicted): @ of workspace x-thread-diff | leave to its owner |
-| skkkoqnsqnku | 42a90c1d26 | ge8-git | ASK | refactor(web): one WebUiController service; scoped forks for draft sync and cursors | web ui-control refactor (WebUiController service) against code R-rounds keep reshaping; main still has makeWebUiController | re-port after the web UX rounds settle? |
-| zplzvukwytwt | 1d7d10d34d | ge2-git | ASK | refactor(events-bus): EventBus is a required service | rebased cleanly but EventBus-as-required leaks into ~30 test signatures main added since (typecheck: Effect<…, EventBus / Scope>) | re-port: wanted? |
-| yozuomnpuorp | 932fbdf42e | - | ASK | docs(dogfood): the CLI session on Linux, 9 findings ranked | 1 unlanded: d056618f "name every blocking step in a piped mao setup" (apps/cli setup.ts); main 028274d9c touches the same command | small CLI fix: land or drop? |
+| skkkoqnsqnku | 42a90c1d26 | ge8-git | DEFERRED | refactor(web): one WebUiController service; scoped forks for draft sync and cursors | web ui-control refactor (WebUiController service) against code R-rounds keep reshaping; main still has makeWebUiController | R13-F2 (owner): after the web UX rounds; plans/31 row |
+| zplzvukwytwt | 1d7d10d34d | ge2-git | LANDABLE | refactor(events-bus): EventBus is a required service | rebased cleanly but EventBus-as-required leaks into ~30 test signatures main added since (typecheck: Effect<…, EventBus / Scope>) | R13-F2: ported; every kernel builder owns one bus (`makeKernelWithBus` in tests) |
+| yozuomnpuorp | 932fbdf42e | - | LANDED | docs(dogfood): the CLI session on Linux, 9 findings ranked | 1 unlanded: d056618f "name every blocking step in a piped mao setup" (apps/cli setup.ts); main 028274d9c touches the same command | R13-F2: d056618f is on main as 1525b896 ("setup names every blocker…") |
 | omwpmrnzmpnk | d2c24e7df3 | - | ASK | (no description) | in flight: @ of agent-loc-gq76-20-sdk-ref-escaping | leave to its owner |
 | qzvkynyzvvnp | 265dc8466c | - | ASK | (no description) | in flight: @ of agent-loc-gq46-14-landing-queue-read | leave to its owner |
-| xqsmruxwpxwv | e38f905f09 | gc13-git | ASK | test(runs): demonstrate generic grant can start owner-only run | red-only test of a security gap (generic grant starts owner-only run); no fix exists | needs the owner-start fix before it can land green |
+| xqsmruxwpxwv | e38f905f09 | gc13-git | LANDABLE | test(runs): demonstrate generic grant can start owner-only run | red-only test of a security gap (generic grant starts owner-only run); no fix exists | R13-F2: red test + owner-only fix (runs `ownerCaller` on every start path) |
 | qtkuxzxmlxnl | 06f74e1900 | - | ASK | feat(web): compose in a contenteditable editor with atomic inline references | in flight: @ of workspace agent-web-ux-r13d-chips (R13-D) | leave to R13-D |
-| ystynzqytysl | c189394d8b | - | ASK | (no description) | undescribed, 2026-12-04, 24 PNG captures only (mentions/follow-ups), no workspace holds it | owner of the R13 captures decides |
+| ystynzqytysl | c189394d8b | - | DROP | (no description) | undescribed, 2026-12-04, 24 PNG captures only (mentions/follow-ups), no workspace holds it | R13-F2 (owner): dropped; nothing abandoned |
 | lzvsowroossw | 8078e64fc1 | keep/orphan-lzvsowro | DROP | (no description) | undescribed/wip snapshot (2026-11-26), 5 files, keep/orphan-lzvsowro | abandon |
 | wymrzvvzvqzl | 585702c2d1 | keep/orphan-wymrzvvz | DROP | (no description) | undescribed/wip snapshot (2026-11-26), 5 files, keep/orphan-wymrzvvz | abandon |
 | ntrmuourkvvo | 75f997bd82 | keep/orphan-ntrmuour | DROP | (no description) | undescribed/wip snapshot (2026-11-26), 40 files, keep/orphan-ntrmuour | abandon |

@@ -499,6 +499,7 @@ Answers: DECIDED the VCS graph resolves the repository from each thread's folder
 | R13-O | ○     | | DECIDED (owner): a DSH comparison from features.json and screenshots, cherry-picking only what is worth it (PORT / ADAPT / SKIP). |
 | R13-P | ○     | | DECIDED (owner): deploy the R2 remote cache, run the two-worker proof, measure cold vs warm landings; wire landing to it only if it pays. After the rest. |
 | R13-F | ○     | | Land everything across the fleet that has not landed, so main@origin is clean and complete. Last. |
+| R13-F2 | ○     | | Left from the dropped 11-30 web stacks (`5d1d8997`, drawn against pre-Effect-UI views): the Running elsewhere and Others panels move a caret between rows with the arrow keys and open one with Enter, and draw each place and each live agent as its own card at 390 px. Approval-mode hints and the quota meters (`085da182`, `5efdf619`) are on main. |
 
 Resume here: integrate R13-A/B/C as they report; then start R13-D, R13-E and R13-G (briefs in `owner-ux-2026-12-02/briefs/`); R13-F last.
 
