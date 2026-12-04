@@ -45,7 +45,7 @@ catalog:
   alchemy: 2.0.0-beta.87
   effect: 4.1.7
   oxfmt: 0.80.0
-  oxlint: 1.95.0
+  oxlint: 1.96.0
   tsrs: 7.1.0-beta.tsrs4
   typescript: 7.0.2
   vitest: 5.1.2
@@ -77,27 +77,7 @@ minimumReleaseAgeExclude:
   - '@oxfmt/binding-win32-arm64-msvc@0.80.0'
   - '@oxfmt/binding-win32-ia32-msvc@0.80.0'
   - '@oxfmt/binding-win32-x64-msvc@0.80.0'
-  - '@oxlint/binding-android-arm-eabi@1.95.0'
-  - '@oxlint/binding-android-arm64@1.95.0'
-  - '@oxlint/binding-darwin-arm64@1.95.0'
-  - '@oxlint/binding-darwin-x64@1.95.0'
-  - '@oxlint/binding-freebsd-x64@1.95.0'
-  - '@oxlint/binding-linux-arm-gnueabihf@1.95.0'
-  - '@oxlint/binding-linux-arm-musleabihf@1.95.0'
-  - '@oxlint/binding-linux-arm64-gnu@1.95.0'
-  - '@oxlint/binding-linux-arm64-musl@1.95.0'
-  - '@oxlint/binding-linux-ppc64-gnu@1.95.0'
-  - '@oxlint/binding-linux-riscv64-gnu@1.95.0'
-  - '@oxlint/binding-linux-riscv64-musl@1.95.0'
-  - '@oxlint/binding-linux-s390x-gnu@1.95.0'
-  - '@oxlint/binding-linux-x64-gnu@1.95.0'
-  - '@oxlint/binding-linux-x64-musl@1.95.0'
-  - '@oxlint/binding-openharmony-arm64@1.95.0'
-  - '@oxlint/binding-win32-arm64-msvc@1.95.0'
-  - '@oxlint/binding-win32-ia32-msvc@1.95.0'
-  - '@oxlint/binding-win32-x64-msvc@1.95.0'
   - oxfmt@0.80.0
-  - oxlint@1.95.0
   - '@cloudflare/workerd-darwin-64@1.20261123.1'
   - '@cloudflare/workerd-darwin-arm64@1.20261123.1'
   - '@cloudflare/workerd-linux-64@1.20261123.1'
