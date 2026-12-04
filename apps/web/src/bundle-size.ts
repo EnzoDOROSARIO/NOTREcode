@@ -549,7 +549,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * client (no replay to a late subscriber unless `StreamOptions.replay`): measured 58 780 → 58 862 / 315 426 → 315 503 B gz
  * on this Mac at the stack tip. The client opens the page's first call, so it cannot be lazy.
  */
-export const webBudgets = { entryGzipBytes: 58_960, initialGzipBytes: 315_610 } as const
+/*
+ * Initial 315 610 → 315 850 on 2026-12-04 for the one provider brand set (owner round 18,
+ * `@maocode/web-plugin/provider-icon`): measured on this Mac on the combined stack 58 476 / 315 354 → 58 847 / 315 753
+ * B gz (the stack tip with the r18 slices on top reads 58 841 / 315 739); the entry stays under its budget. The
+ * composer's model chip draws it at boot, so its eleven brand classes and the name → brand table sit in the entry; the
+ * marks themselves are stylesheet masks. Tried first: rounding the long mask paths (no entry change: the masks are not
+ * in the entry's JS). Not tried: a lazy mark for the chip, which would draw it a frame late.
+ */
+export const webBudgets = { entryGzipBytes: 58_960, initialGzipBytes: 315_850 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

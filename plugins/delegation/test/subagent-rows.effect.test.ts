@@ -66,7 +66,7 @@ describe('the subagent rows of the composer stack', () => {
       const s = yield* loaded
       s.expect(part('title')).toHaveText('Tab + button and tab menu')
       s.expect(part('model')).toHaveText('claude-opus-5-5')
-      s.expect(Locator.inside(part('model'), Locator.attr('data-maker', 'anthropic'))).toExist()
+      s.expect(Locator.inside(part('model'), Locator.attr('data-maker', 'claude'))).toExist()
       s.expect(part('duration')).toHaveText('21m 25s')
       assert.includeMembers([...s.subscriptions], [Subscription.keyOf('thread', 'parent'), 'tick', 'poll'])
       s.subscription('tick', SubagentRowsMessage.Ticked({ now: 1_298_000 }))
