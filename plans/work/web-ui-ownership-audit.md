@@ -15,21 +15,22 @@ per finding of §2, then new rows.
 | # | status | evidence today / what is left |
 | --- | --- | --- |
 | 1 | done | `PanelKind.params/instanceKey/opensIn/paletteLabel/newTab` (`runtime-contracts/src/ui.ts:158-192`), W0. |
-| 2 | done (seam) / left (moves) | `PageCommand` exists (`web-app` `copyUrlCommand`). Still in `shell-actions.ts`: `review.accept/requestchanges/reject` (:603-620), `budget.resume/resumerun` (:882-897), webmcp ×4, `thread.remind`, `thread.queue`. |
+| 2 | done (seam) / left (moves) | `PageCommand` exists (`web-app` `copyUrlCommand`). N3 moved `budget.resume*` (row 6). Still in `shell-actions.ts`: `review.accept/requestchanges/reject`, webmcp ×4, `thread.queue`. |
 | 3 | **done** (M8b) | Every plugin view left `apps/web`, under its old id. Settings sections (`SettingsSection`, `plugin:<id>`): members → members, skills, memory, instructions, models, mcp-servers → mcp, past-sessions → sessions, triggers, improve → self-improve, session and sessions → web-app (`ui/sign-out-timer`, `ui/browsers`; the credential store is web-app's `LoginStore`). Panel kinds: side-chat, invite → invites, checkpoints, approval-mode → tools-core, review → reviews, portals, team, activity. `effect-ui/islands.ts` holds only health, backup and discover, and `IslandEntry` lost `plugin`, `params`, `opensIn`, `paletteLabel` and `badge`. A plugin's Settings section has a palette row (`settings.section`, `action:settings.section:plugin:<id>`). |
 | 4 | **done** (M8b) | Closed with #3: the Settings views are their plugins' `SettingsSection`s, listed only while the plugin is on. |
 | 5 | **done** (N1) | Every core Settings branch is a plugin's: Budgets (`plugins/budgets/src/ui/budgets.ts`, `plugin:budgets`), Usage (`plugins/observability/src/ui/usage.ts`, `PanelKind` `usage` with `rail: true` + `plugin:usage`), Traces (`…/ui/traces.ts`, kind `traces` + `plugin:traces`, plugin `tracing`), Profile (`plugins/config/src/ui/profiles.ts`, `plugin:profile`). The shell keeps only `general` and `plugins`; `shellKinds.usage/traces`, the default rail's p3/p4, `PageUrl.trace*/usage*`, `ProfilesModel`, `settings.profiles` and `EmptyActions.startThreadPage` are deleted. Generic seams that replaced the branches: `IslandEvents.RunCommand` (Start a thread runs `page.thread.new`), `IslandEvents.Changed` (the budget chip rereads), `IslandEvents.LookAsked` (the shell's generic `PageLook` applies theme and preset); a slot's opt-in `loading` line keeps a section's first open from being blank. |
-| 6 | left | `core:budget` (`thread-regions.ts:66`), `LoadBudgets` in `chrome-parts.ts`; the island's private `Changed` is now the generic `IslandEvents.Changed`, so the chip move is the remaining half. |
+| 6 | **done** (N3) | The chip is `plugins/budgets/src/ui/chip.ts`, a `thread.header` item at rank 400 reading `budgets.status { thread }` (fullest first, server side); a press opens Settings › Budgets. `page.budgets.resume`, `.resumerun` (paused run, `runs.resume`) and `.retryrun` (refused call, `runs.retry`) are budgets `PageCommand`s, human-only. Settings › Budgets tells the chip through a page-local channel (`ui/spend-changes.ts`), so `IslandEvents.Changed`, `core:budget`, `BudgetsModel`, `heldBudgets` and the `ResumeBudget`/`ResumeRun` palette actions are deleted. Lost: the palette's one row per held budget (a `PageCommand`'s rows are static; deferred). |
 | 7 | left | `shell-model.ts:66-69` webmcp fields, `core:webmcp` (`regions.ts:70`), `webmcp-strip.ts`. |
 | 8 | **done** | Board is `plugins/backlog/src/ui/board.ts`, kind `backlog.board`; `core:backlog`, `BacklogModel`, `?board`/`?boardFilter` and `page.board.open` deleted; filter is `p.backlog.board.filter`. |
 | 9 | done | `thread.row.badges` slot; `plugins/inbox/src/ui/row-badge.ts`. |
-| 10 | left | `views/mention-rows.ts:17-22` still imports backlog, skills, tools-core contracts. |
-| 11 | partial | `usage.thread` landed (B4); `core:meter` split left (`thread-regions.ts:91`). |
+| 10 | **done** (N3) | `MentionSource` (`runtime-contracts/src/ui.ts`): a query, its `list` path and row templates (`{field}`, `ago`, `tail`, `words`), `layout: 'paths'` for files. tools-core (files), threads, agent-loop (agents), skills and backlog contribute theirs; `mention-rows.ts` imports no plugin contract, and the token grammar takes any lower-case kind. A fixture source is in `apps/web/test/mentions.test.ts`. Left: chip labels (`mention-labels.ts`) still read threads, agents, skills and backlog by kind; the TUI keeps its own three-kind list. |
+| 11 | partial | The figures are one query, `usage.thread` (observability); the view only draws them. Left: the location half (`workspaces.status`, `threads.get` fallback) and the `core:meter` split into a workspace-jj and an observability item. |
 | 12 | left | `syncDraftKind` (`plugin-contributions.ts:40-53`), `views/draft-component.ts`. |
-| 13, 16 | not re-checked | — |
-| 14 | left | `web-builtin.ts` has `statusChips` only. |
+| 13 | **done** (N3) | A slot declares `overflowAfter { wide, phone, label }` (`docklayout/src/ui/view.ts`); the shell declares it for `thread.header.actions` (`shell-layout.ts` `slotOverflow`); docklayout names no shell slot. |
+| 16 | **done** (N3) | `@maocode/web-plugin/icons` (moved from `apps/web/src/web/icons.ts`, every importer migrated) and the four states in `PanelParts` (`unknown` added, `error` takes a `recovery` and an action); `packages/web-plugin/test/{icons,states.effect}.test.ts`. |
+| 14 | **done** (N3) | `web.regions { <region>: { hidden, order } }` (`web-builtin.ts`) applies in `makeRegion` to core and plugin items of every shell and thread region; every page follows `config.changes`. Set with `mao config set web.regions`; Settings draws it from its Schema. |
 | 15 | **done** (N1) | Board, Budgets and Traces lost their own turn-on paths: each exists only while its plugin is on, and Settings › Plugins (or `mao plugins enable`) is the way to turn it on. |
-| 17, 18 | left | `thread.remind`; `core:review` (`thread-regions.ts:75`), `views/review-card-*.ts`. |
+| 17, 18 | partial | `thread.remind` is triggers' `page.triggers.remind`; `core:review` and `views/review-card-*.ts` left. |
 | 19 | partial | agent-loop ships `ui/context-row`; `core:context` and `core:plan` still core (`thread-regions.ts:81,86`). |
 | E1 | done | The rail foot is one item per control; Board, Notifications, Pair, QR and Copy URL are plugin command items or islands. |
 | E2 | partial | `core:goal` gone (goals `ui/goal-row`); `core:live`, `core:reminders`, `core:queue` left (`thread-regions.ts:88-90`). |
@@ -38,10 +39,9 @@ per finding of §2, then new rows.
 | 21 | left (new) | `packages/runtime/test/exposure-groups.test.ts` scans `apps/web/src` and `plugins/*/ui/`, not `plugins/*/src/ui/`: the moved islands are listed (`movedIslands`, 22 files after M8b) so they keep their coverage. Widening the scan to every `src/ui/` island finds 48 invoked operations in no exposure group, a contract made by a factory (`inbox.archive` via `stateMutation`) the collector cannot resolve, and the launcher's badge call (`view.badge.operation`). Fix: resolve factory contracts, list the badge call in `runtimeDispatch`, then decide each of the 48 (`@ui`, `@admin` or owner-only). |
 | 22 | done (M8b) | `islands-registry.test.ts` `viewPlugins` is gone with `IslandEntry.plugin`; `shell/view-descriptions.ts` keeps only the shell's own kinds and Discover. |
 
-Next run (after N1, 2026-12-04): B2 landed (rows 5, 15, 20). Left: B4 rest (row 10 `MentionSource`, row 11 `core:meter`
-split; row 9 is done) and B5 (rows 13, 14, 16), then row 6 (the budget chip as a budgets `thread.header.actions` item
-plus `budget.resume*` as budgets `PageCommand`s). Known after N1: `apps/web/test/traces{,-phone}.system.test.ts` list the
-newest 50 traces client-side, and a busy page pushes the turn's trace out before a refresh shows it; the fix is to pass
+Next run (after N3, 2026-12-04): B4 (row 10), B5 (rows 13, 14, 16) and row 6 landed. Left: row 11's location half and
+`core:meter` split, rows 7, 12, 18, 19, E2, E3, 21; the palette's per-held-budget rows need dynamic `PageCommand` rows.
+Known after N1: `apps/web/test/traces{,-phone}.system.test.ts` list the newest 50 traces client-side; the fix is to pass
 the view's operation filter to `traces.list` (server-side), not a longer list.
 
 ## 1. Summary
