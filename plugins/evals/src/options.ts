@@ -39,7 +39,7 @@ export const EvalAccount = Schema.Struct({
 })
 export type EvalAccount = typeof EvalAccount.Type
 
-/** `plugins.builtin.evals.config`. */
+/** The `evals.*` settings (`mao config search evals`). */
 export const EvalsOptions = Schema.Struct({
   /** Subscription accounts every real run signs in with, each from a per-run copy of its credential file. */
   accounts: Schema.optionalKey(Schema.Array(EvalAccount)).annotate({

@@ -53,7 +53,7 @@ gets no maocode system prompt or tools (`agent-runtimes`); its preset therefore 
 
 A run passes when its turn completed and every expected file has exactly the expected contents.
 
-## Configuration (`plugins.builtin.evals.config`)
+## Settings (`mao config search evals`)
 
 | Key           | Default                   | Meaning                                                                                                                                               |
 | ------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |

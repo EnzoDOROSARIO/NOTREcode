@@ -180,6 +180,7 @@ describe('evals', () => {
             assert.include(unpriced.hint, 'evals.estimate')
             const estimate = yield* kernel.invoke(evalsEstimate, { configs: [{ label: 'nowhere', model: 'nowhere/model' }], budgetMicros: 1_000_000 })
             assert.include(estimate.refusals.join('\n'), 'nowhere/model')
+            assert.include(estimate.refusals.join('\n'), 'mao config set models.prices', 'the refusal names a setting mao config knows')
             // A priced model: the estimate is shown before the run, and a run above the accepted total never starts.
             const priced = { configs: [{ label: 'flash', model: 'scripted/default' }], budgetMicros: 1_000_000 }
             const shown = yield* kernel.invoke(evalsEstimate, priced)

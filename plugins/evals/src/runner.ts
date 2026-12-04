@@ -17,13 +17,15 @@ const UsageGroups = Schema.Struct({
 const decodeSummary = Schema.decodeUnknownEffect(Schema.fromJsonString(RunSummary))
 const decodeUsage = Schema.decodeUnknownEffect(Schema.fromJsonString(UsageGroups))
 
-/** The first line a refused or crashed `mao` printed, from its JSON envelope when it wrote one. */
+/**
+ * What a refused or crashed `mao` said: its JSON envelope's message, else its last line. A failed turn prints progress
+ * lines before the envelope, so the envelope is the last line, not the whole stream.
+ */
 const Envelope = Schema.fromJsonString(Schema.Struct({ error: Schema.Struct({ message: Schema.String }) }))
-const firstLine = (stderr: string) =>
-  Option.match(Schema.decodeUnknownOption(Envelope)(stderr.trim()), {
-    onNone: () => stderr.trim().split('\n').at(-1) ?? '',
-    onSome: envelope => envelope.error.message,
-  })
+export const failureLine = (stderr: string) => {
+  const last = stderr.trim().split('\n').at(-1) ?? ''
+  return Option.match(Schema.decodeUnknownOption(Envelope)(last), { onNone: () => last, onSome: envelope => envelope.error.message })
+}
 
 /** Where each CLI reads its login inside a maocode profile (the ai-accounts drivers' environment for that kind). */
 const credentialPaths = {
@@ -115,7 +117,7 @@ export const makeRunner = (services: RunnerServices) => {
       if (config.model === undefined) refusals.push(`configuration ${config.label} names no model: a real run needs one (or run it dry)`)
       else if (cells.some(cell => cell.config === config && cell.estimateMicros === null))
         refusals.push(
-          `${config.model} has no known price, so its runs cannot be gated: give it one under plugins.builtin.models.config.prices (\`mao config set\`), or run it dry`,
+          `${config.model} has no known price, so its runs cannot be gated: give the configuration a \`price\`, or the model one with \`mao config set models.prices\`, or run it dry`,
         )
     }
     const over = cells.filter(cell => (cell.estimateMicros ?? 0) > input.budgetMicros)
@@ -158,7 +160,7 @@ export const makeRunner = (services: RunnerServices) => {
         error =>
           new EvalFailure({
             message: `could not start ${cli.command}: ${error.message}`,
-            hint: 'Install maocode so `mao` is on PATH, or point the plugin at it: `mao config set plugins.builtin.evals.config.cli \'{"command":"/path/to/mao","args":[]}\'`.',
+            hint: 'Install maocode so `mao` is on PATH, or point the plugin at it: `mao config set evals.cli \'{"command":"/path/to/mao","args":[]}\'`.',
           }),
       ),
       Effect.withSpan('eval mao run', { attributes: { command: args[0] ?? '' } }),
@@ -188,7 +190,9 @@ export const makeRunner = (services: RunnerServices) => {
   /** One setup command of a run: a refusal stops the run with the command's own message rather than scoring a turn. */
   const setup = (args: ReadonlyArray<string>, place: Parameters<typeof mao>[1]) =>
     Effect.flatMap(mao(args, place), result =>
-      result.exitCode === 0 ? Effect.void : Effect.fail(new SetupRefused({ message: `mao ${args.slice(0, 2).join(' ')} failed: ${firstLine(result.stderr)}` })),
+      result.exitCode === 0
+        ? Effect.void
+        : Effect.fail(new SetupRefused({ message: `mao ${args.slice(0, 2).join(' ')} failed: ${failureLine(result.stderr)}` })),
     )
 
   /** The files that differ from the task's expectation, by name: empty when the run passed. */
@@ -269,7 +273,7 @@ export const makeRunner = (services: RunnerServices) => {
         const state = Option.match(summary, { onNone: () => undefined, onSome: value => value.state })
         const detail =
           state === undefined
-            ? `the turn did not run: ${firstLine(turn.stderr)}`
+            ? `the turn did not run: ${failureLine(turn.stderr)}`
             : state === 'completed'
               ? differ.join('; ')
               : `the turn ended ${state}${differ.length === 0 ? '' : `; ${differ.join('; ')}`}`
@@ -296,7 +300,7 @@ export const makeRunner = (services: RunnerServices) => {
         Effect.fail(
           new EvalFailure({
             message: `a scratch directory failed: ${error.message}`,
-            hint: 'Check the scratch root is writable (plugins.builtin.evals.config.scratchRoot), then retry.',
+            hint: 'Check the scratch root is writable (`mao config set evals.scratchRoot <dir>`), then retry.',
           }),
         ),
       ),
