@@ -36,7 +36,7 @@ import { type CliKind, type DefaultProfiles, Logins } from './detect.ts'
 import { type Driver, drivers, type ProfileEnvironment, quotaProbeFailure, ShellCommands, TurnWindows } from './drivers.ts'
 import { isMistralApi, readMistralBilling, unreadMistral } from './mistral-billing.ts'
 import type { AccountState, Store, StoredAccount } from './store.ts'
-import { readVibeAccountStatus } from './vibe-account-status.ts'
+import { noLocalProfileReading, readVibeAccountStatus } from './vibe-account-status.ts'
 import { CopilotSignIn } from './copilot-account-status.ts'
 
 interface CliOverride {
@@ -420,12 +420,16 @@ export const makeAccounts = (deps: AccountsDeps) => {
           : { state: 'unauthenticated', method: 'api-key', detail: resolved.failure.message },
       )
     }
-    if (account.kind === 'vibe' && account.profileDir !== null) {
+    if (account.kind === 'vibe') {
+      // No profile here: Vibe would fall back to ~/.vibe or the keyring, which says nothing about this account (R13-K).
+      const profileDir = account.profileDir
+      const present = profileDir !== null && (account.host !== localHost || (yield* deps.fs.exists(profileDir).pipe(Effect.orElseSucceed(() => false))))
+      if (!present) return yield* recorded(noLocalProfileReading)
       const reading = yield* readVibeAccountStatus({
         runner: runnerFor(account),
         binary: deps.settings.vibeAppServer?.binary ?? 'vibe-app-server',
         args: deps.settings.vibeAppServer?.args ?? [],
-        profileDir: account.profileDir,
+        profileDir,
         timeout: deps.settings.probeTimeout,
       })
       return yield* recorded(reading)

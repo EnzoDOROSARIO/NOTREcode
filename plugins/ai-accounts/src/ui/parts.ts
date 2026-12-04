@@ -1,7 +1,7 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { css } from '@maocode/design/css'
-import type { AccountKind, AccountView } from '../contracts.ts'
+import { type AccountKind, type AccountView, noLocalProfile } from '../contracts.ts'
 import type { AccountModelRow } from '../panel-contracts.ts'
 
 /**
@@ -136,7 +136,7 @@ type AccountHealth = 'healthy' | 'limited' | 'down' | 'unchecked' | 'checking'
 
 interface AccountStatus {
   readonly health: AccountHealth
-  /** `Connected`, `Limit reached`, `Sign-in expired`, `Unconfirmed`, `Not checked`, `Checking…`. */
+  /** `Connected`, `Limit reached`, `Sign-in expired`, `Unconfirmed`, `No local profile`, `Not checked`, `Checking…`. */
   readonly label: string
   /** What the card's second line says after the plan: the login method, else what the last check knows. */
   readonly identity: string
@@ -153,6 +153,8 @@ const accountStatus = (view: AccountView): AccountStatus => {
   const auth = view.auth
   const method = auth?.method ?? null
   const detail = auth?.detail ?? null
+  // Nothing to probe on this machine: the account offers to adopt the login here instead (`Adopt this login`).
+  if (method === noLocalProfile) return { health: 'unchecked', label: 'No local profile', identity: 'No local profile', detail }
   if (auth?.state === 'unauthenticated') return { health: 'down', label: 'Sign-in expired', identity: method ?? 'Not signed in', detail }
   const signedIn = auth?.state === 'authenticated' || (view.account.kind === 'api' && view.account.secret !== null)
   if (view.quota?.exhausted === true) return { health: 'limited', label: 'Limit reached', identity: method ?? 'Signed in', detail: view.quota.reason ?? detail }

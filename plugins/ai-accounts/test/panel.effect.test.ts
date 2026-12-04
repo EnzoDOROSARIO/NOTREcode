@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
 import { Effect } from 'effect'
-import type { AccountView } from '../src/contracts.ts'
+import { type AccountView, noLocalProfile } from '../src/contracts.ts'
 import type { AccountModelRow, AccountModelSettings } from '../src/panel-contracts.ts'
 import { AddAccountEvents } from '../src/ui/add-account.ts'
 import { AddAccountChild, AiAccountsPanelNoDeps } from '../src/ui/panel.ts'
@@ -191,6 +191,30 @@ describe('AI accounts panel', () => {
         .expect(Locator.attr('data-ai-accounts-panel', ''))
         .toHaveAttribute('data-view', 'list')
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('work') }))
+    }),
+  )
+
+  it.effect('scene: a Vibe account with no profile on this machine reads No local profile and offers to adopt this machine’s login', () =>
+    Effect.gen(function* () {
+      const vibe = view('vibe-dsh', { kind: 'vibe', displayName: 'Mistral Vibe (DSH)', profileDir: null })
+      const absent: AccountView = {
+        ...vibe,
+        auth: { account: 'vibe-dsh', state: 'unknown', method: noLocalProfile, detail: 'No Vibe profile for this account on this machine.', checkedAt: 1 },
+      }
+      const s = yield* HtmlScene.make(AiAccountsPanelNoDeps, {})
+      s.resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [absent], recovery: [], focus: '' }))
+        .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-dsh') }))
+        .expect(Locator.inside(Locator.attr('data-detail-head', 'vibe-dsh'), Locator.attr('data-status', 'No local profile')))
+        .toExist()
+        .click(Locator.attr('data-adopt-login', 'vibe-dsh'))
+        .expectExact(WriteAccount.make({ write: { _tag: 'Adopt', kind: 'vibe' } }))
+        .expect(Locator.attr('data-adopt-login', 'vibe-dsh'))
+        .toBeDisabled()
+        .resolve(WriteAccount, PanelMessage.Changed({ notice: 'Adopted this machine’s login as vibe.' }))
+        .resolve(LoadAccounts, PanelMessage.Loaded({ accounts: [absent], recovery: [], focus: '' }))
+        .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-dsh') }))
+        .expect(Locator.attr('data-panel-notice', ''))
+        .toHaveText(/Adopted this machine’s login/)
     }),
   )
 

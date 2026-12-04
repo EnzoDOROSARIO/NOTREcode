@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Effect } from 'effect'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Effect, FileSystem } from 'effect'
 import { HttpClient, HttpClientResponse } from 'effect/http'
-import { accountsAdd, accountsQuota, accountsRefresh } from '../src/contracts.ts'
+import { accountsAdd, accountsQuota, accountsRefresh, accountsStatus, noLocalProfile } from '../src/contracts.ts'
 import { accountsKernel, recordingTracer, sentinel, withEnv } from './harness.ts'
 
 const reset = '2027-01-01T00:00:00Z'
@@ -73,6 +74,30 @@ describe('Mistral billing windows', () => {
       )
       assert.match(quota.reason ?? '', /Vibe & Studio.*unavailable/)
     }).pipe(withKey),
+  )
+
+  it.effect('reads a Vibe account whose profile is not on this machine as No local profile, without probing a Vibe home', () =>
+    Effect.gen(function* () {
+      const tracer = recordingTracer()
+      const { kernel } = yield* fixture('{}')
+      // An adopted DSH home that is gone since. The fixture would answer `oidc` as signed in: only a probe could make
+      // this account look connected.
+      const fs = yield* FileSystem.FileSystem
+      const profileDir = `${yield* fs.makeTempDirectoryScoped({ prefix: 'vibe-home-' })}/oidc`
+      yield* fs.makeDirectory(profileDir)
+      yield* kernel.invoke(accountsAdd, { id: 'imported', kind: 'vibe', profileDir })
+      yield* fs.remove(profileDir, { recursive: true })
+      const status = yield* kernel.invoke(accountsStatus, { account: 'imported' }).pipe(Effect.withTracer(tracer.tracer))
+      assert.include(status, { state: 'unknown', method: noLocalProfile })
+      assert.match(status.detail, /accounts\.adopt/)
+      assert.notInclude(
+        tracer.spans.map(span => span.name),
+        'vibe account probe',
+        'no Vibe process runs for a profile that is not here',
+      )
+      const quota = yield* kernel.invoke(accountsQuota, { account: 'imported' })
+      assert.include(quota, { state: 'unknown' })
+    }).pipe(withKey, Effect.provide(NodeServices.layer)),
   )
 
   it.effect('never borrows the API key for the CLI login, or exposes a denied response or request key', () =>

@@ -58,6 +58,12 @@ export const AuthStatus = Schema.Struct({
 })
 export type AuthStatus = typeof AuthStatus.Type
 
+/**
+ * The `method` of a status that found no CLI profile for the account on this machine (a Vibe account imported with no
+ * `VIBE_HOME`, or whose directory is gone): nothing was probed, and the panel offers to adopt this machine's login.
+ */
+export const noLocalProfile = 'no-local-profile'
+
 export const QuotaWindow = Schema.Struct({
   id: Schema.String,
   label: Schema.String,

@@ -2,7 +2,7 @@ import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { SelectField } from '@maocode/web-plugin/select-field'
-import type { AccountView, QuotaWindow } from '../contracts.ts'
+import { type AccountView, noLocalProfile, type QuotaWindow } from '../contracts.ts'
 import { panelGlyphs, panelStyles as styles } from './panel-styles.ts'
 import { PanelDef, PanelMessage, type PanelModel } from './panel-state.ts'
 import { AccountParts } from './parts.ts'
@@ -71,6 +71,16 @@ const accountHeader = (h: H, model: PanelModel, view: AccountView) => {
       ),
       h.div.class(styles.headTools).children(
         AccountParts.statusDot(h, status, { words: 'always' }),
+        // `No local profile`: the one next step is this machine's own login, through the same adopt Settings runs.
+        account.kind !== 'api' && view.auth?.method === noLocalProfile
+          ? h.button
+              .attr('type', 'button')
+              .attr('data-adopt-login', account.id)
+              .attr('disabled', model.busy ? '' : undefined)
+              .class(buttonClasses.secondarySm)
+              .on('click', PanelMessage.PressedAdopt({ kind: account.kind }))
+              .children('Adopt this login')
+          : null,
         h.span.class(styles.divider).attr('aria-hidden', 'true'),
         AccountParts.switchControl(h, {
           id: `show-${account.id}`,

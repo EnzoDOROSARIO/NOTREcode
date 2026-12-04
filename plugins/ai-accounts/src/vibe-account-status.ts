@@ -1,6 +1,6 @@
 import { Effect, Option, Schema, type Duration } from 'effect'
 import type { CliRunner } from './cli-runner.ts'
-import type { AuthStatus } from './contracts.ts'
+import { type AuthStatus, noLocalProfile } from './contracts.ts'
 
 const SetupReply = Schema.Struct({
   id: Schema.Literal(2),
@@ -25,6 +25,14 @@ const requests = [
 type Reading = Pick<AuthStatus, 'state' | 'method' | 'detail'>
 
 const unknown = (detail: string): Reading => ({ state: 'unknown', method: null, detail })
+
+/** A Vibe account with no profile on this machine: no probe, and never a guess at ~/.vibe or the keyring. */
+export const noLocalProfileReading: Reading = {
+  state: 'unknown',
+  method: noLocalProfile,
+  detail:
+    'No Vibe profile for this account on this machine: adopt this machine’s Vibe login (accounts.adopt with kinds: [vibe]), or add the account again with its profileDir.',
+}
 const noAnswer = unknown(
   'vibe-app-server did not answer setup/status: check Vibe 3.1.5 or newer is installed on the account host, then run accounts.status again.',
 )

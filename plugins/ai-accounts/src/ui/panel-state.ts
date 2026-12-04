@@ -6,7 +6,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
-import { accountsDisable, accountsEnable, accountsList, accountsQuota, accountsRemove, accountsStatus, AccountView } from '../contracts.ts'
+import { accountsAdopt, accountsDisable, accountsEnable, accountsList, accountsQuota, accountsRemove, accountsStatus, AccountView } from '../contracts.ts'
 import {
   AccountModelSettings,
   AccountModelSettingsChange,
@@ -60,6 +60,9 @@ export const PanelModel = Schema.Struct({
 })
 export type PanelModel = typeof PanelModel.Type
 
+/** The kinds `accounts.adopt` finds a login of on this machine. */
+const CliKind = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe'])
+
 export const PanelMessage = UiSchema.TaggedEnum({
   Loaded: { accounts: Schema.Array(AccountView), recovery: Schema.Array(RecoveryEntry), focus: Schema.String },
   LoadedSettings: { settings: AccountModelSettings },
@@ -91,6 +94,8 @@ export const PanelMessage = UiSchema.TaggedEnum({
   ToggledRecovery: {},
   PressedLiftHold: { account: Schema.String },
   PressedCheck: { account: Schema.String },
+  /** `No local profile`: adopt this machine's login of the account's kind (`accounts.adopt`), as Settings' Adopt does. */
+  PressedAdopt: { kind: CliKind },
   PressedAddAccount: {},
   ClosedAddAccount: { added: Schema.String },
   PressedMove: { account: Schema.String, direction: Schema.Literals(['earlier', 'later']) },
@@ -167,6 +172,7 @@ const AccountWrite = Schema.Union([
   Schema.TaggedStruct('Move', { account: Schema.String, direction: Schema.Literals(['earlier', 'later']) }),
   Schema.TaggedStruct('Check', { account: Schema.String }),
   Schema.TaggedStruct('LiftHold', { account: Schema.String }),
+  Schema.TaggedStruct('Adopt', { kind: CliKind }),
 ])
 type AccountWrite = typeof AccountWrite.Type
 
@@ -202,6 +208,14 @@ export class WriteAccount extends Command.Service<WriteAccount>()('ai-accounts-p
             })
           case 'LiftHold':
             return Effect.as(client.invoke(accountsClearRefusal, { account: write.account }), 'Hold lifted: routing may try this account again.')
+          case 'Adopt':
+            return client.invoke(accountsAdopt, { kinds: [write.kind] }).pipe(
+              Effect.map(({ adopted, skipped }) => {
+                const ids = adopted.map(account => account.id).join(', ')
+                if (ids !== '') return `Adopted this machine’s login as ${ids}.`
+                return skipped[0]?.reason ?? 'No login of this kind on this machine: sign in with its CLI first, then adopt it.'
+              }),
+            )
         }
       }
       return ({ write }: { readonly write: AccountWrite }) =>

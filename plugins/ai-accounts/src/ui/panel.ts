@@ -191,6 +191,7 @@ export const AiAccountsPanelNoDeps = PanelDef.make({
     ToggledRecovery: $ => $.evolve({ recoveryOpen: open => !open }),
     PressedLiftHold: ($, { account }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'LiftHold', account } })),
     PressedCheck: ($, { account }) => $.evolve({ checking: account, notice: '', error: '' }).run(WriteAccount.make({ write: { _tag: 'Check', account } })),
+    PressedAdopt: ($, { kind }) => $.evolve({ busy: true, notice: '', error: '' }).run(WriteAccount.make({ write: { _tag: 'Adopt', kind } })),
     PressedMove: ($, { account, direction }) => $.evolve({ busy: true }).run(WriteAccount.make({ write: { _tag: 'Move', account, direction } })),
     PressedAddAccount: $ => $.evolve({ adding: true }),
     ClosedAddAccount: ($, { added }) => {
