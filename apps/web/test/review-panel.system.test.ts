@@ -114,14 +114,18 @@ const fixture = (options: { readonly page: Page; readonly project: string; reado
     return { thread, workspace }
   })
 
-/** Opens the palette by keyboard and clicks the row `query` names, once that row is drawn. */
+/**
+ * Opens the palette by keyboard, types `query` and clicks the Review row once it is drawn. The row is named by its
+ * key, not its text: since the Review panel moved into the reviews plugin (90bd08cb5) its "Open Review" row sits after
+ * the plugin's "Open Reviews" (the pending-reviews list), which the same words also match.
+ */
 const openFromPalette = (page: Page, query: string) =>
   Effect.gen(function* () {
     yield* pressKey(page, `${modKey}+k`)
     yield* seeAttached(page, '#palette-input')
     yield* fill(page, '#palette-input', query)
     yield* Effect.promise(async () => {
-      const row = page.locator('#palette-list [role="option"]', { hasText: query }).first()
+      const row = page.locator('#palette-list [role="option"][data-value="action:panel.open:review"]', { hasText: query })
       await row.waitFor({ timeout: 0 })
       await row.click()
     })

@@ -88,14 +88,18 @@ const fixture = (options: { readonly page: Page; readonly project: string; reado
     return { thread, workspace }
   })
 
-/** Opens the palette by keyboard and clicks the row `query` names, once that row is drawn. */
+/**
+ * Opens the palette by keyboard, types `query` and clicks the Review row once it is drawn. The row is named by its
+ * key, not its text: since the Review panel moved into the reviews plugin (90bd08cb5) its "Open Review" row sits after
+ * the plugin's "Open Reviews" (the pending-reviews list), which the same words also match.
+ */
 const openFromPalette = (page: Page, query: string) =>
   Effect.gen(function* () {
     yield* pressKey(page, `${modKey}+k`)
     yield* seeAttached(page, '#palette-input')
     yield* fill(page, '#palette-input', query)
     yield* Effect.promise(async () => {
-      const row = page.locator('#palette-list [role="option"]', { hasText: query }).first()
+      const row = page.locator('#palette-list [role="option"][data-value="action:panel.open:review"]', { hasText: query })
       await row.waitFor({ timeout: 0 })
       await row.click()
     })
@@ -334,18 +338,21 @@ describe('web: review hunk keys reveal the hunk', () => {
           if (viewport === undefined) return yield* Effect.die(new Error('no wide viewport'))
           const page = yield* open(viewport)
           const shoot = (name: string) => paths.shoot(page, `g2-review-hunks/desktop-${name}.png`)
-          const title = 'Hunk reveal (two panes)'
-          yield* fixture({ page, project, title })
-          yield* openThread(page, viewport, title)
+          const titles = ['Hunk reveal (left pane)', 'Hunk reveal (right pane)'] as const
+          for (const title of titles) yield* fixture({ page, project, title })
 
-          // Two Review panels: the same view twice, one tab each, split into its own group so both are drawn side by side.
+          // Two Review panels: the same view twice, side by side. Review keeps one tab per thread (90bd08cb5 made it a
+          // panel kind keyed by its threadId), so each pane shows its own thread's change set, both with the same file.
+          // The first moves into its own group; the second opens beside it from the other thread.
+          yield* openThread(page, viewport, titles[0])
           yield* openFromPalette(page, 'Open Review')
           yield* seeAttached(page, '[data-review-panel]')
-          yield* openFromPalette(page, 'Open Review')
-          // The second Review is a tab of the same group, so only its tab is drawn until the group is split.
-          yield* Effect.promise(() => page.locator('[data-wb-tab]').nth(1).waitFor({ state: 'attached', timeout: 15_000 }))
           yield* clickSelector(page, '[data-wb-center] [data-wb-menu]')
           yield* clickSelector(page, '[data-wb-center] [data-wb-action="splitRight"]')
+          // Back to the left group, which still holds the first thread's tab: what opens next lands there.
+          yield* Effect.promise(() => page.locator('[data-wb-tab]', { hasText: titles[0] }).first().click())
+          yield* openThread(page, viewport, titles[1])
+          yield* openFromPalette(page, 'Open Review')
           yield* Effect.promise(() => page.locator('[data-review-panel]').nth(1).waitFor({ state: 'attached', timeout: 15_000 }))
 
           const panes = page.locator('[data-review-panel]')
