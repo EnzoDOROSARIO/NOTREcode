@@ -5,19 +5,21 @@ import { Effect, Option } from 'effect'
 import type { AgentTemplateView, TemplateRouteView } from './contracts.ts'
 import type { AgentTemplate, AgentsOptions, SlotRoute, TemplateRoute } from './options.ts'
 
-/** Claude Opus on the owner's Claude work account (its DSH route), then the same account's provider. */
-const opus: ReadonlyArray<TemplateRoute> = [{ model: 'claude_work_51c00034cc344e32b40449e27f2be4d9/claude-opus-5-5' }, { model: 'claude_work/claude-opus-5-5' }]
+/** Claude Opus on the owner's Claude work account, then on whichever account serves it. */
+const opus: ReadonlyArray<TemplateRoute> = [{ model: 'anthropic/claude-opus-5-5', account: 'claude-work' }, { model: 'anthropic/claude-opus-5-5' }]
 /** GPT-6.2 Sol on every Codex account that serves it. */
-const sol: ReadonlyArray<TemplateRoute> = [{ model: 'codex-emialex/gpt-6.2-sol' }, { model: 'codex-alex2/gpt-6.2-sol' }]
-const terra: TemplateRoute = { model: 'codex-emialex/gpt-6.1-terra' }
-/** DeepSeek 4.1 Flash on every account and provider that serves it, so one running out of usage falls to the next. */
+const sol: ReadonlyArray<TemplateRoute> = [
+  { model: 'openai/gpt-6.2-sol', account: 'codex-emialex' },
+  { model: 'openai/gpt-6.2-sol', account: 'codex-alex2' },
+]
+const terra: TemplateRoute = { model: 'openai/gpt-6.1-terra', account: 'codex-emialex' }
+/** DeepSeek 4.1 Flash through OpenCode Go, on the owner's account and then any, so one out of usage falls to the next. */
 const flash: ReadonlyArray<TemplateRoute> = [
-  { model: 'opencode-go-alex/deepseek-v4.1-flash' },
-  { model: 'opencode-go_mathias/deepseek-v4.1-flash' },
+  { model: 'opencode-go/deepseek-v4.1-flash', account: 'opencode-go-alex' },
   { model: 'opencode-go/deepseek-v4.1-flash' },
 ]
 /** The last resort: only once every Flash route is out of usage. */
-const luna: TemplateRoute = { model: 'codex-alex2/gpt-6-luna' }
+const luna: TemplateRoute = { model: 'openai/gpt-6-luna', account: 'codex-alex2' }
 
 /**
  * The roles the maocode lead and the owner decided (plans/work/agent-profiles-and-evals.md): the model each is

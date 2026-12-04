@@ -127,7 +127,7 @@ export const makeDirectory = (store: DirectoryStore, options: AgentsOptions) => 
         return yield* new AgentTemplateFailure({
           template: id,
           message: `none of the ${template.name} template's routes can be called on this install`,
-          hint: `Set up one of ${template.routes.map(route => route.model ?? `slot ${route.slot}`).join(', ')}: ${[...new Set(template.routes.map(route => route.reason))].join('; ')}`,
+          hint: `Set up one of ${template.routes.map(route => (route.model === null ? `slot ${route.slot}` : route.account === null ? route.model : `${route.model} @ ${route.account}`)).join(', ')}: ${[...new Set(template.routes.map(route => route.reason))].join('; ')}`,
         })
       const draft: Omit<AgentDraft, 'handle'> = {
         name: template.name,

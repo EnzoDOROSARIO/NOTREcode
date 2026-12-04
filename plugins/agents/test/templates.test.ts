@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { agentsList } from '@maocode/agent-loop/contracts'
 import { type AgentTemplate, agentsSave, agentsTemplates } from '@maocode/agents/contracts'
 import { Kernel } from '@maocode/kernel'
+import { ModelCatalog } from '@maocode/models'
 import { Effect } from 'effect'
 import { scratch, session } from './harness.ts'
 
@@ -32,18 +33,30 @@ describe('agent templates', () => {
               ['designer', 'ui-reviewer', 'planner', 'executor', 'cheap-executor', 'reconciler', 'reviewer', 'researcher', 'qa-tester', 'lead'],
             )
             const models = (id: string) => byId.get(id)?.routes.map(route => route.model) ?? []
-            assert.strictEqual(models('executor')[0], 'opencode-go-alex/deepseek-v4.1-flash')
-            assert.strictEqual(models('reconciler')[0], 'codex-emialex/gpt-6.1-terra')
-            assert.strictEqual(models('designer')[0], 'claude_work_51c00034cc344e32b40449e27f2be4d9/claude-opus-5-5')
+            const routes = (id: string) => byId.get(id)?.routes.map(route => `${route.model ?? ''} @ ${route.account ?? 'default'}`) ?? []
+            // A route names the model as `models.list` does (`<provider>/<model>`) and the account that pays apart from it:
+            // a DSH route (`<account>/<model>`) names no provider, so `models.list` never offers it and it is never ready.
+            for (const entry of byId.values())
+              for (const route of entry.routes) {
+                const provider = route.model?.split('/')[0] ?? ''
+                assert.isTrue(route.model === null || ModelCatalog.knownProviderIds.has(provider), `${entry.id}: ${route.model} names a provider`)
+              }
+            assert.strictEqual(routes('executor')[0], 'opencode-go/deepseek-v4.1-flash @ opencode-go-alex')
+            assert.strictEqual(routes('reconciler')[0], 'openai/gpt-6.1-terra @ codex-emialex')
+            assert.strictEqual(routes('designer')[0], 'anthropic/claude-opus-5-5 @ claude-work')
             // Luna is the last resort: Flash on every account that serves it comes first.
-            assert.deepStrictEqual(models('cheap-executor').at(-1), 'codex-alex2/gpt-6-luna')
+            assert.deepStrictEqual(routes('cheap-executor').at(-1), 'openai/gpt-6-luna @ codex-alex2')
             assert.isTrue(
               models('cheap-executor')
                 .slice(0, -1)
-                .every(model => model?.endsWith('/deepseek-v4.1-flash')),
+                .every(model => model === 'opencode-go/deepseek-v4.1-flash'),
             )
             // The planner prefers Opus, then Sol, then Terra.
-            assert.deepStrictEqual(models('planner').slice(-3), ['codex-emialex/gpt-6.2-sol', 'codex-alex2/gpt-6.2-sol', 'codex-emialex/gpt-6.1-terra'])
+            assert.deepStrictEqual(routes('planner').slice(-3), [
+              'openai/gpt-6.2-sol @ codex-emialex',
+              'openai/gpt-6.2-sol @ codex-alex2',
+              'openai/gpt-6.1-terra @ codex-emialex',
+            ])
             assert.strictEqual(byId.get('qa-tester')?.preset, 'qa-tester')
             for (const entry of listed) {
               assert.isAbove(entry.routes.length, 0, `${entry.id} has routes`)
@@ -66,6 +79,7 @@ describe('agent templates', () => {
         const templates = [
           template({ id: 'builder', routes: [{ model: 'nowhere/flash' }, { model: 'scripted/default' }, { slot: 'sol' }] }),
           template({ id: 'stranded', routes: [{ model: 'nowhere/flash' }, { slot: 'luna' }] }),
+          template({ id: 'paid', routes: [{ model: 'scripted/default', account: 'nobody' }, { model: 'scripted/fast' }] }),
         ]
         yield* session(
           { home: dirs.home, turns: [], agents: { templates, slots: { sol: { model: 'scripted/fast' } } } },
@@ -96,6 +110,13 @@ describe('agent templates', () => {
               { name: 'Mine', reasoningEffort: 'low' },
             )
 
+            // A route's account is the one that pays: creating the agent sets the model and that account, and a fallback
+            // keeps its own (none here: the default account).
+            yield* kernel.invoke(agentsSave, { agent: { handle: 'paid' }, create: true, from: 'paid' })
+            assert.deepInclude(
+              (yield* kernel.invoke(agentsList, {})).find(entry => entry.id === 'paid'),
+              { model: 'scripted/default', account: 'nobody', fallbacks: [{ model: 'scripted/fast' }] },
+            )
             const stranded = yield* Effect.flip(kernel.invoke(agentsSave, { agent: { handle: 'stranded' }, create: true, from: 'stranded' }))
             assert.strictEqual(stranded._tag, 'AgentTemplateFailure')
             assert.include(stranded.hint, 'mao accounts add')

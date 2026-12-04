@@ -19,7 +19,7 @@ export const exposures = whenLoaded(
           lines: [
             {
               each: '',
-              lines: ['{id}\t{preset}\t{reasoningEffort}\tready {ready}', { each: 'routes', lines: ['  {state}\t{model}{slot}\t{reason}'] }],
+              lines: ['{id}\t{preset}\t{reasoningEffort}\tready {ready}', { each: 'routes', lines: ['  {state}\t{model}{slot}[[ @ {account}]]\t{reason}'] }],
               empty: 'no templates',
             },
           ],

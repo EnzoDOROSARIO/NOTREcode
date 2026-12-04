@@ -30,8 +30,8 @@ route it refuses and names the account or slot to set up.
 
 | Template         | Preset       | Routes, first to last                                     |
 | ---------------- | ------------ | --------------------------------------------------------- |
-| `designer`       | `designer`   | Claude Opus (claude_work)                                 |
-| `ui-reviewer`    | `reviewer`   | Claude Opus (claude_work)                                 |
+| `designer`       | `designer`   | Claude Opus (claude-work), then any account               |
+| `ui-reviewer`    | `reviewer`   | Claude Opus (claude-work), then any account               |
 | `planner`        | `planner`    | Claude Opus, then GPT-6.2 Sol, then GPT-6.1 Terra         |
 | `executor`       | `executor`   | DeepSeek 4.1 Flash on every account, then GPT-6.1 Terra   |
 | `cheap-executor` | `executor`   | DeepSeek 4.1 Flash on every account, then GPT-6 Luna last |
@@ -40,6 +40,10 @@ route it refuses and names the account or slot to set up.
 | `researcher`     | `researcher` | GPT-6.1 Terra, then DeepSeek 4.1 Flash                    |
 | `qa-tester`      | `qa-tester`  | DeepSeek 4.1 Flash on every account, then GPT-6.1 Terra   |
 | `lead`           | host default | Claude Opus, then GPT-6.2 Sol                             |
+
+A route is `{ "model": "<provider>/<model>", "account": "<accountId>" }`, the model as `mao models list` names it and the
+account that pays; without `account` the default one does. It is ready when `models.list` offers the model and the
+account, if named, is set up and on.
 
 `plugins.builtin.agents.config.templates` replaces the list whole. A template route may name a slot (`{ "slot":
 "<name>" }`) for a model nobody can name yet; `slots.<name>` fills it (`mao config set
