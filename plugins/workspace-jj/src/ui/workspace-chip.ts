@@ -92,7 +92,7 @@ export const WorkspaceChipNoDeps = Def.make({
     const distance = where.ahead === 0 ? `on ${where.base}` : `${where.ahead} ahead of ${where.base}`
     return Menu(h, {
       key: 'workspace-menu',
-      props: { open: model.open, id: 'workspace-menu', items: [{ value: 'history', label: 'Open history' }], side: 'bottom', align: 'end' },
+      props: { open: model.open, id: 'workspace-menu', items: [{ value: 'history', label: 'Open VCS graph' }], side: 'bottom', align: 'end' },
       onEmit: {
         Picked: ({ value }) => Message.Picked({ value }),
         Highlighted: () => undefined,
@@ -129,7 +129,7 @@ export const WorkspaceChipNoDeps = Def.make({
                     .class(headerChip.head)
                     .children(h.span.class(headerChip.title).children(where.name), h.span.class(headerChip.muted).children(`${where.vcs} · ${distance}`)),
                   h.div.class(headerChip.separator),
-                  menu.item({ element: h.div, value: 'history' }).class(headerChip.entry).attr('data-workspace-action', 'history').children('Open history'),
+                  menu.item({ element: h.div, value: 'history' }).class(headerChip.entry).attr('data-workspace-action', 'history').children('Open VCS graph'),
                 ),
             ),
         ),

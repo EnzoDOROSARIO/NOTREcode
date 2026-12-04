@@ -3,7 +3,7 @@ import { css } from '@maocode/design/css'
 import type { VcsGraphLink, VcsRevision } from '../vcs-contracts.ts'
 
 /**
- * One revision row's drawing, shared by the History panel (`vcs-history.ts`) and the revision chip's graph
+ * One revision row's drawing, shared by the VCS graph panel (`vcs-history.ts`) and the revision chip's graph
  * (`revision-chip.ts`): its lane graph, its workspace and bookmark badges and its first description line. Each takes the
  * caller's `h`, so both components draw the same lanes from the same `vcs.log` answer.
  */
@@ -214,7 +214,7 @@ const graphCell = <M>(h: Html.H<M>, revision: VcsRevision) => {
     )
 }
 
-/** The drag types the Version control panel's rows carry and take: a local bookmark, a tag, a revision. */
+/** The drag types the VCS graph's rows carry and take: a local bookmark, a tag, a revision. */
 export const dragTypes = {
   bookmark: 'application/x-maocode-vcs-bookmark',
   tag: 'application/x-maocode-vcs-tag',
@@ -243,7 +243,8 @@ const pushRemotes = (group: BookmarkGroup) => group.remotes.filter(remote => rem
  * One bookmark badge for a name, however many copies sit on this revision (owner round 11): `main` boxed with a cloud
  * when a remote holds it here too, or `main@origin` dashed when only a remote does. The tooltip lists every copy.
  */
-const bookmarkBadge = <M>(h: Html.H<M>, group: BookmarkGroup, draggable: boolean) => {
+const bookmarkBadge = <M>(h: Html.H<M>, group: BookmarkGroup, draggable: boolean, noun: RefNoun) => {
+  const Noun = noun === 'branch' ? 'Branch' : 'Bookmark'
   const remotes = pushRemotes(group)
   const copies = [...(group.local ? [group.name] : []), ...group.remotes.map(remote => `${group.name}@${remote}`)].join(', ')
   if (!group.local) {
@@ -252,7 +253,7 @@ const bookmarkBadge = <M>(h: Html.H<M>, group: BookmarkGroup, draggable: boolean
       .key(`r-${group.name}`)
       .attr('data-bookmark', `${group.name}@${remote}`)
       .attr('data-remote', remote)
-      .attr('data-tip', `Remote bookmark ${copies}`)
+      .attr('data-tip', `Remote ${noun} ${copies}`)
       .attr('data-tip-side', 'bottom')
       .class(styles.badge)
       .children(h.span.class(styles.label).children(`${group.name}@${remote}`))
@@ -262,7 +263,7 @@ const bookmarkBadge = <M>(h: Html.H<M>, group: BookmarkGroup, draggable: boolean
     .key(`b-${group.name}`)
     .attr('data-bookmark', group.name)
     .attr('data-remotes', remotes.length === 0 ? undefined : remotes.join(' '))
-    .attr('data-tip', draggable ? `Bookmark ${group.name}${synced} · drag onto a revision to move it there` : `Bookmark ${copies}`)
+    .attr('data-tip', draggable ? `${Noun} ${group.name}${synced} · drag onto a revision to move it there` : `${Noun} ${copies}`)
     .attr('data-tip-side', 'bottom')
     .children(
       h.span.class(styles.label).children(group.name),
@@ -273,11 +274,20 @@ const bookmarkBadge = <M>(h: Html.H<M>, group: BookmarkGroup, draggable: boolean
     : badge.class(styles.badge)
 }
 
+/** What a ref is called: jj's bookmark, git's branch. */
+type RefNoun = 'bookmark' | 'branch'
+
+interface BadgeOptions {
+  readonly draggable?: boolean
+  /** Default `bookmark`. */
+  readonly noun?: RefNoun
+}
+
 /**
  * Workspace badges, then one badge per bookmark name, then tags. With `draggable`, a local bookmark and a tag drag as
  * themselves onto another row (the panel asks, then moves them there).
  */
-const badges = <M>(h: Html.H<M>, revision: VcsRevision, options: { readonly draggable?: boolean } = {}) =>
+const badges = <M>(h: Html.H<M>, revision: VcsRevision, options: BadgeOptions = {}) =>
   h.span.class(styles.badges).children(
     ...revision.workspaces.map(name =>
       h.span
@@ -289,7 +299,7 @@ const badges = <M>(h: Html.H<M>, revision: VcsRevision, options: { readonly drag
         .class(styles.badge)
         .children(h.span.attr('aria-hidden', 'true').class(styles.monitor), h.span.class(styles.label).children(name)),
     ),
-    ...groupBookmarks(revision.bookmarks).map(group => bookmarkBadge(h, group, options.draggable === true)),
+    ...groupBookmarks(revision.bookmarks).map(group => bookmarkBadge(h, group, options.draggable === true, options.noun ?? 'bookmark')),
     ...revision.tags.map(tag =>
       options.draggable === true
         ? h.span

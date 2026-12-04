@@ -259,8 +259,8 @@
     },
     {
       "id": "history",
-      "title": "A repository's revision graph, jj or git, with Fetch, Push and Undo",
-      "summary": "The Version control panel draws DSH's Jujutsu history for any jj or git repository: one row per revision with DSH's lane graph, workspace badges and one badge per bookmark name (marked when a remote holds it there too, dashed when only a remote does), its description or a muted \"No changes\", its age and, on hover, its change id; a drop or a menu pick that rebases, abandons or moves a bookmark or tag first shows an inline card under its row saying what moves where, with Cancel (or Escape) and the verb; the Current, main@origin, main and Default chips select their revision, a selected row reads its whole description and files, and Fetch, Push (after a confirmation) and Undo (jj only) run from its toolbar. The graph is laid out on the server (`vcs.log`), so every client draws the same lanes. Try `mao vcs log`, the rail's Version control tab, or the palette's Open Version control.",
+      "title": "The VCS graph: a git or jj repository's revision graph, with Fetch, Push and its writes",
+      "summary": "The VCS graph draws DSH's revision history for any git repository, and for a jj one through jj when its backend is on: a quiet git or jj badge in the header (the tab keeps the name VCS graph), one row per revision with DSH's lane graph, workspace badges and one badge per branch or bookmark name (marked when a remote holds it there too, dashed when only a remote does) and tag, its description or a muted \"No changes\", its age and, on hover, its id; on git the uncommitted changes (staged, unstaged, untracked) are the top row with their files and patches. A drop or a menu pick that rebases, abandons or moves a branch, bookmark or tag first shows an inline card under its row saying what moves where, with Cancel (or Escape) and the verb; git offers only what it can do (Set branch…, Set tag…, Revert onto HEAD), leaving out jj's rewrites and Undo rather than dimming them. The Current, main@origin, main and Default chips select their revision, a selected row reads its whole description and files, and Fetch, Push (after a confirmation) and Undo (jj only) run from its toolbar. The graph is laid out on the server (`vcs.log`), so every client draws the same lanes. Try `mao vcs log`, the rail's VCS graph tab, or the palette's Open VCS graph.",
       "surfaces": ["web", "cli", "agent"],
       "evidence": {
         "web": {
@@ -269,7 +269,12 @@
             "apps/web/artifacts/vcs-history/desktop-01-rows.png",
             "apps/web/artifacts/vcs-history/phone-01-rows.png",
             "apps/web/artifacts/vcs-history/desktop-02-details.png",
-            "apps/web/artifacts/vcs-history/phone-02-details.png"
+            "apps/web/artifacts/vcs-history/phone-02-details.png",
+            "apps/web/artifacts/vcs-graph/desktop-01-rows.png",
+            "apps/web/artifacts/vcs-graph/phone-01-rows.png",
+            "apps/web/artifacts/vcs-graph/desktop-03-patch.png",
+            "apps/web/artifacts/vcs-graph/phone-03-patch.png",
+            "apps/web/artifacts/vcs-graph/desktop-06-confirm-branch.png"
           ],
           "recordings": []
         },
@@ -279,7 +284,7 @@
           "recordings": ["apps/cli/artifacts/vcs-history.txt"]
         }
       },
-      "operations": ["vcs.log", "vcs.show", "vcs.fetch", "vcs.push", "vcs.undo"],
+      "operations": ["vcs.log", "vcs.show", "vcs.diff", "vcs.fetch", "vcs.push", "vcs.undo", "vcs.bookmark.set", "vcs.tag.set", "vcs.revert"],
       "proof": [
         {
           "kind": "system",
@@ -295,6 +300,21 @@
           "kind": "system",
           "file": "plugins/workspace-jj/test/vcs-history.system.test.ts",
           "test": "git: branches, remote branches, tags, worktrees, empty commits and the lanes of a merge; undo refuses"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace-jj/test/vcs-history.system.test.ts",
+          "test": "git: uncommitted changes are the top row @ with their files and patches; branch, tag and revert write, jj-only rewrites refuse"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace-jj/test/vcs-history.system.test.ts",
+          "test": "jj backend off: a colocated checkout reads through git"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/workspace-jj/test/vcs-history.effect.test.ts",
+          "test": "scene: a git repository shows the git badge and leaves out Undo and the jj-only rewrites, never dimmed"
         },
         {
           "kind": "unit",
@@ -317,6 +337,11 @@
           "test": "the rail offers it, the palette opens it, and its rows, landmarks and details come from the repository"
         },
         {
+          "kind": "system",
+          "file": "apps/web/test/vcs-graph.system.test.ts",
+          "test": "a plain git project: the git badge, uncommitted changes on top, refs as badges, a commit and its patch; a branch made and moved after the confirm"
+        },
+        {
           "kind": "cli",
           "recording": "apps/cli/artifacts/vcs-history.txt"
         },
@@ -324,6 +349,11 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/vcs-history/desktop-01-rows.png",
           "phone": "apps/web/artifacts/vcs-history/phone-01-rows.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/vcs-graph/desktop-01-rows.png",
+          "phone": "apps/web/artifacts/vcs-graph/phone-01-rows.png"
         }
       ]
     }

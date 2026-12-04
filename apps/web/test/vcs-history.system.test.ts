@@ -5,7 +5,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { centerGroup, fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
- * The Version control panel on the real dev app, at 1280 and 390 px, over a scratch jj repository shaped like a working
+ * The VCS graph on the real dev app, at 1280 and 390 px, over a scratch jj repository shaped like a working
  * project: a trunk with a pushed `main` (so `main@origin` is a dashed remote bookmark), a merged side branch, a bookmark
  * on an open branch, two more workspaces whose working copies sit on the trunk, and this checkout's empty working copy.
  *
@@ -96,7 +96,7 @@ const paletteWith = (page: Page, row: { readonly query: string; readonly value: 
 
 const panelIn = (scope: string) => `${scope} #vcs-history-panel[data-vcs="jj"]`
 
-describe('Version control panel', () => {
+describe('VCS graph on jj', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'the rail offers it, the palette opens it, and its rows, landmarks and details come from the repository',
@@ -113,32 +113,24 @@ describe('Version control panel', () => {
             yield* seeAttached(page, '#connection[data-status="connected"]')
             const phone = viewport.width < 768
             if (!phone) {
-              // The kind asked for a place in the left rail: the first load offers it a tab there.
-              // Its tab reads the kind's title until the panel names itself after the repository (Jujutsu here).
-              yield* seeVisible(
-                page,
-                '[data-wb-rail="left"] [data-wb-rail-item]:has-text("Version control"), [data-wb-rail="left"] [data-wb-rail-item]:has-text("Jujutsu")',
-                60_000,
-              )
+              // The kind asked for a place in the left rail: the first load offers it a tab there, named for no one tool.
+              yield* seeVisible(page, '[data-wb-rail="left"] [data-wb-rail-item]:has-text("VCS graph")', 60_000)
             }
 
-            const selector = yield* paletteWith(page, { query: 'Open Version control', value: 'action:panel.open:vcs-history' })
+            const selector = yield* paletteWith(page, { query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
             yield* Effect.promise(() => page.locator(selector).first().click())
             const scope = phone ? 'body' : centerGroup
             yield* seeVisible(page, `${panelIn(scope)} [data-vcs-rows]`, 60_000)
             const panel = page.locator(panelIn(scope)).first()
 
-            assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-vcs-title]').innerText()), 'Jujutsu')
-            // The panel names its own tab (`IslandEvents.TitleChanged`, lead decision 2026-12-03): a jj repository reads Jujutsu.
+            // Owner round 12: the tab keeps the kind's title; the header's badge says jj reads this repository.
+            assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-vcs-kind]').innerText()), 'jj')
             if (!phone)
-              yield* Effect.promise(() =>
-                page.waitForFunction(
-                  () => [...document.querySelectorAll('[data-wb-center] [data-wb-tab]')].some(tab => tab.textContent?.includes('Jujutsu')),
-                  undefined,
-                  {
-                    timeout: 10_000,
-                  },
+              assert.isFalse(
+                yield* Effect.promise(() =>
+                  page.evaluate(() => [...document.querySelectorAll('[data-wb-center] [data-wb-tab]')].some(tab => tab.textContent?.includes('Jujutsu'))),
                 ),
+                'no tab is renamed after the tool',
               )
             // Owner round 8: empty revisions are hidden by default, the current one kept: the other workspaces' fresh heads
             // are not rows until the toggle shows them.

@@ -37,8 +37,9 @@ import { dragTypes, RevisionRow } from './revision-rows.ts'
 import { Rewrite, RewriteConfirm, type RewritePreview } from './rewrite-confirm.ts'
 
 /**
- * The History panel (owner round 4, item 11): DSH's Jujutsu page for a jj or git repository. A header row with the
- * repository picker and Fetch, Push, Undo and Refresh; the landmark chips (Current, the remote trunk, the trunk, Default)
+ * The VCS graph (owner round 4, item 11; named for no one tool in round 12): DSH's Jujutsu page for a git or jj
+ * repository. A header row with the repository picker, a quiet `git` / `jj` badge, Fetch, Push, Undo (jj) and Refresh;
+ * the landmark chips (Current, the remote trunk, the trunk, Default)
  * that select their revision; then one row per revision — its lane graph, its workspaces and bookmarks, its description
  * (or a muted "No changes" for an empty one) and its age. Selecting a row reads its whole description and its files.
  *
@@ -112,7 +113,7 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   OpenedRowMenu: { changeId: Schema.String, x: Schema.Number, y: Schema.Number },
   ClosedRowMenu: {},
   PickedRowAction: { action: Schema.String },
-  /** The inline Describe… and Set bookmark… forms under a row. */
+  /** The inline Describe…, Set bookmark… (git: Set branch…) and Set tag… forms under a row. */
   TypedDraft: { text: Schema.String },
   SubmittedDraft: {},
   CancelledDraft: {},
@@ -368,6 +369,22 @@ const styles = {
     touch: { width: '44px', height: '44px' },
   }),
   lead: css.class({ display: 'inline-flex', alignItems: 'center', paddingInline: 0.5, color: 'fg-muted' }),
+  /** Which tool reads the repository: a quiet mono tag beside the picker, like a revision row's badges. */
+  kind: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    flex: 'none',
+    height: '20px',
+    paddingInline: 0.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'xs',
+    fontFamily: 'mono',
+    fontSize: '3xs',
+    fontWeight: 'medium',
+    color: 'fg-muted',
+  }),
   sentinel: css.class({ height: '1px' }),
   picker: css.class({ flex: '1 1 160px', minWidth: 0, paneNarrow: { flexBasis: '100%' } }),
   chips: css.class({
@@ -659,7 +676,7 @@ const VcsHistoryModel = Schema.Struct({
   /** Changed files as a folder tree instead of a flat list. */
   tree: Schema.Boolean,
   rowMenu: Schema.NullOr(Schema.Struct({ changeId: Schema.String, x: Schema.Number, y: Schema.Number })),
-  draft: Schema.NullOr(Schema.Struct({ kind: Schema.Literals(['describe', 'bookmark']), changeId: Schema.String, text: Schema.String })),
+  draft: Schema.NullOr(Schema.Struct({ kind: Schema.Literals(['describe', 'bookmark', 'tag']), changeId: Schema.String, text: Schema.String })),
   /** Rebase branch onto…: the revision whose branch moves, until a destination row is pressed. */
   picking: Schema.NullOr(Schema.String),
   rewriting: Schema.Boolean,
@@ -752,7 +769,7 @@ const confirmCard = VcsHistoryDef.fragment((h, model: VcsHistoryModel, preview: 
 const pendingCard = VcsHistoryDef.fragment((h, model: VcsHistoryModel, changeId: string) => {
   const pending = model.pending
   if (pending === null || RewriteConfirm.anchor(pending) !== changeId) return null
-  const preview = RewriteConfirm.preview(model.log?.revisions ?? [], pending)
+  const preview = RewriteConfirm.preview(model.log?.revisions ?? [], pending, model.log?.vcs ?? 'jj')
   return preview === null || typeof preview === 'string' ? null : confirmCard(h, model, preview)
 })
 
@@ -934,18 +951,17 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
         .attr('draggable', movable ? 'true' : 'false')
         .children(
           RevisionRow.graph(h, revision),
-          h.span
-            .class(styles.body)
-            .children(
-              RevisionRow.badges(h, revision, { draggable: model.log?.vcs === 'jj' }),
-              RevisionRow.summary(h, revision),
-              h.span
-                .attr('data-age', '')
-                .attr('title', new Date(revision.timestamp).toISOString())
-                .class(styles.age)
-                .children(relativeAge(model.now, revision.timestamp)),
-              h.span.attr('data-change-id', '').attr('aria-hidden', 'true').class(styles.changeId).children(revision.shortId),
-            ),
+          h.span.class(styles.body).children(
+            // Local bookmarks (git: branches) and tags drag onto another row on either tool.
+            RevisionRow.badges(h, revision, { draggable: model.log !== null, noun: refNoun(model.log?.vcs ?? 'jj') }),
+            RevisionRow.summary(h, revision),
+            h.span
+              .attr('data-age', '')
+              .attr('title', new Date(revision.timestamp).toISOString())
+              .class(styles.age)
+              .children(relativeAge(model.now, revision.timestamp)),
+            h.span.attr('data-change-id', '').attr('aria-hidden', 'true').class(styles.changeId).children(revision.shortId),
+          ),
         ),
       model.draft?.changeId === revision.changeId ? draftForm(h, model, model.draft) : null,
       pendingCard(h, model, revision.changeId),
@@ -953,9 +969,14 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
     )
 })
 
-/** Describe… and Set bookmark… under their row: the text, Save and Cancel; Escape cancels. */
+/** jj's bookmark is git's branch: the word every label and tooltip uses for a ref. */
+const refNoun = (vcs: VcsKind) => (vcs === 'git' ? 'branch' : 'bookmark')
+
+/** Describe…, Set bookmark… (Set branch…) and Set tag… under their row: the text, Save and Cancel; Escape cancels. */
 const draftForm = VcsHistoryDef.fragment((h, model: VcsHistoryModel, draft: NonNullable<VcsHistoryModel['draft']>) => {
   const describe = draft.kind === 'describe'
+  const noun = draft.kind === 'tag' ? 'tag' : refNoun(model.log?.vcs ?? 'jj')
+  const Noun = `${noun.slice(0, 1).toUpperCase()}${noun.slice(1)}`
   const typed = ({ value }: { readonly value: string }) => VcsHistoryMessage.TypedDraft({ text: value })
   const escape = ({ key }: { readonly key: string }) => (key === 'Escape' ? VcsHistoryMessage.CancelledDraft() : undefined)
   const field = describe
@@ -969,8 +990,8 @@ const draftForm = VcsHistoryDef.fragment((h, model: VcsHistoryModel, draft: NonN
         .on('keydown', escape)
     : h.input
         .attr('type', 'text')
-        .attr('aria-label', 'Bookmark name')
-        .attr('placeholder', 'Bookmark name')
+        .attr('aria-label', `${Noun} name`)
+        .attr('placeholder', `${Noun} name`)
         .attr('autofocus', '')
         .class(styles.field)
         .value(draft.text)
@@ -986,7 +1007,7 @@ const draftForm = VcsHistoryDef.fragment((h, model: VcsHistoryModel, draft: NonN
         Button(h, { props: { type: 'submit', disabled: model.rewriting } })
           .attr('data-vcs-action', 'save-draft')
           .class(buttonClasses.primarySm)
-          .children(describe ? 'Save description' : 'Set bookmark'),
+          .children(describe ? 'Save description' : `Set ${noun}`),
         Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.CancelledDraft() })
           .attr('data-vcs-action', 'cancel-draft')
           .class(buttonClasses.secondarySm)
@@ -995,29 +1016,47 @@ const draftForm = VcsHistoryDef.fragment((h, model: VcsHistoryModel, draft: NonN
     )
 })
 
-/** DSH's row menu. Writes need Jujutsu and a mutable revision; each that cannot run says why it is off. */
-const rowMenuEntries = (log: Log, revision: VcsRevision) => {
-  const jj = log.vcs === 'jj'
-  const mutable = jj && !revision.immutable
+interface MenuEntry {
+  readonly value: string
+  readonly label: string
+  readonly disabled: boolean
+}
+
+/**
+ * DSH's row menu. On jj, a write an immutable revision cannot take stays listed, dimmed. On git, only what git can do
+ * is listed (VS Code's Git Graph and GitHub Desktop offer branch, tag and revert on a commit): jj's rewrites are left
+ * out, not dimmed, and the uncommitted row offers its diff only.
+ */
+const rowMenuEntries = (log: Log, revision: VcsRevision): ReadonlyArray<ReadonlyArray<MenuEntry>> => {
+  const entry = (value: string, label: string, disabled = false): MenuEntry => ({ value, label, disabled })
+  if (log.vcs === 'git') {
+    if (revision.changeId === uncommittedId) return [[entry('full-diff', 'Show full diff')]]
+    return [
+      [entry('full-diff', 'Show full diff'), entry('focus', 'Focus history leading here')],
+      [entry('bookmark', 'Set branch…'), entry('tag', 'Set tag…'), entry('revert', 'Revert onto HEAD')],
+      [entry('copy', 'Copy commit ID')],
+    ]
+  }
+  const mutable = !revision.immutable
   return [
+    [entry('full-diff', 'Show full diff'), entry('focus', 'Focus history leading here')],
     [
-      { value: 'full-diff', label: 'Show full diff', disabled: false },
-      { value: 'focus', label: 'Focus history leading here', disabled: !jj },
+      entry('describe', 'Describe…', !mutable),
+      entry('edit', 'Edit this change', !mutable),
+      entry('new', 'New change here'),
+      entry('duplicate', 'Duplicate'),
+      entry('revert', 'Revert onto @'),
+      entry('rebase', 'Rebase branch onto…', !mutable),
+      entry('bookmark', 'Set bookmark…'),
+      entry('tag', 'Set tag…'),
     ],
-    [
-      { value: 'describe', label: 'Describe…', disabled: !mutable },
-      { value: 'edit', label: 'Edit this change', disabled: !mutable },
-      { value: 'new', label: 'New change here', disabled: !jj },
-      { value: 'duplicate', label: 'Duplicate', disabled: !jj },
-      { value: 'revert', label: 'Revert onto @', disabled: !jj },
-      { value: 'rebase', label: 'Rebase branch onto…', disabled: !mutable },
-      { value: 'bookmark', label: 'Set bookmark…', disabled: !jj },
-    ],
-    [
-      { value: 'copy', label: 'Copy revision ID', disabled: false },
-      { value: 'abandon', label: 'Abandon…', disabled: !mutable },
-    ],
-  ] as const
+    [entry('copy', 'Copy revision ID'), entry('abandon', 'Abandon…', !mutable)],
+  ]
+}
+
+/** The row menu's entries as data: what a right click on a revision offers, per tool. */
+export class VcsRowMenu {
+  static readonly entries = rowMenuEntries
 }
 
 const rowMenu = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
@@ -1075,10 +1114,10 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
     ...model.roots.filter(option => option.root !== root).map(option => ({ value: option.root, label: option.label })),
   ]
   const busy = model.writing !== null || log === null
-  const writeButton = (write: Write, disabledReason: string) =>
-    Button(h, { props: { type: 'button', disabled: busy || disabledReason !== '' }, onPress: VcsHistoryMessage.ClickedWrite({ write }) })
+  const writeButton = (write: Write) =>
+    Button(h, { props: { type: 'button', disabled: busy }, onPress: VcsHistoryMessage.ClickedWrite({ write }) })
       .attr('data-vcs-action', write)
-      .attr('data-tip', disabledReason === '' ? writeLabel[write] : disabledReason)
+      .attr('data-tip', writeLabel[write])
       .attr('data-tip-side', 'bottom')
       .attr('aria-busy', String(model.writing === write))
       .class(buttonClasses.secondarySm)
@@ -1099,9 +1138,18 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
         onEmit: ({ value }) => VcsHistoryMessage.PickedRoot({ root: value }),
       }),
     ),
-    writeButton('fetch', ''),
-    writeButton('push', ''),
-    writeButton('undo', log?.vcs === 'git' ? 'Git keeps no operation log to undo: use git reflog in a terminal' : ''),
+    log === null
+      ? null
+      : h.span
+          .attr('data-vcs-kind', log.vcs)
+          .attr('data-tip', log.vcs === 'git' ? 'A git repository' : 'A Jujutsu repository')
+          .attr('data-tip-side', 'bottom')
+          .class(styles.kind)
+          .children(log.vcs),
+    writeButton('fetch'),
+    writeButton('push'),
+    // Git keeps no operation log: Undo is jj's alone, left out rather than dimmed.
+    log?.vcs === 'git' ? null : writeButton('undo'),
     h.span.class(styles.icons).children(
       Button(h, { props: { type: 'button', disabled: model.loading }, onPress: VcsHistoryMessage.ClickedRefresh() })
         .attr('data-vcs-action', 'refresh')
@@ -1201,7 +1249,8 @@ const fields = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => [
     : null,
 ])
 
-const vcsTitle = { jj: 'Jujutsu', git: 'Git' } satisfies Record<typeof VcsKind.Type, string>
+/** Git's uncommitted changes: the top row `vcs.log` lists when the working tree is dirty. */
+const uncommittedId = '@'
 
 type Step = Component.Step<VcsHistoryModel, typeof VcsHistoryMessage.Type, IslandEvents, any, any>
 
@@ -1211,7 +1260,8 @@ type Step = Component.Step<VcsHistoryModel, typeof VcsHistoryMessage.Type, Islan
  */
 const droppedChange = (log: Log, onto: string, data: Readonly<Record<string, string>>): Rewrite | null => {
   const target = log.revisions.find(revision => revision.changeId === onto)
-  if (target === undefined) return null
+  // Git's uncommitted changes have no commit for a ref to point at.
+  if (target === undefined || (log.vcs === 'git' && onto === uncommittedId)) return null
   const bookmark = data[dragTypes.bookmark] ?? ''
   if (bookmark !== '')
     return target.bookmarks.some(ref => ref.remote === null && ref.name === bookmark) ? null : { _tag: 'Bookmark', name: bookmark, revision: onto }
@@ -1230,7 +1280,7 @@ const rewrite = (step: Step, root: string, change: Rewrite): Step =>
  * Escape cancels; one that moves nothing runs at once; one that would do nothing useful says why instead.
  */
 const ask = (step: Step, root: string, change: Rewrite): Step => {
-  const preview = RewriteConfirm.preview(step.model.log?.revisions ?? [], change)
+  const preview = RewriteConfirm.preview(step.model.log?.revisions ?? [], change, step.model.log?.vcs ?? 'jj')
   if (typeof preview === 'string') return step.evolve({ notice: preview, pending: null })
   if (preview === null) return rewrite(step, root, change)
   return step.evolve({ pending: change, notice: '', problem: null }).run(HtmlCommand.focus(confirmRef, () => VcsHistoryMessage.Focused()))
@@ -1245,7 +1295,8 @@ const rowAction = (step: Step, root: string, revision: VcsRevision, action: stri
         .evolve({ selected: changeId, detail: null, detailProblem: null, patches: [{ changeId, path: '', patch: null, truncated: false, problem: null }] })
         .run(ShowRevision.make({ root, changeId }), ReadPatch.make({ root, changeId, path: '' }))
     case 'focus': {
-      const revset = `::${changeId}`
+      // jj's ancestors revset; git lists a commit's ancestors when named alone.
+      const revset = step.model.log?.vcs === 'git' ? changeId : `::${changeId}`
       return step
         .evolve({ revset, filtering: true, loading: true })
         .run(LoadLog.make({ root: step.model.root, revset, hideEmpty: step.model.hideEmpty, limit: step.model.limit }))
@@ -1256,6 +1307,8 @@ const rowAction = (step: Step, root: string, revision: VcsRevision, action: stri
     }
     case 'bookmark':
       return step.evolve({ draft: { kind: 'bookmark', changeId, text: '' } })
+    case 'tag':
+      return step.evolve({ draft: { kind: 'tag', changeId, text: '' } })
     case 'rebase':
       return step.evolve({ picking: changeId, notice: '' })
     case 'copy':
@@ -1330,9 +1383,8 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
   update: {
     Loaded: ($, { log, now }) => {
       const selected = log.revisions.some(revision => revision.changeId === $.model.selected) ? $.model.selected : null
-      const evolved = $.evolve({ log, now, loading: false, problem: null, selected, detail: selected === null ? null : $.model.detail })
-      // The tab says which tool the repository uses (Jujutsu or Git), once per change of repository kind.
-      const next = $.model.log?.vcs === log.vcs ? evolved : evolved.emit(IslandEvents.TitleChanged({ title: vcsTitle[log.vcs] }))
+      // The tab keeps the kind's own title (VCS graph): the header's badge names the tool.
+      const next = $.evolve({ log, now, loading: false, problem: null, selected, detail: selected === null ? null : $.model.detail })
       return $.model.focus === '' ? next : focusOn(next, $.model.focus)
     },
     FocusAsked: ($, { revision }) => {
@@ -1417,11 +1469,12 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const draft = $.model.draft
       const root = $.model.log?.root
       if (draft === null || root === undefined) return $.evolve({})
-      if (draft.kind === 'bookmark' && draft.text.trim() === '') return $.evolve({ notice: 'Name the bookmark first.' })
+      const name = draft.text.trim()
+      const noun = draft.kind === 'tag' ? 'tag' : refNoun($.model.log?.vcs ?? 'jj')
+      if (draft.kind !== 'describe' && name === '') return $.evolve({ notice: `Name the ${noun} first.` })
       const step = $.evolve({ draft: null })
-      return draft.kind === 'describe'
-        ? rewrite(step, root, { _tag: 'Describe', revision: draft.changeId, message: draft.text })
-        : ask(step, root, { _tag: 'Bookmark', name: draft.text.trim(), revision: draft.changeId })
+      if (draft.kind === 'describe') return rewrite(step, root, { _tag: 'Describe', revision: draft.changeId, message: draft.text })
+      return ask(step, root, draft.kind === 'tag' ? { _tag: 'Tag', name, revision: draft.changeId } : { _tag: 'Bookmark', name, revision: draft.changeId })
     },
     CancelledPick: $ => $.evolve({ picking: null }),
     DragEntered: ($, { changeId }) => $.evolve({ dropOver: changeId }),
@@ -1475,11 +1528,8 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       .class(`${styles.panel} ${phoneTargets}`)
       .children(
         h.div.class(styles.head).children(
-          // The tab names the tool (Jujutsu or Git): the heading is for screen readers only (owner round 8).
-          h.h1
-            .attr('data-vcs-title', '')
-            .class(srOnly)
-            .children(log === null ? 'Version control' : vcsTitle[log.vcs]),
+          // The tab names the panel: the heading is for screen readers only (owner round 8).
+          h.h1.attr('data-vcs-title', '').class(srOnly).children('VCS graph'),
           toolbar(h, model),
         ),
         model.confirmingPush
@@ -1560,7 +1610,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
 
 export const VcsHistoryEvents = IslandEvents
 
-/** The History panel on Effect UI: its Commands read and write through the page's own connection. */
+/** The VCS graph on Effect UI: its Commands read and write through the page's own connection. */
 export const VcsHistory = VcsHistoryNoDeps.pipe(
   Component.provide([LoadLog.layer, LoadRoots.layer, ReadFocus.layer, ShowRevision.layer, ReadPatch.layer, RunWrite.layer, RunRewrite.layer, CopyId.layer], {
     local: true,

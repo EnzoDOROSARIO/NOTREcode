@@ -16,6 +16,7 @@ import VcsHistoryIsland, {
   VcsHistoryEvents,
   VcsHistoryMessage,
   VcsHistoryNoDeps,
+  VcsRowMenu,
   relativeAge,
 } from '../src/ui/vcs-history.ts'
 import { dragTypes } from '../src/ui/revision-rows.ts'
@@ -24,10 +25,10 @@ import type { VcsKind, VcsLandmark, VcsRevision } from '../src/vcs-contracts.ts'
 import { layoutGraph } from '../src/vcs-graph.ts'
 
 /**
- * The History panel on Effect UI, against a log laid out by the plugin's own graph layout: the rows draw what `vcs.log`
+ * The VCS graph on Effect UI, against a log laid out by the plugin's own graph layout: the rows draw what `vcs.log`
  * returns (lanes, workspace and bookmark badges, muted empty revisions, ages), the landmark chips select and scroll to
  * their revision and read it with `vcs.show`, every toolbar button is an operation (Push only after a confirmation), a
- * git repository disables Undo with its reason, a failed read names its next step, and two panels keep their own state.
+ * git repository leaves out what git cannot do, a failed read names its next step, and two panels keep their own state.
  */
 
 const root = '/work/app'
@@ -128,18 +129,17 @@ const opened = (vcs: VcsKind = 'jj') =>
     s.expectExact(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }), LoadRoots.make(), ReadFocus.make())
     return s
       .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf(vcs), now }))
-      .emitted(VcsHistoryEvents.TitleChanged({ title: vcs === 'jj' ? 'Jujutsu' : 'Git' }))
       .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [{ root: '/work/app-threads/thread-1', label: 'thread-1' }] }))
       .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
   })
 
 const row = (changeId: string) => Locator.attr('data-vcs-revision', changeId)
 
-describe('History panel', () => {
+describe('VCS graph', () => {
   it('the workspace plugin contributes the panel kind, drawn by its own island, with a rail tab', () => {
     assert.deepStrictEqual(
       [vcsHistoryPanel.id, vcsHistoryPanel.title, vcsHistoryPanel.multiple, vcsHistoryPanel.rail, vcsHistoryPanel.source.module],
-      ['vcs-history', 'Version control', true, true, '@maocode/workspace-jj/ui/vcs-history'],
+      ['vcs-history', 'VCS graph', true, true, '@maocode/workspace-jj/ui/vcs-history'],
     )
     assert.isDefined(VcsHistoryIsland.component)
     assert.strictEqual(VcsHistoryIsland.events, VcsHistoryEvents)
@@ -148,15 +148,15 @@ describe('History panel', () => {
 
   it('the inline confirm: Abandon asks in the danger tone, a new bookmark or a history-neutral write runs at once, a no-op refuses', () => {
     const revisions = logOf('jj').revisions
-    const abandon = RewriteConfirm.preview(revisions, { _tag: 'Abandon', revision: 'bbbbbbbb' })
+    const abandon = RewriteConfirm.preview(revisions, { _tag: 'Abandon', revision: 'bbbbbbbb' }, 'jj')
     assert.deepInclude(abandon, { kind: 'abandon', tone: 'danger', verb: 'Abandon', summary: 'Abandon bbbb' })
-    assert.isNull(RewriteConfirm.preview(revisions, { _tag: 'Bookmark', name: 'fresh', revision: 'bbbbbbbb' }))
-    assert.isNull(RewriteConfirm.preview(revisions, { _tag: 'Edit', revision: 'bbbbbbbb' }))
-    assert.strictEqual(RewriteConfirm.preview(revisions, { _tag: 'Bookmark', name: 'main', revision: 'kkkkkkkk' }), 'main already points at kkkk.')
-    assert.deepInclude(RewriteConfirm.preview(revisions, { _tag: 'Bookmark', name: 'feat-a', revision: 'kkkkkkkk' }), {
+    assert.isNull(RewriteConfirm.preview(revisions, { _tag: 'Bookmark', name: 'fresh', revision: 'bbbbbbbb' }, 'jj'))
+    assert.isNull(RewriteConfirm.preview(revisions, { _tag: 'Edit', revision: 'bbbbbbbb' }, 'jj'))
+    assert.strictEqual(RewriteConfirm.preview(revisions, { _tag: 'Bookmark', name: 'main', revision: 'kkkkkkkk' }, 'jj'), 'main already points at kkkk.')
+    assert.deepInclude(RewriteConfirm.preview(revisions, { _tag: 'Bookmark', name: 'feat-a', revision: 'kkkkkkkk' }, 'jj'), {
       summary: 'Move feat-a backwards to kkkk',
     })
-    assert.deepInclude(RewriteConfirm.preview(revisions, { _tag: 'Bookmark', name: 'feat-a', revision: 'bbbbbbbb' }), {
+    assert.deepInclude(RewriteConfirm.preview(revisions, { _tag: 'Bookmark', name: 'feat-a', revision: 'bbbbbbbb' }, 'jj'), {
       summary: 'Move feat-a sideways to bbbb',
     })
     assert.strictEqual(RewriteConfirm.anchor({ _tag: 'Rebase', revision: 'aaaaaaaa', onto: 'bbbbbbbb', what: 'branch' }), 'bbbbbbbb')
@@ -170,11 +170,12 @@ describe('History panel', () => {
   })
 })
 
-describe('History panel on Effect UI', () => {
+describe('VCS graph on Effect UI', () => {
   it.effect('scene: every revision is a row with its lanes, badges, a muted empty description and its age', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      s.expect(Locator.attr('data-vcs-title')).toHaveText('Jujutsu')
+      s.expect(Locator.attr('data-vcs-title')).toHaveText('VCS graph')
+      s.expect(Locator.attr('data-vcs-kind', 'jj')).toHaveText('jj')
       s.expect(Locator.attr('data-vcs-rows', '6')).toExist()
       s.expect(Locator.attr('data-vcs-revision')).toHaveCount(6)
       // The working copy: its workspace pill, a muted "wip · No changes", the age from when the log was read.
@@ -301,7 +302,6 @@ describe('History panel on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(VcsHistoryNoDeps, {})
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: { ...logOf('jj'), truncated: true }, now }))
-        .emitted(VcsHistoryEvents.TitleChanged({ title: 'Jujutsu' }))
         .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
         .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
       s.send(VcsHistoryMessage.ReachedEnd()).expectHas(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 400 }))
@@ -316,7 +316,6 @@ describe('History panel on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(VcsHistoryNoDeps, {})
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
-        .emitted(VcsHistoryEvents.TitleChanged({ title: 'Jujutsu' }))
         .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
         .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
       s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'mmmmmmmm', x: 200, y: 120 }))
@@ -345,7 +344,6 @@ describe('History panel on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(VcsHistoryNoDeps, {})
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
-        .emitted(VcsHistoryEvents.TitleChanged({ title: 'Jujutsu' }))
         .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
         .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
       s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'aaaaaaaa', x: 0, y: 0 })).send(VcsHistoryMessage.PickedRowAction({ action: 'rebase' }))
@@ -372,7 +370,6 @@ describe('History panel on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(VcsHistoryNoDeps, {})
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
-        .emitted(VcsHistoryEvents.TitleChanged({ title: 'Jujutsu' }))
         .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
         .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
       s.send(VcsHistoryMessage.DragEntered({ changeId: 'kkkkkkkk' }))
@@ -450,13 +447,75 @@ describe('History panel on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: a git repository draws Git, and Undo is disabled with the reason', () =>
+  it.effect('scene: a git repository shows the git badge and leaves out Undo and the jj-only rewrites, never dimmed', () =>
     Effect.gen(function* () {
       const s = yield* opened('git')
-      s.expect(Locator.attr('data-vcs-title')).toHaveText('Git')
-      s.expect(Locator.attr('data-vcs-action', 'undo')).toBeDisabled()
-      s.expect(Locator.attr('data-vcs-action', 'undo')).toHaveAttribute('data-tip', /git reflog/)
+      s.expect(Locator.attr('data-vcs-title')).toHaveText('VCS graph')
+      s.expect(Locator.attr('data-vcs-kind', 'git')).toHaveText('git')
+      s.expect(Locator.attr('data-vcs-action', 'undo')).toBeAbsent()
       s.expect(Locator.attr('data-vcs-action', 'fetch')).toBeDisabled(false)
+      s.check(() => {
+        const git = logOf('git')
+        const merge = git.revisions.find(entry => entry.changeId === 'mmmmmmmm')
+        assert.isDefined(merge)
+        const entries = merge === undefined ? [] : VcsRowMenu.entries(git, merge).flat()
+        assert.deepStrictEqual(
+          entries.map(entry => [entry.value, entry.label, entry.disabled]),
+          [
+            ['full-diff', 'Show full diff', false],
+            ['focus', 'Focus history leading here', false],
+            ['bookmark', 'Set branch…', false],
+            ['tag', 'Set tag…', false],
+            ['revert', 'Revert onto HEAD', false],
+            ['copy', 'Copy commit ID', false],
+          ],
+        )
+        // Git's uncommitted row has no commit yet: its diff is all it offers.
+        const uncommitted = { ...(merge ?? git.revisions[0]), changeId: '@', commitId: '@' }
+        assert.deepStrictEqual(
+          VcsRowMenu.entries(git, uncommitted)
+            .flat()
+            .map(entry => entry.value),
+          ['full-diff'],
+        )
+      })
+    }),
+  )
+
+  it.effect('story: on git, Set branch… creates the branch from the form under the row, a moved branch asks first, a tag form sets a tag', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(VcsHistoryNoDeps, {})
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('git'), now }))
+        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+        .resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: '' }))
+      s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'bbbbbbbb', x: 0, y: 0 })).send(VcsHistoryMessage.PickedRowAction({ action: 'bookmark' }))
+      s.send(VcsHistoryMessage.SubmittedDraft())
+      assert.strictEqual(s.model.notice, 'Name the branch first.')
+      s.send(VcsHistoryMessage.TypedDraft({ text: 'fix-b' }))
+        .send(VcsHistoryMessage.SubmittedDraft())
+        .expectExact(RunRewrite.make({ root, rewrite: { _tag: 'Bookmark', name: 'fix-b', revision: 'bbbbbbbb' } }))
+      s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('git'), now }))
+      // An existing branch moves only after the card under the row, in git's words.
+      s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'bbbbbbbb', x: 0, y: 0 })).send(VcsHistoryMessage.PickedRowAction({ action: 'bookmark' }))
+      s.send(VcsHistoryMessage.TypedDraft({ text: 'feat-a' })).send(VcsHistoryMessage.SubmittedDraft())
+      assert.deepStrictEqual(s.model.pending, { _tag: 'Bookmark', name: 'feat-a', revision: 'bbbbbbbb' })
+      assert.deepInclude(RewriteConfirm.preview(logOf('git').revisions, { _tag: 'Bookmark', name: 'feat-a', revision: 'bbbbbbbb' }, 'git'), {
+        title: 'Move branch “feat-a”',
+        verb: 'Move branch',
+      })
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.send(VcsHistoryMessage.CancelledRewrite())
+      s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'aaaaaaaa', x: 0, y: 0 })).send(VcsHistoryMessage.PickedRowAction({ action: 'tag' }))
+      assert.deepStrictEqual(s.model.draft, { kind: 'tag', changeId: 'aaaaaaaa', text: '' })
+      s.send(VcsHistoryMessage.TypedDraft({ text: 'v1' }))
+        .send(VcsHistoryMessage.SubmittedDraft())
+        .expectExact(RunRewrite.make({ root, rewrite: { _tag: 'Tag', name: 'v1', revision: 'aaaaaaaa' } }))
+      s.resolve(RunRewrite, VcsHistoryMessage.Rewrote({ output: '' })).resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('git'), now }))
+      // Focus history on git names the commit alone: git lists its ancestors.
+      s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'aaaaaaaa', x: 0, y: 0 }))
+        .send(VcsHistoryMessage.PickedRowAction({ action: 'focus' }))
+        .expectExact(LoadLog.make({ root: null, revset: 'aaaaaaaa', hideEmpty: true, limit: 200 }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('git'), now }))
     }),
   )
 
@@ -475,20 +534,19 @@ describe('History panel on Effect UI', () => {
       s.expect(Locator.attr('data-vcs-hint')).toHaveText(/--root <path>/)
       s.click(Locator.attr('data-vcs-action', 'refresh'))
       s.expectHas(LoadLog.make({ root: null, revset: '', hideEmpty: true, limit: 200 }))
-      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now })).emitted(VcsHistoryEvents.TitleChanged({ title: 'Jujutsu' }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
       s.expect(Locator.attr('data-vcs-problem')).toBeAbsent()
     }),
   )
 
-  it.effect('scene: the tab is named after the repository tool: Jujutsu, then Git when the picker names a git checkout', () =>
+  it.effect('scene: the tab keeps the kind’s title whichever tool reads the repository; the badge follows the repository', () =>
     Effect.gen(function* () {
       const s = yield* opened('jj')
-      // Reading the same kind again names nothing new: the tab keeps its title.
       s.click(Locator.attr('data-vcs-action', 'refresh'))
-      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('git'), now }))
       s.expectNone()
-      s.click(Locator.attr('data-vcs-action', 'refresh'))
-      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('git'), now })).emitted(VcsHistoryEvents.TitleChanged({ title: 'Git' }))
+      s.expect(Locator.attr('data-vcs-kind', 'git')).toExist()
+      s.expect(Locator.attr('data-vcs-title')).toHaveText('VCS graph')
     }),
   )
 
@@ -530,7 +588,7 @@ describe('History panel on Effect UI', () => {
       // The focus can arrive before the log: the row is selected once the log holds it.
       s.resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: 'aaaa' }))
       s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
-      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now })).emitted(VcsHistoryEvents.TitleChanged({ title: 'Jujutsu' }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
       s.expectHas(ShowRevision.make({ root, changeId: 'aaaaaaaa' }))
       s.resolve(HtmlCommand.ScrollIntoView, { found: true })
       s.expect(Locator.inside(row('aaaaaaaa'), Locator.attr('role', 'option'))).toHaveAttribute('aria-selected', 'true')
@@ -543,7 +601,7 @@ describe('History panel on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(VcsHistoryNoDeps, {})
       s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
-      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now })).emitted(VcsHistoryEvents.TitleChanged({ title: 'Jujutsu' }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
       s.resolve(ReadFocus, VcsHistoryMessage.FocusAsked({ revision: 'zzzz' }))
       const around = 'ancestors(zzzz, 8) | descendants(zzzz, 8)'
       s.expectExact(LoadLog.make({ root: null, revset: around, hideEmpty: true, limit: 200 }))

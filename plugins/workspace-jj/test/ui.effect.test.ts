@@ -115,7 +115,7 @@ describe('Pull request panel', () => {
         // panel (`vcs-history.effect.test.ts`) is the plugin's second kind.
         [
           ['pull-request', 'Pull request', true, 'Island', '@maocode/workspace-jj/ui/pull-request'],
-          ['vcs-history', 'Version control', true, 'Island', '@maocode/workspace-jj/ui/vcs-history'],
+          ['vcs-history', 'VCS graph', true, 'Island', '@maocode/workspace-jj/ui/vcs-history'],
         ],
       )
       // The contributed module is this package's own `./ui/pull-request` export: a mountable component and its events.

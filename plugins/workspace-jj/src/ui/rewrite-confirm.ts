@@ -1,10 +1,10 @@
 import { Schema } from 'effect'
-import type { VcsRevision } from '../vcs-contracts.ts'
+import type { VcsKind, VcsRevision } from '../vcs-contracts.ts'
 
 /**
- * What the Version control panel asks before it moves history (owner round 11, DSH's inline confirm): a drop or a
- * menu pick that rebases, abandons or moves a bookmark or a tag becomes a pending rewrite, drawn as a card under its
- * row in words — what moves, from where onto where, the revisions it takes along and Jujutsu's own caveat — and nothing
+ * What the VCS graph asks before it moves history (owner round 11, DSH's inline confirm): a drop or a menu pick that
+ * rebases, abandons or moves a bookmark (git: a branch) or a tag becomes a pending rewrite, drawn as a card under its
+ * row in words — what moves, from where onto where, the revisions it takes along and the tool's own caveat — and nothing
  * runs until the person presses the verb. Pure: everything it says comes from the `vcs.log` answer the panel holds.
  */
 
@@ -105,7 +105,7 @@ export class RewriteConfirm {
    * The card for one rewrite, `null` for a rewrite that runs at once (it moves no history, or it creates a new bookmark),
    * or a refusal string when it would do nothing useful (a branch onto its own revisions).
    */
-  static readonly preview = (revisions: ReadonlyArray<VcsRevision>, rewrite: Rewrite): RewritePreview | string | null => {
+  static readonly preview = (revisions: ReadonlyArray<VcsRevision>, rewrite: Rewrite, vcs: VcsKind): RewritePreview | string | null => {
     const find = (changeId: string) => revisions.find(revision => revision.changeId === changeId)
     switch (rewrite._tag) {
       case 'Rebase': {
@@ -148,16 +148,20 @@ export class RewriteConfirm {
         const current = holderOf(revisions, rewrite.name)
         if (destination === undefined || current === undefined) return null
         if (current.commitId === destination.commitId) return `${rewrite.name} already points at ${destination.shortId}.`
+        const noun = vcs === 'git' ? 'branch' : 'bookmark'
         return {
           kind: 'bookmark',
-          title: `Move bookmark “${rewrite.name}”`,
+          title: `Move ${noun} “${rewrite.name}”`,
           from: named(current),
           onto: named(destination),
           revisions: [],
           more: 0,
           summary: `Move ${rewrite.name} ${direction(revisions, current, destination)} to ${destination.shortId}`,
-          note: 'Jujutsu moves the bookmark backwards and sideways too. The next push moves it on the remote.',
-          verb: 'Move bookmark',
+          note:
+            vcs === 'git'
+              ? 'git branch --force moves the branch backwards and sideways too. Moving a pushed branch back needs a forced push.'
+              : 'Jujutsu moves the bookmark backwards and sideways too. The next push moves it on the remote.',
+          verb: `Move ${noun}`,
           tone: 'default',
         }
       }
