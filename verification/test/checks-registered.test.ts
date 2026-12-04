@@ -25,6 +25,7 @@ import * as memory from '../src/checks/memory.ts'
 import * as microvm from '../src/checks/microvm.ts'
 import * as models from '../src/checks/models.ts'
 import * as otlpCollector from '../src/checks/otlp-collector.ts'
+import * as pluginOff from '../src/checks/plugin-off.ts'
 import * as release from '../src/checks/release.ts'
 import * as runs from '../src/checks/runs.ts'
 import * as sdk from '../src/checks/sdk.ts'
@@ -65,6 +66,7 @@ const modules = {
   'microvm.ts': microvm,
   'models.ts': models,
   'otlp-collector.ts': otlpCollector,
+  'plugin-off.ts': pluginOff,
   'release.ts': release,
   'runs.ts': runs,
   'sdk.ts': sdk,

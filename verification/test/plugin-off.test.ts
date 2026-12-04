@@ -1,0 +1,111 @@
+import { describe, expect, it } from '@effect/vitest'
+import {
+  closureOf,
+  dependentsFromRefusal,
+  judgeCommand,
+  judgeDoctor,
+  judgePage,
+  judgeRecovery,
+  matrixRows,
+  renderReport,
+  type RowResult,
+} from '../src/plugin-off/matrix.ts'
+
+/**
+ * The data half of the any-plugin-off matrix (`verification/src/plugin-off/matrix.ts`): which rows exist, what a refusal
+ * means, and how each surface is judged. The process half is `plugin-off.system.test.ts` and the periodic `plugins/any-off`.
+ */
+describe('the any-plugin-off matrix', () => {
+  it('derives the defaults, every enabled built-in, the core pairs, the core ones by hand and every built-in at once', () => {
+    const rows = matrixRows(['threads', 'activity', 'config', 'web-auth'])
+    expect(rows.map(row => row.id)).toEqual([
+      'baseline',
+      'off:threads',
+      'off:activity',
+      'off:config',
+      'off:web-auth',
+      'off:threads+web-auth',
+      'off:threads+config',
+      'off:web-auth+config',
+      'raw:threads',
+      'raw:web-auth',
+      'raw:config',
+      'optional-off',
+      'all-off',
+    ])
+    expect(rows.at(-2)).toEqual({ id: 'optional-off', off: ['activity'], raw: true })
+    expect(rows.at(-1)?.off).toEqual(['threads', 'activity', 'config', 'web-auth'])
+  })
+
+  it('reads the dependents a refusal names, and none from any other sentence', () => {
+    expect(dependentsFromRefusal('runs', 'inbox, triggers, agent-loop require runs')).toEqual(['inbox', 'triggers', 'agent-loop'])
+    expect(dependentsFromRefusal('threads', 'web-app requires threads')).toEqual(['web-app'])
+    expect(dependentsFromRefusal('runs', 'inbox require threads')).toEqual([])
+    expect(dependentsFromRefusal('runs', 'plugins.disable: UnknownOperation')).toEqual([])
+  })
+
+  it('closes a row over everything that requires it, transitively and once', () => {
+    const graph = new Map([
+      ['threads', ['runs', 'web-app']],
+      ['runs', ['agent-loop']],
+      ['agent-loop', ['threads']],
+    ])
+    expect(closureOf(['threads'], graph)).toEqual(['agent-loop', 'runs', 'threads', 'web-app'])
+    expect(closureOf(['activity'], graph)).toEqual(['activity'])
+  })
+
+  it('tells a guided refusal from a crash and from a bare error', () => {
+    expect(judgeCommand({ exitCode: 0, stdout: 'ok', stderr: '' }).verdict).toBe('ok')
+    expect(judgeCommand({ exitCode: 2, stdout: '', stderr: 'error: doctor is disabled\nhint: mao plugins enable doctor' }).verdict).toBe('guided')
+    expect(judgeCommand({ exitCode: 1, stdout: '', stderr: 'error: boom' }).verdict).toBe('broken')
+    expect(judgeCommand({ exitCode: 1, stdout: '', stderr: 'Error: x\n    at run (file.ts:1:2)\nhint: y' }).verdict).toBe('broken')
+    expect(judgeCommand({ exitCode: 1, stdout: '', stderr: '', acceptExit: [1] }).verdict).toBe('ok')
+  })
+
+  it('blames a row for a fatal doctor finding only when the defaults pass it', () => {
+    const run = (status: string) => ({
+      exitCode: 1,
+      stdout: JSON.stringify({
+        worst: status,
+        findings: [
+          { check: 'plugins', status },
+          { check: 'tools', status: 'fail' },
+        ],
+      }),
+      stderr: '',
+    })
+    expect(judgeDoctor({ run: run('ok'), baselineFails: ['tools'] }).verdict).toBe('ok')
+    expect(judgeDoctor({ run: run('fail'), baselineFails: ['tools'] }).verdict).toBe('broken')
+    expect(judgeDoctor({ run: run('fail'), baselineFails: ['tools', 'plugins'] }).verdict).toBe('ok')
+  })
+
+  it('judges a page by what a person can do on it', () => {
+    const page = { status: 200, pageErrors: [], connected: false, signIn: false, palette: false, text: '' }
+    expect(judgePage({ ...page, connected: true, palette: true }).verdict).toBe('ok')
+    expect(judgePage({ ...page, connected: true }).verdict).toBe('broken')
+    expect(judgePage({ ...page, signIn: true }).verdict).toBe('guided')
+    expect(judgePage(page).verdict).toBe('broken')
+    expect(judgePage({ ...page, text: 'Turn the web app on: mao plugins enable web-app' }).verdict).toBe('guided')
+    expect(judgePage({ ...page, connected: true, palette: true, pageErrors: ['TypeError: x'] }).verdict).toBe('broken')
+  })
+
+  it('counts only a recovery that ran as a way back', () => {
+    expect(judgeRecovery({ id: 'activity', run: { exitCode: 0, stdout: '', stderr: '' } }).verdict).toBe('ok')
+    const circular = { exitCode: 4, stdout: '', stderr: 'error: plugins.enable is not registered\nhint: mao plugins enable plugin-manager' }
+    expect(judgeRecovery({ id: 'plugin-manager', run: circular }).verdict).toBe('broken')
+  })
+
+  it('reports each broken surface under its row', () => {
+    const ok = { verdict: 'ok', note: '' } as const
+    const result: RowResult = {
+      row: { id: 'off:threads', off: ['threads'] },
+      closure: ['threads', 'web-app'],
+      refusals: [],
+      outcomes: { help: ok, doctor: ok, serve: ok, web: { verdict: 'broken', note: 'blank page (HTTP 200)' }, mcp: ok, tui: ok, recover: ok },
+    }
+    const report = renderReport([result])
+    expect(report).toContain('1 configurations, 1 with a broken surface')
+    expect(report).toContain('| off:threads | 2 | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | ✓ |')
+    expect(report).toContain('- web: blank page (HTTP 200)')
+  })
+})

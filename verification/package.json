@@ -11,7 +11,8 @@
     "verify": "node src/main.ts",
     "scratch": "node src/scratch/main.ts",
     "scratch:smoke": "node src/scratch/main.ts smoke",
-    "scratch:map": "node src/scratch/main.ts map --check"
+    "scratch:map": "node src/scratch/main.ts map --check",
+    "plugin-off": "node src/plugin-off/main.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

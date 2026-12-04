@@ -21,6 +21,7 @@ import { memoryLedger } from './memory.ts'
 import { microvmLifecycle, microvmReal } from './microvm.ts'
 import { anthropicCache, anthropicHaiku, deepseekCache, deepseekFlash } from './models.ts'
 import { otlpCollector } from './otlp-collector.ts'
+import { anyPluginOff } from './plugin-off.ts'
 import { foreignBinaries } from './release.ts'
 import { runsFaultSweep } from './runs.ts'
 import { browserBundle } from './sdk.ts'
@@ -79,6 +80,7 @@ export const checks: ReadonlyArray<Check> = [
   ...webSearchProviderChecks,
   webScreenshots,
   webPluginsUnderLoad,
+  anyPluginOff,
   browserEngines,
   otlpCollector,
   loopbackTwoProcesses,
