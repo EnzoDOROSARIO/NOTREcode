@@ -90,6 +90,8 @@ export const clientOperations: ReadonlyArray<string> = [
   // The plugin manager's reads: what the Plugins page and the first-run screen show.
   'plugins.list',
   'plugins.info',
+  'plugins.anatomy',
+  'plugins.impact',
   'packs.list',
   'packs.preview',
   'packs.export',

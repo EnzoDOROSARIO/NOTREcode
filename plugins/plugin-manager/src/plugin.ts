@@ -24,6 +24,8 @@ import {
   pluginsDisable,
   pluginsEnable,
   pluginsInfo,
+  pluginsAnatomy,
+  pluginsImpact,
   pluginsAllowNetwork,
   pluginsConformance,
   pluginsCreate,
@@ -69,6 +71,39 @@ const exposures = exposeTools({
       _tag: 'Tool' as const,
       operation: operation.id,
     })),
+    {
+      _tag: 'Tool' as const,
+      operation: pluginsAnatomy.id,
+      cli: { positional: ['id'] },
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          '{name} ({id}) · {area} · {status}',
+          { when: '{operations|join:, }', lines: ['serves: {operations|join:, }'] },
+          { each: 'contributions', lines: ['  {phase|pad:8} {operation}'] },
+          { each: 'ui', lines: ['  ui {kind|pad:16} {title}[[ in {slot}]]'] },
+          { each: 'cli', lines: ['  {command} — {summary}'] },
+          { when: '{settings|join:, }', lines: ['settings: {settings|join:, }'] },
+          { each: 'requires', lines: ['needs {id}[[ {range}]]: {on|map:true=on,*=off}[[ {found}]]'] },
+          { when: '{dependents.turnsOff|join:, }', lines: ['turns off with it: {dependents.turnsOff|join:, }'] },
+          { when: '{dependents.degrades|join:, }', lines: ['loses a feature: {dependents.degrades|join:, }'] },
+        ],
+      },
+    },
+    {
+      _tag: 'Tool' as const,
+      operation: pluginsImpact.id,
+      cli: { positional: ['id'] },
+      render: {
+        _tag: 'Text' as const,
+        lines: [
+          { when: '{core|yes:x}', lines: ['{id} is a core plugin: it cannot be turned off'] },
+          { when: '{turnsOff|join:, }', lines: ['turns off with it: {turnsOff|join:, }'] },
+          { when: '{degrades|join:, }', lines: ['loses a feature: {degrades|join:, }'] },
+          { each: 'ui', empty: 'no UI disappears', lines: ['  ui {plugin}: {kind} {title}[[ in {slot}]]'] },
+        ],
+      },
+    },
     {
       _tag: 'Tool' as const,
       operation: pluginsIsolation.id,
@@ -288,6 +323,8 @@ export const makePluginManagerPlugin = (options: {
       const contributions: ReadonlyArray<Contribution> = [
         contribute(pluginsList).impl({ name: 'manager', run: input => run(manager.list(input)) }),
         contribute(pluginsInfo).impl({ name: 'manager', run: input => run(manager.info(input)) }),
+        contribute(pluginsAnatomy).impl({ name: 'manager', run: input => run(manager.anatomy(input)) }),
+        contribute(pluginsImpact).impl({ name: 'manager', run: input => run(manager.impact(input)) }),
         contribute(pluginsPermissions).impl({ name: 'manager', run: input => run(manager.permissions(input)) }),
         contribute(pluginsInstall).impl({ name: 'manager', run: input => run(manager.install(input)) }),
         contribute(pluginsUpdate).impl({ name: 'manager', run: input => run(manager.update(input)) }),

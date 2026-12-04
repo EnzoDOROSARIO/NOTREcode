@@ -5,6 +5,7 @@ import { PromptContent } from '@maocode/prompt-stash/contracts'
 import { SkillFiles, SkillName } from '@maocode/skills/contracts'
 import { TriggerSpec } from '@maocode/triggers/contracts'
 import { PluginPlacement } from '@maocode/runtime/schemas'
+import { SettingsCategory } from '@maocode/runtime-contracts/settings-category'
 import { Schema } from 'effect'
 
 /** Where a plugin comes from. Recorded in `plugins.lock.json` exactly as requested, so `plugins.update` can follow it. */
@@ -109,6 +110,14 @@ export const PluginSummary = Schema.Struct({
   /** Where the manifest says it runs. Only `local` has a loader today (plans/14 K6). */
   placement: PluginPlacement,
   configurable: Schema.Boolean,
+  /** The Settings heading the Plugins page lists it under (`null`: an installed plugin that declares none). */
+  area: Schema.NullOr(SettingsCategory),
+  /** A design-system icon name; `null`: its area's glyph. */
+  icon: Schema.NullOr(Schema.String),
+  /** How many screenshots its manifest declares. */
+  screenshots: Schema.Number,
+  /** It cannot be turned off. */
+  core: Schema.Boolean,
   /** Pending onboarding steps. */
   onboarding: Schema.Number,
   diagnostics: Schema.Array(Schema.String),
@@ -345,6 +354,79 @@ export const pluginsDisable = defineOperation({
   description: 'Disable a plugin in the installation (default) or project config and unload it live. Runs only when the user asked.',
   input: Schema.Struct({ id: Schema.String, ...Scope }),
   output: ChangeResult,
+  error: PluginManagerError,
+})
+
+/** One piece of UI a plugin contributes, as `ui.contributions` lists it: a panel kind, a slot item, a Settings page… */
+export const PluginUiReach = Schema.Struct({
+  plugin: Schema.String,
+  /** `panel`, `slot`, `settings`, `tool-view`, `composer-command`, `mention`, `palette-scope`, `page-command` or `setting-control`. */
+  kind: Schema.String,
+  id: Schema.String,
+  title: Schema.String,
+  /** The slot a slot item fills; `null` for every other kind. */
+  slot: Schema.NullOr(Schema.String),
+})
+export type PluginUiReach = typeof PluginUiReach.Type
+
+/** What a plugin is made of and what it touches, generated from the live registry and its manifest (VS Code Feature Contributions). */
+export const PluginAnatomy = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  area: Schema.NullOr(SettingsCategory),
+  status: PluginStatus,
+  /** Operations it serves in this generation (or declares, when it is not loaded). */
+  operations: Schema.Array(Schema.String),
+  /** Its contributions to other plugins' operations, by phase (`admit`, `prepare`, `around`, `finalize`, `observe`, `impl`). */
+  contributions: Schema.Array(Schema.Struct({ operation: Schema.String, phase: Schema.String })),
+  ui: Schema.Array(PluginUiReach),
+  cli: Schema.Array(Schema.Struct({ command: Schema.String, summary: Schema.String })),
+  tui: Schema.Array(Schema.Struct({ screen: Schema.String, title: Schema.String })),
+  /** Its setting keys (`budgets.budgets`), from its config Schema. */
+  settings: Schema.Array(Schema.String),
+  /** The plugins it needs, with the range asked and the version found (`null`: not here). */
+  requires: Schema.Array(Schema.Struct({ id: Schema.String, range: Schema.NullOr(Schema.String), found: Schema.NullOr(Schema.String), on: Schema.Boolean })),
+  /** Operations it calls beyond its own, as `plugins.list` reports them. */
+  calls: Schema.Array(Schema.String),
+  dependents: Schema.Struct({
+    /** Turned on plugins that require it, directly or through another: turning it off turns them off too. */
+    turnsOff: Schema.Array(Schema.String),
+    /** Turned on plugins that call its operations without requiring it: they lose a feature. */
+    degrades: Schema.Array(Schema.String),
+  }),
+})
+export type PluginAnatomy = typeof PluginAnatomy.Type
+
+export const pluginsAnatomy = defineOperation({
+  id: 'plugins.anatomy',
+  kind: 'query',
+  description:
+    "What one plugin is made of and what it reaches: the operations it serves, its contributions to other plugins' operations by phase, the UI it adds (panels, slot items, Settings pages, page commands), its CLI commands and TUI screens, its setting keys, the plugins it requires and the ones that depend on it.",
+  input: Schema.Struct({ id: Schema.String.annotate({ description: 'The plugin id, as `plugins.list` shows it.' }) }),
+  output: PluginAnatomy,
+  error: PluginManagerError,
+})
+
+export const PluginImpact = Schema.Struct({
+  id: Schema.String,
+  /** `true`: it cannot be turned off at all. */
+  core: Schema.Boolean,
+  /** Turned on plugins that go off with it (they require it, directly or transitively); `withDependents: true` turns them off. */
+  turnsOff: Schema.Array(Schema.String),
+  /** Turned on plugins that stay on but lose what they call on it. */
+  degrades: Schema.Array(Schema.String),
+  /** The UI that disappears: this plugin's and the turned-off plugins'. */
+  ui: Schema.Array(PluginUiReach),
+})
+export type PluginImpact = typeof PluginImpact.Type
+
+export const pluginsImpact = defineOperation({
+  id: 'plugins.impact',
+  kind: 'query',
+  description:
+    'What turning one plugin off would do, before anything changes: the plugins that go off with it, the ones that lose a feature, and the UI that disappears. `plugins.disable` with `withDependents: true` turns the listed plugins off together.',
+  input: Schema.Struct({ id: Schema.String.annotate({ description: 'The plugin id, as `plugins.list` shows it.' }) }),
+  output: PluginImpact,
   error: PluginManagerError,
 })
 
@@ -1098,6 +1180,8 @@ export const pluginsConformance = defineOperation({
 
 export const operations = [
   pluginsList,
+  pluginsAnatomy,
+  pluginsImpact,
   pluginsPermissions,
   pluginsInfo,
   pluginsInstall,

@@ -231,11 +231,13 @@ pairing.offer
 pairing.requests
 pairing.watch
 plugins.allowNetwork
+plugins.anatomy
 plugins.configure
 plugins.conformance
 plugins.create
 plugins.disable
 plugins.enable
+plugins.impact
 plugins.info
 plugins.install
 plugins.isolation

@@ -12,6 +12,7 @@ import {
   requiredPlugins,
   satisfiesRange,
 } from '@maocode/runtime'
+import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { Config, Effect, FileSystem, Option, Path, Ref, Schema, SchemaIssue } from 'effect'
 import {
   type ConfigIssue,
@@ -23,6 +24,8 @@ import {
   type LockEntry,
   type Lockfile,
   type OnboardingStepStatus,
+  type PluginAnatomy,
+  type PluginImpact,
   type PluginSource,
   PluginConfigInvalid,
   type PluginDetail,
@@ -35,6 +38,7 @@ import {
   type PluginSummary,
   type Requirement,
 } from './contracts.ts'
+import { Anatomy } from './anatomy.ts'
 import { Grants } from './grants.ts'
 import { CheckingOnboarding, harnessSteps, Onboarding } from './onboarding.ts'
 import { makePacks, withRollback } from './pack-engine.ts'
@@ -87,7 +91,7 @@ const changeOf = (info: GenerationInfo): GenerationChange => ({ generation: info
 
 const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json))
 
-const matchesOperation = (pattern: string, id: string) => (pattern.endsWith('.*') ? id.startsWith(pattern.slice(0, -1)) : pattern === id)
+const matchesOperation = Anatomy.matchesOperation
 
 export interface ManagerOptions {
   /** Where relative local sources resolve (the project, else the current directory). */
@@ -104,17 +108,23 @@ export const makeManager = (options: ManagerOptions) =>
     const packsDirectory = path.join(control.home, 'packs')
     const stagingDirectory = path.join(control.home, '.plugin-staging')
     /** Operation ids per plugin id, computed once per generation through `explain`. */
-    const exposures = yield* Ref.make<Option.Option<{ readonly generation: number; readonly byPlugin: ReadonlyMap<string, ReadonlyArray<string>> }>>(
-      Option.none(),
-    )
+    const exposures = yield* Ref.make<
+      Option.Option<{
+        readonly generation: number
+        readonly byPlugin: ReadonlyMap<string, ReadonlyArray<string>>
+        /** Each plugin's contributions to operations it does not implement, by phase. */
+        readonly stepsByPlugin: ReadonlyMap<string, ReadonlyArray<{ readonly operation: string; readonly phase: string }>>
+      }>
+    >(Option.none())
     const manifests = new Map<string, Manifest>()
 
-    const exposedBy = (kernel: KernelShape) =>
+    const registryOf = (kernel: KernelShape) =>
       Effect.gen(function* () {
         const generation = yield* kernel.generation
         const cached = yield* Ref.get(exposures)
-        if (Option.isSome(cached) && cached.value.generation === generation.id) return cached.value.byPlugin
+        if (Option.isSome(cached) && cached.value.generation === generation.id) return cached.value
         const byPlugin = new Map<string, Array<string>>()
+        const stepsByPlugin = new Map<string, Array<{ readonly operation: string; readonly phase: string }>>()
         for (const operation of yield* kernel.operations) {
           // An operation with a match key may not explain without an input; it is then attributed to nobody.
           const plan = yield* Effect.exit(kernel.explain(operation))
@@ -122,10 +132,16 @@ export const makeManager = (options: ManagerOptions) =>
           const winner = plan.value.impl.winner
           const plugin = winner.slice(0, winner.lastIndexOf('/'))
           byPlugin.set(plugin, [...(byPlugin.get(plugin) ?? []), operation.id])
+          for (const step of plan.value.steps)
+            if (step.plugin !== plugin)
+              stepsByPlugin.set(step.plugin, [...(stepsByPlugin.get(step.plugin) ?? []), { operation: operation.id, phase: step.phase }])
         }
-        yield* Ref.set(exposures, Option.some({ generation: generation.id, byPlugin }))
-        return byPlugin
+        const registry = { generation: generation.id, byPlugin, stepsByPlugin }
+        yield* Ref.set(exposures, Option.some(registry))
+        return registry
       })
+
+    const exposedBy = (kernel: KernelShape) => Effect.map(registryOf(kernel), registry => registry.byPlugin)
 
     const contentRoot = (id: string, entry: LockEntry) => path.join(pluginsDirectory, id, Store.contentDirectory(entry.integrity))
 
@@ -479,6 +495,10 @@ export const makeManager = (options: ManagerOptions) =>
             known.builtin === undefined
               ? known.manifest.config !== undefined
               : known.builtin.configSchema !== undefined && !isEmptyStruct(known.builtin.configSchema),
+          area: known.manifest.area ?? null,
+          icon: known.manifest.icon ?? null,
+          screenshots: known.manifest.screenshots?.length ?? 0,
+          core: known.manifest.core === true,
           onboarding: steps.filter(step => step.status === 'todo' && !step.optional).length,
           diagnostics,
         }
@@ -495,6 +515,87 @@ export const makeManager = (options: ManagerOptions) =>
             ? collected.known
             : collected.known.filter(each => `${each.id} ${each.manifest.name ?? ''} ${each.description}`.toLowerCase().includes(query))
         return yield* Effect.forEach(known, each => Effect.map(summarize(collected, each, byPlugin), result => result.summary))
+      })
+
+    /** The UI every loaded plugin adds, as `ui.contributions` lists it; none when no plugin serves that operation. */
+    const uiOf = (kernel: KernelShape) =>
+      Effect.map(Effect.option(kernel.invoke(uiContributions, {})), contributions =>
+        Option.getOrElse(contributions, (): ReadonlyArray<never> => []).map(Anatomy.uiReachOf),
+      )
+
+    /** The served operations of `known`, and who depends on it among the plugins turned on. */
+    const reachOf = (collected: Collected, known: Known, byPlugin: ReadonlyMap<string, ReadonlyArray<string>>) => {
+      const served = known.members.flatMap(member => byPlugin.get(member) ?? [])
+      const operations = served.length > 0 ? served : (known.manifest.capabilities?.operations ?? [])
+      const nodes = collected.known.map(each => ({
+        id: each.id,
+        configured: each.configured,
+        requires: requiredPlugins(each.manifest).map(required => required.id),
+        calls: [
+          ...(each.manifest.capabilities?.access?.operations ?? []),
+          ...(each.lock?.grant ?? []).flatMap(token => (token.startsWith('operation:') ? [token.slice(10)] : [])),
+          ...(each.manifest.requires?.operations ?? []),
+        ],
+      }))
+      return { operations, dependents: Anatomy.dependentsOf({ id: known.id, served: operations, nodes }) }
+    }
+
+    const anatomy = (input: { readonly id: string }) =>
+      Effect.gen(function* () {
+        const collected = yield* collect
+        const known = yield* find(collected, input.id)
+        const registry = yield* registryOf(collected.kernel)
+        const { summary } = yield* summarize(collected, known, registry.byPlugin)
+        const reach = reachOf(collected, known, registry.byPlugin)
+        const ui = (yield* uiOf(collected.kernel)).filter(each => known.members.includes(each.plugin) || each.plugin === known.id)
+        const schema = yield* configSchemaOf(known)
+        const properties = Option.match(schema, { onNone: () => null, onSome: jsonSchemaOf })
+        const settings =
+          isJsonObject(properties) && isJsonObject(properties['properties']) ? Object.keys(properties['properties']).map(key => `${known.id}.${key}`) : []
+        const result: PluginAnatomy = {
+          id: known.id,
+          name: summary.name,
+          area: summary.area,
+          status: summary.status,
+          operations: reach.operations,
+          contributions: known.members.flatMap(member => registry.stepsByPlugin.get(member) ?? []),
+          ui,
+          cli: (known.manifest.cli ?? []).map(command => ({ command: `mao ${command.path.join(' ')}`, summary: command.summary })),
+          tui: (known.manifest.tui ?? []).map(screen => ({ screen: screen.screen, title: screen.title })),
+          settings,
+          requires: requiredPlugins(known.manifest).map(required => {
+            const found = collected.known.find(each => each.id === required.id)
+            const version =
+              found === undefined
+                ? undefined
+                : (found.lock?.version ?? found.manifest.version ?? collected.generation.plugins.find(plugin => plugin.id === required.id)?.version)
+            return { id: required.id, range: required.range ?? null, found: version ?? null, on: found?.configured ?? false }
+          }),
+          calls: summary.calls,
+          dependents: reach.dependents,
+        }
+        return result
+      })
+
+    const impact = (input: { readonly id: string }) =>
+      Effect.gen(function* () {
+        const collected = yield* collect
+        const known = yield* find(collected, input.id)
+        const registry = yield* registryOf(collected.kernel)
+        const reach = reachOf(collected, known, registry.byPlugin)
+        const leaving = new Set([
+          known.id,
+          ...known.members,
+          ...reach.dependents.turnsOff.flatMap(id => [id, ...(collected.known.find(each => each.id === id)?.members ?? [])]),
+        ])
+        const result: PluginImpact = {
+          id: known.id,
+          core: known.manifest.core === true,
+          turnsOff: reach.dependents.turnsOff,
+          degrades: reach.dependents.degrades,
+          ui: (yield* uiOf(collected.kernel)).filter(each => leaving.has(each.plugin)),
+        }
+        return result
       })
 
     const readScopeFile = (file: string | null) => (file === null ? Effect.succeedNone : Store.readJsonObject(file))
@@ -632,7 +733,7 @@ export const makeManager = (options: ManagerOptions) =>
               id: known.id,
               missing: dependents.map(other => ({ kind: 'plugin', id: other.id, fix: `disable it first: mao plugins disable ${other.id}` })),
               message: `${dependents.map(other => other.id).join(', ')} require ${known.id}`,
-              hint: dependents.map(other => `mao plugins disable ${other.id}`).join('; '),
+              hint: `\`mao plugins impact ${known.id}\` lists what goes off with it; ${dependents.map(other => `mao plugins disable ${other.id}`).join('; ')}`,
             })
         }
         if (input.enabled) {
@@ -1200,6 +1301,8 @@ export const makeManager = (options: ManagerOptions) =>
     return {
       list,
       info,
+      anatomy,
+      impact,
       install,
       update,
       sync,

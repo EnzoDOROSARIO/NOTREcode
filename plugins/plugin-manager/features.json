@@ -323,6 +323,30 @@
           "phone": "apps/web/artifacts/statusbar/phone-02-update-panel.png"
         }
       ]
+    },
+    {
+      "id": "anatomy-and-impact",
+      "title": "See what a plugin is made of and what turning it off does",
+      "summary": "plugins.anatomy lists the operations a plugin serves, its contributions to other plugins' operations by phase, the UI it adds, its CLI commands, TUI screens and settings, what it requires and who depends on it. plugins.impact previews turning it off: the plugins that go off with it, the ones that lose a feature and the UI that disappears.",
+      "surfaces": ["cli", "agent", "mcp"],
+      "operations": ["plugins.anatomy", "plugins.impact"],
+      "settings": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/anatomy.test.ts",
+          "test": "the anatomy of inbox lists the operations it serves, the slots it fills, what it needs and its area"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/anatomy.test.ts",
+          "test": "turning threads off previews inbox among the plugins it turns off, and plugins.list carries area and core"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/plugins-anatomy-impact.txt"
+        }
+      ]
     }
   ]
 }
