@@ -64,4 +64,31 @@ describe('a reference shows its card and runs its click', () => {
       assert.isNull(document.querySelector('[data-part="mention-card"]'))
     }).pipe(Effect.scoped),
   )
+
+  it.effect("a file's card offers its Show in Finder: a click pins it, focuses the button, and the button runs its page command", () =>
+    Effect.gen(function* () {
+      const root = yield* Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement('div'))),
+        created => Effect.sync(() => created.remove()),
+      )
+      const file = root.appendChild(reference({ kind: 'file', label: 'notes.md', card: 'docs/notes.md' }))
+      file.dataset.actions = JSON.stringify([{ label: 'Show in Finder', command: 'page.toolscore.reveal', input: { path: 'docs/notes.md' } }])
+      yield* bindMentionCards({ root }).pipe(Effect.forkScoped)
+      const requests = yield* composerRequests.pipe(Stream.take(1), Stream.runCollect, Effect.forkScoped)
+      yield* Effect.yieldNow
+
+      file.click()
+      const card = document.querySelector('[data-part="mention-card"]')
+      assert.strictEqual(card?.getAttribute('role'), 'dialog', 'a card with a button is something to act in')
+      const button = card?.querySelector('button')
+      assert.strictEqual(button?.textContent, 'Show in Finder')
+      assert.strictEqual(document.activeElement, button, 'the keyboard lands on the button')
+
+      button?.click()
+      const ran = yield* Fiber.join(requests)
+      assert.deepStrictEqual([...ran], [{ _tag: 'RunPage', command: { id: 'page.toolscore.reveal', input: { path: 'docs/notes.md' } } }])
+      assert.isNull(document.querySelector('[data-part="mention-card"]'))
+      assert.strictEqual(document.activeElement, file, 'the focus goes back to the reference')
+    }).pipe(Effect.scoped),
+  )
 })

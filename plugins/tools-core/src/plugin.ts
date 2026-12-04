@@ -1,7 +1,7 @@
 import { Host } from '@maocode/host'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { approvalModePanel, filesMentionSource } from './ui-metadata.ts'
-import { contribute, CurrentInvocation, definePlugin } from '@maocode/kernel'
+import { approvalModePanel, filesMentionSource, revealPageCommand } from './ui-metadata.ts'
+import { contribute, CurrentInvocation, definePlugin, type Participant } from '@maocode/kernel'
 import { SharedServerEnvironment } from '@maocode/runtime-contracts/shared-server'
 import { Effect, Option } from 'effect'
 import { shellEnvironment, toolOperations, workspaceRoot } from './contracts.ts'
@@ -9,6 +9,7 @@ import { type FileChangedOptions, makeFileChanged, resolveFileChanged } from './
 import { fsContributions } from './fs-tools.ts'
 import { defaultLimits, type ToolLimits } from './limits.ts'
 import { makeReadLedger } from './read-ledger.ts'
+import { revealFile } from './reveal-file.ts'
 import { type ResolvedSandbox, resolveSandbox, type SandboxOptions } from './sandbox-settings.ts'
 import { sandboxContributions } from './sandbox.ts'
 import { contextEnv } from './context-env.ts'
@@ -29,6 +30,8 @@ export interface ToolsCoreOptions {
    * targets the same run and project. Off by default: a kernel that is not the CLI's exports nothing.
    */
   readonly turnContext?: { readonly project: string } | undefined
+  /** The installation's own identity: the one caller `fs.reveal` opens a file manager for. Default `{ id: 'local', kind: 'human' }`. */
+  readonly localParticipant?: Participant | undefined
 }
 
 /**
@@ -62,6 +65,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
       const ledger = makeReadLedger({ readAt: fileChanged.enabled })
       const changed = fileChanged.enabled ? yield* makeFileChanged(fileChanged, ledger) : undefined
       const files = yield* fsContributions({ resolve, ledger, limits })
+      const reveal = yield* revealFile({ resolve, localParticipant: options.localParticipant })
       const shell = yield* shellContributions({ resolve, limits, shell: options.shell })
       const sandbox: ResolvedSandbox = resolveSandbox(options.sandbox)
       const sandboxed = yield* sandboxContributions({ resolve, sandbox })
@@ -84,6 +88,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
         root,
         ...context,
         ...files,
+        reveal,
         ...shell,
         ...sandboxed,
         environment,
@@ -91,6 +96,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
         ...(changed?.contributions ?? []),
         // How the timeline draws these tools' rows: this plugin's own, as any plugin contributes its tools'.
         contributeUi({ plugin: 'tools-core', entries: [...toolViews, ...toolBodies, folderAsk, approvalModePanel, filesMentionSource] }),
+        contributeUi({ plugin: 'tools-core', entries: [...toolViews, ...toolBodies, approvalModePanel, filesMentionSource, revealPageCommand] }),
       ]
     }),
   })

@@ -886,6 +886,7 @@ export const Timeline = TimelineDef.make({
         .attr('data-card', face.card.join('\n'))
         .attr('data-open-command', face.open?.command ?? '')
         .attr('data-open-input', face.open === null ? '' : JSON.stringify(face.open.input))
+        .attr('data-actions', face.actions.length === 0 ? undefined : JSON.stringify(face.actions))
         .attr('aria-label', MentionChips.describe(face))
         .children(
           h.span

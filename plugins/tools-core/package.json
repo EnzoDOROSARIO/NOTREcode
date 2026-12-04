@@ -10,6 +10,7 @@
     "./contracts": "./src/contracts.ts",
     "./fs": "./src/fs-plugin.ts",
     "./patch": "./src/patch.ts",
+    "./reveal": "./src/reveal.ts",
     "./sandbox-settings": "./src/sandbox-settings.ts",
     "./workspace": "./src/workspace.ts",
     "./notification": "./src/notification.ts",

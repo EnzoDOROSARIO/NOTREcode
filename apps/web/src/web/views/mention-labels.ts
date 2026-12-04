@@ -12,6 +12,7 @@ import { type MentionChip, type MentionSource, uiContributions } from '@maocode/
 import { AgentTones } from '@maocode/agents/agent-glyphs'
 import { Clock, Effect, type Schema } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
+import { onServerMachine } from '../viewer.ts'
 import { type MentionLabel, type MentionLabels, MentionChips } from './mention-chips.ts'
 import { MentionTemplating } from './mention-templates.ts'
 
@@ -20,7 +21,11 @@ const learned = new Map<string, MentionLabel>()
 /** The sources the page read once; `null` until a read answered. */
 let declared: ReadonlyArray<MentionSource> | null = null
 
-const plain: MentionLabel = { chip: false, found: false, label: '', prefix: '', icon: '', card: [], tone: null, open: null }
+const plain: MentionLabel = { chip: false, found: false, label: '', prefix: '', icon: '', card: [], tone: null, open: null, actions: [] }
+
+/** A card button's words on this page's system (Finder on a Mac), and whether a `local` one is offered here. */
+const onMac = /Mac/u.test(globalThis.navigator?.userAgent ?? '')
+const onThisMachine = onServerMachine(globalThis.location?.hostname ?? '')
 
 const sourcesRead = Effect.fn('mention sources read')(function* () {
   if (declared !== null) return declared
@@ -45,7 +50,7 @@ const labelOf = (input: {
 }) => {
   const chip = input.chip
   const base = { chip: true, prefix: chip.prefix ?? '', icon: input.source.icon ?? 'dots' }
-  if (input.row === null) return { ...base, found: false, label: '', card: [], tone: null, open: null } satisfies MentionLabel
+  if (input.row === null) return { ...base, found: false, label: '', card: [], tone: null, open: null, actions: [] } satisfies MentionLabel
   const over = { row: input.row, now: input.now, target: input.target }
   const tone = chip.tone === undefined ? undefined : MentionTemplating.fieldOf(input.row, chip.tone)
   return {
@@ -55,6 +60,13 @@ const labelOf = (input: {
     card: MentionTemplating.filled(chip.card, over),
     tone: chip.tone === undefined ? null : AgentTones.of({ handle: input.target, tone: typeof tone === 'number' ? tone : null }),
     open: chip.open === undefined ? null : { command: chip.open.command, input: withTarget(chip.open.input, input.target) },
+    actions: (chip.actions ?? [])
+      .filter(action => action.local !== true || onThisMachine)
+      .map(action => ({
+        label: (onMac ? action.macLabel : undefined) ?? action.label,
+        command: action.command,
+        input: withTarget(action.input, input.target),
+      })),
   } satisfies MentionLabel
 }
 

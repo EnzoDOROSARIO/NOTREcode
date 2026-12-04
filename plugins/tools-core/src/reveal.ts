@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
-import { ArtifactRevealRefused } from './contracts.ts'
+import { RevealRefused } from './contracts.ts'
 
 /** One file manager invocation: an absolute program and its arguments, never a shell line. */
 interface RevealCommand {
@@ -9,8 +9,9 @@ interface RevealCommand {
 }
 
 /**
- * Show in Finder (DSH's image menu, owner round 12): the file selected in the platform's file manager, or its folder
- * where the manager cannot select one (`xdg-open` on Linux opens whatever the desktop maps folders to).
+ * Show in Finder (DSH's image menu and file references, owner rounds 12 and 13): the file selected in the platform's
+ * file manager, or its folder where the manager cannot select one (`xdg-open` on Linux opens whatever the desktop maps
+ * folders to). `fs.reveal` and `artifacts.reveal` both open it through here.
  */
 export class Reveal {
   static readonly command = (options: { readonly platform: string; readonly file: string; readonly folder: string }): RevealCommand => {
@@ -19,13 +20,13 @@ export class Reveal {
     return { command: '/usr/bin/xdg-open', args: [options.folder] }
   }
 
-  /** Runs the command and waits for its exit; a missing program or a failed exit is a refusal that names the next step. */
-  static readonly run = Effect.fn('artifacts reveal open')(function* (spawner: ChildProcessSpawner.ChildProcessSpawner['Service'], command: RevealCommand) {
+  /** Runs the command and waits for its exit; a missing program or a failed exit is a `no-file-manager` refusal. */
+  static readonly run = Effect.fn('file manager open')(function* (spawner: ChildProcessSpawner.ChildProcessSpawner['Service'], command: RevealCommand) {
     const refused = (detail: string) =>
-      new ArtifactRevealRefused({
+      new RevealRefused({
         reason: 'no-file-manager',
         message: `${command.command} could not show the file: ${detail}`,
-        hint: 'Download the image instead, or open the folder that artifacts.get names yourself.',
+        hint: 'Open the folder yourself; the message names the program that failed.',
       })
     const code = yield* Effect.scoped(
       Effect.flatMap(

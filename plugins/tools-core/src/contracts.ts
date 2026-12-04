@@ -86,6 +86,13 @@ export class FsFailure extends Schema.TaggedError<FsFailure>()('FsFailure', {
   hint: Schema.String,
 }) {}
 
+/** Show in Finder cannot run: the caller is not this machine's own user, or no file manager answered. */
+export class RevealRefused extends Schema.TaggedError<RevealRefused>()('RevealRefused', {
+  reason: Schema.Literals(['remote-caller', 'no-file-manager']),
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
 export class ShellFailure extends Schema.TaggedError<ShellFailure>()('ShellFailure', {
   command: Schema.String,
   message: Schema.String,
@@ -250,6 +257,16 @@ export const fsMentions = defineOperation({
   error: GlobError,
 })
 
+export const fsReveal = defineOperation({
+  id: 'fs.reveal',
+  kind: 'mutation',
+  description:
+    "Show one workspace file or folder in the file manager of the machine maocode runs on (Finder on macOS, its folder on Linux, Explorer on Windows), as a file reference's Show in Finder does. Only the installation's own user may run it, and only for a path inside the workspace root; it opens a window on the server's screen and changes nothing. Runs only when the user asked.",
+  input: Schema.Struct({ path: RelativePath }),
+  output: Schema.Struct({ path: Schema.String.annotate({ description: 'The absolute path the file manager shows.' }) }),
+  error: Schema.Union([RevealRefused, PathOutsideWorkspace, FileNotFound, FsFailure]),
+})
+
 const GrepMatch = Schema.Struct({ path: Schema.String, line: LineNumber, text: Schema.String })
 
 export const fsGrep = defineOperation({
@@ -383,6 +400,7 @@ export const toolOperations = [
   fsGlob,
   fsGrep,
   fsMentions,
+  fsReveal,
   shellRun,
   shellEnvironment,
   shellOutput,

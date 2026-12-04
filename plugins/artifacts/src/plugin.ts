@@ -50,7 +50,7 @@ import { artifactLeftovers } from './leftovers.ts'
 import { ArtifactLocalSource, makeLocalSource } from './local-source.ts'
 import { modelsAttachments } from './model-attachments.ts'
 import { ArtifactsOptions, resolveOptions, type S3Options, s3TargetOf } from './options.ts'
-import { Reveal } from './reveal.ts'
+import { Reveal } from '@maocode/tools-core/reveal'
 import { s3ArtifactStore } from './s3-store.ts'
 import { isTextual, sniffMediaType } from './sniff.ts'
 import { loadSource } from './sources.ts'
@@ -596,7 +596,16 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                   message: 'this host runs no processes, so it cannot open a file manager',
                   hint: 'Download the image instead.',
                 })
-              yield* Reveal.run(spawner.value, Reveal.command({ platform: options.platform, file: file.value, folder: path.value.dirname(file.value) }))
+              yield* Reveal.run(spawner.value, Reveal.command({ platform: options.platform, file: file.value, folder: path.value.dirname(file.value) })).pipe(
+                Effect.mapError(
+                  refused =>
+                    new ArtifactRevealRefused({
+                      reason: 'no-file-manager',
+                      message: refused.message,
+                      hint: 'Download the image instead, or open the folder that artifacts.get names yourself.',
+                    }),
+                ),
+              )
               return { id: artifact.id, path: file.value }
             }).pipe(Effect.withSpan('artifacts reveal')),
         }),

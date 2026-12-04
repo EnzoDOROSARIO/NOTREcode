@@ -17,6 +17,9 @@ import { css } from '../design/css.ts'
 /** The page command a click on a reference runs, its input already filled with the reference's target. */
 const ChipOpen = Schema.Struct({ command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) })
 
+/** One button of a reference's card: its words and the page command it runs. */
+export const ChipAction = Schema.Struct({ label: Schema.String, command: Schema.String, input: Schema.Record(Schema.String, Schema.Json) })
+
 /** What a lookup learned about one reference. */
 export const MentionLabel = Schema.Struct({
   /** `false`: no plugin declares how this kind reads, so its token stays text. */
@@ -31,6 +34,8 @@ export const MentionLabel = Schema.Struct({
   /** An agent's identity slot (`AgentTones.of`), `null` for any other kind. */
   tone: Schema.NullOr(Schema.Number),
   open: Schema.NullOr(ChipOpen),
+  /** The card's buttons this page offers (Show in Finder only on the server's own machine). */
+  actions: Schema.Array(ChipAction),
 })
 export type MentionLabel = typeof MentionLabel.Type
 
@@ -55,6 +60,7 @@ export interface MentionFace {
   readonly card: ReadonlyArray<string>
   readonly state: FaceState
   readonly open: typeof ChipOpen.Type | null
+  readonly actions: ReadonlyArray<typeof ChipAction.Type>
 }
 
 const maskBase = {
@@ -141,7 +147,7 @@ const shortTarget = (target: string) => (target.length > 24 ? target.slice(0, 8)
 const faceOf = (mention: Mention, label: MentionLabel | undefined): MentionFace | null => {
   const base = { kind: mention.kind, target: mention.target }
   if (label === undefined)
-    return { ...base, label: shortTarget(mention.target), prefix: '', icon: iconMasks.dots, tone: '', card: [], state: 'pending', open: null }
+    return { ...base, label: shortTarget(mention.target), prefix: '', icon: iconMasks.dots, tone: '', card: [], state: 'pending', open: null, actions: [] }
   if (!label.chip) return null
   const state: FaceState = label.found ? 'known' : 'gone'
   const tone = state === 'known' && label.tone !== null ? (AgentTones.tiles[label.tone] ?? '') : ''
@@ -155,6 +161,7 @@ const faceOf = (mention: Mention, label: MentionLabel | undefined): MentionFace 
     card: label.card,
     state,
     open: state === 'known' ? label.open : null,
+    actions: state === 'known' ? label.actions : [],
   }
 }
 

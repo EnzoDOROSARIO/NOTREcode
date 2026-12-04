@@ -2,8 +2,10 @@ import { Option } from 'effect'
 
 const loopbackHostnames: ReadonlyArray<string> = ['127.0.0.1', 'localhost', '[::1]', '::1']
 
-export const remoteView = (options: { readonly served: boolean; readonly hostname: string }) =>
-  options.served && !loopbackHostnames.includes(options.hostname) && !options.hostname.endsWith('.localhost')
+/** The page's origin is this machine's loopback: a window Show in Finder opens on the server's screen is the reader's. */
+export const onServerMachine = (hostname: string) => loopbackHostnames.includes(hostname) || hostname.endsWith('.localhost')
+
+export const remoteView = (options: { readonly served: boolean; readonly hostname: string }) => options.served && !onServerMachine(options.hostname)
 
 /**
  * Who this page speaks for, once the transport answered: the served page's session participant, or the participant the

@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { type Invocation, withInvocation } from '@maocode/kernel'
 import { Effect, Exit } from 'effect'
 import { artifactsPut, artifactsReveal } from '../src/contracts.ts'
-import { Reveal } from '../src/reveal.ts'
+import { Reveal } from '@maocode/tools-core/reveal'
 import { alice, artifactsKernel, scratch } from './harness.ts'
 
 /**

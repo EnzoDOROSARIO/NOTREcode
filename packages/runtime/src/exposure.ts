@@ -437,6 +437,7 @@ export const adminOperations: ReadonlyArray<string> = [
   'vcs.abandon',
   // Opens the server's file manager: only the installation's own user, and only when the page asks for it.
   'artifacts.reveal',
+  'fs.reveal',
   // Opening a pull request publishes the workspace branch on the forge: a write on a remote repository, and one
   // everyone with repository access sees, so it stays with the owner like integrating.
   'thread.pullRequest.open',

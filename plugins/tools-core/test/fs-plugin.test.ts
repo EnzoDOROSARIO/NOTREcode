@@ -83,6 +83,7 @@ describe('toolsCoreFsPlugin', () => {
           './ui/tool-body': './src/ui/tool-body.ts',
           './ui/folder-ask': './src/ui/folder-ask.ts',
           './patch': './src/patch.ts',
+          './reveal': './src/reveal.ts',
           './sandbox-settings': './src/sandbox-settings.ts',
           './workspace': './src/workspace.ts',
         })

@@ -9,7 +9,7 @@ import type { ScriptedStep } from '@maocode/models'
 import { ModelsSettings } from '@maocode/models/settings'
 import { builtin, resolveSetting, RuntimeConfig, type BuiltinPlugin } from '@maocode/runtime'
 import { SessionsSettings } from '@maocode/sessions/contracts'
-import { ApprovalMode, approvalOperations, shellMutations } from '@maocode/tools-core/contracts'
+import { ApprovalMode, approvalOperations, shellMutations, toolOperations } from '@maocode/tools-core/contracts'
 import { SandboxOptions } from '@maocode/tools-core/sandbox-settings'
 import type { ShellJobs, Workspace } from '@maocode/tools-core'
 import { WatchtowerOptions, WeeklyOptions } from '@maocode/watchtower/options'
@@ -145,12 +145,23 @@ const toolsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
           }).setup
         }),
       })
-      return [
-        withSetupServices<never, Workspace | ShellJobs | PlatformServices>(
-          toolsCorePlugin({
+      // `fs.reveal` opens a file manager only for the installation's own identity, which the runtime's config names.
+      const tools = definePlugin({
+        id: 'tools-core',
+        version: '1.0.0',
+        operations: toolOperations,
+        setup: Effect.gen(function* () {
+          const runtime = yield* RuntimeConfig
+          return yield* toolsCorePlugin({
             ...(config.sandbox === undefined ? {} : { sandbox: config.sandbox }),
             ...(options.turnContext === true ? { turnContext: { project } } : {}),
-          }),
+            localParticipant: runtime.participant,
+          }).setup
+        }),
+      })
+      return [
+        withSetupServices<RuntimeConfig, Workspace | ShellJobs | PlatformServices>(
+          tools,
           Layer.mergeAll(Workspace.layer(project), ShellJobs.layer, options.platform),
         ),
         configApprovals,

@@ -181,6 +181,7 @@ const label = (over: Partial<MentionLabel>): MentionLabel => ({
   card: [],
   tone: null,
   open: null,
+  actions: [],
   ...over,
 })
 

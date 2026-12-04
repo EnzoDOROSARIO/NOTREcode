@@ -33,6 +33,7 @@ import { Starters } from '../../views/starters-mount.ts'
 import { RecentThread, remember } from '../../views/recent-threads.ts'
 import type { TimelineEvents } from '../../views/timeline-component.ts'
 import { type TimelineFacts, timelineChannels } from '../../views/timeline-facts.ts'
+import { onServerMachine } from '../../viewer.ts'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
 const Composer = Component.lazy('Composer', () => import('../../views/composer-component.ts').then(module => module.Composer))
@@ -64,7 +65,7 @@ const ImageAction = Schema.Literals(['copy', 'download', 'reveal'])
  * Show in Finder opens a window on the server's screen: offered only while this page is served by this machine (a
  * loopback address), and for a stored file (`artifact:`); `artifacts.reveal` refuses every other caller anyway.
  */
-const onThisMachine = ['localhost', '127.0.0.1', '[::1]'].includes(globalThis.location?.hostname ?? '')
+const onThisMachine = onServerMachine(globalThis.location?.hostname ?? '')
 const revealable = (uri: string) => onThisMachine && uri.startsWith('artifact:')
 
 /** What a message names (`inline-refs.ts`): read with the first gallery opened, so the page's entry carries none of it. */

@@ -23,6 +23,7 @@ const referenceNode = (span: MentionSpan, labels: MentionLabels): Node | null =>
   node.dataset.card = face.card.join('\n')
   node.dataset.openCommand = face.open?.command ?? ''
   node.dataset.openInput = face.open === null ? '' : JSON.stringify(face.open.input)
+  if (face.actions.length > 0) node.dataset.actions = JSON.stringify(face.actions)
   node.setAttribute('aria-label', MentionChips.describe(face))
   node.append(...MentionChips.faceNodes(face))
   return node

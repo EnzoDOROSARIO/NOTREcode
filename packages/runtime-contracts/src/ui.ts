@@ -170,6 +170,21 @@ const MentionChip = Schema.Struct({
   tone: Schema.optionalKey(FieldPath),
   /** The page command a click runs (`{target}` in its input: `page.thread.open`); without one a click pins the card. */
   open: Schema.optionalKey(Schema.Struct({ command: Schema.NonEmptyString, input: JsonObject })),
+  /**
+   * The hover card's buttons, each a page command (`{target}` in its input). `macLabel` is its words on macOS (Show in
+   * Finder); `local` offers it only while the page is on the server's own machine, where the window it opens appears.
+   */
+  actions: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        label: Schema.NonEmptyString,
+        macLabel: Schema.optionalKey(Schema.NonEmptyString),
+        command: Schema.NonEmptyString,
+        input: JsonObject,
+        local: Schema.optionalKey(Schema.Boolean),
+      }),
+    ),
+  ),
 })
 
 /**

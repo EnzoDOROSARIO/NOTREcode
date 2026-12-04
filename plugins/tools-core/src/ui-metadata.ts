@@ -1,4 +1,6 @@
+import { PageCommands } from '@maocode/runtime-contracts/page-commands'
 import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { Schema } from 'effect'
 
 /** Approval mode: one control per thread, read from the panel’s `threadId`, so two threads’ panels stay apart. */
 export const approvalModePanel = {
@@ -28,5 +30,22 @@ export const filesMentionSource = {
   list: 'paths',
   layout: 'paths',
   needsThread: true,
-  chip: { label: ['{target|name}'], card: ['{target}'] },
+  chip: {
+    label: ['{target|name}'],
+    card: ['{target}'],
+    actions: [{ label: 'Show in folder', macLabel: 'Show in Finder', command: 'page.toolscore.reveal', input: { path: '{target}' }, local: true }],
+  },
+} satisfies UiContribution
+
+/** A file reference's Show in Finder, as a typed page command: a person's choice, since a window opens on the server's screen. */
+export const revealPageCommand = {
+  _tag: 'PageCommand',
+  plugin: 'tools-core',
+  id: 'page.toolscore.reveal',
+  title: 'Show a file in Finder',
+  description:
+    "Show a workspace file or folder in the file manager of the machine maocode runs on (`fs.reveal`), as a file reference's Show in Finder does. Only on that machine; run only when the user asked.",
+  input: PageCommands.input(Schema.Struct({ path: Schema.NonEmptyString })),
+  authority: 'human',
+  run: { _tag: 'Operation', operation: 'fs.reveal', input: { path: '{input.path}' } },
 } satisfies UiContribution

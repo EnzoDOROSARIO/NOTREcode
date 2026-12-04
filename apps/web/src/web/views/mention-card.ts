@@ -8,11 +8,17 @@
  * One card per bound root, placed against the reference with the room the viewport leaves; Escape and a press anywhere
  * else close it. The references are found by their `data-mention-chip` attributes, so a sent message and the composer
  * bind the same way.
+ *
+ * A kind may declare buttons under the lines (`MentionChip.actions`: a file's Show in Finder, as VS Code's Reveal in
+ * Finder and DSH's image menu): a click pins the card and moves the focus to its first button, so the keyboard reaches
+ * it; Escape closes the card and hands the focus back to the reference.
  */
 import { Effect, Option, Schema } from 'effect'
 import { css } from '../design/css.ts'
+import { buttonClasses } from '../ui/button-classes.ts'
 import type { PaletteCommand } from '../ui-control/palette-command.ts'
 import { composerRequest } from './composer-requests.ts'
+import { ChipAction } from './mention-chips.ts'
 
 const styles = {
   card: css.class({
@@ -39,7 +45,13 @@ const styles = {
   head: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, fontWeight: 'medium', color: 'fg' }),
   line: css.class({ margin: 0, color: 'fg-muted' }),
   gone: css.class({ margin: 0, color: 'danger-ink' }),
+  actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 0.5, marginTop: 0.5, marginInline: -1 }),
 }
+
+const decodeActions = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(ChipAction)))
+
+/** The card's buttons for a reference, from its `data-actions`: each runs its page command and closes the card. */
+const actionsOf = (chip: HTMLElement) => Option.getOrElse(decodeActions(chip.dataset.actions ?? '[]'), () => [])
 
 /** How long a pointer rests on a reference before its card shows, and lingers off it before the card goes. */
 const showDelay = 350
@@ -60,10 +72,24 @@ const cardNodes = (chip: HTMLElement): ReadonlyArray<Node> => {
     node.textContent = text
     return node
   }
+  const actions = actionsOf(chip)
+  const row = document.createElement('div')
+  row.className = styles.actions
+  row.dataset.part = 'mention-card-actions'
+  for (const action of actions) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = buttonClasses.ghost
+    button.textContent = action.label
+    button.dataset.cardCommand = action.command
+    button.dataset.cardInput = JSON.stringify(action.input)
+    row.append(button)
+  }
   return [
     head,
     ...lines.map(line => paragraph(line, styles.line)),
     ...(chip.dataset.state === 'gone' ? [paragraph('Not found: it was removed, or this installation cannot read it.', styles.gone)] : []),
+    ...(actions.length === 0 ? [] : [row]),
   ]
 }
 
@@ -110,6 +136,8 @@ export const bindMentionCards = Effect.fn('mention cards bind')(function* (input
       shownFor?.removeAttribute('aria-describedby')
       shownFor = chip
       card.replaceChildren(...cardNodes(chip))
+      // A card with buttons is something to act in, not a description to read.
+      card.setAttribute('role', card.querySelector('[data-card-command]') === null ? 'tooltip' : 'dialog')
     }
     card.id = `${chip.id === '' ? 'mention' : chip.id}-card`
     chip.setAttribute('aria-describedby', card.id)
@@ -159,10 +187,25 @@ export const bindMentionCards = Effect.fn('mention cards bind')(function* (input
       return
     }
     if (pinned && shownFor === chip) hide()
-    else show(chip, true)
+    else {
+      show(chip, true)
+      card.querySelector<HTMLElement>('[data-card-command]')?.focus()
+    }
+  }
+  const onCardClick = (event: MouseEvent) => {
+    const button = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-card-command]') : null
+    if (button === null) return
+    const command = { id: button.dataset.cardCommand ?? '', input: Option.getOrElse(decodeInput(button.dataset.cardInput ?? '{}'), () => ({})) }
+    // The focus goes back to the reference first: its focus would show the card again after it closed.
+    shownFor?.focus()
+    hide()
+    composerRequest({ _tag: 'RunPage', command })
   }
   const onKey = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && shownFor !== null) hide()
+    if (event.key !== 'Escape' || shownFor === null) return
+    // From a card button, the focus goes back to the reference first (its focus would show the card again after it closed).
+    if (card.contains(document.activeElement)) shownFor.focus()
+    hide()
   }
   const onOutside = (event: PointerEvent) => {
     if (shownFor === null || !(event.target instanceof Node) || card.contains(event.target) || chipOf(event.target) !== null) return
@@ -179,6 +222,7 @@ export const bindMentionCards = Effect.fn('mention cards bind')(function* (input
   root.addEventListener('click', onClick)
   card.addEventListener('pointerover', onCardOver)
   card.addEventListener('pointerout', onCardOut)
+  card.addEventListener('click', onCardClick)
   globalThis.document.addEventListener('keydown', onKey)
   globalThis.document.addEventListener('pointerdown', onOutside, true)
   globalThis.addEventListener('scroll', onMoved, true)
