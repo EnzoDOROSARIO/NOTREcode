@@ -143,9 +143,12 @@ const operationChoices = (traces: ReadonlyArray<TraceSummary>, chosen: string): 
 const filteredTraces = (traces: ReadonlyArray<TraceSummary>, status: TraceStatus, operation: string): ReadonlyArray<TraceSummary> =>
   traces.filter(trace => (status === 'all' || trace.errors > 0) && (operation === '' || trace.operationId === operation))
 
-/** The newest traces; a missing `traces.list` means the tracing plugin is off. */
+/**
+ * The newest traces; a missing `traces.list` means the tracing plugin is off. Opening Settings alone stores about 50
+ * traces of the page's own reads, so a window of 50 buried the turn traced just before it.
+ */
 const listTraces = (client: Context.Service.Shape<typeof KernelClient>) =>
-  client.invoke(tracesList, { limit: 50 }).pipe(
+  client.invoke(tracesList, { limit: 200 }).pipe(
     Effect.map(result => TracesMessage.Loaded({ traces: result.traces })),
     // The server reports an operation no loaded plugin serves like an unexposed one (so callers cannot probe): tracing is off.
     Effect.catch(error => {
