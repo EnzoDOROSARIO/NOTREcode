@@ -4,7 +4,7 @@ import { css } from '../design/css.ts'
 
 /**
  * DSH's tooltip on an icon button (owner round 4, r4-img4): a small dark bubble beside the control, after a short hover
- * or on keyboard focus. One for the whole page: any element with `data-tip="<words>"` gets it, beside it on the side
+ * (`tipDelay`) or on keyboard focus. One for the whole page: any element with `data-tip="<words>"` gets it, beside it on the side
  * `data-tip-side` names (`right`, `left`, `top`, `bottom`; `top` by default). The bubble is a manual popover, so it sits
  * in the top layer above every pane and is never clipped by a scroll box. The control keeps its own `aria-label`; the
  * bubble only shows it to a pointer. A long text wraps, so a cut line's tip reads whole; `data-tip-when="cut"` shows it
@@ -12,8 +12,14 @@ import { css } from '../design/css.ts'
  * pointer or the focus shows its new words at once (GitHub's and DSH's copy buttons): a press on Copy reads "Copied".
  */
 
-/** DSH's delay before a hover tip shows; focus shows it at once. */
-const hoverDelay = 400
+/**
+ * DSH's (Radix's TooltipProvider) and Linear's timing: the first hover tip after a short rest, the next one at once while
+ * the pointer moves between tipped controls (`skipWindow` after the last tip hid). Focus shows a tip at once.
+ */
+const tipTiming = { first: 300, skipWindow: 400 }
+
+export const tipDelay = (input: { readonly now: number; readonly lastHiddenAt: number | null }) =>
+  input.lastHiddenAt !== null && input.now - input.lastHiddenAt <= tipTiming.skipWindow ? 0 : tipTiming.first
 
 /** The gap between the control and the bubble, and to the window's edge. */
 const gap = 6
@@ -72,8 +78,11 @@ export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) 
         let shownFor: Element | null = null
         /** The tipped element under the pointer, kept across a press (which hides the bubble but not the hover). */
         let hovered: HTMLElement | null = null
+        /** When the last shown tip hid: a tip asked for soon after shows at once. */
+        let lastHiddenAt: number | null = null
         const hide = () => {
           globalThis.clearTimeout(timer)
+          if (shownFor !== null) lastHiddenAt = globalThis.performance.now()
           shownFor = null
           if (tip.matches(':popover-open')) tip.hidePopover()
         }
@@ -94,7 +103,9 @@ export const Tips = Mount.makeStream('ShellTips', { args: {} }, (host: Element) 
           if (target === shownFor) return
           hide()
           if (target === null) return
-          timer = globalThis.setTimeout(() => show(target), hoverDelay)
+          const delay = tipDelay({ now: globalThis.performance.now(), lastHiddenAt })
+          if (delay === 0) show(target)
+          else timer = globalThis.setTimeout(() => show(target), delay)
         }
         const onFocus = (event: Event) => {
           const target = targetOf(event)
