@@ -31,7 +31,9 @@ phase". Written so any model can pick a slice and execute it without this conver
 | PP7 | Auth as plugins: maocode works with no sign-in (`web-auth`) | ○ | — |
 | PP8 | Threads UI owned by the threads plugin, staged (a) list + new-thread page, (b) `thread-ui` | ○ | (b) after (a) |
 | PP9 | Narrow-dock quality pass for every panel | ○ | PP5 |
-| PP10 | Browser tests red on main | ○ | — |
+| PP10 | Browser tests red on main | ○ (dsh executor running) | — |
+| PP11 | Inline HTML cards in the transcript and HTML previews in agent questions, plus the nudge that makes agents use them | ○ | — |
+| PP12 | Composer ↑ recalls earlier messages (per-thread history) | ○ | — |
 
 ### PP1 — drag from anywhere (r14-img1, img2, img3)
 
@@ -122,4 +124,27 @@ Each fails on main@origin; reproduce on cachyos (`briefs/remote-test.sh`), find 
 fix the cause, keep the test's intent: `shell-docks.system` and `touch-dock.system` expect 3 rail items (main draws 4:
 find the fourth and decide); `thread-header.system` on phone (title 194 px, wants ≥ 200); `dock-tab-reveal.system`'s
 phone close step (focus after closing a tab).
+
+### PP11 — inline HTML cards and HTML previews in questions (owner 2026-12-04: "both HUGE")
+
+From `dsh-gap-2026-12-04.md` rows 6 and 7 (DSH's `html_render` / `html_preview` tools and question previews).
+1. An agent tool (owner plugin: artifacts or a new `html-cards` plugin) that publishes a self-contained HTML page as a
+   card in the timeline: sandboxed iframe (no network, no same-origin; reuse the sandboxed frame mermaid uses), theme CSS
+   variables injected, resizable, expand to full screen, open in a new tab, copy HTML; size cap; stored through
+   `artifacts.put` so it survives reloads and appears in Deliverables.
+2. Agent questions (the questions card) accept an HTML preview per option rendered the same way.
+3. The nudge: the tool's description says when to use it (charts, mockups, tables, diagrams: show, don't tell), and the
+   agent-loop default instructions / a skill mention it, as DSH does; check what maocode's default prompt already says.
+4. Tests: op tests (size cap, sandbox attributes), scene test of the card, browser test (scripted turn calls the tool;
+   the card draws; the frame has no network), desktop + phone screenshots.
+
+### PP12 — ↑ recalls earlier messages
+
+In the composer (`apps/web/src/web/views/composer-editor.ts`), ↑ on an empty draft (or with the caret on the first line
+and no change since recall) fills the previous message you sent in this thread; repeated ↑ walks back, ↓ walks forward to
+the draft you had. Like a shell / Slack's "edit last" but as recall, not edit. Per thread, from the thread's own user
+messages (no new storage). Mentions recalled as references. Scene test + one browser test.
+
+Owner answers 2026-12-04: DROPPED the DSH gap row "edit an earlier prompt and re-run" (rewind; not wanted). Tool search
+already exists (agent-loop `deferredTools` + `tools.search`: a small always-on set, plugins' exposed tools found on demand).
 
