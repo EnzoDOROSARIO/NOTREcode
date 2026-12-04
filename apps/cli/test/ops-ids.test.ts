@@ -232,6 +232,7 @@ pairing.requests
 pairing.watch
 plugins.allowNetwork
 plugins.anatomy
+plugins.asset
 plugins.configure
 plugins.conformance
 plugins.create

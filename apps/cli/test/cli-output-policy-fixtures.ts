@@ -148,6 +148,10 @@ const designRows = {
     raw: 'catalog',
     why: 'The options the active composition sets for one operation, each with the layer that set it: read by plugins, not people.',
   },
+  'plugins.asset': {
+    raw: 'document',
+    why: 'One declared screenshot as a data URI the Plugins page draws: the bytes are the answer, and a table would drop them.',
+  },
   'threads.export': {
     raw: 'document',
     why: 'The versioned JSON document `mao threads import` accepts; a table would break the round trip the command exists for.',

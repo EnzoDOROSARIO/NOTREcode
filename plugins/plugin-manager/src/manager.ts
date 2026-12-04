@@ -14,6 +14,7 @@ import {
 } from '@maocode/runtime'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { Config, Effect, FileSystem, Option, Path, Ref, Schema, SchemaIssue } from 'effect'
+import { Base64 } from 'effect/encoding'
 import {
   type ConfigIssue,
   type ConfigScope,
@@ -25,6 +26,7 @@ import {
   type Lockfile,
   type OnboardingStepStatus,
   type PluginAnatomy,
+  type PluginAsset,
   type PluginImpact,
   type PluginSource,
   PluginConfigInvalid,
@@ -598,6 +600,47 @@ export const makeManager = (options: ManagerOptions) =>
         return result
       })
 
+    /** The largest screenshot `plugins.asset` reads: a 2000×1250 PNG is well under it. */
+    const assetBytes = 2 * 1024 * 1024
+    const mediaTypes = { png: 'image/png', webp: 'image/webp', jpg: 'image/jpeg', jpeg: 'image/jpeg' } as const
+
+    /**
+     * One declared screenshot of an installed plugin: the file must be listed in its manifest exactly as asked, and its
+     * real path, links followed, must stay inside the plugin's content directory.
+     */
+    const asset = (input: { readonly id: string; readonly file: string }) =>
+      Effect.gen(function* () {
+        const collected = yield* collect
+        const known = yield* find(collected, input.id)
+        const declared = (known.manifest.screenshots ?? []).some(each => each.file === input.file)
+        if (!declared)
+          return yield* Store.failed(
+            `${input.file} is not a screenshot ${known.id} declares`,
+            `Ask for one of the files \`mao plugins info ${known.id} --json\` lists under its manifest's screenshots.`,
+          )
+        if (known.lock === undefined)
+          return yield* Store.failed(
+            `${known.id} is ${known.kind === 'builtin' ? 'a built-in' : 'a plugin file'}: only an installed plugin's screenshots are served`,
+            `Its Overview draws its generated anatomy instead: mao plugins anatomy ${known.id}.`,
+          )
+        const root = yield* fs.realPath(contentRoot(known.id, known.lock))
+        const real = yield* fs.realPath(path.join(root, input.file))
+        if (!real.startsWith(`${root}${path.sep}`))
+          return yield* Store.failed(
+            `${input.file} of ${known.id} leads outside its package`,
+            `Reinstall the plugin from its source (mao plugins update ${known.id}); a screenshot must be a file inside the package.`,
+          )
+        const extension = real.slice(real.lastIndexOf('.') + 1).toLowerCase()
+        const mediaType = extension === 'png' || extension === 'webp' || extension === 'jpg' || extension === 'jpeg' ? mediaTypes[extension] : undefined
+        if (mediaType === undefined) return yield* Store.failed(`${input.file} of ${known.id} is not a PNG, WebP or JPEG image`, 'Declare an image file.')
+        const info = yield* fs.stat(real)
+        if (Number(info.size) > assetBytes)
+          return yield* Store.failed(`${input.file} of ${known.id} is over 2 MB`, 'Ask its author for a smaller screenshot (2000×1250 PNG fits).')
+        const bytes = yield* fs.readFile(real)
+        const result: PluginAsset = { id: known.id, file: input.file, mediaType, base64: Base64.encode(bytes), size: bytes.length }
+        return result
+      })
+
     const readScopeFile = (file: string | null) => (file === null ? Effect.succeedNone : Store.readJsonObject(file))
 
     const info = (input: { readonly id: string }) =>
@@ -628,6 +671,7 @@ export const makeManager = (options: ManagerOptions) =>
           ],
           lock: known.lock ?? null,
           steps,
+          gallery: known.manifest.screenshots ?? [],
         }
         return detail
       })
@@ -1303,6 +1347,7 @@ export const makeManager = (options: ManagerOptions) =>
       info,
       anatomy,
       impact,
+      asset,
       install,
       update,
       sync,

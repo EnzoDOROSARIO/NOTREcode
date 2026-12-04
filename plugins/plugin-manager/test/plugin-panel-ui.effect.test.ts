@@ -6,7 +6,7 @@ import { MermaidDiagram, MermaidDocument } from '@maocode/web-plugin/diagram-fra
 import { Effect } from 'effect'
 import type { PluginAnatomy, PluginDetail } from '../src/contracts.ts'
 import { AnatomyCard } from '../src/ui/anatomy-card.ts'
-import { LoadPlugin, PluginPanelMessage, PluginPanelNoDeps } from '../src/ui/plugin.ts'
+import { LoadPlugin, LoadShot, PluginPanelMessage, PluginPanelNoDeps } from '../src/ui/plugin.ts'
 
 const detail = (id: string, extra: Partial<PluginDetail> = {}): PluginDetail => ({
   id,
@@ -34,6 +34,7 @@ const detail = (id: string, extra: Partial<PluginDetail> = {}): PluginDetail => 
   requires: [],
   lock: null,
   steps: [],
+  gallery: [],
   ...extra,
 })
 
@@ -158,4 +159,32 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
       'plugin --> reach0["observe · runs.start"]',
     )
   })
+
+  it.effect('a plugin with screenshots shows them in a carousel instead of the anatomy (Raycast Store)', () =>
+    Effect.gen(function* () {
+      const gallery = [
+        { file: 'artifacts/greeter-desktop-1.png', caption: 'The greeting', surface: 'desktop' as const },
+        { file: 'artifacts/greeter-desktop-2.png', caption: 'Its settings', surface: 'desktop' as const },
+      ]
+      const s = yield* HtmlScene.make(PluginPanelNoDeps, {})
+      s.resolve(
+        LoadPlugin,
+        PluginPanelMessage.Loaded({ detail: detail('greeter', { kind: 'installed', screenshots: 2, gallery }), anatomy: anatomy('greeter') }),
+      )
+        .emitted(IslandEvents.TitleChanged({ title: 'greeter' }))
+        .expectExact(LoadShot.make({ id: 'greeter', file: 'artifacts/greeter-desktop-1.png' }))
+        .resolve(LoadShot, PluginPanelMessage.ShotLoaded({ file: 'artifacts/greeter-desktop-1.png', src: 'data:image/png;base64,AAAA' }))
+        .expect(Locator.attr('id', 'plugin-shot-caption'))
+        .toHaveText('The greeting · 1 of 2')
+        .expect(Locator.attr('id', 'plugin-anatomy'))
+        .toBeAbsent()
+        .click(Locator.attr('id', 'plugin-shot-next'))
+        .expectExact(LoadShot.make({ id: 'greeter', file: 'artifacts/greeter-desktop-2.png' }))
+        .resolve(LoadShot, PluginPanelMessage.ShotLoaded({ file: 'artifacts/greeter-desktop-2.png', src: 'data:image/png;base64,BBBB' }))
+        .expect(Locator.attr('id', 'plugin-shot-caption'))
+        .toHaveText('Its settings · 2 of 2')
+        .expect(Locator.attr('id', 'plugin-shot'))
+        .toHaveAttribute('src', 'data:image/png;base64,BBBB')
+    }),
+  )
 })

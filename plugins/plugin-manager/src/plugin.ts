@@ -25,6 +25,7 @@ import {
   pluginsEnable,
   pluginsInfo,
   pluginsAnatomy,
+  pluginsAsset,
   pluginsImpact,
   pluginsAllowNetwork,
   pluginsConformance,
@@ -67,10 +68,12 @@ const normalize = (error: { readonly message: string; readonly hint?: unknown })
 const exposures = exposeTools({
   name: managerId,
   entries: [
-    ...[pluginsList, pluginsInfo, pluginsPermissions, packsPreview, packsExport, presetsPreview, presetsInstallPreview, onboardingStatus].map(operation => ({
-      _tag: 'Tool' as const,
-      operation: operation.id,
-    })),
+    ...[pluginsList, pluginsInfo, pluginsAsset, pluginsPermissions, packsPreview, packsExport, presetsPreview, presetsInstallPreview, onboardingStatus].map(
+      operation => ({
+        _tag: 'Tool' as const,
+        operation: operation.id,
+      }),
+    ),
     {
       _tag: 'Tool' as const,
       operation: pluginsAnatomy.id,
@@ -325,6 +328,7 @@ export const makePluginManagerPlugin = (options: {
         contribute(pluginsInfo).impl({ name: 'manager', run: input => run(manager.info(input)) }),
         contribute(pluginsAnatomy).impl({ name: 'manager', run: input => run(manager.anatomy(input)) }),
         contribute(pluginsImpact).impl({ name: 'manager', run: input => run(manager.impact(input)) }),
+        contribute(pluginsAsset).impl({ name: 'manager', run: input => run(manager.asset(input)) }),
         contribute(pluginsPermissions).impl({ name: 'manager', run: input => run(manager.permissions(input)) }),
         contribute(pluginsInstall).impl({ name: 'manager', run: input => run(manager.install(input)) }),
         contribute(pluginsUpdate).impl({ name: 'manager', run: input => run(manager.update(input)) }),

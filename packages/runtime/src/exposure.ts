@@ -92,6 +92,7 @@ export const clientOperations: ReadonlyArray<string> = [
   'plugins.info',
   'plugins.anatomy',
   'plugins.impact',
+  'plugins.asset',
   'packs.list',
   'packs.preview',
   'packs.export',

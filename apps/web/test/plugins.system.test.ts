@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { click, fill, openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
+import { click, fill, openSession, openSettings, platform, pressKey, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 
 const viewports: ReadonlyArray<Viewport> = [
   { name: 'desktop', width: 1280, height: 800 },
@@ -16,6 +16,10 @@ const writeGreeter = (directory: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     yield* fs.makeDirectory(path.join(directory, 'src'), { recursive: true })
+    yield* fs.makeDirectory(path.join(directory, 'artifacts'), { recursive: true })
+    const artifacts = path.join(import.meta.dirname, '..', 'artifacts')
+    yield* fs.copyFile(path.join(artifacts, 'plugins-desktop-07-anatomy.png'), path.join(directory, 'artifacts', 'greeter-desktop-1.png'))
+    yield* fs.copyFile(path.join(artifacts, 'plugins-phone-07-anatomy.png'), path.join(directory, 'artifacts', 'greeter-phone-1.png'))
     yield* fs.writeFileString(
       path.join(directory, 'maocode.plugin.json'),
       JSON.stringify({
@@ -26,6 +30,11 @@ const writeGreeter = (directory: string) =>
         entry: 'src/greeter.ts',
         config: 'configSchema',
         capabilities: { operations: ['greet.say'] },
+        // Two of this suite's own screenshots stand in for the plugin's: the carousel shows what the manifest declares.
+        screenshots: [
+          { file: 'artifacts/greeter-desktop-1.png', caption: 'The anatomy of a plugin', surface: 'desktop' },
+          { file: 'artifacts/greeter-phone-1.png', caption: 'The same on a phone', surface: 'phone' },
+        ],
         onboarding: [
           {
             id: 'greeting',
@@ -142,11 +151,44 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* seeText(page, '#plugin-notice', 'plugins.installed.greeter.config = {"greeting":"hey","loud":true}')
             yield* shoot('05-configured')
 
+            // Its own screenshots, served by plugins.asset, in the plugin panel's carousel (Raycast Store).
+            yield* Effect.promise(() => page.locator('#plugin-open-panel').click())
+            yield* Effect.promise(() => page.keyboard.press('Escape'))
+            yield* seeText(page, '#plugin-shot-caption', 'The anatomy of a plugin · 1 of 1')
+            yield* seeAttached(page, '#plugin-shot[src^="data:image/png;base64,"]')
+            yield* shoot('09-screenshots')
+            // Back to Settings by its key (G S): the plugin panel's own Settings tab shares the rail button's name.
+            yield* pressKey(page, 'g')
+            yield* pressKey(page, 's')
+            yield* Effect.promise(() => page.getByRole('dialog').waitFor())
+            yield* settingsTab(page, 'Plugins')
+            yield* Effect.promise(() => page.locator('#plugin-list button[aria-label="Greeter details"]').click())
+            yield* seeText(page, '#plugin-sheet-title', 'Greeter')
+
             yield* click(page, 'button', 'Remove plugin')
             yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
             yield* seeText(page, '#plugin-notice', 'Removed greeter')
             yield* Effect.promise(() => page.locator('#plugin-list li[data-plugin="greeter"]').waitFor({ state: 'detached', timeout: 0 }))
 
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'no page errors')
+        }),
+      // One dev process (runtime + SQLite + Vite), one Chromium, and two plugin installs; every wait is a DOM signal, so
+      // this deadline only bounds a hung run.
+      60_000,
+    )
+
+    it.effect(
+      'a plugin opens as a panel: generated tabs, the anatomy card and its diagram',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession('[]')
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            const shoot = (name: string) => paths.shoot(page, `plugins-${viewport.name}-${name}.png`)
+            yield* openSettings(page, viewport)
+            yield* settingsTab(page, 'Plugins')
             // A plugin opens as a dock panel of its own (VS Code's extension editor), its tabs generated from its anatomy.
             yield* Effect.promise(() => page.locator('#plugin-list li[data-plugin="inbox"] button[aria-label="inbox details"]').click())
             yield* Effect.promise(() => page.locator('#plugin-open-panel').click())
@@ -163,12 +205,12 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* seeAttached(page, '#plugin-anatomy iframe[data-anatomy-mermaid]')
             yield* Effect.promise(() => page.frameLocator('#plugin-anatomy iframe').locator('svg').waitFor({ timeout: 0 }))
             yield* shoot('08-anatomy-diagram')
+
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),
-      // One dev process (runtime + SQLite + Vite), one Chromium, and two plugin installs; every wait is a DOM signal, so
-      // this deadline only bounds a hung run.
+      // One dev process and one Chromium; every wait is a DOM signal, so this deadline only bounds a hung run.
       60_000,
     )
   })

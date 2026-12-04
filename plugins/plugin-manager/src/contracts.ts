@@ -4,7 +4,7 @@ import { ServerConfig } from '@maocode/mcp/contracts'
 import { PromptContent } from '@maocode/prompt-stash/contracts'
 import { SkillFiles, SkillName } from '@maocode/skills/contracts'
 import { TriggerSpec } from '@maocode/triggers/contracts'
-import { PluginPlacement } from '@maocode/runtime/schemas'
+import { PluginPlacement, PluginScreenshot } from '@maocode/runtime/schemas'
 import { SettingsCategory } from '@maocode/runtime-contracts/settings-category'
 import { Schema } from 'effect'
 
@@ -185,6 +185,8 @@ export const PluginDetail = Schema.Struct({
   requires: Schema.Array(Schema.String),
   lock: Schema.NullOr(LockEntry),
   steps: Schema.Array(OnboardingStepStatus),
+  /** The screenshots its manifest declares, in order: `plugins.asset` serves each file. */
+  gallery: Schema.Array(PluginScreenshot),
 })
 export type PluginDetail = typeof PluginDetail.Type
 
@@ -427,6 +429,29 @@ export const pluginsImpact = defineOperation({
     'What turning one plugin off would do, before anything changes: the plugins that go off with it, the ones that lose a feature, and the UI that disappears. `plugins.disable` with `withDependents: true` turns the listed plugins off together.',
   input: Schema.Struct({ id: Schema.String.annotate({ description: 'The plugin id, as `plugins.list` shows it.' }) }),
   output: PluginImpact,
+  error: PluginManagerError,
+})
+
+export const PluginAsset = Schema.Struct({
+  id: Schema.String,
+  file: Schema.String,
+  mediaType: Schema.Literals(['image/png', 'image/webp', 'image/jpeg']),
+  /** The file's bytes, base64: at most 2 MB of them. */
+  base64: Schema.String,
+  size: Schema.Number,
+})
+export type PluginAsset = typeof PluginAsset.Type
+
+export const pluginsAsset = defineOperation({
+  id: 'plugins.asset',
+  kind: 'query',
+  description:
+    "One screenshot a plugin's manifest declares (`screenshots[].file`), read from its installed package: never a path the manifest does not list, never a file a link takes outside the package, at most 2 MB.",
+  input: Schema.Struct({
+    id: Schema.String.annotate({ description: 'The plugin id, as `plugins.list` shows it.' }),
+    file: Schema.String.annotate({ description: 'A file its manifest declares under `screenshots`, as written there.' }),
+  }),
+  output: PluginAsset,
   error: PluginManagerError,
 })
 
@@ -1182,6 +1207,7 @@ export const operations = [
   pluginsList,
   pluginsAnatomy,
   pluginsImpact,
+  pluginsAsset,
   pluginsPermissions,
   pluginsInfo,
   pluginsInstall,

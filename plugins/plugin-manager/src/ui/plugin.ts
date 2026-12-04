@@ -11,7 +11,7 @@ import { describeError } from '@maocode/web-plugin/errors'
 import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
 import { settingsCategoryTitles } from '@maocode/runtime-contracts/settings-category'
 import { Effect, Schema } from 'effect'
-import { PluginAnatomy, PluginDetail, pluginsAnatomy, pluginsInfo } from '../contracts.ts'
+import { PluginAnatomy, PluginDetail, pluginsAnatomy, pluginsAsset, pluginsInfo } from '../contracts.ts'
 import { type AnatomyColumn, AnatomyCard } from './anatomy-card.ts'
 
 /**
@@ -34,6 +34,12 @@ export const PluginPanelMessage = UiSchema.TaggedEnum({
   ToggledDiagram: {},
   /** A folded group of the Anatomy card opened, or closed again. */
   ToggledGroup: { group: Schema.String },
+  /** One screenshot's bytes arrived, as a `data:` URL the frame shows. */
+  ShotLoaded: { file: Schema.String, src: Schema.String },
+  /** The carousel's previous or next screenshot (its buttons, or the arrow keys on it). */
+  ChoseShot: { step: Schema.Literals([-1, 1]) },
+  /** The carousel's desktop / phone switch, when the plugin has both. */
+  ChoseSurface: { surface: Schema.Literals(['desktop', 'phone']) },
 })
 export type PluginPanelMessage = typeof PluginPanelMessage.Type
 
@@ -60,6 +66,26 @@ export class LoadPlugin extends Command.Service<LoadPlugin>()('plugin-panel/Load
   )
 }
 
+/** One declared screenshot, read through `plugins.asset` (never a path the page builds). */
+export class LoadShot extends Command.Service<LoadShot>()('plugin-panel/LoadShot', {
+  args: { id: Schema.String, file: Schema.String },
+  success: PluginPanelMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id, file }: { readonly id: string; readonly file: string }) =>
+        client.invoke(pluginsAsset, { id, file }).pipe(
+          Effect.match({
+            onSuccess: asset => PluginPanelMessage.ShotLoaded({ file, src: `data:${asset.mediaType};base64,${asset.base64}` }),
+            onFailure: error => PluginPanelMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
 const PluginPanelModel = Schema.Struct({
   tab: PluginTab,
   detail: Schema.NullOr(PluginDetail),
@@ -68,6 +94,11 @@ const PluginPanelModel = Schema.Struct({
   diagram: Schema.Boolean,
   /** The folded groups a person opened. */
   opened: Schema.Array(Schema.String),
+  surface: Schema.Literals(['desktop', 'phone']),
+  /** The screenshot shown, by its place among the surface's. */
+  shot: Schema.Number,
+  /** The screenshots read so far, by file. */
+  shots: Schema.Record(Schema.String, Schema.String),
 })
 type PluginPanelModel = typeof PluginPanelModel.Type
 
@@ -155,6 +186,21 @@ const styles = {
     overflowWrap: 'anywhere',
   }),
   cardHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }),
+  // Raycast's fixed 16:10 frame: a screenshot never moves the page when the next one loads.
+  frame: css.class({
+    display: 'block',
+    width: '100%',
+    aspectRatio: '16 / 10',
+    objectFit: 'contain',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-muted',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+  }),
+  phoneFrame: css.class({ aspectRatio: '390 / 844', maxHeight: '520px', marginInline: 'auto' }),
+  shotBar: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }),
   diagram: css.class({ display: 'block', width: '100%', height: '360px', borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg' }),
   body: css.class({ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }),
 }
@@ -240,6 +286,71 @@ const anatomyView = PluginPanelDef.fragment((h, model: PluginPanelModel, anatomy
     )
 })
 
+/** The surface's screenshots, in declared order. */
+const shotsOf = (detail: PluginDetail, surface: 'desktop' | 'phone') => detail.gallery.filter(each => each.surface === surface)
+
+/** The surface a plugin's screenshots open on: desktop when it has any. */
+const firstSurface = (detail: PluginDetail) => (detail.gallery.some(each => each.surface === 'desktop') ? 'desktop' : 'phone')
+
+/** The plugin's own screenshots (Raycast Store): one at a time in a fixed frame, its caption, arrows and the surface. */
+const carouselView = PluginPanelDef.fragment((h, model: PluginPanelModel, detail: PluginDetail) => {
+  const shots = shotsOf(detail, model.surface)
+  const shown = shots[model.shot]
+  const src = shown === undefined ? undefined : model.shots[shown.file]
+  const surfaces = new Set(detail.gallery.map(each => each.surface))
+  return h.section
+    .attr('id', 'plugin-shots')
+    .class(styles.section)
+    .children(
+      surfaces.size > 1
+        ? PanelParts.segmented(h, {
+            label: 'Screenshots of',
+            value: model.surface,
+            options: [
+              { value: 'desktop', label: 'Desktop' },
+              { value: 'phone', label: 'Phone' },
+            ],
+            onPick: value => PluginPanelMessage.ChoseSurface({ surface: value === 'phone' ? 'phone' : 'desktop' }),
+            marker: 'data-shot-surface',
+          })
+        : null,
+      src === undefined
+        ? h.div.class(model.surface === 'phone' ? `${styles.frame} ${styles.phoneFrame}` : styles.frame).attr('aria-busy', 'true')
+        : h.img
+            .attr('id', 'plugin-shot')
+            .attr('src', src)
+            .attr('alt', shown?.caption ?? '')
+            .attr('tabindex', '0')
+            .class(model.surface === 'phone' ? `${styles.frame} ${styles.phoneFrame}` : styles.frame)
+            .on('keydown', ({ key }) =>
+              key === 'ArrowLeft' ? PluginPanelMessage.ChoseShot({ step: -1 }) : key === 'ArrowRight' ? PluginPanelMessage.ChoseShot({ step: 1 }) : undefined,
+            ),
+      h.div.class(styles.shotBar).children(
+        h.button
+          .attr('type', 'button')
+          .attr('id', 'plugin-shot-previous')
+          .attr('aria-label', 'Previous screenshot')
+          .class(buttonClasses.secondarySm)
+          .disabled(model.shot === 0)
+          .on('click', () => PluginPanelMessage.ChoseShot({ step: -1 }))
+          .children('‹'),
+        h.p
+          .attr('id', 'plugin-shot-caption')
+          .attr('aria-live', 'polite')
+          .class(settingsNote)
+          .children(shown === undefined ? '' : `${shown.caption} · ${model.shot + 1} of ${shots.length}`),
+        h.button
+          .attr('type', 'button')
+          .attr('id', 'plugin-shot-next')
+          .attr('aria-label', 'Next screenshot')
+          .class(buttonClasses.secondarySm)
+          .disabled(model.shot >= shots.length - 1)
+          .on('click', () => PluginPanelMessage.ChoseShot({ step: 1 }))
+          .children('›'),
+      ),
+    )
+})
+
 const overviewView = PluginPanelDef.fragment((h, _model: PluginPanelModel, detail: PluginDetail, anatomy: PluginAnatomy) => {
   const facts: ReadonlyArray<readonly [string, string]> = [
     ['Status', statusWords[detail.status]],
@@ -255,7 +366,7 @@ const overviewView = PluginPanelDef.fragment((h, _model: PluginPanelModel, detai
       h.dl.class(styles.facts).children(...facts.flatMap(([term, value]) => [h.dt.children(term), h.dd.children(value)])),
       ...detail.missing.map(requirement => PanelParts.error(h, { message: `Needs ${requirement.id}`, recovery: requirement.fix })),
       ...detail.diagnostics.map(line => h.p.class(panelClasses.error).children(line)),
-      anatomyView(h, _model, anatomy),
+      detail.gallery.length > 0 ? carouselView(h, _model, detail) : anatomyView(h, _model, anatomy),
     )
 })
 
@@ -331,16 +442,39 @@ const tabView = PluginPanelDef.fragment((h, model: PluginPanelModel, detail: Plu
 })
 
 export const PluginPanelNoDeps = PluginPanelDef.make({
-  init: $ => $.set({ tab: 'overview', detail: null, anatomy: null, error: '', diagram: false, opened: [] }).run(LoadPlugin.make()),
+  init: $ =>
+    $.set({ tab: 'overview', detail: null, anatomy: null, error: '', diagram: false, opened: [], surface: 'desktop', shot: 0, shots: {} }).run(
+      LoadPlugin.make(),
+    ),
   update: {
     Loaded: ($, { detail, anatomy }) => {
       const tab = tabsOf(detail, anatomy).includes($.model.tab) ? $.model.tab : 'overview'
-      return $.evolve({ detail, anatomy, tab, error: '' }).emit(IslandEvents.TitleChanged({ title: detail.name }))
+      const surface = firstSurface(detail)
+      const first = shotsOf(detail, surface)[0]
+      const next = $.evolve({ detail, anatomy, tab, error: '', surface, shot: 0 }).emit(IslandEvents.TitleChanged({ title: detail.name }))
+      return first === undefined || $.model.shots[first.file] !== undefined ? next : next.run(LoadShot.make({ id: detail.id, file: first.file }))
     },
     Failed: ($, { message }) => $.evolve({ error: message }),
     Retried: $ => $.evolve({ error: '' }).run(LoadPlugin.make()),
     ChoseTab: ($, { tab }) => $.evolve({ tab }),
     ToggledDiagram: $ => $.evolve({ diagram: !$.model.diagram }),
+    ShotLoaded: ($, { file, src }) => $.evolve({ shots: { ...$.model.shots, [file]: src } }),
+    ChoseShot: ($, { step }) => {
+      const detail = $.model.detail
+      if (detail === null) return $
+      const shots = shotsOf(detail, $.model.surface)
+      const shot = Math.min(Math.max($.model.shot + step, 0), shots.length - 1)
+      const file = shots[shot]?.file
+      const next = $.evolve({ shot })
+      return file === undefined || $.model.shots[file] !== undefined ? next : next.run(LoadShot.make({ id: detail.id, file }))
+    },
+    ChoseSurface: ($, { surface }) => {
+      const detail = $.model.detail
+      if (detail === null) return $
+      const file = shotsOf(detail, surface)[0]?.file
+      const next = $.evolve({ surface, shot: 0 })
+      return file === undefined || $.model.shots[file] !== undefined ? next : next.run(LoadShot.make({ id: detail.id, file }))
+    },
     ToggledGroup: ($, { group }) =>
       $.evolve({ opened: $.model.opened.includes(group) ? $.model.opened.filter(each => each !== group) : [...$.model.opened, group] }),
     ClickedEditSettings: $ =>
@@ -391,6 +525,6 @@ export const PluginPanelNoDeps = PluginPanelDef.make({
 /** What the panel tells the shell: its tab's title, and the Settings section to open. */
 export const PluginPanelEvents = IslandEvents
 
-export const PluginPanel = PluginPanelNoDeps.pipe(Component.provide([LoadPlugin.layer]))
+export const PluginPanel = PluginPanelNoDeps.pipe(Component.provide([LoadPlugin.layer, LoadShot.layer]))
 
 export default { component: PluginPanel, events: PluginPanelEvents } satisfies IslandModule

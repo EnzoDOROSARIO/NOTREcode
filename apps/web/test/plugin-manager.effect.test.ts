@@ -65,6 +65,7 @@ const detail = (configSchema: Schema.Json, config: Schema.Json | null): PluginDe
   requires: [],
   lock: null,
   steps: [],
+  gallery: [],
 })
 
 const pack: PackSummary = {
@@ -358,12 +359,18 @@ describe('Settings › Plugins on Effect UI', () => {
   it.effect('scene: a plugin’s sheet opens it as a dock panel of its own', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
-      s.resolve(LoadPlugins, loaded([detail(greeterSchema, null)]))
+      s.resolve(LoadPlugins, loaded([detail(greeterSchema, null), summary({ id: 'inbox' })]))
         .click(openedRow)
         .expectExact(LoadPluginDetail.make({ id: 'greeter' }))
         .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail: detail(greeterSchema, null) }))
         .click(Locator.attr('id', 'plugin-open-panel'))
         .emitted(PluginManagerEvents.OpenPanel({ kind: 'plugin', params: { plugin: 'greeter' } }))
+        .click(Locator.attr('id', 'plugin-back'))
+        .click(HtmlLocator.role('button', { name: 'inbox details' }))
+        .expectExact(LoadPluginDetail.make({ id: 'inbox' }))
+        .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail: { ...detail(greeterSchema, null), id: 'inbox', name: 'inbox' } }))
+        .click(Locator.attr('id', 'plugin-open-panel'))
+        .emitted(PluginManagerEvents.OpenPanel({ kind: 'plugin', params: { plugin: 'inbox' } }))
     }),
   )
 })

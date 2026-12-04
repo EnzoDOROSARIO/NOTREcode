@@ -23,3 +23,18 @@ export type PluginPlacement = typeof PluginPlacement.Type
 
 export { SettingApply } from './settings.ts'
 export { deprecatedSetting, SettingDeprecation, settingDeprecationKey, settingUnitKey } from './settings.ts'
+
+/** A screenshot file inside the plugin's package: a relative path to a PNG, WebP or JPEG, never `..` or absolute. */
+const ScreenshotFile = Schema.String.check(
+  Schema.isPattern(/^(?!.*(?:^|\/)\.\.?(?:\/|$))[a-zA-Z0-9_-][a-zA-Z0-9_./-]*\.(?:png|webp|jpe?g)$/u, {
+    message: 'a screenshot is a relative image path inside the plugin package (artifacts/name-desktop-1.png), never ../ or absolute',
+  }),
+)
+
+/** One screenshot the Plugins page shows, in declared order, served by `plugins.asset`. */
+export const PluginScreenshot = Schema.Struct({
+  file: ScreenshotFile,
+  caption: Schema.NonEmptyString,
+  surface: Schema.Literals(['desktop', 'phone']),
+})
+export type PluginScreenshot = typeof PluginScreenshot.Type
