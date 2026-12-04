@@ -30,7 +30,8 @@ export const layoutProblem = (layout: LayoutType): string | undefined => {
   const docks = layout.docks === undefined ? [] : [layout.docks.left, layout.docks.right]
   if (docks.some(dock => dock.group === null && dock.stack !== undefined)) return 'an empty dock stacks no group'
   const sides = docks.flatMap(dock => [...(dock.group === null ? [] : [dock.group]), ...(dock.stack === undefined ? [] : [dock.stack.group])])
-  const placed = [...docked, ...floating, ...sides]
+  const bottom = layout.bottom?.group === undefined || layout.bottom.group === null ? [] : [layout.bottom.group]
+  const placed = [...docked, ...floating, ...sides, ...bottom]
   if (new Set(placed).size !== placed.length) return 'a group is placed twice'
   const groupIds = Object.keys(layout.groups)
   if (groupIds.length !== placed.length || placed.some(id => layout.groups[id] === undefined)) return 'every group is placed exactly once'

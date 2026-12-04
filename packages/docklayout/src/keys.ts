@@ -25,6 +25,7 @@ export const keyBindings: ReadonlyArray<{ readonly command: KeyCommand; readonly
   { command: 'float', keys: 'Ctrl+Alt+F', title: 'Float or dock group' },
   { command: 'toggleLeft', keys: 'Ctrl+Alt+B', title: 'Show or hide the left sidebar' },
   { command: 'toggleRight', keys: 'Ctrl+Alt+Shift+B', title: 'Show or hide the right sidebar' },
+  { command: 'toggleBottom', keys: 'Ctrl+Alt+J', title: 'Show or hide the bottom panel' },
   { command: 'zen', keys: 'Ctrl+Alt+Z', title: 'Zen mode: the focused panel alone' },
 ]
 
@@ -40,6 +41,7 @@ const plain = {
   NumpadEnter: 'maximize',
   KeyF: 'float',
   KeyB: 'toggleLeft',
+  KeyJ: 'toggleBottom',
   KeyZ: 'zen',
 } satisfies Readonly<Record<string, KeyCommand>>
 

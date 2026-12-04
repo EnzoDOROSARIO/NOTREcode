@@ -149,6 +149,22 @@ export const emptyDocks: Docks = {
   right: { group: null, collapsed: false, width: 320 },
 }
 
+/** The lowest and highest the bottom dock draws, in pixels. */
+export const bottomHeightBounds = { minimum: 120, maximum: 900 } as const
+
+/**
+ * The area under the split tree (VS Code's Panel): one tab group of any panel kind, a tab strip instead of a rail, a
+ * height in pixels, collapsed to its strip. It never splits and is never maximized.
+ */
+export const BottomDock = Schema.Struct({
+  group: Schema.NullOr(GroupId),
+  collapsed: Schema.Boolean,
+  height: Schema.Number.check(Schema.isBetween(bottomHeightBounds)),
+})
+export type BottomDock = typeof BottomDock.Type
+
+export const emptyBottom: BottomDock = { group: null, collapsed: false, height: 280 }
+
 /**
  * Where a dragged or moved panel lands: a tab strip position, a group's centre, one of its edges, the layout edge, a
  * dock's rail, a dock's top or bottom half, or a new floating group.
@@ -168,6 +184,8 @@ export const DropTarget = Schema.Union([
    * on that half once two are stacked, the dock's group when it is empty.
    */
   Schema.TaggedStruct('DockEdge', { side: DockSide, edge: DockEdge }),
+  /** The bottom dock's tab strip at `index` (created when the dock is empty). */
+  Schema.TaggedStruct('Bottom', { index: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
 ])
 export type DropTarget = typeof DropTarget.Type
 
@@ -182,6 +200,8 @@ const LayoutFields = Schema.Struct({
   maximized: Schema.NullOr(GroupId),
   /** The side areas. Omitted (a layout saved before docks existed) means both are empty. */
   docks: Schema.optionalKey(Docks),
+  /** The area under the tree. Omitted means empty. */
+  bottom: Schema.optionalKey(BottomDock),
   /** The next id the operations mint (`g<seq>`, `p<seq>`), so they stay pure and deterministic. */
   seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 })

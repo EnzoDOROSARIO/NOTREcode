@@ -192,6 +192,8 @@ const tabSelector = (panel: string, phone: boolean) => (phone ? `[data-wb-switch
  */
 const dockPath = { left: [-1], right: [-2] } as const
 const dockStackPath = { left: [-3], right: [-4] } as const
+const bottomPath = [-5] as const
+const isBottomPath = (path: ReadonlyArray<number>) => path[0] === bottomPath[0]
 const sideOfPath = (path: ReadonlyArray<number>, paths: { readonly left: readonly [number]; readonly right: readonly [number] }): DockSide | undefined => {
   if (path[0] === paths.left[0]) return 'left'
   return path[0] === paths.right[0] ? 'right' : undefined
@@ -521,16 +523,22 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
         return Layouts.toggleDock(layout, { side: 'left' })
       case 'toggleRight':
         return Layouts.toggleDock(layout, { side: 'right' })
+      case 'toggleBottom':
+        return Layouts.toggleBottom(layout, {})
       case 'zen':
         return layout
     }
   }
 
   /** Moves a group's shown tab into a dock or out of one into the split tree (the menu's keyboard way to do a drag). */
-  const moveShown = (layout: Layout, group: string, action: 'toLeft' | 'toRight' | 'toMain'): Layout => {
+  const moveShown = (layout: Layout, group: string, action: 'toLeft' | 'toRight' | 'toBottom' | 'toMain'): Layout => {
     const panel = layout.groups[group]?.active
     if (panel === undefined) return layout
     if (action === 'toMain') return Layouts.movePanel(layout, { panel, to: { _tag: 'Root', edge: 'right' } })
+    if (action === 'toBottom') {
+      const bottom = Layouts.bottomOf(layout).group
+      return Layouts.movePanel(layout, { panel, to: { _tag: 'Bottom', index: bottom === null ? 0 : (layout.groups[bottom]?.panels.length ?? 0) } })
+    }
     const side = action === 'toLeft' ? 'left' : 'right'
     const dockGroup = Layouts.docksOf(layout)[side].group
     const index = dockGroup === null ? 0 : (layout.groups[dockGroup]?.panels.length ?? 0)
@@ -542,7 +550,7 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
   /** A group menu's action: closing, moving the shown tab, docking, or the key command of the same name on that group. */
   const groupAction = (layout: Layout, group: string, action: Exclude<GroupAction, 'zen'>): Layout => {
     if (action === 'close') return Layouts.closeGroup(layout, { group })
-    if (action === 'toLeft' || action === 'toRight' || action === 'toMain') return moveShown(layout, group, action)
+    if (action === 'toLeft' || action === 'toRight' || action === 'toBottom' || action === 'toMain') return moveShown(layout, group, action)
     if (action === 'dock') return Layouts.dockGroup(layout, { group })
     return keyCommand(Layouts.focusGroup(layout, { group }), action)
   }
@@ -614,6 +622,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
       const along = message.x - context.startX
       return step({ ...model, gesture, layout: Layouts.resizeDock(model.layout, { side, width: side === 'left' ? start + along : start - along }) })
     }
+    if (gesture.value === 'resizing' && isBottomPath(context.path))
+      return step({ ...model, gesture, layout: Layouts.resizeBottom(model.layout, { height: (context.startSizes[0] ?? 0) - (message.y - context.startY) }) })
     const stacked = dockStackOfPath(context.path)
     if (gesture.value === 'resizing' && stacked !== undefined && message.extent > 0) {
       const split = (context.startSizes[0] ?? 0.5) + (message.y - context.startY) / message.extent
@@ -657,6 +667,8 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
     const side = dockOfPath(context.path)
     if (model.gesture.value === 'resizing' && side !== undefined)
       return step({ ...model, gesture, layout: Layouts.resizeDock(model.layout, { side, width: context.startSizes[0] ?? 0 }) })
+    if (model.gesture.value === 'resizing' && isBottomPath(context.path))
+      return step({ ...model, gesture, layout: Layouts.resizeBottom(model.layout, { height: context.startSizes[0] ?? 0 }) })
     const stacked = dockStackOfPath(context.path)
     if (model.gesture.value === 'resizing' && stacked !== undefined)
       return step({ ...model, gesture, layout: Layouts.resizeDockStack(model.layout, { side: stacked, split: context.startSizes[0] ?? 0.5 }) })
@@ -797,6 +809,22 @@ export const makeLayoutPart = <R>(options: LayoutPartOptions<R>) => {
             sizes: [Layouts.docksOf(model.layout)[message.side].stack?.split ?? 0.5],
           }),
         })
+      case 'ToggledBottom':
+        return commit({ ...model, menu: null }, Layouts.toggleBottom(model.layout, {}))
+      case 'PressedBottomSplitter':
+        return step({
+          ...model,
+          gesture: stepGesture(model.gesture, {
+            type: 'pressSplitter',
+            path: bottomPath,
+            index: 0,
+            x: message.x,
+            y: message.y,
+            sizes: [Layouts.bottomOf(model.layout).height],
+          }),
+        })
+      case 'ResizedBottom':
+        return commit(model, Layouts.resizeBottom(model.layout, { height: message.height }))
       case 'MovedPanel':
         return placed(model, { panel: message.panel, to: message.to, copy: message.copy === true })
       case 'ResizedDockStack':

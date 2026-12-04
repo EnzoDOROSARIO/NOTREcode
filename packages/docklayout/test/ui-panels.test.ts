@@ -326,6 +326,48 @@ describe('layout update', () => {
     expect(sizes()).toEqual([0.5, 0.5])
   })
 
+  it('moves a tab to the bottom panel, resizes it from its top edge, collapses it and shows it again', async () => {
+    const { send, current } = await setup()
+    send(LayoutMessage.OpenedPanel({ kind: 'notes', params: {} }))
+    send(LayoutMessage.OpenedPanel({ kind: 'counter', params: {}, to: { _tag: 'Root', edge: 'right' } }))
+    const counterGroup = current().layout.active ?? ''
+    send(LayoutMessage.ChoseGroupAction({ group: counterGroup, action: 'toBottom' }))
+    const bottom = () => Layouts.bottomOf(current().layout)
+    expect(bottom().group).not.toBeNull()
+    expect(Layouts.mainGroups(current().layout)).toHaveLength(1)
+    send(LayoutMessage.PressedBottomSplitter({ x: 0, y: 600 }))
+    send(LayoutMessage.PointerMoved({ x: 0, y: 500, target: null, extent: 0, width: 1000, height: 1000 }))
+    expect(bottom().height).toBe(380)
+    send(LayoutMessage.GestureCancelled())
+    expect(bottom().height).toBe(280)
+    send(LayoutMessage.ResizedBottom({ height: 296 }))
+    expect(bottom().height).toBe(296)
+    send(LayoutMessage.ToggledBottom())
+    expect(bottom().collapsed).toBe(true)
+    send(LayoutMessage.Pressed({ command: 'toggleBottom' }))
+    expect(bottom().collapsed).toBe(false)
+  })
+
+  it('draws the bottom panel under the stage with its strip, its resize edge and its collapse toggle', () =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const registry = createRegistry<IslandParams>()
+          registerDemoKinds(registry)
+          const withNotes = Layouts.openPanel(emptyLayout, { kind: 'notes' })
+          const layout = Layouts.openPanel(withNotes, { kind: 'counter', to: { _tag: 'Bottom', index: 0 } })
+          const element = yield* mounted({ registry, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) })
+          const bottom = yield* appeared(element, '[data-wb-center] > [data-wb-bottom]')
+          assert.instanceOf(bottom, HTMLElement)
+          expect(bottom.style.height).toBe('280px')
+          expect(bottom.previousElementSibling?.querySelector('[data-wb-tab="p0"]')).not.toBeNull()
+          expect(bottom.querySelector('[data-wb-tab="p2"]')).not.toBeNull()
+          expect(bottom.querySelector('[data-wb-bottom-splitter]')?.getAttribute('aria-label')).toBe('Resize the bottom panel')
+          expect(bottom.querySelector('[data-wb-bottom-toggle]')?.getAttribute('aria-label')).toBe('Hide the bottom panel')
+        }),
+      ),
+    ))
+
   it('restores a saved document', async () => {
     const layout = Layouts.openPanel(Layouts.openPanel(emptyLayout, { kind: 'counter' }), { kind: 'notes', to: { _tag: 'Root', edge: 'right' } })
     const { send, current } = await setup()

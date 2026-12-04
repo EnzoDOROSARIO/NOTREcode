@@ -21,12 +21,13 @@ export const KeyCommand = Schema.Literals([
   'float',
   'toggleLeft',
   'toggleRight',
+  'toggleBottom',
   'zen',
 ])
 export type KeyCommand = typeof KeyCommand.Type
 
 /** `toLeft` / `toRight` move the group's active tab into a side dock, `toMain` moves a dock's tab into the split tree. */
-export const GroupAction = Schema.Literals(['splitRight', 'splitDown', 'float', 'dock', 'maximize', 'close', 'toLeft', 'toRight', 'toMain', 'zen'])
+export const GroupAction = Schema.Literals(['splitRight', 'splitDown', 'float', 'dock', 'maximize', 'close', 'toLeft', 'toRight', 'toBottom', 'toMain', 'zen'])
 export type GroupAction = typeof GroupAction.Type
 
 /**
@@ -124,6 +125,10 @@ export const LayoutMessage = UiSchema.TaggedEnum({
   /** The splitter between a dock's two stacked groups: a press starts a drag, a key sets the top group's share. */
   PressedDockStackSplitter: { side: DockSide, ...point },
   ResizedDockStack: { side: DockSide, split: Schema.Number },
+  /** The bottom dock: its strip's collapse button, its top edge's drag and keys (height in pixels). */
+  ToggledBottom: {},
+  PressedBottomSplitter: { ...point },
+  ResizedBottom: { height: Schema.Number },
   PressedSplitter: { path: Schema.Array(Schema.Int), index: Schema.Int, ...point },
   NudgedSplitter: { path: Schema.Array(Schema.Int), index: Schema.Int, delta: Schema.Number },
   EqualizedSplitter: { path: Schema.Array(Schema.Int) },

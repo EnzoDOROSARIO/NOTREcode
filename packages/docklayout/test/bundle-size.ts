@@ -154,7 +154,13 @@ const pureCalls = [
  * Plugins page): measured 30 539 B on this Mac at the stack tip, 1 B under, and the Linux lander reads ~50 B more. No new
  * module entered the eager chunk.
  */
-export const layoutBudgets = { eagerGzipBytes: 30_640 } as const
+/*
+ * Raised 30 540 → 31 400 on 2026-12-05 for the bottom dock (the terminal's area): 30 492 → 31 349 B on this Mac. The
+ * growth is the layout ops and schema every restored layout runs (Bottom target, toggle, resize, validity) and the
+ * strip, edge and toggle the stage draws at boot whenever a saved layout has a bottom group; none of it can load later
+ * without the first paint jumping.
+ */
+export const layoutBudgets = { eagerGzipBytes: 31_400 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

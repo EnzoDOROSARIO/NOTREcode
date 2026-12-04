@@ -391,7 +391,18 @@ const styles = {
   // The `⋯` of a budgeted slot (thread header, status bar): the menu's positioning box, next to the items it hides,
   // reaching 44 px targets on a phone.
   slotOverflow: css.class({ position: 'relative', display: 'flex', alignItems: 'center', flex: '0 0 auto', phone: { minHeight: '44px', minWidth: '44px' } }),
-  center: css.class({ position: 'relative', display: 'flex', flex: '1 1 0px', minWidth: 0, minHeight: 0 }),
+  center: css.class({ position: 'relative', display: 'flex', flexDirection: 'column', flex: '1 1 0px', minWidth: 0, minHeight: 0 }),
+  stage: css.class({ position: 'relative', display: 'flex', flex: '1 1 0px', minWidth: 0, minHeight: 0 }),
+  /** VS Code's Panel: a pixel height under the stage, its strip alone while collapsed. */
+  bottom: css.class({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    flex: 'none',
+    minHeight: 0,
+    '&[data-collapsed="true"] [role="tabpanel"]': { display: 'none' },
+  }),
+  bottomToggle: css.class({ '&[data-collapsed="true"]': { transform: 'rotate(180deg)' } }),
   rail: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -622,6 +633,7 @@ const groupActions: ReadonlyArray<{ readonly action: GroupAction; readonly title
   { action: 'close', title: 'Close group' },
   { action: 'toLeft', title: 'Move to left sidebar' },
   { action: 'toRight', title: 'Move to right sidebar' },
+  { action: 'toBottom', title: 'Move to bottom panel' },
 ]
 
 /** A dock's own menu: its tab goes back to the main area or to the other side. */
@@ -737,6 +749,10 @@ const menuGlyphs = {
   }),
   toRight: css.class({
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3Cpath d='M15 3v18'/%3E%3C/svg%3E")`,
+  }),
+  // Lucide's `panel-bottom` (ISC): the area under the stage.
+  toBottom: css.class({
+    maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3Cpath d='M3 15h18'/%3E%3C/svg%3E")`,
   }),
   toMain: css.class({
     maskImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='4' width='20' height='16' rx='2'/%3E%3Cpath d='M10 4v4'/%3E%3Cpath d='M2 8h20'/%3E%3Cpath d='M6 4v4'/%3E%3C/svg%3E")`,
@@ -1139,6 +1155,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           ? [
               ...groupActions
                 .filter(item => item.floating === undefined || item.floating === floating)
+                .filter(item => item.action !== 'toBottom' || Layouts.bottomOf(model.layout).group !== group.id)
                 .map(item => {
                   const restores = item.action === 'maximize' && model.layout.maximized === group.id
                   return menuItem({
@@ -1233,6 +1250,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       placement: {
         readonly floating?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
         readonly maximized?: boolean
+        /** The bottom dock's group: its strip ends with the collapse toggle. */
+        readonly bottom?: { readonly collapsed: boolean }
       },
     ): Out => {
       const panel = model.layout.panels[group.active]
@@ -1282,7 +1301,21 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             h.div
               .class(styles.actions)
               .on('pointerdown', focusOnly(group.id))
-              .children(groupMenu(group, floating !== undefined)),
+              .children(
+                groupMenu(group, floating !== undefined),
+                placement.bottom === undefined
+                  ? null
+                  : h.button
+                      .attr('type', 'button')
+                      .class(styles.iconButton, styles.bottomToggle)
+                      .attr('data-wb-bottom-toggle', '')
+                      .attr('data-collapsed', String(placement.bottom.collapsed))
+                      .attr('aria-label', placement.bottom.collapsed ? 'Show the bottom panel' : 'Hide the bottom panel')
+                      .attr('aria-expanded', String(!placement.bottom.collapsed))
+                      .attr('data-tip', model.phone ? undefined : placement.bottom.collapsed ? 'Show panel (Ctrl+Alt+J)' : 'Hide panel (Ctrl+Alt+J)')
+                      .on('click', wrap(LayoutMessage.ToggledBottom()))
+                      .children(glyph('tabs')),
+              ),
           ),
           h.div
             .attr('role', 'tabpanel')
@@ -1299,6 +1332,45 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                 : wrap(LayoutMessage.PressedSource({ source: { kind, params: {} }, x: pointer.x, y: pointer.y }))
             })
             .children(panel === undefined ? null : keyedBody(panel), overlayFor(group)),
+        )
+    }
+
+    /** The area under the stage: its top edge resizes it, its group draws like any other with a collapse toggle. */
+    const bottomView = (): Out => {
+      const bottom = Layouts.bottomOf(model.layout)
+      const group = bottom.group === null ? undefined : model.layout.groups[bottom.group]
+      if (group === undefined) return null
+      const active = model.gesture.value === 'resizing' && model.gesture.context.path[0] === -5
+      return h.div
+        .key('bottom')
+        .class(styles.bottom)
+        .attr('data-wb-bottom', '')
+        .attr('data-collapsed', String(bottom.collapsed))
+        .style(bottom.collapsed ? {} : { height: `${bottom.height}px` })
+        .children(
+          bottom.collapsed
+            ? null
+            : h.div
+                .attr('role', 'separator')
+                .class(styles.splitterColumn)
+                .attr('tabindex', '0')
+                .attr('data-wb-bottom-splitter', '')
+                .attr('data-active', String(active))
+                .attr('aria-orientation', 'horizontal')
+                .attr('aria-valuenow', String(bottom.height))
+                .attr('aria-label', 'Resize the bottom panel')
+                .on('pointerdown', pointer => (pointer.button === 0 ? wrap(LayoutMessage.PressedBottomSplitter({ x: pointer.x, y: pointer.y })) : undefined))
+                .on(
+                  'keydown',
+                  key => {
+                    const step = key.shift ? 64 : 16
+                    if (key.key === 'ArrowUp') return wrap(LayoutMessage.ResizedBottom({ height: bottom.height + step }))
+                    if (key.key === 'ArrowDown') return wrap(LayoutMessage.ResizedBottom({ height: bottom.height - step }))
+                    return undefined
+                  },
+                  { preventDefault: true },
+                ),
+          groupView(group, { bottom: { collapsed: bottom.collapsed } }),
         )
     }
 
@@ -2101,14 +2173,20 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             .class(styles.center)
             .attr('data-wb-center', '')
             .children(
-              layout.root === null
-                ? h.div
-                    .class(styles.empty)
-                    .attr('data-wb-empty', '')
-                    .children(inputs.emptyMain?.() ?? 'No panels open.')
-                : maximized !== undefined
-                  ? groupView(maximized, { maximized: true })
-                  : node(layout.root, []),
+              h.div
+                .key('stage')
+                .class(styles.stage)
+                .children(
+                  layout.root === null
+                    ? h.div
+                        .class(styles.empty)
+                        .attr('data-wb-empty', '')
+                        .children(inputs.emptyMain?.() ?? 'No panels open.')
+                    : maximized !== undefined
+                      ? groupView(maximized, { maximized: true })
+                      : node(layout.root, []),
+                ),
+              maximized === undefined ? bottomView() : null,
               layout.floating.flatMap(entry => {
                 const group = layout.groups[entry.group]
                 return group === undefined ? [] : [groupView(group, { floating: entry.rect })]

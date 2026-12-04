@@ -330,6 +330,61 @@ describe('stacked docks', () => {
   })
 })
 
+describe('bottom dock', () => {
+  /** A thread tab (p0, g1) in the tree and a terminal (p2, g3) in the bottom dock: VS Code's editor above its Panel. */
+  const shell = () => {
+    const thread = valid(Layouts.openPanel(emptyLayout, { kind: 'thread', params: { threadId: 'a' } }))
+    return valid(Layouts.openPanel(thread, { kind: 'terminal', to: { _tag: 'Bottom', index: 0 } }))
+  }
+
+  it('opens a panel into the empty bottom dock as its group, outside the split tree, and the next one as its tab', () => {
+    const layout = shell()
+    expect(Layouts.bottomOf(layout)).toEqual({ group: 'g3', collapsed: false, height: 280 })
+    expect(layout.root).toEqual({ _tag: 'Leaf', group: 'g1' })
+    expect(Layouts.groupOrder(layout)).toEqual(['g1', 'g3'])
+    const two = valid(Layouts.openPanel(layout, { kind: 'terminal', to: { _tag: 'Bottom', index: 0 } }))
+    expect(two.groups['g3']?.panels).toEqual(['p4', 'p2'])
+  })
+
+  it('moves any panel kind into the bottom dock and back to the tree, leaving it empty', () => {
+    const docked = valid(Layouts.movePanel(shell(), { panel: 'p0', to: { _tag: 'Bottom', index: 1 } }))
+    expect(docked.groups['g3']?.panels).toEqual(['p2', 'p0'])
+    expect(docked.root).toBeNull()
+    const out = valid(Layouts.movePanel(shell(), { panel: 'p2', to: { _tag: 'Edge', group: 'g1', edge: 'right' } }))
+    expect(Layouts.bottomOf(out).group).toBeNull()
+  })
+
+  it('never splits: an edge drop on its group adds a tab, and it cannot be maximized', () => {
+    const layout = shell()
+    const withThread = valid(Layouts.movePanel(layout, { panel: 'p0', to: { _tag: 'Edge', group: 'g3', edge: 'top' } }))
+    expect(withThread.groups['g3']?.panels).toEqual(['p2', 'p0'])
+    expect(Layouts.toggleMaximize(layout, { group: 'g3' })).toBe(layout)
+  })
+
+  it('collapses and expands; showing one of its panels or dropping on it expands it', () => {
+    const collapsed = valid(Layouts.toggleBottom(shell(), {}))
+    expect(Layouts.bottomOf(collapsed).collapsed).toBe(true)
+    expect(Layouts.toggleBottom(collapsed, { collapsed: true })).toBe(collapsed)
+    expect(Layouts.bottomOf(Layouts.activatePanel(collapsed, { panel: 'p2' })).collapsed).toBe(false)
+    expect(Layouts.bottomOf(Layouts.movePanel(collapsed, { panel: 'p0', to: { _tag: 'Bottom', index: 0 } })).collapsed).toBe(false)
+  })
+
+  it('clamps its height to its bounds', () => {
+    expect(Layouts.bottomOf(Layouts.resizeBottom(shell(), { height: 10 })).height).toBe(120)
+    expect(Layouts.bottomOf(Layouts.resizeBottom(shell(), { height: 5000 })).height).toBe(900)
+    const layout = shell()
+    expect(Layouts.resizeBottom(layout, { height: Number.NaN })).toBe(layout)
+  })
+
+  it('refuses a bottom group that is also in the tree, and round-trips through the stored document', () => {
+    const layout = shell()
+    expect(layoutProblem({ ...layout, bottom: { group: 'g1', collapsed: false, height: 280 } })).toBe('a group is placed twice')
+    const resized = valid(Layouts.resizeBottom(layout, { height: 400 }))
+    const encoded = JSON.parse(JSON.stringify(Schema.encodeSync(LayoutDocument)({ version: 2, layout: resized, states: {} })))
+    expect(Effect.runSync(Documents.decodeDocument(encoded)).layout.bottom).toEqual({ group: 'g3', collapsed: false, height: 400 })
+  })
+})
+
 /** A small deterministic generator, so a failing sequence reproduces from its seed. */
 const random = (seed: number) => {
   let state = seed
@@ -356,6 +411,7 @@ const randomStep = (layout: Layout, next: (max: number) => number): Layout => {
     { _tag: 'Float', rect: { x: next(5) / 10, y: next(5) / 10, width: 0.3, height: 0.3 } },
     { _tag: 'Dock', side: next(2) === 0 ? 'left' : 'right', index: next(3) },
     { _tag: 'DockEdge', side: next(2) === 0 ? 'left' : 'right', edge: next(2) === 0 ? 'top' : 'bottom' },
+    { _tag: 'Bottom', index: next(3) },
   ]
   const steps: ReadonlyArray<() => Layout> = [
     () => Layouts.openPanel(layout, { kind: 'notes' }),
@@ -374,6 +430,8 @@ const randomStep = (layout: Layout, next: (max: number) => number): Layout => {
     () => Layouts.toggleDock(layout, { side: next(2) === 0 ? 'left' : 'right' }),
     () => Layouts.resizeDock(layout, { side: 'left', width: 100 + next(700) }),
     () => Layouts.resizeDockStack(layout, { side: next(2) === 0 ? 'left' : 'right', split: next(10) / 10 }),
+    () => Layouts.toggleBottom(layout, {}),
+    () => Layouts.resizeBottom(layout, { height: next(1200) }),
   ]
   return (pick(next, steps) ?? (() => layout))()
 }
