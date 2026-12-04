@@ -212,7 +212,7 @@ const allSections = (registry: ShellRegistry, index: SettingsIndex, enabled: Rea
 
 const styles = {
   // DSH's settings page: the list in its own column beside the shown section, each scrolling on its own; a phone shows
-  // one of the two at a time.
+  // one of the two at a time, and a narrow pane (a sidebar, a stacked half) stacks the list above the section.
   layout: css.class({
     display: 'grid',
     gridTemplateColumns: '260px minmax(0, 1fr)',
@@ -220,6 +220,7 @@ const styles = {
     flex: '1 1 auto',
     height: '100%',
     minHeight: 0,
+    wide: { paneCompact: { display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
     phone: { display: 'flex', flexDirection: 'column', overflow: 'hidden' },
   }),
   // The list column: its own scroll, a quiet rule against the section.
@@ -235,6 +236,17 @@ const styles = {
     borderRightStyle: 'solid',
     borderRightColor: 'border',
     backgroundColor: 'bg-sidebar',
+    wide: {
+      paneCompact: {
+        flex: '0 1 auto',
+        maxHeight: '40%',
+        overflowY: 'auto',
+        borderRightWidth: 0,
+        borderBottomWidth: '1px',
+        borderBottomStyle: 'solid',
+        borderBottomColor: 'border',
+      },
+    },
     phone: { flex: '1 1 auto', padding: 2, borderRightWidth: 0, backgroundColor: 'transparent' },
     '&[data-pushed="true"]': { flex: '0 0 auto', paddingBottom: 0 },
   }),
@@ -244,6 +256,7 @@ const styles = {
     minHeight: 0,
     overflowY: 'auto',
     overscrollBehavior: 'contain',
+    wide: { paneCompact: { flex: '1 1 auto' } },
     phone: { flex: '1 1 auto' },
     '& [data-panel-page]': { padding: 0, maxWidth: 'none' },
     '& [data-panel-header]': { display: 'none' },
@@ -258,6 +271,7 @@ const styles = {
     marginInline: 'auto',
     paddingBlock: 3,
     paddingInline: 4,
+    wide: { paneNarrow: { paddingBlock: 1.5, paddingInline: 1.5, gap: 2 } },
     phone: { paddingBlock: 1.5, paddingInline: 2, gap: 2 },
   }),
   head: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),

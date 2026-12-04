@@ -132,13 +132,13 @@ const styles = {
   sectionTitle: css.class({ margin: 0, paddingInline: 1, fontSize: 'sm', fontWeight: 'medium', color: 'fg-muted' }),
   grid: css.class({
     display: 'grid',
-    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+    // Two columns where they fit, one in a narrow pane (a sidebar, a stacked half): the pane decides, not the window.
+    gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))',
     columnGap: 1,
     rowGap: 0.25,
     margin: 0,
     padding: 0,
     listStyle: 'none',
-    phone: { gridTemplateColumns: '1fr' },
   }),
   entry: css.class({
     boxSizing: 'border-box',

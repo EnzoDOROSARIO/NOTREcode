@@ -152,8 +152,9 @@ const styles = {
   }),
   /** The pressed choice: the fill and the stronger edge, next to `aria-pressed` for the reader. */
   chosen: css.class({ borderColor: 'border-strong', backgroundColor: 'bg-hover' }),
-  choiceLabel: css.class({ fontWeight: 'medium', fontSize: 'sm' }),
-  choiceHint: css.class({ color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  // The button's own class keeps one line; a choice's words wrap inside it, so a sidebar never cuts them.
+  choiceLabel: css.class({ maxWidth: '100%', fontWeight: 'medium', fontSize: 'sm', whiteSpace: 'normal' }),
+  choiceHint: css.class({ maxWidth: '100%', color: 'fg-muted', fontSize: 'sm', whiteSpace: 'normal', overflowWrap: 'anywhere' }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
 }
 

@@ -14,8 +14,10 @@ export const panelStyles = {
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
     paneCompact: { paddingInline: 2 },
+    // In a sidebar the title keeps its line and Add account wraps under it, not a word per line beside it.
+    paneNarrow: { flexWrap: 'wrap', alignItems: 'flex-start', rowGap: 1.5 },
   }),
-  headText: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
+  headText: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, flex: '1 1 180px' }),
   title: css.class({ display: 'flex', alignItems: 'center', gap: 1, margin: 0, fontSize: 'lg', fontWeight: 'semibold' }),
   count: css.class({
     display: 'inline-flex',

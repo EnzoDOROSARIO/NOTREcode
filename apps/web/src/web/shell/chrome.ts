@@ -172,6 +172,7 @@ export const shellStyles = {
     _hover: { backgroundColor: 'bg-hover', color: 'fg', '&[aria-expanded="true"]': { backgroundColor: 'bg-active' } },
     '&[aria-expanded="true"]': { backgroundColor: 'bg-active', color: 'fg' },
     phone: { height: '44px', maxWidth: '112px' },
+    paneNarrow: { maxWidth: '112px' },
   }),
   /** The chip's box in the composer row: the picker it opens is positioned on the card, not on this. */
   chipHost: css.class({ display: 'contents' }),

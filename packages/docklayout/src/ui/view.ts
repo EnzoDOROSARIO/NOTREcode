@@ -271,7 +271,9 @@ const styles = {
     touch: { minHeight: '44px', fontSize: 'base' },
   }),
   menuSeparated: css.class({ marginTop: 0.5, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', borderRadius: 0, paddingTop: 0.5 }),
-  body: css.class({ position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, overflow: 'auto' }),
+  // The pane is the box its view measures (DESIGN.md, "A pane, not the viewport"): `paneNarrow` / `paneCompact` in a
+  // view answer for this body, so a view docked in a sidebar or a stacked half lays out as narrow as it is drawn.
+  body: css.class({ position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, overflow: 'auto', containerType: 'inline-size' }),
   overlay: css.class({
     position: 'absolute',
     zIndex: 20,
@@ -366,7 +368,7 @@ const styles = {
   switchLead: css.class({ display: 'flex', alignItems: 'center', flex: '0 0 auto' }),
   // The phone switcher's + is a touch target like the switcher's tabs (the rail's own + is a 28 px desktop control).
   switchMore: css.class({ position: 'relative', '& [data-wb-rail-add]': { minWidth: '44px', minHeight: '44px' } }),
-  phoneBody: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflow: 'auto' }),
+  phoneBody: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflow: 'auto', containerType: 'inline-size' }),
   zen: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflow: 'auto' }),
   // Its own bar, in flow: an overlay in a corner would cover the shell's own controls there (the palette button).
   zenBar: css.class({
@@ -571,6 +573,7 @@ const styles = {
     minWidth: 0,
     minHeight: 0,
     overflow: 'auto',
+    containerType: 'inline-size',
     '& [data-panel-page]': { padding: 1.5 },
     '& [data-panel-header]': { display: 'none' },
   }),

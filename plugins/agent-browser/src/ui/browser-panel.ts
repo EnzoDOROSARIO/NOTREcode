@@ -160,6 +160,7 @@ const styles = {
   // The frame is bounded, not scaled to the panel: a screenshot keeps the page's own proportions and a phone gets a
   // short viewport instead of a 3000 px column.
   shot: css.class({
+    boxSizing: 'border-box',
     display: 'block',
     width: '100%',
     height: 'auto',

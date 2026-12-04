@@ -115,6 +115,7 @@ const pageBase = {
   paddingInline: 3,
   color: 'fg',
   phone: { paddingBlock: 2, paddingInline: 1.5, gap: 2 },
+  paneNarrow: { paddingBlock: 2, paddingInline: 1.5, gap: 2 },
 } as const
 
 export const panelClasses = {
@@ -245,7 +246,7 @@ export const panelClasses = {
   /** A grid of cards that fills the lane, one column on a phone. */
   cards: css.class({
     display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))',
     gap: 1.5,
     margin: 0,
     padding: 0,
@@ -300,7 +301,8 @@ export const panelClasses = {
     color: 'fg-muted',
   }),
   emptyTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'medium', color: 'fg' }),
-  emptyText: css.class({ margin: 0, fontSize: 'sm', color: 'fg-muted', maxWidth: '56ch', overflowWrap: 'anywhere' }),
+  // Bounded by the box too: a command to copy (`code`) then scrolls on its own line instead of leaving the dashed box.
+  emptyText: css.class({ margin: 0, fontSize: 'sm', color: 'fg-muted', maxWidth: 'min(56ch, 100%)', overflowWrap: 'anywhere' }),
   /** A failed read: `danger-subtle`, what failed, then how to recover. */
   error: css.class({
     display: 'flex',

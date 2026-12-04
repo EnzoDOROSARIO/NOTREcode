@@ -525,6 +525,9 @@ const styles = {
     paddingTop: 0.5,
     paddingBottom: 1,
     paddingInline: 1,
+    // A pane narrower than a phone (a sidebar, a stacked half; a phone keeps its one row) puts the model, the ring and Send
+    // on their own row under the start group.
+    '@container (inline-size < 22rem)': { flexWrap: 'wrap', rowGap: 0.5 },
   }),
   // The start group gives way first: on a phone it scrolls sideways under the model chip, the ring and Send.
   // DSH's back-to-bottom (owner round 5): a 36 px round button floating above the stack's right edge, in line with the
@@ -569,8 +572,18 @@ const styles = {
     minWidth: 0,
     overflowX: 'auto',
     scrollbarWidth: 'none',
+    '@container (inline-size < 22rem)': { flexBasis: '100%' },
   }),
-  barEnd: css.class({ display: 'flex', flex: 'none', alignItems: 'center', gap: 1, marginLeft: 'auto', phone: { gap: 0.5 } }),
+  // In a pane as narrow as a sidebar the model chip gives way too (its name ellipsises), so Send stays in the card.
+  barEnd: css.class({
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    gap: 1,
+    marginLeft: 'auto',
+    phone: { gap: 0.5 },
+    '@container (inline-size < 22rem)': { flex: '0 1 auto', minWidth: 0, gap: 0.5 },
+  }),
 }
 
 /** What the shell draws into a panel: its own chrome (sidebar toggle, model picker chip, budgets) and plugin slots. */

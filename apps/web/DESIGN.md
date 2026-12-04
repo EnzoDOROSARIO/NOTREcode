@@ -86,9 +86,10 @@ its 65ch measure. A page wider than its lane centers the lane, it does not grow 
 
 "Narrow" is the pane's width, never the window's: a 360 px dock pane on a 1280 px desktop takes the 12 px inset, the
 phone's density table row and the plain-word status, because that is the box it draws in. A layout that reads
-`window.innerWidth` (or a `phone`/`wide` condition) to decide an inset is measuring the wrong box. No check enforces
-this yet: the preset has no container condition, so the first view that needs one adds it there and the check follows
-([`plans/17-verification-debt.md`](../../plans/17-verification-debt.md)).
+`window.innerWidth` (or a `phone`/`wide` condition) to decide an inset is measuring the wrong box. Every pane body is an
+inline-size container, so a view answers `paneNarrow` (< 28rem) and `paneCompact` (< 42rem) for the box it is drawn in;
+`test/dock-fit.system.test.ts` opens every launcher view in the left and right sidebars, a stacked half and the centre
+and fails on a row past the pane's edge, a sentence wrapped into a column under 120 px or a squeezed field.
 
 Sample: a dock with the thread list in a 360 px pane and the timeline in the rest. On the viewport rule the list would
 take the desktop inset, the 880 px lane and 14 px rows, so every row's status word would truncate to a dot and its menu
@@ -214,7 +215,7 @@ states; a view that needs another variant adds it there, not inline.
 | Empty / loading / error | one title (`md` 500), one line, one action; loading is a skeleton row, not a spinner wall; error in `danger-subtle` with the recovery                                                                                                                           | —                                                                                                                                                       |
 | Four states             | unknown: the word, its `fg-subtle` mark and a Retry, never a blank box or a `0`; `PanelParts.unknown`; loading: `PanelParts.loading` with `aria-busy`; empty: `PanelParts.empty`; failure: `PanelParts.error` with its `recovery` (`@maocode/web-plugin/panel`) | unknown, loading, empty, failure                                                                                                                        |
 
-| Tooltip | native `title` for now | — |
+| Tooltip | the shell's tip (`data-tip`, `data-tip-side`): a rail item names itself there since its label truncates; native `title` elsewhere for now | hover after 400 ms, focus at once |
 | Readout | the context ring beside Send (DSH's): a 16 px ring in a 32 px square, the share in its title; the popover above it reads "N% of context used", ~used / window, a stacked bar and the System prompt / Tool definitions / Messages legend, then when compaction runs | low (fg-muted), high (warning), full (danger) |
 | Model chip | ghost control in the composer row: model name in `sm` + "· effort" + chevron, truncates at 240 px (112 on a phone); opens the picker above the card | hover, open (`bg-active`) |
 | Composer card | DSH's card: attachments, the growing draft, one control row (`thread.composer.start`: attach, Plan, plugins; `thread.composer.end`: model, ring, Send); `xl` radius, one focus ring that follows the draft | idle, busy (Stop / Steer / now), disabled Send |

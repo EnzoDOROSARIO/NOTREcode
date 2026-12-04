@@ -124,11 +124,12 @@ const styles = {
     _hover: { backgroundColor: 'bg-hover' },
     _focusVisible: { outlineOffset: '-2px' },
     phone: { flexWrap: 'wrap', paddingInline: 1.5, rowGap: 0.5 },
+    paneNarrow: { flexWrap: 'wrap', paddingInline: 1.5, rowGap: 0.5 },
   }),
   item: css.class({ '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
   at: css.class({ color: 'fg-subtle', fontFamily: 'mono', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', flexShrink: 0 }),
-  // A phone puts the title on its own line under the moment and the kind: three nowrap facts do not share 390 px.
-  title: css.class({ flex: '1 1 auto', minWidth: '0px', fontSize: 'md', phone: { flexBasis: '100%', order: 1 } }),
+  // A narrow pane puts the title on its own line under the moment and the kind: three nowrap facts do not share 390 px.
+  title: css.class({ flex: '1 1 auto', minWidth: '0px', fontSize: 'md', phone: { flexBasis: '100%', order: 1 }, paneNarrow: { flexBasis: '100%', order: 1 } }),
   detail: css.class({ margin: 0, paddingInline: 2, paddingBottom: 1.25, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   inspect: css.class({
     display: 'block',
