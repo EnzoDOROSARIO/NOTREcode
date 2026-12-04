@@ -261,7 +261,7 @@ export const TurnRail = TurnRailDef.make({
           .attr('data-part', 'turn-filter')
           .attr('aria-pressed', model.changedOnly ? 'true' : 'false')
           .attr('aria-label', model.changedOnly ? 'Show every turn' : 'Show only the turns that changed files')
-          .attr('title', model.changedOnly ? 'Show every turn' : 'Only turns that changed files')
+          .attr('data-tip', model.changedOnly ? 'Show every turn' : 'Only turns that changed files')
           .disabled(!anyChanged && !model.changedOnly)
           .on('click', TurnRailMessage.ToggledFilter())
           .children(h.span.class(iconMasks.filter).attr('aria-hidden', 'true')),
@@ -270,7 +270,7 @@ export const TurnRail = TurnRailDef.make({
           .class(styles.control)
           .attr('data-part', 'turn-previous')
           .attr('aria-label', 'Previous turn')
-          .attr('title', 'Previous turn')
+          .attr('data-tip', 'Previous turn')
           .on('click', TurnRailMessage.Stepped({ delta: -1 }))
           .children(h.span.class(classes(iconMasks.chevronDown, styles.up)).attr('aria-hidden', 'true')),
         h.div
@@ -314,7 +314,7 @@ export const TurnRail = TurnRailDef.make({
           .class(styles.control)
           .attr('data-part', 'turn-next')
           .attr('aria-label', 'Next turn')
-          .attr('title', 'Next turn')
+          .attr('data-tip', 'Next turn')
           .on('click', TurnRailMessage.Stepped({ delta: 1 }))
           .children(h.span.class(iconMasks.chevronDown).attr('aria-hidden', 'true')),
       )

@@ -235,7 +235,7 @@ export const DecisionsNoDeps = DecisionsDef.make({
                 .class(styles.meta)
                 .children(
                   entry.plugin,
-                  entry.operation === undefined ? [] : h.code.class(styles.code).attr('title', `mao ops describe ${entry.operation}`).children(entry.operation),
+                  entry.operation === undefined ? [] : h.code.class(styles.code).attr('data-tip', `mao ops describe ${entry.operation}`).children(entry.operation),
                 ),
             ),
           h.span

@@ -145,7 +145,7 @@ describe('Settings › Config on Effect UI', () => {
         .expect(Locator.attr('for', 'setting-runs-pollIntervalMillis'))
         .toHaveText('Poll interval millis')
         .expect(Locator.attr('for', 'setting-runs-pollIntervalMillis'))
-        .toHaveAttribute('title', 'runs.pollIntervalMillis')
+        .toHaveAttribute('data-tip', 'runs.pollIntervalMillis')
     }),
   )
 
@@ -404,7 +404,7 @@ describe('Settings › Config on Effect UI', () => {
         .expect(name('maxTools'))
         .toHaveText('Max tools')
         .expect(name('maxTools'))
-        .toHaveAttribute('title', 'maxTools')
+        .toHaveAttribute('data-tip', 'maxTools')
         .expect(name('flatClients'))
         .toHaveText('Always flat for')
     }),

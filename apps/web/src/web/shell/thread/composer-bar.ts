@@ -74,7 +74,7 @@ const iconButton = <M>(h: Html.H<M>, spec: ButtonSpec, wrap: (message: ThreadVie
     .attr('id', scopedId(spec.id))
     .attr('type', 'button')
     .attr('aria-label', spec.label)
-    .attr('title', spec.label)
+    .attr('data-tip', spec.label)
     .class(classes(spec.tone, phoneTargets))
     .disabled(spec.disabled)
     .on('click', wrap(spec.message))

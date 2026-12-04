@@ -40,7 +40,7 @@ describe('Settings controls drawn from the schema (PP3)', () => {
 
             const surface = dialog.locator('[data-key="mcp.surface"]')
             yield* Effect.promise(() => surface.scrollIntoViewIfNeeded())
-            assert.strictEqual(yield* Effect.promise(() => surface.locator('label[title="maxTools"]').innerText()), 'Max tools')
+            assert.strictEqual(yield* Effect.promise(() => surface.locator('label[data-tip="maxTools"]').innerText()), 'Max tools')
             yield* paths.shoot(page, `${dir}/settings-mcp-controls-${viewport.name}-01.png`)
 
             // A pick saves the whole setting and the form reads it back.

@@ -50,7 +50,7 @@ const acronyms = new Set([
 ])
 
 /** The attributes that carry a label: the words a person reads about the thing next to them. */
-const labelAttributes = new Set(['aria-label', 'title', 'placeholder', 'alt'])
+const labelAttributes = new Set(['aria-label', 'title', 'data-tip', 'placeholder', 'alt'])
 
 /** The builder a call continues, `children` in `h.p.children`: nothing for a computed access. */
 const builderName = (node: CallExpression['callee']): string | undefined =>

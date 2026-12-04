@@ -368,7 +368,7 @@ const skillRowView = SkillsDef.fragment((h, model: SkillsModel, skill: SkillRow)
         .attr('type', 'button')
         .attr('data-skill-open', skill.name)
         .attr('aria-expanded', String(model.requested === skill.name))
-        .attr('title', skill.description)
+        .attr('data-tip', skill.description)
         .class(styles.open)
         .on('click', () => SkillsMessage.ClickedShow({ name: skill.name }))
         .children(

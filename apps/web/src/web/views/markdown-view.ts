@@ -246,7 +246,7 @@ const block = <Msg>(h: Html.H<Msg>, item: Block, refs: MarkdownRefs<Msg> | undef
         ? h.iframe
             .key(`mermaid:${item.text}`)
             .style(frameStyle)
-            .attr('title', 'Diagram')
+            .attr('aria-label', 'Diagram')
             .attr('sandbox', '')
             .attr('referrerpolicy', 'no-referrer')
             .attr('data-mermaid', 'ready')

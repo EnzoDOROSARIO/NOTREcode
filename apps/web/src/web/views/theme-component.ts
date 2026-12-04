@@ -57,7 +57,7 @@ export const ThemeSwitch = ThemeSwitchDef.make({
         .attr('data-theme-saved', String(!facts.saving))
         .attr('data-theme-notice', facts.notice === '' ? undefined : facts.notice)
         // The rail's icon names itself in DSH's tip (`shell/tips.ts`); the menu row says it in words.
-        .attr(model.compact ? 'data-tip' : 'title', facts.notice === '' ? `${label} (switch to ${next})` : facts.notice)
+        .attr('data-tip', facts.notice === '' ? `${label} (switch to ${next})` : facts.notice)
         .attr('data-tip-side', model.compact ? 'right' : undefined)
         .children(h.span.class(icons[facts.mode]).attr('aria-hidden', 'true'), model.compact ? h.span.class(srOnly).children(label) : label)
     )

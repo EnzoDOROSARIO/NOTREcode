@@ -33,7 +33,7 @@ describe('web: the theme switch island', () => {
         .expect(theSwitch)
         .toHaveAttribute('data-theme-notice', false)
         .expect(theSwitch)
-        .toHaveAttribute('title', 'Theme: System (switch to light)')
+        .toHaveAttribute('data-tip', 'Theme: System (switch to light)')
         .expect(HtmlLocator.role('button', { name: 'Theme: System' }))
         .toExist()
         .expect(theSwitch)
@@ -51,7 +51,7 @@ describe('web: the theme switch island', () => {
     Effect.gen(function* () {
       const notice = 'The theme applies to this page only.'
       const s = yield* opened(false, { mode: 'dark', notice })
-      s.expect(theSwitch).toHaveAttribute('data-theme-notice', notice).expect(theSwitch).toHaveAttribute('title', notice)
+      s.expect(theSwitch).toHaveAttribute('data-theme-notice', notice).expect(theSwitch).toHaveAttribute('data-tip', notice)
     }),
   )
 

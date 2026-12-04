@@ -96,7 +96,7 @@ export const ColumnHandle = ColumnHandleDef.make({
       .attr('aria-valuemax', String(h.props.max))
       .attr('aria-valuenow', String(h.props.width))
       .attr('tabindex', '0')
-      .attr('title', 'Drag to resize the conversation; double-click to reset')
+      .attr('data-tip', 'Drag to resize the conversation; double-click to reset')
       .onMount(DragColumn({}).pipe(Mount.map(width => ColumnHandleMessage.Resized({ width }))))
       .children(h.span.class(styles.line).attr('data-part', 'column-line').attr('aria-hidden', 'true'))
       .on('dblclick', ColumnHandleMessage.Resized({ width: null }))

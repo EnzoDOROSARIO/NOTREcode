@@ -1768,7 +1768,7 @@ const makeThreadList = (compact: boolean) =>
           h.span
             .attr('data-part', 'row-glyph')
             .attr('data-state', done && state === 'idle' ? 'done' : state)
-            .attr('title', words)
+            .attr('data-tip', words)
             .class(styles.glyph)
             .attr('data-mark', mark)
             .children(words),
@@ -1824,7 +1824,7 @@ const makeThreadList = (compact: boolean) =>
                 .attr('data-part', 'run-state')
                 .attr('data-state', state)
                 .attr('aria-label', state === 'running' ? 'A turn is running' : 'Waiting for you')
-                .attr('title', state === 'running' ? 'A turn is running' : 'Waiting for you')
+                .attr('data-tip', state === 'running' ? 'A turn is running' : 'Waiting for you')
                 .class(styles.glyph)
                 .attr('data-mark', state === 'running' ? '◌' : '◔')
                 .children(state),
@@ -2029,7 +2029,7 @@ const makeThreadList = (compact: boolean) =>
                 .trigger(h.button)
                 .attr('type', 'button')
                 .class(styles.picker)
-                .attr('title', model.project === '' ? undefined : model.project)
+                .attr('data-tip', model.project === '' ? undefined : model.project)
                 .children(
                   combobox.value(h.span.class(classes(styles.groupLabel, truncate))).children(label),
                   combobox.icon(h.span.class(iconMasks.chevronDown)).attr('aria-hidden', 'true'),
@@ -2057,7 +2057,7 @@ const makeThreadList = (compact: boolean) =>
                           .item({ element: h.div, value: item.value })
                           .class(styles.menuEntry)
                           .attr('data-project-option', item.value)
-                          .attr('title', item.value === allProjects || item.value === noProject ? undefined : item.value)
+                          .attr('data-tip', item.value === allProjects || item.value === noProject ? undefined : item.value)
                           .children(
                             ...avatar(item.value),
                             h.span.class(classes(styles.menuLabel, truncate)).children(item.label),
@@ -2204,7 +2204,7 @@ const makeThreadList = (compact: boolean) =>
             .ref(rowSelectRef(thread.id))
             .attr('tabindex', thread.id === rover ? '0' : '-1')
             .class(styles.select)
-            .attr('title', 'Double-click to rename')
+            .attr('data-tip', 'Double-click to rename')
             .attr('aria-current', thread.id === model.activeThreadId ? 'page' : undefined)
             .on('click', ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false }))
             .on('dblclick', ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title }))
@@ -2230,7 +2230,7 @@ const makeThreadList = (compact: boolean) =>
                   ...Option.match(creator, {
                     onNone: () => [],
                     onSome: (id: string) => [
-                      h.span.attr('data-creator', id).attr('title', `started by ${id}`).class(classes(styles.creator, truncate)).children(id),
+                      h.span.attr('data-creator', id).attr('data-tip', `started by ${id}`).class(classes(styles.creator, truncate)).children(id),
                     ],
                   }),
                   // A thread another installation hosts says so beside its title: the word carries it, the colour does not.
@@ -2239,7 +2239,7 @@ const makeThreadList = (compact: boolean) =>
                         h.span
                           .attr('data-part', 'remote')
                           .attr('aria-label', 'On another installation')
-                          .attr('title', 'On another installation')
+                          .attr('data-tip', 'On another installation')
                           .class(styles.remote)
                           .children('Remote'),
                       ]
@@ -2247,7 +2247,7 @@ const makeThreadList = (compact: boolean) =>
                   ...rowBadges(thread.id),
                   h.span
                     .class(styles.age)
-                    .attr('title', TextKit.timestamp({ at: thread.updatedAt }))
+                    .attr('data-tip', TextKit.timestamp({ at: thread.updatedAt }))
                     .children(TextKit.age({ now: model.now, at: thread.updatedAt, style: 'row' })),
                 ),
                 metaLine(thread),
@@ -2305,7 +2305,7 @@ const makeThreadList = (compact: boolean) =>
                             .attr('data-row-done', thread.id)
                             .attr('aria-label', model.facts[thread.id]?.done === true ? `Not done: ${thread.title}` : `Done: ${thread.title}`)
                             .on('click', ThreadListMessage.MarkThread({ threadId: thread.id, mark: model.facts[thread.id]?.done === true ? 'undone' : 'done' }))
-                            .attr('title', model.facts[thread.id]?.done === true ? 'Not done' : 'Done')
+                            .attr('data-tip', model.facts[thread.id]?.done === true ? 'Not done' : 'Done')
                             .children(h.span.class(iconMasks.circleCheck).attr('aria-hidden', 'true')),
                         ]),
                     // DSH's \"N subagents ⌄\": the threads this one delegated to, opened under the row.
@@ -2322,7 +2322,7 @@ const makeThreadList = (compact: boolean) =>
                               'aria-label',
                               `${model.expandedParents.includes(thread.id) ? 'Hide' : 'Show'} ${childrenOf(thread.id).length} subagent threads of ${thread.title}`,
                             )
-                            .attr('title', 'Subagents')
+                            .attr('data-tip', 'Subagents')
                             .on('click', ThreadListMessage.ToggledChildren({ threadId: thread.id }))
                             .children(
                               h.span
@@ -2337,7 +2337,7 @@ const makeThreadList = (compact: boolean) =>
                         .attr('tabindex', thread.id === rover ? undefined : '-1')
                         .class(classes(styles.rowActions, styles.rowIcon))
                         .attr('aria-label', `Thread actions for ${thread.title}`)
-                        .attr('title', 'More actions')
+                        .attr('data-tip', 'More actions')
                         .attr('data-row-actions', thread.id)
                         .ref(rowActionsRef(thread.id)),
                       props: { open: model.menu === thread.id, popupId: 'thread-row-menu' },
@@ -2366,7 +2366,7 @@ const makeThreadList = (compact: boolean) =>
                   h.span.class(classes(styles.title, truncate)).children(hit.thread.title),
                   h.span
                     .class(styles.age)
-                    .attr('title', TextKit.timestamp({ at: hit.thread.updatedAt }))
+                    .attr('data-tip', TextKit.timestamp({ at: hit.thread.updatedAt }))
                     .children(TextKit.age({ now: model.now, at: hit.thread.updatedAt, style: 'row' })),
                 ),
                 h.span.class(classes(styles.snippet, truncate)).children(hit.snippet),
@@ -2437,7 +2437,7 @@ const makeThreadList = (compact: boolean) =>
                       .class(styles.rowIcon)
                       .attr('data-archive-group', key)
                       .attr('aria-label', `Archive all ${threads.length}: ${title}`)
-                      .attr('title', 'Archive all')
+                      .attr('data-tip', 'Archive all')
                       .on('click', ThreadListMessage.ArchiveGroup({ threadIds: archivable }))
                       .children(h.span.class(iconMasks.archive).attr('aria-hidden', 'true')),
                   ]),
@@ -2543,7 +2543,7 @@ const makeThreadList = (compact: boolean) =>
                   h.span.class(classes(iconMasks.chevron, group.collapsed ? false : styles.groupChevronOpen)).attr('aria-hidden', 'true'),
                   h.span
                     .class(classes(styles.groupLabel, truncate))
-                    .attr('title', group.key === '' ? undefined : group.key)
+                    .attr('data-tip', group.key === '' ? undefined : group.key)
                     .children(group.label),
                   h.span.class(styles.groupCount).children(String(group.threads.length)),
                 ),

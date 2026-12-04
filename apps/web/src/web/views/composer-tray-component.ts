@@ -181,7 +181,7 @@ export const ComposerTray = TrayDef.make({
         .key(`${index}:${file.name}`)
         .class(styles.tile)
         .attr('data-part', 'pending-file')
-        .attr('title', `${file.name} · ${Attachments.sizeLabel(file.size)}`)
+        .attr('data-tip', `${file.name} · ${Attachments.sizeLabel(file.size)}`)
         .children(
           Attachments.isImage(file.mediaType)
             ? h.button

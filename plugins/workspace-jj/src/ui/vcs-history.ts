@@ -1038,7 +1038,7 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
         .attr('aria-selected', String(selected))
         .attr('data-empty', String(revision.empty))
         .attr('data-working-copy', String(revision.workingCopy))
-        .attr('title', revision.description === '' ? revision.shortId : `${revision.shortId} ${revision.description}`)
+        .attr('data-tip', revision.description === '' ? revision.shortId : `${revision.shortId} ${revision.description}`)
         .attr('data-vcs-picking', model.picking === null ? undefined : String(model.picking === revision.changeId))
         // `group`: the marker the change id's `_groupHover` looks for.
         .class(styles.row, 'group')
@@ -1056,7 +1056,7 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
             RevisionRow.summary(h, revision),
             h.span
               .attr('data-age', '')
-              .attr('title', TextKit.timestamp({ at: revision.timestamp }))
+              .attr('data-tip', TextKit.timestamp({ at: revision.timestamp }))
               .class(styles.age)
               .children(TextKit.age({ now: model.now, at: revision.timestamp, style: 'row' })),
             h.span.attr('data-change-id', '').attr('aria-hidden', 'true').class(styles.changeId).children(revision.shortId),
@@ -1350,7 +1350,7 @@ const targetPicker = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
                   .class(headerChip.entry, styles.menuEntry)
                   .attr('data-vcs-landmark', landmark.id)
                   .attr('aria-disabled', landmark.changeId === null ? 'true' : undefined)
-                  .attr('title', landmark.changeId === null ? `${landmark.label} is not in this view` : undefined)
+                  .attr('data-tip', landmark.changeId === null ? `${landmark.label} is not in this view` : undefined)
                   .children(landmark.label),
               ),
             ),

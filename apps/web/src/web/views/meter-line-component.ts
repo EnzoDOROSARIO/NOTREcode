@@ -153,8 +153,22 @@ export const MeterLineNoDeps = MeterLineDef.make({
       .class(styles.line)
       .attr('data-part', 'meter-line')
       .children(
-        place === '' ? false : h.span.class(classes(styles.location, truncate)).attr('data-part', 'meter-location').attr('title', place).children(place),
-        readings === '' ? false : h.span.class(classes(styles.stats, truncate)).attr('data-part', 'meter-stats').attr('title', readings).children(readings),
+        place === ''
+          ? false
+          : h.span
+              .class(classes(styles.location, truncate))
+              .attr('data-part', 'meter-location')
+              .attr('data-tip', place)
+              .attr('data-tip-when', 'cut')
+              .children(place),
+        readings === ''
+          ? false
+          : h.span
+              .class(classes(styles.stats, truncate))
+              .attr('data-part', 'meter-stats')
+              .attr('data-tip', readings)
+              .attr('data-tip-when', 'cut')
+              .children(readings),
       )
   },
 })

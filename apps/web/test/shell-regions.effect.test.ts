@@ -241,7 +241,7 @@ describe('the shell’s regions as slots', () => {
       assert.deepStrictEqual(menu, foot)
       const row = page.element.querySelector('#sidebar #pair-webmcp')
       assert.isNull(row?.getAttribute('data-tip'), 'a menu row says its words instead of a tip')
-      assert.strictEqual(row?.getAttribute('title'), 'Pair WebMCP')
+      assert.isNull(row?.getAttribute('title'), 'nor a native title')
       assert.include(row?.textContent ?? '', 'Pair WebMCP', 'a row says its words')
       if (row instanceof HTMLElement) row.click()
       yield* until(page.element, () => page.model().webmcpRequested)

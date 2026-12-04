@@ -878,7 +878,7 @@ const rowView = PluginManagerDef.fragment((h, model: PluginManagerModel, plugin:
         .attr('aria-label', `${plugin.name} details`)
         .on('click', () => PluginManagerMessage.Opened({ id: plugin.id }))
         .children(
-          h.span.class(dots[plugin.status]).attr('title', statusWords[plugin.status]),
+          h.span.class(dots[plugin.status]).attr('data-tip', statusWords[plugin.status]),
           h.span
             .class(styles.text)
             .children(

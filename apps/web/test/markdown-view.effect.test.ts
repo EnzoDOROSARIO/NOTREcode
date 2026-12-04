@@ -71,7 +71,7 @@ describe('markdown on Effect UI', () => {
       const s = yield* drawn('Before\n\n```mermaid\nflowchart LR\n  A --> B\n```')
       s.expectMount(MermaidDiagram({ source: 'flowchart LR\n  A --> B' }))
       s.expect(Locator.attr('data-mermaid', 'ready')).toHaveAttribute('sandbox', '')
-      s.expect(Locator.attr('data-mermaid', 'ready')).toHaveAttribute('title', 'Diagram')
+      s.expect(Locator.attr('data-mermaid', 'ready')).toHaveAttribute('aria-label', 'Diagram')
     }),
   )
 

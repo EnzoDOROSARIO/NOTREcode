@@ -170,7 +170,7 @@ const sourceRow = SessionSourcesDef.fragment((h, model: typeof SessionSourcesMod
     .children(
       h.div
         .class(styles.text)
-        .attr('title', status.roots.join('\n'))
+        .attr('data-tip', status.roots.join('\n'))
         .children(h.span.class(styles.name).children(sourceNames[status.source]), h.span.class(styles.facts).children(factsOf(status))),
       status.enabled
         ? Button(h, { props: { type: 'button', disabled: model.busy !== null }, onPress: SessionSourcesMessage.ClickedIndex({ source: status.source }) })

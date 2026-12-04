@@ -255,7 +255,7 @@ export const NotificationInboxNoDeps = Definition.make({
                       h.span
                         .attr('data-part', 'age')
                         .class(styles.age)
-                        .attr('title', TextKit.timestamp({ at: item.createdAt }))
+                        .attr('data-tip', TextKit.timestamp({ at: item.createdAt }))
                         .children(TextKit.age({ now, at: item.createdAt, style: 'row' })),
                     ),
                 ),

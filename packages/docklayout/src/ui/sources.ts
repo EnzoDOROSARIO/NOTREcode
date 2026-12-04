@@ -339,7 +339,7 @@ const frameBody = (options: {
       h.iframe
         .attr('sandbox', 'allow-scripts')
         .attr('src', options.src)
-        .attr('title', options.title)
+        .attr('aria-label', options.title)
         .attr('data-wb-frame', options.title)
         .class(frameClass)
         .onMount(Bridge({})),

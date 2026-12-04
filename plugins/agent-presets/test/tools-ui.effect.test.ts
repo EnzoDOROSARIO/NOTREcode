@@ -48,7 +48,7 @@ describe('the thread tools control', () => {
         .emitted(IslandEvents.ThreadSettingDrafted({ key: 'agent-presets.preset', value: null }))
       const trigger = Locator.attr('id', 'thread-tools')
       s.expect(trigger).toHaveText('Reviewer')
-      s.expect(trigger).toHaveAttribute('title', 'Reviewer')
+      s.expect(trigger).toHaveAttribute('data-tip', 'Reviewer')
       // A pick is a draft: no write (no thread to write it on), the page takes it to `threads.create`.
       s.childEmit(Menu, 'thread-tools', MenuEvents.Picked({ value: 'careful' })).emitted(
         IslandEvents.ThreadSettingDrafted({ key: 'agent-presets.preset', value: 'careful' }),

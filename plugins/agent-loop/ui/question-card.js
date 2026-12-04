@@ -194,7 +194,7 @@ const effectUi = api => {
           h.p.style({ margin: '0 0 8px', fontWeight: '600', whiteSpace: 'pre-wrap' }).children(question.question),
           ...(question.preview === null
             ? []
-            : [h.iframe.attr('title', 'Preview').attr('sandbox', 'allow-scripts').attr('srcdoc', previewDocument(question.preview)).style(previewStyle)]),
+            : [h.iframe.attr('aria-label', 'Preview').attr('sandbox', 'allow-scripts').attr('srcdoc', previewDocument(question.preview)).style(previewStyle)]),
           done !== null
             ? h.p.attr('data-answer', '').children(done)
             : h.div
@@ -222,7 +222,7 @@ const effectUi = api => {
                           ? []
                           : [
                               h.iframe
-                                .attr('title', `Preview: ${option.label}`)
+                                .attr('aria-label', `Preview: ${option.label}`)
                                 .attr('sandbox', 'allow-scripts')
                                 .attr('srcdoc', previewDocument(option.preview))
                                 .style(optionPreviewStyle),

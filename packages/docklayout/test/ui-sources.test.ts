@@ -332,7 +332,7 @@ describe('a plugin frame on the Effect UI registry', () => {
       const frame = yield* appeared(element, 'iframe[data-wb-frame="Board"]')
       expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
       expect(frame.getAttribute('src')).toBe('/ui/frame/graph/boards/main.html')
-      expect(frame.getAttribute('title')).toBe('Board')
+      expect(frame.getAttribute('aria-label')).toBe('Board')
       // happy-dom loads no frame page over the network: a `srcdoc` gives the frame a window of its own to talk from.
       frame.setAttribute('srcdoc', '<p>board</p>')
       const frameWindow = frame instanceof HTMLIFrameElement ? frame.contentWindow : null

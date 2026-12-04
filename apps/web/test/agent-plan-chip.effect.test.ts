@@ -114,7 +114,7 @@ describe('the pinned plan step', () => {
     Effect.gen(function* () {
       const scene = yield* opened(PlanStepMessage.Failed({ message: 'The plan could not be read (connection lost). Click to retry.' }))
       scene.expect(retry).toHaveText('Plan unavailable — retry')
-      scene.expect(retry).toHaveAttribute('title', 'The plan could not be read (connection lost). Click to retry.')
+      scene.expect(retry).toHaveAttribute('data-tip', 'The plan could not be read (connection lost). Click to retry.')
       scene.click(retry).expectHas(LoadPlan.make())
       scene.resolve(LoadPlan, PlanStepMessage.Loaded({ plan }))
       scene.expect(retry).toBeAbsent()

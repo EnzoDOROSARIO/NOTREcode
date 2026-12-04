@@ -88,7 +88,7 @@ describe('the agent loop timeline bodies on Effect UI', () => {
       const { mount } = yield* cards
       const line = yield* appeared(yield* mount(footer, { threadId: 't-1', runId: 'r-1' }), '[data-turn-summary="fold"]')
       assert.strictEqual(line.textContent, turn.line)
-      assert.strictEqual(line.getAttribute('title'), 'edited src/a.ts')
+      assert.strictEqual(line.getAttribute('data-tip'), 'edited src/a.ts')
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
 
@@ -116,7 +116,7 @@ describe('the agent loop timeline bodies on Effect UI', () => {
       const { mount } = yield* cards
       const done = yield* appeared(yield* mount(meta, { threadId: 't-1', callId: 'c-1' }), '[data-tool-timing="done"]')
       assert.strictEqual(done.textContent, '1.2s')
-      assert.strictEqual(done.getAttribute('title'), new Date(timing.startedAt).toISOString())
+      assert.strictEqual(done.getAttribute('data-tip'), new Date(timing.startedAt).toISOString())
     }).pipe(Effect.scoped, Effect.provide(services)),
   )
 

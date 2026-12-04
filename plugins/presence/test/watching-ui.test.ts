@@ -91,7 +91,7 @@ describe('the watching chip on Effect UI', () => {
       const chip = yield* chipOf(() => Effect.fail(new Error('connection lost')))
       const shown = yield* chip.mount(watching, { threadId: 't1' })
       const failed = yield* appeared(shown, '[data-presence="error"]')
-      assert.strictEqual(failed.getAttribute('title'), 'connection lost. Reopen the thread to retry.')
+      assert.strictEqual(failed.getAttribute('data-tip'), 'connection lost. Reopen the thread to retry.')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 

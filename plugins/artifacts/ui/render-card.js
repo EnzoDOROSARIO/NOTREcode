@@ -162,7 +162,7 @@ const effectUi = api => {
 
   const frameOf = (h, card) =>
     h.iframe
-      .attr('title', card.title)
+      .attr('aria-label', card.title)
       .attr('sandbox', 'allow-scripts')
       .attr('srcdoc', card.kind === 'html' ? htmlDocument(card.source) : mermaidDocument(card.source))
 

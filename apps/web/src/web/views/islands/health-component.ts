@@ -202,7 +202,7 @@ const copyHint = (h: H, hint: string) => {
   return [
     Button(h, { props: { type: 'button' }, onPress: HealthMessage.ClickedCopyHint({ text: command }) })
       .attr('data-copy-hint', command)
-      .attr('title', 'Copy this command')
+      .attr('data-tip', 'Copy this command')
       .class(classes(buttonClasses.secondarySm, styles.tap))
       .children(command),
   ]

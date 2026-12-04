@@ -308,7 +308,7 @@ const effectUi = api => {
             .attr('type', 'button')
             .attr('aria-expanded', state.open ? 'true' : 'false')
             .attr('aria-label', `Portals on this thread: ${count}`)
-            .attr('title', details)
+            .attr('data-tip', details)
             .on('click', Message.Toggled())
             .style(chipStyle)
             .children(h.span.children(count)),

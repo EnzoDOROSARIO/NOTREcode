@@ -744,7 +744,7 @@ const quotaCard = <M>(
         h.span
           .class(styles.note)
           .attr('data-part', 'account-updated')
-          .attr('title', each.checkedAt === null ? undefined : TextKit.timestamp({ at: each.checkedAt }))
+          .attr('data-tip', each.checkedAt === null ? undefined : TextKit.timestamp({ at: each.checkedAt }))
           .children(each.checkedAt === null ? 'Not read yet' : `Updated ${TextKit.age({ now: input.now, at: each.checkedAt, style: 'detail' })}`),
         h.button.attr('type', 'button').attr('data-part', 'account-budgets').class(styles.footLink).on('click', input.onBudgets).children('Budgets'),
         h.button

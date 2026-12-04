@@ -363,7 +363,7 @@ const previewBody = DeliverablesDef.fragment((h, model: DeliverablesModel, previ
       return (
         h.iframe
           .attr('data-deliverables-frame', '')
-          .attr('title', `${preview.name}, a stored page`)
+          .attr('aria-label', `${preview.name}, a stored page`)
           // An opaque origin, scripts only: it cannot read the page, the kernel or a cookie, and its document allows no network.
           .attr('sandbox', 'allow-scripts')
           .attr('srcdoc', frameDocument(preview.text ?? ''))

@@ -439,7 +439,7 @@ const meter = (h: View, model: ThreadContextModel) => {
     .attr('aria-expanded', model.open ? 'true' : 'false')
     .attr('aria-haspopup', 'dialog')
     .attr('aria-controls', id('context-sheet'))
-    .attr('title', label)
+    .attr('data-tip', label)
     .on('click', ThreadContextMessage.Toggled())
     .children(
       h.span
@@ -455,7 +455,7 @@ const plusButton = (h: Html.H<ThreadContextMessage>, model: ThreadContextModel) 
     .attr('type', 'button')
     .attr('id', headerId(model.facts, 'attach'))
     .attr('aria-label', 'Commands, skills and files')
-    .attr('title', 'Commands, skills and files')
+    .attr('data-tip', 'Commands, skills and files')
     .class(classes(styles.plus, phoneTargets))
     .on('click', ThreadContextMessage.PressedPlus())
     .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'))
@@ -551,13 +551,13 @@ const ThreadContextNoDeps = ThreadContextDef.make({
             .attr('id', id('plan-toggle'))
             .attr('aria-pressed', 'true')
             .attr('aria-label', 'Leave plan mode')
-            .attr('title', 'Leave plan mode')
+            .attr('data-tip', 'Leave plan mode')
             .class(classes(styles.chipClose, phoneTargets))
             .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
         ),
         Button(h, { props: { type: 'button', disabled: model.busy }, onPress: ThreadContextMessage.ApprovedPlan() })
           .attr('id', id('plan-approve'))
-          .attr('title', 'Approve the plan and build it')
+          .attr('data-tip', 'Approve the plan and build it')
           .class(classes(buttonClasses.ghostSm, styles.approve, phoneTargets))
           .children(h.span.class(iconMasks.check).attr('aria-hidden', 'true'), 'Approve'),
         model.error === '' || model.open ? false : h.span.attr('id', id('mode-error')).class(inlineError).attr('role', 'alert').children(model.error),

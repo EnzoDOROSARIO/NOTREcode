@@ -89,10 +89,10 @@ describe('Activity on Effect UI', () => {
         .expect(Locator.inside(Locator.attr('data-activity', `session:s${late}`), Locator.attr('data-activity-at')))
         .toHaveText('22:13')
         .expect(Locator.inside(Locator.attr('data-activity', `session:s${late}`), Locator.attr('data-activity-at')))
-        .toHaveAttribute('title', '2023-11-14 22:13 UTC')
+        .toHaveAttribute('data-tip', '2023-11-14 22:13 UTC')
         // A narrow pane shows the kind as a dot, named for a screen reader and a hover.
         .expect(Locator.inside(Locator.attr('data-activity', `session:s${late}`), Locator.attr('data-activity-dot')))
-        .toHaveAttribute('title', 'session')
+        .toHaveAttribute('data-tip', 'session')
     }),
   )
 

@@ -290,7 +290,7 @@ type FootH = Html.H<ShellMessage>
 /**
  * One control of the rail's foot, the shell's or a plugin's command item: DSH's 30 px square (owner round 4) with its
  * tip beside the rail (`compact`), or a worded row of the phone's menu (`title` names it there). A finger still gets
- * 44 px. Its `title` is its words and its tip, unless `tip` says more. The press runs the control's page command (golden
+ * 44 px. Its `title` is its words and its tip, unless `tip` says more; a worded row draws a tip only for more. The press runs the control's page command (golden
  * rule 12), so a click, a palette row and an agent's `page.*` tool take one path.
  */
 const commandButton = (h: FootH, item: CommandItem, options: { readonly compact: boolean; readonly tip?: string; readonly badge?: BadgeCount | undefined }) => {
@@ -322,7 +322,9 @@ const commandButton = (h: FootH, item: CommandItem, options: { readonly compact:
       .attr('aria-keyshortcuts', keys.aria)
       .attr('data-tip', tip)
       .attr('data-tip-side', 'right')
-  return button.attr('aria-keyshortcuts', keys.aria).attr('title', tip)
+  // A worded row says its label already: only a tip that says more is drawn.
+  const named = button.attr('aria-keyshortcuts', keys.aria)
+  return tip === label ? named : named.attr('data-tip', tip)
 }
 
 const noInput = {}
@@ -355,7 +357,7 @@ const footControls = (h: FootH, model: ShellModel, options: { readonly compact: 
       .attr('id', 'connection')
       .class(connectionDot(model.status))
       .attr('data-status', model.status)
-      .attr('title', `Connection ${model.status}`)
+      .attr('data-tip', `Connection ${model.status}`)
       .attr('aria-hidden', 'true'),
 })
 

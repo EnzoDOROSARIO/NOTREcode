@@ -449,7 +449,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
           .item({ element: h.div, value: row.value })
           .class(styles.entry)
           .attr('data-folder-option', row.value)
-          .attr('title', row.value.includes(':') ? row.value.slice(row.value.indexOf(':') + 1) : undefined)
+          .attr('data-tip', row.value.includes(':') ? row.value.slice(row.value.indexOf(':') + 1) : undefined)
           .children(
             h.span.class(classes(row.icon, styles.icon)).attr('aria-hidden', 'true'),
             h.span.class(classes(styles.label, truncate)).children(row.label),

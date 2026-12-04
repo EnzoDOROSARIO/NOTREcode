@@ -500,7 +500,7 @@ const PickerNoDeps = PickerDef.make({
       return h.span
         .class(styles.badge)
         .attr('data-part', 'row-account')
-        .attr('title', account.name)
+        .attr('data-tip', account.name)
         .children(h.span.class(dotOf(account.kind)), initials(account.name))
     }
     const leftCell = (row: PickerRow) => {
@@ -521,7 +521,7 @@ const PickerNoDeps = PickerDef.make({
         .attr('data-value', row.key)
         .attr('data-active', row.key === active ? 'true' : 'false')
         .attr('data-selected', isSelected ? 'true' : 'false')
-        .attr('title', row.description)
+        .attr('data-tip', row.description)
         .disabled(!row.available)
         .on('click', PickerMessage.Picked({ key: row.key }))
         .on('mouseenter', PickerMessage.Hovered({ key: row.key }))
@@ -608,7 +608,7 @@ const PickerNoDeps = PickerDef.make({
                   .attr('role', 'radio')
                   .attr('data-effort', effort.value === '' ? 'default' : effort.value)
                   .attr('aria-checked', model.facts.selectedEffort === effort.value ? 'true' : 'false')
-                  .attr('title', effort.title)
+                  .attr('data-tip', effort.title)
                   .class(styles.segment)
                   .on('click', PickerMessage.PickedEffort({ effort: effort.value }))
                   .children(effort.label),

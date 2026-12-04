@@ -348,7 +348,7 @@ describe('web: review island', () => {
             assert.include(renamed, nestedOld, 'the old path is readable beside the new one')
             assert.include(renamed, nestedNew)
             assert.strictEqual(
-              yield* attribute(page, `[data-file="${nestedNew}"]`, 'title'),
+              yield* attribute(page, `[data-file="${nestedNew}"]`, 'data-tip'),
               `${nestedOld} → ${nestedNew}`,
               'the full old → new text is reachable even where the row wraps',
             )

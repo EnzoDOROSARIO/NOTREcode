@@ -78,7 +78,7 @@ export const tasks = <Message>(host: StarterHost<Message>) =>
         button.id = `starter-${index}`
         button.className = styles.row
         button.dataset['starter'] = task.id
-        button.title = task.prompt
+        button.dataset['tip'] = task.prompt
         button.textContent = task.title
         button.addEventListener('click', () => {
           Queue.offerUnsafe(emit, host.selected({ id: task.id }))

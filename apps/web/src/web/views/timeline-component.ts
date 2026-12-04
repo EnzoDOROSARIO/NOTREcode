@@ -918,12 +918,12 @@ export const Timeline = TimelineDef.make({
                     .attr('aria-label', `Open ${file.name}`)
                     .on('click', TimelineMessage.OpenedImage({ uri: file.uri }))
                     .on('contextmenu', ({ x, y }) => TimelineMessage.OpenedImageMenu({ uri: file.uri, x, y }), { preventDefault: true })
-                    .children(h.img.class(styles.image).attr('src', thumb).attr('alt', file.name).attr('title', file.name))
+                    .children(h.img.class(styles.image).attr('src', thumb).attr('alt', file.name).attr('data-tip', file.name))
             return h.span
               .key(file.uri)
               .class(styles.chip)
               .attr('data-part', 'file-chip')
-              .attr('title', file.mediaType)
+              .attr('data-tip', file.mediaType)
               .children(
                 h.span.class(styles.chipName).children(file.name),
                 ...(file.size === undefined ? [] : [h.span.class(styles.chipMeta).children(Attachments.sizeLabel(file.size))]),
@@ -940,7 +940,7 @@ export const Timeline = TimelineDef.make({
       /** The state's dot: `title` for a pointer, the word for a screen reader only where the row does not say it. */
       const dot = h.span
         .class(toolDots[row.status])
-        .attr('title', statusWords[row.status])
+        .attr('data-tip', statusWords[row.status])
         .attr('aria-hidden', labelled[row.status] ? 'true' : undefined)
         .children(...(labelled[row.status] ? [] : [h.span.class(srOnly).children(statusWords[row.status])]))
       const head = h.button
@@ -1124,7 +1124,7 @@ export const Timeline = TimelineDef.make({
         .attr('data-part', 'copy-message')
         .attr('data-copy', item.key)
         .attr('aria-label', copied ? 'Copied' : 'Copy message')
-        .attr('title', copied ? 'Copied' : 'Copy')
+        .attr('data-tip', copied ? 'Copied' : 'Copy')
         .on('click', TimelineMessage.Copied({ key: item.key, text: item.text }))
         .children(h.span.class(copied ? iconMasks.check : iconMasks.copy).attr('aria-hidden', 'true'), copied ? 'Copied' : '')
       return h.div

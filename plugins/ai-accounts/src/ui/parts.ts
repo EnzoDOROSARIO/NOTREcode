@@ -138,7 +138,7 @@ const statusDot = <M>(h: Html.Tags<M>, status: AccountStatus, options: { readonl
     .class(dotStyles.words)
     .attr('data-health', status.health)
     .attr('data-status', status.label)
-    .attr('title', status.detail ?? undefined)
+    .attr('data-tip', status.detail ?? undefined)
   if (options.words === 'unhealthy' && (status.health === 'healthy' || status.health === 'unchecked'))
     return words.attr('aria-label', status.label).children(dot)
   return words.attr('role', status.health === 'checking' ? 'status' : undefined).children(dot, status.label)

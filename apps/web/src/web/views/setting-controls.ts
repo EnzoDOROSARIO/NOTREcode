@@ -385,7 +385,7 @@ const objectView = <Msg>(
               h.label
                 .class(styles.subLabel)
                 .attr('for', context.idOf([...path, field.name]))
-                .attr('title', field.name)
+                .attr('data-tip', field.name)
                 .children(
                   h.span.class(styles.subName).children(field.title === '' ? SettingsGroups.labelOf(field.name) : field.title),
                   field.description === ''

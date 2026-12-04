@@ -217,7 +217,7 @@ export const makeShellView = (options: ShellViewOptions) => {
           h.button
             .attr('id', scopedId('model-chip'))
             .class(shellStyles.chip)
-            .attr('title', `Agent ${threadView.agent.id === '' ? 'default' : threadView.agent.id}, model ${shownModel === '' ? 'default' : shownModel}`)
+            .attr('data-tip', `Agent ${threadView.agent.id === '' ? 'default' : threadView.agent.id}, model ${shownModel === '' ? 'default' : shownModel}`)
             .attr('aria-expanded', String(model.picker.open && isCurrent))
             .attr('aria-haspopup', 'dialog')
             .attr('aria-controls', 'model-picker')

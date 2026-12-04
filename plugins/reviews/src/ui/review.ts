@@ -561,7 +561,7 @@ const fileRow = ReviewDef.fragment((h, model: ReviewModel, file: FileRow) =>
       .attr('data-selected', String(model.file === file.path))
       .attr('data-binary', String(file.binary))
       // The whole path, both revisions of a rename, stays reachable where the row is too narrow to draw it.
-      .attr('title', pathText(file))
+      .attr('data-tip', pathText(file))
       .attr('aria-current', model.file === file.path ? 'true' : 'false')
       .class(model.file === file.path ? styles.fileOn : styles.file)
       .on('click', () => ReviewMessage.SelectedFile({ path: file.path }))

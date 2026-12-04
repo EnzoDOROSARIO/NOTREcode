@@ -356,7 +356,7 @@ const heldRun = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetStatu
         h.div.class(styles.text).children(
           h.span.class(classes(styles.id, truncate)).children(`${run.runId} · ${run.mode}`),
           // The engine's reason is a whole sentence: one line in the card, all of it on hover and to a reader.
-          h.span.class(classes(styles.meta, truncate)).attr('title', run.reason).children(run.reason),
+          h.span.class(classes(styles.meta, truncate)).attr('data-tip', run.reason).attr('data-tip-when', 'cut').children(run.reason),
         ),
         Button(h, {
           props: { type: 'button', disabled: model.busy },

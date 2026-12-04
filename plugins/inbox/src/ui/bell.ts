@@ -368,7 +368,7 @@ const rowContent = (h: BellH, row: Row) => {
   const unread = row.item.status === 'unread'
   return [
     unread ? h.span.class(styles.unreadDot).attr('aria-label', 'Unread') : null,
-    h.span.class(styles.mark).attr('data-tone', kind.tone).attr('aria-label', kind.label).attr('title', kind.label).children(kind.mark),
+    h.span.class(styles.mark).attr('data-tone', kind.tone).attr('aria-label', kind.label).attr('data-tip', kind.label).children(kind.mark),
     h.span
       .class(styles.text)
       .children(
@@ -504,7 +504,7 @@ export const InboxBellNoDeps = Def.make({
           .attr('id', 'open-notifications')
           .attr('aria-haspopup', 'dialog')
           .attr('aria-expanded', String(model.open))
-          .attr('title', 'Notifications')
+          .attr('data-tip', 'Notifications')
           .class(buttonClasses.ghost, styles.menuRow)
           .on('click', BellMessage.Toggled({ open: !model.open }))
           .children(h.span.attr('aria-hidden', 'true').children(h.span.class(glyphs.bell)), 'Notifications', pill(styles.menuBadge)),

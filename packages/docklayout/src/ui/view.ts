@@ -1008,7 +1008,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .attr('data-insert', insert)
           .attr('aria-controls', `wb-panel-${group.id}`)
           .attr('tabindex', selected ? '0' : '-1')
-          .attr('title', title)
+          .attr('data-tip', title)
           .attr('data-wb-pinned', panel.pinned === true ? '' : undefined)
           .attr('aria-haspopup', 'menu')
           .attr('aria-expanded', String(tabMenuOpen(panel)))
@@ -1689,7 +1689,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                     .attr('type', 'button')
                     .class(styles.iconButton)
                     .attr('aria-label', side === 'left' ? 'Hide the left sidebar' : 'Hide the right sidebar')
-                    .attr('title', 'Ctrl+Alt+B')
+                    .attr('data-tip', 'Ctrl+Alt+B')
                     .attr('data-wb-dock-toggle', side)
                     .on('click', wrap(LayoutMessage.ToggledDock({ side })))
                     .children(glyph('sidebar'))
@@ -2022,7 +2022,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                 .class(styles.iconButton, styles.zenExit)
                 .attr('data-wb-zen-exit', '')
                 .attr('aria-label', 'Leave zen mode')
-                .attr('title', 'Leave zen mode (Ctrl+Alt+Z, Escape)')
+                .attr('data-tip', 'Leave zen mode (Ctrl+Alt+Z, Escape)')
                 .on('click', wrap(LayoutMessage.Pressed({ command: 'zen' })))
                 .children(glyph('close')),
             ),

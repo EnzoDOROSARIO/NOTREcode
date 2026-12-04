@@ -435,12 +435,12 @@ const entryRow = ActivityDef.fragment((h, model: ActivityModel, run: ActivityRun
         .children(
           h.span
             .attr('data-activity-at', '')
-            .attr('title', `${moment(row.at)} UTC`)
+            .attr('data-tip', `${moment(row.at)} UTC`)
             .class(styles.at)
             .children(clock(row.at)),
           h.span
             .attr('data-activity-dot', '')
-            .attr('title', row.kind)
+            .attr('data-tip', row.kind)
             .attr('aria-label', row.kind)
             .attr('role', 'img')
             .class(styles.dot, row.level === 'error' ? styles.dotDanger : row.level === 'warn' ? styles.dotWarning : styles.dotInfo),

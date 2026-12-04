@@ -1220,7 +1220,7 @@ const routesRow = AgentsDef.fragment((h, model: AgentsModel) => {
                 .class(styles.route)
                 .children(
                   h.span.class(styles.routeOrder).children(String(index + 1)),
-                  h.span.class(classes(styles.routeModel, truncate)).attr('title', route.model).children(route.model),
+                  h.span.class(classes(styles.routeModel, truncate)).attr('data-tip', route.model).attr('data-tip-when', 'cut').children(route.model),
                   accounts.length === 0
                     ? []
                     : h.span
@@ -1364,7 +1364,7 @@ const threadsView = AgentsDef.fragment((h, model: AgentsModel, agent: AgentInfo)
             h.span.class(truncate).children(thread.title === '' ? 'Untitled thread' : thread.title),
             h.span
               .class(styles.facts)
-              .attr('title', TextKit.timestamp({ at: thread.lastRunAt }))
+              .attr('data-tip', TextKit.timestamp({ at: thread.lastRunAt }))
               .children(TextKit.age({ now: model.now, at: thread.lastRunAt, style: 'row' })),
           ),
       ),
@@ -1400,7 +1400,7 @@ const eventsView = AgentsDef.fragment((h, model: AgentsModel, agent: AgentInfo) 
             h.span.class(truncate).children(h.span.class(styles.eventKind).children(eventWords[event.kind]), event.detail === '' ? '' : ` · ${event.detail}`),
             h.span
               .class(styles.facts)
-              .attr('title', TextKit.timestamp({ at: event.at }))
+              .attr('data-tip', TextKit.timestamp({ at: event.at }))
               .children(TextKit.age({ now: model.now, at: event.at, style: 'row' })),
           ),
       ),

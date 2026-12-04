@@ -169,7 +169,7 @@ const rowButton = (input: { readonly id: string; readonly row: MentionRow; reado
   const detail = document.createElement('span')
   detail.className = styles.detail
   detail.textContent = input.row.detail
-  button.title = [input.row.label, input.row.handle, input.row.detail].filter(part => part !== '').join(' · ')
+  button.dataset['tip'] = [input.row.label, input.row.handle, input.row.detail].filter(part => part !== '').join(' · ')
   // A folder is stepped into: DSH's › at the row's end says the pick opens it rather than inserting it.
   const step = document.createElement('span')
   step.className = `${iconMasks.chevron} ${styles.step}`

@@ -299,7 +299,7 @@ export const ThreadToolsNoDeps = ToolsDef.make({
             .attr('id', `thread-tools${suffix}`)
             .attr('data-thread-tools', '')
             .attr('aria-label', `Tools for this thread: ${label}`)
-            .attr('title', model.error ?? (changed ? `${label}, changed for this thread` : label))
+            .attr('data-tip', model.error ?? (changed ? `${label}, changed for this thread` : label))
             .class(styles.trigger)
             .children(
               h.span.class(icons.wrench).attr('aria-hidden', 'true'),
@@ -327,7 +327,7 @@ export const ThreadToolsNoDeps = ToolsDef.make({
                       .radioItem({ element: h.div, value: preset.id })
                       .class(styles.entry)
                       .attr('data-preset-option', preset.id)
-                      .attr('title', preset.description)
+                      .attr('data-tip', preset.description)
                       .children(
                         h.span.class(icons.bot).attr('aria-hidden', 'true'),
                         h.span.class(styles.entryLabel).children(`${preset.name}'s tools`),

@@ -65,7 +65,7 @@ describe('the pinned plan step retry', () => {
         .toHaveText('Step 2 of 3 · Fix the bug · 12s')
         .expect(retry)
         // The plan read once is still worth showing, and the retry says why it may be out of date.
-        .toHaveAttribute('title', 'refused')
+        .toHaveAttribute('data-tip', 'refused')
     }),
   )
 })

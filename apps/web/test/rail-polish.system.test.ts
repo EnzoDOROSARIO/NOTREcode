@@ -90,9 +90,9 @@ describe('rail polish', () => {
             }),
           )
           yield* Effect.promise(() => page.keyboard.up(modKey))
-          yield* seeVisible(page, '[data-wb-center] [data-wb-tab][title="Activity"]', 10_000)
+          yield* seeVisible(page, '[data-wb-center] [data-wb-tab][data-tip="Activity"]', 10_000)
           yield* seeVisible(page, railItem('Activity'))
-          assert.strictEqual(yield* count(page, '[data-wb-tab][data-tip="Activity"], [data-wb-tab][title="Activity"]'), 2, 'the rail icon and the new panel')
+          assert.strictEqual(yield* count(page, '[data-wb-tab][data-tip="Activity"]'), 2, 'the rail icon and the new panel')
           yield* paths.shoot(page, 'rail-polish/desktop-04-copied.png')
 
           // Traces held over Threads' centre folds the two into a folder; a phone's sheet shows it as a section.

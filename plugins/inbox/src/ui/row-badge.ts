@@ -119,7 +119,7 @@ export const RowBadgeNoDeps = Def.make({
     return h.span
       .attr('data-part', 'unread')
       .attr('aria-label', `${count} unread`)
-      .attr('title', model.error === '' ? `${count} unread notices about this thread` : model.error)
+      .attr('data-tip', model.error === '' ? `${count} unread notices about this thread` : model.error)
       .class(styles.badge)
       .children(count > 99 ? '99+' : String(count))
   },

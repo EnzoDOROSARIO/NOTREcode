@@ -292,7 +292,7 @@ const effectUi = api => {
             .attr('type', 'button')
             .attr('aria-expanded', state.open ? 'true' : 'false')
             .attr('aria-label', `Connected to this server: ${count}`)
-            .attr('title', names === '' ? count : names)
+            .attr('data-tip', names === '' ? count : names)
             .on('click', Message.Toggled())
             .style(chipStyle)
             .children(h.span.children(count)),
@@ -322,10 +322,10 @@ const effectUi = api => {
                                 ...(row.self ? [h.span.style(badgeStyle).children('This page')] : []),
                                 h.span
                                   .style(ageStyle)
-                                  .attr('title', `Connected ${clients.sinceOf(session)}`)
+                                  .attr('data-tip', `Connected ${clients.sinceOf(session)}`)
                                   .children(row.age),
                               ),
-                              h.span.style(metaStyle).attr('title', row.where).children(row.where),
+                              h.span.style(metaStyle).attr('data-tip', row.where).children(row.where),
                               ...(row.threads.length === 0
                                 ? []
                                 : [

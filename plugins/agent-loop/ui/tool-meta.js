@@ -101,7 +101,7 @@ const effectUi = api => {
     view: (h, state) => {
       const meta = metaOf(state.timing, state.settled)
       if (meta === null) return h.span.attr('data-tool-timing', 'empty')
-      return h.span.attr('data-tool-timing', meta.state).attr('title', meta.title).children(meta.text)
+      return h.span.attr('data-tool-timing', meta.state).attr('data-tip', meta.title).children(meta.text)
     },
   })
   return { component: Meta.pipe(api.ui.Component.provide([load])), events: Events }

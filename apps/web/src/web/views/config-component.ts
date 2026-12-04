@@ -536,7 +536,7 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
         h.label
           .class(styles.label)
           .attr('for', fieldId(info.key))
-          .attr('title', info.key)
+          .attr('data-tip', info.key)
           .children(label ?? SettingsGroups.labelOf(info.key)),
         info.description === ''
           ? []

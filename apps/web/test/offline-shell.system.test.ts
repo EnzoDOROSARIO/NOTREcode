@@ -154,7 +154,7 @@ describe('offline shell', () => {
             yield* Effect.promise(() => page.context().setOffline(false))
             yield* Effect.promise(() => page.reload())
             yield* Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 }))
-            const dot = yield* Effect.promise(() => page.locator('#connection').getAttribute('title'))
+            const dot = yield* Effect.promise(() => page.locator('#connection').getAttribute('data-tip'))
             assert.strictEqual(dot, 'Connection connected', 'the connection dot reads the state it is in')
             const notice = yield* Effect.promise(() => page.locator('#connection-notice').count())
             assert.strictEqual(notice, 0, 'a connected page draws no dropped-connection strip')

@@ -59,7 +59,7 @@ const effectUi = api => {
       const files = filesOf(turn)
       return h.span
         .attr('data-turn-summary', turn.source)
-        .attr('title', files === '' ? undefined : files)
+        .attr('data-tip', files === '' ? undefined : files)
         .children(turn.line)
     },
   })

@@ -608,7 +608,7 @@ describe('group menu', () => {
       const menu = Locator.attr('data-wb-menu', 'g1')
       s.resolve(LoadLayout, LayoutMessage.Restored({ document: { version: documentVersion, layout: saved, states: {} }, notice: '' }))
         .expect(Locator.attr('data-wb-tab', 'p0'))
-        .toHaveAttribute('title', 'Saved thread')
+        .toHaveAttribute('data-tip', 'Saved thread')
         .click(menu)
         .resolve(LoadPresets, LayoutMessage.LoadedPresets({ presets: [{ name: 'Review', panels: 1 }] }))
         .expect(Locator.attr('data-wb-preset', 'Review'))
@@ -623,7 +623,7 @@ describe('group menu', () => {
         .click(Locator.attr('data-wb-preset', 'Review'))
         .resolve(ApplyPreset, LayoutMessage.AppliedDocument({ document: { version: documentVersion, layout: preset, states: {} } }))
         .expect(Locator.attr('data-wb-tab', 'p0'))
-        .toHaveAttribute('title', 'Preset thread')
+        .toHaveAttribute('data-tip', 'Preset thread')
     }),
   )
 })

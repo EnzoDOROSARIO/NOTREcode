@@ -480,7 +480,7 @@ export const SettingsSections = SettingsSectionsDef.make({
                           h.span.class(styles.rowLabel).children(section.label),
                           keptOf(facts, section) === undefined
                             ? null
-                            : h.span.class(classes(iconMasks.pin, styles.kept)).attr('title', 'In the sidebar').attr('aria-hidden', 'true'),
+                            : h.span.class(classes(iconMasks.pin, styles.kept)).attr('data-tip', 'In the sidebar').attr('aria-hidden', 'true'),
                           // DSH's ↗: the row opens its page in the layout, not a section here.
                           section.opens === ''
                             ? null

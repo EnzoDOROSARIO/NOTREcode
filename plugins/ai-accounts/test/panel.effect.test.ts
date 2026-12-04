@@ -254,7 +254,7 @@ describe('AI accounts panel', () => {
         .resolve(LoadSettings, PanelMessage.LoadedSettings({ settings: settingsOf('vibe-1') }))
         // A check that could not confirm the sign-in is Unconfirmed, with its reason on hover, never Not checked.
         .expect(Locator.inside(Locator.attr('data-detail-head', 'vibe-1'), Locator.attr('data-status', 'Unconfirmed')))
-        .toHaveAttribute('title', 'Mistral Vibe has no status command: run accounts.login.')
+        .toHaveAttribute('data-tip', 'Mistral Vibe has no status command: run accounts.login.')
         .expect(Locator.attr('data-detail-head', 'vibe-1'))
         .toHaveText(/Sign-in unconfirmed/)
         .expect(Locator.attr('data-settings-check', ''))

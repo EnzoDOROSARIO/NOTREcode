@@ -163,7 +163,7 @@ export const PlanStepNoDeps = PlanStepDef.make({
         .children(
           Button(h, { onPress: PlanStepMessage.Retried() })
             .attr('data-agent-plan-action', 'retry')
-            .attr('title', model.error)
+            .attr('data-tip', model.error)
             .class(styles.chip, styles.retry)
             .children('Plan unavailable — retry'),
         )
@@ -176,7 +176,7 @@ export const PlanStepNoDeps = PlanStepDef.make({
         Button(h, { onPress: PlanStepMessage.Clicked() })
           .attr('aria-expanded', model.open ? 'true' : 'false')
           .attr('aria-label', `Plan: ${chipText(model)}`)
-          .attr('title', chipText(model))
+          .attr('data-tip', chipText(model))
           .class(styles.chip)
           .children(
             h.span.class(styles.label).children(model.plan.label),
@@ -191,7 +191,7 @@ export const PlanStepNoDeps = PlanStepDef.make({
           ? []
           : Button(h, { onPress: PlanStepMessage.Retried() })
               .attr('data-agent-plan-action', 'retry')
-              .attr('title', model.error)
+              .attr('data-tip', model.error)
               .class(styles.chip, styles.retry)
               .children('Plan may be out of date — retry'),
         model.open

@@ -234,7 +234,7 @@ const incomingView = UpdateDef.fragment((h, _model: UpdateModel, status: UpdateS
             .attr('data-revision', revision.short)
             .children(
               h.span.class(styles.id).children(revision.short),
-              h.span.class(`${styles.subject} ${truncate}`).attr('title', revision.subject).children(revision.subject),
+              h.span.class(`${styles.subject} ${truncate}`).attr('data-tip', revision.subject).attr('data-tip-when', 'cut').children(revision.subject),
               h.span.class(styles.author).children(revision.author),
             ),
         ),

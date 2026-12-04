@@ -154,14 +154,14 @@ export const SettingsDialog = SettingsDialogDef.make({
                             variant: 'icon',
                             onClick: SettingsDialogUiMessage.ToggledSize(),
                             id: 'settings-expand',
-                          }).attr('title', expanded ? 'Restore size' : 'Expand'),
+                          }).attr('data-tip', expanded ? 'Restore size' : 'Expand'),
                           ShellChrome.button(h, {
                             label: 'Open as tab',
                             icon: 'tab',
                             variant: 'icon',
                             onClick: SettingsDialogUiMessage.OpenedTab(),
                             id: 'settings-as-tab',
-                          }).attr('title', 'Open as tab'),
+                          }).attr('data-tip', 'Open as tab'),
                           // The close button carries the same icon square as Expand and Open as tab: an unstyled one drew a
                           // 24 px dismiss beside two 36 px controls, and 31 px wide under a finger.
                           dialog

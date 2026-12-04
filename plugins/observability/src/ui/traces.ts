@@ -418,7 +418,8 @@ const waterfall = TracesDef.fragment(
                       ]),
                   h.span
                     .class(classes(styles.name, truncate, span.status === 'error' && styles.failed))
-                    .attr('title', span.name)
+                    .attr('data-tip', span.name)
+                    .attr('data-tip-when', 'cut')
                     .attr('data-span-name', '')
                     .children(span.name),
                 ),

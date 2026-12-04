@@ -216,7 +216,7 @@ const effectUi = api => {
     },
     update: { Toggled: step, Seen: step, Failed: step, Hidden: step, Shown: step, Left: step },
     view: (h, state) => {
-      if (state.error !== null) return h.span.attr('data-presence', 'error').attr('role', 'status').attr('title', state.error)
+      if (state.error !== null) return h.span.attr('data-presence', 'error').attr('role', 'status').attr('data-tip', state.error)
       const others = state.view === null ? [] : othersOf(state.view)
       if (others.length === 0) return h.span.attr('data-presence', 'alone')
       const people = distinct(others)
