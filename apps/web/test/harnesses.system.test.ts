@@ -124,13 +124,15 @@ describe('Settings › Harnesses', () => {
             yield* settingsTab(page, 'Harnesses')
             // One row per CLI, with the version the executable prints and who installed it — evidence, not a guess.
             yield* seeAttached(page, '#harnesses [data-provider="claude"]')
-            yield* seeText(page, '#harnesses-installed-claude', 'installed 2.1.314')
-            yield* seeText(page, '#harnesses-owner-claude', 'owner npm')
-            yield* seeText(page, '#harnesses-owner-opencode', 'owner manual')
+            yield* seeText(page, '#harnesses-installed-claude', '2.1.314')
+            yield* seeText(page, '#harnesses-owner-claude', 'npm')
+            yield* seeText(page, '#harnesses-owner-opencode', 'Manual')
             // No registry reading was made, so no row has a target version: no button claims one it cannot honour.
             assert.isTrue(yield* absent(page, '#harnesses-update-claude'), 'a row with no target version offers no Update button')
             assert.isTrue(yield* absent(page, '#harnesses-update-all'), 'nothing ready means no Update all')
             // The step a person runs stays in the row, where reading it costs nothing.
+            // The step a person runs sits behind the row's How to update (PP4, r14-img6).
+            yield* Effect.promise(() => page.locator('#harnesses-details-opencode').click())
             yield* seeText(page, '#harnesses-hint-opencode', 'the way it was installed')
             // The opt-in registry lookup is the person's own press, and it is reachable by keyboard.
             yield* seeText(page, '#harnesses-check', 'Check for updates')

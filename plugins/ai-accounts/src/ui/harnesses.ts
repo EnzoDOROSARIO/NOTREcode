@@ -60,36 +60,60 @@ const summaryOf = (plan: HarnessUpdatePlan) => {
 const styles = {
   head: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }),
   actions: css.class({ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }),
-  rows: css.class({ display: 'flex', flexDirection: 'column', gap: 2, margin: 0, padding: 0, listStyle: 'none' }),
-  row: css.class({
+  // One bordered list, rows split by a hairline: DSH's settings rows and VS Code's extension list, not a card per CLI.
+  rows: css.class({
     display: 'flex',
     flexDirection: 'column',
-    gap: 1.5,
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: 'border',
-    borderRadius: 'lg',
-    paddingBlock: 1.5,
-    paddingInline: 2,
-    phone: { paddingInline: 1.5 },
+    borderRadius: 'md',
   }),
-  rowHead: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }),
-  name: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, fontSize: 'md' }),
-  path: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
-  facts: css.class({ display: 'flex', gap: 1.5, flexWrap: 'wrap', color: 'fg-muted', fontSize: 'xs' }),
+  row: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    paddingBlock: 1,
+    paddingInline: 1.5,
+    '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
+  }),
+  rowHead: css.class({ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', minHeight: '32px', phone: { minHeight: '44px' } }),
+  name: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, flex: '1 1 auto', minWidth: 0, flexWrap: 'wrap' }),
+  end: css.class({ display: 'flex', alignItems: 'center', gap: 1, marginInlineStart: 'auto', flexWrap: 'wrap', justifyContent: 'flex-end' }),
+  code: css.class({ paddingInline: 0.5, borderRadius: 'xs', backgroundColor: 'bg-muted', color: 'fg', fontFamily: 'mono', fontSize: 'xs' }),
+  title: css.class({ fontSize: 'md', fontWeight: 'medium' }),
+  version: css.class({ color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  owner: css.class({ paddingInline: 0.75, borderRadius: 'xs', backgroundColor: 'bg-muted', color: 'fg-muted', fontSize: 'xs' }),
   chip: css.class({
     display: 'inline-flex',
     alignItems: 'center',
-    height: '26px',
-    paddingInline: 1,
-    borderRadius: 'sm',
-    fontSize: 'xs',
-    fontWeight: 'medium',
-    backgroundColor: 'bg-muted',
+    gap: 0.75,
     color: 'fg-muted',
-    '&[data-state="ready"]': { backgroundColor: 'warning-subtle', color: 'warning-ink' },
-    '&[data-state="current"]': { backgroundColor: 'success-subtle', color: 'success-ink' },
+    fontSize: 'xs',
+    '&::before': { content: '""', width: '6px', height: '6px', borderRadius: 'full', backgroundColor: 'fg-subtle' },
+    '&[data-state="ready"]::before': { backgroundColor: 'warning' },
+    '&[data-state="current"]::before': { backgroundColor: 'success' },
+    '&[data-state="no-grant"]::before, &[data-state="unreachable"]::before': { backgroundColor: 'danger' },
   }),
+  disclosure: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    minHeight: '28px',
+    paddingInline: 0.75,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    '&:hover': { backgroundColor: 'bg-hover', color: 'fg' },
+    phone: { minHeight: '44px' },
+  }),
+  details: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
+  path: css.class({ color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs', overflowWrap: 'anywhere' }),
   hint: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', overflowWrap: 'anywhere' }),
   notice: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm', whiteSpace: 'pre-wrap' }),
   machines: css.class({ display: 'flex', flexDirection: 'column', gap: 2, marginBlockStart: '2' }),
@@ -112,6 +136,8 @@ const HarnessesModel = Schema.Struct({
   fleetDone: Schema.String,
   busy: Schema.Boolean,
   error: Schema.String,
+  /** The rows whose details (the path, what an update does, the step a person runs) are open, by provider or peer. */
+  opened: Schema.Array(Schema.String),
 })
 
 export const HarnessesMessage = UiSchema.TaggedEnum({
@@ -127,6 +153,8 @@ export const HarnessesMessage = UiSchema.TaggedEnum({
   /** The person said yes to updating every enrolled machine in the page dialog. */
   ConfirmedFleet: {},
   ClickedCancel: {},
+  /** A row's details disclosure was pressed: shown, or hidden again. */
+  ToggledDetails: { row: Schema.String },
   Failed: { message: Schema.String },
 })
 type HarnessesMessage = typeof HarnessesMessage.Type
@@ -165,6 +193,15 @@ const ownerLabels = {
   manual: 'a manual step',
 } satisfies Record<HarnessUpdateTarget['installOwner'], string>
 
+/** Who installs a CLI as a row's chip: one word. */
+const ownerChips = {
+  npm: 'npm',
+  brew: 'Homebrew',
+  nix: 'Nix',
+  binary: 'Standalone',
+  manual: 'Manual',
+} satisfies Record<HarnessUpdateTarget['installOwner'], string>
+
 /** The move one row would make: what it reports now, and what its installer would leave behind. */
 const versionMove = (target: HarnessUpdateTarget) => `${target.fromVersion ?? 'an unread version'} → ${target.targetVersion ?? 'the target version'}`
 
@@ -201,20 +238,20 @@ const machinesBlock = (h: H, model: typeof HarnessesModel.Type, scope: string) =
       .class(styles.row)
       .children(
         h.div.class(styles.rowHead).children(
-          h.div.class(styles.name).children(h.span.children(machine.peerId), h.span.class(styles.path).children(`${machine.kind} · ${machine.machineId}`)),
+          h.div.class(styles.name).children(
+            h.span.class(styles.title).children(machine.peerId),
+            h.span.class(styles.version).children(`${machine.kind} · ${machine.machineId}`),
+            h.span
+              .attr('id', id(`machine-grant-${machine.peerId}`))
+              .class(styles.owner)
+              .children(`grant ${machine.grant}`),
+          ),
           h.span
             .attr('id', id(`machine-state-${machine.peerId}`))
             .attr('data-state', machine.state)
             .class(styles.chip)
             .children(fleetStateLabels[machine.state]),
         ),
-        h.div
-          .class(styles.facts)
-          .children(
-            h.span.attr('id', id(`machine-grant-${machine.peerId}`)).children(`grant ${machine.grant}`),
-            h.span.children(`${machine.summary.ready} to update`),
-            h.span.children(`${machine.summary.current} up to date`),
-          ),
         machine.state === 'ready' || machine.state === 'nothing-to-do'
           ? null
           : h.p
@@ -380,12 +417,51 @@ export const updateQuestion = (plan: HarnessUpdatePlan, confirming: string) => {
   }
 }
 
+/** The version a row reads: installed, then → latest when an update would move it; a screen reader hears both words. */
+const versionLine = (h: H, target: HarnessUpdateTarget, id: (name: string) => string) => {
+  const installed = h.span
+    .attr('id', id(`installed-${target.provider}`))
+    .attr('aria-label', `installed ${target.fromVersion ?? 'unknown'}`)
+    .children(target.fromVersion ?? '—')
+  const moves = target.targetVersion !== null && target.targetVersion !== target.fromVersion
+  return h.span.class(styles.version).children(
+    installed,
+    moves
+      ? [
+          h.span.attr('aria-hidden', 'true').children(' → '),
+          h.span
+            .attr('id', id(`latest-${target.provider}`))
+            .attr('aria-label', `latest ${target.targetVersion ?? ''}`)
+            .children(target.targetVersion ?? ''),
+        ]
+      : [],
+  )
+}
+
+/** A hint's `command` drawn as code, as the settings descriptions draw theirs: a backtick is markup, never text. */
+const codeSpans = (h: H, text: string) =>
+  text
+    .split(/(`[^`]+`)/u)
+    .filter(piece => piece !== '')
+    .map(piece => (piece.length > 2 && piece.startsWith('`') && piece.endsWith('`') ? h.code.class(styles.code).children(piece.slice(1, -1)) : piece))
+
+/** Linear's and GitHub's row disclosure: a quiet text button that shows the row's long text under it, state in the Model. */
+const disclosure = (h: H, options: { readonly id: string; readonly row: string; readonly open: boolean; readonly label: string }) =>
+  h.button
+    .attr('type', 'button')
+    .attr('id', options.id)
+    .attr('aria-expanded', String(options.open))
+    .attr('data-open', String(options.open))
+    .class(styles.disclosure)
+    .on('click', () => HarnessesMessage.ToggledDetails({ row: options.row }))
+    .children(options.label)
+
 /** The dialog takes 2000 characters of body: a longer plan keeps its head and says the rest is in the panel. */
 const clamp = (text: string) => (text.length <= 2000 ? text : `${text.slice(0, 1940).trimEnd()}\n… the rest of the plan is in Settings › Harnesses.`)
 
 export const HarnessesNoDeps = HarnessesDef.make({
   init: $ =>
-    $.set({ plan: null, confirming: '', done: '', busy: false, error: '', fleet: null, fleetError: '', fleetConfirming: false, fleetDone: '' }).run(
+    $.set({ plan: null, confirming: '', done: '', busy: false, error: '', fleet: null, fleetError: '', fleetConfirming: false, fleetDone: '', opened: [] }).run(
       LoadHarnesses.make({ refresh: false }),
     ),
   update: {
@@ -450,6 +526,7 @@ export const HarnessesNoDeps = HarnessesDef.make({
       )
     },
     ClickedCancel: $ => $.evolve({ confirming: '', fleetConfirming: false, error: '' }),
+    ToggledDetails: ($, { row }) => $.evolve({ opened: open => (open.includes(row) ? open.filter(each => each !== row) : [...open, row]) }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
   },
   view: (h, model) => {
@@ -458,41 +535,65 @@ export const HarnessesNoDeps = HarnessesDef.make({
     const plan = model.plan
     const ready = plan?.targets.filter(target => target.state === 'ready') ?? []
     const row = (target: HarnessUpdateTarget) => {
-      const state = stateLabels[target.state]
-      const url = target.resolvedPath ?? target.executable
+      const open = model.opened.includes(target.provider)
+      const ready = target.state === 'ready'
       return h.li
         .attr('data-provider', target.provider)
         .attr('data-state', target.state)
         .class(styles.row)
         .children(
           h.div.class(styles.rowHead).children(
-            h.div.class(styles.name).children(h.span.children(providerLabels[target.provider]), h.span.class(styles.path).children(url)),
-            h.span
-              .attr('id', id(`state-${target.provider}`))
-              .attr('data-state', target.state)
-              .class(styles.chip)
-              .children(state),
-          ),
-          h.div
-            .class(styles.facts)
-            .children(
-              h.span.attr('id', id(`installed-${target.provider}`)).children(`installed ${target.fromVersion ?? '—'}`),
-              h.span.attr('id', id(`latest-${target.provider}`)).children(`latest ${target.targetVersion ?? '—'}`),
-              h.span.attr('id', id(`owner-${target.provider}`)).children(`owner ${target.installOwner}`),
+            h.div
+              .class(styles.name)
+              .attr('title', target.resolvedPath ?? target.executable)
+              .children(
+                h.span.class(styles.title).children(providerLabels[target.provider]),
+                // A CLI this machine does not have has no version and no installer to name.
+                target.state === 'missing'
+                  ? null
+                  : [
+                      versionLine(h, target, id),
+                      h.span
+                        .attr('id', id(`owner-${target.provider}`))
+                        .class(styles.owner)
+                        .children(ownerChips[target.installOwner]),
+                    ],
+              ),
+            h.div.class(styles.end).children(
+              h.span
+                .attr('id', id(`state-${target.provider}`))
+                .attr('data-state', target.state)
+                .class(styles.chip)
+                .children(stateLabels[target.state]),
+              disclosure(h, {
+                id: id(`details-${target.provider}`),
+                row: target.provider,
+                open,
+                label: ready || target.state === 'current' ? 'Details' : target.state === 'missing' ? 'How to install' : 'How to update',
+              }),
+              // A row maocode cannot drive explains itself behind its disclosure: never a button that cannot honour it.
+              ready
+                ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedUpdate({ provider: target.provider }) })
+                    .attr('id', id(`update-${target.provider}`))
+                    .class(buttonClasses.secondarySm)
+                    .children('Update')
+                : null,
             ),
-          // A row maocode cannot drive explains itself: the step a person runs, never a button that cannot honour it.
-          target.state === 'ready'
-            ? h.div.class(styles.actions).children(
-                Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedUpdate({ provider: target.provider }) })
-                  .attr('id', id(`update-${target.provider}`))
-                  .class(buttonClasses.secondarySm)
-                  .children('Update'),
-                h.span.class(styles.hint).children(target.effects),
-              )
-            : h.p
-                .attr('id', id(`hint-${target.provider}`))
-                .class(styles.hint)
-                .children(target.hint),
+          ),
+          open
+            ? h.div
+                .attr('id', id(`details-body-${target.provider}`))
+                .class(styles.details)
+                .children(
+                  h.span.class(styles.path).children(target.resolvedPath ?? target.executable),
+                  ready
+                    ? h.p.class(styles.hint).children(...codeSpans(h, target.effects))
+                    : h.p
+                        .attr('id', id(`hint-${target.provider}`))
+                        .class(styles.hint)
+                        .children(...codeSpans(h, target.hint)),
+                )
+            : null,
         )
     }
     return h.section
