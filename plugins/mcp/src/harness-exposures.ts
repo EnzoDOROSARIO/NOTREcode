@@ -974,7 +974,19 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
   { _tag: 'Tool', operation: 'models.recommend' },
   // The providers models.list groups, with their model counts: the AI accounts panel's provider rows, and a read.
-  { _tag: 'Tool', operation: 'models.providers' },
+  {
+    _tag: 'Tool',
+    operation: 'models.providers',
+    render: {
+      _tag: 'Table',
+      columns: [
+        { label: 'PROVIDER', value: '{label}' },
+        { label: 'MODELS', value: '{models}' },
+        { label: 'AVAILABLE', value: '{available|map:true=yes,*=no}' },
+      ],
+      empty: 'no model provider is built in; run `mao setup` to add an account',
+    },
+  },
   // The context window and maximum output the model catalog knows: the agent loop sizes compaction with it.
   { _tag: 'Tool', operation: 'models.limits' },
   // Admin-only over a client token (`@admin`), and the local owner's `mao models catalog refresh` reads models.dev.

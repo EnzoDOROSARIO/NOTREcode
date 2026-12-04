@@ -11,7 +11,8 @@ import { Effect, FileSystem, Path } from 'effect'
 const settingsSubpaths = new Set(['config', 'contracts', 'options', 'schemas', 'settings'])
 
 /** The plugin API itself, not a built-in: every entry and every settings Schema uses `definePlugin`/`defineOperation`. */
-const allowedPackages = new Set(['@maocode/kernel'])
+// `@maocode/host` is the platform service tag (OS, addresses), not a plugin implementation.
+const allowedPackages = new Set(['@maocode/kernel', '@maocode/host'])
 
 /** Packages that hold contracts and nothing else (Schemas and operation declarations over the kernel): any subpath is one. */
 const contractPackages = new Set(['@maocode/runtime-contracts'])
