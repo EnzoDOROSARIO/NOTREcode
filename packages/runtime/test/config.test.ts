@@ -107,6 +107,16 @@ describe('config merge', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  it.effect('fleet.compute names only providers that can provision', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const env = environment({ MAOCODE_HOME: dirs.home })
+      yield* dirs.writeJson(dirs.installationFile, { fleet: { compute: { boatdev: { enabled: true } } } })
+      const refused = expectInvalid(failure(yield* Effect.exit(loadConfig({ project: dirs.project }).pipe(Effect.provide(env)))))
+      assert.include(refused.message, 'boatdev')
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.effect('fleet and federation are installation settings: defaults, project rejection and a reachable federated address', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

@@ -85,13 +85,6 @@ export const loadComputePlugins = Effect.fn('runtime compute plugins')(function*
       )
     }
   }
-  if (settings.boatdev?.enabled === true) {
-    const boatdev = yield* optionalPackage(
-      'compute-boatdev',
-      loadPluginEffect('@maocode/compute-boatdev', () => loadPlugin('@maocode/compute-boatdev')),
-    )
-    if (Option.isSome(boatdev)) plugins.push(boatdev.value.boatdevComputePlugin())
-  }
   const expose = [...compute.value.computeClientOperationIds]
   if (settings.microvm?.enabled === true) {
     const microvm = yield* optionalPackage(

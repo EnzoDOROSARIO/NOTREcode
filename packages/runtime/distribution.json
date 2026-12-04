@@ -28,7 +28,6 @@
     "@maocode/codemode",
     "@maocode/compositions",
     "@maocode/compute",
-    "@maocode/compute-boatdev",
     "@maocode/compute-docker",
     "@maocode/compute-hetzner",
     "@maocode/compute-local",

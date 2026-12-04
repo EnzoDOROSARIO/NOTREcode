@@ -104,7 +104,6 @@ export const ComputeSettings = Schema.Struct({
   ssh: Schema.optionalKey(Schema.Struct({ ...Enabled, ...SshComputeOptions.fields })),
   docker: Schema.optionalKey(Schema.Struct({ ...Enabled, ...DockerComputeOptions.fields })),
   hetzner: Schema.optionalKey(Schema.Struct({ ...Enabled, ...HetznerComputeOptions.fields })),
-  boatdev: Schema.optionalKey(Schema.Struct(Enabled)),
   /** Provider `microvm` (plugins/compute-microvm): microVMs or isolated containers on hosts you own. */
   microvm: Schema.optionalKey(Schema.Struct({ ...Enabled, ...MicrovmComputeOptions.fields })),
   /**

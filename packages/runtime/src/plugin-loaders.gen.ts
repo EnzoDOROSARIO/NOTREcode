@@ -21,7 +21,6 @@ type PluginModules = {
   '@maocode/carrier-lan': typeof import('@maocode/carrier-lan')
   '@maocode/compositions': typeof import('@maocode/compositions')
   '@maocode/compute': typeof import('@maocode/compute')
-  '@maocode/compute-boatdev': typeof import('@maocode/compute-boatdev')
   '@maocode/compute-docker': typeof import('@maocode/compute-docker')
   '@maocode/compute-hetzner': typeof import('@maocode/compute-hetzner')
   '@maocode/compute-local': typeof import('@maocode/compute-local')
@@ -105,7 +104,6 @@ export const pluginLoaders: PluginLoaders = {
   '@maocode/carrier-lan': () => import('@maocode/carrier-lan'),
   '@maocode/compositions': () => import('@maocode/compositions'),
   '@maocode/compute': () => import('@maocode/compute'),
-  '@maocode/compute-boatdev': () => import('@maocode/compute-boatdev'),
   '@maocode/compute-docker': () => import('@maocode/compute-docker'),
   '@maocode/compute-hetzner': () => import('@maocode/compute-hetzner'),
   '@maocode/compute-local': () => import('@maocode/compute-local'),

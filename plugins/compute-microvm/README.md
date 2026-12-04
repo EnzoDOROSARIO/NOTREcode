@@ -104,8 +104,8 @@ gVisor install and the opt-in), `firecrackerNetwork` (`auto`: sudo tap + NAT whe
 
 The same microVM class on someone else's hardware: one libkrun microVM on
 [Microsandbox's managed cloud](https://docs.microsandbox.dev/cloud/connect) per machine, driven through its own CLI
-(`src/cloud.ts`). [Boat's machines](https://docs.boat.dev/machines) are a full VM, not this class, so the ready
-`compute-boatdev` stub stays a stub; the managed backend here is the documented remote CLI, not a vendored client.
+(`src/cloud.ts`). [Boat's machines](https://docs.boat.dev/machines) are a full VM, not this class, reached with
+`compute-ssh`; the managed backend here is the documented remote CLI, not a vendored client.
 
 `fleet.compute.microvmCloud` (schema `src/options.ts`), off by default:
 

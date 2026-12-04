@@ -67,7 +67,6 @@ marked `destructive`. The adapter seams are `Internal` exposures: the token neve
 | [`@maocode/compute-ssh`](../compute-ssh)         | `ssh`     | A directory and a worker on a configured host, through an absolute `ssh` path in BatchMode.                                                                                                                                                              |
 | [`@maocode/compute-docker`](../compute-docker)   | `docker`  | A container per machine; loopback coordinator URLs rewritten to `host.docker.internal`.                                                                                                                                                                  |
 | [`@maocode/compute-hetzner`](../compute-hetzner) | `hetzner` | A Hetzner Cloud server per machine; cloud-init starts the worker with the token; release deletes it.                                                                                                                                                     |
-| [`@maocode/compute-boatdev`](../compute-boatdev) | `boatdev` | Stub: listed as not configured; provisioning fails with `ComputeNotConfigured` and a hint.                                                                                                                                                               |
 | [`@maocode/compute-microvm`](../compute-microvm) | `microvm` | MicroVMs on hosts you own (local or ssh): Firecracker, smolvm or microsandbox, else gVisor or (warned) docker; `Machine.isolation` says which; forks Firecracker (snapshot/restore), smolvm and microsandbox machines; builds Firecracker rootfs images. |
 
 A new provider is a plugin returning `registerAdapter(adapter)` with a `ComputeAdapter` (`info`, `create`, `start`,
@@ -112,8 +111,8 @@ list | show | release` against `mao serve` ([recorded session](../../apps/cli/ar
    bound to `m1` cannot enroll `intruder`.
 5. **On demand is off by default** (AGENTS.md writing plugins 1: it spends money); it is a separate switch from
    `fleet.compute.enabled`.
-6. **Stubs, not absence**, for boatdev: `compute.providers` lists them with a recovery hint instead of
-   an unknown-provider error.
+6. **Not configured, not absent**: an installed provider that cannot provision yet (an ssh with no host)
+   is listed by `compute.providers` with a recovery hint instead of an unknown-provider error.
 
 ## Tests
 
@@ -137,8 +136,7 @@ list | show | release` against `mao serve` ([recorded session](../../apps/cli/ar
 5. `test/render.test.ts`: every render spec over a real session; `MAOCODE_SCREENSHOTS=1` rewrites
    `apps/cli/artifacts/compute-session.txt`.
 6. Adapter packages: `compute-ssh/test/ssh.test.ts` (script quoting), `compute-docker/test/docker.test.ts` (run
-   arguments, URL rewrite), `compute-boatdev/test/stubs.test.ts` (boatdev and an unconfigured ssh are
-   listed with hints and refuse with `ComputeNotConfigured`).
+   arguments, URL rewrite).
 
 ## Open
 

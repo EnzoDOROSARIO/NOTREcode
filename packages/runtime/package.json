@@ -39,7 +39,6 @@
     "@maocode/carrier-lan": "workspace:*",
     "@maocode/compositions": "workspace:*",
     "@maocode/compute": "workspace:*",
-    "@maocode/compute-boatdev": "workspace:*",
     "@maocode/compute-docker": "workspace:*",
     "@maocode/compute-hetzner": "workspace:*",
     "@maocode/compute-local": "workspace:*",

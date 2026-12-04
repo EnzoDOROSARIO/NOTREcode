@@ -247,7 +247,7 @@ describe('compute', () => {
     live(
       Effect.gen(function* () {
         const kernel = yield* boot({ dir: yield* scratch, coordinator: yield* coordinator })
-        const error = yield* Effect.flip(kernel.invoke(computeProvision, { provider: 'boatdev' }))
+        const error = yield* Effect.flip(kernel.invoke(computeProvision, { provider: 'nowhere' }))
         assert.strictEqual(error._tag, 'ComputeProviderUnknown')
         assert.deepStrictEqual(error._tag === 'ComputeProviderUnknown' ? error.known : [], ['local'])
       }),

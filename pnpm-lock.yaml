@@ -1707,9 +1707,6 @@ importers:
       '@maocode/compute':
         specifier: workspace:*
         version: link:../../plugins/compute
-      '@maocode/compute-boatdev':
-        specifier: workspace:*
-        version: link:../../plugins/compute-boatdev
       '@maocode/compute-docker':
         specifier: workspace:*
         version: link:../../plugins/compute-docker
@@ -3661,31 +3658,6 @@ importers:
       xstate:
         specifier: 'catalog:'
         version: 6.0.0-beta.5
-
-  plugins/compute-boatdev:
-    dependencies:
-      '@maocode/compute':
-        specifier: workspace:*
-        version: link:../compute
-      '@maocode/kernel':
-        specifier: workspace:*
-        version: link:../../packages/kernel
-      effect:
-        specifier: 'catalog:'
-        version: 4.1.5
-    devDependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
-      '@effect/vitest':
-        specifier: 'catalog:'
-        version: 4.1.5(effect@4.1.5)(vitest@5.1.1(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@maocode/compute-ssh':
-        specifier: workspace:*
-        version: link:../compute-ssh
-      '@maocode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
 
   plugins/compute-docker:
     dependencies:
