@@ -24,9 +24,11 @@ const styles = {
     color: 'fg',
     font: 'inherit',
     fontSize: 'sm',
+    flex: 'none',
     phone: { minHeight: '44px', fontSize: 'base' },
   }),
-  grid: css.class({ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 0.5 }),
+  // The part between the field and the foot scrolls: a long list never pushes Organize rail out of the popover.
+  grid: css.class({ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 0.5, flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }),
   view: css.class({
     position: 'relative',
     display: 'flex',
@@ -50,8 +52,16 @@ const styles = {
     '&[aria-current="true"]': { backgroundColor: 'bg-active', color: 'fg' },
   }),
   note: css.class({ margin: 0, paddingInline: 0.5, color: 'fg-muted', fontSize: 'sm' }),
-  foot: css.class({ display: 'flex', flexDirection: 'column', borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border', paddingTop: 0.5 }),
-  list: css.class({ display: 'flex', flexDirection: 'column' }),
+  foot: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    flex: 'none',
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    paddingTop: 0.5,
+  }),
+  list: css.class({ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain' }),
 }
 
 /** What the layout view lends a popover: its builders, its Model, and the look of its own rows. */
@@ -178,8 +188,8 @@ const addableKinds = <M, R>(inputs: RailPopoverInputs<M, R>, onRail: ReadonlyArr
 }
 
 /**
- * The rail `+` (Raycast's and Arc's compact launcher): a search, the views it can add (recent first, eight until a
- * search), then New folder and Organize rail. A pick opens the view as the rail's last item.
+ * The rail `+` (Raycast's and Arc's compact launcher): a search, every view it can add (recent first) in a list that
+ * scrolls, then New folder and Organize rail. A pick opens the view as the rail's last item.
  */
 const addContents = <M, R>(
   inputs: RailPopoverInputs<M, R>,
@@ -190,7 +200,6 @@ const addContents = <M, R>(
   const kinds = addableKinds(inputs, options.onRail).filter(
     kind => query === '' || kind.title.toLowerCase().includes(query) || kind.id.toLowerCase().includes(query),
   )
-  const shown = query === '' ? kinds.slice(0, 8) : kinds
   // A view open elsewhere (one instance) moves onto the rail: the + adds to the sidebar, it does not only show.
   const openKind = (kind: string) =>
     wrap(LayoutMessage.OpenedPanel({ kind, params: {}, to: { _tag: 'Dock', side: options.side, index: options.end }, move: true }))
@@ -204,7 +213,7 @@ const addContents = <M, R>(
       .value(model.menuText)
       .on('input', ({ value }) => wrap(LayoutMessage.TypedMenuText({ value })))
       .on('keydown', key => {
-        const first = shown[0]
+        const first = kinds[0]
         if (key.key === 'Enter' && first !== undefined) return openKind(first.id)
         if (key.key === 'Escape') return wrap(LayoutMessage.ToggledMenu({ menu: null }))
         return undefined
@@ -214,9 +223,9 @@ const addContents = <M, R>(
       .attr('aria-label', 'Views')
       .class(styles.list)
       .children(
-        shown.length === 0
+        kinds.length === 0
           ? h.p.class(styles.note).children(`No view matches “${model.menuText.trim()}”.`)
-          : shown.map(kind =>
+          : kinds.map(kind =>
               h.button
                 .key(kind.id)
                 .attr('type', 'button')

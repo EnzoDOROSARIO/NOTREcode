@@ -435,8 +435,9 @@ const styles = {
     marginLeft: 1,
     boxSizing: 'border-box',
     width: '272px',
-    maxHeight: '440px',
-    overflowY: 'auto',
+    // Never past the window: the search and the foot stay, the list between them scrolls (owner round 12, r12-img7).
+    maxHeight: 'min(440px, calc(100dvh - 16px))',
+    overflow: 'hidden',
     padding: 1,
     borderWidth: '1px',
     borderStyle: 'solid',

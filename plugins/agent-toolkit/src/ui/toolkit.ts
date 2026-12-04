@@ -138,6 +138,7 @@ const clampTwo = {
 } as const
 
 const styles = {
+  filters: css.class({ position: 'sticky', top: 0, zIndex: 1, display: 'flex', flexDirection: 'column', gap: 2.5, paddingBlock: 1, backgroundColor: 'bg' }),
   /** The thread picker's lane: DSH's 288 px, the whole row on a phone. */
   threadPick: css.class({ flex: '0 1 288px', minWidth: 0, phone: { flexBasis: '100%' } }),
   /** The filter fills what the picker leaves, as DSH's does. */
@@ -592,29 +593,35 @@ export const ToolkitNoDeps = ToolkitDef.make({
               .children('Refresh'),
           ],
         }),
-        h.div.class(panelClasses.toolbar).children(
-          threadPicker(h, model),
-          h.label.class(styles.searchBox).children(
-            h.span.class(srOnly).children('Filter the agent toolkit'),
-            h.input
-              .attr('data-toolkit-search', '')
-              .attr('type', 'search')
-              .attr('autocomplete', 'off')
-              .attr('placeholder', 'Filter by name, owner or description')
-              .class(`${panelClasses.search} ${styles.search}`)
-              .value(model.query)
-              .on('input', ({ value }) => ToolkitMessage.TypedQuery({ value })),
+        // The filters stay at the top of the panel while the long tool list scrolls under them (owner round 12, item 12).
+        h.div
+          .class(styles.filters)
+          .attr('data-toolkit-filters', '')
+          .children(
+            h.div.class(panelClasses.toolbar).children(
+              threadPicker(h, model),
+              h.label.class(styles.searchBox).children(
+                h.span.class(srOnly).children('Filter the agent toolkit'),
+                h.input
+                  .attr('data-toolkit-search', '')
+                  .attr('type', 'search')
+                  .attr('autocomplete', 'off')
+                  .attr('placeholder', 'Filter by name, owner or description')
+                  .class(`${panelClasses.search} ${styles.search}`)
+                  .value(model.query)
+                  .on('input', ({ value }) => ToolkitMessage.TypedQuery({ value })),
+              ),
+            ),
+            h.div.class(panelClasses.toolbar).children(
+              PanelParts.segmented(h, {
+                label: 'Source',
+                value: model.tab,
+                options: ToolkitFilter.tabs.map(tab => ({ value: tab, label: tabLabel[tab] })),
+                onPick: value => ToolkitMessage.PickedTab({ tab: ToolkitFilter.tabs.find(tab => tab === value) ?? 'all' }),
+                marker: 'data-toolkit-tab',
+              }),
+            ),
           ),
-        ),
-        h.div.class(panelClasses.toolbar).children(
-          PanelParts.segmented(h, {
-            label: 'Source',
-            value: model.tab,
-            options: ToolkitFilter.tabs.map(tab => ({ value: tab, label: tabLabel[tab] })),
-            onPick: value => ToolkitMessage.PickedTab({ tab: ToolkitFilter.tabs.find(tab => tab === value) ?? 'all' }),
-            marker: 'data-toolkit-tab',
-          }),
-        ),
         model.error === ''
           ? null
           : h.div
