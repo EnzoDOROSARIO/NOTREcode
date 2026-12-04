@@ -2,16 +2,16 @@
 │/ search              ││ you                                                  │
 │● review the storefro…││  review the storefront change                        │
 │                      ││  ── Model scripted/default ──                        │
-│                      ││                                                      │
-│ ┌─ Agents · 2 ─────────────────────────────────────────────────────────────┐ │
-│ │ › ● planner  model inherit · approvals inherit · 12 tools · the default  │ │
-│ │   ○ reviewer model inherit · approvals ask · 12 tools                    │ │
-│ │                                                                          │ │
+│ ┌─ Agents · 6 ─────────────────────────────────────────────────────────────┐ │
+│ │ › ○ designer   model inherit · approvals inherit · all tools · 41 call … │ │
+│ │   ○ executor   model inherit · approvals inherit · all tools · 35 call … │ │
+│ │   ● planner    model inherit · approvals inherit · 12 tools · the defau… │ │
+│ │   ○ qa-tester  model inherit · approvals inherit · all tools · 38 call … │ │
+│ │   ○ researcher model inherit · approvals inherit · 16 tools · 2 call ru… │ │
+│ │   ○ reviewer   model inherit · approvals ask · 12 tools                  │ │
 │ │                                                                          │ │
 │ │ [⏎] Show  [u] Use  [esc] close                                           │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
-│                      ││                                                      │
-│                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │

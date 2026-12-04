@@ -26,7 +26,11 @@ const none = 'none'
 
 const Tools = Schema.Union([
   Schema.Literal('inherit'),
-  Schema.Struct({ allow: Schema.optionalKey(Schema.Array(Schema.String)), deny: Schema.optionalKey(Schema.Array(Schema.String)) }),
+  Schema.Struct({
+    allow: Schema.optionalKey(Schema.Array(Schema.String)),
+    deny: Schema.optionalKey(Schema.Array(Schema.String)),
+    rules: Schema.optionalKey(Schema.Array(Schema.Struct({ tool: Schema.String }))),
+  }),
 ])
 const Entry = Schema.Struct({ id: Schema.String, name: Schema.String, description: Schema.String, tools: Schema.NullOr(Tools) })
 type Entry = typeof Entry.Type
@@ -105,14 +109,16 @@ export class Save extends Command.Service<Save>()('agent-presets-tools/Save', { 
 /** The refusal in the person's words, with the operation's own next step when it gave one. */
 const failure = (error: unknown, action: string) => `The tools could not be ${action}: ${describeError(error)}`
 
-/** What a preset lets the agent call, in a line: all, only some, or all but some. */
+/** What a preset lets the agent call, in a line: all, only some, or all but some, and how many call rules refuse. */
 const toolsLine = (preset: Entry | undefined) => {
   const tools = preset?.tools
-  if (tools === undefined || tools === null || tools === 'inherit' || ((tools.allow ?? []).length === 0 && (tools.deny ?? []).length === 0))
-    return 'Has all tools.'
+  if (tools === undefined || tools === null || tools === 'inherit') return 'Has all tools.'
   const list = (names: ReadonlyArray<string>) => `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`
-  if ((tools.allow ?? []).length > 0) return `Only ${list(tools.allow ?? [])}.`
-  return `All tools but ${list(tools.deny ?? [])}.`
+  const rules = tools.rules?.length ?? 0
+  const refuses = rules === 0 ? '' : ` Refuses ${rules === 1 ? 'one kind' : `${rules} kinds`} of call.`
+  if ((tools.allow ?? []).length > 0) return `Only ${list(tools.allow ?? [])}.${refuses}`
+  if ((tools.deny ?? []).length > 0) return `All tools but ${list(tools.deny ?? [])}.${refuses}`
+  return `Has all tools.${refuses}`
 }
 
 const mask = {

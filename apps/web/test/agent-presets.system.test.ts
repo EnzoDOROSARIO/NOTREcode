@@ -79,6 +79,15 @@ describe('web: the agent preset picker', () => {
             tools = yield* pairedTools(page, viewport)
             yield* openThread(created.id)
             yield* seeAttached(page, '[data-agent-preset="reviewer"]')
+
+            // A restricted preset keeps every tool but refuses some calls: the popover says how many.
+            yield* Effect.promise(() => page.locator('[data-thread-tools]').click())
+            yield* Effect.promise(() => page.locator('[data-preset-option="executor"]').click())
+            yield* seeAttached(page, '[data-agent-preset="executor"]')
+            yield* Effect.promise(() => page.locator('[data-thread-tools]').click())
+            yield* seeAttached(page, '[data-preset-option="executor"]')
+            yield* seeText(page, '[role="menu"]', 'kinds of call')
+            yield* paths.shoot(page, `presets-${viewport.name}-05-executor.png`)
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

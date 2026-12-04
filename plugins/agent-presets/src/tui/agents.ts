@@ -4,7 +4,11 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 
 const Tools = Schema.Union([
   Schema.Literal('inherit'),
-  Schema.Struct({ allow: Schema.optionalKey(Schema.Array(Schema.String)), deny: Schema.optionalKey(Schema.Array(Schema.String)) }),
+  Schema.Struct({
+    allow: Schema.optionalKey(Schema.Array(Schema.String)),
+    deny: Schema.optionalKey(Schema.Array(Schema.String)),
+    rules: Schema.optionalKey(Schema.Array(Schema.Struct({ tool: Schema.String }))),
+  }),
 ])
 
 const Preset = Schema.Struct({
@@ -45,13 +49,15 @@ const RowKey = Schema.Struct({ preset: Schema.String, thread: Schema.NullOr(Sche
 const presetOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data).preset
 const threadOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data).thread
 
-/** The tools a preset narrows the agent to: `all tools`, `12 tools`, and how many it removes. */
+/** The tools a preset narrows the agent to: `all tools`, `12 tools`, how many it removes and how many call rules refuse. */
 const toolsText = (tools: Schema.Schema.Type<typeof Tools> | undefined): string => {
   if (tools === undefined || tools === 'inherit') return 'all tools'
   const allowed = tools.allow?.length
   const denied = tools.deny?.length ?? 0
   const base = allowed === undefined ? 'all tools' : TextKit.plural({ count: allowed, one: 'tool' })
-  return denied === 0 ? base : `${base} minus ${denied}`
+  const narrowed = denied === 0 ? base : `${base} minus ${denied}`
+  const rules = tools.rules?.length ?? 0
+  return rules === 0 ? narrowed : `${narrowed} · ${TextKit.plural({ count: rules, one: 'call rule' })}`
 }
 
 /** The word a marked row adds: who chose the preset the thread's next turn runs. */

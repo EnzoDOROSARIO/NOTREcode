@@ -93,20 +93,22 @@ describe('the agents screen', () => {
         )
         const threadId = open.model.selected ?? ''
         assert.notStrictEqual(threadId, '', 'the first message created the thread')
-        // `/agents` opens the screen: one row per preset, the built-ins `reviewer` and `planner`.
+        // `/agents` opens the screen: one row per preset, the six built-ins in id order.
         yield* term.type('/agents')
         yield* frameMatching(frames, seen => seen.text.includes('/agents') && seen.model.focus === 'composer', 'the slash row')
         yield* term.press('return')
         const shown = yield* frameMatching(frames, inScreen, 'the agents screen')
-        assert.include(shown.text, 'Agents · 2', 'the box names the screen and how many presets it lists')
+        assert.include(shown.text, 'Agents · 6', 'the box names the screen and how many presets it lists')
         assert.include(shown.text, '○ reviewer', 'a preset the thread does not run is unmarked')
         assert.include(shown.text, '● planner', 'the preset the open thread follows is marked')
         assert.include(shown.text, 'approvals ask', 'the reviewer row says it asks before every change')
         assert.include(shown.text, '12 tools', 'each row counts the tools the preset narrows the agent to')
         yield* snapshot('agents', shown)
 
-        // Enter shows the picked preset: the row under the cursor starts on the first row, `planner`.
-        assert.strictEqual(selectedOf(shown), 'planner', 'the cursor opens on the first preset')
+        // Enter shows the picked preset: the cursor starts on the first row, `designer`; two rows down is `planner`.
+        assert.strictEqual(selectedOf(shown), 'designer', 'the cursor opens on the first preset')
+        yield* term.press('down', 'down')
+        yield* frameMatching(frames, seen => inScreen(seen) && selectedOf(seen) === 'planner', 'the planner row')
         yield* term.press('return')
         const detail = yield* frameMatching(frames, seen => shows(seen, 'agentPresets.show'), 'the preset detail')
         assert.include(detail.text, 'agentPresets.show', 'the result names the operation it ran')
@@ -117,7 +119,7 @@ describe('the agents screen', () => {
         // Esc goes back to the same list; `u` on `reviewer` uses it for the open thread.
         yield* term.press('escape')
         yield* frameMatching(frames, seen => inScreen(seen) && selectedOf(seen) === 'planner', 'the list again')
-        yield* term.press('down')
+        yield* term.press('down', 'down', 'down')
         yield* frameMatching(frames, seen => inScreen(seen) && selectedOf(seen) === 'reviewer', 'the reviewer row')
         const before = (yield* Ref.get(calls)).length
         yield* term.type('u')

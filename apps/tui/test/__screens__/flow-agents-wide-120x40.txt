@@ -7,16 +7,16 @@
 │                              ││  noted                                                                               │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
-│                              ││                                                                                      │
-│              ┌─ Agents · 2 ───────────────────────────────────────────────────────────────────────────┐              │
-│              │   ○ planner  model inherit · approvals inherit · 12 tools                              │              │
-│              │ › ● reviewer model inherit · approvals ask · 12 tools · this thread                    │              │
-│              │                                                                                        │              │
+│              ┌─ Agents · 6 ───────────────────────────────────────────────────────────────────────────┐              │
+│              │   ○ designer   model inherit · approvals inherit · all tools · 41 call rules           │              │
+│              │   ○ executor   model inherit · approvals inherit · all tools · 35 call rules           │              │
+│              │   ○ planner    model inherit · approvals inherit · 12 tools                            │              │
+│              │   ○ qa-tester  model inherit · approvals inherit · all tools · 38 call rules           │              │
+│              │   ○ researcher model inherit · approvals inherit · 16 tools · 2 call rules             │              │
+│              │ › ● reviewer   model inherit · approvals ask · 12 tools · this thread                  │              │
 │              │                                                                                        │              │
 │              │ [⏎] Show  [u] Use  [esc] close                                                         │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │
-│                              ││                                                                                      │
-│                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │                              ││                                                                                      │
@@ -37,4 +37,4 @@
 │                              │┌─ message · enter sends · ctrl+j newline ─────────────────────────────────────────────┐
 │                              ││                                                                                      │
 └──────────────────────────────┘└──────────────────────────────────────────────────────────────────────────────────────┘
- local  ✓ done  default · scripted/default  pair <lease>  ctx 0.4% · cache 0%     esc close · ↑↓ move · ⏎ Show · u Use
+ local  ✓ done  default · scripted/default  pair <lease>  ctx 0.5% · cache 0%     esc close · ↑↓ move · ⏎ Show · u Use

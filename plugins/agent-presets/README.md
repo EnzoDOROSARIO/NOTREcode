@@ -31,8 +31,14 @@ neither has a tool policy that can only narrow, nor a rule that an agent cannot 
 | `budget`       | `{ maxSteps }`: the lower of this and the agent's own `maxSteps` applies.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `tags`         | Free labels; `agentPresets.list { tag }` filters by one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
-Two presets are built in: `reviewer` (read-only tools, `approvals: ask`) and `planner` (read-only tools, 30 steps), the
-roles the review gates and plan mode name (plans/09). Any layer below can replace them whole.
+Six presets are built in: `reviewer` (read-only tools, `approvals: ask`) and `planner` (read-only tools, 30 steps), the
+roles the review gates and plan mode name (plans/09); and the restricted roles the agent templates name
+([plugins/agents](../agents/README.md)): `executor` (all tools, but call rules refuse pushing, opening pull requests,
+configuration, plugin and account writes, installs, and secret reads, each naming how to grant it), `designer` (the
+executor's rules plus no history edits), `qa-tester` (the executor's rules, and file writes only under `plans/`, `.tmp/`
+or an `artifacts/` directory) and `researcher` (read-only tools and the web, writes only under `plans/`). File
+tools already refuse paths outside the workspace; a shell command is held to it by `tools.sandbox` mode `enforce`. Any
+layer below can replace them whole.
 
 ## Where presets come from (resolution order)
 
@@ -43,7 +49,7 @@ nobody wrote), and `list`/`show` report the layers it shadows:
 2. **Project**: `<project>/.maocode/agents/<id>.json`, only while the project is trusted (`mao trust grant`). An untrusted
    project's directory is listed under `skipped` with how to load it.
 3. **Config**: `plugins.builtin.agent-presets.config.presets` (installation, profile or trusted project config).
-4. **Built-in**: `reviewer`, `planner`.
+4. **Built-in**: `reviewer`, `planner`, `designer`, `executor`, `qa-tester`, `researcher`.
 
 Why this order: it is the order user profiles already use (`packages/runtime/src/user-profiles.ts`): a person's home
 comes before what a repository suggests, so a cloned repository cannot redefine a role the person relies on, and a

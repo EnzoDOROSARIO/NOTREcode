@@ -176,6 +176,82 @@ describe('agent presets', () => {
   )
 
   live(
+    'the built-in executor preset refuses push, installs, config writes and secret reads, each naming how to grant it',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const requests: Array<ModelRequest> = []
+        const shell = (id: string, command: string) => ({ id, name: 'shell_run', params: { command } })
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model },
+            turns: [
+              {
+                toolCalls: [
+                  shell('push', 'touch pushed; jj git push --bookmark main'),
+                  shell('install', 'touch installed; pnpm add left-pad'),
+                  shell('configure', 'touch configured; mao config set tools.sandbox off'),
+                  shell('secret', 'touch leaked; cat .env'),
+                  { id: 'secret-file', name: 'fs_write', params: { path: '.env.local', content: 'KEY=x' } },
+                  shell('build', 'touch built'),
+                ],
+              },
+              answer(requests),
+            ],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('Carry out the plan.')
+            yield* kernel.invoke(agentPresetsSet, { threadId, preset: 'executor' })
+            const done = yield* kernel.invoke(agentRun, { threadId, wait: true })
+            assert.strictEqual(done.state, 'completed')
+            for (const file of ['pushed', 'installed', 'configured', 'leaked', '.env.local'])
+              assert.isFalse(yield* dirs.exists(`${dirs.workspace}/${file}`), `${file}: the refused call never ran`)
+            assert.isTrue(yield* dirs.exists(`${dirs.workspace}/built`), 'ordinary work runs')
+            const results = JSON.stringify(requests[0]?.messages ?? [])
+            assert.strictEqual(results.split('preset executor refuses').length - 1, 5, 'five refusals')
+            assert.strictEqual(results.split('To allow it, the user can:').length - 1, 5, 'each names how to grant it')
+          }),
+        )
+      }),
+    boot,
+  )
+
+  live(
+    'the built-in qa-tester preset writes findings and evidence but never product code',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const requests: Array<ModelRequest> = []
+        const write = (id: string, path: string) => ({ id, name: 'fs_write', params: { path, content: 'x' } })
+        yield* session(
+          {
+            home: dirs.home,
+            workspace: dirs.workspace,
+            agentLoop: { defaultModel: model },
+            turns: [
+              { toolCalls: [write('code', 'src/app.ts'), write('report', 'plans/qa-report.md'), write('shot', 'apps/web/artifacts/qa.txt')] },
+              answer(requests),
+            ],
+          },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const threadId = yield* startThread('Test the app.')
+            yield* kernel.invoke(agentPresetsSet, { threadId, preset: 'qa-tester' })
+            assert.strictEqual((yield* kernel.invoke(agentRun, { threadId, wait: true })).state, 'completed')
+            assert.isFalse(yield* dirs.exists(`${dirs.workspace}/src/app.ts`), 'product code is refused')
+            assert.isTrue(yield* dirs.exists(`${dirs.workspace}/plans/qa-report.md`), 'findings are written')
+            assert.isTrue(yield* dirs.exists(`${dirs.workspace}/apps/web/artifacts/qa.txt`), 'evidence is written next to the feature')
+            assert.include(JSON.stringify(requests[0]?.messages ?? []), 'a QA tester never edits product code')
+          }),
+        )
+      }),
+    boot,
+  )
+
+  live(
     'a preset can only make approvals stricter, and an agent cannot switch to a looser preset without a person',
     () =>
       Effect.gen(function* () {
@@ -404,9 +480,13 @@ describe('agent presets', () => {
         assert.deepStrictEqual(
           trusted.presets.map(entry => [entry.id, entry.source]),
           [
+            ['designer', 'builtin'],
+            ['executor', 'builtin'],
             ['only-config', 'config'],
             ['only-project', 'project'],
             ['planner', 'builtin'],
+            ['qa-tester', 'builtin'],
+            ['researcher', 'builtin'],
             ['reviewer', 'project'],
             ['shared', 'home'],
           ],

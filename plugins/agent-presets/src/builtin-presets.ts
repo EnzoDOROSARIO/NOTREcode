@@ -1,4 +1,4 @@
-import type { AgentPreset } from './contracts.ts'
+import type { AgentPreset, CallRule } from './contracts.ts'
 
 /** Reads and lookups a read-only role keeps: files, code intelligence, notes, its own catalog search and the user. */
 const readOnlyTools = [
@@ -16,8 +16,82 @@ const readOnlyTools = [
   'todos.*',
 ]
 
+/** The step a refused executor call names: a person widens this one thread, or does the step themselves. */
+const widen = 'switch this thread to a wider preset (`mao presets set none <thread>`), or run the step yourself'
+
+const shellRule = (match: string, reason: string, grant: string): CallRule => ({ tool: 'shell.run', match, reason, grant })
+
+/** A secret file by name: `.env`, `.env.local`, keys and certificates. */
+const secretPath = String.raw`"path":"(?:[^"]*/)?(?:\.env(?:\.[^"/]*)?|[^"]*\.(?:pem|key|p12))"`
+
+/** The operations that change the installation: configuration, plugins and accounts (their reads stay allowed). */
+const installationWrites = [
+  ...['set', 'unset', 'write', 'import'].map(verb => `config.${verb}`),
+  ...['install', 'installRequirements', 'enable', 'disable', 'configure', 'update', 'remove', 'revert', 'sync', 'create', 'forget', 'allowNetwork'].map(
+    verb => `plugins.${verb}`,
+  ),
+  ...['add', 'remove', 'update', 'enable', 'disable', 'login', 'select', 'move', 'declare', 'adopt'].map(verb => `accounts.${verb}`),
+]
+
 /**
- * The two roles every installation has. `reviewer` and `planner` are the roles plans/09 gives review gates and plan
+ * What no executor does on its own: publish, change the installation, add dependencies, read secrets. File tools
+ * already refuse paths outside the workspace; a shell command is held to it by `tools.sandbox` (mode `enforce`).
+ */
+const executorRules: ReadonlyArray<CallRule> = [
+  { tool: 'vcs.push', match: '', reason: 'executors never push; the lead lands', grant: `ask the lead to land it, or ${widen}` },
+  shellRule(
+    String.raw`\b(?:git|jj git)\s+push\b|\bgh\s+pr\s+(?:create|merge)\b`,
+    'executors never push or open pull requests; the lead lands',
+    `ask the lead to land it, or ${widen}`,
+  ),
+  ...installationWrites.map((tool): CallRule => ({
+    tool,
+    match: '',
+    reason: 'executors never change the installation configuration, plugins or accounts',
+    grant: `make the change yourself (\`mao config set\`, \`mao plugins …\`), or ${widen}`,
+  })),
+  shellRule(
+    String.raw`\bmao\s+(?:config\s+(?:set|unset|import)|plugins\s+(?:install|enable|disable|remove|configure|update))\b`,
+    'executors never change the installation configuration or plugins',
+    `make the change yourself, or ${widen}`,
+  ),
+  shellRule(
+    String.raw`\b(?:pnpm|npm|yarn|bun)\s+(?:add|install|i)\b|\bnpx\s|\bpip3?\s+install\b|\bbrew\s+install\b|\bcargo\s+install\b|\bnix\s+profile\s+install\b|\bgo\s+install\b`,
+    'executors never install packages or tools',
+    `install it yourself (or run the workspace setup script), or ${widen}`,
+  ),
+  {
+    tool: 'secrets.*',
+    match: '',
+    reason: 'executors never read or change secrets',
+    grant: `pass the value through a \`secret:ALIAS\` reference the tool resolves, or ${widen}`,
+  },
+  shellRule(
+    String.raw`\bprintenv\b|(?:^|[;&|"]\s*)env\s*(?:$|[;&|"])|(?:^|[\s/'"=])\.env(?:\.[\w.-]+)?\b|\bsecurity\s+find-(?:generic|internet)-password\b|\bop\s+read\b`,
+    'executors never read secrets or environment files',
+    `pass the value through a \`secret:ALIAS\` reference, or ${widen}`,
+  ),
+  ...['fs.read', 'fs.write', 'fs.edit'].map((tool): CallRule => ({
+    tool,
+    match: secretPath,
+    reason: 'executors never read or write secret files',
+    grant: `edit the file yourself, or ${widen}`,
+  })),
+]
+
+/** History edits a designer leaves to the person: it changes files, not the revision graph. */
+const historyRules: ReadonlyArray<CallRule> = ['vcs.rebase', 'vcs.abandon', 'vcs.undo', 'vcs.edit', 'vcs.bookmark.set', 'vcs.tag.set'].map(tool => ({
+  tool,
+  match: '',
+  reason: 'a designer never rewrites history',
+  grant: `run it yourself, or ${widen}`,
+}))
+
+/**
+ * The roles every installation has. `reviewer` and `planner` are the roles plans/09 gives review gates and plan mode;
+ * `designer`, `executor` and `researcher` are the restricted presets the agent templates name (plugins/agents). As
+ * presets they become a choice per thread instead of a mode. A home, project or config preset with the same id
+ * replaces them whole. `reviewer` and `planner` are the roles plans/09 gives review gates and plan
  * mode; as presets they become a choice per thread instead of a mode. A home, project or config preset with the same id
  * replaces them whole.
  */
@@ -46,5 +120,67 @@ export const builtinPresets: ReadonlyArray<AgentPreset> = [
     tools: { allow: readOnlyTools },
     budget: { maxSteps: 30 },
     tags: ['plan', 'read-only'],
+  },
+  {
+    id: 'designer',
+    name: 'Designer',
+    description: 'Changes UI, copy and visual polish from screenshots; never pushes, installs or rewrites history.',
+    instructions: [
+      'You are designing: change the UI, its copy and its polish, and prove each change with desktop and phone screenshots you look at.',
+      'Borrow from good software before inventing, and name what you took. Leave pushing, installs and history edits to the user.',
+    ].join(' '),
+    tools: { rules: [...executorRules, ...historyRules] },
+    tags: ['design', 'restricted'],
+  },
+  {
+    id: 'executor',
+    name: 'Executor',
+    description: 'Carries out a written plan in its own workspace; never pushes, changes configuration, installs or reads secrets.',
+    instructions: [
+      'You are executing a written plan in your own workspace: follow it step by step, write the failing test first, and stop',
+      'to ask when the plan is wrong. A refused call says how the user can allow it: tell them, do not work around it.',
+    ].join(' '),
+    tools: { rules: executorRules },
+    tags: ['execute', 'restricted'],
+  },
+  {
+    id: 'qa-tester',
+    name: 'QA tester',
+    description: 'Drives the real app and CLI like a user and writes ranked findings; never edits product code.',
+    instructions: [
+      'You are testing like a user: drive the real app and CLI on a scratch home, take screenshots, and write ranked findings',
+      'with how to reproduce each under plans/ or next to the feature in artifacts/. Do not change product code.',
+    ].join(' '),
+    tools: {
+      rules: [
+        ...executorRules,
+        ...['fs.write', 'fs.edit', 'fs.applyPatch'].map(tool => ({
+          tool,
+          match: tool === 'fs.applyPatch' ? '' : String.raw`"path":"(?!plans/|\.tmp/|(?:[^"]*/)?artifacts/)`,
+          reason: 'a QA tester never edits product code; findings go under plans/, evidence under artifacts/',
+          grant: `write it under plans/ or artifacts/, or ${widen}`,
+        })),
+      ],
+    },
+    tags: ['qa', 'restricted'],
+  },
+  {
+    id: 'researcher',
+    name: 'Researcher',
+    description: 'Reads code, docs and the web, then writes its notes under plans/; changes nothing else.',
+    instructions: [
+      'You are researching: read the code, the references and the web, compare, and write what you found with sources as a',
+      'note under plans/. Do not change anything else.',
+    ].join(' '),
+    tools: {
+      allow: [...readOnlyTools, 'web.fetch', 'web.search', 'fs.write', 'fs.edit'],
+      rules: ['fs.write', 'fs.edit'].map(tool => ({
+        tool,
+        match: String.raw`"path":"(?!plans/)`,
+        reason: 'a researcher writes only under plans/',
+        grant: `move the note under plans/, or ${widen}`,
+      })),
+    },
+    tags: ['research', 'restricted'],
   },
 ]

@@ -12,12 +12,14 @@ describe('the thread tools control', () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ThreadToolsNoDeps, {})
       const presets = [
-        { id: 'careful', name: 'Careful', description: 'asks first', tools: { deny: ['fs.write'] } },
+        { id: 'careful', name: 'Careful', description: 'asks first', tools: { deny: ['fs.write'], rules: [{ tool: 'shell.run' }, { tool: 'vcs.push' }] } },
         { id: 'reviewer', name: 'Reviewer', description: 'reads only', tools: null },
       ]
       s.expectExact(Load.make()).resolve(Load, Message.Loaded({ thread: 't-1', presets, fallback: 'careful', current: 'careful', selectedBy: 'default' }))
       const trigger = Locator.attr('id', 'thread-tools-t-1')
       s.expect(trigger).toHaveText('Careful')
+      // The popover says what the preset refuses besides the tools it hides.
+      s.expect(Locator.text('All tools but fs.write. Refuses 2 kinds of call.')).toExist()
       s.expect(trigger).toHaveAttribute('aria-label', 'Tools for this thread: Careful')
       // All tools: the thread opts out of the default's limits, and the button says it changed.
       s.childEmit(Menu, 'thread-tools', MenuEvents.Picked({ value: 'none' }))
