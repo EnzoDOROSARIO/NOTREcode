@@ -14,7 +14,7 @@ const row = (options: { readonly id: string; readonly updatedAt: number; readonl
   archivedAt: options.archivedAt ?? null,
 })
 
-const local = (threads: ReadonlyArray<ThreadRow>): ThreadPage<ThreadRow> => ({ threads, next: null })
+const local = (threads: ReadonlyArray<ThreadRow>): ThreadPage<ThreadRow> => ({ threads, next: null, empty: [] })
 
 /** The local store as `@maocode/threads` pages it: same keyset, ties broken by id descending. */
 const localStore = (threads: ReadonlyArray<ThreadRow>) => {
@@ -26,7 +26,7 @@ const localStore = (threads: ReadonlyArray<ThreadRow>) => {
     )
     const rows = remaining.slice(0, limit)
     const last = rows.at(-1)
-    return { threads: rows, next: remaining.length > limit && last !== undefined ? `${last.updatedAt}:${last.id}` : null }
+    return { threads: rows, next: remaining.length > limit && last !== undefined ? `${last.updatedAt}:${last.id}` : null, empty: [] }
   }
   return page
 }
@@ -121,7 +121,7 @@ describe('mergeThreadPages', () => {
 
   it('keeps the local page alone when no remote thread is held', () => {
     const l1 = row({ id: 'l1', updatedAt: 10 })
-    const page = mergeThreadPages({ local: { threads: [l1], next: '10:l1' }, remote: [], limit: 2, cursor: undefined, includeArchived: false })
+    const page = mergeThreadPages({ local: { threads: [l1], next: '10:l1', empty: [] }, remote: [], limit: 2, cursor: undefined, includeArchived: false })
     assert.deepStrictEqual(
       page.threads.map(thread => thread.id),
       [l1.id],

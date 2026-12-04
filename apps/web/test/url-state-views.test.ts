@@ -39,7 +39,7 @@ describe('a view writes the choice it owns to the URL', () => {
   it.effect('the thread list sort and filter', () =>
     Effect.gen(function* () {
       const list = yield* Story.make(ThreadListNoDeps, {})
-      list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false }))
+      list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       list.send(ThreadListMessage.ChoseSort({ sort: 'title' }))
@@ -54,7 +54,7 @@ describe('a view writes the choice it owns to the URL', () => {
   it.effect('the thread list search, once typing stops', () =>
     Effect.gen(function* () {
       const list = yield* Story.make(ThreadListNoDeps, {})
-      list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false }))
+      list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       vi.useFakeTimers()

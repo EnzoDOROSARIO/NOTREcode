@@ -89,7 +89,7 @@ const threadList = (): Surface => {
     open: () =>
       Effect.gen(function* () {
         let list = yield* Story.make(ThreadListNoDeps, {})
-        list = list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false }))
+        list = list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
         list = list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
         list = list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
         choose = () => {

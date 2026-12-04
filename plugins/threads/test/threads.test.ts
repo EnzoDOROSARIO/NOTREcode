@@ -36,6 +36,18 @@ describe('threads', () => {
     }).pipe(Effect.provide(database)),
   )
 
+  it.effect('a page names the threads nothing was ever sent in, so a list groups its drafts on the first draw', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const draft = yield* createThread(kernel, { title: 'Just a title' })
+      const written = yield* createThread(kernel, { title: 'Written in' })
+      yield* send(kernel, written.id, 'hi')
+      const page = yield* kernel.invoke(threadsList, {})
+      assert.deepStrictEqual(page.empty, [draft.id], 'only the thread no message was sent in is a draft')
+      assert.deepStrictEqual(page.threads.map(thread => thread.id).toSorted(), [draft.id, written.id].toSorted(), 'both threads stay on the page')
+    }).pipe(Effect.provide(database)),
+  )
+
   it.live('an absolute project is checked through its symlinks, and the thread keeps the path the caller named', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

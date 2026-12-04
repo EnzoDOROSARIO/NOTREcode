@@ -35,7 +35,9 @@ describe('a thread row draws the badges plugins put in thread.row.badges', () =>
     Effect.gen(function* () {
       const scene = yield* SceneKernel.make({
         scene: 'thread-list-badges',
-        fixtures: [{ operation: 'threads.list', reply: { ok: true, output: { threads: [thread('t1', 'First'), thread('t2', 'Second')], next: null } } }],
+        fixtures: [
+          { operation: 'threads.list', reply: { ok: true, output: { threads: [thread('t1', 'First'), thread('t2', 'Second')], next: null, empty: [] } } },
+        ],
       })
       const element = yield* Effect.acquireRelease(
         Effect.sync(() => document.body.appendChild(document.createElement('div'))),

@@ -273,7 +273,7 @@ describe('the thread list: a keystroke refines the entry it types into, a sort i
     Effect.gen(function* () {
       fresh()
       const list = yield* Story.make(ThreadListNoDeps, {})
-      list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false }))
+      list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       const mark = entries()

@@ -325,7 +325,10 @@ describe('web: two browsers, one invitation', () => {
           )
           yield* Effect.promise(() => owner.goto(ownerLink.link))
           yield* connected(owner)
-          yield* waitFor(owner, `#threads li[data-thread]`)
+          yield* waitFor(owner, '#threads li[data-thread], #threads [data-extra-group="drafts"]')
+          // Nothing was sent in the thread yet, so the list files it in the closed Empty drafts group: open the group.
+          yield* Effect.promise(() => owner.locator('#threads [data-extra-group="drafts"] button[aria-expanded="false"]').click())
+          yield* waitFor(owner, '#threads li[data-thread]')
           assert.include(yield* Effect.promise(() => owner.locator('#threads li[data-thread]').innerText()), 'pairing')
           yield* Effect.promise(() => owner.locator('#threads li[data-thread]').first().locator('button').first().click())
           yield* waitForComposer(owner)

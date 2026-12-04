@@ -20,6 +20,8 @@ interface ThreadCursor {
 export interface ThreadPage<T extends ThreadRow> {
   readonly threads: ReadonlyArray<T>
   readonly next: string | null
+  /** The page's threads nothing was ever sent in: the list groups them as drafts. A capability carries no count. */
+  readonly empty: ReadonlyArray<string>
 }
 
 /** `undefined` when the cursor is absent or malformed: the store treats those as a first page. */
@@ -59,6 +61,9 @@ export const mergeThreadPages = <T extends ThreadRow>(options: {
   return {
     threads: page,
     next: (options.local.next !== null || merged.length > options.limit) && last !== undefined ? `${last.updatedAt}:${last.id}` : null,
+    // Only the local store knows which of its rows are empty: a held remote thread arrives without a message count, so
+    // it stays out of the drafts rather than being moved into them once its facts happen to land.
+    empty: page.flatMap(row => (options.local.empty.includes(row.id) ? [row.id] : [])),
   }
 }
 

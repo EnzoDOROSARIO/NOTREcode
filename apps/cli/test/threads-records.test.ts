@@ -345,6 +345,7 @@ describe('mao threads: the screens a person reads at 80 columns', () => {
         assert.deepStrictEqual(Object.keys(Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)))(json.stdout)), [
           'threads',
           'next',
+          'empty',
         ])
 
         // The 8 characters the REPL prompt shows (and every list row used to) are an id each command resolves itself.

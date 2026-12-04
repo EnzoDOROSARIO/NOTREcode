@@ -272,6 +272,10 @@ const openThread = (page: Page, viewport: Viewport, title: string, threadId: str
     if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
     yield* Effect.promise(async () => {
       const row = page.locator('#threads li[data-thread]', { hasText: title })
+      // Nothing was sent in it yet, so the list files it in the closed "Empty drafts" group: one press opens the group.
+      const folded = page.locator('#threads [data-extra-group="drafts"] button[aria-expanded="false"]')
+      await row.or(folded).first().waitFor({ state: 'attached', timeout: 30_000 })
+      if ((await row.count()) === 0) await folded.click()
       await row.waitFor({ state: 'attached', timeout: 30_000 })
       await row.locator('button').first().click()
       await page.locator(`[data-thread-panel="${threadId}"]`).waitFor({ state: 'attached', timeout: 30_000 })

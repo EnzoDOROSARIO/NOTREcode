@@ -40,8 +40,8 @@ const thread = (id: string, updatedAt: number, archivedAt: number | null = null)
   importedFrom: null,
 })
 
-/** A row's facts (`threads.facts`): only `unread` differs between rows here. */
-const fact = (id: string, unread: boolean) => ({
+/** A row's facts (`threads.facts`): only `unread` and `empty` differ between rows here. */
+const fact = (id: string, unread: boolean, empty = false) => ({
   thread: id,
   unread,
   state: 'idle' as const,
@@ -53,7 +53,7 @@ const fact = (id: string, unread: boolean) => ({
   done: false,
   snoozedUntil: null,
   parent: null,
-  empty: false,
+  empty,
   host: '',
 })
 
@@ -61,7 +61,7 @@ const fact = (id: string, unread: boolean) => ({
 const loaded = (threads: ReadonlyArray<Thread> = [], next: string | null = null) =>
   Effect.gen(function* () {
     const s = yield* Story.make(ThreadListNoDeps, {})
-    s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next, append: false }))
+    s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next, append: false, empty: [] }))
     // Two clock reads wait here: the init's own, and the one the received page asks for to keep the row ages honest.
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -72,7 +72,7 @@ const loaded = (threads: ReadonlyArray<Thread> = [], next: string | null = null)
 const loadedScene = (threads: ReadonlyArray<Thread>) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(ThreadListNoDeps, {})
-    s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next: null, append: false }))
+    s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads, next: null, append: false, empty: [] }))
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
     s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
     return s
@@ -106,7 +106,7 @@ describe('the thread list pages and searches', () => {
       s.send(ThreadListMessage.ReachedEnd())
         .expectExact(LoadThreadsPage.make({ cursor: 'cursor-1', append: true }))
         .check(current => assert.strictEqual(current.model.loadingMore, true))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 1), thread('c', 0)], next: null, append: true }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 1), thread('c', 0)], next: null, append: true, empty: [] }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 11_000 }))
         .check(current => {
@@ -218,11 +218,42 @@ describe('the thread list Unread preset', () => {
   )
 })
 
+describe('the thread list empty drafts', () => {
+  it.effect('scene: a page that names its empty threads draws a draft in Empty drafts on the first draw, under Idle never', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ThreadListNoDeps, {})
+      // The page is read before any fact: a thread nothing was sent in is already known to be a draft.
+      s.resolve(
+        LoadThreadsPage,
+        ThreadListMessage.ReceivedPage({ threads: [thread('draft', 2), thread('sent', 1)], next: null, append: false, empty: ['draft'] }),
+      )
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
+      // The first frame: the sent thread is in its section, and the draft is counted in the folded group, not under Idle.
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'draft'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'sent'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('aria-expanded', 'false'))).toExist()
+      s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.text('1'))).toExist()
+      // Folded until opened: the group's own press shows the row there.
+      s.expect(Locator.attr('data-thread', 'draft')).toBeAbsent()
+      s.click(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('aria-expanded')))
+      s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('data-thread', 'draft'))).toExist()
+      // The facts arriving change nothing: they never placed the row, so nothing moves when they land.
+      s.subscription(
+        Subscription.keyOf('facts', ['draft,sent', 0]),
+        ThreadListMessage.LoadedFacts({ facts: [fact('draft', false, true), fact('sent', false)] }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-section', 'idle'), Locator.attr('data-thread', 'draft'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-extra-group', 'drafts'), Locator.attr('data-thread', 'draft'))).toExist()
+    }),
+  )
+})
+
 describe('the thread list rows', () => {
   it.effect('scene: a rename field with an empty name stays open and says why Enter saves nothing', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ThreadListNoDeps, {})
-      s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 2)], next: null, append: false }))
+      s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 2)], next: null, append: false, empty: [] }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       pick(s, 'a', 'rename')
@@ -265,7 +296,7 @@ describe('the thread list rows', () => {
   it.effect('scene: a search with no hit offers Clear search, which empties the field', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ThreadListNoDeps, {})
-      s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 2)], next: null, append: false }))
+      s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 2)], next: null, append: false, empty: [] }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.type(Locator.attr('id', 'thread-search'), 'nothing-matches')
@@ -302,7 +333,7 @@ describe('the thread list rows', () => {
     Effect.gen(function* () {
       shellChannel.publish({ activeThreadId: 'a', openThreadIds: [] })
       const s = yield* HtmlScene.make(ThreadListNoDeps, {})
-      s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 2), thread('b', 1)], next: null, append: false }))
+      s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 2), thread('b', 1)], next: null, append: false, empty: [] }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.expect(Locator.attr('data-thread', 'a')).toExist()
@@ -351,7 +382,7 @@ describe('the thread list archives a selection', () => {
         // `threads.archive` refuses the second row (`ThreadNotFound`): the batch reports it instead of pretending.
         .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: ['a'], refusedThreadId: 'c', refusedReason: 'ThreadNotFound: no thread c' }))
         .expectExact(LoadThreadsPage.make({ append: false }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 2), thread('c', 1)], next: null, append: false }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 2), thread('c', 1)], next: null, append: false, empty: [] }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
         // No timer: the batch notice stays until the person dismisses it or undoes it.
@@ -369,7 +400,10 @@ describe('the thread list archives a selection', () => {
         .expectExact(UndoSelected.make({ threadIds: ['a'] }))
         .resolve(UndoSelected, ThreadListMessage.UndoneSelected({ restored: ['a'], refusedThreadId: null, refusedReason: '' }))
         .expectExact(LoadThreadsPage.make({ append: false }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('b', 2), thread('c', 1)], next: null, append: false }))
+        .resolve(
+          LoadThreadsPage,
+          ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('b', 2), thread('c', 1)], next: null, append: false, empty: [] }),
+        )
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
         .expect(Locator.attr('id', 'batch-notice'))
@@ -388,7 +422,7 @@ describe('the thread list archives a selection', () => {
         .expectExact(ArchiveSelected.make({ threadIds: ['a'] }))
         .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: ['a'], refusedThreadId: null, refusedReason: '' }))
         .expectExact(LoadThreadsPage.make({ append: false }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 2), thread('c', 1)], next: null, append: false }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 2), thread('c', 1)], next: null, append: false, empty: [] }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
         .expect(notice)
@@ -398,7 +432,7 @@ describe('the thread list archives a selection', () => {
         .expectExact(UndoSelected.make({ threadIds: ['a'] }))
         .resolve(UndoSelected, ThreadListMessage.UndoneSelected({ restored: [], refusedThreadId: 'a', refusedReason: 'ThreadNotFound: no thread a' }))
         .expectExact(LoadThreadsPage.make({ append: false }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 2), thread('c', 1)], next: null, append: false }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 2), thread('c', 1)], next: null, append: false, empty: [] }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
         .expect(notice)
@@ -409,7 +443,10 @@ describe('the thread list archives a selection', () => {
         .expectExact(UndoSelected.make({ threadIds: ['a'] }))
         .resolve(UndoSelected, ThreadListMessage.UndoneSelected({ restored: ['a'], refusedThreadId: null, refusedReason: '' }))
         .expectExact(LoadThreadsPage.make({ append: false }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('b', 2), thread('c', 1)], next: null, append: false }))
+        .resolve(
+          LoadThreadsPage,
+          ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('b', 2), thread('c', 1)], next: null, append: false, empty: [] }),
+        )
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
         .expect(Locator.attr('id', 'batch-notice'))
@@ -421,7 +458,7 @@ describe('the thread list archives a selection', () => {
         .expectExact(ArchiveSelected.make({ threadIds: ['b'] }))
         .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: ['b'], refusedThreadId: null, refusedReason: '' }))
         .expectExact(LoadThreadsPage.make({ append: false }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('c', 1)], next: null, append: false }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('c', 1)], next: null, append: false, empty: [] }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
         .expect(notice)
@@ -463,7 +500,7 @@ describe('the thread list puts the rows a run is working on first', () => {
       // The turn ended: the row goes back where its age puts it, the chip goes with it, and the page is read again.
       s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'busy', state: null, refresh: true } }))
         .expectExact(LoadThreadsPage.make({ append: false }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('busy', 1), thread('idle', 2)], next: null, append: false }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('busy', 1), thread('idle', 2)], next: null, append: false, empty: [] }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       assert.deepStrictEqual(drawn(s), ['idle', 'busy'])
@@ -483,7 +520,10 @@ describe('the thread list archived view', () => {
       const s = yield* loadedScene([thread('open', 2)])
       listOption(s, 'filter:archived')
       s.expectExact(LoadThreadsPage.make({ append: false, includeArchived: true }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('gone', 1, 900), thread('open', 2)], next: null, append: false }))
+        .resolve(
+          LoadThreadsPage,
+          ThreadListMessage.ReceivedPage({ threads: [thread('gone', 1, 900), thread('open', 2)], next: null, append: false, empty: [] }),
+        )
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       // The scope is the filter's, not the page's: only the archived thread is drawn.
@@ -495,7 +535,7 @@ describe('the thread list archived view', () => {
       s.expectExact(UnarchiveThread.make({ threadId: 'gone' }))
         .resolve(UnarchiveThread, ThreadListMessage.Unarchived({ threadId: 'gone' }))
         .expectExact(LoadThreadsPage.make({ append: false, includeArchived: true }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('open', 2)], next: null, append: false }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('open', 2)], next: null, append: false, empty: [] }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       // Restored, the row leaves the Archived view: the page it comes back on no longer holds it.
@@ -503,7 +543,7 @@ describe('the thread list archived view', () => {
       // Leaving the view asks for the plain page again, so an unarchived thread is not drawn from a stale archive.
       listOption(s, 'filter:all')
       s.expectExact(LoadThreadsPage.make({ append: false }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('open', 2), thread('gone', 1)], next: null, append: false }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('open', 2), thread('gone', 1)], next: null, append: false, empty: [] }))
         .expectExact(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
       s.expect(Locator.attr('data-thread', 'gone')).toExist()
@@ -525,7 +565,7 @@ describe('the thread list archived view', () => {
         .expectExact(ExpireToast.make({ id: 1 }), UnarchiveThread.make({ threadId: 'gone' }))
         .resolve(UnarchiveThread, ThreadListMessage.Unarchived({ threadId: 'gone' }))
         .expectHas(LoadThreadsPage.make({ append: false }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 0)], next: null, append: false }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 0)], next: null, append: false, empty: [] }))
         .expectHas(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
         .check(current => assert.deepStrictEqual(current.model.toast, { id: 1, message: 'Archived “b”', unarchive: 'b' }))
@@ -535,7 +575,7 @@ describe('the thread list archived view', () => {
         .expectExact(ExpireToast.make({ id: 1 }), UnarchiveThread.make({ threadId: 'b' }))
         .resolve(UnarchiveThread, ThreadListMessage.Unarchived({ threadId: 'b' }))
         .expectHas(LoadThreadsPage.make({ append: false }))
-        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false }))
+        .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
         .expectHas(ReadClock.make())
         .resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
         .check(current => assert.strictEqual(current.model.toast, null))

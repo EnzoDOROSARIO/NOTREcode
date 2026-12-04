@@ -81,7 +81,10 @@ const sameNamedProjects = Effect.gen(function* () {
 
 const Created = Schema.Struct({ id: Schema.String })
 
-/** The app's own door, as the page's connection calls it: a fixture is written through an operation, never through input. */
+/**
+ * The app's own door, as the page's connection calls it: a fixture is written through an operation, never through input.
+ * Each thread gets one message: a thread nothing was sent in is filed in the folded Empty drafts group, not its project.
+ */
 const door = (page: Page) =>
   Effect.gen(function* () {
     const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
@@ -91,6 +94,9 @@ const door = (page: Page) =>
     return (title: string, project: string) =>
       invokeOperation({ server, token, operation: 'threads.create', input: { title, project } }).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Created))),
+        Effect.tap(created =>
+          invokeOperation({ server, token, operation: 'messages.send', input: { thread: created.id, parts: [{ _tag: 'Text', text: title }] } }),
+        ),
       )
   })
 

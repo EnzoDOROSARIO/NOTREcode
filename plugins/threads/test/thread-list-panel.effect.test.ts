@@ -34,7 +34,7 @@ describe('the thread list is the threads plugin’s panel', () => {
       first.resolve(LoadThreadsPage, ThreadListMessage.Failed({ message: 'boom' }))
       first.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       // Two clock reads wait on a page: the init's own, and the one the received page asks for.
-      second.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false }))
+      second.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       second.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       second.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       first.expect(HtmlLocator.role('alert')).toExist()
@@ -45,7 +45,7 @@ describe('the thread list is the threads plugin’s panel', () => {
   it.effect('a picked row and New thread run the page’s own commands', () =>
     Effect.gen(function* () {
       const list = yield* HtmlScene.make(ThreadListNoDeps, {})
-      list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false }))
+      list.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       list.click(Locator.attr('id', 'new-thread')).emitted(IslandEvents.RunCommand({ command: 'thread.new', input: {} }))

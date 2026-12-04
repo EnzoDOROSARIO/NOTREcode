@@ -144,7 +144,7 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** A project's Remove from the list: its threads stay (`projects.remove`). */
   RemovedProject: { project: Schema.String },
   ProjectRemoved: { project: Schema.String, error: Schema.String },
-  ReceivedPage: { threads: Schema.Array(Thread), next: Schema.NullOr(Schema.String), append: Schema.Boolean },
+  ReceivedPage: { threads: Schema.Array(Thread), next: Schema.NullOr(Schema.String), append: Schema.Boolean, empty: Schema.Array(Schema.String) },
   TypedQuery: { value: Schema.String },
   ClearedQuery: {},
   UrlState: { q: Schema.String, sort: ThreadSort, filter: ThreadFilter, group: ThreadGroup, project: Schema.String },
@@ -300,7 +300,7 @@ export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-
         readonly project?: string
       }) =>
         client.invoke(threadsList, listInput({ cursor, includeArchived, project })).pipe(
-          Effect.map(page => ThreadListMessage.ReceivedPage({ threads: page.threads, next: page.next, append })),
+          Effect.map(page => ThreadListMessage.ReceivedPage({ threads: page.threads, next: page.next, append, empty: page.empty })),
           Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
         )
     }),
@@ -1255,6 +1255,11 @@ const ThreadListDef = Html.component({
     compact: Schema.Boolean,
     threads: Schema.Array(Thread),
     next: Schema.NullOr(Schema.String),
+    /**
+     * The rows on the page nothing was ever sent in (`threads.list`): DSH's Empty drafts group. The page carries it so
+     * the row is drawn in its final group on its first draw instead of moving once `threads.facts` says it is empty.
+     */
+    empty: Schema.Array(Schema.String),
     query: Schema.String,
     sort: ThreadSort,
     filter: ThreadFilter,
@@ -1334,6 +1339,7 @@ const makeThreadList = (compact: boolean) =>
         compact,
         threads: [],
         next: null,
+        empty: [],
         query: ListUrl.read().q,
         sort: ListUrl.read().sort,
         filter: ListUrl.read().filter,
@@ -1565,9 +1571,11 @@ const makeThreadList = (compact: boolean) =>
       },
       DismissedBatch: $ => $.evolve({ batch: null }),
       Refresh: $ => $.evolve({}).run(LoadThreadsPage.make(pageRequest($.model.filter, $.model.project))),
-      ReceivedPage: ($, { threads, next, append }) =>
+      ReceivedPage: ($, { threads, next, append, empty }) =>
         $.evolve({
           threads: append ? mergePage($.model.threads, threads) : threads,
+          // The page's own empties, kept with the rows it answers: a fresh page replaces the set, an appended one adds to it.
+          empty: append ? [...new Set([...$.model.empty, ...empty])] : empty,
           next,
           loadingMore: false,
           error: '',
@@ -2343,7 +2351,8 @@ const makeThreadList = (compact: boolean) =>
         const open = thread.id === model.activeThreadId || model.openThreadIds.includes(thread.id)
         // A thread the reader marked (pinned, done) is theirs to keep in its section, however empty.
         const marked = facts?.pinned === true || facts?.done === true
-        return facts?.empty === true && !open && !marked && thread.archivedAt === null ? 'draft' : 'row'
+        // The page it was read on says it: no message was ever sent in it, so it is a draft from the first frame.
+        return model.empty.includes(thread.id) && !open && !marked && thread.archivedAt === null ? 'draft' : 'row'
       }
 
       /**

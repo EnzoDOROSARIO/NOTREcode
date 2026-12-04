@@ -17,6 +17,9 @@ $ mao tool threads.list
       "importedFrom": null
     }
   ],
-  "next": null
+  "next": null,
+  "empty": [
+    "<id>"
+  ]
 }
 

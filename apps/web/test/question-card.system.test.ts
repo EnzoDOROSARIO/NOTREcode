@@ -79,8 +79,16 @@ const works = (options: { readonly home: string; readonly args: ReadonlyArray<st
       : Effect.die(new Error(`mao ${options.args.join(' ')} exited ${result.code}: ${result.stdout}${result.stderr}`)),
   )
 
-/** A thread the sidebar lists, picked as a person does. */
-const rowOf = (page: Page, text: string) => Effect.promise(() => page.locator('#threads [data-thread]', { hasText: text }).first().click())
+/**
+ * A thread the sidebar lists, picked as a person does. `mao threads new` sends nothing, so its row is in the folded
+ * "Empty drafts" group from the first draw (dogfood 2026-12-04, row 20): opening the group shows it, one press.
+ */
+const rowOf = (page: Page, text: string) =>
+  Effect.promise(async () => {
+    const row = page.locator('#threads [data-thread]', { hasText: text }).first()
+    if ((await row.count()) === 0) await page.locator('[data-extra-group="drafts"] button[aria-expanded="false"]').click()
+    await row.click()
+  })
 
 /**
  * A thread nothing was sent in: once its facts arrive the list folds it into Empty drafts (83fa94940), so whether a bare

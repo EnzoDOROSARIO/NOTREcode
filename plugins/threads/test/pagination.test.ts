@@ -113,7 +113,11 @@ describe('threads.list pagination', () => {
         assert.strictEqual((yield* Effect.flip(kernel.invoke(threadsList, { cursor })))._tag, 'ThreadsInvalidCursor', `cursor ${cursor}`)
       }
       const page = yield* kernel.invoke(threadsList, {})
-      assert.deepStrictEqual(Object.keys(page).sort(), ['next', 'threads'], 'the old fields plus the next cursor, nothing renamed')
+      assert.deepStrictEqual(
+        Object.keys(page).sort(),
+        ['empty', 'next', 'threads'],
+        'the old fields plus the next cursor and the page’s drafts, nothing renamed',
+      )
       assert.deepStrictEqual(Object.keys(page.threads[0] ?? {}).sort(), [
         'archivedAt',
         'createdAt',

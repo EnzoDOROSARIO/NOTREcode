@@ -222,7 +222,7 @@ describe.concurrent('installation plugins', () => {
 import { threadsList } from '@maocode/threads/contracts'
 import { Effect } from 'effect'
 const pinned = { id: 'pinned', title: 'from the plugin', project: null, createdAt: 0, updatedAt: 0, archivedAt: null, forkedFrom: null, importedFrom: null, createdBy: { id: 'plugin', kind: 'service', installation: null } }
-export default definePlugin({ id: 'pinned-list', version: '1.0.0', setup: Effect.succeed([contribute(threadsList).impl({ name: 'pinned', strength: 'normal', run: () => Effect.succeed({ threads: [pinned], next: null }) })]) })
+export default definePlugin({ id: 'pinned-list', version: '1.0.0', setup: Effect.succeed([contribute(threadsList).impl({ name: 'pinned', strength: 'normal', run: () => Effect.succeed({ threads: [pinned], next: null, empty: [] }) })]) })
 `,
         )
         // A plugin extending a capability this command does not need (the agent loop) must not keep the others out.
