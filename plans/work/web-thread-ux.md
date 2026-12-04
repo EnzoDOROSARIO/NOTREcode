@@ -459,3 +459,21 @@ Owner answers (2026-12-04): DECIDED rail folders as proposed (drag a rail icon o
 
 Resume here: G6 Settings and G1 stacked side panels; K5 follow-ups (phone folders, click-away).
 
+## Owner round 12 (2026-12-04 01:14, overnight queue; screenshots r12-img1..14, text in `r12-brief.md`)
+
+Answers (from the maocode lead, as the owner asked): DECIDED the phone switcher shows rail folders as collapsible sections; DECIDED the rail's folder and + popovers close on an outside click; DECIDED the thread-list column defaults to 240 px, resizable, width kept per device.
+
+| Slice | State | Branch | Notes |
+| ----- | ----- | ------ | ----- |
+| M1    | ◐     | | DSH's Settings look (nav with counts and icons, grouped rows, human labels, each column scrolls itself) — folded into G6 (helper g6-settings). |
+| M2    | ◐     | | AI accounts: no unconfigured built-in provider cards, DSH's add-account dialog and connect form, the composer picker popover anchored (helper l2-accounts). |
+| M3    | ○     | | Sent messages draw annotation quotes, @ chips and image thumbnails like DSH; right-click on any image: Copy image, Download, Show in Finder. |
+| M4    | ○     | | The Version control panel is \"VCS graph\" and works on plain git; jj only when enabled. |
+| M5    | ○     | | Rail: × on hover removes an icon, Cmd-drag makes a new panel of that kind where dropped; the + popover scrolls; a new tab in the left sidebar opens the compact list, not the launcher; folders on phone; click-away; 240 px column. After G1. |
+| M6    | ○     | | Working threads show a spinner in their tab; the reconnecting banner redesigned; views that scroll the wrong element fixed. |
+| M7    | ○     | | Start a thread in another folder, t3code's UI. |
+| M8    | ○     | | Ownership review: every feature in its plugin, every relevant element a slot (audit B1, B3, B4 rest, B5). |
+| M9    | ○     | | Dogfooding session over every screen, fixes. Last. |
+
+Resume here: integrate G6, G1, L2 as they report; then M3+M6, M4+M7, M5, M8 (two or three helpers at a time); M9 last.
+

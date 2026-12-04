@@ -352,6 +352,10 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 96. ○ The thread header names the effort too, and lists every account and model the thread used with when; the bell opens a notification center like Linear's. missing: all of it.
 97. ○ Agents can fetch a public X post with its media, quotes and thread, and read the timing and key frames of a video or GIF animation. missing: all of it.
 98. ○ The Version control panel matches DSH's look, and every move it makes in the history asks first in a card under the row. missing: the look and the inline confirms.
+99. ○ Images in a thread offer Copy image, Download and Show in Finder on right click, and sent messages show their quotes, references and thumbnails as the composer did. missing: all of it.
+100. ○ The version control view works on a plain git repository and is named for what it shows, not for jj. missing: all of it.
+101. ○ A new thread can start in any project folder, picked like t3code does. missing: all of it.
+102. ○ A working thread shows a spinner on its tab, and losing the server shows one calm bar. missing: all of it.
 
 ## 11. Distribution: federation, fleet, relay and pools
 
