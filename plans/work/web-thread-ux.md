@@ -466,7 +466,7 @@ Answers (from the maocode lead, as the owner asked): DECIDED the phone switcher 
 | Slice | State | Branch | Notes |
 | ----- | ----- | ------ | ----- |
 | M1    | ◐     | | DSH's Settings look (nav with counts and icons, grouped rows, human labels, each column scrolls itself) — folded into G6 (helper g6-settings). |
-| M2    | ◐     | | AI accounts: no unconfigured built-in provider cards, DSH's add-account dialog and connect form, the composer picker popover anchored (helper l2-accounts). |
+| M2    | ◐     | `r12-l2` | DONE: the unconfigured built-in provider cards are gone; DSH's add-account dialog (provider grid, Connect form with subscription or API key, verify before add through `accounts.enable { verify }`, Cancel removes the half-added account; API keys stored as `secret:` references), opened from the panel, its empty state and the status-bar popover's +; the composer picker is a top-layer popover anchored above the composer card. Open: Copilot cannot be verified from the web; the context popover still uses the old absolute pattern. Was: AI accounts: no unconfigured built-in provider cards, DSH's add-account dialog and connect form, the composer picker popover anchored (helper l2-accounts). |
 | M3    | ○     | | Sent messages draw annotation quotes, @ chips and image thumbnails like DSH; right-click on any image: Copy image, Download, Show in Finder. |
 | M4    | ○     | | The Version control panel is \"VCS graph\" and works on plain git; jj only when enabled. |
 | M5    | ○     | | Rail: × on hover removes an icon, Cmd-drag makes a new panel of that kind where dropped; the + popover scrolls; a new tab in the left sidebar opens the compact list, not the launcher; folders on phone; click-away; 240 px column. After G1. |
