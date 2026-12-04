@@ -15,6 +15,16 @@ const phone: Viewport = { name: 'phone-light', width: 390, height: 844, colorSch
 
 const ready = (page: Page) => Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
 
+/**
+ * The rail's plugin views (Usage and the VCS graph here; Traces needs tracing, which this session leaves off) arrive
+ * after boot. A phone's switcher draws nothing while one panel is shown, so closing before they arrive would leave no
+ * switcher item to go back to; wait for the rail to be complete, as the touch dock's phone check does.
+ */
+const railOffered = (page: Page) =>
+  Effect.promise(async () => {
+    for (const title of ['Usage', 'VCS graph']) await page.locator('[data-wb-switch]', { hasText: title }).waitFor({ timeout: 0 })
+  })
+
 /** More than a strip holds: eleven New thread tabs beside the one the default layout opens. */
 const overflowing = 11
 
@@ -112,6 +122,7 @@ describe('dock tab reveal', () => {
           const page = yield* open(phone)
           yield* ready(page)
           yield* Effect.promise(() => page.locator('[data-wb-switch]').first().waitFor({ timeout: 0 }))
+          yield* railOffered(page)
           // One tab stop: only the shown panel's item is in the tab order, and it is the selected one.
           yield* Effect.promise(() =>
             page.waitForFunction(() => document.querySelectorAll('[data-wb-switch][tabindex="0"]').length === 1, undefined, { timeout: 10_000 }),
