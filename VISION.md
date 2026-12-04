@@ -58,7 +58,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 7. ✓ A guided first run: trust the project, detect existing CLI logins, pick a cheap default model, set approvals, start a first thread. It is resumable, skippable, and can run unattended.
 8. ✓ Plugins that need setup bring their own onboarding steps.
 9. ✓ An operations browser that shows the live registry and how each call would run, in the command line, for agents and as an Operations panel in the web app.
-10. ✓ Settings carry deprecation and removal dates: the configuration diff and the settings view both mark a stale option, saying since when, when it goes and what replaces it.
+10. ✗ Settings carry deprecation and removal dates: the configuration diff and the settings view both mark a stale option, saying since when, when it goes and what replaces it. missing: nothing; the owner removed deprecation dates, since nothing keeps an old setting before the first release.
 11. ◐ The user can set maocode up from outside it: the docs site's plugin catalog shows every built-in, what it does, on or off by default, real use cases, its screenshots and recorded CLI sessions, and a profile builder turns a choice into a `mao config import` string, a profile file or, through `mao setup --web`, an applied configuration (`pnpm run docs:serve`). `mao setup --web` now serves a local Vite setup app (`apps/setup`) that runs the whole flow on loopback: filter the built-ins, open one, paste a key into the local secret store, see the exact `mao config set` lines, review, apply, finish. missing: no task presets, no short videos, the site is not deployed and the in-app gallery is not built.
 12. ◐ Every plugin describes its features in user terms: what it does for you, where it lives, how to try it, and a screenshot. Every one of the 94 plugin folders ships a feature list, `features:check` counts each plugin's features, its missing proofs and its broken proofs against a ceiling of 0 that only goes down, and the docs pages generated from them passed that check with no missing or broken proof; each built-in still has its per-plugin catalog entry (pitch, use cases, key settings, screenshots). missing: the feature list is per plugin and not per feature, and onboarding and an in-app gallery do not read it yet.
 13. ✓ A calm first run. The first screen fits the window and the composer is always visible. Finished setup steps stay visible but folded. There is never more than one prompt at a time.
@@ -359,9 +359,9 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 101. ○ A new thread can start in any project folder, picked like t3code does. missing: all of it.
 102. ○ A working thread shows a spinner on its tab, and losing the server shows one calm bar. missing: all of it.
 103. ○ Every panel looks right wherever it is docked: sidebar, right dock, stacked half or centre. missing: all of it.
-104. ○ Typing in any field never reloads the page or loses the caret. missing: a test over every field.
-105. ○ The version control graph finds the repository from the thread's own folder, a worktree, a workspace or the root. missing: all of it.
-106. ○ A WebMCP pairing lasts while its tab is open, with no countdown. missing: all of it.
+104. ✓ Typing in any field never reloads the page or loses the caret, proven by a test that types into every field of Settings, every panel and the composer.
+105. ✓ The version control graph finds the repository from the thread's own folder, a worktree, a workspace or the root.
+106. ✓ A WebMCP pairing lasts while its tab is open, with no countdown.
 107. ○ A terminal panel runs a real shell that survives page reloads and server restarts, docks at the bottom, and sends a selection to the composer. missing: all of it.
 108. ○ The page never sends the same read twice at once, groups the calls it makes together, and fetches what a hover or idle time predicts. missing: all of it.
 109. ○ Point at something on the page, say what to change, and an agent edits the code and the page shows the result. missing: everything past pairing the owner's tab on load.
