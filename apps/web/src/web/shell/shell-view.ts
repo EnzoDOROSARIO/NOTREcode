@@ -646,6 +646,8 @@ export const makeShellView = (options: ShellViewOptions) => {
                 panelView: panel => panelView(h, model, panel),
                 panelTitle: panel => ShellRead.panelTitle(model, panel),
                 badge: panel => PanelBadgeCounts.badgeOf({ counts: model.badges, kind: registry.kind(panel.kind) }),
+                // A thread whose turn runs shows DSH's spinner in its tab, from the run its panel already follows.
+                busy: panel => panel.kind === shellKinds.thread && model.threads[panel.id]?.threadView.busy === true,
                 // A thread tab's Edit title: the field in place of its title (`tab-menu.ts`).
                 tabLabel: panel => (model.tabTitle?.panel === panel.id ? TabMenu.titleField(h, model.tabTitle) : null),
                 // Everything moved into the sidebars or closed: the main area offers a new thread instead of a blank.
