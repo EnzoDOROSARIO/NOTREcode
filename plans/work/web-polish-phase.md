@@ -25,7 +25,7 @@ phase". Written so any model can pick a slice and execute it without this conver
 | PP1 | Drag from anywhere: panel header grip, launcher tiles, Settings nav rows | ✓ `r14-f` (one gesture: a grip, tiles and rows start the tab drag; budgets entry 58 200, initial 362 200, docklayout 30 500 measured) | — |
 | PP2 | Settings nav ⋯ does not move the row | ✓ `r14-a` (the menu drew inside the scrolling list; now a fixed layer; Escape closes the menu first) | — |
 | PP3 | Settings controls from the schema, with plugin-provided controls | ◐ integ14 (choices never empty, groups name fields, descriptions draw code, word lists are token lists; open: `SettingControl` contribution, section audit, secret/folder/duration pickers) | — |
-| PP4 | Harnesses and Accounts sections as real panels | ○ | PP3 |
+| PP4 | Harnesses and Accounts sections as real panels; every section audited (r17 #12, r18 #4-5) | ◐ r17-settings (audit of 66 sections below; Secrets, Skills, Past sessions redone; raw JSON behind Edit as JSON; `secret:` prefix only on references; open: Harnesses, Accounts, shared secret-ref control) | PP3 |
 | PP5 | Activity panel, wide and narrow | ✓ integ14 (compact filter menus, one Filter menu when narrow, day groups, kind dot, quiet notice; proven wide, phone and narrow dock) | — |
 | PP6 | Copy pass: no config keys, op ids or backticks in UI text | ✓ `r14-a` (42 strings; `ui-copy-guard.test.ts`) | — |
 | PP7 | Auth as plugins: maocode works with no sign-in (`web-auth`) | ✓ integ14 (sign-in moved into `plugins/web-auth`; with it off, loopback needs no sign-in and the served page opens straight into the app; sign-in stays on by default; op ids stay `web.*`) | — |
@@ -78,6 +78,36 @@ Both draw big cards with prose paragraphs and nix paths. Redesign as rows like D
    (the Vibe `setup/status` failure) become a single status row with "How to fix" disclosure holding the command.
    Consider linking to the AI accounts panel instead of duplicating it (decide with the lead; record).
 Tests: scene tests; screenshots side by side with DSH's AI accounts page.
+
+**Section audit (r17 #12, 2026-12-04, scratch instance, 1280 px; shots under `apps/web/artifacts/polish/pp4-settings/`).**
+Verdicts: ✓ real panel, ◐ generic form that reads fine, ✗ raw or misleading. Done in this round:
+1. ✓ Secrets (was ✗ r17-img12, r18-img6): Vercel/GitHub env-var list, filter + Add secret, one row per alias with
+   Set/Missing, store, variable and the setting that uses it; Set value / Replace / Remove (confirmed) inline; the
+   value is a password field sent once to `secrets.set`.
+2. ✓ Skills (was ✗ r17-img13): Raycast/VS Code one-line rows (name, source badge, summary), Linear-style drawer with
+   folder, files, SKILL.md and Remove; search and import share one toolbar.
+3. ✓ Past sessions (was ✗ r17-img11): search on top, Sources as one toggle row per source (`sessions.enable`) with
+   Index (`sessions.index`); the form leaves `sessions.sources` out through the new `SettingsSection.draws`.
+4. ◐→✓ every section with an unshaped Config (Agent toolkit, Annotations, Backup, Compositions, Docklayout, Doctor,
+   Launcher, Starters, Memory, Usage, Secrets): one closed "Edit as JSON · Not set" line instead of an empty textarea.
+5. ✓ Runtime › Tokens (r18-img4): `secret:` prefix only on the token; the walker reads `format: 'secret-ref'` per field
+   (`@maocode/runtime-contracts/secret-reference`).
+
+Still open, worst first:
+1. ✗ Harnesses (r14-img6): prose and a raw grant error in red; PP4 step 1 above.
+2. ✗ Accounts: the generic form (Profiles root, Strategy, Probe deadline) under the account list reads as config;
+   PP4 step 2, and r18 #8 (dshfiles AI accounts cards).
+3. ✗ Runtime › Secrets mapping (r18-img5): a record whose key carries a pattern loses its value type in the JSON Schema
+   (`additionalProperties: true`), so it is JSON-only; draw it as a key → variable list once the Schema says so.
+4. ✗ A shared `secret:ALIAS` control (r18 #4a): status, pick an alias, create one, owned by the secrets plugin through
+   PP3's `SettingControl` contribution; web-tools and compute-hetzner keep their own reference schema without the
+   format until they depend on runtime-contracts.
+5. ◐ Leftovers: "workspace · unavailable · 0: Enable the plugin…" lines are dev phrasing.
+6. ◐ Models: the scripted/offline fallback card reads as a warning (r18 #6 removes it from the live app).
+7. ◐ Members, Memory, MCP servers, Improve, Triggers, Usage, Health, Backup, Profile, Signed-in browsers, Sign-out
+   timer, WebMCP, Plugins: real panels with the generic form under them; fine.
+8. ◐ The 40 generic plugin sections (Activity … Workspace): schema-drawn rows with readable labels; long descriptions
+   keep op ids in code spans (Decide's `decide.ask`, Agent loop's `agent.steer`), a PP6 copy pass item.
 
 ### PP5 — Activity panel (r14-img8, img9)
 
