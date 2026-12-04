@@ -196,16 +196,9 @@ describe('web: the owner’s browser on `mao serve`', () => {
               if (message.type() === 'error') pageErrors.push(message.text())
             })
 
-            const link = yield* mintOwnerLink({ url: serve.url, home })
-            if (viewport.touch) {
-              yield* Effect.promise(() => page.goto(serve.url))
-              yield* Effect.promise(() => page.locator('#login-code').waitFor({ timeout: 0 }))
-              yield* Effect.promise(() => page.fill('#login-code', link))
-              yield* Effect.promise(() => page.getByRole('button', { name: 'Sign in', exact: true }).click())
-            } else {
-              // A fresh document, as a link printed by `mao serve` opens in a browser.
-              yield* Effect.promise(() => page.goto(link))
-            }
+            // At this machine the bare address opens straight in; the desktop page signs in from a link all the same.
+            const address = viewport.touch ? serve.url : yield* mintOwnerLink({ url: serve.url, home })
+            yield* Effect.promise(() => page.goto(address))
             yield* seen(page, '#connection[data-status="connected"]')
 
             // The thread list: a phone shows it from the switcher's Threads tab.

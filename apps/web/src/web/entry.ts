@@ -86,15 +86,20 @@ const wsOrigin = globalThis.location.origin.replace(/^http/, 'ws')
  */
 const sessionWatchMillis = 5_000
 
-/** The served page: trade a link's code for a session, keep it, then connect to the same origin on that session. */
+/**
+ * The served page: a link's code (a login link, an invitation) is traded for a session and kept; a kept session is
+ * proven and reused. A browser holding neither, at this machine, gets the server's own credential (PP7) and skips the
+ * sign-in screen; everyone else signs in.
+ */
 const servedConnection = async () => {
   const { LoginSession } = await import('./login/session.ts')
-  // A server that signs nobody in (web-auth off, this machine only) hands its own page the credential: no sign-in screen.
-  const local = await Effect.runPromise(LoginSession.local())
-  if (Option.isSome(local)) {
+  const enterLocal = async () => {
+    const local = await Effect.runPromise(LoginSession.local())
+    if (Option.isNone(local)) return false
     viewer.participant = Option.some(local.value.participant.id)
     mountShell(kernelClientLayer({ url: wsOrigin, token: local.value.token }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie))
-    return watchSession(local.value.token)
+    watchSession(local.value.token)
+    return true
   }
   let session = LoginSession.stored()
   if (fragmentCode !== '') {
@@ -106,14 +111,21 @@ const servedConnection = async () => {
         }),
       ),
     )
-    if (outcome._tag === 'refused') return showLogin({ mode: 'signin', error: outcome.failure.message, hint: outcome.failure.hint })
+    if (outcome._tag === 'refused') {
+      if (await enterLocal()) return
+      return showLogin({ mode: 'signin', error: outcome.failure.message, hint: outcome.failure.hint })
+    }
     session = Option.some(outcome.session)
   }
-  if (Option.isNone(session)) return showLogin({ mode: 'signin' })
+  if (Option.isNone(session)) {
+    if (await enterLocal()) return
+    return showLogin({ mode: 'signin' })
+  }
   viewer.participant = Option.some(session.value.participant.id)
   const problem = await Effect.runPromise(LoginSession.probe(session.value.token))
   if (problem === 'expired') {
     LoginSession.clear()
+    if (await enterLocal()) return
     return showLogin({ mode: 'expired', error: 'the server no longer accepts this session', hint: 'Run `mao web login` for a fresh link.' })
   }
   if (problem === 'exposure') return showLogin({ mode: 'exposure' })

@@ -236,16 +236,9 @@ describe('web: the owner completes the existing workspace-to-queue flow from the
 
           const signIn = (page: Page, viewport: (typeof viewports)[number]) =>
             Effect.gen(function* () {
-              const link = yield* mintOwnerLink({ url: serve.url, home })
-              if (viewport.touch) {
-                yield* Effect.promise(() => page.goto(serve.url))
-                yield* seen(page, '#login-code')
-                yield* fillField(page, '#login-code', link)
-                yield* Effect.promise(() => page.getByRole('button', { name: 'Sign in', exact: true }).click())
-              } else {
-                // A fresh document, as the link `mao serve` prints opens in a browser.
-                yield* Effect.promise(() => page.goto(link))
-              }
+              // At this machine the bare address opens straight in; the desktop page signs in from a link all the same.
+              const address = viewport.touch ? serve.url : yield* mintOwnerLink({ url: serve.url, home })
+              yield* Effect.promise(() => page.goto(address))
               yield* seen(page, '#connection[data-status="connected"]')
             })
 

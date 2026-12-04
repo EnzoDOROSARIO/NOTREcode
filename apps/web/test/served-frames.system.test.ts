@@ -181,15 +181,9 @@ describe('web: plugin frames on the served UI', () => {
             page.on('console', message => {
               if (message.type() === 'error') consoleErrors.push(message.text())
             })
-            yield* Effect.promise(() => page.goto(serve.url))
-            const link = yield* mintLink({ url: serve.url, token: ownerToken })
-            if (viewport.touch) {
-              yield* Effect.promise(() => page.fill('#login-code', link))
-              yield* Effect.promise(() => page.getByRole('button', { name: 'Sign in', exact: true }).click())
-            } else {
-              yield* Effect.promise(() => page.goto('about:blank'))
-              yield* Effect.promise(() => page.goto(link))
-            }
+            // At this machine the bare address opens straight in; the desktop page signs in from a link all the same.
+            const address = viewport.touch ? serve.url : yield* mintLink({ url: serve.url, token: ownerToken })
+            yield* Effect.promise(() => page.goto(address))
             yield* Effect.promise(() => page.locator('#connection[data-status="connected"]').waitFor({ state: 'attached', timeout: 0 }))
             // A tab registers no tool until a person pairs it, and a served page carries no dev-server metadata: the tab
             // shows its id on the strip, and the caller posts to this origin with the owner token the test holds.

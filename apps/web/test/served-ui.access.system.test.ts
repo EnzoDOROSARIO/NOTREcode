@@ -183,6 +183,8 @@ describe('web: requesting access from the sign-in page', () => {
                   expose: ['@default', '@ui', '@admin'],
                   tokens: [{ token: 'secret:OWNER', participant: { id: 'owner', kind: 'human' } }],
                 },
+                // The subject is the sign-in screen itself, which this machine's page skips by default.
+                plugins: { builtin: { 'web-auth': { config: { localSignIn: true } } } },
               },
               null,
               2,

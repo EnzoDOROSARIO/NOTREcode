@@ -158,6 +158,8 @@ describe('web: the served UI', () => {
                   ],
                   expose: ['@default', '@ui', '@admin'],
                 },
+                // The subject is the sign-in screen itself, which this machine's page skips by default.
+                plugins: { builtin: { 'web-auth': { config: { localSignIn: true } } } },
               },
               null,
               2,
