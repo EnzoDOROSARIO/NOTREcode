@@ -5,7 +5,8 @@ import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plug
 import { KernelClient } from '@maocode/web-plugin/client'
 import { describeError } from '@maocode/web-plugin/errors'
 import { Effect, Schema, Stream } from 'effect'
-import { InboxEvent, inboxMarkRead, inboxWatch } from '../contracts.ts'
+import { InboxEvent, inboxMarkRead } from '../contracts.ts'
+import { threadInbox } from './inbox-feed.ts'
 
 /**
  * DSH's "2 notified" on a thread row: the reader's unread inbox rows about that thread, live (`inbox.watch`). A slot item
@@ -70,7 +71,7 @@ const applied = (ids: ReadonlyArray<string>, event: InboxEvent): ReadonlyArray<s
 }
 
 const watch = (threadId: string) =>
-  Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(inboxWatch, { status: 'unread', thread: threadId })))).pipe(
+  threadInbox(threadId).pipe(
     Stream.map(event => RowBadgeMessage.Received({ event })),
     Stream.catch(error => Stream.make(RowBadgeMessage.Failed({ message: `Notices unavailable (${describeError(error)}).` }))),
   )
