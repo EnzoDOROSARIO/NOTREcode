@@ -1,3 +1,4 @@
+import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
 import { Schema } from 'effect'
 
 const MiB = 1024 * 1024
@@ -7,7 +8,7 @@ const SecretRef = Schema.String.check(
   Schema.isPattern(/^secret:[A-Za-z0-9_]+$/, {
     message: 'the credential is a secret reference such as secret:R2_ACCESS_KEY_ID, never the credential itself',
   }),
-)
+).annotate({ format: secretReferenceFormat })
 
 /**
  * Where one S3-compatible bucket's bytes live: `<endpoint>/<bucket>/<prefix><sha256 hex>`, or with the bucket as a host

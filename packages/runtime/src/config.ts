@@ -9,6 +9,7 @@ import { RedactionSettings } from '@maocode/federation/redaction'
 import { localParticipant, type Participant } from '@maocode/kernel'
 import { ApprovalMode, approvalModes, ApprovalModes } from '@maocode/runtime-contracts/approvals'
 import { CliFileSettings } from '@maocode/runtime-contracts/cli-settings'
+import { SecretReference } from '@maocode/runtime-contracts/secret-reference'
 import { Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import distributionFile from '../distribution.json' with { type: 'json' }
 import { type ConfigStoreShape, ConfigStores, type ConfigTarget, type JsonObject } from './config-store.ts'
@@ -21,11 +22,6 @@ export const PluginLoad = Schema.Literals(['watch', 'once', 'off'])
 /** `plugins.imports`: what one plugin version is made of — its own file, or the file together with everything it imports. */
 const PluginImports = Schema.Literals(['file', 'closure'])
 export type PluginLoad = typeof PluginLoad.Type
-
-/** `secret:ALIAS`: a reference resolved by `Secrets` on the server side. The value never appears in config. */
-export const SecretRef = Schema.String.check(
-  Schema.isPattern(/^secret:[A-Za-z0-9_]+$/, { message: 'expected a secret reference such as "secret:CLI_TOKEN" (letters, digits, underscores)' }),
-)
 
 export const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const
 
@@ -40,7 +36,7 @@ const ScopeChain = Schema.Struct({
   thread: Schema.optionalKey(Schema.String),
 })
 
-export const ServerToken = Schema.Struct({ token: SecretRef, participant: ConfiguredParticipant, scope: Schema.optionalKey(ScopeChain) })
+export const ServerToken = Schema.Struct({ token: SecretReference, participant: ConfiguredParticipant, scope: Schema.optionalKey(ScopeChain) })
 export type ServerToken = typeof ServerToken.Type
 
 const BuiltinSettings = Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean), config: Schema.optionalKey(Schema.Json) })
@@ -205,7 +201,7 @@ export const ProfileAccount = Schema.Struct({
   provider: Schema.NonEmptyString,
   /** The account id: what `accounts.list` shows once the declaration is reconciled (adopting a login, or a new profile). */
   name: Schema.NonEmptyString,
-  secret: Schema.optionalKey(SecretRef),
+  secret: Schema.optionalKey(SecretReference),
   note: Schema.optionalKey(Schema.String),
 })
 export type ProfileAccount = typeof ProfileAccount.Type

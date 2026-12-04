@@ -1,3 +1,4 @@
+import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
 /* oxlint-disable antislop/no-export-bag -- this module is the models contract seam: every consumer (the agent loop, budgets, codemode, the SDK) reads the operation contracts and the pure `providerOf`/`modelNameOf`/`toTurn` mappers from it, and a boot must read the settings Schema and the scripted-turn format from here rather than from the plugin package whose root carries the whole runtime. */
 import { defineOperation } from '@maocode/kernel'
 import { Context, Effect, Schema } from 'effect'
@@ -67,7 +68,7 @@ export const Account = Schema.Struct({
   /** The provider prefix of the models this account pays for: `anthropic`, `openai`, `deepseek`, `openrouter`, … */
   provider: Schema.String,
   /** A `secret:ALIAS` reference, resolved by the `Secrets` service on use. Never the key itself. */
-  apiKey: Schema.String.check(Schema.isPattern(/^secret:[A-Za-z_][A-Za-z0-9_]*$/)),
+  apiKey: Schema.String.check(Schema.isPattern(/^secret:[A-Za-z_][A-Za-z0-9_]*$/)).annotate({ format: secretReferenceFormat }),
   baseUrl: Schema.optionalKey(Schema.String),
   /** Model names a custom OpenAI-compatible server serves (`llama3.1:8b`); `models.list` lists them as `<provider>/<name>`. Ignored for the providers this package ships. */
   models: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),

@@ -1,3 +1,4 @@
+import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
 import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
 
@@ -17,7 +18,7 @@ export type AccountId = typeof AccountId.Type
 export const localHost = 'local'
 const AccountHost = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/))
 
-const SecretReference = Schema.String.check(Schema.isPattern(/^secret:[A-Za-z_][A-Za-z0-9_]*$/))
+const SecretReference = Schema.String.check(Schema.isPattern(/^secret:[A-Za-z_][A-Za-z0-9_]*$/)).annotate({ format: secretReferenceFormat })
 const Label = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/))
 
 export const Account = Schema.Struct({

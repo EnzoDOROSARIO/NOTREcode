@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@effect/vitest'
 import { Option, Schema } from 'effect'
+import { SecretReference } from '@maocode/runtime-contracts/secret-reference'
 import { SettingShape } from '../src/web/views/setting-shape.ts'
 
 const { applyAt, defaultFor, getIn, isWide, issueOf, parseText, problemOf, removeAt, renameKey, setIn, variantIndex, at: shapeAt, of: shapeOf } = SettingShape
@@ -9,6 +10,23 @@ const jsonOf = (schema: Schema.Top): Schema.Json =>
   Schema.decodeUnknownSync(Schema.Json)(JSON.parse(JSON.stringify(Schema.toJsonSchemaDocument(schema).schema)))
 
 describe('setting shapes from Effect JSON Schemas', () => {
+  it('marks only the fields that are secret references, not every string of a secret setting (owner r18-img4)', () => {
+    // `server.tokens` is a secret setting because `token` is a reference; the participant id and the scope are plain text.
+    const tokens = Schema.Array(
+      Schema.Struct({
+        token: SecretReference,
+        participant: Schema.Struct({ id: Schema.String }),
+        scope: Schema.optionalKey(Schema.Struct({ project: Schema.optionalKey(Schema.String) })),
+      }),
+    )
+    const shape = shapeOf(jsonOf(tokens), { secret: true })
+    expect(shapeAt(shape, ['0', 'token'])).toEqual({ kind: 'string', secret: true })
+    expect(shapeAt(shape, ['0', 'participant', 'id'])).toEqual({ kind: 'string', secret: false })
+    expect(shapeAt(shape, ['0', 'scope', 'project'])).toEqual({ kind: 'string', secret: false })
+    // A secret reference is one wherever it sits, even in a setting not flagged secret.
+    expect(shapeOf(jsonOf(Schema.Struct({ apiKey: SecretReference })))).toMatchObject({ fields: [{ shape: { kind: 'string', secret: true } }] })
+  })
+
   it('reads every primitive the settings use', () => {
     expect(shapeOf(jsonOf(Schema.Boolean))).toEqual({ kind: 'boolean' })
     expect(shapeOf(jsonOf(Schema.Literals(['ask', 'auto-edit'])))).toEqual({ kind: 'enum', options: ['ask', 'auto-edit'] })

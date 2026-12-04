@@ -1,9 +1,10 @@
+import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
 import { Schema } from 'effect'
 
 /** `secret:ALIAS`, resolved server-side by the runtime's Secrets; the value never reaches config, a log or a response. */
 const SecretRef = Schema.String.check(
   Schema.isPattern(/^secret:[A-Za-z0-9_]+$/u, { message: 'a secret reference such as secret:CACHE_WRITE_TOKEN, never the credential itself' }),
-)
+).annotate({ format: secretReferenceFormat })
 
 /**
  * The fleet coordinator's result cache (`cache.*`): the same entries the R2 Worker serves, stored in this installation's

@@ -9,7 +9,8 @@ import type { DecisionRing, UsageStore } from '@maocode/observability'
 import { Effect, type FileSystem, type Path, Duration, Option, Redacted, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
-import { distributionProfile, invalidConfig, type MaocodeConfig, participantKinds, RuntimeConfig, SecretRef } from './config.ts'
+import { distributionProfile, invalidConfig, type MaocodeConfig, participantKinds, RuntimeConfig } from './config.ts'
+import { SecretReference } from '@maocode/runtime-contracts/secret-reference'
 import { resolveSetting } from './config-resolve.ts'
 import { ConfigStore } from './config-store.ts'
 import type { LiveConfig } from './live-config.ts'
@@ -294,7 +295,7 @@ const InboxConfig = Schema.Struct({
   webPush: Schema.optionalKey(
     Schema.Struct({
       /** `secret:ALIAS` holding the private VAPID JWK JSON `{ kty: 'EC', crv: 'P-256', d, x, y }`. */
-      vapidKey: SecretRef.annotate({ description: "`secret:ALIAS` holding the private VAPID JWK JSON `{ kty: 'EC', crv: 'P-256', d, x, y }`." }),
+      vapidKey: SecretReference.annotate({ description: "`secret:ALIAS` holding the private VAPID JWK JSON `{ kty: 'EC', crv: 'P-256', d, x, y }`." }),
       /** `mailto:` or `https:` URL the push service can contact about this sender (VAPID requires one). */
       subject: Schema.String.check(Schema.isPattern(/^(mailto:|https:\/\/)/)).annotate({
         description: '`mailto:` or `https:` URL the push service can contact about this sender (VAPID requires one).',

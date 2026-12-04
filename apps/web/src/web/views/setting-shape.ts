@@ -1,3 +1,4 @@
+import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
 import { Option, Schema } from 'effect'
 
 /**
@@ -160,6 +161,10 @@ const innerUnionShape = (withoutNull: ReadonlyArray<JsonObject>, shapes: Readonl
   return { kind: 'union', ...variantsOf(shapes) }
 }
 
+/** Effect writes an annotation made after a check (`SecretReference`) into `allOf`, beside the type. */
+const isReference = (schema: JsonObject): boolean =>
+  schema['format'] === secretReferenceFormat || asArray(schema['allOf']).some(part => asObject(part)?.['format'] === secretReferenceFormat)
+
 const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { secret: false }): Shape => {
   const object = asObject(schema)
   if (object === undefined) return { kind: 'json' }
@@ -182,7 +187,9 @@ const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { 
   if (type === 'boolean') return { kind: 'boolean' }
   if (type === 'integer') return numberShape(object, true)
   if (type === 'number') return numberShape(object, false)
-  if (type === 'string') return { kind: 'string', secret: options.secret }
+  // A reference says so in its own schema; a secret setting's flag reaches its root text only, never the plain text
+  // beside a reference (a token's participant id and scope, r18-img4).
+  if (type === 'string') return { kind: 'string', secret: options.secret || isReference(object) }
   if (type === 'array') {
     const item = shapeOf(object['items'] ?? {}, options)
     return item.kind === 'json' ? { kind: 'json' } : { kind: 'list', item }
@@ -198,13 +205,13 @@ const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { 
           const value = annotations?.[annotation]
           return typeof value === 'string' ? value : ''
         }
-        return { name, shape: shapeOf(field, options), required: required.has(name), description: text('description'), title: text('title') }
+        return { name, shape: shapeOf(field), required: required.has(name), description: text('description'), title: text('title') }
       }),
     }
   }
   const additional = asObject(object['additionalProperties'])
   if (type === 'object' && additional !== undefined) {
-    const value = shapeOf(additional, options)
+    const value = shapeOf(additional)
     return value.kind === 'json' ? { kind: 'json' } : { kind: 'record', value }
   }
   return { kind: 'json' }

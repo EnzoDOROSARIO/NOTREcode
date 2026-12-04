@@ -56,7 +56,6 @@ export {
   UserProfileFile,
   RuntimeConfig,
   runtimePaths,
-  SecretRef,
   ServerToken,
   TrustSettings,
 } from './config.ts'

@@ -1,3 +1,4 @@
+import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
 import { Schema } from 'effect'
 
 /**
@@ -6,7 +7,7 @@ import { Schema } from 'effect'
  */
 const SecretRef = Schema.String.check(
   Schema.isPattern(/^secret:[\w.-]+$/u, { message: 'a Jev credential is a secret reference such as secret:DSH_JEV_MEMORY, never the key itself' }),
-)
+).annotate({ format: secretReferenceFormat })
 
 const Endpoint = Schema.String.check(Schema.isPattern(/^https?:\/\//u, { message: 'an endpoint is an http(s) URL' }))
 

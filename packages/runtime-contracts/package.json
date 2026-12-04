@@ -18,6 +18,7 @@
     "./render": "./src/render.ts",
     "./schema-fields": "./src/schema-fields.ts",
     "./secret-backends": "./src/secret-backends.ts",
+    "./secret-reference": "./src/secret-reference.ts",
     "./secrets": "./src/secrets.ts",
     "./servers": "./src/servers.ts",
     "./settings": "./src/settings.ts",

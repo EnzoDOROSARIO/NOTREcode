@@ -1,7 +1,8 @@
 import { definePlugin } from '@maocode/kernel'
 import { Effect, Redacted, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { RuntimeConfig, SecretRef } from './config.ts'
+import { RuntimeConfig } from './config.ts'
+import { SecretReference } from '@maocode/runtime-contracts/secret-reference'
 import { Secrets } from './secrets.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
@@ -34,7 +35,7 @@ const TracingConfig = Schema.Struct({
         description: 'Collector base URL, e.g. `http://localhost:4318`; spans go to `<endpoint>/v1/traces`.',
       }),
       /** Header name → `secret:ALIAS`, resolved server-side when the plugin loads (`authorization`, `x-honeycomb-team`, …). */
-      headers: Schema.optionalKey(Schema.Record(Schema.String, SecretRef)).annotate({
+      headers: Schema.optionalKey(Schema.Record(Schema.String, SecretReference)).annotate({
         description: 'Header name → `secret:ALIAS`, resolved server-side when the plugin loads (`authorization`, `x-honeycomb-team`, …).',
       }),
       serviceName: Schema.optionalKey(Schema.NonEmptyString),
