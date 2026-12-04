@@ -92,6 +92,9 @@ const fixture = (page: Page, project: string) =>
     return thread
   })
 
+/** The VCS graph tab the project's offer adds: a rail item on a wide screen, a panel switch on a phone. */
+const vcsGraphTab = '[data-wb-rail-item]:has-text("VCS graph"), [data-wb-switch]:has-text("VCS graph")'
+
 /**
  * Opens the fixture's thread from the list into the main area, as a person does: a reload lists the thread the fixture
  * made, and the left rail shows the list (the project's Version control tab may hold the dock first).
@@ -102,9 +105,9 @@ const openThread = (page: Page, viewport: Viewport, thread: string) =>
       // A phone shows one panel: the drawer's thread row opens the thread in it.
       yield* Effect.promise(() => page.reload())
       yield* seeAttached(page, '#connection[data-status="connected"]')
-      // A project in JJ gives the Version control kind its rail tab once per device, and a phone shows it when it lands:
-      // the thread opens after it, or the page moves away from the thread.
-      yield* seeAttached(page, '#vcs-history-panel')
+      // A project in JJ gives the VCS graph kind its rail tab once per device, without showing it (53b4eb75a): the
+      // thread opens after the tab landed, so the offer cannot move the page while the thread opens.
+      yield* seeAttached(page, vcsGraphTab)
       const shown = page.locator(`[data-thread-panel="${thread}"] #thread-title`, { hasText: title })
       // The drawer's row arrives with the list's first page; a press before it lands is pressed again.
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -123,6 +126,8 @@ const openThread = (page: Page, viewport: Viewport, thread: string) =>
     }
     yield* Effect.promise(() => page.reload())
     yield* seeAttached(page, '#connection[data-status="connected"]')
+    // The offer lands first, then puts back the tab the rail showed (cecadf345): read the rail after it settled.
+    yield* seeAttached(page, vcsGraphTab)
     // The rail's Threads tab shows the list; pressed while it is already shown, it would fold the sidebar instead.
     const threadsTab = page.locator('[data-wb-rail="left"] [data-wb-rail-item]', { hasText: 'Threads' }).first()
     yield* Effect.promise(async () => {
