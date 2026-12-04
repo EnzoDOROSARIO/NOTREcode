@@ -30,7 +30,7 @@ const opaque = (page: Page, selector: string) =>
 describe('web: the account chips in the status bar', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws a chip per account with its mark, what is left and its reset, a hover card, the account cards with a real switch, and runs the chip menu',
+      'draws a chip per account with its mark, what is left and its reset, a hover card, the account cards with their rules and menu, and runs the chip menu',
       () =>
         Effect.gen(function* () {
           // A turn that parks on its approval: a thread the account works for until someone answers.
@@ -58,6 +58,26 @@ describe('web: the account chips in the status bar', () => {
             'run',
             'accounts.observeRateLimits',
             JSON.stringify({ account: 'codex-team', windows: [{ id: 'weekly', usedPercent: 100, resetsAt: inTwoHours, status: 'rejected' }] }),
+          ])
+          // A dated reserve on Claude Alex: the card reads the rule as one sentence beside its Budgets link.
+          yield* maoCli(home, [
+            'budgets',
+            'set',
+            'claude-reserve',
+            '--scope',
+            'installation',
+            '--metric',
+            'quotaPercent',
+            '--window',
+            'total',
+            '--account',
+            'claude-alex',
+            '--quota-window',
+            'weekly',
+            '--limit',
+            '90',
+            '--until',
+            '2100-01-04T09:00Z',
           ])
           const page = yield* open(desktop)
           yield* fill(page, '#message-draft', 'Write a note')
@@ -132,32 +152,25 @@ describe('web: the account chips in the status bar', () => {
           assert.include(card, 'Updated just now')
           yield* seeText(page, '[data-account-card="codex-team"] [data-part="account-limit"]', 'Limit reached')
           yield* seeText(page, '[data-account-card="codex-team"]', '0% left · limit reached')
+          // The rule that holds it, as one sentence, and the way to configure it (owner round 18).
+          yield* seeText(page, '[data-account-card="claude-alex"] [data-part="account-rules"]', 'Keeps 10% of Weekly until')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-account-card="claude-alex"] [data-part="account-budgets"]').count()), 1)
           yield* paths.shoot(page, 'thread-list/account-cards-desktop.png')
 
-          // The Enable switch is a switch: its track paints on and off. Off keeps the chip in the bar, dimmed, "off".
-          const track = (account: string) =>
-            Effect.promise(() =>
-              page.locator(`[data-account-enable="${account}"] [data-part="switch-track"]`).evaluate(element => getComputedStyle(element).backgroundColor),
-            )
-          const on = yield* track('codex-team')
-          yield* Effect.promise(() => page.locator('[data-account-enable="codex-team"]').click())
-          yield* Effect.promise(() => page.locator('[data-account-enable="codex-team"][aria-checked="false"]').waitFor({ timeout: 10_000 }))
-          // The track eases to its off colour; wait for the paint, then compare with the account still on.
-          yield* Effect.promise(() =>
-            page.waitForFunction(
-              () =>
-                getComputedStyle(document.querySelector('[data-account-enable="codex-team"] [data-part="switch-track"]') ?? document.body).backgroundColor !==
-                getComputedStyle(document.querySelector('[data-account-enable="claude-alex"] [data-part="switch-track"]') ?? document.body).backgroundColor,
-              null,
-              { timeout: 5_000 },
-            ),
-          )
-          assert.notStrictEqual(yield* track('codex-team'), on, 'the track paints a different colour off than on')
+          // The Enable switch moved to the card's ⋯ menu: Disable keeps the chip in the bar, dimmed, "off".
+          const cardAction = (account: string, value: string) =>
+            Effect.promise(async () => {
+              await page.locator(`[data-account-card-menu="${account}"]`).click()
+              await page.locator(`[data-account-card="${account}"] [data-card-action="${value}"]`).click()
+            })
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-account-enable]').count()), 0, 'no switch on the card')
+          yield* cardAction('codex-team', 'disable')
           yield* seeText(page, '[data-account-chip="codex-team"][data-off] [data-part="account-words"]', 'off')
           const stored = yield* maoCli(home, ['ops', 'run', 'accounts.list', JSON.stringify({ kind: 'codex' })])
-          assert.include(stored.replace(/\s+/gu, ''), '"enabled":false', 'the switch wrote accounts.disable')
+          assert.include(stored.replace(/\s+/gu, ''), '"enabled":false', 'the menu wrote accounts.disable')
+          yield* seeText(page, '[data-account-card="codex-team"]', 'OFF')
           yield* paths.shoot(page, 'thread-list/account-cards-off-desktop.png')
-          yield* Effect.promise(() => page.locator('[data-account-enable="codex-team"]').click())
+          yield* cardAction('codex-team', 'enable')
           yield* seeText(page, '[data-account-chip="codex-team"] [data-part="account-words"]', 'limit')
           yield* Effect.promise(() => page.keyboard.press('Escape'))
           yield* Effect.promise(() => page.locator('[data-part="account-cards"]').waitFor({ state: 'hidden', timeout: 5_000 }))
@@ -250,10 +263,10 @@ describe('web: the account chips in the status bar', () => {
           const box = yield* Effect.promise(() => small.locator('[data-part="account-cards"]').evaluate(element => element.getBoundingClientRect().toJSON()))
           assert.isAtLeast(box.left, 0, 'the cards stay on screen')
           assert.isAtMost(box.right, phone.width, 'the cards stay on screen')
-          const switchHeight = yield* Effect.promise(() =>
-            small.locator('[data-account-enable="claude-alex"]').evaluate(element => element.getBoundingClientRect().height),
+          const menuHeight = yield* Effect.promise(() =>
+            small.locator('[data-account-card-menu="claude-alex"]').evaluate(element => element.getBoundingClientRect().height),
           )
-          assert.isAtLeast(switchHeight, 44, 'the Enable switch is a 44 px target on a phone')
+          assert.isAtLeast(menuHeight, 44, 'the card menu is a 44 px target on a phone')
           yield* paths.shoot(small, 'thread-list/account-cards-phone.png')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),

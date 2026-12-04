@@ -21,11 +21,15 @@ interface StatusReading {
   readonly state: AuthState
   readonly method: string | null
   readonly detail: string
+  /** The subscription plan the CLI names (`max`, `team`), when it names one. */
+  readonly plan?: string | undefined
 }
 
 interface QuotaReading {
   readonly windows: ReadonlyArray<QuotaWindow>
   readonly extraUsage: ExtraUsage | null
+  /** The subscription plan the reply names (`pro`, `plus`), when it names one. */
+  readonly plan?: string | undefined
   /** Set when the CLI answered but exposes no quota (an API-key login, a plan without windows). */
   readonly unavailable: string | null
 }
@@ -213,7 +217,12 @@ const claudeDriver: Driver = {
       if (!decoded.value.loggedIn)
         return { state: 'unauthenticated', method: null, detail: 'Claude Code is not signed in for this profile; run accounts.login.' }
       const method = decoded.value.authMethod ?? null
-      return { state: 'authenticated', method, detail: `signed in${method === null ? '' : ` with ${method}`}` }
+      return {
+        state: 'authenticated',
+        method,
+        detail: `signed in${method === null ? '' : ` with ${method}`}`,
+        plan: decoded.value.subscriptionType ?? undefined,
+      }
     },
   },
   statusUnknown: '',
@@ -299,7 +308,7 @@ const codexQuota = (lines: ReadonlyArray<string>): Option.Option<QuotaReading> =
         { id, label: kindLabel[kind], kind, usedPercent: clamp(window.usedPercent), resetsAt: epochSecondsMillis(window.resetsAt), windowMinutes: minutes },
       ]
     })
-    return Option.some({ windows, extraUsage: null, unavailable: null })
+    return Option.some({ windows, extraUsage: null, unavailable: null, plan: snapshot.planType ?? undefined })
   }
   return Option.none()
 }

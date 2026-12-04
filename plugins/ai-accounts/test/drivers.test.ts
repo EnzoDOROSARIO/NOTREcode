@@ -65,6 +65,8 @@ describe('auth status parsing', () => {
     const signedOut = claude.parse(output([JSON.stringify({ loggedIn: false, authMethod: 'none', apiProvider: 'firstParty', configDirectory: '/p/a' })]))
     assert.strictEqual(signedOut.state, 'unauthenticated')
     assert.deepInclude(claude.parse(output([JSON.stringify({ loggedIn: true, authMethod: 'claude.ai' })])), { state: 'authenticated', method: 'claude.ai' })
+    // The plan the account card shows as its badge (owner round 18, r18-img10: Team, Max).
+    assert.deepInclude(claude.parse(output([JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'max' })])), { plan: 'max' })
     assert.strictEqual(claude.parse(output(['Error: something else'], 1)).state, 'unknown')
   })
 
@@ -177,6 +179,7 @@ describe('quota parsing', () => {
       { id: 'primary', label: 'Session', kind: 'session', usedPercent: 12.5, resetsAt: 1_764_000_000_000, windowMinutes: 300 },
       { id: 'secondary', label: 'Weekly', kind: 'weekly', usedPercent: 60, resetsAt: null, windowMinutes: 10080 },
     ])
+    assert.strictEqual(reading.plan, 'pro', 'the plan the account card shows as its badge')
     const go = Option.getOrThrow(probe.parse([JSON.stringify({ id: 2, result: { rateLimits: { planType: 'go', primary: { usedPercent: 3 } } } })]))
     assert.strictEqual(go.windows[0]?.kind, 'monthly')
     const refused = Option.getOrThrow(probe.parse([JSON.stringify({ id: 2, error: { message: 'not signed in' } })]))

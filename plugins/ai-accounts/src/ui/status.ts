@@ -55,7 +55,50 @@ const Chip = Schema.Struct({
   inUse: Schema.Boolean,
   /** A person chose it for the focused thread (`accounts.useForThread`). */
   chosen: Schema.Boolean,
+  /** The subscription plan its CLI names (`team`, `max`, `pro`), for the card's badge; `null` when none does. */
+  plan: Schema.NullOr(Schema.String),
+  /** The budget rules that hold its windows, each one sentence (`Keeps 10% of Weekly until Mon 09:00`). */
+  rules: Schema.Array(Schema.String),
 })
+
+/**
+ * The budget rules this card reads (`budgets.list`, by id: budgets depends on this plugin, never the reverse). Only the
+ * fields a sentence needs; a server without budgets answers nothing and the card shows no rule.
+ */
+const BudgetRule = Schema.Struct({
+  id: Schema.String,
+  metric: Schema.String,
+  limit: Schema.Number,
+  account: Schema.optionalKey(Schema.String),
+  quotaWindow: Schema.optionalKey(Schema.String),
+  from: Schema.optionalKey(Schema.Number),
+  until: Schema.optionalKey(Schema.Number),
+  enabled: Schema.optionalKey(Schema.Boolean),
+})
+const BudgetEntries = Schema.Array(Schema.Struct({ budget: BudgetRule }))
+const PluginsOn = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.String }))
+type BudgetRule = typeof BudgetRule.Type
+
+const windowNames = new Map([
+  ['five_hour', 'Session'],
+  ['session', 'Session'],
+  ['seven_day', 'Weekly'],
+  ['weekly', 'Weekly'],
+  ['monthly', 'Monthly'],
+])
+
+const ruleMoment = (millis: number) =>
+  new Date(millis).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+/** One rule as the card says it: what it keeps, of which window, over which period. */
+const ruleWords = (rule: BudgetRule) => {
+  const window = rule.quotaWindow === undefined ? 'the fullest window' : (windowNames.get(rule.quotaWindow) ?? rule.quotaWindow)
+  const kept = Math.max(0, 100 - rule.limit)
+  const period = [rule.from === undefined ? null : `from ${ruleMoment(rule.from)}`, rule.until === undefined ? null : `until ${ruleMoment(rule.until)}`]
+    .filter(part => part !== null)
+    .join(' ')
+  return `${kept === 0 ? 'Uses all' : `Keeps ${kept}%`} of ${window}${period === '' ? '' : ` ${period}`}${rule.enabled === false ? ' (off)' : ''}`
+}
 
 /**
  * The status bar's chip preferences (`web.statusChips`), read and written by id: this plugin cannot depend on the
@@ -77,6 +120,8 @@ const Message = UiSchema.TaggedEnum({
   Loaded: { chips: Schema.Array(Chip), now: Schema.Number, thread: Schema.String, prefs: Prefs },
   Failed: {},
   Refreshed: {},
+  /** The budget rules on accounts, as sentences: read apart from the chips (budgets may be off). */
+  LoadedRules: { rules: Schema.Array(Schema.Struct({ account: Schema.String, words: Schema.String })) },
   /** A press on a chip: the cards open against the bar, or close when they are open for that chip. */
   Clicked: { account: Schema.String },
   /** The cards asked to close: Escape, a press outside, focus leaving. */
@@ -84,8 +129,14 @@ const Message = UiSchema.TaggedEnum({
   /** The pointer rested on a chip (or focus reached it): its hover card shows. */
   Hovered: { account: Schema.String },
   Unhovered: { account: Schema.String },
-  /** A card's Enable switch: the owner turns an account on or off for routing. */
-  ToggledEnabled: { account: Schema.String, enabled: Schema.Boolean },
+  /**
+   * A card's ⋯: its actions (turn the account on or off, its budgets, the AI accounts panel) unfold inside the card, so
+   * the cards' own top layer stays open (a second popover would close it).
+   */
+  ToggledCardMenu: { account: Schema.String },
+  PickedCardAction: { account: Schema.String, value: Schema.String },
+  /** A card's Budgets: Settings › Budgets, where its rules are configured. */
+  PressedBudgets: { account: Schema.String },
   /** A right click (or the Menu key) on a chip opens the chip menu for that account. */
   OpenedChipMenu: { account: Schema.String },
   ToggledChipMenu: { open: Schema.Boolean },
@@ -136,11 +187,45 @@ class LoadAccounts extends Command.Service<LoadAccounts>()('ai-accounts-status/L
                 checkedAt: view.quota?.checkedAt ?? null,
                 inUse: routed.accounts.some(entry => entry.account === view.account.id),
                 chosen: routed.accounts.some(entry => entry.account === view.account.id && entry.pinned),
+                plan: view.quota?.plan ?? view.auth?.plan ?? null,
+                rules: [],
               })),
             }),
           ),
           // A status bar reports no errors: a read this page may not make is chips that are not there.
           Effect.orElseSucceed(() => Message.Failed()),
+        )
+    }),
+  )
+}
+
+/**
+ * The budget rules on accounts (`budgets.list`, by id), read on their own so the chips never wait on them. Each rule
+ * becomes its sentence, keyed by the account it holds.
+ */
+class LoadRules extends Command.Service<LoadRules>()('ai-accounts-status/LoadRules', { args: {}, success: Message, mode: 'switch' }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const none = Message.LoadedRules({ rules: [] })
+      const rules = client.invokeById('budgets.list', {}).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(BudgetEntries)),
+        Effect.map(entries =>
+          Message.LoadedRules({
+            rules: entries
+              .map(entry => entry.budget)
+              .flatMap(rule => (rule.metric === 'quotaPercent' && rule.account !== undefined ? [{ account: rule.account, words: ruleWords(rule) }] : [])),
+          }),
+        ),
+        Effect.orElseSucceed(() => none),
+      )
+      // Asked only while budgets is on: a call to an operation this server does not serve costs the page its reads.
+      return () =>
+        client.invokeById('plugins.list', {}).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(PluginsOn)),
+          Effect.map(list => list.some(each => each.id === 'budgets' && each.status === 'enabled')),
+          Effect.orElseSucceed(() => false),
+          Effect.flatMap(on => (on ? rules : Effect.succeed(none))),
         )
     }),
   )
@@ -483,48 +568,52 @@ const styles = {
   span: css.class({ gridColumn: '1 / -1' }),
   note: css.class({ margin: 0, fontSize: 'xs', color: 'fg-muted' }),
   unread: css.class({ margin: 0, fontSize: 'xs', color: 'fg', fontWeight: 'semibold' }),
-  // The card's Enable switch: the settings' switch (a 32 × 18 track) below a rule, a 32 px (44 on a phone) target.
-  switchRow: css.class({ display: 'flex', paddingTop: 0.5, borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' }),
-  switchTarget: css.class({
-    display: 'inline-flex',
+  plan: css.class({
+    flex: 'none',
+    paddingInline: 0.75,
+    paddingBlock: 0.25,
+    borderRadius: 'md',
+    backgroundColor: 'bg-active',
+    color: 'fg',
+    fontSize: '2xs',
+    fontWeight: 'medium',
+  }),
+  rules: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.25,
+    margin: 0,
+    paddingLeft: 0,
+    listStyle: 'none',
+    fontSize: 'xs',
+    color: 'fg',
+  }),
+  // The card's last line: when it was read, its Budgets and its ⋯, where DSH kept the Enable switch.
+  cardFoot: css.class({
+    display: 'flex',
     alignItems: 'center',
     gap: 1,
-    minHeight: '32px',
-    padding: 0,
-    borderWidth: 0,
-    backgroundColor: 'transparent',
-    color: 'fg',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    phone: { minHeight: '44px', minWidth: '44px' },
-    touch: { minHeight: '44px', minWidth: '44px' },
+    paddingTop: 0.5,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+    '& > [data-part="account-updated"]': { flex: 1, minWidth: 0 },
   }),
-  track: css.class({
-    position: 'relative',
+  cardActions: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
+  footLink: css.class({
     flex: 'none',
-    width: '32px',
-    height: '18px',
-    borderRadius: 'full',
-    backgroundColor: 'border-strong',
-    transitionProperty: 'background-color',
-    transitionDuration: 'fast',
-    transitionTimingFunction: 'out',
-    '&::after': {
-      content: '""',
-      position: 'absolute',
-      top: '2px',
-      left: '2px',
-      width: '14px',
-      height: '14px',
-      borderRadius: 'round',
-      backgroundColor: 'bg-raised',
-      boxShadow: 'control',
-      transitionProperty: 'transform',
-      transitionDuration: 'fast',
-      transitionTimingFunction: 'out',
-    },
-    '[aria-checked="true"] > &': { backgroundColor: 'control-on', '&::after': { transform: 'translateX(14px)' } },
+    minHeight: '28px',
+    paddingInline: 0.75,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'accent-ink',
+    font: 'inherit',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    '&:focus-visible': { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+    touch: { minHeight: '44px' },
   }),
 }
 
@@ -545,10 +634,168 @@ const Model = Schema.Struct({
   pending: Schema.NullOr(Prefs),
   /** The add-account dialog is open. */
   adding: Schema.Boolean,
+  /** The card whose ⋯ actions are unfolded, `''` for none. */
+  cardMenu: Schema.String,
+  /** The budget rules on accounts, as sentences (`LoadRules`). */
+  rules: Schema.Array(Schema.Struct({ account: Schema.String, words: Schema.String })),
 })
 
 /** The add-account dialog the AI accounts panel opens too, loaded with the first press of +. */
 export const AddAccountChild = Component.lazy('AddAccountDialog', () => import('./add-account.ts').then(module => module.AddAccountDialog))
+
+/** A chip's provider mark, from the one brand set every page draws. */
+const chipMark = <M>(h: Html.Tags<M>, each: Chip) =>
+  BrandMarks.mark(h, { brand: BrandMarks.of({ kind: each.kind, provider: each.provider }) ?? 'key', size: 'sm', label: kindNames[each.kind] })
+
+/** The bar is what is left, as DSH draws it: a full bar is a fresh window, an empty one a spent window. */
+const wideMeter = <M>(h: Html.Tags<M>, left: number, full: boolean) =>
+  h.span.class(styles.wideBar).children(
+    h.span
+      .class(styles.wideFill)
+      .attr('data-full', full ? '' : undefined)
+      .style({ width: `${left}%` }),
+  )
+
+/** `team` → `Team`: a plan as its badge reads. */
+const planLabel = (plan: string) => `${plan.slice(0, 1).toUpperCase()}${plan.slice(1)}`
+
+/**
+ * One account as DSH's quota card draws it (owner round 18, r18-img10): the mark, the name, the plan badge and the
+ * limit-reached badge; each window with what is left, its bar and its reset; extra usage; the budget rules that hold it
+ * with Budgets to configure them; when it was read; and a ⋯ menu where the Enable switch was.
+ */
+const quotaCard = <M>(
+  h: Html.Tags<M>,
+  input: {
+    readonly chip: Chip
+    readonly now: number
+    readonly menuOpen?: boolean
+    readonly onMenu: (at: { readonly x: number; readonly y: number }) => M
+    readonly onAction?: (value: string) => M
+    readonly onBudgets: M
+  },
+) => {
+  const each = input.chip
+  const actions = [
+    each.enabled ? { value: 'disable', label: 'Disable account' } : { value: 'enable', label: 'Enable account' },
+    { value: 'budgets', label: 'Budgets…' },
+    { value: 'panel', label: 'Open in AI accounts' },
+  ]
+  const onAction = input.onAction
+  const full = each.exhausted || each.windows.some(QuotaSummary.isSpent)
+  return h.article
+    .key(each.id)
+    .class(styles.card)
+    .attr('data-account-card', each.id)
+    .attr('data-limit', full && each.enabled ? '' : undefined)
+    .attr('data-disabled', each.enabled ? undefined : '')
+    .children(
+      h.div
+        .class(styles.cardBody)
+        .attr('data-part', 'account-card-body')
+        .children(
+          h.div
+            .class(styles.cardHead)
+            .children(
+              chipMark(h, each),
+              h.p.class(styles.cardName).children(each.name),
+              ...(each.enabled ? [] : [h.span.class(styles.off).children('OFF')]),
+              ...(each.plan === null ? [] : [h.span.class(styles.plan).attr('data-part', 'account-plan').children(planLabel(each.plan))]),
+              ...(full && each.enabled ? [h.span.class(styles.badge).attr('data-part', 'account-limit').children('Limit reached')] : []),
+            ),
+          ...(each.windows.length === 0
+            ? [
+                h.p.class(styles.unread).children(each.signedOut ? 'Sign in again' : 'Quota unavailable'),
+                h.p.class(styles.note).attr('data-part', 'account-unread').children(unreadWords(each)),
+              ]
+            : each.windows.map(window => {
+                const spent = QuotaSummary.isSpent(window)
+                const reset = QuotaSummary.formatResetShort(window.resetsAt, input.now)
+                return h.div
+                  .key(window.id)
+                  .class(styles.window)
+                  .attr('data-account-window', window.id)
+                  .children(
+                    h.span.class(spent ? styles.spentText : '').children(window.label),
+                    h.span
+                      .class(spent ? styles.spentText : styles.windowLeft)
+                      .children(spent ? '0% left · limit reached' : `${Math.round(QuotaSummary.percentLeft(window))}% left`),
+                    wideMeter(h, QuotaSummary.percentLeft(window), spent),
+                    ...(reset === null
+                      ? []
+                      : [h.span.class(styles.span, spent ? styles.spentText : '').children(reset === 'now' ? 'Resetting now' : `Resets in ${reset}`)]),
+                  )
+              })),
+          ...(each.extra === null || !each.extra.enabled
+            ? []
+            : [
+                h.div
+                  .class(styles.window)
+                  .attr('data-part', 'account-extra')
+                  .children(
+                    h.span.children('Extra usage'),
+                    h.span.class(styles.windowLeft).children(extraAmount(each.extra)),
+                    ...((used: number | null) => (used === null ? [] : [wideMeter(h, used, used >= 100)]))(extraUsed(each.extra)),
+                  ),
+              ]),
+          ...(each.rules.length === 0
+            ? []
+            : [
+                h.ul
+                  .class(styles.rules)
+                  .attr('data-part', 'account-rules')
+                  .children(...each.rules.map(rule => h.li.key(rule).children(rule))),
+              ]),
+          ...(each.inUse ? [h.p.class(styles.note).children('In use by this thread')] : []),
+          ...(each.working === 0 ? [] : [h.p.class(styles.note).children(workingWords(each.working))]),
+        ),
+      h.div.class(styles.cardFoot).children(
+        h.span
+          .class(styles.note)
+          .attr('data-part', 'account-updated')
+          .attr('title', each.checkedAt === null ? undefined : TextKit.timestamp({ at: each.checkedAt }))
+          .children(each.checkedAt === null ? 'Not read yet' : `Updated ${TextKit.age({ now: input.now, at: each.checkedAt, style: 'detail' })}`),
+        h.button.attr('type', 'button').attr('data-part', 'account-budgets').class(styles.footLink).on('click', input.onBudgets).children('Budgets'),
+        h.button
+          .attr('type', 'button')
+          .attr('aria-label', `${each.name} actions`)
+          .attr('aria-haspopup', 'menu')
+          .attr('data-account-card-menu', each.id)
+          .attr('aria-expanded', String(input.menuOpen === true))
+          .class(styles.addButton)
+          .on('click', ({ x, y }) => input.onMenu({ x, y }))
+          .children(h.span.class(panelGlyphs.more).attr('aria-hidden', 'true')),
+      ),
+      ...(input.menuOpen !== true || onAction === undefined
+        ? []
+        : [
+            h.div
+              .class(styles.cardActions)
+              .attr('role', 'group')
+              .attr('aria-label', `${each.name} actions`)
+              .attr('data-part', 'account-card-actions')
+              .children(
+                ...actions.map(action =>
+                  h.button
+                    .key(action.value)
+                    .attr('type', 'button')
+                    .attr('data-card-action', action.value)
+                    .class(styles.menuEntry)
+                    .on('click', onAction(action.value))
+                    .children(action.label),
+                ),
+              ),
+          ]),
+    )
+}
+
+/** The status bar's account card, for the pages and tests that draw one on its own. */
+export class QuotaCard {
+  static readonly card = quotaCard
+}
+
+/** One account's card data: what `QuotaCard.card` draws. */
+export type QuotaChip = Chip
 
 const StatusDef = Html.component({ name: 'AccountStatus', model: Model, message: Message, events: IslandEvents })
 
@@ -566,9 +813,12 @@ export const AccountStatusNoDeps = StatusDef.make({
       menuOpen: false,
       pending: null,
       adding: false,
-    }).run(LoadAccounts.make()),
+      cardMenu: '',
+      rules: [],
+    }).run(LoadAccounts.make(), LoadRules.make()),
   update: {
     Loaded: ($, { chips, now, thread, prefs }) => $.evolve({ chips, now, thread, prefs }),
+    LoadedRules: ($, { rules }) => $.evolve({ rules }),
     OpenedChipMenu: ($, { account }) => $.evolve({ menuFor: account, menuOpen: true, open: false, tip: '' }),
     ToggledChipMenu: ($, { open }) => $.evolve({ menuOpen: open && $.model.menuFor !== '' }),
     PickedChipAction: ($, { value }) => {
@@ -589,14 +839,24 @@ export const AccountStatusNoDeps = StatusDef.make({
     Failed: $ => $.evolve({ chips: [], open: false }),
     Refreshed: $ => $.run(LoadAccounts.make()),
     Clicked: ($, { account }) =>
-      $.model.open && $.model.cardsFor === account ? $.evolve({ open: false }) : $.evolve({ open: true, cardsFor: account, tip: '' }).run(LoadAccounts.make()),
-    ClosedCards: $ => $.evolve({ open: false }),
+      $.model.open && $.model.cardsFor === account
+        ? $.evolve({ open: false })
+        : $.evolve({ open: true, cardsFor: account, tip: '' }).run(LoadAccounts.make(), LoadRules.make()),
+    ClosedCards: $ => $.evolve({ open: false, cardMenu: '' }),
     PressedAddAccount: $ => $.evolve({ open: false, adding: true, tip: '' }),
     ClosedAddAccount: ($, { added }) => (added === '' ? $.evolve({ adding: false }) : $.evolve({ adding: false }).run(LoadAccounts.make())),
     Hovered: ($, { account }) => ($.model.open || $.model.menuOpen ? $.evolve({}) : $.evolve({ tip: account })),
     Unhovered: ($, { account }) => ($.model.tip === account ? $.evolve({ tip: '' }) : $.evolve({})),
-    ToggledEnabled: ($, { account, enabled }) =>
-      $.evolve({ chips: $.model.chips.map(chip => (chip.id === account ? { ...chip, enabled } : chip)) }).run(SetEnabled.make({ account, enabled })),
+    ToggledCardMenu: ($, { account }) => $.evolve({ cardMenu: $.model.cardMenu === account ? '' : account }),
+    PickedCardAction: ($, { account, value }) => {
+      const closed = $.evolve({ cardMenu: '' })
+      if (value === 'budgets')
+        return closed.evolve({ open: false }).emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:budgets' } }))
+      if (value === 'panel') return closed.evolve({ open: false }).emit(IslandEvents.OpenPanel({ kind: 'ai-accounts', params: { account } }))
+      const enabled = value === 'enable'
+      return closed.evolve({ chips: $.model.chips.map(chip => (chip.id === account ? { ...chip, enabled } : chip)) }).run(SetEnabled.make({ account, enabled }))
+    },
+    PressedBudgets: $ => $.evolve({ open: false }).emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: 'plugin:budgets' } })),
   },
   // A minute is the countdown's grain: the reading itself changes when a turn records it, so this costs one cheap read.
   subscriptions: () => [Subscription.make('tick', Stream.tick('60 seconds').pipe(Stream.map(() => Message.Refreshed())))],
@@ -605,16 +865,7 @@ export const AccountStatusNoDeps = StatusDef.make({
     const shown = ordered.filter(chip => !model.prefs.hidden.includes(chip.id))
     const hiddenCount = ordered.length - shown.length
     if (ordered.length === 0) return h.span([])
-    // The bar is what is left, as DSH draws it: a full bar is a fresh window, an empty one a spent window.
-    const wideMeter = (left: number, full: boolean) =>
-      h.span.class(styles.wideBar).children(
-        h.span
-          .class(styles.wideFill)
-          .attr('data-full', full ? '' : undefined)
-          .style({ width: `${left}%` }),
-      )
-    const mark = (each: Chip) =>
-      BrandMarks.mark(h, { brand: BrandMarks.of({ kind: each.kind, provider: each.provider }) ?? 'key', size: 'sm', label: kindNames[each.kind] })
+    const mark = (each: Chip) => chipMark(h, each)
     const tipLines = (each: Chip) => [
       h.span.class(styles.tipName).children(each.name),
       ...(each.enabled ? [] : [h.span.children('Off · not used for model routing')]),
@@ -698,86 +949,6 @@ export const AccountStatusNoDeps = StatusDef.make({
               ),
             ),
       })
-    }
-    const card = (each: Chip) => {
-      const full = each.exhausted || each.windows.some(QuotaSummary.isSpent)
-      return h.article
-        .key(each.id)
-        .class(styles.card)
-        .attr('data-account-card', each.id)
-        .attr('data-limit', full && each.enabled ? '' : undefined)
-        .attr('data-disabled', each.enabled ? undefined : '')
-        .children(
-          h.div
-            .class(styles.cardBody)
-            .attr('data-part', 'account-card-body')
-            .children(
-              h.div
-                .class(styles.cardHead)
-                .children(
-                  mark(each),
-                  h.p.class(styles.cardName).children(each.name),
-                  ...(each.enabled ? [] : [h.span.class(styles.off).children('OFF')]),
-                  ...(full && each.enabled ? [h.span.class(styles.badge).attr('data-part', 'account-limit').children('Limit reached')] : []),
-                ),
-              ...(each.windows.length === 0
-                ? [
-                    h.p.class(styles.unread).children(each.signedOut ? 'Sign in again' : 'Quota unavailable'),
-                    h.p.class(styles.note).attr('data-part', 'account-unread').children(unreadWords(each)),
-                  ]
-                : each.windows.map(window => {
-                    const spent = QuotaSummary.isSpent(window)
-                    const reset = QuotaSummary.formatResetShort(window.resetsAt, model.now)
-                    return h.div
-                      .key(window.id)
-                      .class(styles.window)
-                      .attr('data-account-window', window.id)
-                      .children(
-                        h.span.class(spent ? styles.spentText : '').children(window.label),
-                        h.span
-                          .class(spent ? styles.spentText : styles.windowLeft)
-                          .children(spent ? '0% left · limit reached' : `${Math.round(QuotaSummary.percentLeft(window))}% left`),
-                        wideMeter(QuotaSummary.percentLeft(window), spent),
-                        ...(reset === null
-                          ? []
-                          : [h.span.class(styles.span, spent ? styles.spentText : '').children(reset === 'now' ? 'Resetting now' : `Resets in ${reset}`)]),
-                      )
-                  })),
-              ...(each.extra === null || !each.extra.enabled
-                ? []
-                : [
-                    h.div
-                      .class(styles.window)
-                      .attr('data-part', 'account-extra')
-                      .children(
-                        h.span.children('Extra usage'),
-                        h.span.class(styles.windowLeft).children(extraAmount(each.extra)),
-                        ...((used: number | null) => (used === null ? [] : [wideMeter(used, used >= 100)]))(extraUsed(each.extra)),
-                      ),
-                  ]),
-              ...(each.inUse ? [h.p.class(styles.note).children('In use by this thread')] : []),
-              ...(each.working === 0 ? [] : [h.p.class(styles.note).children(workingWords(each.working))]),
-              ...(each.checkedAt === null
-                ? []
-                : [
-                    h.p
-                      .class(styles.note)
-                      .attr('title', TextKit.timestamp({ at: each.checkedAt }))
-                      .children(`Updated ${TextKit.age({ now: model.now, at: each.checkedAt, style: 'detail' })}`),
-                  ]),
-            ),
-          h.div.class(styles.switchRow).children(
-            h.button
-              .attr('type', 'button')
-              .attr('role', 'switch')
-              .attr('aria-checked', String(each.enabled))
-              .attr('aria-label', `Enable ${each.name}`)
-              .attr('data-account-enable', each.id)
-              .class(styles.switchTarget)
-              .on('click', Message.ToggledEnabled({ account: each.id, enabled: !each.enabled }))
-              .children(h.span.class(styles.track).attr('aria-hidden', 'true').attr('data-part', 'switch-track'), 'Enable account'),
-          ),
-        )
     }
     const target = model.chips.find(chip => chip.id === model.menuFor)
     const at = shown.findIndex(chip => chip.id === model.menuFor)
@@ -890,7 +1061,16 @@ export const AccountStatusNoDeps = StatusDef.make({
                               .on('click', Message.PressedAddAccount())
                               .children(h.span.class(panelGlyphs.plus).attr('aria-hidden', 'true')),
                           ),
-                        ...model.chips.map(card),
+                        ...model.chips.map(each =>
+                          quotaCard(h, {
+                            chip: { ...each, rules: model.rules.filter(rule => rule.account === each.id).map(rule => rule.words) },
+                            now: model.now,
+                            menuOpen: model.cardMenu === each.id,
+                            onMenu: () => Message.ToggledCardMenu({ account: each.id }),
+                            onAction: value => Message.PickedCardAction({ account: each.id, value }),
+                            onBudgets: Message.PressedBudgets({ account: each.id }),
+                          }),
+                        ),
                       ),
                   ),
                 ),
@@ -915,7 +1095,7 @@ export const AccountStatusNoDeps = StatusDef.make({
 /** The chips on Effect UI: the read goes through the page's connection. */
 // `local`: the reads take this instance's `IslandParams` (its focused thread), never a sibling island's.
 export const AccountStatus = AccountStatusNoDeps.pipe(
-  Component.provide([LoadAccounts.layer, SetEnabled.layer, SavePrefs.layer, UseForThread.layer], { local: true }),
+  Component.provide([LoadAccounts.layer, LoadRules.layer, SetEnabled.layer, SavePrefs.layer, UseForThread.layer], { local: true }),
 )
 
 export default { component: AccountStatus, events: IslandEvents } satisfies IslandModule

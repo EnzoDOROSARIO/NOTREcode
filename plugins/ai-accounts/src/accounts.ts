@@ -473,7 +473,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
 
   const quotaFrom = (
     account: Account,
-    reading: { readonly windows: ReadonlyArray<QuotaWindow>; readonly extraUsage: Quota['extraUsage'] },
+    reading: { readonly windows: ReadonlyArray<QuotaWindow>; readonly extraUsage: Quota['extraUsage']; readonly plan?: string | undefined },
     now: number,
     cooldown: number,
   ): Quota => {
@@ -487,6 +487,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       state: 'known',
       windows: reading.windows,
       extraUsage: reading.extraUsage,
+      plan: reading.plan,
       exhausted,
       exhaustedUntil: exhausted ? (resets.length === spent.length ? Math.max(...resets) : now + cooldown) : null,
       remainingPercent: remainingOf(plan),
@@ -836,7 +837,16 @@ export const makeAccounts = (deps: AccountsDeps) => {
         resetsAt: observed.resetsAt ?? previous?.resetsAt ?? null,
       })
     }
-    const value = quotaFrom(account, { windows: [...byId.values()], extraUsage: state.quota?.extraUsage ?? null }, now, deps.settings.exhaustedCooldownMs)
+    const value = quotaFrom(
+      account,
+      {
+        windows: [...byId.values()],
+        extraUsage: state.quota?.extraUsage ?? null,
+        plan: state.quota?.plan,
+      },
+      now,
+      deps.settings.exhaustedCooldownMs,
+    )
     const admitted = !input.windows.some(window => window.status === 'rejected')
     if (value.exhausted) yield* deps.store.markExhausted(account.id, value.exhaustedUntil, value.reason)
     // The CLI just admitted a turn: a cool-down a runtime refusal set no longer holds.

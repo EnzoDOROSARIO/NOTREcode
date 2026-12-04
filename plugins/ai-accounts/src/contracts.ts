@@ -55,6 +55,8 @@ export const AuthStatus = Schema.Struct({
   method: Schema.NullOr(Schema.String),
   /** Why, in words, with the next step when it is not authenticated. */
   detail: Schema.String,
+  /** The subscription plan the CLI's status names (`max`, `team`); absent when it names none. */
+  plan: Schema.optional(Schema.String),
   checkedAt: Millis,
 })
 export type AuthStatus = typeof AuthStatus.Type
@@ -95,6 +97,8 @@ export const Quota = Schema.Struct({
   state: Schema.Literals(['known', 'unreported', 'unknown']),
   windows: Schema.Array(QuotaWindow),
   extraUsage: Schema.NullOr(ExtraUsage),
+  /** The subscription plan the quota reply names (`pro`, `plus`); absent when it names none. */
+  plan: Schema.optional(Schema.String),
   /** The plan is spent (or a runtime reported a quota error) and routing skips the account until `exhaustedUntil`. */
   exhausted: Schema.Boolean,
   exhaustedUntil: Schema.NullOr(Millis),
