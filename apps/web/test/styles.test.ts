@@ -111,7 +111,7 @@ const row = (duration: number, viewport: number): PaneStyleDebt => ({ duration, 
  * Counts only ever go down: fix the recipe and lower its row in the same change; a finding added on top fails.
  */
 const paneRecipes: ReadonlyArray<string> = [
-  'src/web/views/islands/notification-inbox.ts',
+  '../../plugins/inbox/src/ui/notifications.ts',
   'src/web/shell/thread/thread-panel-part.ts',
   'src/web/views/status-marks.ts',
 ]
@@ -122,7 +122,7 @@ const paneStyleBaseline = {
   // the token types cannot catch. The eight viewport layouts are the header's phone row and its wide end alignment, its
   // title on a wide screen, the column paddings and the composer row's phone gap; a dock pane at 360 px never sees them.
   'src/web/shell/thread/thread-panel-part.ts': row(1, 8),
-  'src/web/views/islands/notification-inbox.ts': row(0, 0),
+  '../../plugins/inbox/src/ui/notifications.ts': row(0, 0),
   'src/web/views/status-marks.ts': row(0, 0),
 }
 

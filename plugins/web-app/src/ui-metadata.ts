@@ -17,6 +17,22 @@ export const pairPhonePanel = {
 } satisfies UiContribution
 
 /**
+ * Access requests: the people asking this server to let them in, each approved or refused by a person. Each pending
+ * request is also an inbox notice (`web.access-request`), so the pill counts them again on every `inbox.watch` change.
+ */
+export const accessRequestsPanel = {
+  _tag: 'PanelKind',
+  plugin: 'web-app',
+  id: 'access-requests',
+  title: 'Access requests',
+  icon: 'users',
+  multiple: false,
+  description: 'People asking to join, to approve or refuse.',
+  badge: { operation: 'web.accessRequests', field: 'requests', watch: 'inbox.watch' },
+  source: { _tag: 'Island', module: '@maocode/web-app/ui/access-requests' },
+} satisfies UiContribution
+
+/**
  * The left rail foot's QR (DSH's footer: link, QR, settings): a command item the page draws as one of its own rail
  * buttons (a row of the phone's menu). Rank 550: after the theme switch (500), right before Settings (600).
  */

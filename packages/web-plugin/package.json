@@ -26,7 +26,8 @@
     "./count-badge": "./src/count-badge.ts",
     "./clipboard": "./src/clipboard.ts",
     "./panel": "./src/panel.ts",
-    "./quote-marks": "./src/quote-marks.ts"
+    "./quote-marks": "./src/quote-marks.ts",
+    "./relative-time": "./src/relative-time.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

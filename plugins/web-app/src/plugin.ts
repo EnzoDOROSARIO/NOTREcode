@@ -34,7 +34,7 @@ import { WebSessions } from './resolver.ts'
 import { matchWords } from './match-words.ts'
 import { webAccessActions, webAccessDedupeKey, webAccessProducer, webAccessRequestKind } from './notification.ts'
 import { makeWebStore, migrations } from './store.ts'
-import { copyUrlCommand, copyUrlLauncher, pairPhoneLauncher, pairPhonePanel } from './ui-metadata.ts'
+import { accessRequestsPanel, copyUrlCommand, copyUrlLauncher, pairPhoneLauncher, pairPhonePanel } from './ui-metadata.ts'
 
 /** `plugins.builtin.web-app.config` plus the seams the host (chunk B) and a test inject. */
 export interface WebAppPluginOptions extends WebAppSettings {
@@ -858,7 +858,7 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
         contribute(webServers).impl({ name: 'config', strength: 'default', run: listServers }),
         contribute(webOpen).impl({ name: 'web', strength: 'default', run: openOnServer }),
         whenLoaded(exposures),
-        contributeUi({ plugin: 'web-app', entries: [pairPhonePanel, pairPhoneLauncher, copyUrlCommand, copyUrlLauncher] }),
+        contributeUi({ plugin: 'web-app', entries: [pairPhonePanel, pairPhoneLauncher, copyUrlCommand, copyUrlLauncher, accessRequestsPanel] }),
       ]
     }),
   })

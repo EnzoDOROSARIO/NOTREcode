@@ -12,7 +12,7 @@ import scenes from '../../../plugins/inbox/ui/scenes.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { Link } from '../sandbox/model.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import { Decide, InboxMessage, Load, NotificationInboxNoDeps } from '../src/web/views/islands/notification-inbox.ts'
+import { Decide, InboxMessage, Load, NotificationInboxNoDeps } from '@maocode/inbox/ui/notifications'
 
 /**
  * The Notifications panel as a person meets it: one head per row that names what the row asks of them, the evidence in a

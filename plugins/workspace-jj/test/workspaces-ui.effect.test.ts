@@ -2,9 +2,9 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { Revision, Workspace } from '@maocode/workspace-jj/contracts'
+import type { Revision, Workspace } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { AskConfirm, Integrate, LoadDiff, LoadWorkspaces, Remove, WorkspacesMessage, WorkspacesNoDeps } from '../src/web/views/islands/workspaces-component.ts'
+import { AskConfirm, Integrate, LoadDiff, LoadWorkspaces, Remove, WorkspacesMessage, WorkspacesNoDeps } from '../src/ui/workspaces.ts'
 
 /**
  * The Workspaces panel (`plans/ui-parity.md` W1): its empty state, its failure alert, one row per recorded workspace
@@ -337,6 +337,22 @@ describe('Workspaces on Effect UI', () => {
           note: null,
         }),
       ).resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [] }))
+    }),
+  )
+
+  // Writing-plugins rule 7: two Workspaces panels (two windows) keep their own open diff.
+  it.effect('two panels keep their own state: a diff open in one leaves the other closed', () =>
+    Effect.gen(function* () {
+      const first = yield* HtmlScene.make(WorkspacesNoDeps, {})
+      const second = yield* HtmlScene.make(WorkspacesNoDeps, {})
+      first.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '')] }))
+      second.resolve(LoadWorkspaces, WorkspacesMessage.Loaded({ rows: [row('t1', '')] }))
+      first
+        .click(inRow('t1', button('Diff')))
+        .resolve(LoadDiff, WorkspacesMessage.LoadedDiff({ thread: 't1', patch: 'diff --git a/a b/a', truncated: false }))
+        .expect(Locator.attr('data-diff'))
+        .toExist()
+      second.expect(Locator.attr('data-diff')).toBeAbsent()
     }),
   )
 })

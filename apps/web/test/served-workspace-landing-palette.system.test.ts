@@ -259,7 +259,7 @@ describe('web: the owner completes the existing workspace-to-queue flow from the
           yield* signIn(page, desktop)
 
           // The empty state names what a person can run, in the palette's own words, with the CLI as the fallback.
-          yield* paletteRow(page, { query: 'Open Workspaces', value: 'action:island.workspaces' })
+          yield* paletteRow(page, { query: 'Open Workspaces', value: 'action:panel.open:workspaces' })
           yield* seen(page, '#workspaces-empty')
           const emptyState = yield* textOf(page, '#workspaces-empty')
           assert.include(emptyState, 'Workspaces: Create', 'the empty state names the palette row that makes a workspace')

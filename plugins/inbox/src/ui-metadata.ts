@@ -38,6 +38,23 @@ export const pushSettingsSection = {
 } satisfies PushSettingsSectionKind
 
 /**
+ * The Notifications panel (`./ui/notifications.ts`): every notice and question that waits for a person, with its
+ * actions. The bell's "open as a tab" opens it; one per installation, so opening it again focuses the open one. Its
+ * pill counts the unread notices, read again on each `inbox.watch` change.
+ */
+export const notificationsPanel = {
+  _tag: 'PanelKind',
+  plugin: 'inbox',
+  id: 'notification-inbox',
+  title: 'Notifications',
+  description: 'Notices and questions that wait for you.',
+  icon: 'bell',
+  multiple: false,
+  badge: { operation: 'inbox.counts', field: 'unread', watch: 'inbox.watch' },
+  source: { _tag: 'Island', module: '@maocode/inbox/ui/notifications' },
+} satisfies UiContribution
+
+/**
  * The left rail foot's Notifications (owner rounds 6 and 11): the bell with its unread pill, an island (`./ui/bell.ts`)
  * that opens the inbox as a popover (a sheet from the phone's menu) with a way to the full Notifications panel. Only an
  * enabled inbox contributes it. Rank 300: after the page's Install (200), before WebMCP's Pair (400) and the theme

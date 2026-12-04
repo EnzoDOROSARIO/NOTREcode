@@ -12,7 +12,7 @@ import {
 import { reportHealth } from '@maocode/observability/health'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { threadFactsContribution } from './thread-facts.ts'
-import { notificationsLauncher, rowBadge } from './ui-metadata.ts'
+import { notificationsLauncher, notificationsPanel, rowBadge } from './ui-metadata.ts'
 import { migrate } from '@maocode/storage'
 import {
   type NotificationEvent,
@@ -802,7 +802,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
         }),
         threadFactsContribution,
         // The thread list's unread pill and the rail foot's Notifications: slot items, gone with the plugin.
-        contributeUi({ plugin: 'inbox', entries: [rowBadge, notificationsLauncher] }),
+        contributeUi({ plugin: 'inbox', entries: [rowBadge, notificationsLauncher, notificationsPanel] }),
         contribute(inboxList).impl({
           name: 'sqlite',
           strength: 'default',

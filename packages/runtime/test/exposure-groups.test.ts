@@ -138,8 +138,18 @@ describe('exposure groups the web UI depends on', () => {
   })
 })
 
-/** The source files the page runs: the shell under `apps/web/src` plus every plugin's `ui/` module. */
-const webSource = (file: string) => file.startsWith('apps/web/src/') || /^plugins\/[^/]+\/ui\//u.test(file)
+/**
+ * The page's own views moved into their plugins (`plans/work/web-ui-ownership-audit.md`): still scanned, so the move
+ * keeps the coverage they had under `apps/web/src`. The other `src/ui/` islands are not scanned yet (audit row 21).
+ */
+const movedIslands: ReadonlyArray<string> = [
+  'plugins/backlog/src/ui/board.ts',
+  'plugins/inbox/src/ui/notifications.ts',
+  'plugins/web-app/src/ui/access-requests.ts',
+]
+
+/** The source files the page runs: the shell under `apps/web/src`, every plugin's `ui/` module and the moved islands. */
+const webSource = (file: string) => file.startsWith('apps/web/src/') || /^plugins\/[^/]+\/ui\//u.test(file) || movedIslands.includes(file)
 
 /** A contract definition: the exported name a page imports, and the operation id that name stands for. */
 const definitionFile = (file: string) => /^(?:packages|plugins|apps)\/[^/]+\/src\//u.test(file)
@@ -175,8 +185,6 @@ const runtimeDispatch = (file: string, argument: string) =>
   (file === 'apps/web/src/web/views/onboarding-component.ts' && argument === 'operation') ||
   // The palette's tool forms: `tools.list` names the operation each form runs, by id and JSON in/out.
   (file === 'apps/web/src/web/views/palette-tools-body.ts' && argument === 'operation') ||
-  // The notification bell: `inbox.list` carries each notification's action descriptors, which name the operation.
-  (file === 'apps/web/src/web/views/islands/notification-inbox.ts' && argument === 'input.operation') ||
   // The replay player's transport forwards whichever operation the page calls to the recording; it calls nothing itself.
   (file === 'apps/web/src/web/replay/transport.ts' && argument === 'operation') ||
   // `liveStreams` / `directStreams` key a thread's kept streams; `.stream(key, source)` is not an operation call.

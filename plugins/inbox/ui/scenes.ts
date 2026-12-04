@@ -2,7 +2,7 @@ import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 import type { InboxItem } from '../src/contracts.ts'
 
 /**
- * The Inbox island's scenes (`apps/web/src/web/views/islands/notification-inbox.ts`, plans/sandbox.md chunk A): no unread
+ * The Inbox island's scenes (`plugins/inbox/src/ui/notifications.ts`, plans/sandbox.md chunk A): no unread
  * row, the read still in flight, a read that failed, and the rows a person actually meets — a browser asking to sign in
  * (the one row that carries Approve and Deny), a run that failed, a mention, a finished run, and a plain notification
  * from a process. A scene answers `inbox.list`, so the `.effect` test, the browser showcase and the screenshot runner all

@@ -1,15 +1,15 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { inboxAct, InboxActions, InboxItem, inboxList, inboxWatch } from '@maocode/inbox/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
-import { css } from '../../design/css.ts'
-import { IslandEvents } from '../../effect-ui/island.ts'
-import { describeError } from '../../errors.ts'
-import { Format } from '../../format.ts'
-import { KernelClient } from '../../kernel-client.ts'
-import { buttonClasses } from '../../ui/button-classes.ts'
+import { css } from '@maocode/design/css'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { describeError } from '@maocode/web-plugin/errors'
+import { relativeTime } from '@maocode/web-plugin/relative-time'
+import { inboxAct, InboxActions, InboxItem, inboxList, inboxWatch } from '../contracts.ts'
 
 export const InboxMessage = UiSchema.TaggedEnum({
   Changed: {},
@@ -254,7 +254,7 @@ export const NotificationInboxNoDeps = Definition.make({
                       h.span
                         .attr('data-part', 'age')
                         .class(styles.age)
-                        .children(Format.relativeTime({ now, at: item.createdAt })),
+                        .children(relativeTime({ now, at: item.createdAt })),
                     ),
                 ),
               // The evidence is a scroll well of its own, named by the row it belongs to: a reader tabbing through a phone's
@@ -310,3 +310,5 @@ export const NotificationInboxNoDeps = Definition.make({
 export const NotificationInbox = NotificationInboxNoDeps.pipe(Component.provide([Load.layer, Decide.layer]))
 
 export const NotificationInboxEvents = IslandEvents
+
+export default { component: NotificationInbox, events: NotificationInboxEvents } satisfies IslandModule

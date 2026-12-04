@@ -1,14 +1,14 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { AccessRequest, webAccessRequests, webApproveAccess, webDenyAccess } from '@maocode/web-app/contracts'
 import { Context, Effect, Schema, Stream } from 'effect'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
-import { css } from '../../design/css.ts'
-import { IslandEvents } from '../../effect-ui/island.ts'
-import { describeError } from '../../errors.ts'
-import { KernelClient } from '../../kernel-client.ts'
-import { buttonClasses } from '../../ui/button-classes.ts'
+import { css } from '@maocode/design/css'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { describeError } from '@maocode/web-plugin/errors'
+import { AccessRequest, webAccessRequests, webApproveAccess, webDenyAccess } from '../contracts.ts'
 
 /**
  * Sign-in requests waiting for the owner (`web.accessRequests`): who asks, from which client and address, the two-word
@@ -171,5 +171,7 @@ export const AccessRequestsNoDeps = AccessDef.make({
 /** Sign-in requests on Effect UI: its Commands read and decide through the page's connection, provided by the island. */
 export const AccessRequests = AccessRequestsNoDeps.pipe(Component.provide(Load.layer), Component.provide(Approve.layer), Component.provide(Deny.layer))
 
-/** The island module: the component and the events it may emit (`effect-ui/islands.ts` registers it). */
+/** The island's events: it emits none of its own (`ui-metadata.ts` `accessRequestsPanel` declares the panel). */
 export const AccessRequestsEvents = IslandEvents
+
+export default { component: AccessRequests, events: AccessRequestsEvents } satisfies IslandModule

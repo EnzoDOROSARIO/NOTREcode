@@ -44,7 +44,7 @@ describe('the web command catalog', () => {
   it('declares one command per action, with an id a driver can name and no id twice', () => {
     const ids = declared.map(command => command.id)
     assert.deepEqual(new Set(ids).size, ids.length)
-    assert.notInclude(ids, WebCommands.id('island.workspaces'), 'a generated island row is a binding, not a command')
+    assert.notInclude(ids, WebCommands.id('island.discover'), 'a generated island row is a binding, not a command')
     assert.include(ids, WebCommands.id('panel.open'))
     assert.include(ids, WebCommands.id('settings.section'))
     for (const command of declared) assert.include(command.label, command.label.trim(), `${command.id} has a label`)

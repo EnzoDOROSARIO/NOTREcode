@@ -25,7 +25,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/workspaces.effect.test.ts",
+          "file": "plugins/workspace-jj/test/workspaces-ui.effect.test.ts",
           "test": "scene: a row names its base, its path and its state, and Diff reads the patch"
         },
         {
@@ -58,12 +58,12 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/workspaces.effect.test.ts",
+          "file": "plugins/workspace-jj/test/workspaces-ui.effect.test.ts",
           "test": "scene: an empty patch says nothing changed instead of drawing an empty block"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/workspaces.effect.test.ts",
+          "file": "plugins/workspace-jj/test/workspaces-ui.effect.test.ts",
           "test": "scene: Diff under a workspace without a revision reads its status and says there is nothing above"
         },
         {
@@ -92,7 +92,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/workspaces.effect.test.ts",
+          "file": "plugins/workspace-jj/test/workspaces-ui.effect.test.ts",
           "test": "scene: Integrate asks first, then rebases and reads the list again"
         },
         {
@@ -130,7 +130,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/workspaces.effect.test.ts",
+          "file": "plugins/workspace-jj/test/workspaces-ui.effect.test.ts",
           "test": "scene: Remove asks first, Cancel keeps the workspace, and a confirmation removes it"
         },
         {

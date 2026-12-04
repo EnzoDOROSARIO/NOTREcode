@@ -53,6 +53,21 @@ export const revisionChip = {
 } satisfies UiContribution
 
 /**
+ * Workspaces: every thread workspace this installation keeps, its revision and what it has to land, with the diff,
+ * Integrate and Remove (behind a confirmation). One list per installation, so opening it again focuses the open one.
+ */
+export const workspacesPanel = {
+  _tag: 'PanelKind',
+  plugin: 'workspace-jj',
+  id: 'workspaces',
+  title: 'Workspaces',
+  description: 'Every thread workspace, its revision and what it has to land.',
+  icon: 'panel',
+  multiple: false,
+  source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/workspaces' },
+} satisfies UiContribution
+
+/**
  * The VCS graph: a git or jj repository's revision graph, its landmarks and its writes. Named for no one tool (owner
  * round 12): a header badge says which reads the repository. Its repository is the thread workspace when the shell
  * opens it from a thread (`threadId`), else the installation's workspace root. `rail: true` gives it a tab in the left

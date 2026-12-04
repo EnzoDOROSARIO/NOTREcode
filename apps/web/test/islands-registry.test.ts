@@ -112,7 +112,6 @@ describe('islands registry', () => {
    * view the core always answers carries none.
    */
   const viewPlugins = {
-    workspaces: 'workspace',
     'side-chat': 'side-chat',
     activity: 'activity',
     invite: 'invites',
@@ -126,14 +125,13 @@ describe('islands registry', () => {
     instructions: 'instructions',
     models: 'models',
     'mcp-servers': 'mcp',
-    'notification-inbox': 'inbox',
     'past-sessions': 'sessions',
     triggers: 'triggers',
     improve: 'self-improve',
   } satisfies Record<string, string>
 
   /** The views the core answers whatever is installed: their row and their action never wait on a plugin's switch. */
-  const coreViews: ReadonlyArray<string> = ['health', 'backup', 'approval-mode', 'session', 'sessions', 'access-requests', 'discover']
+  const coreViews: ReadonlyArray<string> = ['health', 'backup', 'approval-mode', 'session', 'sessions', 'discover']
 
   it('names the plugin behind each view, and none for a view the core always answers', () => {
     assert.deepStrictEqual(
@@ -168,7 +166,7 @@ describe('islands registry', () => {
     const registry = shellRegistry()
     assert.strictEqual(registry.kind('side-chat')?.title, 'Side chat')
     assert.strictEqual(registry.kind('side-chat')?.multiple, true, 'a view of one thread opens once per thread')
-    assert.strictEqual(registry.kind('workspaces')?.multiple, false, 'a view without params opens once')
+    assert.strictEqual(registry.kind('discover')?.multiple, false, 'a view without params opens once')
     assert.isUndefined(registry.kind('health'), 'a Settings island is a tab, not a kind')
   })
 

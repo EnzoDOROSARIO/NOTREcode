@@ -13,6 +13,7 @@
     "./cli/inbox": "./src/cli/inbox.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/bell": "./src/ui/bell.ts",
+    "./ui/notifications": "./src/ui/notifications.ts",
     "./ui/push": "./src/ui/push.ts",
     "./ui/row-badge": "./src/ui/row-badge.ts"
   },

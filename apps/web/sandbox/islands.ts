@@ -66,7 +66,7 @@ const drawn = {
   inbox: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('../src/web/views/islands/notification-inbox.ts'))
+        const module = yield* loading(() => import('@maocode/inbox/ui/notifications'))
         yield* mountIsland({
           component: module.NotificationInbox,
           events: module.NotificationInboxEvents,

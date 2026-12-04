@@ -53,7 +53,6 @@ describe('command palette rows', () => {
         'action:run.interrupt',
         'action:thread.holds',
         'action:shortcuts.open',
-        'action:island.workspaces',
         'action:island.side-chat',
         'action:island.activity',
         'action:island.invite',
@@ -62,8 +61,6 @@ describe('command palette rows', () => {
         'action:island.review',
         'action:island.portals',
         'action:island.team',
-        'action:island.notification-inbox',
-        'action:island.access-requests',
         'action:island.discover',
       ],
     )
@@ -128,7 +125,6 @@ describe('command palette rows', () => {
         ['action:budget.resume:daily', 'Resume runs held by daily', { _tag: 'Page', name: 'budget.resume', input: { budgetId: 'daily' } }],
         ['action:thread.holds', 'Archive holds', { _tag: 'Page', name: 'thread.holds', input: {} }],
         ['action:shortcuts.open', 'Keyboard shortcuts', { _tag: 'Page', name: 'shortcuts.open', input: {} }],
-        ['action:island.workspaces', 'Open Workspaces', { _tag: 'Page', name: 'island.workspaces', input: {} }],
         ['action:island.side-chat', 'Ask in a side chat', { _tag: 'Page', name: 'island.side-chat', input: {} }],
         ['action:island.activity', 'Open Activity', { _tag: 'Page', name: 'island.activity', input: {} }],
         ['action:island.invite', 'Invite people to this thread', { _tag: 'Page', name: 'island.invite', input: {} }],
@@ -137,8 +133,6 @@ describe('command palette rows', () => {
         ['action:island.review', 'Open Review', { _tag: 'Page', name: 'island.review', input: {} }],
         ['action:island.portals', 'Open Portals', { _tag: 'Page', name: 'island.portals', input: {} }],
         ['action:island.team', 'Open Team', { _tag: 'Page', name: 'island.team', input: {} }],
-        ['action:island.notification-inbox', 'Open Notifications', { _tag: 'Page', name: 'island.notification-inbox', input: {} }],
-        ['action:island.access-requests', 'Open Access requests', { _tag: 'Page', name: 'island.access-requests', input: {} }],
         ['action:island.discover', 'Open Discover', { _tag: 'Page', name: 'island.discover', input: {} }],
       ],
     )
@@ -160,8 +154,7 @@ describe('command palette rows', () => {
     const rows = rowsOf({ query: 'stop', hits: [], context })
     assert.deepStrictEqual(
       rows.map(row => row.key),
-      // A subsequence match: "noTificatiOns … Panel" is the weaker row, after the word-start hit.
-      ['action:run.interrupt', 'action:island.notification-inbox'],
+      ['action:run.interrupt'],
     )
     const settings = rowsOf({ query: 'sett', hits: [], context })
     assert.deepStrictEqual(
@@ -184,7 +177,6 @@ describe('command palette rows', () => {
         'action:island.improve',
         // Its description names a place panels open, so the query's subsequence match reaches it too.
         'action:island.side-chat',
-        'action:island.access-requests',
       ],
     )
     // A registered Settings island is listed for a query naming it, and never at rest: the strip has enough tabs.
@@ -217,8 +209,7 @@ describe('command palette rows', () => {
     assert.strictEqual(Palette.nextKey(rows, '', 1), 'action:thread.new')
     assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', 1), 'action:picker.open')
     assert.strictEqual(Palette.nextKey(rows, 'action:thread.holds', 1), 'action:shortcuts.open')
-    assert.strictEqual(Palette.nextKey(rows, 'action:shortcuts.open', 1), 'action:island.workspaces')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.workspaces', 1), 'action:island.side-chat')
+    assert.strictEqual(Palette.nextKey(rows, 'action:shortcuts.open', 1), 'action:island.side-chat')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.side-chat', 1), 'action:island.activity')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.activity', 1), 'action:island.invite')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.invite', 1), 'action:island.checkpoints')
@@ -226,9 +217,7 @@ describe('command palette rows', () => {
     assert.strictEqual(Palette.nextKey(rows, 'action:island.approval-mode', 1), 'action:island.review')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.review', 1), 'action:island.portals')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.portals', 1), 'action:island.team')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.team', 1), 'action:island.notification-inbox')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.notification-inbox', 1), 'action:island.access-requests')
-    assert.strictEqual(Palette.nextKey(rows, 'action:island.access-requests', 1), 'action:island.discover')
+    assert.strictEqual(Palette.nextKey(rows, 'action:island.team', 1), 'action:island.discover')
     assert.strictEqual(Palette.nextKey(rows, 'action:island.discover', 1), 'action:thread.new')
     assert.strictEqual(Palette.nextKey(rows, 'action:thread.new', -1), 'action:island.discover')
   })

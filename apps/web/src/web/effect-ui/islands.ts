@@ -55,14 +55,6 @@ export interface IslandEntry {
  */
 export const islands: ReadonlyArray<IslandEntry> = [
   {
-    id: 'workspaces',
-    plugin: 'workspace',
-    label: 'Workspaces',
-    icon: iconMasks.panel,
-    place: 'panel',
-    load: islandLoader('workspaces'),
-  },
-  {
     id: 'side-chat',
     plugin: 'side-chat',
     label: 'Side chat',
@@ -221,24 +213,6 @@ export const islands: ReadonlyArray<IslandEntry> = [
     // This device's own browser session, ended behind a confirmation: a thing you configure, so a Settings tab.
     place: 'settings',
     load: () => import('../views/islands/sessions-component.ts').then(module => ({ component: module.Sessions, events: module.SessionsEvents })),
-  },
-  {
-    id: 'notification-inbox',
-    plugin: 'inbox',
-    label: 'Notifications',
-    icon: iconMasks.bell,
-    place: 'panel',
-    badge: { operation: 'inbox.counts', field: 'unread', watch: 'inbox.watch' },
-    load: islandLoader('notification-inbox'),
-  },
-  {
-    id: 'access-requests',
-    label: 'Access requests',
-    icon: iconMasks.users,
-    place: 'panel',
-    // Each pending request is an inbox notice (`web.access-request`), opened and closed with it.
-    badge: { operation: 'web.accessRequests', field: 'requests', watch: 'inbox.watch' },
-    load: islandLoader('access-requests'),
   },
   {
     id: 'past-sessions',

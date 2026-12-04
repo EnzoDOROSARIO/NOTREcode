@@ -13,6 +13,7 @@
     "./assets-source": "./src/assets-source.ts",
     "./embedded-assets": "./src/embedded-assets.ts",
     "./tui/browsers": "./src/tui/browsers.ts",
+    "./ui/access-requests": "./src/ui/access-requests.ts",
     "./ui/pair-phone": "./src/ui/pair-phone.ts",
     "./cli/servers": "./src/cli/servers.ts"
   },

@@ -13,7 +13,6 @@ type IslandLoad = () => Promise<IslandModule<IslandEvents, KernelClient | Island
 
 /** Every registered island's specifier, by the entry's `id`. Vite turns each `import()` into that island's own chunk. */
 const loaders = {
-  workspaces: () => import('../views/islands/workspaces-component.ts'),
   'side-chat': () => import('../views/islands/side-chat-component.ts').then(module => ({ component: module.SideChat, events: module.SideChatEvents })),
   health: () => import('../views/islands/health-component.ts').then(module => ({ component: module.Health, events: module.HealthEvents })),
   backup: () => import('../views/islands/backup-component.ts').then(module => ({ component: module.Backup, events: module.BackupEvents })),
@@ -29,10 +28,6 @@ const loaders = {
   memory: () => import('../views/islands/memory-component.ts').then(module => ({ component: module.Memory, events: module.MemoryEvents })),
   instructions: () =>
     import('../views/islands/instructions-component.ts').then(module => ({ component: module.Instructions, events: module.InstructionsEvents })),
-  'notification-inbox': () =>
-    import('../views/islands/notification-inbox.ts').then(module => ({ component: module.NotificationInbox, events: module.NotificationInboxEvents })),
-  'access-requests': () =>
-    import('../views/islands/access-component.ts').then(module => ({ component: module.AccessRequests, events: module.AccessRequestsEvents })),
   'past-sessions': () =>
     import('../views/islands/past-sessions-component.ts').then(module => ({ component: module.PastSessions, events: module.PastSessionsEvents })),
   models: () => import('../views/islands/models-component.ts'),

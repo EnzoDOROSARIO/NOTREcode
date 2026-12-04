@@ -1,6 +1,6 @@
 # Sign-in requests: reading, refused and empty are three answers
 
-Settings › Sign-in requests (`apps/web/src/web/views/islands/access-component.ts`) reads `web.accessRequests` on mount
+Settings › Sign-in requests (`plugins/web-app/src/ui/access-requests.ts`) reads `web.accessRequests` on mount
 and every two seconds. Its Model held `{ requests, busy, notice, error }`, and the view drew "Nobody is waiting to sign
 in." whenever `requests` was empty — which is also what the list holds before the first read lands and after a read is
 refused. So the panel claimed nobody was waiting while it was still reading, and again next to the failure alert. A
@@ -21,7 +21,7 @@ The island module also split its un-provided component out, following `SkillsNoD
 
 ## Proof
 
-`apps/web/test/h3-sign-in-requests-read.effect.test.ts` — three cases, no mocks, `// @vitest-environment happy-dom`:
+`plugins/web-app/test/access-requests-ui.effect.test.ts` — three cases, no mocks, `// @vitest-environment happy-dom`:
 
 1. a read in flight (`Load` left pending) says it is reading, draws no "Nobody is waiting to sign in." and no alert,
    and settles into the empty claim only once `Load` answers with an empty list;

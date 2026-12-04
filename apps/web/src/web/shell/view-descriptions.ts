@@ -10,11 +10,8 @@ export const viewDescriptions = new Map(
     traces: 'Spans of turns, tool calls and operations, slowest first.',
     threads: 'Every thread, searchable and grouped.',
     settings: 'This installation, its plugins and accounts.',
-    workspaces: 'Every thread workspace, its revision and what it has to land.',
     activity: 'Runs, decisions, traces and failures across this installation, newest first.',
     team: 'Who works in this installation and what each is doing.',
-    'notification-inbox': 'Notices and questions that wait for you.',
-    'access-requests': 'People asking to join, to approve or refuse.',
     discover: 'Installations and peers this one can reach.',
   }),
 )

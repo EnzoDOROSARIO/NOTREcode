@@ -1,17 +1,17 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { Revision, Workspace, workspacesDiff, workspacesIntegrate, workspacesList, workspacesRemove, workspacesStatus } from '@maocode/workspace-jj/contracts'
 import { Effect, Layer, Schema } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
-import { settingsNote } from '../../design/common.ts'
-import { css } from '../../design/css.ts'
-import { IslandEvents } from '../../effect-ui/island.ts'
-import { describeError } from '../../errors.ts'
-import { KernelClient } from '../../kernel-client.ts'
-import { buttonClasses } from '../../ui/button-classes.ts'
+import { css } from '@maocode/design/css'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { settingsNote } from '@maocode/web-plugin/design'
+import { describeError } from '@maocode/web-plugin/errors'
+import { Revision, Workspace, workspacesDiff, workspacesIntegrate, workspacesList, workspacesRemove, workspacesStatus } from '../contracts.ts'
 
 /**
  * The Workspaces panel (`plans/ui-parity.md` §4.1): every thread workspace `workspaces.list` records, with the state
@@ -528,12 +528,9 @@ export const WorkspacesNoDeps = WorkspacesDef.make({
       ),
 })
 
-/** What the panel tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
-/** What the section tells the shell: the one upward event an island has (`effect-ui/island.ts`). */
-export const events = IslandEvents
-
-/** Workspaces on Effect UI: its Commands read and write through the page's connection, provided by the island. */
 /** The workspace list on Effect UI: its Commands read, integrate and remove through the page's connection. */
-export const component = WorkspacesNoDeps.pipe(
+const component = WorkspacesNoDeps.pipe(
   Component.provide([LoadWorkspaces.layer, LoadDiff.layer, Integrate.layer, Remove.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))]),
 )
+
+export default { component, events: IslandEvents } satisfies IslandModule
