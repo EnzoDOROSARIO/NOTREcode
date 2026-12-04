@@ -4,7 +4,7 @@ import { healthReport } from '@maocode/observability'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { DoctorReport, local, type ProfileOptions, Runtime } from '../src/index.ts'
-import { environment, platform, scratch } from './harness.ts'
+import { environment, platform, scratch, toolchainOnPath } from './harness.ts'
 
 /** A broken accounts store: `accounts.list` fails with a real error, which the doctor check must report. */
 class FixtureAccountsFailure extends Schema.TaggedError<FixtureAccountsFailure>()('FixtureAccountsFailure', {
@@ -294,6 +294,7 @@ describe('installation.doctor', () => {
     'the health check reports a recorded background failure and carries its own recovery hint',
     () =>
       Effect.gen(function* () {
+        yield* toolchainOnPath
         const dirs = yield* scratch
         yield* session({
           home: dirs.home,
@@ -322,6 +323,7 @@ describe('installation.doctor', () => {
     'the disk check warns on a database over the size it is given, never by running `df`',
     () =>
       Effect.gen(function* () {
+        yield* toolchainOnPath
         const dirs = yield* scratch
         yield* session({
           home: dirs.home,
