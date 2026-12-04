@@ -2,6 +2,7 @@ import { Caller, CliSettings, defineCliCommand, failure, Output, render } from '
 import { presentation } from '@maocode/cli-plugin/presentation'
 import { Clock, Effect, Schema } from 'effect'
 import { type AttentionKind, inboxList, type InboxItem, inboxMarkAllRead, inboxMarkRead } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The word a row shows for what it is. The glyph and the colour repeat it, so a font without the glyph, a pipe or a
@@ -64,7 +65,7 @@ const actionOf = (item: InboxItem): string | undefined => {
 const rowOf = (item: InboxItem, now: number): Row => ({
   label: presentation.statusLabel(kindRoles[item.kind], { word: kindWords[item.kind] }),
   title: oneLine(item.title),
-  age: presentation.relativeAge({ now, at: item.updatedAt }),
+  age: TextKit.age({ now, at: item.updatedAt, style: 'row' }),
   // The whole id, because `inbox.markRead` matches ids exactly: a shortened one is a value the reader cannot paste back.
   id: item.id,
   action: actionOf(item),

@@ -4,7 +4,7 @@
  * target when the row has no `target` field.
  */
 import type { Schema } from 'effect'
-import { Format } from '../format.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 const isRecord = (value: Schema.Json | undefined): value is { readonly [key: string]: Schema.Json } =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -55,7 +55,7 @@ const fill = (template: string, over: Over): string => {
   let empty = false
   const filled = template.replace(/\{([A-Za-z0-9_.]+)(?:\|(ago|tail|words|name))?\}/gu, (_, path: string, format: string | undefined) => {
     const value = fieldOf(over.row, path) ?? (path === 'target' ? over.target : undefined)
-    const text = format === 'ago' && typeof value === 'number' ? Format.relativeTime({ now: over.now, at: value }) : textOf(value)
+    const text = format === 'ago' && typeof value === 'number' ? TextKit.age({ now: over.now, at: value, style: 'row' }) : textOf(value)
     if (text === '') empty = true
     return formatted(text, format)
   })

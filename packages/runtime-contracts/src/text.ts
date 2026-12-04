@@ -1,0 +1,62 @@
+const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
+
+const missing = (at: number | null | undefined): at is null | undefined => at === null || at === undefined || !Number.isFinite(at)
+
+const twoDigits = (value: number): string => String(value).padStart(2, '0')
+
+/**
+ * The words every client (CLI, TUI, web) writes for ages, counts, durations and clipped text, so one thread reads the same
+ * everywhere. Browser-safe: no dependencies.
+ */
+export class TextKit {
+  /**
+   * How old a stamp is. `row` is the narrow form a list cell shows (`now`, `5m`, `3h`, `6d`); `detail` reads in a sentence
+   * (`just now`, `5m ago`). From 7 days on both show the date (`Nov 27`, with the year when it is not this year's). A
+   * stamp the read did not fill is `unknown`, and one in the future is clock skew, which reads as now.
+   */
+  static readonly age = (options: { readonly now: number; readonly at: number | null | undefined; readonly style: 'row' | 'detail' }): string => {
+    const at = options.at
+    if (missing(at) || !Number.isFinite(options.now)) return 'unknown'
+    const seconds = Math.floor((options.now - at) / 1_000)
+    const suffix = options.style === 'detail' ? ' ago' : ''
+    if (seconds < 60) return options.style === 'detail' ? 'just now' : 'now'
+    const minutes = Math.floor(seconds / 60)
+    if (minutes < 60) return `${minutes}m${suffix}`
+    const hours = Math.floor(minutes / 60)
+    if (hours < 24) return `${hours}h${suffix}`
+    const days = Math.floor(hours / 24)
+    if (days < 7) return `${days}d${suffix}`
+    const date = new Date(at)
+    const year = date.getUTCFullYear() === new Date(options.now).getUTCFullYear() ? '' : `, ${date.getUTCFullYear()}`
+    return `${months[date.getUTCMonth()]} ${date.getUTCDate()}${year}`
+  }
+
+  /** The absolute moment a tooltip shows beside an age: `2026-11-22 14:05 UTC`. */
+  static readonly timestamp = (options: { readonly at: number | null | undefined }): string =>
+    missing(options.at) ? 'unknown' : `${new Date(options.at).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+
+  /** `1 file`, `0 files`, `2 processes`: the count and the noun that agrees with it. */
+  static readonly plural = (options: { readonly count: number; readonly one: string; readonly many?: string }): string =>
+    `${options.count} ${options.count === 1 ? options.one : (options.many ?? `${options.one}s`)}`
+
+  /** How long something ran: `0.4ms`, `850ms`, `4.2s`, `12s`, `3m 05s`, `2h 10m`. */
+  static readonly duration = (options: { readonly millis: number }): string => {
+    const exact = Math.max(0, options.millis)
+    if (exact < 10) return `${exact.toFixed(1).replace(/\.0$/, '')}ms`
+    const millis = Math.floor(exact)
+    if (millis < 1_000) return `${millis}ms`
+    if (millis < 10_000) return `${(millis / 1_000).toFixed(1).replace(/\.0$/, '')}s`
+    const seconds = Math.floor(millis / 1_000)
+    if (seconds < 60) return `${seconds}s`
+    const minutes = Math.floor(seconds / 60)
+    if (minutes < 60) return `${minutes}m ${twoDigits(seconds % 60)}s`
+    return `${Math.floor(minutes / 60)}h ${twoDigits(minutes % 60)}m`
+  }
+
+  /** The text cut to at most `max` characters, the last one an ellipsis when anything was cut. */
+  static readonly clip = (options: { readonly text: string; readonly max: number }): string => {
+    if (options.text.length <= options.max) return options.text
+    if (options.max <= 0) return ''
+    return `${options.text.slice(0, options.max - 1)}…`
+  }
+}

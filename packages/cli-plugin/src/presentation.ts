@@ -66,13 +66,6 @@ interface KeyValueOptions {
   readonly column?: number
 }
 
-interface RelativeAge {
-  /** The instant the reader's clock reads, in epoch milliseconds. */
-  readonly now: number
-  /** The stamp being aged; absent means the read filled no time. */
-  readonly at: number | null | undefined
-}
-
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
 const isWide = (code: number): boolean =>
@@ -215,32 +208,10 @@ const emptyState = (state: EmptyState): ReadonlyArray<string> => {
   return [scope, `next: ${state.next.command}${why}`]
 }
 
-const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
-
-/**
- * How old a stamp reads in a list row: `now`, `5m ago`, `3h ago`, `2d ago`, then the date (`Nov 22`), which is absolute
- * and takes no `ago`. A stamp the read did not fill is `unknown` — never a `0s ago` that claims it just happened — and a
- * stamp in the future is clock skew, which reads `now`.
- */
-const relativeAge = (options: RelativeAge): string => {
-  const { at } = options
-  if (at === null || at === undefined || !Number.isFinite(at) || !Number.isFinite(options.now)) return 'unknown'
-  const seconds = Math.floor((options.now - at) / 1_000)
-  if (seconds < 60) return 'now'
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
-  const days = Math.floor(hours / 24)
-  if (days < 7) return `${days}d ago`
-  const date = new Date(at)
-  return `${months[date.getUTCMonth()]} ${date.getUTCDate()}`
-}
-
 /**
  * The two lines a failure prints on stderr: what went wrong, and the one thing to do about it. The same pair `mao` prints
  * today, so a command, the REPL and a contributed plugin share one renderer instead of three copies.
  */
 const errorBlock = (error: ErrorBlock): ReadonlyArray<string> => [`error: ${error.message}`, `hint: ${error.hint}`]
 
-export const presentation = { cellWidth, emptyState, errorBlock, keyValues, relativeAge, statusLabel }
+export const presentation = { cellWidth, emptyState, errorBlock, keyValues, statusLabel }

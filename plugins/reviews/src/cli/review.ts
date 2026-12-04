@@ -2,6 +2,7 @@ import { Caller, CliSettings, defineCliCommand, failure, Output, render } from '
 import { presentation } from '@maocode/cli-plugin/presentation'
 import { Clock, Effect, Schema } from 'effect'
 import { type Envelope, envelopesList, ReviewStatus, reviewsComment, reviewsList, type ReviewSummary } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** The `reviews.list` input with writable fields, so a filter is added only when its flag was passed. */
 type ReviewsListInput = { -readonly [Key in keyof typeof reviewsList.input.Type]: (typeof reviewsList.input.Type)[Key] }
@@ -35,7 +36,7 @@ const reviewBlock = (review: ReviewSummary, now: number, width: number): Readonl
   ...presentation.keyValues(
     [
       { key: 'status', value: `${review.status}, round ${review.round}, agent ${review.agent}` },
-      { key: 'opened', value: presentation.relativeAge({ now, at: review.createdAt }) },
+      { key: 'opened', value: TextKit.age({ now, at: review.createdAt, style: 'detail' }) },
       { key: 'changes', value: `${plural(review.files, 'file', 'files')}, ${plural(review.comments, 'comment', 'comments')}` },
       { key: 'thread', value: review.threadId },
     ],

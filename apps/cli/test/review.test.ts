@@ -145,7 +145,7 @@ describe('mao review / mao envelopes', () => {
             .split('\n')
             .slice(-5)
             .map(line => line.trim().replace(/\s+/gu, ' ')),
-          [reviewId, 'status pending, round 1, agent default', 'opened now', 'changes 1 file, 0 comments', `thread ${thread}`],
+          [reviewId, 'status pending, round 1, agent default', 'opened just now', 'changes 1 file, 0 comments', `thread ${thread}`],
         )
         // What is pending is scoped and leads, and the next step is named without a person's decision being taken for them.
         assert.match(pending.stdout, /^1 pending in this project$/mu)
@@ -217,7 +217,7 @@ describe('mao review / mao envelopes', () => {
         assert.notStrictEqual(reviewId, '', 'the review id stands whole on its own line')
         assert.match(reviewId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-r1$/u, 'a whole id, not a cut one')
         // A person reads how long it has waited, not a stamp.
-        assert.match(pending.stdout, /^\s*opened\s+(now|\d+[mhd] ago|\w{3} \d+)$/mu)
+        assert.match(pending.stdout, /^\s*opened\s+(just now|\d+[mhd] ago|\w{3} \d+)$/mu)
         assert.notMatch(pending.stdout, /\d{4}-\d\d-\d\dT\d\d:\d\d/u, 'no ISO stamp in the human listing')
         assert.include(pending.stdout, '1 pending in this project')
         assert.include(pending.stdout, `mao review show ${reviewId}`)

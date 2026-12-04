@@ -1,56 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
 import { type EmptyState, type ErrorBlock, type KeyValue, presentation, type StatusRole } from '../../../packages/cli-plugin/src/presentation.ts'
-import { pickerAge } from '../src/thread-picker.ts'
-
-/**
- * One frozen instant for every case: the age cases compare the shared vocabulary against the resume picker's own
- * spelling ([thread-picker.ts](../src/thread-picker.ts) `pickerAge`), so a reader sees the boundary both functions agree
- * on rather than a literal nobody can check. 2026-11-29T12:00:00Z, the day the CLI output audit ran.
- */
-const frozen = Date.UTC(2026, 10, 29, 12)
 
 /** The terminal's own control codes, so a test reads what a person sees on a terminal with colour off. */
 const stripAnsi = (text: string): string => text.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'gu'), '')
 
 describe('cli presentation vocabulary', () => {
-  it('words a frozen instant the way the resume picker does, and never invents an age for a time it does not have', () => {
-    // The picker's unit forms, and the one it stops at: it floors to the unit and switches to a date after a week.
-    const deltas: ReadonlyArray<readonly [number, string]> = [
-      [0, 'now'],
-      [59_000, 'now'],
-      [60_000, '1m ago'],
-      [90_000, '1m ago'],
-      [59 * 60_000, '59m ago'],
-      [60 * 60_000, '1h ago'],
-      [3 * 3_600_000, '3h ago'],
-      [23 * 3_600_000, '23h ago'],
-      [24 * 3_600_000, '1d ago'],
-      [2 * 86_400_000, '2d ago'],
-      [7 * 86_400_000, 'Nov 22'],
-    ]
-    for (const [delta, expected] of deltas) {
-      const at = frozen - delta
-      const picker = pickerAge({ now: frozen, at })
-      // The picker has no room for the word a list row leaves out: every unit it spells is the same unit, floored.
-      const sameUnit = /^\d+[mhd]$/u.test(picker) ? `${picker} ago` : picker
-      assert.strictEqual(sameUnit, expected, `the picker at now - ${delta}ms`)
-      assert.strictEqual(presentation.relativeAge({ now: frozen, at }), expected)
-    }
-
-    // A stamp in the future is clock skew, not a countdown: `now`, never `in -5m` or a negative age.
-    assert.strictEqual(presentation.relativeAge({ now: frozen, at: frozen + 5 * 60_000 }), 'now')
-    // A read that filled no time (`startedAt` absent, a plugin that does not serve it) says so instead of `0s ago`.
-    for (const at of [null, undefined, Number.NaN, Number.POSITIVE_INFINITY]) {
-      const age = presentation.relativeAge({ now: frozen, at })
-      assert.strictEqual(age, 'unknown')
-      assert.notInclude(age, 'ago')
-    }
-    // `mao status` (apps/cli/src/commands/status.ts, `age`) words the same instants `0 s` / `2 min` / `3 h` / `2 d`:
-    // rounded, with the unit spelled out. The shared primitive keeps the picker's floor, so once status.ts calls it the
-    // two lines agree except for that rounding, which is the one change the migration makes on purpose.
-    assert.strictEqual(pickerAge({ now: frozen, at: frozen - 90_000 }), '1m')
-  })
-
   it('keeps a status readable as a word with colour off, because the colour repeats what the word already says', () => {
     const roles: ReadonlyArray<StatusRole> = ['ok', 'warning', 'error', 'info', 'idle']
     for (const role of roles) {

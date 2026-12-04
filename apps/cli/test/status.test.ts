@@ -188,8 +188,8 @@ describe('mao status', () => {
         const busy = yield* status(['status'])
         assert.isTrue(busy.success, busy.output)
         assert.match(busy.stdout, /^Activity$/mu)
-        // The age is the shared vocabulary's (`now`, `5m ago`), never a second spelling of the same duration.
-        assert.match(busy.stdout, new RegExp(`^ {2}thread ${short} waiting for you · (?:now|\\d+[mhd] ago) · mao chat ${short} --follow$`, 'mu'))
+        // The age is the shared vocabulary's (`just now`, `5m ago`), never a second spelling of the same duration.
+        assert.match(busy.stdout, new RegExp(`^ {2}thread ${short} waiting for you · (?:just now|\\d+[mhd] ago) · mao chat ${short} --follow$`, 'mu'))
         assert.notInclude(busy.stdout, 'nothing runs here')
         yield* recordOutput({
           name: 'status-running',
@@ -236,7 +236,7 @@ describe('mao status', () => {
         const status = yield* mao(['status'])
         assert.isTrue(status.success, status.output)
         assert.match(status.stdout, /^Activity$/mu)
-        assert.match(status.stdout, /^ {2}process ticker running · (?:now|\d+[mhd] ago) · mao ps$/mu)
+        assert.match(status.stdout, /^ {2}process ticker running · (?:just now|\d+[mhd] ago) · mao ps$/mu)
         assert.notInclude(status.stdout, 'nothing runs here')
         const json = decodeRunning((yield* mao(['status', '--json'])).stdout)
         assert.deepStrictEqual(

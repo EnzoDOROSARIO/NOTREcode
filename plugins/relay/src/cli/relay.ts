@@ -16,6 +16,7 @@ import { Clock, Effect, Schema } from 'effect'
 import { describeCarrierPath } from '../carrier.ts'
 import { type Device, devicesConfirm, devicesList, devicesRevoke, devicesSelf, relayStatus } from '../contracts.ts'
 import { PairOptions } from '../pair-options.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** A disabled plugin explains how to enable it instead of answering "unknown operation". */
 const requireRelay = (caller: CallerShape) =>
@@ -59,13 +60,13 @@ const dayOf = (at: number) => {
 
 /**
  * One device as a person reads it: the state as a word, then the facts in one column — the id whole on its own line, the
- * ages through `relativeAge` (an ISO stamp is what `--json` carries, not what a list row shows). A device nobody confirmed
+ * ages through `TextKit.age` (an ISO stamp is what `--json` carries, not what a list row shows). A device nobody confirmed
  * is waiting on this person, so its block ends with the one command that admits it.
  */
 const deviceLines = (device: Device, now: number): ReadonlyArray<string> => {
   const state =
     device.revokedAt !== null
-      ? presentation.statusLabel('idle', { glyph: false, word: `revoked ${presentation.relativeAge({ now, at: device.revokedAt })}` })
+      ? presentation.statusLabel('idle', { glyph: false, word: `revoked ${TextKit.age({ now, at: device.revokedAt, style: 'detail' })}` })
       : device.confirmedAt === null
         ? presentation.statusLabel('warning', { word: 'awaiting confirmation' })
         : presentation.statusLabel('ok', { word: 'confirmed' })
@@ -81,7 +82,7 @@ const deviceLines = (device: Device, now: number): ReadonlyArray<string> => {
       [
         { key: 'name', value: device.name },
         { key: 'grants', value: device.expose.join(', ') },
-        { key: 'last seen', value: presentation.relativeAge({ now, at: device.lastSeenAt }) },
+        { key: 'last seen', value: TextKit.age({ now, at: device.lastSeenAt, style: 'detail' }) },
         { key: 'expires', value: expires },
         { key: 'approvals', value: device.approve ? 'it may approve runs' : 'you answer them' },
       ],

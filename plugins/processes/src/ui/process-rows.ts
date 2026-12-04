@@ -6,9 +6,10 @@ import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plug
 import { KernelClient } from '@maocode/web-plugin/client'
 import { classes, inlineError, phoneTargets } from '@maocode/web-plugin/design'
 import { describeError } from '@maocode/web-plugin/errors'
-import { elapsed, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@maocode/web-plugin/stack-card'
+import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@maocode/web-plugin/stack-card'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { processesFollow, processesList, processesStop } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * DSH's process rows in the stack above the composer (owner round 6, r6-img4/5): one card per background process the
@@ -163,7 +164,7 @@ const rowView = Def.fragment((h, model: Model, row: Row) => {
         h.span
           .class(stackRow.duration)
           .attr('data-process-row-part', 'duration')
-          .children(elapsed(model.now - row.startedAt)),
+          .children(TextKit.duration({ millis: model.now - row.startedAt })),
         openIn('open'),
       ),
       open

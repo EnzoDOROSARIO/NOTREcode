@@ -7,6 +7,7 @@ import { contextVariables } from '../context-env.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
 import { CliSettings } from '../settings.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** The `MAO_*` variables a turn exported into this shell, so `mao status` inside an agent's command says where it is. */
 const contextFromEnvironment = Effect.forEach(contextVariables, name =>
@@ -269,7 +270,7 @@ const runLines = (runs: ReadonlyArray<RunRow>, now: number) => {
   return [...bySubject.values()].map(entry => {
     const [first] = [...entry.runs].sort((left, right) => priority(left.state) - priority(right.state))
     const more = entry.runs.length > 1 ? ` (+${entry.runs.length - 1} more)` : ''
-    return `  ${entry.label} ${stateLine(first?.state ?? '')}${more} · ${presentation.relativeAge({ now, at: first?.updatedAt })} · ${entry.hint}`
+    return `  ${entry.label} ${stateLine(first?.state ?? '')}${more} · ${TextKit.age({ now, at: first?.updatedAt, style: 'detail' })} · ${entry.hint}`
   })
 }
 
@@ -549,7 +550,7 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
             )
           activity.push(...lines)
           for (const process of managed)
-            activity.push(`  process ${process.name} ${process.status} · ${presentation.relativeAge({ now, at: process.startedAt })} · mao ps`)
+            activity.push(`  process ${process.name} ${process.status} · ${TextKit.age({ now, at: process.startedAt, style: 'detail' })} · mao ps`)
           if (running.keepAwake !== null) {
             const holders = running.keepAwake.holders.map(holder => holder.label).join(', ')
             const count = running.keepAwake.holders.length

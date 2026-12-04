@@ -3,6 +3,7 @@ import { presentation } from '@maocode/cli-plugin/presentation'
 import { Clock, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { messagesList, ModelChanges, ThreadExport, threadsCreate, threadsGet, threadsImport, threadsModel } from '../contracts.ts'
 import { messageText } from './message-text.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** The columns a human screen is drawn for when nothing reports a width: a pipe, a CI log. */
 const fallback = 80
@@ -115,11 +116,11 @@ const show = (thread: string) =>
         const changed = model === null || model.changes.length <= 1 ? '' : ` · ${model.changes.length - 1} change(s): mao threads model ${found.id}`
         const rows = [
           { key: 'id', value: found.id },
-          { key: 'created', value: presentation.relativeAge({ now, at: found.createdAt }) },
+          { key: 'created', value: TextKit.age({ now, at: found.createdAt, style: 'detail' }) },
           {
             key: 'updated',
-            value: `${presentation.relativeAge({ now, at: found.updatedAt })}${
-              found.archivedAt === null ? '' : ` · archived ${presentation.relativeAge({ now, at: found.archivedAt })}`
+            value: `${TextKit.age({ now, at: found.updatedAt, style: 'detail' })}${
+              found.archivedAt === null ? '' : ` · archived ${TextKit.age({ now, at: found.archivedAt, style: 'detail' })}`
             }`,
           },
           { key: 'project', value: tildify(found.project, home) },

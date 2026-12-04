@@ -307,7 +307,7 @@ describe('mao threads: the screens a person reads at 80 columns', () => {
         assert.include(shown.stdout.replace(/\s+/gu, ' '), longTitle.replace(/\s+/gu, ' '), 'the title is printed in full')
         // The block: a whole id (the value a person copies), and an age instead of a timestamp.
         assert.match(shown.stdout, /^ {2}id +[0-9a-f-]{36}$/mu, shown.stdout)
-        assert.match(shown.stdout, /^ {2}created +(?:now|\d+[mhd] ago|\w{3} \d+)$/mu, shown.stdout)
+        assert.match(shown.stdout, /^ {2}created +(?:just now|\d+[mhd] ago|\w{3} \d+)$/mu, shown.stdout)
         assert.match(shown.stdout, /^ {2}project \S/mu, shown.stdout)
         assert.notMatch(shown.stdout, /\d{4}-\d\d-\d\dT\d\d:\d\d/u, 'a human screen prints an age, not a timestamp')
         // The empty state says what is missing, then the one command that fills it, for this thread.

@@ -23,6 +23,7 @@
     "./settings": "./src/settings.ts",
     "./shared-server": "./src/shared-server.ts",
     "./tokens": "./src/tokens.ts",
+    "./text": "./src/text.ts",
     "./tool-view": "./src/tool-view.ts",
     "./ui": "./src/ui.ts",
     "./usage": "./src/usage.ts",

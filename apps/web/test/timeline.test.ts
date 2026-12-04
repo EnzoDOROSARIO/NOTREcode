@@ -264,11 +264,7 @@ describe('markdown', () => {
 })
 
 describe('format', () => {
-  it('ages, tool names, argument summaries and titles', () => {
-    assert.deepStrictEqual(
-      [0, 90_000, 3 * 3_600_000, 2 * 86_400_000].map(age => Format.relativeTime({ now: 10 * 86_400_000, at: 10 * 86_400_000 - age })),
-      ['now', '1m', '3h', '2d'],
-    )
+  it('tool names, argument summaries and titles', () => {
     assert.strictEqual(Format.toolLabel('demo.write'), 'Demo write')
     assert.strictEqual(Format.summarizeInput({ text: 'hello' }), 'hello')
     assert.strictEqual(Format.summarizeInput({ path: 'a.ts', line: 3 }), 'path a.ts · line 3')

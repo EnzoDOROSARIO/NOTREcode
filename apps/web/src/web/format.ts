@@ -1,4 +1,3 @@
-import { relativeTime } from '@maocode/web-plugin/relative-time'
 import type { Json } from 'effect/Schema'
 
 /** `demo.write` reads as `Demo write`, `fs.read_file` as `Fs read file`. */
@@ -50,7 +49,6 @@ const titleFrom = (text: string): string => clip(text.split('\n').find(line => l
 
 /** How the UI words kernel values: ages, tool names, argument summaries, JSON and titles. */
 export class Format {
-  static readonly relativeTime = relativeTime
   static readonly toolLabel = toolLabel
   static readonly summarizeInput = summarizeInput
   static readonly prettyJson = prettyJson

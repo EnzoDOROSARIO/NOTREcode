@@ -9,9 +9,10 @@ import { classes, inlineError, phoneTargets, truncate } from '@maocode/web-plugi
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { describeError } from '@maocode/web-plugin/errors'
 import { providerIcon } from '@maocode/web-plugin/provider-icon'
-import { elapsed, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@maocode/web-plugin/stack-card'
+import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@maocode/web-plugin/stack-card'
 import { Clock, Effect, Layer, Schema, Stream } from 'effect'
 import { ChildActivity, delegationActivity } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * DSH's subagent rows in the stack above the composer (owner round 6, r6-img4/5): one card per child the thread delegated
@@ -179,7 +180,7 @@ const rowView = Def.fragment((h, model: Model, row: ChildActivity) => {
         h.span
           .class(stackRow.duration)
           .attr('data-subagent-row-part', 'duration')
-          .children(elapsed(model.now - row.startedAt)),
+          .children(TextKit.duration({ millis: model.now - row.startedAt })),
         h.button
           .attr('type', 'button')
           .class(stackRow.open)

@@ -10,7 +10,7 @@ dev_waiting · ! awaiting confirmation
 dev_a · ✓ confirmed
   name      pixel
   grants    @default
-  last seen Nov 14
+  last seen Nov 14, 2023
   expires   never; `mao devices revoke` ends it
   approvals you answer them
 

@@ -25,6 +25,7 @@
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/pairing": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/server-clients": "workspace:*",
     "@maocode/storage": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",

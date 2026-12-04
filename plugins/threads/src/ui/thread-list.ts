@@ -22,7 +22,6 @@ import { shellChannel, ShellSnapshot } from '@maocode/web-plugin/shell-channel'
 import { pageSlots, pageTurns } from '@maocode/web-plugin/page-sources'
 import { registryVersions, slotItems } from '@maocode/web-plugin/slot-items'
 import { describeError } from '@maocode/web-plugin/errors'
-import { relativeTime } from '@maocode/web-plugin/relative-time'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { KernelClient } from '@maocode/web-plugin/client'
@@ -33,6 +32,7 @@ import { ListUrl, ThreadSort, ThreadFilter, ThreadGroup, urlParams } from './lis
 import { UrlSearch } from './search-writer.ts'
 import { viewer } from '@maocode/web-plugin/viewer'
 import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** t3code's Add project: the folder picker over the server's folders (lazy: a list nobody adds to never loads it). */
 const ProjectPicker = Component.lazy('ProjectPicker', () => import('./project-picker.ts').then(module => module.ProjectPicker))
@@ -2212,7 +2212,10 @@ const makeThreadList = (compact: boolean) =>
                       ]
                     : []),
                   ...rowBadges(thread.id),
-                  h.span.class(styles.age).children(relativeTime({ now: model.now, at: thread.updatedAt })),
+                  h.span
+                    .class(styles.age)
+                    .attr('title', TextKit.timestamp({ at: thread.updatedAt }))
+                    .children(TextKit.age({ now: model.now, at: thread.updatedAt, style: 'row' })),
                 ),
                 metaLine(thread),
               ),
@@ -2318,12 +2321,13 @@ const makeThreadList = (compact: boolean) =>
               .class(styles.hitSelect)
               .on('click', ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: false }))
               .children(
-                h.span
-                  .class(styles.hitTitleRow)
-                  .children(
-                    h.span.class(classes(styles.title, truncate)).children(hit.thread.title),
-                    h.span.class(styles.age).children(relativeTime({ now: model.now, at: hit.thread.updatedAt })),
-                  ),
+                h.span.class(styles.hitTitleRow).children(
+                  h.span.class(classes(styles.title, truncate)).children(hit.thread.title),
+                  h.span
+                    .class(styles.age)
+                    .attr('title', TextKit.timestamp({ at: hit.thread.updatedAt }))
+                    .children(TextKit.age({ now: model.now, at: hit.thread.updatedAt, style: 'row' })),
+                ),
                 h.span.class(classes(styles.snippet, truncate)).children(hit.snippet),
               ),
           )

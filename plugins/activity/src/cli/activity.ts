@@ -4,6 +4,7 @@ import { type ActivityEntry, activityList, type KindReport } from '@maocode/acti
 import { presentation } from '@maocode/cli-plugin/presentation'
 import { Caller, CliSettings, defineCliCommand, Output, render, renderElement } from '@maocode/cli-plugin'
 import { Clock, Effect, Ref, Schema } from 'effect'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * `mao activity`: the one timeline `activity.list` merges, with `-f/--follow` adding the entries that appear after the
@@ -94,7 +95,7 @@ export const rowLines = (options: {
 }): ReadonlyArray<string> =>
   presentation.keyValues(
     options.entries.map(entry => ({
-      key: `${pad(presentation.relativeAge({ now: options.now, at: entry.at }), AgeWidth)}${pad(entry.kind, KindWidth)}`,
+      key: `${pad(TextKit.age({ now: options.now, at: entry.at, style: 'row' }), AgeWidth)}${pad(entry.kind, KindWidth)}`,
       value: `${levelOf(entry.level, options.color === true)}${entry.title}${entry.inspect === null ? '' : `  next: ${entry.inspect}`}`,
     })),
     { width: options.width },

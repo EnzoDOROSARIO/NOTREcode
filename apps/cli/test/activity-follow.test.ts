@@ -101,7 +101,7 @@ describe('mao activity: one row', () => {
       now,
       width: 80,
     })
-    assert.deepStrictEqual(lines, ['2m ago  run      agent turn completed  next: mao runs show 6fa197dc'])
+    assert.deepStrictEqual(lines, ['2m      run      agent turn completed  next: mao runs show 6fa197dc'])
   })
 
   it('prints the level only when it is warn or error, and then as the word a reader knows', () => {

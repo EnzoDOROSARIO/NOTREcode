@@ -1,6 +1,7 @@
 import type { RunState } from '@maocode/runs/contracts'
 import type { Message, Thread } from '@maocode/threads/contracts'
 import type { EditorKey } from './line-editor.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * `mao -r` with no id on a terminal: the recent threads of this project, picked with the arrow keys or a digit.
@@ -60,22 +61,6 @@ export const pickerPreview = (message: Message | undefined): string | null => {
   return text.trim().length === 0 ? null : clip(text, previewMax)
 }
 
-const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
-
-/** How old a thread reads in the picker: `now`, `5m`, `3h`, `2d`, then the date. */
-export const pickerAge = (options: { readonly now: number; readonly at: number }): string => {
-  const seconds = Math.max(0, Math.floor((options.now - options.at) / 1000))
-  if (seconds < 60) return 'now'
-  const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h`
-  const days = Math.floor(hours / 24)
-  if (days < 7) return `${days}d`
-  const date = new Date(options.at)
-  return `${months[date.getUTCMonth()]} ${date.getUTCDate()}`
-}
-
 /**
  * Live work first — a thread whose run still goes is what resuming continues — then the rest by recency, ties by id, so
  * two opens of the same project read the same list.
@@ -116,7 +101,7 @@ const lines = (options: { readonly state: PickerState; readonly now: number; rea
   `resume a thread in ${options.project}`,
   ...options.state.rows.flatMap((row, index) => {
     const run = liveRun(row)
-    const age = pickerAge({ now: options.now, at: row.thread.updatedAt }).padEnd(5)
+    const age = TextKit.age({ now: options.now, at: row.thread.updatedAt, style: 'row' }).padEnd(5)
     return [
       `${index === options.state.selected ? '>' : ' '} ${index + 1}. ${age} ${run === null ? '' : `${runWord(run)} · `}${clip(row.thread.title, titleMax)}`,
       `     ${row.preview ?? '(no messages)'}`,

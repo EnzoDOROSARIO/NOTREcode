@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
 import type { Message, Thread } from '@maocode/threads/contracts'
 import type { EditorKey } from '../src/line-editor.ts'
-import { pickerAge, pickerPreview, type PickerRow, threadPicker } from '../src/thread-picker.ts'
+import { pickerPreview, type PickerRow, threadPicker } from '../src/thread-picker.ts'
 import { recordOutput } from './harness.ts'
 import { scrub } from './scrub.ts'
 
@@ -112,16 +112,12 @@ describe('resume picker', () => {
     assert.strictEqual(threadPicker.step(threadPicker.start(rows), key({ name: 'c', ctrl: true }))._tag, 'Cancel')
   })
 
-  it('cuts a preview to one line and words the ages', () => {
+  it('cuts a preview to one line', () => {
     assert.isNull(pickerPreview(undefined))
     assert.strictEqual(pickerPreview(message('first line\n  second   line')), 'first line second line')
     const long = pickerPreview(message('x'.repeat(200))) ?? ''
     assert.strictEqual(long.length, 72)
     assert.isTrue(long.endsWith('…'))
-    assert.deepStrictEqual(
-      [0, 90_000, 3 * 3_600_000, 2 * 86_400_000].map(age => pickerAge({ now, at: now - age })),
-      ['now', '1m', '3h', '2d'],
-    )
   })
 
   // Golden rule 9: the picker's screens are not reachable from a test (the REPL reads raw keys off a real terminal), so

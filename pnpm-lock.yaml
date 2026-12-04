@@ -5974,6 +5974,9 @@ importers:
       '@maocode/pairing':
         specifier: workspace:*
         version: link:../pairing
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@maocode/server-clients':
         specifier: workspace:*
         version: link:../server-clients

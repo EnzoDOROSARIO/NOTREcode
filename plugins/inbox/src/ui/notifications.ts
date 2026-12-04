@@ -8,8 +8,8 @@ import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { KernelClient } from '@maocode/web-plugin/client'
 import { describeError } from '@maocode/web-plugin/errors'
-import { relativeTime } from '@maocode/web-plugin/relative-time'
 import { inboxAct, InboxActions, InboxItem, inboxList, inboxWatch } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 export const InboxMessage = UiSchema.TaggedEnum({
   Changed: {},
@@ -254,7 +254,8 @@ export const NotificationInboxNoDeps = Definition.make({
                       h.span
                         .attr('data-part', 'age')
                         .class(styles.age)
-                        .children(relativeTime({ now, at: item.createdAt })),
+                        .attr('title', TextKit.timestamp({ at: item.createdAt }))
+                        .children(TextKit.age({ now, at: item.createdAt, style: 'row' })),
                     ),
                 ),
               // The evidence is a scroll well of its own, named by the row it belongs to: a reader tabbing through a phone's

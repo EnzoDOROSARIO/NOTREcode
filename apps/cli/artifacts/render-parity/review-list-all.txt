@@ -6,13 +6,13 @@ $ mao review list --all
 
 <id>-r1
   status  pending, round 1, agent default
-  opened  now
+  opened  just now
   changes 0 files, 0 comments
   thread  <id>
 
 <id>-r1
   status  pending, round 1, agent default
-  opened  now
+  opened  just now
   changes 1 file, 0 comments
   thread  <id>
 

@@ -9,6 +9,7 @@ import { shimScript } from '../lkg/shim.ts'
 import { Checkout } from '../lkg/source.ts'
 import { type LkgManifest, type LkgPaths, LkgStore } from '../lkg/store.ts'
 import { Output, render } from '../output.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 const short = (value: string | null) => (value === null ? '—' : value.slice(0, 12))
 
@@ -26,7 +27,7 @@ const checksLine = (checks: LkgManifest['checks']) =>
  * How long ago a build was promoted, in the one vocabulary every command ages a stamp with (`3d ago`, `Nov 22`). The JSON
  * keeps the absolute timestamp; this is display only, so `--json` never carries a phrase that goes stale.
  */
-const ageOf = (promotedAt: string, now: number) => presentation.relativeAge({ now, at: Date.parse(promotedAt) })
+const ageOf = (promotedAt: string, now: number) => TextKit.age({ now, at: Date.parse(promotedAt), style: 'detail' })
 
 /** The status block's rows, lined up in one column and wrapped at the 80 cells a pipe and a CI log are readable at. */
 const block = (rows: ReadonlyArray<KeyValue>) => presentation.keyValues(rows, { column: 10, width: 80 })

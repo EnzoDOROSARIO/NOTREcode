@@ -2,12 +2,13 @@ import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { agentEvents, isAgentProgress } from '@maocode/agent-loop/contracts'
 import { runsGet } from '@maocode/runs/contracts'
-import { elapsed, stackCard, stackIcons, stackReadable, stackRow, stackText } from '@maocode/web-plugin/stack-card'
+import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@maocode/web-plugin/stack-card'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { Format } from '../format.ts'
 import { KernelClient } from '../kernel-client.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * DSH's Working row above the composer, the top of its stack: while a turn runs, what it does now (the running tool call
@@ -148,7 +149,7 @@ const LiveWorkDef = Html.component({
 })
 
 /** How long a step ran, or has run: a running step counts to the page's last tick. */
-const stepTime = (step: Step, now: number) => elapsed((step.endedAt ?? now) - step.startedAt)
+const stepTime = (step: Step, now: number) => TextKit.duration({ millis: (step.endedAt ?? now) - step.startedAt })
 
 /** The Working row on Effect UI: its reads go through the page's connection (`KernelClient`), which the shell provides. */
 export const LiveWork = LiveWorkDef.make({
@@ -201,7 +202,7 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: typeof LiveW
   const current = currentStep(steps)
   const live = current !== undefined && (current.status === 'running' || current.status === 'approval')
   const since = live ? current.startedAt : model.turn.startedAt
-  const duration = since > 0 ? elapsed(model.now - since) : ''
+  const duration = since > 0 ? TextKit.duration({ millis: model.now - since }) : ''
   return h.div
     .key('working')
     .class(classes(stackCard, stackRow.card))
