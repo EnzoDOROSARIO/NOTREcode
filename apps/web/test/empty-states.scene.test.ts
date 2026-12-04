@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { BudgetsMessage, PluginsMessage, ThreadListMessage, TracesMessage, UsageMessage } from '../src/web/shell/chrome-parts.ts'
+import { LayoutMessage } from '@maocode/docklayout/ui/model'
+import { PluginsMessage, ThreadListMessage, TracesMessage, UsageMessage } from '../src/web/shell/chrome-parts.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { ShellRead } from '../src/web/shell/shell-read.ts'
 import { appeared } from './fixtures/appeared.ts'
@@ -9,7 +10,7 @@ import { bootModel, bootShell, commandMessages, shellUpdate } from './fixtures/s
 
 /**
  * VISION §2.15: every empty view offers one next action. Each view's own action lives in its component and is clicked
- * by its own test (`usage.effect.test.ts`, `plugins.effect.test.ts`, `traces.effect.test.ts`, `budgets.effect.test.ts`,
+ * by its own test (`usage.effect.test.ts`, `plugins.effect.test.ts`, `traces.effect.test.ts`, `plugins/budgets/test/budgets-ui.effect.test.ts`,
  * `plugins/backlog/test/board-ui.effect.test.ts`, `thread-list.effect.test.ts`); this proves the shell's half: the root draws each view's
  * host, and the event the view emits reaches the branch that acts on it.
  */
@@ -66,16 +67,14 @@ describe('web: every empty view offers one next action, and the shell answers it
     }).pipe(Effect.scoped),
   )
 
-  it.effect('budgets: its host is in Settings, and its writes make the shell reread the budgets for its header chip', () =>
-    Effect.gen(function* () {
-      yield* hostIn('budgets', '#budgets-island')
-      const next = shell.update(bootModel(), ShellMessage.GotBudgetsMessage({ message: BudgetsMessage.Changed() }))
-      assert.deepStrictEqual(
-        next.commands.map(command => command.name),
-        ['LoadBudgets'],
-      )
-    }).pipe(Effect.scoped),
-  )
+  it('an island that wrote state (Settings › Budgets saving one) makes the shell reread the budgets for its header chip', () => {
+    const changed = LayoutMessage.BodyEmitted({ instance: 'settings', body: 'slot:settings.sections:budgets', event: { _tag: 'Changed' } })
+    const next = shell.update(bootModel(), ShellMessage.GotPanelsMessage({ message: changed }))
+    assert.deepStrictEqual(
+      next.commands.map(command => command.name),
+      ['LoadBudgets'],
+    )
+  })
 
   it.effect('the thread list: the root draws its host, and its Start a thread opens the new-thread page', () =>
     Effect.gen(function* () {

@@ -15,6 +15,7 @@
     "@maocode/observability": "workspace:*",
     "@maocode/runtime": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/triggers": "workspace:*"
+    "@maocode/triggers": "workspace:*",
+    "happy-dom": "catalog:"
   }
 }

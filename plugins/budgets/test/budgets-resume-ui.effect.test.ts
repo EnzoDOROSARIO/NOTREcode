@@ -2,9 +2,9 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { BudgetEntry, BudgetStatus } from '@maocode/budgets/contracts'
+import { BudgetEntry, BudgetStatus } from '../src/contracts.ts'
 import { Effect, Schema } from 'effect'
-import { AskResume, BudgetsEvents, BudgetsMessage, BudgetsNoDeps, LoadBudget, ResumeBudget, ResumeHeldRun } from '../src/web/views/budgets-component.ts'
+import { AskResume, BudgetsEvents, BudgetsMessage, BudgetsNoDeps, LoadBudget, ResumeBudget, ResumeHeldRun } from '../src/ui/budgets.ts'
 
 /**
  * The held runs of Settings › Budgets (`plans/17-verification-debt.md` row W8): a budget pause or refusal leaves a run

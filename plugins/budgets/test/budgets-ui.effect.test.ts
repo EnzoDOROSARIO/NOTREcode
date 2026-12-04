@@ -3,19 +3,10 @@ import { HtmlCommand } from '@effect/ui/html'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { BudgetEntry, BudgetStatus } from '@maocode/budgets/contracts'
+import { BudgetEntry, BudgetStatus } from '../src/contracts.ts'
 import { Effect, Schema } from 'effect'
-import scenes from '../../../plugins/budgets/ui/scenes.ts'
-import {
-  AskResume,
-  BudgetsEvents,
-  BudgetsMessage,
-  BudgetsNoDeps,
-  LoadBudget,
-  RemoveBudget,
-  ResumeBudget,
-  SaveBudget,
-} from '../src/web/views/budgets-component.ts'
+import scenes from '../ui/scenes.ts'
+import { AskResume, BudgetsEvents, BudgetsMessage, BudgetsNoDeps, LoadBudget, RemoveBudget, ResumeBudget, SaveBudget } from '../src/ui/budgets.ts'
 
 /**
  * The Budgets section (`plans/sandbox.md` chunk A, `plans/ui-parity.md`): every budget's spend in its window, the runs a
@@ -125,27 +116,29 @@ describe('Budgets on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: a read that fails leaves the panel in its off state, and the form still saves', () =>
+  it.effect('scene: a read that fails says why, and the form stays', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BudgetsNoDeps, {})
-      // Every failure is the off state here: the island's own contract says a read it cannot make means no budget is loaded,
-      // which the form under the line is what tells apart from a budget nobody has spent against yet.
-      s.resolve(LoadBudget, BudgetsMessage.Off()).expect(Locator.text('No budgets yet.')).toExist().expect(Locator.attr('id', 'budget-save')).toExist()
+      s.resolve(LoadBudget, BudgetsMessage.Failed({ message: errorOf('budgets-error') }))
+        .expect(HtmlLocator.role('alert'))
+        .toHaveText(errorOf('budgets-error'))
+        .expect(Locator.attr('id', 'budget-save'))
+        .toExist()
     }),
   )
 
-  it.effect('story: a form save rides the enable switch when budgets are off, and a run refresh reads the statuses again', () =>
+  it.effect('story: a form save stores the budget and tells the page, and a run refresh reads the statuses again', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(BudgetsNoDeps, {})
       assert.deepStrictEqual(s.subscriptions, ['budgetRefresh'])
-      s.resolve(LoadBudget, BudgetsMessage.Off())
+      s.resolve(LoadBudget, loaded('budgets-empty'))
         .send(BudgetsMessage.Drafted({ field: 'id', value: 'held-tokens' }))
         .send(BudgetsMessage.Drafted({ field: 'limit', value: '100000' }))
         .send(BudgetsMessage.Saved())
-        .expectExact(SaveBudget.make({ draft: { id: 'held-tokens', scope: 'thread', metric: 'costMicros', window: 'day', limit: '100000' }, enable: true }))
+        .expectExact(SaveBudget.make({ draft: { id: 'held-tokens', scope: 'thread', metric: 'costMicros', window: 'day', limit: '100000' } }))
         .emitted(BudgetsEvents.Changed())
         .resolve(SaveBudget, loaded('budgets-populated'))
-      assert.strictEqual(s.model.available, 'on')
+      assert.strictEqual(s.model.statuses.length, 3)
       s.send(BudgetsMessage.Refresh()).expectExact(LoadBudget)
       s.resolve(LoadBudget, loaded('budgets-empty'))
       assert.strictEqual(s.model.statuses.length, 0)

@@ -1,5 +1,6 @@
 import { contribute, contributeEach, CurrentInvocation, definePlugin, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { usageRecord } from '@maocode/runtime-contracts/usage'
 import { runsStart } from '@maocode/runs'
 import { Clock, Effect, Option, type Schema } from 'effect'
@@ -19,6 +20,7 @@ import {
 } from './contracts.ts'
 import { decodeAccountViews, decodeQuota, makeEngine } from './engine.ts'
 import { makeStore } from './store.ts'
+import { budgetsSettingsSection } from './ui-metadata.ts'
 
 export interface BudgetsOptions {
   /** Budgets as config; `budgets.set` stores more (a stored budget shadows a config one with the same id). */
@@ -225,6 +227,7 @@ export const budgetsPlugin = (options: BudgetsOptions = {}) =>
             ],
           }),
         ].map(whenLoaded),
+        contributeUi({ plugin: 'budgets', entries: [budgetsSettingsSection] }),
       ]
     }),
   })

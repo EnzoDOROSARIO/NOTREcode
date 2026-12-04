@@ -52,7 +52,7 @@ const drawn = {
   budgets: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('../src/web/views/budgets-component.ts'))
+        const module = yield* loading(() => import('@maocode/budgets/ui/budgets'))
         yield* mountIsland({ component: module.Budgets, events: module.BudgetsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },

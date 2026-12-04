@@ -1,4 +1,4 @@
-import type { HeldRun } from '@maocode/budgets/contracts'
+import type { HeldRun } from '../contracts.ts'
 
 /**
  * What a budget-wide resume did, in the person's words: how many runs it continued, which it released because they are

@@ -1,6 +1,6 @@
 import { Component, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import type { BudgetMetric } from '@maocode/budgets/contracts'
+import { amount } from '@maocode/budgets/amount'
 import type { BadgeCount } from '@maocode/docklayout/ui/view'
 import { CountBadge } from '@maocode/web-plugin/count-badge'
 import { identity, type Schema } from 'effect'
@@ -337,17 +337,6 @@ const drawerButton = <M>(h: Html.H<M>, model: ShellModel, options: { readonly id
   })
     .attr('aria-expanded', String(model.sidebarOpen))
     .attr('aria-controls', 'sidebar')
-
-const amounts = {
-  costMicros: value => `$${(value / 1_000_000).toFixed(value < 10_000_000 ? 4 : 2)}`,
-  tokens: value => `${value} tokens`,
-  calls: value => `${value} calls`,
-  wallMillis: value => `${Math.round(value / 1000)}s`,
-  quotaPercent: value => `${value}%`,
-} satisfies Record<BudgetMetric, (value: number) => string>
-
-/** A budget's value in its metric's unit, as the chip and the budgets view write it. */
-export const amount = (metric: BudgetMetric, value: number) => amounts[metric](value)
 
 const budgetChip = css.class({
   display: 'inline-flex',

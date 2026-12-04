@@ -3,7 +3,8 @@ import type { DialogHost } from '@maocode/ui-control/dialog'
 import type { Registry } from '@maocode/docklayout/ui/body'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { layoutCommands, makeLayoutPart, type SourceDrop } from '@maocode/docklayout/ui/update'
-import { Effect, Layer, Schema } from 'effect'
+import { IslandEvents } from '@maocode/web-plugin'
+import { Effect, Layer, Option, Schema } from 'effect'
 import { EmptyActions } from '../empty-actions.ts'
 import { promptInstall } from '../install.ts'
 import { KernelClient } from '../kernel-client.ts'
@@ -29,6 +30,8 @@ import { showThread, type ThreadPanelMessage, type ThreadPanelOut, ThreadPanelPa
  * branch, the thread panels matched to the layout, the URL the page follows, Settings, the palette and the picker. Each
  * child's Commands are wrapped into the shell's own messages; the kernel Commands are services the root provides.
  */
+
+const decodeIslandEvent = Schema.decodeUnknownOption(IslandEvents)
 
 /** The key the per-thread agent choices use for a thread that does not exist yet. */
 const newThreadChoiceKey = 'new'
@@ -449,6 +452,22 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     return loaded === undefined ? step({ ...model, pageRun: command }) : ranCommand(model, command, loaded)
   }
 
+  /**
+   * What a plugin's island asks of the page beyond the layout's own events: one of the page's commands (Settings, a
+   * dialog, makes way for what it opens, as a palette row does), a read of what it wrote again, or a look to apply.
+   */
+  const bodyAsked = (model: ShellModel, event: Schema.Json): ShellStep | undefined => {
+    const decoded = Option.getOrUndefined(decodeIslandEvent(event))
+    switch (decoded?._tag) {
+      case 'RunCommand':
+        return runCommand({ ...model, settings: { ...model.settings, isOpen: false } }, { id: pageCommandId(decoded.command), input: decoded.input })
+      case 'Changed':
+        return update(model, ShellMessage.GotBudgetsMessage({ message: ChromeParts.budgetsRefresh() }))
+      default:
+        return undefined
+    }
+  }
+
   /** Before the actions' chunk arrives (the first moments after boot), the keys answer as the frame would bind them. */
   const pressedEarly = (model: ShellModel, keys: string, from: string): ShellStep => {
     if (keys === 'Mod+K') return model.palette.open ? closePalette(model) : step(openPalette(model, from))
@@ -733,6 +752,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           const closed = layout.layoutUpdate(model.panels, message.message)
           return runCommand({ ...model, panels: closed.model }, { id: pageCommandId('rail.organize'), input: { side: message.message.side } })
         }
+        const asked = message.message._tag === 'BodyEmitted' ? bodyAsked(model, message.message.event) : undefined
+        if (asked !== undefined) return asked
         const next = layout.layoutUpdate(model.panels, message.message)
         const edited = message.message
         // A view hidden from the rail leaves a toast with Undo (DSH and Linear undo a removal instead of asking first).

@@ -21,7 +21,6 @@ import { connectionNotice } from '../views/connection-notice.ts'
 import type { PaletteContext } from '../views/palette.ts'
 import { pickerChannel } from '../views/picker-facts.ts'
 import {
-  BudgetsChild,
   ConfigChild,
   DraftChild,
   islandChild,
@@ -38,7 +37,6 @@ import {
 } from './children.ts'
 import { type CommandItem, ShellChrome, shellStyles } from './chrome.ts'
 import {
-  BudgetsMessage,
   IslandHostMessage,
   OnboardingMessage,
   PluginManagerMessage,
@@ -416,10 +414,6 @@ export const makeShellView = (options: ShellViewOptions) => {
       )
     if (value === 'usage') return usage(h, 'usage-settings')
     if (value === 'traces') return traces(h, 'traces-settings')
-    if (value === 'budgets')
-      return h.div
-        .attr('id', 'budgets-island')
-        .children(BudgetsChild(h, { key: 'budgets', onEmit: () => ShellMessage.GotBudgetsMessage({ message: BudgetsMessage.Changed() }) }))
     if (value === 'profile')
       return h.div
         .attr('id', 'profiles-island')

@@ -15,7 +15,6 @@ export const TracesChild = Component.lazy('Traces', () => import('../views/trace
 export const ConfigChild = Component.lazy('Config', () => import('../views/config-component.ts').then(module => module.Config))
 export const PluginManagerChild = Component.lazy('PluginManager', () => import('../views/plugin-manager-component.ts').then(module => module.PluginManager))
 export const PluginsChild = Component.lazy('Plugins', () => import('../views/plugins-component.ts').then(module => module.Plugins))
-export const BudgetsChild = Component.lazy('Budgets', () => import('../views/budgets-component.ts').then(module => module.Budgets))
 export const ProfilesChild = Component.lazy('Profiles', () => import('../views/profiles-component.ts').then(module => module.Profiles))
 export const ShortcutsChild = Component.lazy('Shortcuts', () => import('../views/shortcuts-component.ts').then(module => module.Shortcuts))
 export const OnboardingChild = Component.lazy('Onboarding', () => import('../views/onboarding-component.ts').then(module => module.Onboarding))

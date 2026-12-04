@@ -24,6 +24,18 @@ export const IslandEvents = UiSchema.TaggedEnum({
    * carries without words (the annotations' drafts): while any item holds one, Send works on an empty draft.
    */
   SendableChanged: { count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) },
+  /**
+   * Runs one of the page's commands (`page.<command>`, as the palette and WebMCP do) with `input`, decoded by that
+   * command's own Schema: an empty table's "Start a thread" is `{ command: 'thread.new', input: {} }`.
+   */
+  RunCommand: { command: Schema.NonEmptyString, input: Schema.Record(Schema.String, Schema.Json) },
+  /** The island wrote state the page shows elsewhere (a budget the header chip reads): the page reads it again. */
+  Changed: {},
+  /**
+   * What the page should look like: a theme and a layout preset (`null`: no ask). `owner` names who asks (a profile):
+   * the page applies a preset once per owner and preset on a browser, so a later rearrangement is not undone.
+   */
+  LookAsked: { owner: Schema.String, theme: Schema.NullOr(Schema.String), layout: Schema.NullOr(Schema.String) },
 })
 export type IslandEvents = typeof IslandEvents.Type
 

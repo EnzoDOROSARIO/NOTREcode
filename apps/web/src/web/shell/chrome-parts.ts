@@ -91,8 +91,6 @@ export const BudgetsMessage = UiSchema.TaggedEnum({
   Refresh: {},
   Loaded: { statuses: Schema.Array(BudgetStatus) },
   Off: {},
-  /** The island wrote a budget: the statuses it shows are the ones the chip needs. */
-  Changed: {},
 })
 export type BudgetsMessage = typeof BudgetsMessage.Type
 
@@ -112,7 +110,6 @@ class LoadBudgets extends Command.Service<LoadBudgets>()('LoadBudgets', { args: 
 
 const budgetsUpdate = (model: BudgetsModel, message: BudgetsMessage) => {
   switch (message._tag) {
-    case 'Changed':
     case 'Refresh':
       return { model, commands: [LoadBudgets.make()] }
     case 'Loaded':
@@ -245,6 +242,8 @@ export class ChromeParts {
   static readonly shortcutsSubscriptions = shortcutsSubscriptions
   static readonly budgetsUpdate = budgetsUpdate
   static readonly budgetsSubscriptions = budgetsSubscriptions
+  /** An island wrote state (`IslandEvents.Changed`, Settings › Budgets saving one): the chip reads the statuses again. */
+  static readonly budgetsRefresh = () => BudgetsMessage.Refresh()
   static readonly onboardingUpdate = onboardingUpdate
   static readonly profilesUpdate = profilesUpdate
 }

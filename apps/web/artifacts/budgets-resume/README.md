@@ -41,7 +41,7 @@ so the two resumed ids in 04 are **not** the ids in 01–03. Ids move, the layou
    `title` and in the DOM.
 2. Both resume controls ask first, and the question names the budget and its spend: `Resume 2 held runs? tiny-tokens is
    ok: 0 tokens of 1 tokens (day). Their next call is checked again.` Nothing is invoked before that press — proven by
-   `apps/web/test/budgets-resume.effect.test.ts`, which asserts `expectNone()` between the two presses.
+   `plugins/budgets/test/budgets-resume-ui.effect.test.ts`, which asserts `expectNone()` between the two presses.
 3. Once it runs, the answer is inline under the row (`2 resumed: 985056c2-…, 3c0e9328-…`) and the held cards are gone.
 4. At 390 px every card is one column, its button a 44 px target, and the confirm stacks under the run it asks about.
 
@@ -52,4 +52,4 @@ so the two resumed ids in 04 are **not** the ids in 01–03. Ids move, the layou
 2. `--select '#open-settings'` then `--role tab:Budgets` reaches Settings by clicking; it lost the hydration race on this
    instance, so every cell opens Settings through the typed URL state (`--at '/?settings=budgets'`) instead. On a phone
    the section list still needs one `--click 'Budgets'`.
-3. No browser test drives this panel: the evidence here is the four cells plus `apps/web/test/budgets-resume.effect.test.ts`.
+3. No browser test drives this panel: the evidence here is the four cells plus `plugins/budgets/test/budgets-resume-ui.effect.test.ts`.

@@ -13,20 +13,20 @@ import {
   budgetsResume,
   budgetsSet,
   HeldRun,
-} from '@maocode/budgets/contracts'
-import { pluginsEnable } from '@maocode/plugin-manager/contracts'
+} from '../contracts.ts'
 import { runsResume, runsRetry, runsWatch } from '@maocode/runs/contracts'
 import { Context, Effect, Layer, Schema, Stream } from 'effect'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { SelectField } from '@maocode/web-plugin/select-field'
-import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
-import { css } from '../design/css.ts'
-import { describeError } from '../errors.ts'
-import { KernelClient } from '../kernel-client.ts'
-import { buttonClasses } from '../ui/button-classes.ts'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { classes, inlineError, settingsNote, settingsPanel, truncate } from '@maocode/web-plugin/design'
+import { css } from '@maocode/design/css'
+import { describeError } from '@maocode/web-plugin/errors'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { amount } from '../amount.ts'
 import { resumedNote, resumedRunNote } from './budget-notes.ts'
-import { amount } from '../shell/chrome.ts'
 
 /** The form's draft, and the field a `Drafted` message moves; the shell has no copy of it. */
 const Draft = Schema.Struct({ id: Schema.String, scope: BudgetScope, metric: BudgetMetric, window: BudgetWindow, limit: Schema.String })
@@ -35,14 +35,13 @@ const DraftField = Schema.Literals(['id', 'scope', 'metric', 'window', 'limit'])
 type DraftField = typeof DraftField.Type
 
 /**
- * Settings › Budgets as an Effect UI island (`effect-ui/island.ts`): every budget's spend in its window, held runs, and
- * the form that creates or changes one, over `budgets.list`, `budgets.status`, `budgets.set`, `budgets.remove`,
- * `budgets.resume` and the `budgets.enabled` switch. The shell hands it no props; it reads and writes through the page's
- * connection, and tells the page when a write moved what its header chip shows (`plans/30-effect-ui.md`, phase 1).
+ * Settings › Budgets, the budgets plugin's `SettingsSection` (listed while the plugin is on): every budget's spend in its
+ * window, held runs, and the form that creates or changes one, over `budgets.list`, `budgets.status`, `budgets.set`,
+ * `budgets.remove` and `budgets.resume`. It reads and writes through the page's connection, and tells the page when a
+ * write moved what its header chip shows (`IslandEvents.Changed`).
  */
 export const BudgetsMessage = UiSchema.TaggedEnum({
   Loaded: { entries: Schema.Array(BudgetEntry), statuses: Schema.Array(BudgetStatus), note: Schema.optionalKey(Schema.String) },
-  Off: {},
   Failed: { message: Schema.String },
   Drafted: { field: DraftField, value: Schema.String },
   Saved: {},
@@ -55,8 +54,8 @@ export const BudgetsMessage = UiSchema.TaggedEnum({
   Refresh: {},
 })
 
-/** What the island tells the page: a write moved the spend, so its header chip reads the statuses again. */
-export const BudgetsEvents = UiSchema.TaggedEnum({ Changed: {} })
+/** What the island tells the page: a write moved the spend (`Changed`), so its header chip reads the statuses again. */
+export const BudgetsEvents = IslandEvents
 
 export class LoadBudget extends Command.Service<LoadBudget>()('budgets-island/LoadBudget', {
   args: {},
@@ -68,17 +67,16 @@ export class LoadBudget extends Command.Service<LoadBudget>()('budgets-island/Lo
       const client = yield* KernelClient
       return () =>
         Effect.all([client.invoke(budgetsList, {}), client.invoke(budgetsStatus, {})]).pipe(
-          // A missing operation means the plugin is off, the state the panel draws as an empty list.
           Effect.match({
             onSuccess: ([entries, statuses]) => BudgetsMessage.Loaded({ entries, statuses }),
-            onFailure: () => BudgetsMessage.Off(),
+            onFailure: error => BudgetsMessage.Failed({ message: describeError(error) }),
           }),
         )
     }),
   )
 }
 
-/** One write, then the same read the init does; a read failure is still "off", a write failure names its reason. */
+/** One write, then the same read the init does; a failure names its reason. */
 const writeThenLoad = <A, E>(client: Context.Service.Shape<typeof KernelClient>, write: Effect.Effect<A, E>) =>
   write.pipe(
     Effect.andThen(Effect.all([client.invoke(budgetsList, {}), client.invoke(budgetsStatus, {})])),
@@ -88,24 +86,19 @@ const writeThenLoad = <A, E>(client: Context.Service.Shape<typeof KernelClient>,
     }),
   )
 
-/** Defining the first budget is the opt-in: while the plugin is off, saving turns it on (live) before storing the budget. */
 export class SaveBudget extends Command.Service<SaveBudget>()('budgets-island/SaveBudget', {
-  args: { draft: Draft, enable: Schema.Boolean },
+  args: { draft: Draft },
   success: BudgetsMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ draft, enable }: { readonly draft: Draft; readonly enable: boolean }) =>
+      return ({ draft }: { readonly draft: Draft }) =>
         writeThenLoad(
           client,
-          (enable ? client.invoke(pluginsEnable, { id: 'budgets' }) : Effect.void).pipe(
-            Effect.andThen(
-              client.invoke(budgetsSet, {
-                budget: { id: draft.id.trim(), scope: draft.scope, metric: draft.metric, window: draft.window, limit: Number(draft.limit) },
-              }),
-            ),
-          ),
+          client.invoke(budgetsSet, {
+            budget: { id: draft.id.trim(), scope: draft.scope, metric: draft.metric, window: draft.window, limit: Number(draft.limit) },
+          }),
         )
     }),
   )
@@ -293,8 +286,6 @@ const styles = {
 }
 
 const BudgetsModel = Schema.Struct({
-  /** `off` while no budget is defined (the plugin is not loaded): saving the first one turns it on. */
-  available: Schema.Literals(['loading', 'off', 'on']),
   entries: Schema.Array(BudgetEntry),
   statuses: Schema.Array(BudgetStatus),
   draft: Draft,
@@ -434,18 +425,17 @@ const statusRow = BudgetsDef.fragment((h, model: BudgetsModel, status: BudgetSta
 })
 
 export const BudgetsNoDeps = BudgetsDef.make({
-  init: $ => $.set({ available: 'loading', entries: [], statuses: [], draft: draftInitial, busy: false, error: '', note: '' }).run(LoadBudget.make()),
+  init: $ => $.set({ entries: [], statuses: [], draft: draftInitial, busy: false, error: '', note: '' }).run(LoadBudget.make()),
   update: {
     Refresh: $ => $.run(LoadBudget.make()),
-    Loaded: ($, { entries, statuses, note }) => $.evolve({ available: 'on', entries, statuses, busy: false, error: '', note: note ?? '' }),
-    Off: $ => $.evolve({ available: 'off', busy: false }),
+    Loaded: ($, { entries, statuses, note }) => $.evolve({ entries, statuses, busy: false, error: '', note: note ?? '' }),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
     Drafted: ($, { field, value }) => $.evolve({ draft: draft => Schema.decodeUnknownSync(Draft)({ ...draft, [field]: value }) }),
     Saved: $ =>
       $.model.busy || $.model.draft.id.trim() === '' || $.model.draft.limit.trim() === ''
         ? $.evolve({ error: $.model.busy ? $.model.error : 'Give the budget an id and a limit.' })
         : $.evolve({ busy: true, error: '' })
-            .run(SaveBudget.make({ draft: $.model.draft, enable: $.model.available === 'off' }))
+            .run(SaveBudget.make({ draft: $.model.draft }))
             .emit(BudgetsEvents.Changed()),
     Removed: ($, { id }) => ($.model.busy ? $ : $.evolve({ busy: true }).run(RemoveBudget.make({ id })).emit(BudgetsEvents.Changed())),
     ResumeAsked: ($, { id, runId, mode }) => {
@@ -573,3 +563,5 @@ export const Budgets = BudgetsNoDeps.pipe(
     AskResume.layer.pipe(Layer.provide(PageDialog.layer)),
   ]),
 )
+
+export default { component: Budgets, events: BudgetsEvents } satisfies IslandModule

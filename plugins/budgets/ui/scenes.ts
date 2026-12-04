@@ -2,8 +2,8 @@ import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 import type { BudgetEntry, BudgetStatus } from '../src/contracts.ts'
 
 /**
- * The Budgets island's scenes (`apps/web/src/web/views/budgets-component.ts`, plans/sandbox.md chunk A): nothing defined
- * yet, the read still in flight, a read that failed (the island treats any failure as the plugin being off), and three
+ * The Budgets island's scenes (`plugins/budgets/src/ui/budgets.ts`, plans/sandbox.md chunk A): nothing defined
+ * yet, the read still in flight, a read that failed (the island says why, under the form), and three
  * budgets in the three states a person meets — plenty left, near the limit, and exhausted with the run it held. A scene
  * answers an operation with the outputs `budgets.list` and `budgets.status` send, so the `.effect` test, the browser
  * showcase and the screenshot runner all render the same values through the real component.
@@ -81,7 +81,7 @@ export default defineScenes({
     { id: 'budgets-loading', label: 'Reading the budgets', state: 'loading', viewport: 'desktop', fixtures: [] },
     {
       id: 'budgets-error',
-      label: 'The read failed, so the panel draws its off state',
+      label: 'The read failed, and the panel says why',
       state: 'error',
       viewport: 'desktop',
       fixtures: [{ operation: 'budgets.list', reply: { ok: false, error: 'BudgetsStoreError: database is locked — check the SQLite file' } }],

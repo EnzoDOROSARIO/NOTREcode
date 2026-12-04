@@ -162,16 +162,6 @@ const shellSections: ReadonlyArray<SettingsSection> = [
     keywords: 'spans slow errors runs operations',
     description: 'Spans of turns, tool calls and operations, slowest first.',
   },
-  {
-    value: 'budgets',
-    label: 'Budgets',
-    group: 'harness',
-    category: 'advanced',
-    plugin: 'budgets',
-    icon: iconMasks.pause,
-    keywords: 'limit spend cost tokens pause held runs',
-    description: 'Spend limits per window, and the runs they hold.',
-  },
 ]
 
 /** Where each built-in Settings island sits and its one line; one not named here is Advanced, so it is never dropped. */

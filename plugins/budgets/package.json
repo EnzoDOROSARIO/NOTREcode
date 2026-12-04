@@ -9,10 +9,17 @@
     "./contracts": "./src/contracts.ts",
     "./cli/budgets": "./src/cli/budgets.ts",
     "./tui/budgets": "./src/tui/budgets.ts",
-    "./notification": "./src/notification.ts"
+    "./notification": "./src/notification.ts",
+    "./amount": "./src/amount.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/budgets": "./src/ui/budgets.ts",
+    "./resume-notes": "./src/ui/budget-notes.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/models": "workspace:*",
@@ -21,6 +28,7 @@
     "@maocode/storage": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
