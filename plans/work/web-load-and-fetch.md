@@ -144,9 +144,12 @@ Files: new `apps/web/src/web/web-settings.ts`; `shell/shell-subscriptions.ts`, `
 
 ### L3 — Coalesce identical queries in flight in the transport client (done)
 
-Done, and identical subscriptions share one server stream too: refcounted, the last subscriber to leave cancels it, a
-late one first gets what the stream sent so far (up to 128 elements, then it opens its own). A write or a call by id
-(kind unknown) ends every join. Test: `packages/transport/test/client-coalesce.test.ts`.
+Done, and identical subscriptions share one server stream too: refcounted, the last subscriber to leave cancels it. A
+newcomer joins a shared stream only while it has sent nothing; after that it opens its own, so a change feed
+(`*.watch`, `*.changes`, `*.events`) never replays past events as new ones (a replayed `threads.watch` `Removed` would
+close the tab of a thread restored since). A snapshot-style feed whose events fold in order opts in with
+`StreamOptions.replay` (up to 128 elements): only `inbox.watch` does, for the row badges. A write or a call by id (kind
+unknown) ends every join. Test: `packages/transport/test/client-coalesce.test.ts`.
 
 Files: `packages/transport/src/client.ts`, `packages/transport/test/client-coalesce.test.ts`.
 
@@ -223,6 +226,9 @@ Lives in the kernel client / transport, in this order: in-flight dedup of identi
 the calls made in the same tick into one frame, then per-kind hover/idle prefetch (reads only, cancelled when the hover
 ends; L7). The duplicates measured above (Reads at boot, Opening a thread) justify starting now.
 
+`DECIDED` (maocode lead, 2026-12-04): the server's contract handshake sends each operation's kind, so `invokeById`
+reads can join and merge like `invoke`; only queries merge, never mutations. Next slice, no code yet.
+
 ## Upstream notes (not filed, owner 2026-12-04)
 
 The owner asked not to file these upstream; they stay here as notes.
@@ -243,5 +249,7 @@ The owner asked not to file these upstream; they stay here as notes.
 
 ## Resume here
 
-L1–L4 implemented, one revision each; boot calls 55 → 40–41. Next: L5 (one thread feed), then same-tick batching
-(the decision below) for the reads asked twice one after the other, then L6.
+L1–L4 implemented, one revision each, and integrated on main (boot calls 55 → 40–41 measured before the no-replay
+default; `threads.watch` late followers now open their own stream, so remeasure with `bench/web-boot`). Next: the
+handshake sending operation kinds (decision above), L5 (one thread feed), then same-tick batching for the reads asked
+twice one after the other, then L6.

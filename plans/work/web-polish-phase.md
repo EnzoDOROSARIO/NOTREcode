@@ -134,6 +134,20 @@ still checks Host and Origin (DNS-rebinding guard). Steps: first a test pinning 
 inventory web-app's auth code (login links, sessions, `sessionMaxDays`, sign-out timer, signed-in browsers), then move it
 into `plugins/web-auth` with both guards tested.
 
+Landed (2026-12-04, integrated with the plugin-off, request dedup and keyboard stacks):
+
+1. No sign-in for the page at this machine on a loopback bind, also with web-auth on (`LocalSignIn.mode` `local-page`):
+   `GET /web/local` hands the page a per-process owner credential for a loopback `Host` with no proxy header;
+   `web-auth.localSignIn` or `web-auth.publicUrl` keep sign-in here too. The served page opens straight in.
+2. `/web/local` hands the credential only to this server's own origin: an `Origin` must equal the Host the request
+   reached over plain HTTP, so a page on another loopback port (a dev server) is refused with 403
+   (`packages/runtime/test/web-sign-in.test.ts`).
+3. `DECIDED` (maocode lead, 2026-12-04): a reverse proxy that rewrites `Host` to loopback and adds no forwarding header
+   would get the local credential. Documented limit; `publicUrl` or `web-auth.localSignIn` closes it, and `mao doctor`
+   warns, naming both, when it sees that setup. Next slice: the doctor warning.
+4. `DECIDED` (maocode lead, 2026-12-04): only `/web/local` guards `Host` while web-auth is on; the `Origin` check stays on
+   every state-changing request.
+
 ### PP8 — threads UI in the threads plugin
 
 DECIDED (maocode lead): staged. (a) now: the thread list and the new-thread page become panel kinds of the threads

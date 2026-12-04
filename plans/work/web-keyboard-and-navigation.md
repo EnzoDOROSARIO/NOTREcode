@@ -68,7 +68,7 @@ Each slice: one revision, failing test first, gates from the batch rules, screen
 5. Proof: scratch app probe at 1280 and 390 (touch): focus moves into the sheet and Escape returns it to `#open-settings` /
    `#thread-menu`. Tab still leaves the sheet: S1b.
 
-### S1b — trap Tab inside the sheet (F1 remainder)
+### S1b — trap Tab inside the sheet (F1 remainder) — **implemented**
 
 1. Files: `shortcuts-component.ts` only. Reuse the ui-kit `Dialog` Settings uses (`shell/settings-dialog.ts`) instead of a
    bare `section role=dialog`, which brings the trap, inert background and Escape. Test: Tab ×10 from the search stays in
@@ -169,6 +169,17 @@ later `web.keybindings` setting only merges over it.
 S1 (done) → S2 → S3 (shares `visibleOrder` with S2: same executor or after S2) → S4 → S5 → S6 → S7 → S8. S7 is the backlog
 plugin's files only and can run in parallel with anything. S9 waits for the owner.
 
+## Decisions and bugs after S1b–S4 (2026-12-04)
+
+1. `DECIDED` (maocode lead, 2026-12-04): `Alt+↑`/`Alt+↓` also open the previous/next thread from the message box while
+   its draft is empty (a draft keeps them for the caret and the queue row). Next slice, no code yet: the S3 listener's
+   textarea exception checks the draft.
+2. Bug, owned by this plan (open): on a phone, back on Threads after opening a thread, the Pinned group shows its count
+   with no rows for a moment before the rows draw. Reproduce at 390 px with one pinned thread; the count and the rows
+   must come from the same model update.
+
 ## Resume here
 
-S1–S4 landed as their own revisions. Next: S5 (derive the sheet's global groups from `WebCommands.keys`), then S6.
+S1, S1b–S4 landed as their own revisions (S1b–S4 integrated on main with the request dedup and sign-in stacks). Next:
+the empty-draft `Alt+↑`/`↓` slice and the Pinned group bug above, then S5 (derive the sheet's global groups from
+`WebCommands.keys`), then S6.
