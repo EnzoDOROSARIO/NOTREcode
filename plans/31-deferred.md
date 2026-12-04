@@ -400,8 +400,9 @@ Items the night put off, recorded here so they outlive the thread folder (`wave5
 
 ## Already recorded in a topic plan
 
-| Topic                          | Where the rows are                                                                   | Rows |
-| ------------------------------ | ------------------------------------------------------------------------------------ | ---- |
-| Thin client                    | [03-harness.md](03-harness.md#performance-budgets)                                   | 5    |
-| Effect UI and the TUI renderer | [30-effect-ui.md](30-effect-ui.md#6-open-for-later)                                  | 2    |
-| Install-less sharing           | [29-install-less-sharing.md](29-install-less-sharing.md#5-design-unchanged-deferred) | 5    |
+| Topic                          | Where the rows are                                                                                              | Rows |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------- | ---- |
+| Thin client                    | [03-harness.md](03-harness.md#performance-budgets)                                                              | 5    |
+| Effect UI and the TUI renderer | [30-effect-ui.md](30-effect-ui.md#6-open-for-later)                                                             | 2    |
+| Install-less sharing           | [29-install-less-sharing.md](29-install-less-sharing.md#5-design-unchanged-deferred)                            | 5    |
+| Web UI ownership moves         | [work/web-ui-ownership-audit.md](work/web-ui-ownership-audit.md#0-re-audit-2026-12-04-owner-round-12-item-4-m8) | 3    |

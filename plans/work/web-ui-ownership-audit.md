@@ -6,6 +6,42 @@ Scope: `apps/web/src/web/**`, `packages/docklayout/src/ui`, `packages/web-plugin
 `@-` = `okvsppns` (`docs(plans): the owner's round-6 list…`). Continues [plugin-ui.md](plugin-ui.md) chunks F, G and I,
 which its progress table still lists as open.
 
+## 0. Re-audit 2026-12-04 (owner round 12 item 4, M8)
+
+Re-read `apps/web/src/web` (`views/`, `views/islands/`, `effect-ui/islands.ts`, `shell/*`) against `main@origin`
+`wuztytvr`. Landed in this run: B3 (the board), and B1 for three islands. Status per finding of §2, then new rows.
+
+| # | status | evidence today / what is left |
+| --- | --- | --- |
+| 1 | done | `PanelKind.params/instanceKey/opensIn/paletteLabel/newTab` (`runtime-contracts/src/ui.ts:158-192`), W0. |
+| 2 | done (seam) / left (moves) | `PageCommand` exists (`web-app` `copyUrlCommand`). Still in `shell-actions.ts`: `review.accept/requestchanges/reject` (:603-620), `budget.resume/resumerun` (:882-897), webmcp ×4, `thread.remind`, `thread.queue`. |
+| 3 | partial | Moved: `workspaces` → workspace-jj, `notification-inbox` → inbox, `access-requests` → web-app (this run). Left, with owners: side-chat → side-chat; activity → activity; invite (`views/invite-component.ts`) → invites; checkpoints → checkpoints; approval-mode → tools-core; review → reviews; portals → portals; team → team; members → members; skills → skills; memory → memory; session, sessions → web-app; instructions → instructions; models → models; mcp-servers → mcp; past-sessions → sessions; triggers → triggers; improve → self-improve. Stay core: health, backup, discover. Settings ones move as `SettingsSection` contributions (the ai-accounts shape), which also closes #4. |
+| 4 | left | Unchanged: closes with each Settings island's move (#3). |
+| 5 | partial | Accounts and Harnesses landed (`ai-accounts` `SettingsSection`s). Left: Usage and Traces (`views/{usage,traces}-component.ts`, shell kinds `usage`/`traces` and the default rail, `shell-layout.ts:23-24,64-74`), Budgets (`views/budgets-component.ts`, `budget-notes.ts`), Profile (`views/profiles-component.ts`); their `SECTIONS` rows are `settings-sections-part.ts:135-176`. |
+| 6 | left | `core:budget` (`thread-regions.ts:66`), `LoadBudgets` in `chrome-parts.ts:96-110`. |
+| 7 | left | `shell-model.ts:66-69` webmcp fields, `core:webmcp` (`regions.ts:70`), `webmcp-strip.ts`. |
+| 8 | **done** | Board is `plugins/backlog/src/ui/board.ts`, kind `backlog.board`; `core:backlog`, `BacklogModel`, `?board`/`?boardFilter` and `page.board.open` deleted; filter is `p.backlog.board.filter`. |
+| 9 | done | `thread.row.badges` slot; `plugins/inbox/src/ui/row-badge.ts`. |
+| 10 | left | `views/mention-rows.ts:17-22` still imports backlog, skills, tools-core contracts. |
+| 11 | partial | `usage.thread` landed (B4); `core:meter` split left (`thread-regions.ts:91`). |
+| 12 | left | `syncDraftKind` (`plugin-contributions.ts:40-53`), `views/draft-component.ts`. |
+| 13, 16 | not re-checked | — |
+| 14 | left | `web-builtin.ts` has `statusChips` only. |
+| 15 | partial | Board: its off-state switch is gone (the panel exists only while backlog is on). Budgets and Traces: with #5. |
+| 17, 18 | left | `thread.remind`; `core:review` (`thread-regions.ts:75`), `views/review-card-*.ts`. |
+| 19 | partial | agent-loop ships `ui/context-row`; `core:context` and `core:plan` still core (`thread-regions.ts:81,86`). |
+| E1 | done | The rail foot is one item per control; Board, Notifications, Pair, QR and Copy URL are plugin command items or islands. |
+| E2 | partial | `core:goal` gone (goals `ui/goal-row`); `core:live`, `core:reminders`, `core:queue` left (`thread-regions.ts:88-90`). |
+| E3 | left | `sidebarTop` is still fixed buttons (`chrome.ts:411`), no `shell.sidebar-top` region. |
+| 20 | done (new) | A plugin island had no URL write: `PluginUrlState.write/current/changes` added as `@maocode/web-plugin/url-state` (B3). team, activity, memory, skills, past-sessions, triggers still write the page's `PageUrl` and its keys (`url-state.ts`: `activity*`, `memoryQ`, `skillsQ`, `skill`, `trigger`, `sessionQ`, `session`, `trace*`, `usage*`): each goes to `PluginUrl` with its island's move. |
+| 21 | left (new) | `packages/runtime/test/exposure-groups.test.ts` scans `apps/web/src` and `plugins/*/ui/`, not `plugins/*/src/ui/`: the moved islands are listed (`movedIslands`) so they keep their coverage. Widening the scan to every `src/ui/` island finds 48 invoked operations in no exposure group, a contract made by a factory (`inbox.archive` via `stateMutation`) the collector cannot resolve, and the launcher's badge call (`view.badge.operation`). Fix: resolve factory contracts, list the badge call in `runtimeDispatch`, then decide each of the 48 (`@ui`, `@admin` or owner-only). |
+| 22 | left (new) | `shell/view-descriptions.ts` and `islands-registry.test.ts` `viewPlugins` hold per-island data: both shrink to nothing as #3 moves each island (its `PanelKind.description`). |
+
+Next run, in order: B1 for the Settings islands (members, skills, memory, instructions, models, mcp-servers,
+past-sessions, triggers, improve, session, sessions), then the per-thread ones (side-chat, invite, checkpoints,
+approval-mode, review, portals), then team and activity with their URL keys (#20), then B2's Usage, Traces, Budgets,
+Profile.
+
 ## 1. Summary
 
 The seams exist and work. A plugin can add a panel kind, a slot item (header, status bar, Settings section, palette
