@@ -61,10 +61,11 @@ describe('the inbox row badge', () => {
       s.expectHas(Configure.make()).resolve(Configure, configured())
       s.expect(pill).toBeAbsent()
       s.subscription(inbox, snapshot('i1', 'i2'))
-      s.expect(pill).toHaveText('2 notified')
+      // The count alone: `2 notified` left a 224 px sidebar row two letters of its title (dogfood 2026-12-04 #2).
+      s.expect(pill).toHaveText('2')
       s.expect(pill).toHaveAttribute('aria-label', '2 unread')
       s.subscription(inbox, RowBadgeMessage.Received({ event: { _tag: 'Removed', id: 'i1', cursor: 2 } }))
-      s.expect(pill).toHaveText('1 notified')
+      s.expect(pill).toHaveText('1')
       // An unpicked thread reads nothing itself.
       s.expectNone()
     }),

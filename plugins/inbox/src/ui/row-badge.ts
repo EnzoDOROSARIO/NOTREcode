@@ -76,7 +76,7 @@ const watch = (threadId: string) =>
   )
 
 const styles = {
-  /** A quiet pill beside the row's title. */
+  /** A quiet count beside the row's title: the title keeps the row's width, the words live in the label and tooltip. */
   badge: css.class({
     flex: 'none',
     paddingInline: 0.75,
@@ -120,7 +120,7 @@ export const RowBadgeNoDeps = Def.make({
       .attr('aria-label', `${count} unread`)
       .attr('title', model.error === '' ? `${count} unread notices about this thread` : model.error)
       .class(styles.badge)
-      .children(`${count > 99 ? '99+' : count} notified`)
+      .children(count > 99 ? '99+' : String(count))
   },
 })
 
