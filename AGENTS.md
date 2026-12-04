@@ -129,6 +129,7 @@ Load the matching project skill from `.agents/skills/` before the work it covers
 10. `traces-first` — something slow, failing or hanging: read `mao traces list` or `runs.inspect` before editing code; the span names the owner.
 11. `changelog` — when summarizing landed product changes for users, by area.
 12. `work-recap` — when reporting the lead's work status, blockers and remaining core work.
+13. `chat-ux` — designing how a thread reads, how a message is sent, quoted, edited or reacted to, how unread work is triaged and who gets notified; patterns from messaging apps translated to agent threads.
 
 Shared skills in `~/.agents/skills/` cover the harness-neutral work: `focused-validation`, `bug-investigation`, `antislop`, `verification-skill`, `complete-plan`, `jj-recover`.
 
