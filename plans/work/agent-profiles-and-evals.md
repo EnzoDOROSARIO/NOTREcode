@@ -147,7 +147,10 @@ best-of-N batch per case with the matrix as its candidate list, plus isolated ho
 
 | Item | Status | Why |
 | ---- | ------ | --- |
-| Real-model runs: give each scratch home the accounts its configuration needs (per-account profile copies, never the live profile) | OPEN | A scratch home starts with no account, so today only dry runs and refusals are proven; the gate and the budget are in place. |
+| Real-model runs: give each scratch home the accounts its configuration needs (per-account profile copies, never the live profile) | DONE (2026-12-05) | `evals.accounts`: each run copies the CLI's own credential file into a private profile, registers it under the same id, writes a rotated copy back, and drops it with the scratch home. First real eval below (§11). |
+| A template's brief and preset reach a CLI-backed agent | OPEN (gap) | `agent-runtimes` gives an external agent no maocode system prompt and no tools (`infoOf`: `systemPrompt: ''`, `tools: []`), so on a subscription route a role is only its model. Fix: pass the brief as the CLI's system or appended prompt, and map the preset to the CLI's allowed-tools flags where it has them (Claude Code `--append-system-prompt`, `--allowedTools`). Evals put the brief in the prompt until then. |
+| DeepSeek 4.1 Flash configurations in the real eval | BLOCKED | The OpenCode credential files on the Mac (`~/.local/share/opencode`, `bb-ai-accounts/opencode/*`) are stale copies that the gateway refuses; DSH's working Go keys (OGA, OGM) live in DSH's own account store. Second run once the DSH accounts import (`accounts.importFrom { source: 'dsh' }`) can give a scratch home those accounts as references. |
+| Estimates for CLI-backed agents | OPEN | Task token guesses (15–20k in) fit the native loop; a Codex CLI turn read 17–88k (mostly cached), so the uncached API-equivalent upper bound was 2.5× the estimate. A budget does not stop a CLI turn either (no `models.invoke` call). Next: an overhead per agent in the estimate, and the cached tokens in each row. |
 | Reasoning effort as a configuration axis | DEFERRED | `mao chat` has no effort flag; it needs one, or the run sets the agent's effort in its home first. |
 | Rubric scorer (a reviewer grades against a rubric), Pareto front, run-to-run diff, web panel | DEFERRED | The checks scorer and the table answer the first question (pass, cost, time per configuration). |
 | Evals built on `bestof.*` | REJECTED | A best-of batch shares one installation; an eval needs a home per run so nothing leaks between configurations. |
@@ -174,3 +177,24 @@ Recorded, not built (`CANDIDATE`, the maocode lead's guards, 2026-12-04):
    lower cost **and** the owner approves through a person-only approval card.
 4. Also candidates, indexed in [31-deferred](../31-deferred.md#agent-roles-and-evals): eval-driven model order inside the
    owner's tier rules, periodic regression evals, a last-run badge, and a content hash per eval run.
+
+## 11. First real eval (2026-12-05, Codex CLI, account `codex-alex2` by copy)
+
+The templates' own fallback routes, because Flash was blocked (§8). Brief in the prompt, preset applied (native
+tools only), effort not passed. Hard budget shown first: estimate 72 050 µ$ + 48 000 µ$ API-equivalent, accepted
+exactly; 100 000 µ$ per run. Spent: subscription quota, 0 $ cash.
+
+| Config | Model | Tasks | Pass | Tokens in / out | Time (with ~15 s setup per run) | API-equivalent, uncached upper bound |
+| ------ | ----- | ----- | ---- | --------------- | ------------------------------- | ------------------------------------ |
+| executor | gpt-6.1-terra | 3 | 3/3 | 243 534 / 1 609 | 218 s (73 s per run) | 0.25 $ |
+| cheap-executor | gpt-6-luna | 3 | 3/3 | 149 476 / 771 | 175 s (58 s per run) | 0.015 $ |
+| planner | gpt-6.2-sol | 1 | refused | 0 | 37 s | 0 |
+| planner | gpt-6.1-sol | 1 | 0/1, by role | 16 849 / 187 | 45 s | 0.036 $ |
+
+Reading: on one-file tasks the cheap executor passes as often as the executor at about a sixteenth of the
+API-equivalent cost and a fifth less time, so these tasks do not separate the two; harder tasks will. The planner
+left `package.json` untouched, as its brief says ("plan, do not build"), so its file check fails by design. No
+instruction or preset change was warranted, so nothing was rerun. Codex refuses `gpt-6.2-sol` on a ChatGPT account
+(`model_not_in_accessible_catalog`; that account offers `gpt-6.1-sol`, `gpt-6-sol`, `gpt-6.1-terra`, `gpt-6-luna`), so
+the planner's Sol routes on `codex-alex2` and `codex-emialex` cannot be called as written (owner decision: 6.1 Sol
+there, or keep 6.2 for API accounts).
