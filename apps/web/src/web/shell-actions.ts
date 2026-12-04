@@ -53,6 +53,11 @@ export interface PaletteEntry<Input> {
   readonly onQuery?: boolean
   /** About what the focused thread can do now (approve, send, retry): listed first, under This thread, as Linear does. */
   readonly contextual?: boolean
+  /**
+   * Rows of one action that share a page sit behind one row of this label (Linear's nested pages, `Change theme…`): the
+   * palette lists them on that page, and for a query that names them.
+   */
+  readonly page?: string
 }
 
 /** The palette's view of the page when it lists actions: its context and the query typed. */
@@ -622,6 +627,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     palette: () =>
       (['low', 'medium', 'high', 'default'] as const).map(effort => ({
         key: effort,
+        page: 'Change reasoning effort…',
         label: `Effort: ${effort}`,
         keywords: 'reasoning thinking effort model',
         input: { effort },
@@ -1106,8 +1112,22 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       query.threadId === ''
         ? []
         : [
-            { key: 'wide', label: 'Wider conversation', keywords: 'width column resize wide', input: { width: 1200 }, onQuery: true },
-            { key: 'default', label: 'Default conversation width', keywords: 'width column resize reset', input: { width: 'default' as const }, onQuery: true },
+            {
+              key: 'wide',
+              page: 'Change conversation width…',
+              label: 'Wider conversation',
+              keywords: 'width column resize wide',
+              input: { width: 1200 },
+              onQuery: true,
+            },
+            {
+              key: 'default',
+              page: 'Change conversation width…',
+              label: 'Default conversation width',
+              keywords: 'width column resize reset',
+              input: { width: 'default' as const },
+              onQuery: true,
+            },
           ],
   }),
   action({
@@ -1164,7 +1184,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       "Paints the page light, dark or following the system, and/or with a built-in theme (default, warm, contrast); saved as the installation's web.theme. Run only when the user asked.",
     input: Schema.Struct({ mode: Schema.optionalKey(Schema.Literals(themeModes)), name: Schema.optionalKey(Schema.Literals(themeNames)) }),
     run: call => [call.m.GotThemeMessage({ message: ThemeMessage.Chose(call.input) })],
-    palette: () => themeRows,
+    palette: () => themeRows.map(row => ({ ...row, page: 'Change theme…' })),
   }),
   action({
     name: 'settings.section',

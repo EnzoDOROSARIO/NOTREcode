@@ -45,6 +45,8 @@ export const PaletteMessage = UiSchema.TaggedEnum({
   /** A tab chosen by a click, a typed prefix, or Backspace in an empty field (back to Everything). */
   ScopeChosen: { scope: Schema.String },
   PrefixesToggled: {},
+  /** A row that opens a nested page (`Change theme…`): its rows alone, under its title, with an empty field. */
+  PageOpened: { page: Schema.String, title: Schema.String },
   ScopesFound: { query: Schema.String, read: ScopesRead },
   ToolsLoaded: { tools: Schema.Array(PaletteTool) },
   ActionsLoaded: {},
@@ -239,6 +241,7 @@ const styles = {
     '&[data-state="done"]': { color: 'success-ink' },
   }),
   keys: css.class({ display: 'inline-flex', flex: 'none', gap: 0.5 }),
+  chevron: css.class({ flex: 'none', color: 'fg-subtle' }),
   key: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -387,6 +390,8 @@ const PaletteModel = Schema.Struct({
   scopedQuery: Schema.String,
   /** The `?` list of prefixes is open. */
   prefixes: Schema.Boolean,
+  /** The open nested page's title, while `scope` is one (`page:<action>`). */
+  pageTitle: Schema.String,
   loading: Schema.Boolean,
   error: Schema.String,
   /** What `tools.list` offered at this open: one generated row per exposed operation. */
@@ -464,6 +469,7 @@ export const PaletteNoDeps = PaletteDef.make({
       scoped: { scopes: [], rows: {}, error: '' },
       scopedQuery: '',
       prefixes: false,
+      pageTitle: '',
       loading: query.trim() !== '',
       error: $.props.error,
       tools: [],
@@ -498,6 +504,11 @@ export const PaletteNoDeps = PaletteDef.make({
     },
     ScopeChosen: ($, { scope }) => $.evolve({ scope, active: '', prefixes: false }).run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused())),
     PrefixesToggled: $ => $.evolve({ prefixes: !$.model.prefixes }),
+    PageOpened: ($, { page, title }) =>
+      $.evolve({ scope: page, pageTitle: title, query: '', active: '', prefixes: false }).run(
+        ReadScopes.make({ query: '', threadId: $.props.context.threadId }),
+        HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()),
+      ),
     Moved: ($, { key }) => $.evolve({ active: key }),
     // A row is the command it names (`ui-control/commands.ts`): the shell runs it through the page's controller, so a
     // row that opens an operation's form is `page.palette.tool` and this body remounts on the seed with the form.
@@ -512,7 +523,12 @@ export const PaletteNoDeps = PaletteDef.make({
         // A refusal the shell seeded stays until the person types; a scope that could not be read says so.
         error: read.error === '' ? $.model.error : read.error,
         scope:
-          $.model.scope === everything || $.model.scope === commandsOnly || read.scopes.some(scope => scope.id === $.model.scope) ? $.model.scope : everything,
+          $.model.scope === everything ||
+          $.model.scope === commandsOnly ||
+          $.model.scope.startsWith('page:') ||
+          read.scopes.some(scope => scope.id === $.model.scope)
+            ? $.model.scope
+            : everything,
       }),
     ToolsLoaded: ($, { tools }) => $.evolve({ tools }),
     ActionsLoaded: $ => {
@@ -559,9 +575,12 @@ export const PaletteNoDeps = PaletteDef.make({
     }
     // DSH's Ask DSH: the query becomes a new thread's first message, in its box for the person to send.
     const ask = PaletteMessage.Ran({ command: { id: 'page.thread.new', input: { draft: model.query.trim() } } })
+    /** A row runs its command, or opens its nested page (Linear's `Change theme…`). */
+    const chose = (row: BoundPaletteRow) =>
+      row.opens === undefined ? PaletteMessage.Ran({ command: row.command }) : PaletteMessage.PageOpened({ page: row.opens, title: row.label })
     const ranOf = (key: string) => {
-      const command = rows.find(row => row.key === key)?.command
-      return command === undefined ? undefined : PaletteMessage.Ran({ command })
+      const row = rows.find(candidate => candidate.key === key)
+      return row === undefined ? undefined : chose(row)
     }
 
     const apple = isApple()
@@ -606,13 +625,14 @@ export const PaletteNoDeps = PaletteDef.make({
         .attr('data-value', row.key)
         .attr('data-active', row.key === active ? 'true' : 'false')
         .attr('aria-selected', row.key === active ? 'true' : 'false')
-        .on('click', PaletteMessage.Ran({ command: row.command }))
+        .on('click', chose(row))
         .children(
           ...(row.state === undefined ? [] : [stateView(row.state)]),
           h.span
             .class(styles.lines)
             .children(labelView(row.label), ...(row.description === '' ? [] : [h.span.class(classes(styles.description, truncate)).children(row.description)])),
           ...keysView(row),
+          ...(row.opens === undefined ? [] : [h.span.class(styles.chevron).attr('aria-hidden', 'true').children('›')]),
         )
 
     /** Consecutive rows of one group under one heading, in the rows' own (keyboard) order. */
@@ -645,13 +665,19 @@ export const PaletteNoDeps = PaletteDef.make({
           ...(rows.length === 0 ? [h.p.attr('id', 'palette-empty').class(overlayStyles.empty).children(emptyText())] : []),
         )
 
+    const tabId = (id: string) => {
+      if (id === everything) return 'everything'
+      if (id === commandsOnly) return 'commands'
+      return id.startsWith('page:') ? 'page' : id.replace(/[^A-Za-z0-9_-]/gu, '-')
+    }
+
     /** DSH's tabs over the rows: Everything, then each scope a plugin contributes, in its rank order. */
     const tab = (id: string, title: string) =>
       h.button
         .key(`tab:${id}`)
         .attr('type', 'button')
         .attr('role', 'tab')
-        .attr('id', `palette-tab-${id === '' ? 'everything' : id === commandsOnly ? 'commands' : id.replace(/[^A-Za-z0-9_-]/gu, '-')}`)
+        .attr('id', `palette-tab-${tabId(id)}`)
         .attr('aria-selected', model.scope === id ? 'true' : 'false')
         .attr('aria-controls', 'palette-list')
         .class(styles.tab)
@@ -668,6 +694,7 @@ export const PaletteNoDeps = PaletteDef.make({
             tab(everything, 'Everything'),
             ...scopes.map(scope => tab(scope.id, scope.title)),
             ...(model.scope === commandsOnly ? [tab(commandsOnly, 'Commands')] : []),
+            ...(model.scope.startsWith('page:') ? [tab(model.scope, model.pageTitle)] : []),
           ),
         h.button
           .attr('type', 'button')

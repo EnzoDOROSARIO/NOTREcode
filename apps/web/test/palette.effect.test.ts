@@ -85,6 +85,7 @@ const restingRows = () =>
       scoped: { scopes: [], rows: {}, error: '' },
       scopedQuery: '',
       prefixes: false,
+      pageTitle: '',
       loading: false,
       error: '',
       tools: [notesAdd],
@@ -217,6 +218,25 @@ describe('the palette lists and runs', () => {
       const asked = PaletteEvents.Ran({ command: { id: 'page.thread.new', input: { draft: 'plan the palette' } } })
       s.keydown(input, 'Tab').emitted(asked)
       s.click(Locator.attr('id', 'palette-ask')).emitted(asked)
+    }),
+  )
+
+  it.effect('Change theme… opens its page instead of running, Enter runs a row there, and Backspace comes back', () =>
+    Effect.gen(function* () {
+      const s = yield* opened()
+      s.resolve(HtmlCommand.Focus, { found: true })
+      s.click(Locator.attr('data-value', 'action:theme.choose:page')).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('id', 'palette-tab-page')).toHaveAttribute('aria-selected', 'true')
+      s.expect(Locator.attr('id', 'palette-tab-page')).toHaveText('Change theme…')
+      s.expect(Locator.attr('data-value', 'action:thread.new')).toBeAbsent()
+      s.type(input, 'dark')
+      s.resolve(ReadScopes, found('dark'))
+      s.keydown(input, 'Enter').emitted(PaletteEvents.Ran({ command: { id: 'page.theme.choose', input: { mode: 'dark' } } }))
+      s.type(input, '')
+      s.resolve(ReadScopes, found(''))
+      s.keydown(input, 'Backspace').resolve(HtmlCommand.Focus, { found: true })
+      s.expect(Locator.attr('id', 'palette-tab-page')).toBeAbsent()
+      s.expect(Locator.attr('data-value', 'action:thread.new')).toExist()
     }),
   )
 

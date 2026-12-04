@@ -98,6 +98,8 @@ export interface PaletteRow {
   readonly group: string
   /** A scope row's state word (`working`, `failed`…), drawn as its mark; `''` for none. */
   readonly state?: string
+  /** The nested page this row opens instead of running (`page:<action>`), as Linear's `Change theme…`. */
+  readonly opens?: string
 }
 
 /** The palette's seed: opening it, or reseeding the open one. Its rows are `palette-rows.ts`, in the palette's own chunk. */

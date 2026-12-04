@@ -1,7 +1,7 @@
 import type { PaletteScope } from '@maocode/runtime-contracts/ui'
 import type { Schema } from 'effect'
 import { fuzzyRank } from '../fuzzy.ts'
-import type { PageActions, PaletteQuery, ShellAction } from '../shell-actions.ts'
+import type { PaletteEntry, PaletteQuery, ShellAction } from '../shell-actions.ts'
 import type { PaletteContext, PaletteRow } from './palette.ts'
 import type { ScopeRow } from './palette-scopes.ts'
 import type { PaletteTool } from './palette-tools.ts'
@@ -30,19 +30,43 @@ const wordsStart = (query: string, text: string) => {
  * only for a query whose every word starts one of its own ("dark", "theme", "profile"): a subsequence would offer
  * "Theme: follow the system" for most queries, and the resting list stays short.
  */
-const actionRows = (actions: ReadonlyArray<ShellAction>, query: PaletteQuery, queried: Readonly<Record<string, Schema.Json>>): ReadonlyArray<PaletteRow> =>
-  actions.flatMap(action =>
-    [...action.palette(query), ...(action.rows?.listed(query, queried[action.name]) ?? [])]
-      .filter(entry => entry.onQuery !== true || (query.query.trim() !== '' && wordsStart(query.query.trim(), `${entry.label} ${entry.keywords}`)))
-      .map(entry => ({
-        key: `action:${action.name}${entry.key === undefined ? '' : `:${entry.key}`}`,
-        label: entry.label,
-        description: entry.description ?? '',
-        keywords: entry.keywords,
-        action: { _tag: 'Page', name: action.name, input: entry.input },
-        group: entry.contextual === true ? groups.context : groups.actions,
-      })),
-  )
+const actionRows = (input: {
+  readonly actions: ReadonlyArray<ShellAction>
+  readonly query: PaletteQuery
+  readonly queried: Readonly<Record<string, Schema.Json>>
+  /** The nested page open (`page:<action>`): its action's rows alone, every one of them. */
+  readonly page?: string | undefined
+}): ReadonlyArray<PaletteRow> =>
+  input.actions.flatMap(action => {
+    const entries = [...action.palette(input.query), ...(action.rows?.listed(input.query, input.queried[action.name]) ?? [])]
+    const row = (entry: PaletteEntry<Schema.Json>, group: string): PaletteRow => ({
+      key: `action:${action.name}${entry.key === undefined ? '' : `:${entry.key}`}`,
+      label: entry.label,
+      description: entry.description ?? '',
+      keywords: entry.keywords,
+      action: { _tag: 'Page', name: action.name, input: entry.input },
+      group,
+    })
+    if (input.page !== undefined) return input.page === pageOf(action.name) ? entries.map(entry => row(entry, entry.page ?? action.title)) : []
+    const typed = input.query.query.trim()
+    const listed = entries
+      .filter(entry => entry.onQuery !== true || (typed !== '' && wordsStart(typed, `${entry.label} ${entry.keywords}`)))
+      .map(entry => row(entry, entry.contextual === true ? groups.context : groups.actions))
+    const nested = entries.find(entry => entry.page !== undefined)
+    // At rest, or for a query whose words start the page's own: a letter-by-letter match would list every page.
+    if (nested?.page === undefined || (typed !== '' && !wordsStart(typed, `${nested.page} ${nested.keywords}`))) return listed
+    const parent: PaletteRow = {
+      ...row(nested, groups.actions),
+      key: `action:${action.name}:page`,
+      label: nested.page,
+      description: '',
+      opens: pageOf(action.name),
+    }
+    return [parent, ...listed]
+  })
+
+/** The nested page of one action's rows. */
+const pageOf = (action: string) => `page:${action}`
 
 const readableWords = (id: string) => id.replace(/([a-z0-9])([A-Z])/gu, '$1 $2').replace(/[._-]+/gu, ' ')
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
@@ -142,11 +166,14 @@ export class PaletteRows {
     }
     const chosen = scoped.scopes.find(scope => scope.id === tab)
     if (chosen !== undefined) return listed(chosen, Number.POSITIVE_INFINITY)
-    const actions = fuzzyRank(
-      actionRows(input.actions ?? [], { ...input.context, query: input.query }, input.queried ?? {}),
-      query,
-      row => `${row.label} ${row.keywords}`,
-    )
+    const actionsOf = (page?: string) =>
+      fuzzyRank(
+        actionRows({ actions: input.actions ?? [], query: { ...input.context, query: input.query }, queried: input.queried ?? {}, page }),
+        query,
+        row => `${row.label} ${row.keywords}`,
+      )
+    if (tab.startsWith('page:')) return actionsOf(tab)
+    const actions = actionsOf()
     // Linear's contextual commands first: what the focused thread can do now leads, whatever the query ranks.
     const ordered = [...actions.filter(row => row.group === groups.context), ...actions.filter(row => row.group !== groups.context)]
     const tools = query === '' ? [] : rankTools(toolRows(input.tools ?? []), query, input.context.threadId !== '')

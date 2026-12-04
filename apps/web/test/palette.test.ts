@@ -56,7 +56,10 @@ describe('command palette rows', () => {
         ['Recent threads', 'scope:threads.threads:t2'],
         ['Actions', 'action:thread.new'],
         ['Actions', 'action:picker.open'],
+        ['Actions', 'action:picker.effort:page'],
         ['Actions', 'action:settings.open'],
+        ['Actions', 'action:thread.width:page'],
+        ['Actions', 'action:theme.choose:page'],
         ['Actions', 'action:thread.holds'],
         ['Actions', 'action:shortcuts.open'],
         ['Actions', 'action:island.discover'],
@@ -231,6 +234,29 @@ describe('command palette rows', () => {
       const keys = rowsOf({ query, context }).map(row => row.key)
       assert.deepStrictEqual(keys, [...new Set(keys)], query)
     }
+  })
+
+  it('keeps a family of rows behind one row that opens their page, as Linear nests Change theme…', () => {
+    const resting = rowsOf({ query: '', context })
+    const parent = resting.find(row => row.key === 'action:theme.choose:page')
+    assert.strictEqual(parent?.label, 'Change theme…')
+    assert.strictEqual(parent?.opens, 'page:theme.choose')
+    assert.notInclude(
+      resting.map(row => row.key),
+      'action:theme.choose:dark',
+    )
+    const page = rowsOf({ query: '', scope: 'page:theme.choose', context })
+    assert.include(
+      page.map(row => row.key),
+      'action:theme.choose:dark',
+    )
+    assert.isTrue(
+      page.every(row => row.group === 'Change theme…' && row.key.startsWith('action:theme.choose:') && row.opens === undefined),
+      'the page lists its own rows alone',
+    )
+    assert.deepStrictEqual(rowsOf({ query: 'dark', scope: 'page:theme.choose', context }).map(row => row.key)[0], 'action:theme.choose:dark')
+    // A query in Everything still finds a nested row directly, as Linear's search reaches into its pages.
+    assert.strictEqual(rowsOf({ query: 'dark', context }).map(row => row.key)[0], 'action:theme.choose:dark')
   })
 
   it('wraps the highlight through every row', () => {
