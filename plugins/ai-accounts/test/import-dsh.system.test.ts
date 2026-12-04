@@ -399,6 +399,32 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
       }),
     )
 
+    it.effect('a keyed DSH row whose key name this installation can resolve becomes an API-key account, on or off as in DSH', () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-keyed-' }))
+        yield* fs.makeDirectory(`${root}/dsh/plugins/ai-accounts`, { recursive: true })
+        yield* fs.writeFileString(
+          `${root}/dsh/plugins/ai-accounts/accounts.json`,
+          `{"accounts":[${[
+            row({ instanceId: 'opencode-go_mathias', kind: 'opencode-go', displayName: 'OpenCode Go Mathias', enabled: false, apiKeyEnv: 'MISTRAL_IMPORTED' }),
+            row({ instanceId: 'mistral_work', kind: 'mistral', displayName: 'Mistral', enabled: true, apiKeyEnv: 'MISTRAL_IMPORTED' }),
+            row({ instanceId: 'opencode-go-alex', kind: 'opencode-go', displayName: 'OpenCode Go Alex', enabled: true, apiKeyEnv: 'NOT_HELD_ANYWHERE' }),
+          ].join(',')}]}`,
+        )
+        const { kernel } = yield* accountsKernel({ plugins: [seams()] })
+        const applied = yield* kernel.invoke(accountsImportFrom, { source: 'dsh', from: `${root}/dsh`, apply: true })
+        const byId = byInstance(applied.rows)
+        assert.deepInclude(byId.get('opencode-go_mathias'), { action: 'secret', kind: 'api', target: 'secret:MISTRAL_IMPORTED', imported: true })
+        assert.deepInclude(byId.get('mistral_work'), { action: 'secret', kind: 'api', target: 'secret:MISTRAL_IMPORTED', imported: true })
+        assert.strictEqual(byId.get('opencode-go-alex')?.action, 'skipped')
+        assert.include(byId.get('opencode-go-alex')?.hint ?? '', 'mao secrets set NOT_HELD_ANYWHERE')
+        const accounts = new Map((yield* listedAccounts(kernel)).map(each => [each.account.id, each.account]))
+        assert.deepInclude(accounts.get('opencode-go_mathias'), { kind: 'api', provider: 'opencode-go', secret: 'secret:MISTRAL_IMPORTED', enabled: false })
+        assert.deepInclude(accounts.get('mistral_work'), { kind: 'api', provider: 'mistral', enabled: true })
+      }),
+    )
+
     it.effect('the import is one exposed tool: the agent tool, the MCP tool and `mao accounts import-from dsh`', () =>
       Effect.gen(function* () {
         const { kernel } = yield* fixture

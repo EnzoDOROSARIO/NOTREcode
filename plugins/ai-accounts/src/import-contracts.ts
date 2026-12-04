@@ -80,7 +80,7 @@ export const accountsImportFrom = defineOperation({
   id: 'accounts.importFrom',
   kind: 'mutation',
   description:
-    "Imports the AI accounts another harness already signed in, with no second sign-in: `source: dsh` reads DSH's account metadata (<DSH_HOME>/plugins/ai-accounts/accounts.json, bounded; keys, tokens and file contents are never read or shown) and previews, or with `apply` creates, one account per row through accounts.add, keeping the DSH id and pointing at the official CLI home DSH already uses (adopted, never owned or copied). Codex maps to its effective home (the shared one, a private shadow, or a DSH-managed one), Claude to its CLAUDE_CONFIG_DIR, Vibe to its VIBE_HOME; an OpenCode or Copilot home only when `homes` names one, and a keyed Mistral or Command Code row only when `secrets` binds an existing `secret:` alias. A person at this installation runs it: agents and remote callers are refused. Runs only when the user asked.",
+    "Imports the AI accounts another harness already signed in, with no second sign-in: `source: dsh` reads DSH's account metadata (<DSH_HOME>/plugins/ai-accounts/accounts.json, bounded; keys, tokens and file contents are never read or shown) and previews, or with `apply` creates, one account per row through accounts.add, keeping the DSH id and pointing at the official CLI home DSH already uses (adopted, never owned or copied). Codex maps to its effective home (the shared one, a private shadow, or a DSH-managed one), Claude to its CLAUDE_CONFIG_DIR, Vibe to its VIBE_HOME; a keyed OpenCode Go, Mistral or Command Code row becomes an API-key account on `secret:<the variable DSH names>` when maocode's secrets or the keys DSH saved hold that name (the key is resolved server-side at call time, never read here or copied); an OpenCode or Copilot CLI home only when `homes` names one. A person at this installation runs it: agents and remote callers are refused. Runs only when the user asked.",
   input: Schema.Struct({
     source: ImportSource.annotate({ description: 'The harness to import from: `dsh`.' }),
     from: Schema.optionalKey(Schema.NonEmptyString).annotate({
@@ -95,7 +95,7 @@ export const accountsImportFrom = defineOperation({
     }),
     secrets: Schema.optionalKey(Schema.Record(Schema.String, SecretRef)).annotate({
       description:
-        "A JSON object mapping a source row id to an existing `secret:ALIAS` in maocode's own store: what a keyed Mistral or Command Code row needs. The key the source holds is never read.",
+        "A JSON object mapping a source row id to an existing `secret:ALIAS` in maocode's own store: another alias for a keyed OpenCode Go, Mistral or Command Code row than the variable DSH names.",
     }),
   }),
   output: ImportResult,

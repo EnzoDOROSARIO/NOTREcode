@@ -106,15 +106,36 @@ const accountIdOf = (row: { readonly instanceId: string; readonly kind: string }
 /** A row's home once `~/` is expanded: a relative path (or `~user/`) is nobody's CLI home. */
 const usableHome = (value: string | null): string | null => (value === null || !value.startsWith('/') ? null : value)
 
-const providerOf = (dshKind: string) => (dshKind === 'commandcode' ? 'commandcode' : 'mistral')
+/** The models provider a keyed DSH kind pays: OpenCode Go's API (`opencode-go/*`), Command Code, or Mistral. */
+const providerOf = (dshKind: string) => (dshKind === 'commandcode' || dshKind === 'opencode-go' ? dshKind : 'mistral')
+
+const keyedKinds: ReadonlySet<string> = new Set(['opencode-go', 'mistral', 'commandcode'])
 
 /** The alias a keyed row's key would live under in maocode's own secret store, from the variable DSH named. */
 const aliasOf = (row: DshAccountRow) => (row.keyVariable ?? `${row.kind}_API_KEY`).replace(/[^A-Za-z0-9_]/gu, '_').toUpperCase()
 
 const loginSteps = (account: string, kind: string) => `mao accounts add --id ${account} --kind ${kind}, then mao accounts login ${account}`
 
-/** Where a row with no explicit mapping goes: the home DSH itself points its CLI at. */
-const placementFor = (row: DshAccountRow, account: string): Placement => {
+/**
+ * A keyed row binds `secret:<the variable DSH names>` when this installation resolves that name (maocode's own stores, or
+ * the keys DSH saved, read at call time): the key is never read here, only its name is checked.
+ */
+const keyedPlacement = (row: DshAccountRow, account: string, knownSecrets: ReadonlySet<string>): Placement => {
+  if (row.keyVariable !== null && knownSecrets.has(row.keyVariable))
+    return { _tag: 'secret', secret: `secret:${row.keyVariable}`, provider: providerOf(row.kind) }
+  const subscription =
+    row.kind === 'opencode-go'
+      ? ` Or use the OpenCode Go subscription through its official CLI: mao accounts add --id ${account} --kind opencode, then mao accounts login ${account}.`
+      : ''
+  return stayed(
+    `the ${row.kind} key DSH names (${row.keyVariable === null ? 'none' : `$${row.keyVariable}`}) is neither in maocode's secrets nor in the keys DSH saved`,
+    `Store it once: mao secrets set ${aliasOf(row)}, then re-run (or bind another alias: --secrets '{"${row.instanceId}":"secret:ALIAS"}').${subscription}`,
+  )
+}
+
+/** Where a row with no explicit mapping goes: the home DSH itself points its CLI at, or the key name it reads. */
+const placementFor = (row: DshAccountRow, account: string, knownSecrets: ReadonlySet<string>): Placement => {
+  if (keyedKinds.has(row.kind)) return keyedPlacement(row, account, knownSecrets)
   const home = usableHome(row.home)
   const shadow = usableHome(row.shadowHome)
   switch (row.kind) {
@@ -143,23 +164,10 @@ const placementFor = (row: DshAccountRow, account: string): Placement => {
             `Sign in once in a profile of its own: ${loginSteps(account, 'vibe')}.`,
           )
         : { _tag: 'home', kind: 'vibe', profileDir: home }
-    case 'opencode-go':
-      return stayed(
-        `DSH keys this OpenCode Go account with ${
-          row.keyVariable === null ? 'a key of its own' : `$${row.keyVariable}`
-        }, and a Go subscription is not a direct API key maocode may store: its opencode kind signs in through the official CLI`,
-        `mao accounts login runs the official CLI in the account's own XDG home: mao accounts add --id ${account} --kind opencode, then mao accounts login ${account}. If the row already has an official OpenCode home, attach it: --homes '{"${row.instanceId}":"/absolute/home"}'.`,
-      )
     case 'github-copilot':
       return stayed(
         'DSH signs this Copilot account in through its own plugin OAuth, which is not a Copilot CLI home to adopt',
         `mao accounts add --id ${account} --kind copilot, then mao accounts login ${account} signs it in through the official CLI; or attach an existing COPILOT_HOME: --homes '{"${row.instanceId}":"/absolute/home"}'.`,
-      )
-    case 'mistral':
-    case 'commandcode':
-      return stayed(
-        `DSH holds this key in ${row.keyVariable === null ? 'its own key store' : `$${row.keyVariable}`}, which maocode neither reads nor copies`,
-        `Store the key in maocode's own secret store and bind it: mao secrets set ${aliasOf(row)}, then re-run with --secrets '{"${row.instanceId}":"secret:${aliasOf(row)}"}'; or add it directly: mao accounts add --id ${account} --kind api --provider ${providerOf(row.kind)} --secret secret:${aliasOf(row)}.`,
       )
     default:
       return stayed(
@@ -191,14 +199,13 @@ const explicitFor = (options: {
   }
   const bound = options.secrets[options.row.instanceId]
   if (bound === undefined) return undefined
-  if (options.row.kind !== 'mistral' && options.row.kind !== 'commandcode')
+  if (!keyedKinds.has(options.row.kind))
     return stayed(
       `DSH account kind "${options.row.kind}" is a CLI sign-in, so a secret cannot stand for it`,
       `${loginSteps(options.account, options.row.kind)} uses its official CLI.`,
     )
   const alias = bound.slice('secret:'.length)
-  if (!options.knownSecrets.has(alias))
-    return stayed(`the secret alias ${alias} is not set on this installation`, `mao secrets set ${alias}, then re-run. maocode never reads the key DSH holds.`)
+  if (!options.knownSecrets.has(alias)) return stayed(`the secret alias ${alias} is not set on this installation`, `mao secrets set ${alias}, then re-run.`)
   return { _tag: 'secret', secret: bound, provider: providerOf(options.row.kind) }
 }
 
@@ -433,7 +440,8 @@ const place = (input: {
         ),
       )
     const chosen =
-      explicitFor({ row, account, homes: input.options.homes, secrets: input.options.secrets, knownSecrets: input.knownSecrets }) ?? placementFor(row, account)
+      explicitFor({ row, account, homes: input.options.homes, secrets: input.options.secrets, knownSecrets: input.knownSecrets }) ??
+      placementFor(row, account, input.knownSecrets)
     if (chosen._tag !== 'home') return yield* done(chosen)
     const attachedAs = input.takenHomes.get(chosen.profileDir)
     if (attachedAs !== undefined)
@@ -508,25 +516,24 @@ const dshHomeOf = Effect.fn('dsh accounts home')(function* (given: string | unde
 })
 
 /** `accounts.importFrom { source: 'dsh' }`: person-only, then the DSH home, then a preview or, with `apply`, the accounts. */
-export const importFromDsh = (input: {
+export const importFromDsh = Effect.fn('accounts import-from dsh')(function* (input: {
   readonly from?: string | undefined
   readonly apply?: boolean | undefined
   readonly homes?: Readonly<Record<string, string>> | undefined
   readonly secrets?: Readonly<Record<string, string>> | undefined
-}) =>
-  Effect.gen(function* () {
-    // Before the store is read and before any account changes: this names homes on this machine.
-    yield* personOnly
-    const dshHome = yield* dshHomeOf(input.from)
-    const userHome = Option.getOrNull(Option.filter(yield* variable('HOME'), each => each.trim().startsWith('/')))
-    return yield* importAccounts({
-      dshHome,
-      userHome: userHome === null ? null : userHome.trim(),
-      apply: input.apply === true,
-      homes: input.homes ?? {},
-      secrets: input.secrets ?? {},
-    })
+}) {
+  // Before the store is read and before any account changes: this names homes on this machine.
+  yield* personOnly
+  const dshHome = yield* dshHomeOf(input.from)
+  const userHome = Option.getOrNull(Option.filter(yield* variable('HOME'), each => each.trim().startsWith('/')))
+  return yield* importAccounts({
+    dshHome,
+    userHome: userHome === null ? null : userHome.trim(),
+    apply: input.apply === true,
+    homes: input.homes ?? {},
+    secrets: input.secrets ?? {},
   })
+})
 
 /** `mao accounts import-from dsh [--apply]`, the agent tool, the MCP tool and the palette row: one declaration. */
 export const importFromExposure: Exposure = {
