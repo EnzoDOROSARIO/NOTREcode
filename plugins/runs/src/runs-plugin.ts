@@ -71,6 +71,7 @@ import {
 import { runActivity } from './activity.ts'
 import { describe } from './run-control.ts'
 import { elsewhereChecked } from './elsewhere.ts'
+import { ownerCaller } from './owner-caller.ts'
 import type { ElsewhereProbeBudgets } from './elsewhere-probe.ts'
 import { runLeftovers } from './leftovers.ts'
 import { Housekeeping, type RunsRetention, type RunsStorageWarning } from './housekeeping.ts'
@@ -177,12 +178,14 @@ const conflict = (runId: string, state: RunSummary['state'], message: string) =>
 /**
  * Why a caller may not start a run of a kind. `Missing`: the kind declares a start operation the caller's grant lacks.
  * `Undeclared`: the plugin declared none, so a caller that reached this installation through a server is refused (fail
- * closed) until the kind says what it costs. `Unreadable`: the kind registry or the run could not be read, so the grant
- * could not be checked: refused too, never waved through.
+ * closed) until the kind says what it costs. `OwnerOnly`: the kind is the owner's alone and the caller is not the owner.
+ * `Unreadable`: the kind registry or the run could not be read, so the grant could not be checked: refused too, never
+ * waved through.
  */
 type StartRefusal =
   | { readonly _tag: 'Missing'; readonly startOperation: string }
   | { readonly _tag: 'Undeclared' }
+  | { readonly _tag: 'OwnerOnly' }
   | { readonly _tag: 'Unreadable'; readonly source: string; readonly cause: string }
 
 /** The denial text for a refusal: `what` names the run, kind or child the caller asked for. */
@@ -191,6 +194,11 @@ const startRefusalText = (what: string, refusal: StartRefusal) => {
     return {
       reason: `${what} could not be checked against this caller's grant: ${refusal.source} could not be read (${refusal.cause}); retry, and if it keeps failing run \`mao doctor\` on the installation`,
       hint: `Retry the call. If ${refusal.source} stays unreadable, run \`mao doctor\` on the installation and check the runs database under MAOCODE_HOME.`,
+    }
+  if (refusal._tag === 'OwnerOnly')
+    return {
+      reason: `${what} is owner-only: only the installation owner, at this machine or in the owner's own session, may start it; no grant, trigger, delegation or agent covers it: start it as the owner, with \`mao runs start\` on the installation or from the owner's web session`,
+      hint: 'Start it as the owner: `mao runs start` on the installation, or from the owner’s web session.',
     }
   return refusal._tag === 'Missing'
     ? {
@@ -1684,12 +1692,15 @@ export const runsPlugin = (options: RunsOptions = {}) => {
        * server starts a kind only when its grant covers that kind's declared start operation: `runs.start` (and
        * `runs.fork`, `runs.resume`, `runs.retry`, `runChild`) is not a blank cheque for the kinds that spend the owner's
        * model accounts or machines. A kind that declares none is refused (fail closed). A local caller carries no grant and
-       * is unrestricted.
+       * is unrestricted. An owner-only kind is refused to every caller but the owner, whatever its grant: a trigger, a
+       * delegation or an agent carries no grant yet is not the owner either.
        */
       const startRefusal = (kind: string) =>
         Effect.gen(function* () {
           const grant = yield* CallerGrant
-          if (grant === undefined) return undefined
+          const owner = yield* ownerCaller
+          // The person at the keyboard: nothing to check, so the fast path pays no lookup.
+          if (grant === undefined && owner) return undefined
           const kernel = yield* Kernel
           const listed = yield* Effect.result(kernel.invoke(runsKinds, {}))
           // Not every gated operation repeats this lookup in its implementation: an unreadable registry is a refusal.
@@ -1702,6 +1713,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           const entry = listed.success.find(candidate => candidate.kind === kind)
           // An unknown kind is the implementation's to report (`UnknownRunKind`), not a grant refusal.
           if (entry === undefined) return undefined
+          if (entry.ownerOnly === true && !owner) return { _tag: 'OwnerOnly' } as const
+          if (grant === undefined) return undefined
           // `null` is the explicit "any exposed caller may start this"; a missing declaration is refused, so a new kind
           // never becomes public by forgetting to say what it costs.
           if (entry.startOperation === null) return undefined
@@ -1715,9 +1728,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
        */
       const startRefusalOfRun = (runId: string) =>
         Effect.gen(function* () {
-          const grant = yield* CallerGrant
-          // A local caller carries no grant: no lookup at all, so the fast path pays nothing.
-          if (grant === undefined) return undefined
+          // The person at the keyboard: no lookup at all, so the fast path pays nothing.
+          if ((yield* CallerGrant) === undefined && (yield* ownerCaller)) return undefined
           const loaded = yield* Effect.result(journal.loadRun(runId))
           if (loaded._tag === 'Failure')
             return { kind: undefined, refusal: { _tag: 'Unreadable', source: `run ${runId}`, cause: loaded.failure.message } } as const

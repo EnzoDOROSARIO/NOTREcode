@@ -10,6 +10,7 @@ interface KindInfoFields {
   compensateOn?: ReadonlyArray<'failed' | 'cancelled'>
   timeoutMillis?: number
   startOperation?: string | null
+  ownerOnly?: boolean
 }
 
 /** The `runs.kinds` entry of a kind: only the fields it set, so an absent timeout stays absent. */
@@ -19,11 +20,13 @@ const kindInfo = (definition: {
   readonly compensateOn?: ReadonlyArray<'failed' | 'cancelled'>
   readonly timeout?: Duration.Input
   readonly startOperation?: string | null
+  readonly ownerOnly?: boolean
 }): typeof RunKindInfo.Type => {
   const info: KindInfoFields = { kind: definition.kind, description: definition.description }
   if (definition.compensateOn !== undefined) info.compensateOn = [...definition.compensateOn]
   if (definition.timeout !== undefined) info.timeoutMillis = Duration.toMillis(Duration.fromInputUnsafe(definition.timeout))
   if (definition.startOperation !== undefined) info.startOperation = definition.startOperation
+  if (definition.ownerOnly === true) info.ownerOnly = true
   return info
 }
 
@@ -52,6 +55,12 @@ export const runKind = <I, O, E>(definition: {
    * person at the keyboard) carries no grant and can start anything.
    */
   readonly startOperation?: string | null
+  /**
+   * Only the installation owner may start, re-drive or spawn this kind: the person at this keyboard or the owner's own
+   * session. No grant covers it, so a paired device, a token, an agent, a trigger or a delegation is refused even when
+   * granted `runs.start` and the start operation.
+   */
+  readonly ownerOnly?: boolean
   /** Default run timeout; `runs.start { timeoutMillis }` overrides it. A run past it is cancelled. */
   readonly timeout?: Duration.Input
   readonly run: (input: I) => Effect.Effect<O, E, RunScope | Kernel>

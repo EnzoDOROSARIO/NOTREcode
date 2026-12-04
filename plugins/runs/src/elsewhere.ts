@@ -1,7 +1,8 @@
-import { CallerGrant, CallerOwner, CallerSession, CurrentInvocation, Kernel } from '@maocode/kernel'
+import { Kernel } from '@maocode/kernel'
 import { Clock, Effect, Schema } from 'effect'
 import { ElsewhereCacheRow, type ElsewhereProbes, type ElsewhereReport, RunState } from './contracts.ts'
 import { type ElsewhereProbeBudgets, scheduleElsewhereProbes, shareProbeJob } from './elsewhere-probe.ts'
+import { ownerCaller } from './owner-caller.ts'
 
 /**
  * One read of an operation another plugin serves, by id: a plugin this installation leaves off, a server that does
@@ -44,23 +45,6 @@ const workers = read('fleet.workers', {}, Workers)
 
 /** The threads this installation already holds, as the federation cache answers them. Never a peer call. */
 const cache = read('federation.remoteThreads.cached', {}, Schema.Array(ElsewhereCacheRow))
-
-/**
- * Whether this caller may read this installation's own inventory and spend a credential it stores: the person at this
- * keyboard, or the owner's own credential as a server knows it. A transport caller that carries a grant or a live
- * session is a paired device, an agent or a guest; a participant acting for another installation, or on someone's
- * behalf, is a delegation. Neither borrows the owner's `harness.peers` answer or its paired-server token. What a caller
- * holds under its own grant — the shares the cache names, and a check signed as itself — is not the owner's to lend, so
- * that stays readable.
- */
-const ownerCaller: Effect.Effect<boolean> = Effect.gen(function* () {
-  if (yield* CallerOwner) return true
-  if ((yield* CallerGrant) !== undefined) return false
-  if ((yield* CallerSession) !== undefined) return false
-  const { participant } = yield* CurrentInvocation
-  if (participant.installation !== undefined || participant.onBehalfOf !== undefined) return false
-  return participant.kind === 'human'
-})
 
 /** The threads a check may dial: D16's signed targets, one per thread this installation holds a live grant on. */
 const probeTargets = read('federation.remoteThreads.cached', { probeTargets: true }, Schema.Array(ElsewhereCacheRow))

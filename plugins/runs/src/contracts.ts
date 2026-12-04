@@ -339,6 +339,8 @@ export const RunKindInfo = Schema.Struct({
    * to say what it costs.
    */
   startOperation: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** `true`: only the installation owner starts, resumes, retries or spawns this kind; no grant covers it. */
+  ownerOnly: Schema.optionalKey(Schema.Boolean),
 })
 
 export const runsKinds = defineOperation({
