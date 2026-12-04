@@ -197,8 +197,10 @@ const isOn = (plugin: string | undefined, enabled: ReadonlyArray<string> | undef
   plugin === undefined || enabled === undefined || enabled.includes(plugin)
 
 /**
- * Every section Settings can list now: the shell's own, the built-in islands and each plugin's `SettingsSection`
- * while its plugin is on, then a settings form for each plugin with settings and no section of its own.
+ * Every section Settings can list now: the shell's own, the built-in islands while their plugin is on, each registered
+ * `SettingsSection`, then a settings form for each plugin with settings and no section of its own. A registered section
+ * is not checked against `plugins.list`: the registry drops it with its plugin's generation, and a nested plugin such
+ * as `web-push` (inside `inbox`) contributes one without being listed there.
  */
 const allSections = (registry: ShellRegistry, index: SettingsIndex, enabled: ReadonlyArray<string> | undefined): ReadonlyArray<SettingsSection> => {
   const builtIn = islands.flatMap(entry => {
@@ -218,8 +220,7 @@ const allSections = (registry: ShellRegistry, index: SettingsIndex, enabled: Rea
   })
   const contributed = [...registry.settingsSections()]
     .sort((left, right) => (left.rank ?? 0) - (right.rank ?? 0))
-    .flatMap(section => {
-      if (!isOn(section.plugin, enabled)) return []
+    .map(section => {
       const listed: SettingsSection = {
         value: `plugin:${section.id}`,
         label: section.title,
@@ -230,7 +231,7 @@ const allSections = (registry: ShellRegistry, index: SettingsIndex, enabled: Rea
         keywords: `${section.keywords ?? ''} ${section.plugin ?? ''}`,
         description: section.description ?? '',
       }
-      return [listed]
+      return listed
     })
   const listed = [...shellSections, ...builtIn, ...contributed]
   return [...listed, ...SettingsGroups.generic(listed, index, enabled).map(section => ({ ...section, icon: iconMasks.wrench }))]
@@ -502,4 +503,5 @@ export class SettingsSectionsPart {
   static readonly init = init
   static readonly update = update
   static readonly view = view
+  static readonly sections = allSections
 }
