@@ -387,8 +387,9 @@ export const settingsTab = (page: Page, name: string) =>
   Effect.promise(async () => {
     const dialog = page.getByRole('dialog')
     // A phone shows the list and the section one at a time: Back returns to the list before the next section is chosen.
-    const back = dialog.locator('#settings-section-back')
-    if (await back.isVisible()) await back.click()
+    // The pushed state says so, not a glance at Back: a section on the shared panel page (ed2b57d75) redraws its Back
+    // row as it loads, and a glance in that moment skipped it and waited on a list row behind the section.
+    if ((await dialog.locator('#settings-sections-island[data-pushed="true"]').count()) > 0) await dialog.locator('#settings-section-back').click()
     // The list grows as each plugin island and plugin section arrives: click once the row is drawn, not before.
     const row = dialog.getByRole('tab', { name, exact: true })
     await row.waitFor({ state: 'visible', timeout: 30_000 })

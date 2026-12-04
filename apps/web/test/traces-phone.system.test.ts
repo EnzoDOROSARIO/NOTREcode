@@ -138,8 +138,14 @@ describe('web: traces on a phone', () => {
           for (const viewport of [phoneDark, desktop] as const) {
             const other = yield* open(viewport)
             yield* Effect.promise(() => other.goto(`${origin}/?settings=traces&trace=${encodeURIComponent(traced)}`))
-            // A phone lands on the section list with Traces picked: the section itself opens on a tap.
-            yield* settingsTab(other, 'Traces')
+            // A link opens Settings before the page has read `web.settingsOpensIn`, so it lands in the Settings tab, the
+            // default since fa6801be4, not the dialog this session asks for later. A phone lands on the section list: the
+            // section itself opens on a tap of its row.
+            yield* Effect.promise(async () => {
+              const row = other.locator('#settings-sections-island').getByRole('tab', { name: 'Traces', exact: true })
+              await row.waitFor({ state: 'visible', timeout: 30_000 })
+              await row.click()
+            })
             yield* seeAttached(other, '#trace-spans')
             yield* paths.shoot(other, `traces/tree-${viewport.name}-03-open.png`)
             yield* Effect.promise(() => other.close())
