@@ -21,11 +21,7 @@ export const portalsBuiltin = (): BuiltinPlugin =>
       'A thread’s local dev server, opened as a portal for everyone who may read the thread: localhost only, an expiry, a revoke and an audit trail.',
     enabledByDefault: false,
     config: PortalsOptions,
-    manifest: {
-      name: 'Portals',
-      requires: { plugins: ['threads'] },
-      capabilities: { operations: ['portals.*'], permissions: ['net'] },
-    },
+    manifest: { area: 'general', name: 'Portals', requires: { plugins: ['threads'] }, capabilities: { operations: ['portals.*'], permissions: ['net'] } },
     // Imported only when the entry is enabled, so a boot that leaves it off never evaluates the plugin.
     load: async config => {
       const { portalsPlugin } = await loadPlugin('@maocode/portals')

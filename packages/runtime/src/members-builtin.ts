@@ -19,6 +19,7 @@ export const membersBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: MembersOptions,
     manifest: {
+      area: 'general',
       name: 'Members',
       requires: { plugins: ['threads'] },
       capabilities: { operations: ['orgs.*', 'members.*', 'threads.access', 'threads.share', 'threads.unshare'] },

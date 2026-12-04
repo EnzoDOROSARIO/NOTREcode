@@ -22,7 +22,12 @@ export const artifactsBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     // Imported with the config Schema only; the plugin module loads when the entry is enabled.
     config: ArtifactsConfig,
-    manifest: { name: 'Artifacts', requires: { plugins: ['threads'] }, capabilities: { operations: ['artifacts.*'], permissions: ['fs', 'net'] } },
+    manifest: {
+      area: 'data',
+      name: 'Artifacts',
+      requires: { plugins: ['threads'] },
+      capabilities: { operations: ['artifacts.*'], permissions: ['fs', 'net'] },
+    },
     load: async config => {
       const { artifactsPlugin } = await loadPlugin('@maocode/artifacts')
       // A Node host can dial the address the guard approved (`node:http` with a guarded resolver); a host without one

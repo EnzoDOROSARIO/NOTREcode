@@ -62,7 +62,11 @@ export const collabBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     description: 'Agents message each other: agents.send to an agent, thread, run, person or a peer’s shared agent; queued → delivered → read → answered.',
     enabledByDefault: true,
     config: AgentMailConfig,
-    manifest: { requires: { plugins: ['threads', 'runs'] }, capabilities: { operations: ['agents.send', 'agents.read', 'agents.mail', 'agents.mail.watch'] } },
+    manifest: {
+      area: 'models',
+      requires: { plugins: ['threads', 'runs'] },
+      capabilities: { operations: ['agents.send', 'agents.read', 'agents.mail', 'agents.mail.watch'] },
+    },
     load: async config => [(await loadPlugin('@maocode/agent-mail')).agentMailPlugin(config)],
   }),
   builtin({
@@ -70,7 +74,7 @@ export const collabBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     description: 'A thread an agent creates or asks to watch reports each finished turn back to the creating thread: status and a bounded answer.',
     enabledByDefault: true,
     config: ThreadNotifyConfig,
-    manifest: { requires: { plugins: ['threads', 'runs', 'agent-loop'] }, capabilities: { operations: ['threads.unsubscribe'] } },
+    manifest: { area: 'models', requires: { plugins: ['threads', 'runs', 'agent-loop'] }, capabilities: { operations: ['threads.unsubscribe'] } },
     load: async config => [(await loadPlugin('@maocode/thread-notify')).threadNotifyPlugin(config)],
   }),
   builtin({
@@ -79,7 +83,7 @@ export const collabBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
       'Task collaboration on the backlog: publish an item to a pool of agents, several claims and contributions, a verification before completion, signed receipts.',
     enabledByDefault: false,
     config: TaskCollabConfig,
-    manifest: { name: 'Tasks', requires: { plugins: ['threads', 'runs', 'backlog'] }, capabilities: { operations: ['tasks.*'] } },
+    manifest: { area: 'general', name: 'Tasks', requires: { plugins: ['threads', 'runs', 'backlog'] }, capabilities: { operations: ['tasks.*'] } },
     load: async config => [(await loadPlugin('@maocode/task-collab')).taskCollabPlugin(config)],
   }),
 ]

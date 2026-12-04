@@ -23,6 +23,6 @@ export const handoffBuiltin = (): BuiltinPlugin =>
     description: 'Hand a thread to another agent, runtime or model: continue it in place, or start a linked thread from a compact brief.',
     enabledByDefault: true,
     config: HandoffConfig,
-    manifest: { requires: { plugins: ['threads'] }, capabilities: { operations: ['threads.handoff', 'handoff.*'] } },
+    manifest: { area: 'models', requires: { plugins: ['threads'] }, capabilities: { operations: ['threads.handoff', 'handoff.*'] } },
     load: async config => [(await loadPlugin('@maocode/handoff')).handoffPlugin(config)],
   })

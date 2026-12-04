@@ -49,6 +49,6 @@ export const advisorBuiltin = (): BuiltinPlugin =>
     description: 'Ask a second model for a review or an opinion on a thread: it reads a bounded excerpt and answers in text.',
     enabledByDefault: false,
     config: AdvisorConfig,
-    manifest: { requires: { plugins: ['threads'] }, capabilities: { operations: ['advisor.*'] } },
+    manifest: { area: 'models', requires: { plugins: ['threads'] }, capabilities: { operations: ['advisor.*'] } },
     load: async config => [(await loadPlugin('@maocode/advisor')).advisorPlugin(config)],
   })

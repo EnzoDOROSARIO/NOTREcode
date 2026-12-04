@@ -15,6 +15,7 @@ export const evalsBuiltin = {
   config: EvalsOptions,
   manifest: {
     name: 'Evals',
+    area: 'advanced' as const,
     requires: { plugins: ['models'] },
     capabilities: { operations: ['evals.tasks', 'evals.estimate', 'evals.run', 'evals.results'] },
   },

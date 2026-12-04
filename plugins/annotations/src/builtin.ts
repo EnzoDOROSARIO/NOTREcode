@@ -13,11 +13,7 @@ export const annotationsBuiltin = {
   description: 'Select a passage of a thread, comment on it, and send the quote with your next message.',
   enabledByDefault: true,
   config: AnnotationsOptions,
-  manifest: {
-    name: 'Annotations',
-    requires: { plugins: ['threads'] },
-    capabilities: { operations: ['annotations.*'] },
-  },
+  manifest: { area: 'general' as const, name: 'Annotations', requires: { plugins: ['threads'] }, capabilities: { operations: ['annotations.*'] } },
   // The plugin stays lazily imported: a boot never evaluates it until the entry is enabled.
   load: async () => {
     const { annotationsPlugin } = await import('./index.ts')

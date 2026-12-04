@@ -1,5 +1,6 @@
 import { contribute, defineOperation, whenLoaded } from '@maocode/kernel'
 import { Effect, Schema } from 'effect'
+import { SettingsCategory } from './settings-category.ts'
 
 /**
  * The UI plugins contribute, as data any client reads: the named slots and panel kinds (`ui.contributions`), where a
@@ -403,7 +404,7 @@ export const UiContribution = Schema.Union([
     id: Schema.NonEmptyString,
     title: Schema.NonEmptyString,
     group: Schema.Literals(['harness', 'plugins']),
-    category: Schema.optionalKey(Schema.Literals(['general', 'models', 'data', 'advanced'])),
+    category: Schema.optionalKey(SettingsCategory),
     icon: Schema.optionalKey(Schema.String),
     keywords: Schema.optionalKey(Schema.String),
     description: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(160))),

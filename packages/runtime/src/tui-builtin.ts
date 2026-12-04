@@ -14,9 +14,6 @@ export const tuiBuiltin = (): BuiltinPlugin =>
       'Terminal channel: a running `mao tui` pairs itself, and an agent drives its screens, threads, composer and palette actions through the terminal’s own registry.',
     enabledByDefault: true,
     config: TuiMcpOptions,
-    manifest: {
-      name: 'Terminal channel',
-      capabilities: { operations: ['tui.*'] },
-    },
+    manifest: { area: 'general', name: 'Terminal channel', capabilities: { operations: ['tui.*'] } },
     load: async config => [(await loadPlugin('@maocode/tui-mcp')).makeTuiMcpPlugin(config)],
   })

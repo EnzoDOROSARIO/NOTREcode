@@ -16,11 +16,7 @@ export const cacheBuiltin = (): BuiltinPlugin =>
     description: 'A shared result cache on this installation: cache.get/put/delete/stats, served as Turborepo /v8/artifacts for the fleet.',
     enabledByDefault: false,
     config: CacheConfig,
-    manifest: {
-      name: 'Result cache',
-      requires: { plugins: [] },
-      capabilities: { operations: ['cache.*'] },
-    },
+    manifest: { area: 'data', name: 'Result cache', requires: { plugins: [] }, capabilities: { operations: ['cache.*'] } },
     // Imported only when the entry is enabled, so a boot that leaves it off never evaluates the plugin.
     load: async config => [(await loadPlugin('@maocode/cache')).cachePlugin(config)],
   })

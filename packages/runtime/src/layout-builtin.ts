@@ -32,6 +32,6 @@ export const layoutBuiltin = (): BuiltinPlugin =>
     description: 'Dockable panel layouts per device and named presets, and the UI contributions (panel kinds, slot items) plugins declare.',
     enabledByDefault: true,
     config: Schema.Struct({}),
-    manifest: { name: 'Docklayout', capabilities: { operations: ['docklayout.*', 'ui.*'], permissions: [] } },
+    manifest: { area: 'general', name: 'Docklayout', capabilities: { operations: ['docklayout.*', 'ui.*'], permissions: [] } },
     load: async () => [(await import('@maocode/docklayout/plugin')).layoutPlugin({ uiRoots: builtinUiRoots() })],
   })

@@ -1,3 +1,4 @@
+import { SettingsCategory } from '@maocode/runtime-contracts/settings-category'
 import { Schema } from 'effect'
 import { makePanelChannels } from '../effect-ui/panel-channel.ts'
 import { SettingsOrigin } from '../url-state.ts'
@@ -12,7 +13,7 @@ export const SettingsSectionsFacts = Schema.Struct({
     Schema.Struct({
       title: Schema.String,
       /** The heading's category: its rows' icons take the category's tone (DSH's settings column). */
-      category: Schema.Literals(['general', 'models', 'data', 'advanced', 'plugins']),
+      category: SettingsCategory,
       sections: Schema.Array(
         Schema.Struct({
           value: Schema.String,

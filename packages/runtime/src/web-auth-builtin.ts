@@ -22,6 +22,7 @@ export const webAuthBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: WebAuthOptions,
     manifest: {
+      area: 'general',
       name: 'Web sign-in',
       capabilities: {
         operations: [

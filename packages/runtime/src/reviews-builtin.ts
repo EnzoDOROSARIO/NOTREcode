@@ -16,10 +16,7 @@ export const reviewsBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: ReviewsSettings,
     threadSettings: ['mode'],
-    manifest: {
-      requires: { plugins: ['threads', 'runs'] },
-      capabilities: { operations: ['reviews.*', 'envelopes.*'] },
-    },
+    manifest: { area: 'models', requires: { plugins: ['threads', 'runs'] }, capabilities: { operations: ['reviews.*', 'envelopes.*'] } },
     load: async config => {
       const { envelopesPlugin, reviewsPlugin } = await loadPlugin('@maocode/reviews')
       return [

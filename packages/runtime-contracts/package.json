@@ -22,6 +22,7 @@
     "./secrets": "./src/secrets.ts",
     "./servers": "./src/servers.ts",
     "./settings": "./src/settings.ts",
+    "./settings-category": "./src/settings-category.ts",
     "./shared-server": "./src/shared-server.ts",
     "./tokens": "./src/tokens.ts",
     "./text": "./src/text.ts",

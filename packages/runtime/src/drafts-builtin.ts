@@ -17,10 +17,7 @@ export const draftsBuiltin = (): BuiltinPlugin =>
     description: 'Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed per draft.',
     enabledByDefault: true,
     config: DraftsOptions,
-    manifest: {
-      name: 'Drafts',
-      capabilities: { operations: ['drafts.*'] },
-    },
+    manifest: { area: 'general', name: 'Drafts', capabilities: { operations: ['drafts.*'] } },
     // Imported lazily: a boot with drafts off never evaluates the plugin, and a boot that loads it never evaluates Yjs.
     load: async config => [(await loadPlugin('@maocode/drafts')).makeDraftsPlugin(config)],
   })

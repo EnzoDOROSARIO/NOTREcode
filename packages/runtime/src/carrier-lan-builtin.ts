@@ -8,9 +8,6 @@ export const carrierLanBuiltin = (): BuiltinPlugin =>
     description: 'Try a direct TCP connection on the local network for code pairing, with the same encrypted channel and relay fallback.',
     enabledByDefault: false,
     config: LanOptions,
-    manifest: {
-      name: 'LAN carrier',
-      capabilities: { operations: [], permissions: ['net'] },
-    },
+    manifest: { area: 'advanced', name: 'LAN carrier', capabilities: { operations: [], permissions: ['net'] } },
     load: async config => [(await loadPlugin('@maocode/carrier-lan')).carrierLanPlugin(config)],
   })

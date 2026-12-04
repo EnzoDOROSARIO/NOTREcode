@@ -12,6 +12,7 @@ export const tweetContextBuiltin = {
   enabledByDefault: false,
   config: TweetContextConfig,
   manifest: {
+    area: 'general' as const,
     name: 'Tweet context',
     requires: { plugins: ['artifacts'] },
     capabilities: { operations: ['tweets.*', 'animations.*'], permissions: ['net', 'process', 'fs'] as const, access: { net: true } },

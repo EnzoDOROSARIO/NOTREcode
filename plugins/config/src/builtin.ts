@@ -25,6 +25,7 @@ export const withConfigBuiltin = (
     enabledByDefault: options.enabledByDefault ?? true,
     config: ConfigPluginSettings,
     manifest: {
+      area: 'general',
       name: 'Settings and profiles',
       capabilities: { operations: ['config.*', 'profiles.*'] },
       onboarding: [

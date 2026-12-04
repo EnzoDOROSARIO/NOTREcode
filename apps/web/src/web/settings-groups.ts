@@ -1,4 +1,5 @@
 import { Layouts, type Layout } from '@maocode/docklayout/tree'
+import { SettingsCategory, settingsCategoryTitles } from '@maocode/runtime-contracts/settings-category'
 
 /**
  * Settings' section list, as data a unit test pins without a page (DSH's settings shell, VS Code's settings search):
@@ -6,17 +7,7 @@ import { Layouts, type Layout } from '@maocode/docklayout/tree'
  * words and every setting's key and description, and the Modified filter.
  */
 
-/** The headings, in the order the list draws them. */
-const categoryOrder = ['general', 'models', 'data', 'advanced', 'plugins'] as const
-export type SettingsCategory = (typeof categoryOrder)[number]
-
-const categoryTitles = {
-  general: 'General',
-  models: 'Agents & models',
-  data: 'Data',
-  advanced: 'Advanced',
-  plugins: 'Plugins',
-} satisfies Record<SettingsCategory, string>
+export type { SettingsCategory }
 
 /** A section as the list needs it. `plugin` is the plugin whose settings it covers (`''`: none). */
 export interface SettingsSection {
@@ -147,9 +138,9 @@ const counts = (sections: ReadonlyArray<SettingsSection>) => ({
 
 /** The sections under their headings, in the fixed heading order; an empty heading is left out. */
 const group = (sections: ReadonlyArray<SettingsSection>): ReadonlyArray<SettingsSectionGroup> =>
-  categoryOrder.flatMap(category => {
+  SettingsCategory.literals.flatMap(category => {
     const grouped = sections.filter(section => section.category === category)
-    return grouped.length === 0 ? [] : [{ title: categoryTitles[category], category, sections: grouped }]
+    return grouped.length === 0 ? [] : [{ title: settingsCategoryTitles[category], category, sections: grouped }]
   })
 
 /** A search or the Modified filter is on: the page shows the matching settings rather than one section. */

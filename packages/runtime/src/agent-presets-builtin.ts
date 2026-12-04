@@ -17,6 +17,6 @@ export const agentPresetsBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: AgentPresetsOptions,
     threadSettings: ['preset'],
-    manifest: { name: 'Agent presets', capabilities: { operations: ['agentPresets.*'] } },
+    manifest: { area: 'models', name: 'Agent presets', capabilities: { operations: ['agentPresets.*'] } },
     load: async config => [(await loadPlugin('@maocode/agent-presets')).agentPresetsPlugin(config)],
   })

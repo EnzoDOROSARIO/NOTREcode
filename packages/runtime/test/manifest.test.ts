@@ -1,5 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Cause, Exit, Schema } from 'effect'
+import { SettingsCategory } from '@maocode/runtime-contracts/settings-category'
+import { builtinPlugins } from '../src/builtins.ts'
 import { PluginManifest, requiredPlugins } from '../src/manifest.ts'
 
 const decode = (value: Schema.Json) => Schema.decodeUnknownExit(PluginManifest)(value, { onExcessProperty: 'error', errors: 'all' })
@@ -134,5 +136,38 @@ describe('PluginManifest command and screen declarations', () => {
     assert.isUndefined(plain.value.cli?.[0]?.remote, 'omitted: it reaches a server')
     assert.isTrue(Exit.isFailure(decode({ id: 'config', cli: [{ ...budgetCommand, remote: { localOnly: '' } }] })))
     assert.isTrue(Exit.isFailure(decode({ id: 'config', cli: [{ ...budgetCommand, remote: { local: 'typo' } }] })))
+  })
+})
+
+describe('PluginManifest presentation: area, icon, screenshots, core', () => {
+  it('accepts an area from the Settings headings, an icon name, declared screenshots and core', () => {
+    const exit = decode({
+      id: 'budgets',
+      area: 'advanced',
+      icon: 'gauge',
+      core: false,
+      screenshots: [
+        { file: 'artifacts/budgets-desktop-1.png', caption: 'Budgets at 80 %', surface: 'desktop' },
+        { file: 'artifacts/budgets-phone-1.png', caption: 'On a phone', surface: 'phone' },
+      ],
+    })
+    assert.isTrue(Exit.isSuccess(exit), Exit.isFailure(exit) ? Cause.pretty(exit.cause) : '')
+  })
+
+  it('rejects an area that is not a Settings heading', () => {
+    assert.include(failureMessage({ id: 'g', area: 'conversation' }), 'general')
+  })
+
+  it('rejects a screenshot outside the package or not an image, naming the rule', () => {
+    assert.include(failureMessage({ id: 'g', screenshots: [{ file: '../secrets.png', caption: 'x', surface: 'desktop' }] }), 'relative image path')
+    assert.include(failureMessage({ id: 'g', screenshots: [{ file: '/etc/passwd.png', caption: 'x', surface: 'desktop' }] }), 'relative image path')
+    assert.include(failureMessage({ id: 'g', screenshots: [{ file: 'artifacts/notes.txt', caption: 'x', surface: 'desktop' }] }), 'relative image path')
+  })
+})
+
+describe('built-in areas', () => {
+  it('every built-in declares the Settings heading it sits under (dshfiles bundle-categories)', () => {
+    const missing = builtinPlugins.filter(entry => entry.manifest?.area === undefined).map(entry => entry.id)
+    assert.deepStrictEqual(missing, [], `give each of these a manifest area (${SettingsCategory.literals.join(', ')})`)
   })
 })

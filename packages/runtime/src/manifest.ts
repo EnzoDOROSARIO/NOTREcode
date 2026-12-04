@@ -1,3 +1,4 @@
+import { SettingsCategory } from '@maocode/runtime-contracts/settings-category'
 import { Schema } from 'effect'
 import { PluginPlacement } from './schemas.ts'
 import { isVersionRange } from './version-range.ts'
@@ -166,6 +167,21 @@ const PluginTuiScreen = Schema.Struct({
   operations: OperationIds,
 })
 
+/** A screenshot file inside the plugin's package: a relative path to a PNG, WebP or JPEG, never `..` or absolute. */
+const ScreenshotFile = Schema.String.check(
+  Schema.isPattern(/^(?!.*(?:^|\/)\.\.?(?:\/|$))[a-zA-Z0-9_-][a-zA-Z0-9_./-]*\.(?:png|webp|jpe?g)$/u, {
+    message: 'a screenshot is a relative image path inside the plugin package (artifacts/name-desktop-1.png), never ../ or absolute',
+  }),
+)
+
+/** One screenshot the Plugins page shows, in declared order, served by `plugins.asset`. */
+export const PluginScreenshot = Schema.Struct({
+  file: ScreenshotFile,
+  caption: Schema.NonEmptyString,
+  surface: Schema.Literals(['desktop', 'phone']),
+})
+export type PluginScreenshot = typeof PluginScreenshot.Type
+
 /**
  * What a plugin says about itself. Built-ins carry it as data (`builtin({ manifest })`); an installed plugin ships it
  * as `maocode.plugin.json` (or the `maocode` field of its `package.json`); a hot plugin file may export `manifest`.
@@ -175,6 +191,15 @@ export const PluginManifest = Schema.Struct({
   name: Schema.optionalKey(Schema.String),
   description: Schema.optionalKey(Schema.String),
   version: Schema.optionalKey(Schema.String),
+  /** The Settings heading the Plugins page lists it under; built-ins must declare one (`manifest.test.ts`). */
+  area: Schema.optionalKey(SettingsCategory),
+  /** A design-system icon name; omitted, the page draws its area's glyph. */
+  icon: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/u, { message: 'an icon is a design-system icon name: lower-case letters, digits and "-"' })),
+  ),
+  screenshots: Schema.optionalKey(Schema.Array(PluginScreenshot)),
+  /** `true`: maocode cannot run without it, so it cannot be turned off (the plugin manager). */
+  core: Schema.optionalKey(Schema.Boolean),
   /** The plugin module, relative to the manifest: its default export is a `definePlugin(...)` plugin. */
   entry: Schema.optionalKey(Schema.NonEmptyString),
   /**

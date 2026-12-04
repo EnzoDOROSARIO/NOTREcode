@@ -101,7 +101,11 @@ const triggersBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
       'Wake anything on anything: triggers (source + filter + action) over timers, runs, threads, processes, tests, events, webhooks, polls and scripts; wake.me.',
     enabledByDefault: true,
     config: TriggersConfig,
-    manifest: { requires: { plugins: ['threads', 'runs'] }, capabilities: { operations: ['triggers.*', 'wake.me'], permissions: ['process', 'net'] } },
+    manifest: {
+      area: 'models',
+      requires: { plugins: ['threads', 'runs'] },
+      capabilities: { operations: ['triggers.*', 'wake.me'], permissions: ['process', 'net'] },
+    },
     load: async config => {
       const { triggersPlugin } = await loadPlugin('@maocode/triggers')
       // Filled by each generation's setup; the inner plugin is built once so its supervisor is shared across generations.
@@ -148,6 +152,7 @@ const triggersBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     enabledByDefault: true,
     config: DelegationConfig,
     manifest: {
+      area: 'models',
       requires: { plugins: ['threads', 'runs', 'triggers'] },
       capabilities: { operations: ['agent.delegate', 'agent.children', 'delegation.report'] },
     },

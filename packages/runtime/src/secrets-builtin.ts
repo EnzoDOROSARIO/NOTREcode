@@ -12,6 +12,6 @@ export const secretsBuiltin = (): BuiltinPlugin =>
     description: 'List the secret references the configuration and plugins use and whether each is set; values never leave the server.',
     enabledByDefault: true,
     config: Schema.Struct({}),
-    manifest: { capabilities: { operations: ['secrets.list'], permissions: ['fs'] } },
+    manifest: { area: 'data', capabilities: { operations: ['secrets.list'], permissions: ['fs'] } },
     load: async () => [(await import('./secrets-catalog.ts')).secretsPlugin],
   })

@@ -20,6 +20,7 @@ export const compositionsBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: NoConfig,
     manifest: {
+      area: 'plugins',
       name: 'Compositions',
       // `operations.list` and `operations.explain` are what its Operations panel reads (the runtime's registry, not this
       // plugin's): declared so the panel's sandboxed frame is granted them (`plugins.list` → calls).

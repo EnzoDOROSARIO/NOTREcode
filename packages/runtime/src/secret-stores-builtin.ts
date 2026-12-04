@@ -16,6 +16,7 @@ export const secretStoresBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: SecretStoresOptions,
     manifest: {
+      area: 'data',
       name: 'Secret stores',
       capabilities: {
         operations: ['secrets.backends', 'secrets.set', 'secrets.remove', 'secrets.lookup', 'secrets.backend.*'],

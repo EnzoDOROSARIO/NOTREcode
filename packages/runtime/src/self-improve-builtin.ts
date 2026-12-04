@@ -15,9 +15,6 @@ export const selfImproveBuiltin = (): BuiltinPlugin =>
     description: 'Self-improve: records friction (failed and slow calls, rejected approvals, retries, corrections) and proposes fixes; model review off.',
     enabledByDefault: true,
     config: SelfImproveOptions,
-    manifest: {
-      name: 'Self-improve',
-      capabilities: { operations: ['improve.*'] },
-    },
+    manifest: { area: 'models', name: 'Self-improve', capabilities: { operations: ['improve.*'] } },
     load: async config => [(await loadPlugin('@maocode/self-improve')).makeSelfImprovePlugin(config)],
   })

@@ -20,7 +20,7 @@ export const startersBuiltin = (): BuiltinPlugin =>
       'Three starter tasks for an empty thread, derived from the project this installation runs for: its README, package scripts, test files and open TODOs. Each task is a title and the prompt picking it puts in the composer; nothing is sent.',
     enabledByDefault: true,
     config: StartersConfig,
-    manifest: { capabilities: { operations: ['starters.list'], permissions: ['fs'] } },
+    manifest: { area: 'general', capabilities: { operations: ['starters.list'], permissions: ['fs'] } },
     load: async () => {
       const [starters, exposures] = await Promise.all([loadPlugin('@maocode/starters'), import('@maocode/starters/exposures')])
       const plugin = starters.startersPlugin()

@@ -72,7 +72,7 @@ export const tracingBuiltin = (): BuiltinPlugin =>
       'One span per operation call, kept in a local trace store (traces.list, traces.get, runs.inspect) and optionally exported to an OpenTelemetry collector.',
     enabledByDefault: false,
     config: TracingConfig,
-    manifest: { capabilities: { operations: ['traces.*', 'runs.inspect'], permissions: ['net', 'secrets'] } },
+    manifest: { area: 'data', capabilities: { operations: ['traces.*', 'runs.inspect'], permissions: ['net', 'secrets'] } },
     // Imported lazily: with tracing off (the default) a boot never evaluates the store, the OTLP encoder or the inspector.
     load: async config => {
       const { makeTracingPlugin } = await import('@maocode/observability/tracing')
@@ -139,7 +139,7 @@ export const healthBuiltin = (): BuiltinPlugin =>
     description: 'health.list: background failures that would otherwise only be logged, each with a recovery hint; repeated ones notify the inbox.',
     enabledByDefault: true,
     config: HealthConfig,
-    manifest: { capabilities: { operations: ['health.*'] } },
+    manifest: { area: 'advanced', capabilities: { operations: ['health.*'] } },
     // Imported lazily: a boot never evaluates the health plugin's module.
     load: async config => {
       const { healthPlugin } = await loadPlugin('@maocode/observability')

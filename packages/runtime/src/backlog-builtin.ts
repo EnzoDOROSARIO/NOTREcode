@@ -18,6 +18,7 @@ export const backlogBuiltin = (): BuiltinPlugin =>
     enabledWhen: config => typeof config === 'object' && config !== null && 'sources' in config,
     config: BacklogSettings,
     manifest: {
+      area: 'general',
       name: 'Backlog',
       requires: { plugins: ['threads', 'runs'] },
       capabilities: { operations: ['backlog.*'], permissions: ['process', 'net'] },

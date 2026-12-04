@@ -33,7 +33,7 @@ export const leftoversBuiltin = (): BuiltinPlugin =>
       'What the installation no longer needs: orphaned processes, thread workspaces of archived or purged threads, parked runs, expired artifacts, and anything a starter recorded as owned whose owner is gone. One preview, and a removal that only touches what the preview still shows; processes are stopped through processes.stop, never by pid, and an owned record is only removed on the proof it carries.',
     enabledByDefault: true,
     config: LeftoversConfig,
-    manifest: { capabilities: { operations: ['leftovers.list', 'leftovers.remove'], permissions: ['fs'] } },
+    manifest: { area: 'data', capabilities: { operations: ['leftovers.list', 'leftovers.remove'], permissions: ['fs'] } },
     // Imported with the config Schema only; the plugin module loads when the entry is enabled.
     load: async config => {
       const [{ leftoversPlugin, leftoverKinds }, { leftoversExposureEntries }] = await Promise.all([

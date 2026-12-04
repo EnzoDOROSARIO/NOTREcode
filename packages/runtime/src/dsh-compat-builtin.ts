@@ -22,6 +22,7 @@ export const dshCompatBuiltin = (): BuiltinPlugin =>
     enabledByDefault: false,
     config: DshCompatConfig,
     manifest: {
+      area: 'plugins',
       name: 'DSH compatibility',
       capabilities: { operations: ['dsh.*'], permissions: ['fs', 'process', 'operations'], access: { operations: ['plugins.install'] } },
     },

@@ -17,11 +17,7 @@ export const spacesBuiltin = (): BuiltinPlugin =>
       'Spaces: a titled tree of Markdown pages shared by a thread, a project or the team; people and agents edit a page at the same time, with a history and a rewind.',
     enabledByDefault: false,
     config: SpacesOptions,
-    manifest: {
-      name: 'Spaces',
-      requires: { plugins: ['drafts', 'artifacts'] },
-      capabilities: { operations: ['spaces.*'] },
-    },
+    manifest: { area: 'general', name: 'Spaces', requires: { plugins: ['drafts', 'artifacts'] }, capabilities: { operations: ['spaces.*'] } },
     // Imported lazily: a boot with spaces off never evaluates the plugin, and enabling it never evaluates Yjs at boot.
     load: async config => {
       const { makeSpacesPlugin } = await loadPlugin('@maocode/spaces')

@@ -610,10 +610,12 @@ export const makeManager = (options: ManagerOptions) =>
         const collected = yield* collect
         const known = yield* find(collected, input.id)
         yield* toggleable(known)
-        if (!input.enabled && known.id === managerId)
+        if (!input.enabled && known.manifest.core === true)
           return yield* Store.failed(
-            'the plugin manager cannot disable itself: nothing would be left to enable it again',
-            `Set plugins.builtin.${managerId}.enabled to false in ${control.files.installation} by hand if you really want it off.`,
+            known.id === managerId
+              ? 'the plugin manager cannot disable itself: nothing would be left to enable it again'
+              : `${known.id} is a core plugin: maocode cannot run without it`,
+            `Set plugins.builtin.${known.id}.enabled to false in ${control.files.installation} by hand if you really want it off.`,
           )
         const enabled = enabledSet(collected)
         if (input.enabled) {
