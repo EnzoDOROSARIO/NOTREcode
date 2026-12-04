@@ -36,6 +36,20 @@ describe('thread view preferences', () => {
   })
 })
 
+describe('thread view recall', () => {
+  it('↑ recalls the person’s earlier messages into the empty draft; an edit ends the recall', () => {
+    const model = { ...threadViewInitial('t1', 'Fix login'), messages: [message(1), message(2)] }
+    const once = send(model, ThreadViewMessage.Recalled({ step: 'older' })).model
+    assert.strictEqual(once.draft, '#2')
+    const twice = send(once, ThreadViewMessage.Recalled({ step: 'older' })).model
+    assert.strictEqual(twice.draft, '#1')
+    assert.strictEqual(send(twice, ThreadViewMessage.Recalled({ step: 'newer' })).model.draft, '#2')
+    assert.strictEqual(send(twice, ThreadViewMessage.Recalled({ step: 'leave' })).model.draft, '')
+    const edited = send(once, ThreadViewMessage.UpdatedDraft({ value: '#2 and more' })).model
+    assert.strictEqual(send(edited, ThreadViewMessage.Recalled({ step: 'older' })).model.draft, '#2 and more')
+  })
+})
+
 describe('thread view messages', () => {
   it('a resumed snapshot merges by id instead of replacing the messages already shown', () => {
     const model = { ...threadViewInitial('t1', 'Fix login'), messages: [message(1), message(2)] }

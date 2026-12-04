@@ -12,6 +12,8 @@ export const ComposerFacts = Schema.Struct({
   scope: Schema.String,
   threadId: Schema.String,
   draft: Schema.String,
+  /** The draft is an earlier message ↑ recalled, unedited: ↑ and ↓ walk the recall (`composer-recall.ts`). */
+  recalling: Schema.Boolean,
   busy: Schema.Boolean,
   runId: Schema.String,
   pending: Schema.Array(Pending),
@@ -20,12 +22,13 @@ export const ComposerFacts = Schema.Struct({
 })
 export type ComposerFacts = typeof ComposerFacts.Type
 
-const emptyFacts: ComposerFacts = { scope: '', threadId: '', draft: '', busy: false, runId: '', pending: [], busyEnter: 'queue' }
+const emptyFacts: ComposerFacts = { scope: '', threadId: '', draft: '', recalling: false, busy: false, runId: '', pending: [], busyEnter: 'queue' }
 
 const sameFacts = (left: ComposerFacts, right: ComposerFacts): boolean =>
   left.scope === right.scope &&
   left.threadId === right.threadId &&
   left.draft === right.draft &&
+  left.recalling === right.recalling &&
   left.busy === right.busy &&
   left.runId === right.runId &&
   left.pending === right.pending &&

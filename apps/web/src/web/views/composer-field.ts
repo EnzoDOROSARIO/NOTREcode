@@ -10,6 +10,9 @@ export const composerEditorTag = 'mao-composer-editor'
 /** The event every edit sends after its `input`, its `detail` the draft: what the composer's Model records. */
 export const composerDrafted = 'draft-input'
 
+/** The event ↑, ↓ or Escape sends when it walks the recall (`composer-recall.ts`), its `detail` the step. */
+export const composerRecalled = 'draft-recall'
+
 /**
  * A draft's field as the draft's other readers use it (the drafts store, the shared draft, the other people's carets):
  * a textarea, or this editor, which answers the same calls in the same text offsets.

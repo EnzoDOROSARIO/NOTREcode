@@ -4,6 +4,7 @@ import { Effect, Schema, Stream } from 'effect'
 import { css } from '../design/css.ts'
 import { ComposerEditor, defineComposerEditor } from './composer-editor.ts'
 import { ComposerFacts, composerChannels } from './composer-facts.ts'
+import { RecallStep } from './composer-recall.ts'
 import { adoptDrawn } from './echoes.ts'
 
 /**
@@ -26,6 +27,7 @@ const ComposerProps = Schema.Struct({
 export const ComposerMessage = UiSchema.TaggedEnum({
   Received: { facts: ComposerFacts },
   Typed: { value: Schema.String },
+  Recalled: { step: RecallStep },
   Submitted: {},
   SubmittedNow: {},
   SubmittedQueue: {},
@@ -35,6 +37,8 @@ export type ComposerMessage = typeof ComposerMessage.Type
 /** What the composer asks the thread view to do: the same messages its Foldkit form sent. */
 export const ComposerEvents = UiSchema.TaggedEnum({
   Typed: { value: Schema.String },
+  /** ↑, ↓ or Escape walked the recall of the thread's earlier messages (`composer-recall.ts`). */
+  Recalled: { step: RecallStep },
   Submitted: {},
   SubmittedNow: {},
   SubmittedQueue: {},
@@ -60,8 +64,8 @@ defineComposerEditor()
 /** The field (`composer-editor.ts`): its draft is a plain property, written whenever the Model's draft changes. */
 export const Editor = Html.customElement({
   tag: ComposerEditor.tag,
-  properties: { value: Schema.String },
-  events: { [ComposerEditor.drafted]: Schema.Struct({ value: Schema.String }) },
+  properties: { value: Schema.String, recalling: Schema.Boolean },
+  events: { [ComposerEditor.drafted]: Schema.Struct({ value: Schema.String }), [ComposerEditor.recalled]: Schema.Struct({ step: RecallStep }) },
 })
 
 const styles = {
@@ -138,6 +142,7 @@ export const Composer = ComposerDef.make({
   update: {
     Received: ($, { facts }) => $.set(receive($.model, facts)),
     Typed: ($, { value }) => $.evolve({ draft: value, echoes: [...$.model.echoes, value] }).emit(ComposerEvents.Typed({ value })),
+    Recalled: ($, { step }) => $.emit(ComposerEvents.Recalled({ step })),
     Submitted: $ => $.emit(ComposerEvents.Submitted()),
     SubmittedNow: $ => $.emit(ComposerEvents.SubmittedNow()),
     SubmittedQueue: $ => $.emit(ComposerEvents.SubmittedQueue()),
@@ -172,7 +177,9 @@ export const Composer = ComposerDef.make({
                 : `${facts.threadId === '' ? 'Ask anything' : 'Reply'}   @ mention · / commands`,
             )
             .value(model.draft)
+            .recalling(facts.recalling && facts.draft === model.draft)
             .on(ComposerEditor.drafted, ({ value }) => ComposerMessage.Typed({ value }))
+            .on(ComposerEditor.recalled, ({ step }) => ComposerMessage.Recalled({ step }))
             .on(
               'keydown',
               ({ key, shift, alt, meta, ctrl, composing }) => {

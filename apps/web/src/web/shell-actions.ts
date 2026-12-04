@@ -21,6 +21,7 @@ import { ThreadViewMessage } from './shell/thread/thread-view-part.ts'
 import { themeModes, themeNames } from './theme.ts'
 import { MessageLines } from './timeline.ts'
 import type { PaletteContext } from './views/palette.ts'
+import { PromptRecall, RecallStep } from './views/composer-recall.ts'
 import { QueueChange } from './views/queue-change.ts'
 import { MentionTemplating } from './views/mention-templates.ts'
 
@@ -725,13 +726,33 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => {
       const thread = currentThread(call.model)
       if (typeof thread === 'string') return thread
-      const last = thread.threadView.messages.findLast(message => message.author.kind === 'human' && message.parts.some(part => part._tag === 'Text'))
+      const last = PromptRecall.prompts(thread.threadView.messages)[0]
       if (last === undefined) return 'This thread has no message of yours yet: type one in the message box.'
-      const value = last.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])).join('\n')
-      return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value })])
+      return toThreadView(call, [ThreadViewMessage.UpdatedDraft({ value: last })])
     },
     palette: query =>
       query.threadId === '' ? [] : [{ label: 'Reuse your last message', keywords: 'reuse repeat previous message again edit', input: empty, onQuery: true }],
+  }),
+  action({
+    name: 'composer.recall',
+    webmcpLocal: true,
+    title: 'Recall an earlier message',
+    description:
+      "Walks the focused thread's earlier messages in its message box, as ↑, ↓ and Escape do there (DSH's prompt recall): `older` from an empty box shows your last message and then the ones before it, `newer` walks forward and past the newest empties the box, `leave` empties it at once. Editing the recalled text ends the recall. Nothing is sent.",
+    input: Schema.Struct({ step: RecallStep }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      const view = thread.threadView
+      const next = PromptRecall.step({ draft: view.draft, recall: view.recall, step: call.input.step, prompts: PromptRecall.prompts(view.messages) })
+      if (next === null) {
+        if (PromptRecall.prompts(view.messages).length === 0) return 'This thread has no message of yours yet: type one in the message box.'
+        return PromptRecall.showing(view.recall, view.draft)
+          ? `There is no ${call.input.step === 'older' ? 'earlier' : 'later'} message to recall.`
+          : 'Recall starts from an empty message box: empty it with page.composer.type { text: "" } first.'
+      }
+      return toThreadView(call, [ThreadViewMessage.Recalled({ step: call.input.step })])
+    },
   }),
   action({
     name: 'composer.folder',
@@ -1620,6 +1641,7 @@ export const paletteless = {
   'menu.toggle': 'the app menu is a phone drawer the palette sits over',
   'composer.type': 'the palette has no text of its own; the message box is where typing happens',
   'composer.starter': 'starter tasks are listed on the empty thread itself',
+  'composer.recall': '↑ in the empty message box recalls; the palette lists Reuse your last message',
   'composer.attach': 'the palette has no file contents; it lists Attach files (page.composer.pickFiles)',
   'composer.removeattachment': 'each attached file has its own × button in the tray',
   'composer.sendnow': 'the message box has its own interrupt-and-send button, and ⌘/Ctrl+Enter',

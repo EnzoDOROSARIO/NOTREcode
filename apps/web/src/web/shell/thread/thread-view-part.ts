@@ -26,6 +26,7 @@ import { Attachments, maxPending, Pending, PickedFile } from '../../views/attach
 import type { ComposerEvents } from '../../views/composer-component.ts'
 import type { ComposerTrayEvents } from '../../views/composer-tray-component.ts'
 import { composerChannels } from '../../views/composer-facts.ts'
+import { ComposerRecall, PromptRecall, RecallStep } from '../../views/composer-recall.ts'
 import { keepDraft, readDraft } from '../../views/draft-store.ts'
 import { readStart, writeStart } from '../../views/start-memory.ts'
 import { composerRequest } from '../../views/composer-requests.ts'
@@ -125,6 +126,8 @@ export const ThreadViewModel = Schema.Struct({
   title: Schema.String,
   messages: Schema.Array(ThreadMessageSchema),
   draft: Schema.String,
+  /** ↑ recall (`composer-recall.ts`): the earlier message the draft shows, while it is unedited. */
+  recall: ComposerRecall,
   starters: Schema.Array(Starter),
   /** The running step from `agent.events`: a preview drawn in place until the step's message is posted. */
   live: LiveStep,
@@ -211,6 +214,8 @@ const Profile = Schema.Struct({ participant: Schema.String, ...AuthorProfile.fie
 
 export const ThreadViewMessage = UiSchema.TaggedEnum({
   UpdatedDraft: { value: Schema.String },
+  /** ↑ / ↓ / Escape in the message box (`page.composer.recall`): an earlier message of the person's, or back to the empty draft. */
+  Recalled: { step: RecallStep },
   /** The folder chip picked where the new thread runs (`page.composer.folder`); `''` is the server's own folder. */
   ChoseFolder: { project: Schema.String },
   /** The start bar's Works pick (`page.composer.where`): in the folder, or a new workspace from `base`. */
@@ -843,6 +848,10 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     // the field itself (`mention-composer.ts`), so a keystroke costs the page nothing but the draft it records.
     case 'UpdatedDraft':
       return only({ ...model, draft: message.value })
+    case 'Recalled': {
+      const next = PromptRecall.step({ draft: model.draft, recall: model.recall, step: message.step, prompts: PromptRecall.prompts(model.messages) })
+      return only(next === null ? model : { ...model, ...next })
+    }
     // Only a thread that does not exist yet picks where it runs: a thread never moves.
     case 'ChoseFolder':
       return model.threadId === ''
@@ -1254,6 +1263,7 @@ const emptyModel: ThreadViewModel = {
   title: '',
   messages: [],
   draft: '',
+  recall: null,
   starters: [],
   live: idleStep,
   toolStatus: {},
@@ -1527,6 +1537,8 @@ const fromComposer = (event: typeof ComposerEvents.Type): ThreadViewMessage => {
   switch (event._tag) {
     case 'Typed':
       return ThreadViewMessage.UpdatedDraft({ value: event.value })
+    case 'Recalled':
+      return ThreadViewMessage.Recalled({ step: event.step })
     case 'Submitted':
       return ThreadViewMessage.Submitted({})
     case 'SubmittedNow':
@@ -1622,6 +1634,7 @@ const composerView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVie
     scope: scopedId('').replace(/^--/u, ''),
     threadId: model.threadId,
     draft: model.draft,
+    recalling: PromptRecall.showing(model.recall, model.draft),
     busy: model.busy,
     runId: model.runId,
     pending: model.pending,

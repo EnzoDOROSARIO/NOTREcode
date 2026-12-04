@@ -22,7 +22,7 @@
  * steps past it. Typing or Backspace while it is picked replaces or deletes it, as with any selection.
  */
 import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-tokens'
-import { composerDrafted, composerEditorTag, mentionClose, mentionOpen } from './composer-field.ts'
+import { composerDrafted, composerEditorTag, composerRecalled, mentionClose, mentionOpen } from './composer-field.ts'
 
 /** How one token reads: its face's nodes, or `null` when its kind stays text. */
 export type ReferenceRenderer = (span: MentionSpan) => Node | null
@@ -68,6 +68,13 @@ const plainKey = (event: KeyboardEvent) => !event.shiftKey && !event.altKey && !
 export class ComposerEditor extends HTMLElement {
   static readonly tag = composerEditorTag
   static readonly drafted = composerDrafted
+  static readonly recalled = composerRecalled
+
+  /**
+   * The draft is an earlier message ↑ recalled and still unedited (DSH's prompt recall): ↑ on its first line goes older,
+   * ↓ on its last line newer, Escape back to the empty draft. With an empty draft ↑ starts the recall.
+   */
+  recalling = false
 
   #references: ReferenceRenderer | null = null
   /** The selection in draft offsets, kept while focus is elsewhere, as a textarea keeps its own. */
@@ -397,6 +404,13 @@ export class ComposerEditor extends HTMLElement {
     if (event.target !== this) return
     const picked = this.#picked
     if (picked === null) {
+      const step = this.#recallStep(event)
+      if (step !== null) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        this.dispatchEvent(new CustomEvent(ComposerEditor.recalled, { detail: { step } }))
+        return
+      }
       if (!plainKey(event) || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
       const reference = this.#referenceBeside(event.key === 'ArrowRight' ? 'after' : 'before')
       if (reference === null) return
@@ -425,6 +439,18 @@ export class ComposerEditor extends HTMLElement {
       chip.dispatchEvent(new CustomEvent(mentionClose, { bubbles: true }))
       this.#release('after')
     }
+  }
+
+  /** The recall step a key asks for: a multi-line draft keeps ↑ and ↓ for its own lines until the caret reaches its edge. */
+  #recallStep(event: KeyboardEvent): 'older' | 'newer' | 'leave' | null {
+    if (!plainKey(event)) return null
+    if (event.key === 'Escape') return this.recalling ? 'leave' : null
+    const [start, end] = this.#readSelection()
+    if (start !== end) return null
+    const value = this.value
+    if (event.key === 'ArrowUp' && (value.trim() === '' || (this.recalling && !value.slice(0, start).includes('\n')))) return 'older'
+    if (event.key === 'ArrowDown' && this.recalling && !value.slice(end).includes('\n')) return 'newer'
+    return null
   }
 
   /** A line break is a `\n` in the draft wherever the browser would put a `<div>` or a `<br>`. */

@@ -18,6 +18,7 @@ const facts = (seed: Partial<ComposerFacts> = {}): ComposerFacts => ({
   scope: '',
   threadId: 't1',
   draft: '',
+  recalling: false,
   busy: false,
   runId: '',
   pending: [],
@@ -44,6 +45,15 @@ describe('the composer reports what the person does', () => {
       s.fireElement(Editor, field, 'draft-input', { value: 'hello' }).emitted(ComposerEvents.Typed({ value: 'hello' }))
       s.keydown(field, 'Enter', { shift: true }).expectIgnored()
       s.keydown(field, 'Enter').emitted(ComposerEvents.Submitted())
+    }),
+  )
+
+  it.effect('↑, ↓ and Escape walk the recall of earlier messages: the thread view picks the message (DSH prompt recall)', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('p-recall')
+      s.fireElement(Editor, field, 'draft-recall', { step: 'older' }).emitted(ComposerEvents.Recalled({ step: 'older' }))
+      s.fireElement(Editor, field, 'draft-recall', { step: 'newer' }).emitted(ComposerEvents.Recalled({ step: 'newer' }))
+      s.fireElement(Editor, field, 'draft-recall', { step: 'leave' }).emitted(ComposerEvents.Recalled({ step: 'leave' }))
     }),
   )
 

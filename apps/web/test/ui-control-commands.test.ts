@@ -135,6 +135,8 @@ describe('the web command catalog', () => {
       'composer.folder',
       // Where it works (in the folder or a new workspace) and the machine it runs on: also chosen before anything is sent.
       'composer.host',
+      // ↑ recall walks the thread's own earlier messages into the box: like composer.reuse, nothing is sent.
+      'composer.recall',
       'composer.removeattachment',
       'composer.reuse',
       'composer.starter',
