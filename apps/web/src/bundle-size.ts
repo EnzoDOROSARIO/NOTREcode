@@ -344,8 +344,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * is the layout's first frame (see `packages/docklayout/test/bundle-size.ts`, +1 356 B): a stored stacked sidebar draws
  * its two panes, their handle and the second rail list at boot, and the document's `stack` decodes with it; the drop
  * zones' DOM reads stay in the lazy `dom.ts`.
+ *
+ * Initial 355 450 → 355 750 for the composer picker on ui-kit's Popover and the add-account dialog (owner round 12, L2):
+ * entry 55 900 → 55 967 and initial 355 367 → 355 681 B gz measured with `node apps/web/src/bundle-size.ts` on this Mac
+ * (Node 24.11). The picker and the dialog stay lazy; what grows at boot is the shell passing the picker its panel's id
+ * scope and the composer card's id (entry +67), the shared vendor chunk (+92) and the thread panel (+38), the rest being
+ * the renamed chunks' import strings. Tried first, measured: passing one id scope instead of two ids (entry 55 143 → 55 111
+ * on the old base).
  */
-export const webBudgets = { entryGzipBytes: 56_000, initialGzipBytes: 355_450 } as const
+export const webBudgets = { entryGzipBytes: 56_000, initialGzipBytes: 355_750 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

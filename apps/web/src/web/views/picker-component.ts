@@ -1,5 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
+import { Popover } from '@effect/ui-kit'
 import { accountsList } from '@maocode/ai-accounts/contracts'
 import { configGet, configSet } from '@maocode/config/contracts'
 import { Effect, Schema, Stream } from 'effect'
@@ -141,19 +142,17 @@ const withFallback = (input: { readonly chains: Chains; readonly model: string; 
 }
 
 const styles = {
-  // The layer is the page; the panel sits on the composer card (its positioned ancestor), right-aligned above it. A phone
-  // dims the page behind it: there the panel is a sheet, and a tap on the dimmed page closes it.
-  layer: css.class({ position: 'fixed', inset: 0, zIndex: 40, phone: { backgroundColor: 'scrim' } }),
-  // DSH's two panes side by side: the list on the left, the model under the pointer on the right.
+  // A phone dims the page behind the sheet, and a tap on the dimmed page closes it (the popover's outside press).
+  layer: css.class({ position: 'fixed', inset: 0, phone: { backgroundColor: 'scrim' } }),
+  positioner: css.class({ outline: 'none' }),
+  // DSH's two panes side by side: the list on the left, the model under the pointer on the right. In the top layer above
+  // the composer card, as tall as the room above the card allows (`--available-height`, the popover's positioning), so a
+  // short pane never clips it and it never covers the composer (owner round 12, r12-img14).
   panel: css.class({
-    position: 'absolute',
-    right: '8px',
-    bottom: 'calc(100% + 8px)',
-    zIndex: 41,
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 360px) minmax(0, 1fr)',
     width: 'min(720px, calc(100vw - 32px))',
-    height: 'min(520px, calc(100dvh - 160px))',
+    height: 'min(520px, var(--available-height, 520px))',
     overflow: 'hidden',
     borderWidth: '1px',
     borderStyle: 'solid',
@@ -428,7 +427,13 @@ const selectedRow = (row: PickerRow, facts: PickerFacts, rows: ReadonlyArray<Pic
       (facts.selectedModel === '' || facts.selectedModel === row.model) &&
       !rows.some(other => modelSelected(other, facts))
 
-const PickerDef = Html.component({ name: 'Picker', model: PickerModel, message: PickerMessage, events: PickerEvents })
+/**
+ * The thread panel's id suffix (`id-scope.ts`, `''` for the focused one): the picker opens above that panel's composer
+ * card, right-aligned, and its model chip is the trigger, whose press toggles it rather than counting as one outside.
+ */
+const PickerProps = Schema.Struct({ scope: Schema.String })
+
+const PickerDef = Html.component({ name: 'Picker', props: PickerProps, model: PickerModel, message: PickerMessage, events: PickerEvents })
 
 const PickerNoDeps = PickerDef.make({
   init: $ => {
@@ -646,81 +651,107 @@ const PickerNoDeps = PickerDef.make({
         ...(model.error === '' ? [] : [h.p.class(inlineError).attr('role', 'alert').children(model.error)]),
       ]
     }
-    return h.div.attr('id', 'model-picker-layer').children(
-      h.div.class(styles.layer).attr('aria-hidden', 'true').on('click', PickerMessage.Dismissed()),
-      h.div
-        .attr('id', 'model-picker')
-        .class(styles.panel)
-        .attr('role', 'dialog')
-        .attr('aria-label', 'Model')
-        .on('keydown', ({ key }) => (key === 'Escape' ? PickerMessage.PressedKey({ key }) : undefined), { preventDefault: true })
-        .children(
-          h.div.class(styles.left).children(
-            h.div.class(styles.searchRow).children(
-              h.span.class(styles.searchBox).children(
-                h.span.class(classes(iconMasks.search, styles.searchIcon)).attr('aria-hidden', 'true'),
-                h.input
-                  .attr('id', 'picker-search')
-                  .class(styles.search)
-                  .attr('type', 'text')
-                  .attr('aria-label', 'Search models or accounts')
-                  .attr('placeholder', 'Search models or accounts…')
-                  .value(model.query)
-                  .on('input', ({ value }) => PickerMessage.Typed({ value }))
-                  .on('keydown', ({ key }) => (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Enter' ? PickerMessage.PressedKey({ key }) : undefined), {
-                    preventDefault: true,
-                  })
-                  .ref(PickerSearch),
-              ),
-              h.button
-                .attr('type', 'button')
-                .attr('id', 'picker-close')
-                .class(styles.close)
-                .attr('aria-label', 'Close')
-                .on('click', PickerMessage.Dismissed())
-                .children('×'),
-            ),
-            ...(model.addingFallbackTo === ''
-              ? []
-              : [
-                  h.div
-                    .attr('id', 'picker-fallback-banner')
-                    .class(styles.banner)
-                    .children(
-                      h.span.class(truncate).children(`Pick a fallback for ${model.addingFallbackTo}`),
-                      h.button
-                        .attr('type', 'button')
-                        .class(styles.addFallback)
-                        .on('click', PickerMessage.ToggledAddFallback({ on: false }))
-                        .children('Cancel'),
-                    ),
-                ]),
-            h.div
-              .attr('id', 'picker-list')
-              .class(styles.list)
-              .attr('role', 'listbox')
-              .attr('aria-label', 'Models')
-              .children(
-                ...rows.map(rowView),
-                ...(rows.length === 0
-                  ? [
-                      h.p
-                        .attr('id', 'picker-empty')
-                        .class(overlayStyles.empty)
-                        .children(emptyText({ loading: picker.loading, query: model.query })),
-                    ]
-                  : []),
-              ),
-            picker.error === ''
-              ? h.p.attr('id', 'picker-error')
-              : h.p.attr('id', 'picker-error').class(inlineError).attr('role', 'alert').children(picker.error),
+    const panes = () => [
+      h.div.class(styles.left).children(
+        h.div.class(styles.searchRow).children(
+          h.span.class(styles.searchBox).children(
+            h.span.class(classes(iconMasks.search, styles.searchIcon)).attr('aria-hidden', 'true'),
+            h.input
+              .attr('id', 'picker-search')
+              .class(styles.search)
+              .attr('type', 'text')
+              .attr('aria-label', 'Search models or accounts')
+              .attr('placeholder', 'Search models or accounts…')
+              .value(model.query)
+              .on('input', ({ value }) => PickerMessage.Typed({ value }))
+              .on('keydown', ({ key }) => (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Enter' ? PickerMessage.PressedKey({ key }) : undefined), {
+                preventDefault: true,
+              })
+              .ref(PickerSearch),
           ),
-          h.div
-            .attr('id', 'picker-details')
-            .class(styles.right)
-            .children(...details()),
+          h.button
+            .attr('type', 'button')
+            .attr('id', 'picker-close')
+            .class(styles.close)
+            .attr('aria-label', 'Close')
+            .on('click', PickerMessage.Dismissed())
+            .children('×'),
         ),
-    )
+        ...(model.addingFallbackTo === ''
+          ? []
+          : [
+              h.div
+                .attr('id', 'picker-fallback-banner')
+                .class(styles.banner)
+                .children(
+                  h.span.class(truncate).children(`Pick a fallback for ${model.addingFallbackTo}`),
+                  h.button
+                    .attr('type', 'button')
+                    .class(styles.addFallback)
+                    .on('click', PickerMessage.ToggledAddFallback({ on: false }))
+                    .children('Cancel'),
+                ),
+            ]),
+        h.div
+          .attr('id', 'picker-list')
+          .class(styles.list)
+          .attr('role', 'listbox')
+          .attr('aria-label', 'Models')
+          .children(
+            ...rows.map(rowView),
+            ...(rows.length === 0
+              ? [
+                  h.p
+                    .attr('id', 'picker-empty')
+                    .class(overlayStyles.empty)
+                    .children(emptyText({ loading: picker.loading, query: model.query })),
+                ]
+              : []),
+          ),
+        picker.error === '' ? h.p.attr('id', 'picker-error') : h.p.attr('id', 'picker-error').class(inlineError).attr('role', 'alert').children(picker.error),
+      ),
+      h.div
+        .attr('id', 'picker-details')
+        .class(styles.right)
+        .children(...details()),
+    ]
+    // ui-kit's Popover places it against the composer card in the top layer, so no pane clips it, and asks to close on
+    // a press outside or Escape (which first cancels a fallback being picked, as the picker's own Escape always did).
+    return Popover(h, {
+      key: 'model-picker-popover',
+      props: {
+        open: true,
+        id: 'model-picker-portal',
+        anchor: `composer-card${h.props.scope}`,
+        triggerId: `model-chip${h.props.scope}`,
+        side: 'top',
+        align: 'end',
+        sideOffset: 8,
+        collisionPadding: 8,
+        collisionAvoidance: { side: 'none', align: 'shift' },
+        // A touch open raises no keyboard over the rows; a desktop's lands in the search, its first stop.
+        openMethod: touchScreen() ? 'touch' : 'mouse',
+      },
+      onEmit: {
+        RequestedOpen: () => undefined,
+        RequestedClose: ({ reason }) => (reason === 'escape-key' ? PickerMessage.PressedKey({ key: 'Escape' }) : PickerMessage.Dismissed()),
+        Settled: () => undefined,
+      },
+      view: popover =>
+        h.div.attr('id', 'model-picker-layer').children(
+          popover.portal(h.dialog)?.children(
+            popover.backdrop(h.div.class(styles.layer)),
+            popover.positioner(h.div.class(styles.positioner)).children(
+              popover
+                .popup(h.div)
+                .attr('id', 'model-picker')
+                .class(styles.panel)
+                .attr('aria-label', 'Model')
+                .children(...panes()),
+            ),
+          ),
+        ),
+    })
   },
 })
 

@@ -747,6 +747,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
             'core:composer': () =>
               h.div
                 .class(styles.card)
+                .attr('id', scopedId('composer-card'))
                 .attr('data-part', 'composer-card')
                 .dropTarget({ accepts: ['Files'] })
                 .on('drop', ({ files }) => toThreadView(ThreadViewMessage.GotFiles({ files })))

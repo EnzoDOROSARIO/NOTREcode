@@ -3,6 +3,7 @@ import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
+import { Popover, PopoverEvents } from '@effect/ui-kit'
 import type { AgentInfo } from '@maocode/agent-loop/contracts'
 import type { ModelInfo } from '@maocode/models/contracts'
 import { Effect } from 'effect'
@@ -46,7 +47,7 @@ describe('the picker draws the shell’s picker state', () => {
   it.effect('agents then models, the current agent marked, and an unavailable model unpickable', () =>
     Effect.gen(function* () {
       pickerChannel.publish(facts())
-      const s = yield* HtmlScene.make(PickerPanel, {})
+      const s = yield* HtmlScene.make(PickerPanel, { scope: '' })
       s.resolve(HtmlCommand.Focus, { found: true })
       s.resolve(LoadDetails, PickerMessage.LoadedDetails({ accounts: [], chains: [] }))
       s.expect(Locator.attr('data-value', 'agent:default')).toHaveAttribute('data-selected', 'true')
@@ -61,20 +62,21 @@ describe('the picker draws the shell’s picker state', () => {
   it.effect('the arrows move through the available rows, Enter picks the highlighted one, Escape closes', () =>
     Effect.gen(function* () {
       pickerChannel.publish(facts())
-      const s = yield* HtmlScene.make(PickerPanel, {})
+      const s = yield* HtmlScene.make(PickerPanel, { scope: '' })
       s.resolve(HtmlCommand.Focus, { found: true })
       s.resolve(LoadDetails, PickerMessage.LoadedDetails({ accounts: [], chains: [] }))
       s.keydown(Locator.attr('id', 'picker-search'), 'ArrowDown').emitted(PickerEvents.Moved({ key: 'model:scripted/alt' }))
       s.subscription('facts', PickerMessage.Received({ facts: facts({ active: 'model:scripted/alt' }) }))
       s.keydown(Locator.attr('id', 'picker-search'), 'Enter').emitted(PickerEvents.Ran({ key: 'model:scripted/alt' }))
-      s.keydown(Locator.attr('id', 'model-picker'), 'Escape').emitted(PickerEvents.Closed())
+      // Escape is the popover's to notice: it asks to close with that reason, which closes the picker.
+      s.childEmit(Popover, 'model-picker-popover', PopoverEvents.RequestedClose({ reason: 'escape-key' })).emitted(PickerEvents.Closed())
     }),
   )
 
   it.effect('a query filters the rows and reports itself; nothing matching says so', () =>
     Effect.gen(function* () {
       pickerChannel.publish(facts())
-      const s = yield* HtmlScene.make(PickerPanel, {})
+      const s = yield* HtmlScene.make(PickerPanel, { scope: '' })
       s.resolve(HtmlCommand.Focus, { found: true })
       s.resolve(LoadDetails, PickerMessage.LoadedDetails({ accounts: [], chains: [] }))
       s.type(Locator.attr('id', 'picker-search'), 'zzz').emitted(PickerEvents.Typed({ value: 'zzz' }))
@@ -86,7 +88,7 @@ describe('the picker draws the shell’s picker state', () => {
     Effect.gen(function* () {
       const claude = agent('claude', null, [{ id: 'claude-opus-5-5', source: 'discovered', accounts: ['claude-work'], available: true }])
       pickerChannel.publish({ ...facts({ agents: [agent('default'), claude] }), selectedAgent: 'claude', selectedModel: 'claude-opus-5-5' })
-      const s = yield* HtmlScene.make(PickerPanel, {})
+      const s = yield* HtmlScene.make(PickerPanel, { scope: '' })
       s.resolve(HtmlCommand.Focus, { found: true })
       s.resolve(
         LoadDetails,

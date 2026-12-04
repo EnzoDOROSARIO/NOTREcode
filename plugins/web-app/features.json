@@ -397,6 +397,30 @@
           "phone": "apps/web/artifacts/timeline-groups/phone-03-revealed.png"
         }
       ]
+    },
+    {
+      "id": "composer-picker-placement",
+      "title": "The composer's model picker opens above the composer, inside the window",
+      "summary": "The agent and model picker hangs from the composer card its chip sits on, right-aligned, in the top layer: it opens upward, only as tall as the room above the card allows, so a short pane never clips it, it never leaves the window and never covers the composer. Escape (which first cancels a fallback being picked) and a press outside close it. A phone keeps its bottom sheet.",
+      "surfaces": ["web"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "apps/web/test/picker.effect.test.ts",
+          "test": "the arrows move through the available rows, Enter picks the highlighted one, Escape closes"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/composer-popover.system.test.ts",
+          "test": "opens upward from the chip inside the window, unclipped and off the composer, on a short desktop; a phone keeps its sheet"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/ai-accounts-add/picker-desktop-01-anchored.png",
+          "phone": "apps/web/artifacts/ai-accounts-add/picker-phone-01-sheet.png"
+        }
+      ]
     }
   ]
 }

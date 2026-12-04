@@ -291,7 +291,7 @@ export const makeShellView = (options: ShellViewOptions) => {
           }),
         ),
       lead: (): Content => ShellChrome.drawerButton(h, model, { id: scopedId('open-sidebar'), wrap: identity }),
-      // DSH's model seat beside Send: "model · effort ⌄"; the picker opens above the card, from the focused tab's chip.
+      // DSH's model seat beside Send: "model · effort ⌄"; the picker opens above the card, right-aligned, from the focused tab's chip.
       model: (): Content =>
         h.span.class(shellStyles.chipHost).children(
           h.button
@@ -309,7 +309,7 @@ export const makeShellView = (options: ShellViewOptions) => {
               ...(threadView.effort === '' ? [] : [h.span.class(shellStyles.chipEffort).children(`· ${effortLabel(threadView.effort)}`)]),
               h.i.class(iconMasks.chevronDown).attr('aria-hidden', 'true'),
             ),
-          isCurrent ? picker(h, model) : null,
+          isCurrent ? picker(h, model, scopedId('')) : null,
         ),
       budget: (): Content => ShellChrome.budgetIndicator(h, model.budgets, threadId),
       // Plugin header actions (`thread.header.actions`), ordered by their before/after; slot keys name the panel too.
@@ -513,7 +513,7 @@ export const makeShellView = (options: ShellViewOptions) => {
   }
 
   /** The picker: the shell's picker state published for it, on the page only while it is open. */
-  const picker = (h: H, model: ShellModel) => {
+  const picker = (h: H, model: ShellModel, scope: string) => {
     const item = ShellRead.currentThread(model)
     pickerChannel.publish({
       picker: model.picker,
@@ -528,6 +528,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       .children(
         PickerChild(h, {
           key: 'picker',
+          props: { scope },
           onEmit: event => {
             switch (event._tag) {
               case 'Typed':
