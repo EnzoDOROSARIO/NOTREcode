@@ -23,11 +23,11 @@ phase". Written so any model can pick a slice and execute it without this conver
 | Id  | Slice | State | Depends |
 | --- | ----- | ----- | ------- |
 | PP1 | Drag from anywhere: panel header grip, launcher tiles, Settings nav rows | ○ | — |
-| PP2 | Settings nav ⋯ does not move the row | ○ | — |
+| PP2 | Settings nav ⋯ does not move the row | ✓ `r14-a` (the menu drew inside the scrolling list; now a fixed layer; Escape closes the menu first) | — |
 | PP3 | Settings controls from the schema, with plugin-provided controls | ○ | — |
 | PP4 | Harnesses and Accounts sections as real panels | ○ | PP3 |
 | PP5 | Activity panel, wide and narrow | ○ | — |
-| PP6 | Copy pass: no config keys, op ids or backticks in UI text | ○ | — |
+| PP6 | Copy pass: no config keys, op ids or backticks in UI text | ✓ `r14-a` (42 strings; `ui-copy-guard.test.ts`) | — |
 | PP7 | Auth as plugins: maocode works with no sign-in (`web-auth`) | ○ | — |
 | PP8 | Threads UI owned by the threads plugin, staged (a) list + new-thread page, (b) `thread-ui` | ○ | (b) after (a) |
 | PP9 | Narrow-dock quality pass for every panel | ○ | PP5 |
