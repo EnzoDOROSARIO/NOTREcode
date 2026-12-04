@@ -5,7 +5,7 @@ the code anymore for all UI changes" ([x.com/kndwindev/status/212867735051904627
 "quite important; that was kinda the point of webmcp". Also: WebMCP pairing configurable as always-on (opt-out instead
 of opt-in), with the banner optionally hidden.
 
-Status: research done, slices `CANDIDATE` except V1 (`DECIDED` by the owner's ask; default value open, see Open 1).
+Status: V1–V4 implemented (V1 `DECIDED` by the owner's ask); V5–V7 `CANDIDATE`.
 
 ## Findings
 
@@ -193,5 +193,17 @@ Files: `plugins/annotations/src/{store,drafts,contracts}.ts`, the agent-loop quo
 
 ## Resume here
 
-V1 implemented as its own revision in this batch (unit tests, screenshots in `apps/web/artifacts/webmcp-autopair-*`);
-V2–V7 not started.
+1. V1 landed (auto-pair, folded chip). V2–V4 implemented on 2026-12-05, one revision each:
+   1. V2 `webmcp.pairings` (`@admin`): the caller principal's live pairings; `page.tools` / `page.call` take `pairing`
+      optional and resolve the caller's only tab (none or several: refused with the ids and `mao webmcp pairings`).
+   2. V3 `apps/web/src/vite-ui-source.ts` (`apply: 'serve'`): every `h.<tag>` builder gets `data-mao-source`
+      (`path:line`, lines never move) and `data-mao-component` (the `Html.component` around it, else the component whose
+      file imports the view file, learned from the dev import order). Effect UI has no public DOM ↔ instance hook:
+      `Host.made(node, inst)` exists but is internal. `UiSource.of(element)` (`@maocode/webmcp/ui-source`) reads it.
+      Not built: the JSON manifest, `data-island`, the `ui.source` operation (deferred, plans/31).
+   3. V4 `page.pick` (`plugins/webmcp/src/pick.ts`, a page tool next to the page actions, not in the annotations plugin:
+      it is a WebMCP tool and the page agent registers it). `page.call` waits up to two minutes for it. Proof:
+      `apps/web/test/webmcp-pick.system.test.ts` (desktop + phone, the answer's file:line equals the clicked button's
+      stamp and that line builds the element; the click does not press it), `plugins/webmcp/test/pick.test.ts`,
+      screenshots `apps/web/artifacts/webmcp-pick-*.png`.
+2. Next: V5 (deferred in plans/31), then V6, V7.
