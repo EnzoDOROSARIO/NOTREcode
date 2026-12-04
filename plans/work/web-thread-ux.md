@@ -491,6 +491,8 @@ Answers: DECIDED the VCS graph resolves the repository from each thread's folder
 | R13-G | ◐     | `r13-g` | DONE: `PageCommand.rows` (operation, list, when, keywords, label, runWith) read lazily while the palette is open and a typed word starts a keyword; budgets' \"Resume runs held by <id>\" first. Fixed with it (R13-J): a resume re-reads budget definitions another process changed (the engine cached them 5 s and refused the run again). Open: Retry on a refused run skips that re-read. Was: Query-driven palette rows for page commands (modelled on `MentionSource`, lazy), budgets' \"Resume runs held by <id>\" first. |
 | R13-H | ○     | | DECIDED (owner): the VCS graph follows the focused thread unless a repository was picked; the pick sticks per panel and lives in the URL. |
 | R13-I | ○     | | New-thread start bar like t3code / DSH: project, where it works (folder or new workspace / worktree), host (this machine or a paired server). |
+| R13-K | ◐     | | The maocode lead's answers: `web.fontSize` 13-18 (default 14) with live preview; folder chip folds into ⋯ below ~22rem; Vibe without a local profile reads No local profile with Adopt this login; WebMCP copy button icon-only with Copied (helper r13k-small). |
+| R13-L | ○     | | DECIDED (owner): no flash or layout shift on reload (a CLS / first-frame test over restored layouts, both themes, phone); file references get Show in Finder only, previews later. |
 | R13-F | ○     | | Land everything across the fleet that has not landed, so main@origin is clean and complete. Last. |
 
 Resume here: integrate R13-A/B/C as they report; then start R13-D, R13-E and R13-G (briefs in `owner-ux-2026-12-02/briefs/`); R13-F last.
