@@ -5,13 +5,13 @@ import { makeMembersPlugin } from '@maocode/members'
 import { makeParticipantsPlugin } from '@maocode/participants'
 import { threadsPlugin } from '@maocode/threads'
 import { type MessagePart, messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { webAppPlugin, webRedeem } from '@maocode/web-app'
+import { webAuthPlugin, webRedeem } from '@maocode/web-auth'
 import { Effect, Exit, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
 import { type InvitesPluginOptions, invitesCreate, invitesList, invitesRevoke, makeInvitesPlugin } from '../src/index.ts'
 
 /**
- * A real database, real threads, members, participants and web-app: the plugins an invitation actually composes. The
+ * A real database, real threads, members, participants and web-auth: the plugins an invitation actually composes. The
  * origin is passed explicitly (a tailnet name), because no config or serving plugin is booted here: the tests decide who
  * may invite, what a redeemed guest reaches, and what a revoke removes, against the same code the runtime loads.
  */
@@ -36,17 +36,17 @@ export const invitesKernel = (options: InvitesPluginOptions = {}) =>
     threadsPlugin,
     makeParticipantsPlugin(),
     makeMembersPlugin({ owners: ['root'] }),
-    webAppPlugin(),
+    webAuthPlugin(),
     makeInvitesPlugin({ ttlSeconds: 3_600, auditEvents: 50, ...options }),
   ])
 
-/** The same installation without web-app: the row and the grant exist, minting and ending sessions cannot. */
+/** The same installation without web-auth: the row and the grant exist, minting and ending sessions cannot. */
 export const invitesKernelWithoutWebApp = () =>
   makeKernelWithBus([threadsPlugin, makeParticipantsPlugin(), makeMembersPlugin({ owners: ['root'] }), makeInvitesPlugin({ ttlSeconds: 3_600 })])
 
 /** The same installation without members: nothing can grant or check an invitation. */
 export const invitesKernelWithoutMembers = () =>
-  makeKernelWithBus([threadsPlugin, makeParticipantsPlugin(), webAppPlugin(), makeInvitesPlugin({ ttlSeconds: 3_600 })])
+  makeKernelWithBus([threadsPlugin, makeParticipantsPlugin(), webAuthPlugin(), makeInvitesPlugin({ ttlSeconds: 3_600 })])
 
 export const createThread = (kernel: KernelShape, who: Invocation, title = 'Fix login') => kernel.invoke(threadsCreate, { title }).pipe(withInvocation(who))
 
@@ -133,6 +133,6 @@ export const reasonOf = (text: string): string => {
 export const tables = (sql: SqlClient.SqlClient) =>
   Effect.map(sql<{ readonly name: string }>`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`, rows => rows.map(row => row.name))
 
-/** Rows in one table; the table must exist (web-app migrates at setup, invites on its first call). */
+/** Rows in one table; the table must exist (web-auth migrates at setup, invites on its first call). */
 export const countOf = (sql: SqlClient.SqlClient, table: string) =>
   Effect.map(sql<{ readonly n: number }>`SELECT COUNT(*) AS n FROM ${sql.literal(table)}`, rows => rows[0]?.n ?? -1)

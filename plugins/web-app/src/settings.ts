@@ -1,102 +1,14 @@
-import { WebServer, WebUrl } from '@maocode/runtime-contracts/servers'
-import { Effect, Schema } from 'effect'
+import { WebServer } from '@maocode/runtime-contracts/servers'
+import { Schema } from 'effect'
 
 /**
- * `plugins.builtin.web-app.config`: the settings the served web UI reads. Every field has a default, so `{}` works: a
- * server that never serves the UI (`@ui` left out of `server.expose`) pays nothing beyond decoding this.
+ * `plugins.builtin.web-app.config`: the servers this installation signs into. Every field has a default, so `{}` works.
+ * How a browser signs in to this server is `plugins.builtin.web-auth.config`.
  */
 export const WebAppOptions = Schema.Struct({
-  /** The origin a browser reaches this server at, when the bound address is not it (a VPS, a reverse proxy, a tailnet name). */
-  publicUrl: Schema.optionalKey(WebUrl).annotate({
-    description: 'The origin a browser reaches this server at, when the bound address is not it (a VPS, a reverse proxy, a tailnet name).',
-  }),
   /** Servers shown by `web.servers` and reached by `web.open` (`mao web open <name>`). */
   servers: Schema.optionalKey(Schema.Array(WebServer).check(Schema.isMaxLength(32))).annotate({
     description: 'Servers shown by `web.servers` and reached by `web.open` (`mao web open <name>`).',
   }),
-  /** How long a login link stays redeemable. Default 600. */
-  loginTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 30, maximum: 3_600 }))).annotate({
-    description: 'How long a login link stays redeemable. Default 600.',
-  }),
-  /** How long a browser session lives. Default 7, capped by the configured maximum. */
-  sessionDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))).annotate({
-    description: 'How long a browser session lives. Default 7, capped by the configured maximum.',
-  }),
-  /**
-   * The longest a browser session may live, and the lifetime `web.extend` may reach without a person's approval. Default
-   * 7 days.
-   */
-  sessionMaxDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))).annotate({
-    description: 'The longest a browser session may live, and the lifetime `web.extend` may reach without a person’s approval. Default 7 days.',
-  }),
-  /**
-   * How long a browser session may go unused before it is signed out, in hours, counted from its last authenticated call
-   * (or its creation while it was never used). Default 8 hours.
-   */
-  // The description sits on the encoded side: the settings catalog reads the JSON Schema of what a config file holds.
-  sessionIdleHours: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 720 }))
-    .annotate({
-      description: 'How long a browser session may go unused before it is signed out, in hours (1–720), counted from its last authenticated call. Default 8.',
-    })
-    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(8))),
-  /** How long an owner-approved sign-in request stays open. Default 300 (five minutes). */
-  requestTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3_600 }))).annotate({
-    description: 'How long a sign-in request the served page creates stays open before it expires. Default 300 (five minutes).',
-  }),
-  /** How many pending sign-in requests one address may hold. Default 5. */
-  requestLimitPerAddress: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))).annotate({
-    description: 'How many pending sign-in requests one address may hold at once. Default 5; more are refused with HTTP 429.',
-  }),
-  /** How many pending sign-in requests the installation may hold. Default 20. */
-  requestLimit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))).annotate({
-    description: 'How many pending sign-in requests this installation may hold at once. Default 20; more are refused with HTTP 429.',
-  }),
-  /**
-   * Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway: loopback and tailnet origins need no
-   * entry. The page shows a warning bar for such an origin, since the session token then travels in the clear.
-   */
-  allowInsecureOrigins: Schema.optionalKey(
-    Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100))).check(Schema.isMaxLength(32)),
-  ).annotate({
-    description:
-      'Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway: loopback and tailnet origins need no entry. The page shows a warning bar for such an origin, since the session token then travels in the clear.',
-  }),
 })
 export type WebAppOptions = typeof WebAppOptions.Encoded
-
-export const webAppDefaults = {
-  loginTtlSeconds: 600,
-  sessionDays: 7,
-  sessionMaxDays: 7,
-  sessionIdleHours: 8,
-  requestTtlSeconds: 300,
-  requestLimitPerAddress: 5,
-  requestLimit: 20,
-} as const
-
-export interface ResolvedWebAppOptions {
-  readonly publicUrl: string | undefined
-  readonly servers: ReadonlyArray<WebServer>
-  readonly loginTtlSeconds: number
-  readonly sessionDays: number
-  readonly sessionMaxDays: number
-  /** Hours a session may go unused before it is refused. */
-  readonly sessionIdleHours: number
-  readonly requestTtlSeconds: number
-  readonly requestLimitPerAddress: number
-  readonly requestLimit: number
-  readonly allowInsecureOrigins: ReadonlyArray<string>
-}
-
-export const resolveWebAppOptions = (options: WebAppOptions): ResolvedWebAppOptions => ({
-  publicUrl: options.publicUrl,
-  servers: options.servers ?? [],
-  loginTtlSeconds: options.loginTtlSeconds ?? webAppDefaults.loginTtlSeconds,
-  sessionDays: Math.min(options.sessionDays ?? webAppDefaults.sessionDays, options.sessionMaxDays ?? webAppDefaults.sessionMaxDays),
-  sessionMaxDays: options.sessionMaxDays ?? webAppDefaults.sessionMaxDays,
-  sessionIdleHours: options.sessionIdleHours ?? webAppDefaults.sessionIdleHours,
-  requestTtlSeconds: options.requestTtlSeconds ?? webAppDefaults.requestTtlSeconds,
-  requestLimitPerAddress: options.requestLimitPerAddress ?? webAppDefaults.requestLimitPerAddress,
-  requestLimit: options.requestLimit ?? webAppDefaults.requestLimit,
-  allowInsecureOrigins: options.allowInsecureOrigins ?? [],
-})

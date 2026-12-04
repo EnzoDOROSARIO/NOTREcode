@@ -6,7 +6,15 @@ import { type NotificationEvent, notifyPublish, notifyResolve, type ResolveEvent
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Path, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
-import { type WebAppPluginOptions, webAccessRequests, webAppPlugin, webApproveAccess, webDenyAccess, webRequestAccess, webRequestStatus } from '../src/index.ts'
+import {
+  type WebAuthPluginOptions,
+  webAccessRequests,
+  webAuthPlugin,
+  webApproveAccess,
+  webDenyAccess,
+  webRequestAccess,
+  webRequestStatus,
+} from '../src/index.ts'
 import { webAccessRequestKind } from '../src/notification.ts'
 
 const owner = human('owner')
@@ -42,7 +50,7 @@ const recordingReceiver = (received: Received) =>
     ]),
   })
 
-const scenario = (title: string, body: (kernel: KernelShape, received: Received) => Effect.Effect<void, unknown>, options: WebAppPluginOptions = {}) =>
+const scenario = (title: string, body: (kernel: KernelShape, received: Received) => Effect.Effect<void, unknown>, options: WebAuthPluginOptions = {}) =>
   it.effect(title, () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
@@ -51,7 +59,7 @@ const scenario = (title: string, body: (kernel: KernelShape, received: Received)
       yield* TestClock.setTime(start)
       const received: Received = { published: yield* Ref.make<Published>([]), resolved: yield* Ref.make<ReadonlyArray<ResolveEvent>>([]) }
       yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([recordingReceiver(received), webAppPlugin({ ownerParticipant: owner.participant, ...options })])
+        const kernel = yield* makeKernel([recordingReceiver(received), webAuthPlugin({ ownerParticipant: owner.participant, ...options })])
         yield* body(kernel, received)
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -72,7 +80,7 @@ describe('web.access-request notification', () => {
       const created = yield* kernel.invoke(webRequestAccess, { name: 'Laptop', address: '203.0.113.9', host: '127.0.0.1:3000' })
       const { event, by } = yield* onlyEvent(received)
       const pending = (yield* kernel.invoke(webAccessRequests, {}).pipe(withInvocation(owner))).requests[0]
-      assert.strictEqual(by, 'web-app', 'published as the kind’s in-process producer, not the anonymous browser')
+      assert.strictEqual(by, 'web-auth', 'published as the kind’s in-process producer, not the anonymous browser')
       assert.strictEqual(event.kind, webAccessRequestKind.id)
       assert.strictEqual(event.severity, 'blocking')
       assert.deepStrictEqual(event.audience, { _tag: 'Owner' })

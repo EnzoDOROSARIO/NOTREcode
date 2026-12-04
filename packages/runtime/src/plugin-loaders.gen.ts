@@ -78,6 +78,7 @@ type PluginModules = {
   '@maocode/triggers': typeof import('@maocode/triggers')
   '@maocode/tui-mcp': typeof import('@maocode/tui-mcp')
   '@maocode/web-app': typeof import('@maocode/web-app')
+  '@maocode/web-auth': typeof import('@maocode/web-auth')
   '@maocode/web-tools': typeof import('@maocode/web-tools')
   '@maocode/workflows': typeof import('@maocode/workflows')
 }
@@ -161,6 +162,7 @@ export const pluginLoaders: PluginLoaders = {
   '@maocode/triggers': () => import('@maocode/triggers'),
   '@maocode/tui-mcp': () => import('@maocode/tui-mcp'),
   '@maocode/web-app': () => import('@maocode/web-app'),
+  '@maocode/web-auth': () => import('@maocode/web-auth'),
   '@maocode/web-tools': () => import('@maocode/web-tools'),
   '@maocode/workflows': () => import('@maocode/workflows'),
 }

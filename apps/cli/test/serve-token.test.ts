@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { webRedeem } from '@maocode/web-app/contracts'
+import { webRedeem } from '@maocode/web-auth/contracts'
 import { Effect, FileSystem, Option, Path, Schedule, Schema, type Scope } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { recordOutput, runCliIn, runMainIn, scratch, startCli } from './harness.ts'

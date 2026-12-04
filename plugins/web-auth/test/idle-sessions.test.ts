@@ -6,8 +6,8 @@ import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { type WebAppPluginOptions, webAppPlugin, WebSessions, webExtend, webLogin, webRedeem, webSessions } from '../src/index.ts'
-import { resolveWebAppOptions } from '../src/settings.ts'
+import { type WebAuthPluginOptions, webAuthPlugin, WebSessions, webExtend, webLogin, webRedeem, webSessions } from '../src/index.ts'
+import { resolveWebAuthOptions } from '../src/settings.ts'
 
 /**
  * The idle window (VISION V284): a browser session that nobody used for `sessionIdleHours` is signed out, so a laptop
@@ -47,16 +47,16 @@ interface Harness {
   readonly credentials: Effect.Success<ReturnType<typeof WebSessions.fromSql>>
 }
 
-const scenario = (title: string, body: (harness: Harness) => Effect.Effect<void, unknown>, options: WebAppPluginOptions = {}) =>
+const scenario = (title: string, body: (harness: Harness) => Effect.Effect<void, unknown>, options: WebAuthPluginOptions = {}) =>
   it.effect(title, () =>
     Effect.gen(function* () {
       const filename = yield* databaseFile
       yield* TestClock.setTime(start)
       yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([webAppPlugin(options)])
+        const kernel = yield* makeKernel([webAuthPlugin(options)])
         const sql = yield* SqlClient.SqlClient
-        // The host wires the same idle window into the resolver the transport asks (`web-app-builtin`).
-        const credentials = yield* WebSessions.fromSql({ sql, idleHours: resolveWebAppOptions(options).sessionIdleHours })
+        // The host wires the same idle window into the resolver the transport asks (`web-auth-builtin`).
+        const credentials = yield* WebSessions.fromSql({ sql, idleHours: resolveWebAuthOptions(options).sessionIdleHours })
         yield* body({ kernel, credentials })
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

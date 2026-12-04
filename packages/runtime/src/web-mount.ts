@@ -3,7 +3,7 @@ import type { Authenticated } from '@maocode/transport'
 import { Context, Effect, Option, Ref } from 'effect'
 import type { MountedApp } from './server.ts'
 
-/** The session a browser token names, `None` when it is unknown, revoked or expired (the `web-app` built-in's resolver). */
+/** The session a browser token names, `None` when it is unknown, revoked or expired (the `web-auth` built-in's resolver). */
 export type WebCredentials = (token: string) => Effect.Effect<Option.Option<Authenticated>>
 
 /**
@@ -13,13 +13,15 @@ export type WebCredentials = (token: string) => Effect.Effect<Option.Option<Auth
 export type WebAppFactory = (kernel: KernelShape) => MountedApp
 
 /**
- * Where the `web-app` built-in hands the served UI to the server profile: the page factory, the resolver the transport
- * asks after `server.tokens` misses, and the address the server actually bound (which `web.login` turns into a link
- * origin). Provided by the runtime unconditionally (three empty refs cost nothing), written by the built-in's setup, read
- * per request; a profile without the built-in leaves them empty and keeps today's answers.
+ * Where the `web-app` and `web-auth` built-ins hand the served UI to the server profile: the page factory (web-app), the
+ * sign-in endpoints and the resolver the transport asks after `server.tokens` misses (web-auth), and the address the
+ * server actually bound (which `web.login` turns into a link origin). Provided by the runtime unconditionally (empty refs
+ * cost nothing), written by the built-ins' setup, read per request; a profile without them leaves them empty.
  */
 export interface WebAppMountShape {
   readonly app: Ref.Ref<Option.Option<WebAppFactory>>
+  /** `POST /web/login`, `/web/request` and `/web/request/status`: the page's way to sign in. */
+  readonly signIn: Ref.Ref<Option.Option<WebAppFactory>>
   readonly credentials: Ref.Ref<Option.Option<WebCredentials>>
   /** `host:port` of the bound address; `None` before the server binds, or when it bound a wildcard host. */
   readonly address: Ref.Ref<Option.Option<string>>
@@ -29,7 +31,8 @@ export class WebAppMount extends Context.Service<WebAppMount, WebAppMountShape>(
 
 export const makeWebAppMount = Effect.gen(function* () {
   const app = yield* Ref.make<Option.Option<WebAppFactory>>(Option.none())
+  const signIn = yield* Ref.make<Option.Option<WebAppFactory>>(Option.none())
   const credentials = yield* Ref.make<Option.Option<WebCredentials>>(Option.none())
   const address = yield* Ref.make<Option.Option<string>>(Option.none())
-  return WebAppMount.of({ app, credentials, address })
+  return WebAppMount.of({ app, signIn, credentials, address })
 })

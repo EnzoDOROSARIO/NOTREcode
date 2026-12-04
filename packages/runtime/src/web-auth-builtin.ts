@@ -1,0 +1,93 @@
+import { WebAuthOptions } from '@maocode/web-auth/settings'
+import { definePlugin } from '@maocode/kernel'
+import { Effect, Option, Ref } from 'effect'
+import { SqlClient } from 'effect/sql'
+import { builtin, type BuiltinPlugin } from './builtins.ts'
+import { maoCommandFor, RuntimeConfig } from './config.ts'
+import { exposureOf, guestExposure } from './exposure.ts'
+import { ownerAuthorityOf } from './owner-token.ts'
+import { WebAppMount } from './web-mount.ts'
+import { loadPlugin } from './plugin-loaders.gen.ts'
+
+/**
+ * How a browser signs in to the served web UI (PP7): login links, owner-approved requests, browser sessions and their
+ * sign-out timer, all one built-in. On by default; switched off, `mao serve` binds loopback only and the page needs no
+ * sign-in there. The sign-in endpoints and the session resolver go to the server profile through the mount, so one
+ * generation owns the sessions and the operations that mint them.
+ */
+export const webAuthBuiltin = (): BuiltinPlugin =>
+  builtin({
+    id: 'web-auth',
+    description: 'Browser sign-in for the served web UI: one-time login links, sign-in requests the owner approves, and signed-in browsers.',
+    enabledByDefault: true,
+    config: WebAuthOptions,
+    manifest: {
+      name: 'Web sign-in',
+      capabilities: {
+        operations: [
+          'web.login',
+          'web.redeem',
+          'web.sessions',
+          'web.revoke',
+          'web.extend',
+          'web.guestLogin',
+          'web.guestSessions',
+          'web.guestRevoke',
+          'web.requestAccess',
+          'web.requestStatus',
+          'web.accessRequests',
+          'web.approveAccess',
+          'web.denyAccess',
+        ],
+        permissions: ['net'],
+      },
+    },
+    load: async config => {
+      const auth = await loadPlugin('@maocode/web-auth')
+      return [
+        definePlugin({
+          id: 'web-auth',
+          version: '0.1.0',
+          operations: auth.operations,
+          setup: Effect.gen(function* () {
+            const mount = yield* WebAppMount
+            const runtimeConfig = yield* RuntimeConfig
+            const sql = yield* SqlClient.SqlClient
+            // The owner credential `mao serve` minted reaches `@ui` without `server.expose` naming it, so its links carry no warning.
+            const owner = ownerAuthorityOf(runtimeConfig)
+            const plugin = auth.webAuthPlugin({
+              ...config,
+              // Read per call: the server binds (and re-binds) after every plugin setup, and `server.expose` decides the warning.
+              address: Ref.get(mount.address),
+              server: Effect.succeed({ host: runtimeConfig.server.host, port: runtimeConfig.server.port }),
+              // The raw list: the plugin looks for the `@ui` marker itself (expanding it would hide the name behind its operations).
+              exposure: Effect.succeed(runtimeConfig.server.expose),
+              owner: owner === undefined ? undefined : { participantId: owner.participantId },
+              // The inbox the sign-in request notifies: the installation's configured participant, which is the owner a
+              // loopback bind mints for itself.
+              ownerParticipant: runtimeConfig.participant,
+              // What the waiting page prints for the owner to run: never a secret, and MAOCODE_HOME only for a non-default home.
+              maoCommand: yield* maoCommandFor({ home: runtimeConfig.home }),
+            })
+            const contributed = yield* plugin.setup
+            yield* Ref.set(
+              mount.signIn,
+              Option.some(kernel => auth.webAuthRoute({ kernel })),
+            )
+            // An invitation's browser session carries the `@guest` ceiling name; a resolver without this answer refuses it.
+            yield* Ref.set(
+              mount.credentials,
+              Option.some(
+                yield* auth.WebSessions.fromSql({
+                  sql,
+                  idleHours: config.sessionIdleHours,
+                  ceilingOf: name => (name === guestExposure ? new Set(exposureOf([guestExposure])) : undefined),
+                }),
+              ),
+            )
+            return contributed
+          }),
+        }),
+      ]
+    },
+  })

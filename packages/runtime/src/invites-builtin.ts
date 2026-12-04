@@ -19,7 +19,7 @@ export const invitesBuiltin = (): BuiltinPlugin =>
     manifest: {
       name: 'Invites',
       // The grant, the browser link, the guest's name and the rule that holds a guest to one thread.
-      requires: { plugins: ['threads', 'members', 'web-app', 'participants'] },
+      requires: { plugins: ['threads', 'members', 'web-app', 'web-auth', 'participants'] },
       capabilities: { operations: ['invites.*'] },
     },
     // Imported lazily: a boot that never invites never evaluates the plugin, and its tables migrate on the first call.

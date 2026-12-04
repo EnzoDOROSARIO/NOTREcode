@@ -196,7 +196,7 @@ describe('web: the Invite panel', () => {
                 },
                 // The invitation link is built on the address a guest's browser reaches; the login link names loopback
                 // itself, so the test can mint both against one server.
-                plugins: { builtin: { 'web-app': { config: { publicUrl } } } },
+                plugins: { builtin: { 'web-auth': { config: { publicUrl } } } },
               },
               null,
               2,

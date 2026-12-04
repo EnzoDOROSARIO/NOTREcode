@@ -1,15 +1,15 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Exit, Schema } from 'effect'
 import { GuestPrefix } from '../src/contracts.ts'
-import { resolveWebAppOptions } from '../src/settings.ts'
+import { resolveWebAuthOptions } from '../src/settings.ts'
 
 describe('web session limits', () => {
   it('caps a configured lifetime at the default maximum', () => {
-    assert.strictEqual(resolveWebAppOptions({ sessionDays: 30, sessionIdleHours: 8 }).sessionDays, 7)
+    assert.strictEqual(resolveWebAuthOptions({ sessionDays: 30, sessionIdleHours: 8 }).sessionDays, 7)
   })
 
   it('allows a configured lifetime up to a configured maximum', () => {
-    assert.strictEqual(resolveWebAppOptions({ sessionDays: 30, sessionMaxDays: 30, sessionIdleHours: 8 }).sessionDays, 30)
+    assert.strictEqual(resolveWebAuthOptions({ sessionDays: 30, sessionMaxDays: 30, sessionIdleHours: 8 }).sessionDays, 30)
   })
 
   it('reserves the chat guest prefix', () => {

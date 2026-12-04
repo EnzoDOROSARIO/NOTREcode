@@ -31,9 +31,9 @@ describe('invites in the CLI', () => {
         const session: Array<string> = []
         const step = (command: string, result: { readonly output: string }) => session.push(`$ ${command}`, result.output.trimEnd(), '')
 
-        const configured = yield* run(['config', 'set', 'web-app.publicUrl', 'https://mates.tail1234.ts.net:7340'])
+        const configured = yield* run(['config', 'set', 'web-auth.publicUrl', 'https://mates.tail1234.ts.net:7340'])
         assert.isTrue(configured.success, configured.output)
-        step('mao config set web-app.publicUrl https://mates.tail1234.ts.net:7340', configured)
+        step('mao config set web-auth.publicUrl https://mates.tail1234.ts.net:7340', configured)
 
         const createdThread = yield* run(['threads', 'new', 'Pairing'])
         assert.isTrue(createdThread.success, createdThread.output)

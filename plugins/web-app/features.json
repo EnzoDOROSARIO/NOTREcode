@@ -2,198 +2,16 @@
   "plugin": "web-app",
   "features": [
     {
-      "id": "login-link",
-      "title": "Sign a browser in with a one-time link",
-      "summary": "Mint a single-use link for the web UI, trade it for a revocable browser session that acts as the person who minted it, and end the session on its next call.",
-      "surfaces": ["web"],
-      "operations": [],
-      "settings": ["plugins.builtin.web-app.config.publicUrl", "plugins.builtin.web-app.config.loginTtlSeconds", "plugins.builtin.web-app.config.sessionDays"],
-      "proof": [
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/sessions.test.ts",
-          "test": "a login link redeems once, as the participant who minted it, and expires after ten minutes"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/sessions.test.ts",
-          "test": "the session lists without its token, and a revoke ends it on the next call"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/sessions.test.ts",
-          "test": "the store holds only the SHA-256 of a code and of a session token"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/sessions.test.ts",
-          "test": "the twenty-first failed redeem from one address within a minute is rate limited, and another address is not"
-        },
-        {
-          "kind": "screenshot",
-          "desktop": "apps/web/artifacts/served-desktop-01-login.png",
-          "phone": "apps/web/artifacts/served-phone-01-login.png"
-        },
-        {
-          "kind": "screenshot",
-          "desktop": "apps/web/artifacts/sessions-desktop-01-list.png",
-          "phone": "apps/web/artifacts/sessions-phone-01-list.png"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/sessions.test.ts",
-          "test": "plain http is accepted for loopback and tailnet origins only, unless allowInsecureOrigins names it"
-        }
-      ]
-    },
-    {
-      "id": "guest-login",
-      "title": "Invite a guest into one thread",
-      "summary": "An invitation mints a capped, expiring browser link; each use signs in the next guest:<inviteId>:<n> participant, whose session carries the @guest ceiling, so it reaches only the thread its invitation shared and only that operation family. The owner sees who joined and can end every session of one invitation.",
-      "surfaces": ["web"],
-      "operations": ["web.guestLogin", "web.guestRevoke", "web.guestSessions"],
-      "proof": [
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/guests.test.ts",
-          "test": "a guest link mints one numbered guest per use, up to its cap"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/guests.test.ts",
-          "test": "a guest revoke ends exactly its own invitation's sessions and unused codes"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/guests.test.ts",
-          "test": "reaches only its invited thread, and only the @guest operation family"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/guests.test.ts",
-          "test": "is refused on its next call once revoked, and its open stream ends with the invitation"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/guests.test.ts",
-          "test": "a guest session resolves with its ceiling, and a host that cannot resolve the name refuses it"
-        },
-        {
-          "kind": "screenshot",
-          "desktop": "apps/web/artifacts/invite-desktop-02-created.png",
-          "phone": "apps/web/artifacts/invite-phone-02-created.png"
-        }
-      ]
-    },
-    {
-      "id": "ask-access",
-      "title": "Ask the owner to sign you in",
-      "summary": "The sign-in page's Request access button creates a five-minute request with a two-word match code and shows it while polling, with the command the owner runs on the server (`mao approve <match code>`) and a copy button; for a non-default home it says to run it as the user and home that run the server, never showing the path (the serve log and the owner's inbox name `MAOCODE_HOME`). The owner sees the request as a `web.access-request` notification with Approve and Deny actions (closed once the request is decided), as one line in the `mao serve` log naming the exact approve command, and in `mao web requests` (or the Access requests panel) from any CLI on that installation, compares the code, and approves or denies by the request id or the match code itself with `mao approve` / `mao deny` (`mao web requests approve` stays an alias). One home runs one `mao serve`: a second one refuses and names the running server (pid, address) and how to open or stop it. An empty list names the home it read, whether that home's `mao serve` is up, and the request that last expired unanswered. Approving hands the browser a session token on its next poll, acting as the approving owner; denying or expiring says so and falls back to a login link. Pending requests are bounded per address (5) and overall (20), the browser's request id never appears on any owner screen, and no request is granted without the owner's explicit action.",
-      "surfaces": ["web", "cli", "server"],
-      "operations": ["web.requestAccess", "web.requestStatus", "web.accessRequests", "web.approveAccess", "web.denyAccess"],
-      "settings": [
-        "plugins.builtin.web-app.config.requestTtlSeconds",
-        "plugins.builtin.web-app.config.requestLimitPerAddress",
-        "plugins.builtin.web-app.config.requestLimit"
-      ],
-      "proof": [
-        {
-          "kind": "unit",
-          "file": "packages/runtime/test/web-serve.test.ts",
-          "test": "a browser asks, the owner approves, and its status call returns a session that calls threads.list"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime/test/web-serve.test.ts",
-          "test": "a denied request can never be approved, and the browser is told"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime/test/web-serve.test.ts",
-          "test": "a request expires after its configured TTL, and an expired request cannot be approved"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime/test/web-serve.test.ts",
-          "test": "a sixth pending request from one address is refused with HTTP 429 and a hint"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime/test/web-serve.test.ts",
-          "test": "one request is approved once: a second approval is refused"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime/test/web-serve.test.ts",
-          "test": "the pending list never carries the browser’s request id"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime/test/web-serve.test.ts",
-          "test": "a non-admin token can neither list nor approve sign-in requests"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime/test/web-serve.test.ts",
-          "test": "the owner approves or denies with the match code the waiting page shows"
-        },
-        {
-          "kind": "system",
-          "file": "apps/cli/test/web-requests.system.test.ts",
-          "test": "a browser asks the running `mao serve`; another CLI process lists it and runs `mao approve <match code>`; the browser gets a session"
-        },
-        {
-          "kind": "system",
-          "file": "apps/cli/test/serve-once.system.test.ts",
-          "test": "a second `mao serve` on the same home refuses and names the running one; a different home starts"
-        },
-        {
-          "kind": "unit",
-          "file": "packages/runtime/test/mao-command.test.ts",
-          "test": "the default home needs no MAOCODE_HOME"
-        },
-        {
-          "kind": "system",
-          "file": "apps/web/test/served-ui.access.system.test.ts",
-          "test": "a visitor asks, the owner approves, and the page signs in; a refused request says so and falls back to a link"
-        },
-        {
-          "kind": "screenshot",
-          "desktop": "apps/web/artifacts/served-desktop-access-01-request.png",
-          "phone": "apps/web/artifacts/served-phone-access-01-request.png"
-        },
-        {
-          "kind": "screenshot",
-          "desktop": "apps/web/artifacts/served-desktop-access-03-denied.png",
-          "phone": "apps/web/artifacts/served-phone-access-03-denied.png"
-        },
-        {
-          "kind": "cli",
-          "recording": "apps/cli/artifacts/web-requests.txt"
-        },
-        {
-          "kind": "cli",
-          "recording": "apps/cli/artifacts/web-requests-headless.txt"
-        }
-      ]
-    },
-    {
       "id": "served-ui",
       "title": "The server serves its own web UI",
       "summary": "GET / answers the build the server itself carries (or the checkout's apps/web/dist), with a strict CSP and an immutable release cache; an unbuilt checkout says how to build it. A login link signs a browser in, and the thread list follows threads.watch: a thread created by another participant (a remote `mao threads new --remote-url`) appears without a reload, named by who started it.",
       "surfaces": ["web"],
       "operations": [],
-      "settings": ["plugins.builtin.web-app.config.publicUrl"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/web-app/test/route.test.ts",
           "test": "GET / serves the built page with the served marker, a strict CSP and no-store"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/route.test.ts",
-          "test": "a login redeems from the same origin once, and a cross-origin or replayed POST is refused"
         },
         {
           "kind": "unit",
@@ -220,52 +38,8 @@
           "desktop": "apps/web/artifacts/served-desktop-02-list.png",
           "phone": "apps/web/artifacts/served-phone-02-list.png"
         }
-      ]
-    },
-    {
-      "id": "session-extend",
-      "title": "Extend a browser session's lifetime",
-      "summary": "A browser session's lifetime is visible and extendable: Settings › Session says when this browser signs out and pushes it out by a day or a week, `mao web extend <id> --days N` does the same for any session, and an agent may ask for a longer one, but past the server's sessionMaxDays a person approves it and a session that already ended cannot be extended.",
-      "surfaces": ["web", "cli", "agent", "mcp"],
-      "operations": ["web.extend"],
-      "settings": ["plugins.builtin.web-app.config.sessionMaxDays"],
-      "vision": ["10.44"],
-      "proof": [
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/sessions.test.ts",
-          "test": "an extension moves the expiry, and past sessionMaxDays it asks a person first"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/sessions.test.ts",
-          "test": "a configured sessionMaxDays is the ceiling an extension may reach without an approval"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/sessions.test.ts",
-          "test": "an expired session cannot extend itself"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/sign-out-timer-ui.effect.test.ts",
-          "test": "scene: the section says when this browser signs out, and a button extends it by a day"
-        },
-        {
-          "kind": "system",
-          "file": "apps/web/test/session-extend.system.test.ts",
-          "test": "a signed-in browser reads its expiry, and Extend by 1 day moves it one day past the press, at 1280 and 390 px"
-        },
-        {
-          "kind": "screenshot",
-          "desktop": "apps/web/artifacts/session-desktop-01-expiry.png",
-          "phone": "apps/web/artifacts/session-phone-01-expiry.png"
-        },
-        {
-          "kind": "cli",
-          "recording": "apps/cli/artifacts/web-extend.txt"
-        }
-      ]
+      ],
+      "settings": ["plugins.builtin.web-auth.config.publicUrl"]
     },
     {
       "id": "triggers-settings",
@@ -292,35 +66,6 @@
       ]
     },
     {
-      "id": "pair-phone",
-      "title": "Pair a phone from the rail",
-      "summary": "The rail foot's QR, right before Settings, opens Pair a phone: a press mints a one-time sign-in link (web.login) drawn as a QR code with its expiry and the operation's warnings; nothing is minted before the press.",
-      "surfaces": ["web"],
-      "operations": ["web.login"],
-      "proof": [
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/pair-phone-ui.effect.test.ts",
-          "test": "the rail foot item opens the pair-phone panel the plugin contributes, right before Settings"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/web-app/test/pair-phone-ui.effect.test.ts",
-          "test": "scene: mints nothing until the press, then draws the QR code, the link and its expiry"
-        },
-        {
-          "kind": "system",
-          "file": "apps/web/test/statusbar.system.test.ts",
-          "test": "draws \"Update · 3\" while the checkout is behind, opens Update maocode, updates after the page dialog, and pairs a phone from the rail foot"
-        },
-        {
-          "kind": "screenshot",
-          "desktop": "apps/web/artifacts/statusbar/desktop-05-pair-phone.png",
-          "phone": "apps/web/artifacts/statusbar/phone-05-pair-phone.png"
-        }
-      ]
-    },
-    {
       "id": "copy-url",
       "title": "Copy this server's URL from the rail",
       "summary": "The rail foot's link, right before the QR (DSH's Copy URL for agents), runs the page command page.webapp.copyurl: a Copy run that reads runtime.info and puts its server.url on the page's clipboard, to paste into an agent or another machine. On a phone it is a row of the menu.",
@@ -329,7 +74,7 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "plugins/web-app/test/pair-phone-ui.effect.test.ts",
+          "file": "plugins/web-app/test/copy-url-ui.test.ts",
           "test": "the rail foot link (DSH’s Copy URL for agents) runs a person’s copy of runtime.info’s server.url, right before the QR"
         },
         {

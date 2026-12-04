@@ -1,16 +1,10 @@
 import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { makeNodeHttpServer } from '@maocode/transport'
-import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Effect, FileSystem, Option, Path } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
-import { loadAssetsFrom, type WebAssets, webAccessRequests, webApproveAccess, webAppPlugin, webAppRoute, webLogin, webSessions } from '../src/index.ts'
-
-/** Alice mints the login link the browser redeems. */
-const alice = human('alice')
+import { loadAssetsFrom, type WebAssets, webAppRoute } from '../src/index.ts'
 
 const indexHtml =
   '<!doctype html><html><head><meta charset="utf-8"><title>maocode</title></head><body><div id="root"></div><script type="module" src="/assets/index-abc123.js"></script></body></html>'
@@ -34,7 +28,6 @@ const builtDist = Effect.gen(function* () {
 })
 
 interface Served {
-  readonly kernel: KernelShape
   readonly url: string
   readonly client: HttpClient.HttpClient
 }
@@ -61,13 +54,12 @@ const serving = (
   }) => Effect.Effect<{ readonly source: string; readonly contentType: 'text/html' | 'text/javascript' | 'text/css' } | null, unknown>,
 ) =>
   Effect.gen(function* () {
-    const kernel = yield* makeKernel([webAppPlugin()])
     const assets = options.dist === undefined ? Option.none<WebAssets>() : yield* loadAssetsFrom(options.dist)
     const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
-    const routeOptions = { kernel, assets: Effect.succeed(assets) }
+    const routeOptions = { assets: Effect.succeed(assets) }
     yield* server.serve(webAppRoute(readUiFile === undefined ? routeOptions : Object.assign(routeOptions, { readUiFile })))
     const client = yield* HttpClient.HttpClient
-    return { kernel, url: HttpServer.formatAddress(server.address), client } satisfies Served
+    return { url: HttpServer.formatAddress(server.address), client } satisfies Served
   })
 
 const answer = (client: HttpClient.HttpClient, request: HttpClientRequest.HttpClientRequest) =>
@@ -84,26 +76,8 @@ const raw = (client: HttpClient.HttpClient, request: HttpClientRequest.HttpClien
     return { status: response.status, headers: response.headers, bytes }
   })
 
-const Redeemed = Schema.Struct({ token: Schema.String, sessionId: Schema.String, participant: Schema.Struct({ id: Schema.String }), expiresAt: Schema.Int })
-const Refusal = Schema.Struct({ error: Schema.String, hint: Schema.String })
-const decodeRedeemed = Schema.decodeUnknownEffect(Schema.fromJsonString(Redeemed))
-const decodeRefusal = Schema.decodeUnknownEffect(Schema.fromJsonString(Refusal))
-
 const gunzip = (bytes: Uint8Array) =>
   Effect.promise(() => new Response(new Blob([new Uint8Array(bytes)]).stream().pipeThrough(new DecompressionStream('gzip'))).text())
-
-const codeOf = (link: string): string => {
-  const marker = '#login='
-  const at = link.indexOf(marker)
-  return at === -1 ? '' : link.slice(at + marker.length)
-}
-
-const loginRequest = (url: string, code: string, origin?: string) => {
-  const withBody = HttpClientRequest.bodyJsonUnsafe({ code })
-  return origin === undefined
-    ? HttpClientRequest.post(`${url}/web/login`).pipe(withBody)
-    : HttpClientRequest.post(`${url}/web/login`).pipe(withBody, HttpClientRequest.setHeader('origin', origin))
-}
 
 const scenario = (
   title: string,
@@ -119,13 +93,9 @@ const scenario = (
   it.effect(title, () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const path = yield* Path.Path
-        const database = path.join(yield* tempDirectory, 'web-app.db')
-        yield* Effect.gen(function* () {
-          const dist = options.built === false ? undefined : yield* builtDist
-          const served = yield* serving(dist === undefined ? {} : { dist }, options.readUiFile)
-          yield* body(served)
-        }).pipe(Effect.provide(SqlitePlatform.node({ filename: database })))
+        const dist = options.built === false ? undefined : yield* builtDist
+        const served = yield* serving(dist === undefined ? {} : { dist }, options.readUiFile)
+        yield* body(served)
       }),
     ).pipe(Effect.provide([NodeServices.layer, NodeHttpClient.layerNodeHttp])),
   )
@@ -192,35 +162,6 @@ describe('web app route', () => {
     }),
   )
 
-  scenario('a login redeems from the same origin once, and a cross-origin or replayed POST is refused', {}, ({ client, url, kernel }) =>
-    Effect.gen(function* () {
-      const minted = yield* kernel.invoke(webLogin, { origin: url }).pipe(withInvocation(alice))
-      const code = codeOf(minted.link)
-      assert.match(code, /^[A-Za-z0-9_-]{43}$/)
-
-      const noOrigin = yield* answer(client, loginRequest(url, code))
-      assert.strictEqual(noOrigin.status, 403, 'a POST without Origin is refused')
-
-      const foreign = yield* answer(client, loginRequest(url, code, 'https://evil.example'))
-      assert.strictEqual(foreign.status, 403, 'a POST from another origin is refused')
-
-      const redeemed = yield* answer(client, loginRequest(url, code, url))
-      assert.strictEqual(redeemed.status, 200)
-      const body = yield* decodeRedeemed(redeemed.body)
-      assert.match(body.token, /^mws_[A-Za-z0-9_-]{43}$/)
-      assert.strictEqual(body.participant.id, 'alice', 'the session acts as the participant who minted the link')
-      assert.isAbove(body.expiresAt, 0)
-      // The page keeps the id of its own session, so Settings › Sessions ends this device and never another one.
-      assert.strictEqual(body.sessionId.length, 22, 'the redeem answers the id of the row it minted')
-      assert.strictEqual(redeemed.headers['cache-control'], 'no-store')
-
-      const replayed = yield* answer(client, loginRequest(url, code, url))
-      assert.strictEqual(replayed.status, 401, 'a code works once')
-      const refused = yield* decodeRefusal(replayed.body)
-      assert.include(refused.hint, 'mao web login')
-    }),
-  )
-
   scenario('a plugin frame is served from its own route with a narrow policy, never the page CSP', { readUiFile }, ({ client, url }) =>
     Effect.gen(function* () {
       const frame = yield* answer(client, HttpClientRequest.get(`${url}/ui/frame/agent-mail/messages.html`))
@@ -257,81 +198,6 @@ describe('web app route', () => {
     Effect.gen(function* () {
       const frame = yield* answer(client, HttpClientRequest.get(`${url}/ui/frame/agent-mail/messages.html`))
       assert.strictEqual(frame.status, 404)
-    }),
-  )
-
-  scenario('a malformed login body is a 400, not a 500', {}, ({ client, url }) =>
-    Effect.gen(function* () {
-      const notJson = yield* answer(
-        client,
-        HttpClientRequest.post(`${url}/web/login`).pipe(HttpClientRequest.setHeader('origin', url), HttpClientRequest.bodyText('code=oops')),
-      )
-      assert.strictEqual(notJson.status, 400)
-      const noCode = yield* answer(client, loginRequest(url, '', url))
-      assert.strictEqual(noCode.status, 400)
-    }),
-  )
-
-  scenario('a sign-in request is same-origin, shows its match code, and its status hands over one session', {}, ({ client, url, kernel }) =>
-    Effect.gen(function* () {
-      const cross = yield* answer(client, HttpClientRequest.post(`${url}/web/request`).pipe(HttpClientRequest.bodyJsonUnsafe({ name: 'Mallory' })))
-      assert.strictEqual(cross.status, 403, 'a request without Origin is refused')
-      const foreign = yield* answer(
-        client,
-        HttpClientRequest.post(`${url}/web/request`).pipe(
-          HttpClientRequest.bodyJsonUnsafe({ name: 'Mallory' }),
-          HttpClientRequest.setHeader('origin', 'https://evil.example'),
-        ),
-      )
-      assert.strictEqual(foreign.status, 403, 'a request from another origin is refused')
-
-      const made = yield* answer(
-        client,
-        HttpClientRequest.post(`${url}/web/request`).pipe(HttpClientRequest.bodyJsonUnsafe({ name: 'Visitor' }), HttpClientRequest.setHeader('origin', url)),
-      )
-      assert.strictEqual(made.status, 200, made.body)
-      const created = Schema.decodeUnknownSync(
-        Schema.fromJsonString(Schema.Struct({ requestId: Schema.String, matchCode: Schema.String, host: Schema.String })),
-      )(made.body)
-      assert.match(created.matchCode, /^[a-z]+-[a-z]+$/u)
-
-      const pending = yield* kernel.invoke(webAccessRequests, {}).pipe(withInvocation(alice))
-      assert.strictEqual(pending.requests.length, 1)
-      assert.strictEqual(pending.requests[0]?.matchCode, created.matchCode)
-      assert.notInclude(JSON.stringify(pending), created.requestId, 'the owner never sees the browser’s request id')
-
-      const status = (requestId: string) =>
-        answer(
-          client,
-          HttpClientRequest.post(`${url}/web/request/status`).pipe(HttpClientRequest.bodyJsonUnsafe({ requestId }), HttpClientRequest.setHeader('origin', url)),
-        )
-      const waiting = yield* status(created.requestId)
-      assert.include(waiting.body, '"Pending"')
-
-      const unknown = yield* status('unknown-request-id')
-      assert.strictEqual(unknown.status, 404, 'an unknown request id is a 404, never a status')
-
-      yield* kernel.invoke(webApproveAccess, { id: pending.requests[0]?.id ?? '' }).pipe(withInvocation(alice))
-      const approved = yield* status(created.requestId)
-      const session = Schema.decodeUnknownSync(
-        Schema.fromJsonString(
-          Schema.Struct({
-            _tag: Schema.Literal('Approved'),
-            token: Schema.String,
-            sessionId: Schema.String,
-            participant: Schema.Struct({ id: Schema.String }),
-          }),
-        ),
-      )(approved.body)
-      assert.match(session.token, /^mws_/u)
-      assert.strictEqual(session.participant.id, 'alice', 'the browser acts as the owner who approved')
-      const listed = yield* kernel.invoke(webSessions, {}).pipe(withInvocation(alice))
-      assert.include(
-        listed.sessions.map(each => each.id),
-        session.sessionId,
-        'the approved page learns the id of its own session',
-      )
-      assert.include((yield* status(created.requestId)).body, '"Used"', 'one request yields one session')
     }),
   )
 

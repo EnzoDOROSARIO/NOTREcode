@@ -4,8 +4,8 @@ import { migrate } from '@maocode/storage'
 import { Clock, Context, Effect, Layer, Option } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
-import { webAppDefaults } from './settings.ts'
-import { idleAtOf, lastSeenEveryMillis, type LiveSession, makeWebStore, migrations, type WebStore } from './store.ts'
+import { webAuthDefaults } from './settings.ts'
+import { idleAtOf, lastSeenEveryMillis, type LiveSession, makeWebStore, migrationLedger, migrations, type WebStore } from './store.ts'
 
 /**
  * A browser session as the transport's credential resolver: the runtime asks it after `server.tokens` misses, so the
@@ -31,7 +31,7 @@ export interface WebResolverOptions {
   /** The process's SQL client: the plugin's migrations run first, which is idempotent, so a host may call this alone. */
   readonly sql: SqlClient.SqlClient
   readonly now?: Effect.Effect<number> | undefined
-  /** The idle window to enforce, in hours; defaults to `webAppDefaults.sessionIdleHours`. */
+  /** The idle window to enforce, in hours; defaults to `webAuthDefaults.sessionIdleHours`. */
   readonly idleHours?: number | undefined
   /** Reuse the host's digest instead of building another WebCrypto one. */
   readonly digest?: PlatformCrypto['digest'] | undefined
@@ -123,9 +123,9 @@ export class WebSessions {
   /** The resolver a host wires after `server.tokens` misses, without knowing how a session is stored. */
   static readonly fromSql = (options: WebResolverOptions) =>
     Effect.gen(function* () {
-      yield* migrate({ plugin: 'web-app', migrations })
+      yield* migrate({ plugin: migrationLedger, migrations })
       const digest = options.digest ?? (yield* WebSessions.crypto).digest
-      const idleHours = options.idleHours ?? webAppDefaults.sessionIdleHours
+      const idleHours = options.idleHours ?? webAuthDefaults.sessionIdleHours
       const credentials: MutableCredentials = {
         store: makeWebStore(options.sql, idleHours),
         hash: WebSessions.hash(digest),

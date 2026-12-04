@@ -60,6 +60,7 @@ describe.concurrent('W1 wiring', () => {
           'tui',
           'web',
           'web-app',
+          'web-auth',
           'invites',
           'compositions',
           'agent-plan',

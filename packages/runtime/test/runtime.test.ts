@@ -119,6 +119,7 @@ describe('local profile', () => {
               'tui',
               'web',
               'web-app',
+              'web-auth',
               'invites',
               'compositions',
               'agent-plan',

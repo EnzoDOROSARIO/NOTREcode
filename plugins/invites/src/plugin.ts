@@ -82,7 +82,7 @@ const noOrigin = () =>
   failure(
     'no-origin',
     'no browser-reachable URL is configured, so the invitation link would only open on this machine',
-    'Name the address a guest’s browser reaches, one of: this machine’s tailnet URL (`mao config set web-app.publicUrl http://<host>.ts.net:<port>`), an https tunnel URL (`tailscale funnel <port>` or `cloudflared tunnel --url http://127.0.0.1:<port>`, then set it as web-app.publicUrl), or `--origin <url>` for this invitation.',
+    'Name the address a guest’s browser reaches, one of: this machine’s tailnet URL (`mao config set web-auth.publicUrl http://<host>.ts.net:<port>`), an https tunnel URL (`tailscale funnel <port>` or `cloudflared tunnel --url http://127.0.0.1:<port>`, then set it as web-auth.publicUrl), or `--origin <url>` for this invitation.',
   )
 
 const storage = (message: string) => failure('storage', message, 'Retry; if it keeps failing, check that the SQLite database is healthy (`mao doctor`).')
@@ -314,17 +314,17 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           return yield* forbiddenOwner()
         })
 
-      /** `web-app.publicUrl`, when the config plugin answers: the origin a VPS, a reverse proxy or a tailnet name uses. */
+      /** `web-auth.publicUrl`, when the config plugin answers: the origin a VPS, a reverse proxy or a tailnet name uses. */
       const configuredOrigin = Effect.gen(function* () {
         const kernel = yield* Kernel
-        const output = yield* kernel.invokeEncoded('config.get', { plugin: 'web-app' }).pipe(
+        const output = yield* kernel.invokeEncoded('config.get', { plugin: 'web-auth' }).pipe(
           Effect.map(Option.some),
           Effect.catch(error => (isUnknownOperation(error) ? Effect.succeed(Option.none()) : Effect.fail(storage(messageOf(error))))),
         )
         if (Option.isNone(output)) return undefined
         const decoded = decodeConfig(output.value)
         if (Option.isNone(decoded)) return yield* storage('config.get returned an unexpected answer')
-        const setting = decoded.value.settings.find(entry => entry.key === 'web-app.publicUrl')
+        const setting = decoded.value.settings.find(entry => entry.key === 'web-auth.publicUrl')
         return setting !== undefined && typeof setting.value === 'string' ? setting.value : undefined
       })
 
@@ -341,7 +341,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         return decoded.value.server === null ? undefined : decoded.value.server.url
       })
 
-      /** The origin the link is built on: the input, web-app's publicUrl, then a bound tailnet URL; else no usable URL. */
+      /** The origin the link is built on: the input, web-auth's publicUrl, then a bound tailnet URL; else no usable URL. */
       const originOf = (explicit: string | undefined) =>
         Effect.gen(function* () {
           const configured = explicit ?? (yield* configuredOrigin)
@@ -379,8 +379,8 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
       const mintFailure = (error: unknown) => {
         if (isUnknownOperation(error))
           return invalid(
-            'the web-app built-in is not loaded, so no browser link can be minted',
-            'Enable it with `mao plugins enable web-app` (on by default), then retry.',
+            'the web-auth built-in is not loaded, so no browser link can be minted',
+            'Enable it with `mao plugins enable web-auth` (on by default), then retry.',
           )
         const web = decodeWebFailure(error)
         // `web.guestLogin` only fails with WebFailure while resolving its origin: no origin a browser can open.
@@ -388,7 +388,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         return storage(messageOf(error))
       }
 
-      /** The browser link, exactly as web-app builds it: capped uses, expiring, the session carrying `@guest`. */
+      /** The browser link, exactly as web-auth builds it: capped uses, expiring, the session carrying `@guest`. */
       const mintGuest = (input: {
         readonly prefix: string
         readonly thread: string
@@ -492,7 +492,7 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
           } satisfies Invite
         })
 
-      /** One invitation with who joined it: the sessions web-app minted for its prefix, named by their profiles. */
+      /** One invitation with who joined it: the sessions web-auth minted for its prefix, named by their profiles. */
       const describe = (row: StoredInvite) =>
         Effect.gen(function* () {
           const sessions = yield* guestSessions(row.id)
@@ -619,8 +619,8 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
         if (isUnknownOperation(error))
           return failure(
             'storage',
-            `the guest grant of invitation ${row.id} is removed, but its browser sessions could not be ended because web-app is not loaded`,
-            `Enable it with \`mao plugins enable web-app\`, then retry \`mao invites revoke ${row.id} --yes\` to end the sessions.`,
+            `the guest grant of invitation ${row.id} is removed, but its browser sessions could not be ended because web-auth is not loaded`,
+            `Enable it with \`mao plugins enable web-auth\`, then retry \`mao invites revoke ${row.id} --yes\` to end the sessions.`,
           )
         return failure(
           'storage',

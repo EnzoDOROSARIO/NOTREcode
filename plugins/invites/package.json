@@ -28,7 +28,7 @@
     "@maocode/members": "workspace:*",
     "@maocode/participants": "workspace:*",
     "@maocode/threads": "workspace:*",
-    "@maocode/web-app": "workspace:*",
+    "@maocode/web-auth": "workspace:*",
     "happy-dom": "catalog:"
   }
 }

@@ -65,6 +65,7 @@ import { externalHooksBuiltin } from './external-hooks-builtin.ts'
 import { layoutBuiltin } from './layout-builtin.ts'
 import { webBuiltin } from './web-builtin.ts'
 import { webAppBuiltin } from './web-app-builtin.ts'
+import { webAuthBuiltin } from './web-auth-builtin.ts'
 import { osNotificationsBuiltin } from './os-notifications-builtin.ts'
 import { resolveNotificationAudience } from './notification-audience.ts'
 import { draftsBuiltin } from './drafts-builtin.ts'
@@ -533,7 +534,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     manifest: { requires: { plugins: ['threads', 'runs'] }, capabilities: { operations: ['inbox.*', 'notifications.*', 'push.*'] } },
     load: async config => {
       const inbox = await loadPlugin('@maocode/inbox')
-      const web = await import('@maocode/web-app/notification')
+      const web = await import('@maocode/web-auth/notification')
       const budgets = await import('@maocode/budgets/notification')
       const harness = await import('@maocode/ai-accounts/notification')
       const queueNotifications = await import('@maocode/integration-queue/notification')
@@ -819,8 +820,9 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   tuiBuiltin(),
   webBuiltin(),
   // Not the theme's `web`: the served UI is its own built-in, so an installation can serve the page (`web-app`) without
-  // changing the UI's theme, and `plugins.builtin.web-app.config` holds the link and server settings.
+  // changing the UI's theme. How a browser signs in to it is `web-auth`, which a loopback server may switch off.
   webAppBuiltin(),
+  webAuthBuiltin(),
   // Off by default: OS popups with one-click actions for the person at this machine, after the inbox that accepts them.
   osNotificationsBuiltin(),
   // On by default: setup does no I/O and starts no fiber, and its tables appear with the first invitation. After the

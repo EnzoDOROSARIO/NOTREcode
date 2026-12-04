@@ -1,0 +1,362 @@
+import { defineOperation, participantKinds } from '@maocode/kernel'
+import { WebUrl } from '@maocode/runtime-contracts/servers'
+import { Schema } from 'effect'
+
+/**
+ * The web UI's own credentials (VISION §5.14): a browser never holds `server.tokens` or a long-lived installation
+ * secret. A one-time link, carried in the URL fragment so it never reaches a server log or a `Referer`, trades for a
+ * revocable session token; the session acts as the participant who minted the link.
+ */
+
+const Millis = Schema.Int
+
+const Bounded = (max: number) => Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(max))
+
+/**
+ * `guest:<inviteId>`: the participant prefix one invitation's browser sessions take. The invites plugin owns the id
+ * shape; web-auth only numbers the uses, so any guest prefix it names is accepted (and a revoke matches exactly it).
+ */
+export const GuestPrefix = Schema.String.check(
+  Schema.isPattern(/^guest:[a-z0-9_]{1,64}$/u, { message: 'a guest participant prefix, like guest:inv_0123456789abcdef' }),
+  Schema.makeFilter(prefix => prefix !== 'guest:chat' || 'guest:chat is reserved for chat guests: pick another invitation id'),
+)
+
+/** Who a session speaks for: the id and kind of the participant who minted its login link. */
+export const WebParticipant = Schema.Struct({ id: Schema.String, kind: Schema.Literals(participantKinds) })
+export type WebParticipant = typeof WebParticipant.Type
+
+/** What a caller may see of one invitation's guest session. Never the token, the code or the address. */
+export const WebGuestSession = Schema.Struct({
+  participant: WebParticipant,
+  createdAt: Millis,
+  lastSeenAt: Schema.NullOr(Millis),
+  revokedAt: Schema.NullOr(Millis),
+})
+export type WebGuestSession = typeof WebGuestSession.Type
+
+/** What a caller may see of a session. Never the token, never its hash. */
+export const WebSession = Schema.Struct({
+  id: Schema.String,
+  participant: WebParticipant,
+  createdAt: Millis,
+  /** Last time the session authenticated a call; `null` until its first call. */
+  lastSeenAt: Schema.NullOr(Millis),
+  expiresAt: Millis,
+  revokedAt: Schema.NullOr(Millis),
+  userAgent: Schema.NullOr(Schema.String.check(Schema.isMaxLength(200))),
+  address: Schema.NullOr(Schema.String.check(Schema.isMaxLength(100))),
+  /**
+   * When this session goes idle: its last authenticated call (or creation) plus the configured idle window,
+   * after which its token is refused.
+   */
+  idleAt: Schema.optionalKey(Millis),
+})
+export type WebSession = typeof WebSession.Type
+
+/** Why a web call failed. The route answers 401 for every one of these: a browser sees a refusal and its hint. */
+export class WebFailure extends Schema.TaggedError<WebFailure>()('WebFailure', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** More requests than one address (5) or the installation (20) may hold at once: the route answers HTTP 429 with the hint. */
+export class WebRateLimited extends Schema.TaggedError<WebRateLimited>()('WebRateLimited', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+/** The name a person gives the owner, so the owner knows who is asking. Never a credential. */
+export const AccessRequesterName = Schema.String.check(Schema.isMaxLength(40))
+
+/** One pending request as the owner sees it. Never the browser's request id, which only that browser holds. */
+export const AccessRequest = Schema.Struct({
+  /** The owner-facing handle: what `web.approveAccess` and `web.denyAccess` take, and `mao web requests` prints. */
+  id: Schema.String,
+  name: Schema.NullOr(AccessRequesterName),
+  userAgent: Schema.NullOr(Schema.String.check(Schema.isMaxLength(200))),
+  address: Schema.NullOr(Schema.String.check(Schema.isMaxLength(100))),
+  /** The host the browser is signing in to, as the request carried it. */
+  host: Schema.String,
+  /** The two words both screens show, so the owner compares them with the browser before approving. */
+  matchCode: Schema.String,
+  createdAt: Millis,
+  expiresAt: Millis,
+})
+export type AccessRequest = typeof AccessRequest.Type
+
+/**
+ * A pre-auth request asks the installation owner to sign this browser in: `web.requestAccess` returns the browser's own
+ * unguessable request id (never stored raw, never listed), and the browser polls `web.requestStatus` with it.
+ */
+export const webRequestAccess = defineOperation({
+  id: 'web.requestAccess',
+  kind: 'mutation',
+  description:
+    'Ask the installation owner to sign this browser in: creates one pending request that expires in five minutes, with a two-word match code the owner compares on their screen. The /web/request route calls it as a service, so it is not offered as a tool. Runs only when a visitor asked to sign in.',
+  input: Schema.Struct({
+    /** What the visitor calls themselves; shown to the owner. */
+    name: Schema.optionalKey(AccessRequesterName),
+    userAgent: Schema.optionalKey(Bounded(200)),
+    address: Schema.optionalKey(Bounded(100)),
+    /** The host the browser reached, for "Waiting for the owner to approve on <host>". */
+    host: Schema.optionalKey(Bounded(200)),
+  }),
+  output: Schema.Struct({
+    /** The browser's own secret: it polls `web.requestStatus` with it and nothing else ever sees it. */
+    requestId: Schema.String,
+    matchCode: Schema.String,
+    host: Schema.String,
+    expiresAt: Millis,
+    /** What the owner runs on the server: `mao approve <match code>`, never a path (the page is unauthenticated). */
+    approveCommand: Schema.String,
+    /** The server runs on a non-default home: the owner runs the command as the user and home that run it. */
+    otherHome: Schema.Boolean,
+  }),
+  error: Schema.Union([WebFailure, WebRateLimited]),
+})
+
+/** One status answer: pending, approved (the session token, once), denied, expired, or already claimed by another poll. */
+export const AccessRequestStatus = Schema.Union([
+  Schema.TaggedStruct('Pending', {
+    matchCode: Schema.String,
+    host: Schema.String,
+    expiresAt: Millis,
+    approveCommand: Schema.String,
+    otherHome: Schema.Boolean,
+  }),
+  Schema.TaggedStruct('Approved', { token: Schema.String, sessionId: Schema.String, participant: WebParticipant, expiresAt: Millis }),
+  Schema.TaggedStruct('Denied', {}),
+  Schema.TaggedStruct('Expired', {}),
+  Schema.TaggedStruct('Used', {}),
+])
+export type AccessRequestStatus = typeof AccessRequestStatus.Type
+
+/** The browser's poll: the session token arrives here, then the page signs in exactly like a redeemed login link. */
+export const webRequestStatus = defineOperation({
+  id: 'web.requestStatus',
+  kind: 'query',
+  description:
+    'The status of one access request, by the browser’s own request id: pending, approved with the session token (once), denied, expired, or already used. The /web/request/status route calls it as a service, so it is not offered as a tool.',
+  input: Schema.Struct({ requestId: Bounded(100) }),
+  output: AccessRequestStatus,
+  error: WebFailure,
+})
+
+/** The pending requests an owner can approve: inside sessions, addresses and match codes, never the browser's request id. */
+export const webAccessRequests = defineOperation({
+  id: 'web.accessRequests',
+  kind: 'query',
+  description:
+    'The pending sign-in requests: who asks, from which client and address, the two-word match code and when they expire, plus the last request that expired unanswered. Never the browser’s request id. Read-only; the owner compares the match code before approving.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    requests: Schema.Array(AccessRequest),
+    /** The newest request that expired with no decision in the last hour: an owner who answers late learns it expired. */
+    lastExpired: Schema.NullOr(AccessRequest),
+  }),
+  error: WebFailure,
+})
+
+/** `owner` signs the browser in as the approving owner; `viewer` needs a read-only exposure group this installation lacks (v1). */
+export const AccessRequestRole = Schema.Literals(['owner', 'viewer'])
+export type AccessRequestRole = typeof AccessRequestRole.Type
+
+export const webApproveAccess = defineOperation({
+  id: 'web.approveAccess',
+  kind: 'mutation',
+  description:
+    'Approve one pending sign-in request: the browser’s next status poll receives a session token that acts as the approving owner. Takes the owner-facing request id, or the two-word match code the waiting page shows, after comparing it with the browser. Refuses a denied or expired request, and a viewer role until a read-only exposure group exists. Runs only when the user asked.',
+  input: Schema.Struct({
+    id: Bounded(100).annotate({
+      description: 'The request id `mao web requests` prints, or the two-word match code the waiting page shows.',
+    }),
+    as: Schema.optionalKey(
+      AccessRequestRole.annotate({
+        description: 'owner signs the browser in as the approving owner; viewer needs a read-only exposure group this installation lacks (default: owner).',
+      }),
+    ),
+  }),
+  output: Schema.Struct({ request: AccessRequest, participant: WebParticipant }),
+  error: WebFailure,
+  /**
+   * Admitting a browser decides who it becomes on this installation, so a paired device needs the owner's
+   * `devices.pair { approve: true }` grant: the relay guard, the WebMCP deny set and the TUI policy read this flag.
+   * `web.denyAccess` grants nothing and stays unflagged.
+   */
+  approval: true,
+})
+
+export const webDenyAccess = defineOperation({
+  id: 'web.denyAccess',
+  kind: 'mutation',
+  description:
+    'Refuse one pending sign-in request, by its id or its two-word match code: the browser’s next status poll says the owner refused, and the request can never be approved afterwards. Runs only when the user asked.',
+  input: Schema.Struct({
+    id: Bounded(100).annotate({
+      description: 'The request id `mao web requests` prints, or the two-word match code the waiting page shows.',
+    }),
+  }),
+  output: Schema.Struct({ request: AccessRequest }),
+  error: WebFailure,
+})
+
+export const webLogin = defineOperation({
+  id: 'web.login',
+  kind: 'mutation',
+  description:
+    "Mint a single-use browser login link for this server's web UI: the code lives 10 minutes and is stored only as a hash. Runs only when the user asked.",
+  input: Schema.Struct({
+    /** How long the link stays redeemable. Default `loginTtlSeconds` (600). */
+    ttlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 30, maximum: 3_600 }))),
+    /** How long the session it trades for lives. Default `sessionDays` (7). */
+    sessionDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))),
+    /** The origin the browser reaches (`https://worker-a.tail1234.ts.net:3000`). Default `publicUrl`, the bound address. */
+    origin: Schema.optionalKey(WebUrl),
+  }),
+  output: Schema.Struct({
+    /** `<origin>/#login=<code>`: the fragment never reaches a server log or a `Referer`. */
+    link: Schema.String,
+    /** The link as a Unicode terminal QR code, to scan with a phone. */
+    qr: Schema.String,
+    expiresAt: Millis,
+    /** What a person must fix before the link works, in their terms (an insecure origin, a missing `@ui` exposure). */
+    warnings: Schema.Array(Schema.String),
+  }),
+  error: WebFailure,
+})
+
+export const webRedeem = defineOperation({
+  id: 'web.redeem',
+  kind: 'mutation',
+  description:
+    'Exchange a one-time login code for a browser session token. The /web/login route calls it; a code works once, expires in ten minutes and is rate limited per address. Runs only when the user submits a login code.',
+  input: Schema.Struct({
+    code: Bounded(100),
+    userAgent: Schema.optionalKey(Bounded(200)),
+    address: Schema.optionalKey(Bounded(100)),
+  }),
+  output: Schema.Struct({
+    token: Schema.String,
+    /**
+     * The id of the session row just minted: what `web.revoke` and `web.extend` take. The page keeps it, so Settings ›
+     * Sessions ends the browser that asks and never another one, and Settings › Session extends that same session
+     * without listing every session first.
+     */
+    sessionId: Schema.String,
+    participant: WebParticipant,
+    expiresAt: Millis,
+  }),
+  error: WebFailure,
+})
+
+/**
+ * The invitation's browser link: one code, `maxUses` sessions, each the next `guest:<inviteId>:<n>` and each carrying the
+ * `@guest` ceiling, so the members thread rule and the operation family both have to allow the call. The invites plugin
+ * calls it after sharing the thread; Internal, never a tool.
+ */
+export const webGuestLogin = defineOperation({
+  id: 'web.guestLogin',
+  kind: 'mutation',
+  description:
+    "Mint a browser invitation link for one thread's guests: each use signs in the next guest:<inviteId>:<n> session, capped by maxUses, expiring, and the session credential carries the @guest ceiling. The invites plugin calls it; the code is stored only as a hash. Runs only when the user asked.",
+  input: Schema.Struct({
+    /** `guest:<inviteId>`: the participant prefix this invitation's sessions take. */
+    prefix: GuestPrefix,
+    /** The ceiling the session credential carries: `@guest`, never a wider group. */
+    ceiling: Schema.Literal('@guest'),
+    /** How many browser sessions one code signs in (1–50). */
+    maxUses: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 })),
+    /** How long the link stays redeemable (5 minutes to 7 days). */
+    ttlSeconds: Schema.Int.check(Schema.isBetween({ minimum: 300, maximum: 604_800 })),
+    /** The one thread the invitation was shared with: the page opens it after signing in. */
+    thread: Bounded(200),
+    /** The origin the browser reaches, under the same rules as `web.login`. */
+    origin: Schema.optionalKey(WebUrl),
+  }),
+  output: Schema.Struct({
+    /** `<origin>/?thread=<id>#login=<code>`: the fragment never reaches a server log or a `Referer`. */
+    link: Schema.String,
+    expiresAt: Millis,
+    warnings: Schema.Array(Schema.String),
+  }),
+  error: WebFailure,
+})
+
+/** Who signed in through one invitation: the sessions its prefix minted, revoked ones included. Never a token or address. */
+export const webGuestSessions = defineOperation({
+  id: 'web.guestSessions',
+  kind: 'query',
+  description:
+    'The browser sessions one invitation minted, by its guest prefix: who, when it first signed in and when it was last seen, revoked or not. Never a token, a code or an address. The invites plugin reads it.',
+  input: Schema.Struct({ prefix: GuestPrefix }),
+  output: Schema.Struct({ sessions: Schema.Array(WebGuestSession) }),
+  error: WebFailure,
+})
+
+/** End one invitation's guests: their next call is refused, and the unused codes stop working. The invites plugin calls it. */
+export const webGuestRevoke = defineOperation({
+  id: 'web.guestRevoke',
+  kind: 'mutation',
+  description:
+    "End every browser session and unused link of one invitation's guests: their next call is refused by the transport, so a revoked guest keeps nothing. The invites plugin calls it after unsharing the thread. Runs only when the user asked.",
+  input: Schema.Struct({ prefix: GuestPrefix }),
+  output: Schema.Struct({ logins: Schema.Int, sessions: Schema.Int }),
+  error: WebFailure,
+})
+
+export const webSessions = defineOperation({
+  id: 'web.sessions',
+  kind: 'query',
+  description: 'The browser sessions minted from login links: who, from where, when last seen, revoked or not. Never returns a token. Read-only.',
+  input: Schema.Struct({ includeRevoked: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Also list the sessions already revoked.' })) }),
+  output: Schema.Struct({ sessions: Schema.Array(WebSession) }),
+  error: WebFailure,
+})
+
+export const webRevoke = defineOperation({
+  id: 'web.revoke',
+  kind: 'mutation',
+  description:
+    'End a browser session: its next call is refused and it can no longer list threads. Cannot be undone (mint a new link). Runs only when the user asked.',
+  input: Schema.Struct({ id: Bounded(100), confirm: Schema.Literal(true) }),
+  output: WebSession,
+  error: WebFailure,
+})
+
+/**
+ * A session's lifetime is not fixed at minting: a long day, an overnight run, or an agent working past the expiry needs
+ * more, and a person may grant it without minting a link nobody is watching for. The ceiling is the server's, not the
+ * caller's: past `plugins.builtin.web-auth.config.sessionMaxDays` from the session's creation the call needs a person.
+ */
+export const webExtend = defineOperation({
+  id: 'web.extend',
+  kind: 'mutation',
+  description:
+    'Push a browser session’s expiry out to `days` from now, never backwards: a revoked or expired session cannot be extended. Past plugins.builtin.web-auth.config.sessionMaxDays (default 7) since the session was created, the call needs a person’s approval. Runs only when the user asked.',
+  input: Schema.Struct({
+    /** The session id `web.sessions` lists (`mao web sessions`), or the one this browser signed in with. */
+    id: Bounded(100).annotate({ description: 'The session id `mao web sessions` lists, or the one this browser signed in with.' }),
+    /** How much longer the session should live, measured from now (1–365 days). */
+    days: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 })).annotate({
+      description: 'How much longer the session should live, measured from now (1–365 days).',
+    }),
+  }),
+  output: WebSession,
+  error: WebFailure,
+})
+
+export const operations = [
+  webLogin,
+  webRedeem,
+  webSessions,
+  webRevoke,
+  webExtend,
+  webGuestLogin,
+  webGuestSessions,
+  webGuestRevoke,
+  webRequestAccess,
+  webRequestStatus,
+  webAccessRequests,
+  webApproveAccess,
+  webDenyAccess,
+] as const

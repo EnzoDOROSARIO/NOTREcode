@@ -5,7 +5,7 @@ import { activityList } from '@maocode/activity/contracts'
 import { human } from '@maocode/kernel-test/invocation'
 import { threadsCreate, threadsList } from '@maocode/threads/contracts'
 import { connect } from '@maocode/transport/client'
-import { webLogin, webRedeem, webRevoke, webSessions } from '@maocode/web-app/contracts'
+import { webLogin, webRedeem, webRevoke, webSessions } from '@maocode/web-auth/contracts'
 import { Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -204,7 +204,10 @@ describe('the served web UI on the server profile', () => {
               return { url: running.url, session: Schema.decodeUnknownSync(Schema.fromJsonString(webRedeem.output))(exchanged.body).token }
             }).pipe(Effect.provide(serverLayer(dirs.home))),
           )
-          yield* dirs.writeJson(dirs.installationFile, { ...aliceConfig, plugins: { builtin: { 'web-app': { enabled: false } } } })
+          yield* dirs.writeJson(dirs.installationFile, {
+            ...aliceConfig,
+            plugins: { builtin: { 'web-app': { enabled: false }, 'web-auth': { enabled: false } } },
+          })
           yield* Effect.scoped(
             Effect.gen(function* () {
               const running = Option.getOrThrow((yield* Runtime).server)
@@ -337,7 +340,7 @@ const accessConfig = (webApp: { readonly requestTtlSeconds?: number; readonly re
       { token: 'secret:ALICE', participant: { id: 'alice', kind: 'human' } },
     ],
   },
-  plugins: { builtin: { 'web-app': { config: { ...webApp } } } },
+  plugins: { builtin: { 'web-auth': { config: { ...webApp } } } },
 })
 
 const requestAccess = (url: string, body: Schema.Json = {}) =>

@@ -15,14 +15,14 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
  * Settings › Session (tracker O13): when the browser sitting in front of this page signs out, and two ways to push that
  * out by a day or a week (`web.extend`). The page knows only its own session — the id and expiry `web.login` handed it
  * when it signed in — so this section never lists anyone else's. Past the server's
- * `plugins.builtin.web-app.config.sessionMaxDays` the extension asks a person on the server, which is what the refusal
+ * `plugins.builtin.web-auth.config.sessionMaxDays` the extension asks a person on the server, which is what the refusal
  * says, and an expired session cannot be extended at all: a session stored before the page recorded its id says so and
  * names the sign-in that fixes it, instead of guessing.
  *
  * An Effect UI island (`effect-ui/island.ts`) opened as a Settings tab. It costs the entry bundle nothing: it loads with
  * its Settings tab.
  *
- * An installation that set `plugins.builtin.web-app.config.sessionIdleHours` signs a browser out after that many hours
+ * An installation that set `plugins.builtin.web-auth.config.sessionIdleHours` signs a browser out after that many hours
  * without a call, before its date: the section says so, and how long ago this browser last called. The window is not a
  * separate answer — `web.sessions` carries its `idleAt`, and the section reads the hours back from the gap between it and
  * the last call, so the one number a person set is the one number this line names.
@@ -37,7 +37,7 @@ const hours = (count: number): string => (count === 1 ? '1 hour' : `${String(cou
 const staleSignInHint = 'Sign in again with a fresh link from `mao web login`, and this section can extend the new session.'
 
 /**
- * The idle window one session lives under (`plugins.builtin.web-app.config.sessionIdleHours`, when this installation set
+ * The idle window one session lives under (`plugins.builtin.web-auth.config.sessionIdleHours`, when this installation set
  * it): the hours, and the last call those hours count from. Absent when this server configured no window, and when the
  * page signed in before it kept a session id and so has no row to read.
  */

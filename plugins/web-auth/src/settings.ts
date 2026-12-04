@@ -1,0 +1,96 @@
+import { WebUrl } from '@maocode/runtime-contracts/servers'
+import { Effect, Schema } from 'effect'
+
+/**
+ * `plugins.builtin.web-auth.config`: how a browser signs in to the served web UI (login links, sessions, sign-in
+ * requests). Every field has a default, so `{}` works.
+ */
+export const WebAuthOptions = Schema.Struct({
+  /** The origin a browser reaches this server at, when the bound address is not it (a VPS, a reverse proxy, a tailnet name). */
+  publicUrl: Schema.optionalKey(WebUrl).annotate({
+    description: 'The origin a browser reaches this server at, when the bound address is not it (a VPS, a reverse proxy, a tailnet name).',
+  }),
+  /** How long a login link stays redeemable. Default 600. */
+  loginTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 30, maximum: 3_600 }))).annotate({
+    description: 'How long a login link stays redeemable. Default 600.',
+  }),
+  /** How long a browser session lives. Default 7, capped by the configured maximum. */
+  sessionDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))).annotate({
+    description: 'How long a browser session lives. Default 7, capped by the configured maximum.',
+  }),
+  /**
+   * The longest a browser session may live, and the lifetime `web.extend` may reach without a person's approval. Default
+   * 7 days.
+   */
+  sessionMaxDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }))).annotate({
+    description: 'The longest a browser session may live, and the lifetime `web.extend` may reach without a person’s approval. Default 7 days.',
+  }),
+  /**
+   * How long a browser session may go unused before it is signed out, in hours, counted from its last authenticated call
+   * (or its creation while it was never used). Default 8 hours.
+   */
+  // The description sits on the encoded side: the settings catalog reads the JSON Schema of what a config file holds.
+  sessionIdleHours: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 720 }))
+    .annotate({
+      description: 'How long a browser session may go unused before it is signed out, in hours (1–720), counted from its last authenticated call. Default 8.',
+    })
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed(8))),
+  /** How long an owner-approved sign-in request stays open. Default 300 (five minutes). */
+  requestTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3_600 }))).annotate({
+    description: 'How long a sign-in request the served page creates stays open before it expires. Default 300 (five minutes).',
+  }),
+  /** How many pending sign-in requests one address may hold. Default 5. */
+  requestLimitPerAddress: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))).annotate({
+    description: 'How many pending sign-in requests one address may hold at once. Default 5; more are refused with HTTP 429.',
+  }),
+  /** How many pending sign-in requests the installation may hold. Default 20. */
+  requestLimit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))).annotate({
+    description: 'How many pending sign-in requests this installation may hold at once. Default 20; more are refused with HTTP 429.',
+  }),
+  /**
+   * Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway: loopback and tailnet origins need no
+   * entry. The page shows a warning bar for such an origin, since the session token then travels in the clear.
+   */
+  allowInsecureOrigins: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100))).check(Schema.isMaxLength(32)),
+  ).annotate({
+    description:
+      'Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway: loopback and tailnet origins need no entry. The page shows a warning bar for such an origin, since the session token then travels in the clear.',
+  }),
+})
+export type WebAuthOptions = typeof WebAuthOptions.Encoded
+
+export const webAuthDefaults = {
+  loginTtlSeconds: 600,
+  sessionDays: 7,
+  sessionMaxDays: 7,
+  sessionIdleHours: 8,
+  requestTtlSeconds: 300,
+  requestLimitPerAddress: 5,
+  requestLimit: 20,
+} as const
+
+export interface ResolvedWebAuthOptions {
+  readonly publicUrl: string | undefined
+  readonly loginTtlSeconds: number
+  readonly sessionDays: number
+  readonly sessionMaxDays: number
+  /** Hours a session may go unused before it is refused. */
+  readonly sessionIdleHours: number
+  readonly requestTtlSeconds: number
+  readonly requestLimitPerAddress: number
+  readonly requestLimit: number
+  readonly allowInsecureOrigins: ReadonlyArray<string>
+}
+
+export const resolveWebAuthOptions = (options: WebAuthOptions): ResolvedWebAuthOptions => ({
+  publicUrl: options.publicUrl,
+  loginTtlSeconds: options.loginTtlSeconds ?? webAuthDefaults.loginTtlSeconds,
+  sessionDays: Math.min(options.sessionDays ?? webAuthDefaults.sessionDays, options.sessionMaxDays ?? webAuthDefaults.sessionMaxDays),
+  sessionMaxDays: options.sessionMaxDays ?? webAuthDefaults.sessionMaxDays,
+  sessionIdleHours: options.sessionIdleHours ?? webAuthDefaults.sessionIdleHours,
+  requestTtlSeconds: options.requestTtlSeconds ?? webAuthDefaults.requestTtlSeconds,
+  requestLimitPerAddress: options.requestLimitPerAddress ?? webAuthDefaults.requestLimitPerAddress,
+  requestLimit: options.requestLimit ?? webAuthDefaults.requestLimit,
+  allowInsecureOrigins: options.allowInsecureOrigins ?? [],
+})

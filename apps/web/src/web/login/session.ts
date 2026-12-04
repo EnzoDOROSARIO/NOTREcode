@@ -1,7 +1,7 @@
 import { BrowserSocket } from '@effect/platform-browser'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { connect } from '@maocode/transport/client'
-import { LoginStore, type StoredSession } from '@maocode/web-app/login-store'
+import { LoginStore, type StoredSession } from '@maocode/web-auth/login-store'
 import { Effect, Option, Schema } from 'effect'
 
 /**

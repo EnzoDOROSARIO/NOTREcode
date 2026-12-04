@@ -99,6 +99,7 @@
     "@maocode/tweet-context",
     "@maocode/watchtower",
     "@maocode/web-app",
+    "@maocode/web-auth",
     "@maocode/web-tools",
     "@maocode/webmcp",
     "@maocode/workflows",
@@ -115,7 +116,8 @@
     "@maocode/observability",
     "@maocode/plugin-manager",
     "@maocode/processes",
-    "@maocode/tui"
+    "@maocode/tui",
+    "@maocode/web-auth"
   ],
   "profile": {
     "format": "maocode.profile",
@@ -182,6 +184,7 @@
           "tui": {},
           "web": {},
           "web-app": {},
+          "web-auth": {},
           "notification-os": {},
           "invites": {},
           "drop": {},

@@ -82,7 +82,7 @@
     "@maocode/triggers": "workspace:*",
     "@maocode/ui-control": "workspace:*",
     "@maocode/watchtower": "workspace:*",
-    "@maocode/web-app": "workspace:*",
+    "@maocode/web-auth": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
     "@maocode/webmcp": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",

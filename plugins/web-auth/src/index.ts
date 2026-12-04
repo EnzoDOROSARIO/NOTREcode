@@ -1,0 +1,33 @@
+export type { WebAuthOptions } from './settings.ts'
+export { type ResolvedWebAuthOptions, resolveWebAuthOptions, webAuthDefaults } from './settings.ts'
+export {
+  operations,
+  type AccessRequest,
+  type AccessRequestRole,
+  AccessRequestRole as AccessRequestRoleSchema,
+  type AccessRequestStatus,
+  AccessRequesterName,
+  GuestPrefix,
+  WebFailure,
+  type WebGuestSession,
+  type WebParticipant,
+  WebParticipant as WebParticipantSchema,
+  WebRateLimited,
+  type WebSession,
+  webAccessRequests,
+  webApproveAccess,
+  webDenyAccess,
+  webExtend,
+  webGuestLogin,
+  webGuestRevoke,
+  webGuestSessions,
+  webLogin,
+  webRedeem,
+  webRequestAccess,
+  webRequestStatus,
+  webRevoke,
+  webSessions,
+} from './contracts.ts'
+export { type WebAuthPluginOptions, webAuthPlugin } from './plugin.ts'
+export { type WebCredentialsOptions, webCredentials, type WebResolverOptions, WebSessions } from './resolver.ts'
+export { webAuthRoute } from './route.ts'

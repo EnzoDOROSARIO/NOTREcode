@@ -8,31 +8,17 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./settings": "./src/settings.ts",
-    "./notification": "./src/notification.ts",
     "./route": "./src/route.ts",
     "./assets-source": "./src/assets-source.ts",
     "./embedded-assets": "./src/embedded-assets.ts",
-    "./tui/browsers": "./src/tui/browsers.ts",
-    "./cli/servers": "./src/cli/servers.ts",
-    "./login-store": "./src/login-store.ts",
-    "./ui/access-requests": "./src/ui/access-requests.ts",
-    "./ui/browsers": "./src/ui/browsers.ts",
-    "./ui/pair-phone": "./src/ui/pair-phone.ts",
-    "./ui/sign-out-timer": "./src/ui/sign-out-timer.ts"
+    "./cli/servers": "./src/cli/servers.ts"
   },
   "dependencies": {
-    "@effect/ui": "catalog:",
-    "@effect/ui-kit": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
-    "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage": "workspace:*",
-    "@maocode/transport": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
-    "effect": "catalog:",
-    "uqr": "0.1.3"
+    "effect": "catalog:"
   },
   "maocode": {
     "id": "web-app",
@@ -98,19 +84,6 @@
         "remote": {
           "localOnly": "edits this installation's server list"
         }
-      }
-    ],
-    "tui": [
-      {
-        "screen": "browsers",
-        "title": "Browsers",
-        "slash": "browsers",
-        "module": "./tui/browsers",
-        "operations": [
-          "web.sessions",
-          "web.extend",
-          "web.revoke"
-        ]
       }
     ]
   }

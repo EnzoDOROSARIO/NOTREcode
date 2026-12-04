@@ -34,7 +34,7 @@ viewer sign-in (it shows up in presence, has a name, co-edits), not the account-
 The link is built on the address a guest's browser reaches, in this order:
 
 1. `--origin <url>` on the invitation;
-2. `plugins.builtin.web-app.config.publicUrl` (a VPS, a reverse proxy, a tailnet name, a tunnel);
+2. `plugins.builtin.web-auth.config.publicUrl` (a VPS, a reverse proxy, a tailnet name, a tunnel);
 3. the address this server bound, when that is a tailnet one (`*.ts.net`, `100.64.0.0/10`, `fd7a:115c:a1e0::/48`).
 
 A loopback or other plain-HTTP origin is refused: it would only open on this machine. With no usable URL,

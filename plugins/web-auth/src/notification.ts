@@ -4,7 +4,7 @@ import { Schema } from 'effect'
 import { webApproveAccess, webDenyAccess } from './contracts.ts'
 
 /** The producer identity a sign-in request is published under; the center accepts the kind from this owner only. */
-export const webAccessProducer: Participant = { id: 'web-app', kind: 'service' }
+export const webAccessProducer: Participant = { id: 'web-auth', kind: 'service' }
 
 const decisions = [
   NotificationKinds.action({
@@ -28,7 +28,7 @@ const decisions = [
 export const webAccessRequestKind = NotificationKinds.define({
   id: 'web.access-request',
   version: 1,
-  producer: 'web-app',
+  producer: 'web-auth',
   actions: decisions,
   severity: 'blocking',
   payload: Schema.Struct({ matchCode: Schema.String, host: Schema.String, name: Schema.NullOr(Schema.String) }),

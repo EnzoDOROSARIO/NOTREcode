@@ -6,7 +6,7 @@ import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { type WebAppPluginOptions, webAppPlugin, WebSessions, webExtend, webLogin, webRedeem, webRevoke, webSessions } from '../src/index.ts'
+import { type WebAuthPluginOptions, webAuthPlugin, WebSessions, webExtend, webLogin, webRedeem, webRevoke, webSessions } from '../src/index.ts'
 
 /** Alice is the person who mints a login link; the browser redeems it, so its session answers as her. */
 const alice = human('alice')
@@ -55,13 +55,13 @@ interface Harness {
   readonly sql: SqlClient.SqlClient
 }
 
-const scenario = (title: string, body: (harness: Harness) => Effect.Effect<void, unknown>, options: WebAppPluginOptions = {}) =>
+const scenario = (title: string, body: (harness: Harness) => Effect.Effect<void, unknown>, options: WebAuthPluginOptions = {}) =>
   it.effect(title, () =>
     Effect.gen(function* () {
       const filename = yield* databaseFile
       yield* TestClock.setTime(start)
       yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([webAppPlugin(options)])
+        const kernel = yield* makeKernel([webAuthPlugin(options)])
         const sql = yield* SqlClient.SqlClient
         const credentials = yield* WebSessions.fromSql({ sql })
         yield* body({ kernel, credentials, sql })

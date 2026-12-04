@@ -8,8 +8,8 @@ import { human } from '@maocode/kernel-test/invocation'
 import { runsPlugin } from '@maocode/runs'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
-import { webAccessRequests, webAppPlugin, webRequestAccess, webRequestStatus } from '@maocode/web-app'
-import { webAccessProducer, webAccessRequestKind } from '@maocode/web-app/notification'
+import { webAccessRequests, webAuthPlugin, webRequestAccess, webRequestStatus } from '@maocode/web-auth'
+import { webAccessProducer, webAccessRequestKind } from '@maocode/web-auth/notification'
 import { Effect, FileSystem, Path, Queue } from 'effect'
 import { type OsNotificationOutcome, osNotificationsPlugin } from '../src/index.ts'
 
@@ -77,7 +77,7 @@ const scenario = (
               notificationKinds: [{ kind: webAccessRequestKind, owner: { id: webAccessProducer.id, kind: webAccessProducer.kind, installation: null } }],
               notificationOwner: owner.participant,
             }),
-            webAppPlugin({ ownerParticipant: owner.participant }),
+            webAuthPlugin({ ownerParticipant: owner.participant }),
             osNotificationsPlugin({ recipient: owner.participant, onOutcome: outcome => Queue.offer(outcomes, outcome).pipe(Effect.asVoid) }),
           ])
           yield* body({ kernel, outcomes, calls })

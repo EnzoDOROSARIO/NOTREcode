@@ -160,7 +160,7 @@ describe('web: the served UI from an insecure origin', () => {
                 // tailnet, so the web app only mints there when the address is named (its own rule, unrelated to this fix).
                 // The clients chip is a plugin module file (`plugins/server-clients/ui/`), served from the bundle's
                 // embedded UI map: the page loading it here is part of the proof.
-                plugins: { builtin: { 'web-app': { config: { allowInsecureOrigins: [address.address] } } } },
+                plugins: { builtin: { 'web-auth': { config: { allowInsecureOrigins: [address.address] } } } },
               },
               null,
               2,

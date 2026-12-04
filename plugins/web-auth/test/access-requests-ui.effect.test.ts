@@ -6,7 +6,7 @@ import type { AccessRequest } from '../src/contracts.ts'
 import { AccessMessage, AccessRequestsNoDeps, Approve, Load } from '../src/ui/access-requests.ts'
 
 /**
- * Sign-in requests says what it knows (`plugins/web-app/src/ui/access-requests.ts`, the web-app plugin's `access-requests` panel): the list is read every two
+ * Sign-in requests says what it knows (`plugins/web-auth/src/ui/access-requests.ts`, the web-auth plugin's `access-requests` panel): the list is read every two
  * seconds, and the panel used to draw "Nobody is waiting to sign in." both while the first read ran and after a read was
  * refused. It now carries the read it is on (`read`), so a reading panel says it is reading, a refused one shows only
  * the alert, and a read that lands while the owner presses Approve or Deny keeps the pressed row's buttons off.

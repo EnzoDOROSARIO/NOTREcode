@@ -35,7 +35,7 @@ const invite = (id: string, over: Partial<Invite> = {}): Invite => ({
 
 /** The exact `InviteFailure` hint `invites.create` gives when no browser-reachable URL exists: three fixes, no dead end. */
 const noOriginHint =
-  'Name the address a guest’s browser reaches, one of: this machine’s tailnet URL (`mao config set web-app.publicUrl http://<host>.ts.net:<port>`), an https tunnel URL (`tailscale funnel <port>` or `cloudflared tunnel --url http://127.0.0.1:<port>`, then set it as web-app.publicUrl), or `--origin <url>` for this invitation.'
+  'Name the address a guest’s browser reaches, one of: this machine’s tailnet URL (`mao config set web-auth.publicUrl http://<host>.ts.net:<port>`), an https tunnel URL (`tailscale funnel <port>` or `cloudflared tunnel --url http://127.0.0.1:<port>`, then set it as web-auth.publicUrl), or `--origin <url>` for this invitation.'
 
 const inRow = (id: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-invite-row', id), locator)
 

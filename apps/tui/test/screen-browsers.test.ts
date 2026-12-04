@@ -12,7 +12,7 @@ import { frameMatching } from './screen-frames.ts'
  * The Browsers screen (the TUI half of the served UI's Settings › Sessions): `/browsers` lists the browser sessions
  * `web.sessions` answers — the device, when it signed in, when it was last seen, when it ends and whether an idle window
  * closes it — `e` extends the picked one by a day after a second press (`web.extend`) and `x` ends it after a second
- * press (`web.revoke`). Nothing is mocked: the real web-app built-in answers over a scratch installation's SQLite, and
+ * press (`web.revoke`). Nothing is mocked: the real web-auth built-in answers over a scratch installation's SQLite, and
  * the sessions are minted the way a browser gets one, by redeeming a login link. A session's token is never listed, so
  * nothing here can print one.
  */
@@ -85,7 +85,7 @@ describe('the browsers screen', () => {
         // An idle window of eight hours is what makes a row say when it closes; 30 days is the ceiling an extension
         // may reach, so the one-day extension below is a person's own call and asks nobody.
         const home = yield* scratchHome({
-          plugins: { builtin: { inbox: { enabled: false }, 'web-app': { config: { sessionDays: 1, sessionMaxDays: 30, sessionIdleHours: 8 } } } },
+          plugins: { builtin: { inbox: { enabled: false }, 'web-auth': { config: { sessionDays: 1, sessionMaxDays: 30, sessionIdleHours: 8 } } } },
         })
         const connection = localConnection({ home, project: null })
         yield* Effect.addFinalizer(() => connection.close)
@@ -185,7 +185,7 @@ describe('the browsers screen', () => {
         yield* term.press('escape', 'ctrl+q')
         yield* Fiber.join(tui)
       }),
-    // Boots a runtime with SQLite and the web-app built-in and runs the TUI's real loop: two scripted presses each way.
+    // Boots a runtime with SQLite and the web-auth built-in and runs the TUI's real loop: two scripted presses each way.
     60_000,
   )
 
@@ -196,7 +196,7 @@ describe('the browsers screen', () => {
         // The ceiling is lower than the session's own lifetime, so any extension reaches past it: `web.extend` then asks
         // a person instead of granting the longer door into this server.
         const home = yield* scratchHome({
-          plugins: { builtin: { inbox: { enabled: false }, 'web-app': { config: { sessionMaxDays: 1 } } } },
+          plugins: { builtin: { inbox: { enabled: false }, 'web-auth': { config: { sessionMaxDays: 1 } } } },
         })
         const connection = localConnection({ home, project: null })
         yield* Effect.addFinalizer(() => connection.close)

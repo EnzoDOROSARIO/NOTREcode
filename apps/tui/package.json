@@ -76,7 +76,7 @@
     "@maocode/tui-mcp": "workspace:*",
     "@maocode/ui-control": "workspace:*",
     "@maocode/watchtower": "workspace:*",
-    "@maocode/web-app": "workspace:*",
+    "@maocode/web-auth": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

@@ -22,7 +22,7 @@ const accessRequest = (change: Partial<InboxItem> = {}): InboxItem => ({
   createdAt: 0,
   updatedAt: 0,
   notification: {
-    producer: 'web-app',
+    producer: 'web-auth',
     kind: 'web.access-request',
     kindVersion: 1,
     eventId: 'e1',

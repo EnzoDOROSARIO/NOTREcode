@@ -281,7 +281,7 @@ describe('web: two browsers, one invitation', () => {
                 plugins: {
                   builtin: {
                     presence: { config: { heartbeatMillis: 1000 } },
-                    'web-app': { config: { publicUrl } },
+                    'web-auth': { config: { publicUrl } },
                   },
                 },
               },

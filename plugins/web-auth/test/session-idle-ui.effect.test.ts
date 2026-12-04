@@ -11,7 +11,7 @@ import { Session, LoadSession, SessionMessage, SessionNoDeps } from '../src/ui/s
 import { LoadSessions, SessionsMessage, SessionsNoDeps } from '../src/ui/browsers.ts'
 
 /**
- * The idle window (`plugins.builtin.web-app.config.sessionIdleHours`) as a person reads it: Settings › Sign-out timer and
+ * The idle window (`plugins.builtin.web-auth.config.sessionIdleHours`) as a person reads it: Settings › Sign-out timer and
  * Settings › Signed-in browsers say a browser ends after N hours without a call, or at its absolute expiry, whichever comes first —
  * with the last activity the window counts from, and which row this device is. The window is never a separate answer:
  * `web.sessions` carries each row's `idleAt`, and the page reads the hours back from the gap between it and the last

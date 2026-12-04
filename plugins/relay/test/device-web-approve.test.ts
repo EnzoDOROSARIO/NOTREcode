@@ -6,7 +6,7 @@ import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { connect, type TransportClient } from '@maocode/transport/client'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, type Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
-import { webAccessRequests, webApproveAccess, webAppPlugin, webDenyAccess, webRequestAccess, webRequestStatus, webSessions } from '../../web-app/src/index.ts'
+import { webAccessRequests, webApproveAccess, webAuthPlugin, webDenyAccess, webRequestAccess, webRequestStatus, webSessions } from '../../web-auth/src/index.ts'
 import { relayCryptoLayer } from '../src/channel.ts'
 import { type DeviceCredentials, pairDevice, RelaySocket } from '../src/client.ts'
 import { devicesPair, devicesSelf, relayServe } from '../src/contracts.ts'
@@ -49,7 +49,7 @@ const provided = <A, E, R extends Layer.Success<typeof environment> | Scope.Scop
 const installation = Effect.gen(function* () {
   const relay = yield* serveRelay()
   const kernel = yield* makeKernel([
-    webAppPlugin(),
+    webAuthPlugin(),
     relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.maocode.test/', expandExposure, revocationCheckSeconds: 1 }),
   ])
   const connected = yield* Deferred.make<void>()

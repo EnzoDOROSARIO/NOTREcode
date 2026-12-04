@@ -578,6 +578,9 @@ importers:
       '@maocode/web-app':
         specifier: workspace:*
         version: link:../../plugins/web-app
+      '@maocode/web-auth':
+        specifier: workspace:*
+        version: link:../../plugins/web-auth
       '@maocode/webmcp':
         specifier: workspace:*
         version: link:../../plugins/webmcp
@@ -820,9 +823,9 @@ importers:
       '@maocode/watchtower':
         specifier: workspace:*
         version: link:../../plugins/watchtower
-      '@maocode/web-app':
+      '@maocode/web-auth':
         specifier: workspace:*
-        version: link:../../plugins/web-app
+        version: link:../../plugins/web-auth
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -1067,9 +1070,9 @@ importers:
       '@maocode/watchtower':
         specifier: workspace:*
         version: link:../../plugins/watchtower
-      '@maocode/web-app':
+      '@maocode/web-auth':
         specifier: workspace:*
-        version: link:../../plugins/web-app
+        version: link:../../plugins/web-auth
       '@maocode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -1917,6 +1920,9 @@ importers:
       '@maocode/web-app':
         specifier: workspace:*
         version: link:../../plugins/web-app
+      '@maocode/web-auth':
+        specifier: workspace:*
+        version: link:../../plugins/web-auth
       '@maocode/web-tools':
         specifier: workspace:*
         version: link:../../plugins/web-tools
@@ -4775,9 +4781,9 @@ importers:
       '@maocode/threads':
         specifier: workspace:*
         version: link:../threads
-      '@maocode/web-app':
+      '@maocode/web-auth':
         specifier: workspace:*
-        version: link:../web-app
+        version: link:../web-auth
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
@@ -5170,9 +5176,9 @@ importers:
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../threads
-      '@maocode/web-app':
+      '@maocode/web-auth':
         specifier: workspace:*
-        version: link:../../web-app
+        version: link:../../web-auth
       effect:
         specifier: 'catalog:'
         version: 4.1.5
@@ -7281,6 +7287,45 @@ importers:
 
   plugins/web-app:
     dependencies:
+      '@maocode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.5
+
+  plugins/web-app/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.5(effect@4.1.5)(redis@6.3.1)
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
+      '@maocode/transport':
+        specifier: workspace:*
+        version: link:../../../packages/transport
+      '@maocode/web-app':
+        specifier: workspace:*
+        version: link:..
+
+  plugins/web-auth:
+    dependencies:
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.5)
@@ -7318,7 +7363,7 @@ importers:
         specifier: 0.1.3
         version: 0.1.3
 
-  plugins/web-app/test:
+  plugins/web-auth/test:
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -7344,7 +7389,7 @@ importers:
       '@maocode/transport':
         specifier: workspace:*
         version: link:../../../packages/transport
-      '@maocode/web-app':
+      '@maocode/web-auth':
         specifier: workspace:*
         version: link:..
       happy-dom:

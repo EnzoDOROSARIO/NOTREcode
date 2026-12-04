@@ -27,7 +27,7 @@ import {
 } from '../../threads/src/contracts.ts'
 import { threadsPlugin } from '../../threads/src/plugin.ts'
 import { adminOperations, clientOperations, exposureOf, guestExposure, guestOperations, uiOperations } from '../../../packages/runtime/src/exposure.ts'
-import { WebSessions, webAppPlugin, webGuestLogin, webGuestRevoke, webGuestSessions, webLogin, webRedeem } from '../src/index.ts'
+import { WebSessions, webAuthPlugin, webGuestLogin, webGuestRevoke, webGuestSessions, webLogin, webRedeem } from '../src/index.ts'
 
 /**
  * A browser guest is `guest:<inviteId>:<n>`: the invite plugin shares the thread with the pattern
@@ -76,7 +76,7 @@ const scenario = (title: string, body: (harness: Harness) => Effect.Effect<void,
       const filename = yield* databaseFile
       yield* TestClock.setTime(start)
       yield* Effect.gen(function* () {
-        const kernel = yield* makeKernelWithBus([webAppPlugin()])
+        const kernel = yield* makeKernelWithBus([webAuthPlugin()])
         const sql = yield* SqlClient.SqlClient
         const capped = yield* WebSessions.fromSql({
           sql,
@@ -306,7 +306,7 @@ const servedScenario = (title: string, body: (harness: ServedHarness) => Effect.
         const filename = yield* databaseFile
         yield* TestClock.setTime(start)
         yield* Effect.gen(function* () {
-          const kernel = yield* makeKernelWithBus([threadsPlugin, makeMembersPlugin({ owners: ['root'] }), webAppPlugin()])
+          const kernel = yield* makeKernelWithBus([threadsPlugin, makeMembersPlugin({ owners: ['root'] }), webAuthPlugin()])
           const sql = yield* SqlClient.SqlClient
           const sessions = yield* WebSessions.fromSql({
             sql,

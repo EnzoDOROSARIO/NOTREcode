@@ -1,80 +1,15 @@
-import { CallerGrant, contribute, CurrentInvocation, definePlugin, type Participant, Verdict, whenLoaded, withInvocation } from '@maocode/kernel'
-import { NotificationKinds } from '@maocode/runtime-contracts/notifications'
+import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
 import { exposeTools } from '@maocode/mcp/contracts'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { migrate } from '@maocode/storage'
-import { Clock, Effect, Layer, Option, Schema } from 'effect'
-import { Base64Url } from 'effect/encoding'
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
-import { SqlClient } from 'effect/sql'
-import { renderUnicodeCompact } from 'uqr'
-import {
-  WebFailure,
-  WebRateLimited,
-  type WebParticipant,
-  webAccessRequests,
-  webApproveAccess,
-  webDenyAccess,
-  webExtend,
-  webGuestLogin,
-  webGuestRevoke,
-  webGuestSessions,
-  webLogin,
-  webOpen,
-  webServerInvoke,
-  webServerStart,
-  webRedeem,
-  webRequestAccess,
-  webRequestStatus,
-  webRevoke,
-  webServers,
-  webSessions,
-} from './contracts.ts'
 import type { WebServer } from '@maocode/runtime-contracts/servers'
-import { resolveWebAppOptions, WebAppOptions, type WebAppOptions as WebAppSettings } from './settings.ts'
-import { WebSessions } from './resolver.ts'
-import { matchWords } from './match-words.ts'
-import { webAccessActions, webAccessDedupeKey, webAccessProducer, webAccessRequestKind } from './notification.ts'
-import { makeWebStore, migrations } from './store.ts'
-import {
-  accessRequestsPanel,
-  browsersSettingsSection,
-  copyUrlCommand,
-  copyUrlLauncher,
-  pairPhoneLauncher,
-  pairPhonePanel,
-  signOutTimerSettingsSection,
-} from './ui-metadata.ts'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { Effect, Layer, Option, Schema } from 'effect'
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
+import { WebServerFailure, webOpen, webServerInvoke, webServers, webServerStart } from './contracts.ts'
+import { WebAppOptions, type WebAppOptions as WebAppSettings } from './settings.ts'
+import { copyUrlCommand, copyUrlLauncher } from './ui-metadata.ts'
 
-/** `plugins.builtin.web-app.config` plus the seams the host (chunk B) and a test inject. */
+/** `plugins.builtin.web-app.config` plus the seams the host and a test inject. */
 export interface WebAppPluginOptions extends WebAppSettings {
-  /** Test and host injection: a fixed or virtual clock. Omitted uses `Clock.currentTimeMillis`. */
-  readonly now?: Effect.Effect<number> | undefined
-  /**
-   * The address the server actually bound (`host:port`), read at call time: the server binds after the plugins load,
-   * and re-binds when `server.host`/`server.port` change.
-   */
-  readonly address?: Effect.Effect<Option.Option<string>> | undefined
-  /** `server.host` and `server.port`, read at call time: the last fallback when the bound address is unknown. */
-  readonly server?: Effect.Effect<{ readonly host: string; readonly port: number }> | undefined
-  /** The server's exposure (`server.expose` + `@default`), for the missing-`@ui` warning. Omitted means unknown. */
-  readonly exposure?: Effect.Effect<ReadonlyArray<string>> | undefined
-  /**
-   * The installation owner's credential, when `mao serve` minted it on a loopback or tailnet bind with the built-in
-   * exposure: the owner's browser sessions reach `@ui` anyway, so their links carry no missing-`@ui` warning.
-   */
-  readonly owner?: { readonly participantId: string } | undefined
-  /**
-   * The installation owner the served page notifies, when the host knows it (its configured participant). Omitted: a
-   * request records no inbox row and only `mao web requests` shows it.
-   */
-  readonly ownerParticipant?: Participant | undefined
-  /**
-   * What a shell on the server types to reach this installation (`mao`, or `MAOCODE_HOME=<home> mao` for a non-default
-   * home). The owner's inbox notification names it in full; the unauthenticated waiting page shows only
-   * `mao approve <match code>` and whether the home differs, never the path. Omitted: `mao`.
-   */
-  readonly maoCommand?: string | undefined
   /**
    * Resolves a stored `secret:ALIAS` server-side, the way every other credential is read: `web.open` sends the value
    * across the network to the server that issued it and never prints the reference or the value. The runtime passes its
@@ -85,14 +20,7 @@ export interface WebAppPluginOptions extends WebAppSettings {
   readonly http?: Layer.Layer<HttpClient.HttpClient> | undefined
 }
 
-const tokenPrefix = 'mws_'
-const rateWindowMillis = 60_000
-const failedRedeemsPerMinute = 20
-const dayMillis = 24 * 60 * 60 * 1000
-const qrOptions = { ecc: 'M', border: 2 } as const
-const exposeHint = 'Run `mao config set server.expose \'["@default","@ui"]\'` so the served page can call the UI operations.'
-
-const failure = (message: string, hint: string) => new WebFailure({ message, hint })
+const failure = (message: string, hint: string) => new WebServerFailure({ message, hint })
 
 /** What a paired server answers `POST /invoke/web.login` with: the link, its terminal QR and when it expires. */
 const LoginAnswer = Schema.Struct({ link: Schema.String, expiresAt: Schema.Int })
@@ -118,140 +46,9 @@ const linkToThread = (link: string, thread: string) => {
   return `${head}${head.includes('?') ? '&' : '?'}thread=${encodeURIComponent(thread)}${fragment}`
 }
 
-/** Crockford base32: the owner types the request id, so I/L and O/U never look like 1/0. */
-const accessAlphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
-
-/**
- * The two words the owner and the browser compare before approving. Not a secret: approval is the owner's explicit act,
- * the browser's request id never leaves that browser, and a code two pending requests share is refused as ambiguous.
- * Three random bytes give 24 bits; the top 22 pick two of the 2048 words without modulo bias.
- */
-const wordCode = (bytes: Uint8Array): string => {
-  const bits = ((bytes[0] ?? 0) << 16) | ((bytes[1] ?? 0) << 8) | (bytes[2] ?? 0)
-  return [matchWords[(bits >>> 13) & 0x7ff], matchWords[(bits >>> 2) & 0x7ff]].join('-')
-}
-const accessCode = (bytes: Uint8Array): string => {
-  const chars = [...bytes].map(byte => accessAlphabet[byte % accessAlphabet.length] ?? '0')
-  return `${chars.slice(0, 5).join('')}-${chars.slice(5).join('')}`
-}
-
-const wildcardHosts = new Set(['', '0.0.0.0', '::', '[::]'])
-
-/** `[::1]:8080` → `::1`; `127.0.0.1:8080` → `127.0.0.1`; `host` stays itself. */
-const hostOf = (address: string): string => {
-  if (address.startsWith('[')) {
-    const end = address.indexOf(']')
-    return end === -1 ? address : address.slice(1, end)
-  }
-  const at = address.lastIndexOf(':')
-  return at === -1 ? address : address.slice(0, at)
-}
-
-const loopback = (host: string): boolean => host === 'localhost' || host === '::1' || host.startsWith('127.')
-
-/** A tailnet origin (100.64.0.0/10, `fd7a:115c:a1e0::/48` or a `*.ts.net` name): plain http is the norm there. */
-const tailnet = (host: string): boolean => {
-  if (host.endsWith('.ts.net')) return true
-  if (host.startsWith('fd7a:115c:a1e0:')) return true
-  const octets = /^(\d{1,3})\.(\d{1,3})\./u.exec(host)
-  return octets !== null && octets[1] === '100' && Number(octets[2]) >= 64 && Number(octets[2]) <= 127
-}
-
-const namedInsecureOrigin = (url: URL, allow: ReadonlyArray<string>): boolean =>
-  allow.some(entry => {
-    const candidate = entry.trim().toLowerCase()
-    return candidate !== '' && (candidate === url.host.toLowerCase() || candidate === url.hostname.toLowerCase())
-  })
-
-const plainHttpRefusal = (url: URL) =>
-  failure(
-    `${url.origin} is plain HTTP outside loopback and the tailnet, so the login code and then the session token would travel in the clear`,
-    'Serve https, or name this origin in plugins.builtin.web-app.config.allowInsecureOrigins (a LAN address, on a network you trust).',
-  )
-
-const insecureWarning = (url: URL) =>
-  `plain HTTP over ${url.host}: the session token travels in the clear and the page shows a warning bar. Serve https (set plugins.builtin.web-app.config.publicUrl) when you can.`
-
-const wildcardRefusal = () =>
-  failure(
-    'the server bound a wildcard address (0.0.0.0 or ::), which is not an origin a browser can open',
-    "Pass --origin http://<this machine's address>:<port>, or set plugins.builtin.web-app.config.publicUrl.",
-  )
-
-/** The URL a browser will use, normalized to its origin, with the warning its scheme earned. */
-const resolveOrigin = (
-  origin: string,
-  allowInsecureOrigins: ReadonlyArray<string>,
-): Effect.Effect<{ readonly origin: string; readonly warnings: ReadonlyArray<string> }, WebFailure> =>
-  Effect.gen(function* () {
-    const url = yield* Effect.try({
-      try: () => new URL(origin),
-      catch: cause =>
-        failure(
-          `the origin ${origin} is not a URL: ${cause instanceof Error ? cause.message : String(cause)}`,
-          'Pass an http(s) URL, like https://worker-a.tail1234.ts.net:3000.',
-        ),
-    })
-    const accepted = (warnings: ReadonlyArray<string>) => ({ origin: url.origin, warnings })
-    if (url.protocol !== 'http:' && url.protocol !== 'https:')
-      return yield* failure(`the origin ${origin} is not an http(s) URL`, 'Pass an http(s) URL, like https://worker-a.tail1234.ts.net:3000.')
-    if (url.protocol === 'https:') return accepted([])
-    if (loopback(url.hostname) || tailnet(url.hostname)) return accepted([])
-    if (namedInsecureOrigin(url, allowInsecureOrigins)) return accepted([insecureWarning(url)])
-    return yield* plainHttpRefusal(url)
-  })
-
-/** One rate-limit window: the timestamps inside it, newest last. */
-const withinWindow = (times: ReadonlyArray<number>, now: number, window: number): ReadonlyArray<number> => times.filter(time => now - time < window)
-
-/** Bounded maps: a caller that never returns cannot grow the process. Past this many keys, the oldest go first. */
-const maxTracked = 10_000
-const remember = <A>(map: Map<string, A>, key: string, value: A): void => {
-  map.set(key, value)
-  if (map.size <= maxTracked) return
-  const oldest = map.keys().next()
-  if (!oldest.done) map.delete(oldest.value)
-}
-
-const participantOf = (participant: Participant): WebParticipant => ({ id: participant.id, kind: participant.kind })
-
-const invalidCode = () =>
-  failure('this login link is not valid', 'It may have already been used, or expired after ten minutes. Run `mao web login` for a fresh one-use link.')
-
 const exposures = exposeTools({
   name: 'web-app',
   entries: [
-    {
-      _tag: 'Tool',
-      operation: webLogin.id,
-      cli: { flags: { ttlSeconds: 'ttl', sessionDays: 'days', origin: 'origin' }, capabilities: [] },
-      render: { _tag: 'Text', lines: ['web UI: {link}', 'one use, expires {expiresAt|time}.'] },
-    },
-    {
-      _tag: 'Tool',
-      operation: webSessions.id,
-      cli: { flags: { includeRevoked: 'all' }, capabilities: [] },
-      render: {
-        _tag: 'Table',
-        rows: 'sessions',
-        columns: [
-          { label: 'who', value: '{participant.id}' },
-          { label: 'from', value: '{address|default:unknown}' },
-          { label: 'since', value: '{createdAt|time|head:10}' },
-          { label: 'last seen', value: '{lastSeenAt|time|head:10}' },
-        ],
-        empty: 'no browser session is open on this installation.',
-        // An empty read ends with the one command that fills it; a list that has rows prints neither line.
-        after: ['{@count|no:next: `mao web login` prints a one-use link that signs a browser in}'],
-      },
-    },
-    { _tag: 'Tool', operation: webRevoke.id, destructive: true, cli: { positional: ['id'], capabilities: [] } },
-    {
-      _tag: 'Tool',
-      operation: webExtend.id,
-      cli: { path: ['web', 'extend'], positional: ['id'], flags: { days: 'days' }, capabilities: [] },
-      render: { _tag: 'Text', lines: ['{id}: expires {expiresAt|time}.'] },
-    },
     {
       _tag: 'Tool',
       operation: webServers.id,
@@ -279,513 +76,28 @@ const exposures = exposeTools({
       operation: webServerInvoke.id,
       reason: "the new-thread page's start bar reads a paired server's folders and start options through it; a tool caller asks that server directly",
     },
-    {
-      _tag: 'Tool',
-      operation: webAccessRequests.id,
-      cli: { path: ['web', 'requests'], capabilities: [] },
-      render: {
-        _tag: 'Table',
-        rows: 'requests',
-        columns: [
-          { label: 'id', value: '{id}' },
-          { label: 'who', value: '{name|default:unnamed}' },
-          { label: 'from', value: '{address|default:unknown}' },
-          { label: 'client', value: '{userAgent|default:unknown}' },
-          { label: 'match', value: '{matchCode}' },
-          { label: 'expires', value: '{expiresAt|time}' },
-        ],
-        empty: 'nobody is waiting to sign in.',
-        after: [
-          {
-            status:
-              '[[{lastExpired.matchCode} from {lastExpired.name|default:a visitor} expired unanswered at {lastExpired.expiresAt|time}: ask again from the page, then run `mao approve <match code>` before it expires.]]',
-          },
-        ],
-      },
-    },
-    {
-      _tag: 'Tool',
-      operation: webApproveAccess.id,
-      cli: { path: ['approve'], aliases: [['web', 'requests', 'approve']], positional: ['id'], flags: { as: 'as' }, capabilities: [], featured: true },
-      render: { _tag: 'Text', lines: ['approved {request.id}: the browser signs in as {participant.id} on its next poll.'] },
-    },
-    {
-      _tag: 'Tool',
-      operation: webDenyAccess.id,
-      cli: { path: ['deny'], aliases: [['web', 'requests', 'deny']], positional: ['id'], capabilities: [] },
-      render: { _tag: 'Text', lines: ['refused {request.id}: that request can never be approved.'] },
-    },
-    { _tag: 'Internal', operation: webRedeem.id, reason: 'pre-auth: the /web/login route calls it as a service, so it is not offered as a tool' },
-    {
-      _tag: 'Internal',
-      operation: webRequestAccess.id,
-      reason: 'pre-auth: the /web/request route calls it as a service, so it is not offered as a tool',
-    },
-    {
-      _tag: 'Internal',
-      operation: webRequestStatus.id,
-      reason: 'pre-auth: the /web/request/status route calls it as a service, so it is not offered as a tool',
-    },
-    {
-      _tag: 'Internal',
-      operation: webGuestLogin.id,
-      reason: 'invite plumbing: the invites plugin shares the thread, then mints the guest link; in-process only, never a tool',
-    },
-    { _tag: 'Internal', operation: webGuestSessions.id, reason: 'invite plumbing: invites.list reads who joined an invitation; in-process only' },
-    {
-      _tag: 'Internal',
-      operation: webGuestRevoke.id,
-      reason: 'invite plumbing: invites.revoke ends the guests after unsharing the thread; in-process only',
-    },
   ],
 })
 
 /**
- * The web UI a server serves (VISION §5.14): browser sessions minted from single-use links plus the list of servers
- * this installation signs into. A browser session acts as the participant who minted the link, with the server's normal
- * exposure, so the plugin never widens it. Off the request path it costs nothing.
+ * The servers this installation signs into (VISION §5.14): listed by name, opened with a link the paired server mints,
+ * and started threads on, with the token kept here. Serving the page is the built-in's route; signing a browser in to
+ * this server is `web-auth`'s.
  */
 export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
   definePlugin({
     id: 'web-app',
     version: '0.1.0',
-    operations: [
-      webLogin,
-      webRedeem,
-      webSessions,
-      webRevoke,
-      webExtend,
-      webServers,
-      webOpen,
-      webServerInvoke,
-      webServerStart,
-      webGuestLogin,
-      webGuestSessions,
-      webGuestRevoke,
-      webRequestAccess,
-      webRequestStatus,
-      webAccessRequests,
-      webApproveAccess,
-      webDenyAccess,
-    ],
+    operations: [webServers, webOpen, webServerInvoke, webServerStart],
     setup: Effect.gen(function* () {
-      const settings = resolveWebAppOptions(yield* Schema.decodeUnknownEffect(WebAppOptions)(options))
-      const sql = yield* SqlClient.SqlClient
-      yield* migrate({ plugin: 'web-app', migrations })
-      // The idle window lives in the store, so the list and the resolver agree on when one session goes idle.
-      const store = makeWebStore(sql, settings.sessionIdleHours)
-      const { digest, random } = yield* WebSessions.crypto
-      const now = options.now ?? Clock.currentTimeMillis
-      const maoCommand = options.maoCommand ?? 'mao'
-      const approveCommandOf = (matchCode: string) => `${maoCommand} approve ${matchCode}`
-      /** What the pre-auth page may show: the bare command, and a flag instead of the home path. */
-      const pageHintOf = (matchCode: string) => ({ approveCommand: `mao approve ${matchCode}`, otherHome: maoCommand !== 'mao' })
-
-      const hash = WebSessions.hash(digest)
-      const randomToken = (bytes: number) => Effect.map(random.randomBytes(bytes), Base64Url.encode)
-
-      /** Failed redeems per address, in process memory: a restart resets the window, like every other in-memory limit. */
-      const misses = new Map<string, ReadonlyArray<number>>()
-
-      /** These warnings name what a minting session will lack: an owner session already has `@ui` through its credential. */
-      const exposureWarnings = (participant: Participant): Effect.Effect<ReadonlyArray<string>> =>
-        options.exposure === undefined
-          ? Effect.succeed([])
-          : Effect.map(options.exposure, exposure =>
-              exposure.includes('@ui') || options.owner?.participantId === participant.id
-                ? []
-                : [`the served page needs "@ui" in server.expose. ${exposeHint}`],
-            )
-
-      /** The origin a browser reaches: the input, `publicUrl`, the bound address, then `server.host`/`server.port`. */
-      const originOf = (input: { readonly origin?: string | undefined }) =>
-        Effect.gen(function* () {
-          const configured = input.origin ?? settings.publicUrl
-          if (configured !== undefined) return yield* resolveOrigin(configured, settings.allowInsecureOrigins)
-          const bound = options.address === undefined ? Option.none<string>() : yield* options.address
-          if (Option.isSome(bound) && !wildcardHosts.has(hostOf(bound.value)))
-            return yield* resolveOrigin(`http://${bound.value}`, settings.allowInsecureOrigins)
-          if (options.server !== undefined) {
-            const server = yield* options.server
-            if (!wildcardHosts.has(server.host)) {
-              const host = server.host.includes(':') ? `[${server.host}]` : server.host
-              return yield* resolveOrigin(`http://${host}:${String(server.port)}`, settings.allowInsecureOrigins)
-            }
-          }
-          return yield* wildcardRefusal()
-        })
-
-      const mintLink = (input: { readonly ttlSeconds?: number | undefined; readonly sessionDays?: number | undefined; readonly origin?: string | undefined }) =>
-        Effect.gen(function* () {
-          const invocation = yield* CurrentInvocation
-          const at = yield* now
-          const resolved = yield* originOf(input)
-          const ttlSeconds = input.ttlSeconds ?? settings.loginTtlSeconds
-          const expiresAt = at + ttlSeconds * 1000
-          const code = yield* randomToken(32)
-          yield* store.pruneLogins(at)
-          yield* store.insertLogin({
-            codeHash: yield* hash(code),
-            participant: participantOf(invocation.participant),
-            sessionDays: input.sessionDays ?? settings.sessionDays,
-            createdAt: at,
-            expiresAt,
-            participantPrefix: null,
-            ceiling: null,
-            maxUses: 1,
-          })
-          const link = `${resolved.origin}/#login=${code}`
-          return {
-            link,
-            qr: renderUnicodeCompact(link, qrOptions),
-            expiresAt,
-            warnings: [...(yield* exposureWarnings(invocation.participant)), ...resolved.warnings],
-          }
-        }).pipe(Effect.withSpan('web login'))
-
-      const redeemCode = (input: { readonly code: string; readonly userAgent?: string | undefined; readonly address?: string | undefined }) =>
-        Effect.gen(function* () {
-          const at = yield* now
-          const address = input.address ?? 'unknown'
-          const recent = withinWindow(misses.get(address) ?? [], at, rateWindowMillis)
-          if (recent.length >= failedRedeemsPerMinute) {
-            remember(misses, address, recent)
-            return yield* failure(
-              `too many failed sign-in attempts from ${address}`,
-              `Wait a minute and retry: one address gets ${String(failedRedeemsPerMinute)} failed redeems a minute (HTTP 429), and a fresh link comes from \`mao web login\`.`,
-            )
-          }
-          const consumed = yield* store.consumeLogin({ codeHash: yield* hash(input.code), at })
-          if (Option.isNone(consumed)) {
-            remember(misses, address, [...recent, at])
-            return yield* invalidCode()
-          }
-          misses.delete(address)
-          const token = `${tokenPrefix}${yield* randomToken(32)}`
-          const sessionId = yield* randomToken(16)
-          const expiresAt = at + consumed.value.sessionDays * dayMillis
-          yield* store.insertSession({
-            id: sessionId,
-            tokenHash: yield* hash(token),
-            participant: consumed.value.participant,
-            createdAt: at,
-            expiresAt,
-            userAgent: input.userAgent ?? null,
-            address: input.address ?? null,
-            ceiling: consumed.value.ceiling,
-          })
-          // The page keeps its own session id: that is what a sign-out from the web UI passes to `web.revoke`, and what
-          // an extension from Settings › Session passes to `web.extend`.
-          return { token, sessionId, participant: consumed.value.participant, expiresAt }
-        }).pipe(Effect.withSpan('web redeem'))
-
-      const listSessions = (input: { readonly includeRevoked?: boolean | undefined }) =>
-        Effect.gen(function* () {
-          const at = yield* now
-          return { sessions: yield* store.list({ includeRevoked: input.includeRevoked, now: at }) }
-        }).pipe(Effect.withSpan('web sessions list'))
-
-      const revokeSession = (input: { readonly id: string; readonly confirm: true }) =>
-        Effect.gen(function* () {
-          const at = yield* now
-          return yield* store.revoke({ id: input.id, at })
-        }).pipe(Effect.withSpan('web session revoke'))
-
-      /**
-       * The extension: never measured from the old expiry but from now, so a session past its ceiling by a minute is not
-       * silently short-changed, and never backwards, so extending a long-lived session by a day cannot shorten it. An
-       * expired or revoked session matches no row in the update, which is the refusal.
-       */
-      const extendSession = (input: { readonly id: string; readonly days: number }) =>
-        Effect.gen(function* () {
-          const at = yield* now
-          const found = yield* store.findSession(input.id)
-          if (found === null)
-            return yield* failure(
-              `no browser session ${input.id}`,
-              'List them with `mao web sessions --all` and extend one of those ids; a session that ended cannot be brought back, so sign in again with `mao web login`.',
-            )
-          const caller = (yield* CurrentInvocation).participant.id
-          if (found.participant.id !== caller && options.owner?.participantId !== caller)
-            return yield* failure(
-              `the browser session ${found.id} belongs to ${found.participant.id}, not ${caller}`,
-              'Extend one of your own sessions (`mao web sessions` lists them), or ask that participant or the installation owner to extend it.',
-            )
-          const extended = yield* store.extendSession({ id: found.id, expiresAt: Math.max(found.expiresAt, at + input.days * dayMillis), at })
-          if (Option.isNone(extended))
-            return yield* failure(
-              `the browser session ${found.id} has ended, so nothing extends it`,
-              'Sign in again from the page, or mint a link with `mao web login`: a revoked or expired session is final.',
-            )
-          return extended.value
-        }).pipe(Effect.withSpan('web session extend'))
-
-      /**
-       * One invitation's link: the shares are already in place, so every use becomes the next numbered guest, and the
-       * session it mints carries `@guest`. The link opens the thread the invitation names.
-       */
-      const mintGuestLink = (input: {
-        readonly prefix: string
-        readonly ceiling: '@guest'
-        readonly maxUses: number
-        readonly ttlSeconds: number
-        readonly thread: string
-        readonly origin?: string | undefined
-      }) =>
-        Effect.gen(function* () {
-          const at = yield* now
-          const resolved = yield* originOf(input)
-          const expiresAt = at + input.ttlSeconds * 1000
-          const code = yield* randomToken(32)
-          yield* store.pruneLogins(at)
-          yield* store.insertLogin({
-            codeHash: yield* hash(code),
-            // The prefix stands in for the anonymous guest until a use numbers it.
-            participant: { id: input.prefix, kind: 'human' },
-            sessionDays: settings.sessionDays,
-            createdAt: at,
-            expiresAt,
-            participantPrefix: input.prefix,
-            ceiling: input.ceiling,
-            maxUses: input.maxUses,
-          })
-          const link = `${resolved.origin}/?thread=${encodeURIComponent(input.thread)}#login=${code}`
-          // A guest needs no `@ui`: the page calls the `@guest` family, so only the origin's own warning applies.
-          return { link, expiresAt, warnings: [...resolved.warnings] }
-        }).pipe(Effect.withSpan('web guest login'))
-
-      const listGuestSessions = (input: { readonly prefix: string }) =>
-        Effect.map(store.guestSessions(input.prefix), sessions => ({ sessions })).pipe(Effect.withSpan('web guest sessions'))
-
-      const revokeGuests = (input: { readonly prefix: string }) =>
-        Effect.flatMap(now, at => store.revokeGuests({ prefix: input.prefix, at })).pipe(Effect.withSpan('web guest revoke'))
-
-      /** In-process, as the kind's registered producer: the center accepts `web.access-request` from nobody else. */
-      const asProducer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-        effect.pipe(
-          withInvocation({ participant: webAccessProducer, scope: {}, correlationId: 'web-access-request' }),
-          Effect.provideService(CallerGrant, undefined),
-        )
-
-      /**
-       * The owner's `web.access-request` notification: who asks and the two-word match code, with Approve and Deny
-       * actions and the two commands in the body. Never the browser's request id. With no receiver (`NoAdapter`) nothing
-       * is recorded and the request still waits for `mao web requests`; a failed receiver is logged, never retried here.
-       */
-      const notifyOwner = (input: {
-        readonly accessId: string
-        readonly host: string
-        readonly name: string | null
-        readonly matchCode: string
-        readonly at: number
-        readonly expiresAt: number
-      }) =>
-        Effect.gen(function* () {
-          if (options.ownerParticipant === undefined) {
-            yield* Effect.logDebug('web-app: no owner participant configured, so the sign-in request is not notified', { host: input.host })
-            return
-          }
-          const receipt = yield* asProducer(
-            NotificationKinds.publish({
-              kind: webAccessRequestKind,
-              payload: { matchCode: input.matchCode, host: input.host, name: input.name },
-              audience: { _tag: 'Owner' },
-              eventId: webAccessDedupeKey(input.accessId),
-              dedupeKey: webAccessDedupeKey(input.accessId),
-              subject: { kind: webAccessRequestKind.id, id: input.accessId, label: input.matchCode },
-              title: `Someone asks to sign in to ${input.host} · ${input.matchCode}`,
-              body: `${input.name ?? 'A visitor'} asks to sign in. Match code ${input.matchCode}. Approve: \`${approveCommandOf(input.matchCode)}\` · deny: \`${maoCommand} deny ${input.matchCode}\`. The request expires in five minutes.`,
-              actions: webAccessActions,
-              occurredAt: input.at,
-              expiresAt: input.expiresAt,
-            }),
-          )
-          if (receipt._tag === 'Failed')
-            yield* Effect.logWarning('web-app: the sign-in request notification was not recorded; the request still waits in `mao web requests`', {
-              message: receipt.message,
-            })
-        })
-
-      /** Closes the owner's notification once the request is decided, wherever it was decided. */
-      const closeNotification = (accessId: string, at: number) =>
-        asProducer(
-          NotificationKinds.resolve({ kind: webAccessRequestKind, dedupeKey: webAccessDedupeKey(accessId), resolution: 'resolved', resolvedAt: at }),
-        ).pipe(
-          Effect.flatMap(receipt =>
-            receipt._tag === 'Failed'
-              ? Effect.logWarning('web-app: the decided sign-in request stays in the inbox until it expires', { message: receipt.message })
-              : Effect.void,
-          ),
-        )
-
-      /** One pre-auth request: a bounded pending row, its secret id for the browser only, and the owner's notification. */
-      const askForAccess = (input: {
-        readonly name?: string | undefined
-        readonly userAgent?: string | undefined
-        readonly address?: string | undefined
-        readonly host?: string | undefined
-      }) =>
-        Effect.gen(function* () {
-          const at = yield* now
-          const address = input.address ?? 'unknown'
-          const host = input.host ?? 'this machine'
-          const trimmed = input.name?.trim() ?? ''
-          const name = trimmed === '' ? null : trimmed
-          const requestId = yield* randomToken(32)
-          const accessId = accessCode(yield* random.randomBytes(10))
-          const matchCode = wordCode(yield* random.randomBytes(3))
-          const expiresAt = at + settings.requestTtlSeconds * 1000
-          yield* store.pruneAccessRequests(at)
-          const inserted = yield* store.insertAccessRequest({
-            id: accessId,
-            requestHash: yield* hash(requestId),
-            name,
-            userAgent: input.userAgent ?? null,
-            address,
-            host,
-            matchCode,
-            createdAt: at,
-            expiresAt,
-            perAddressLimit: settings.requestLimitPerAddress,
-            limit: settings.requestLimit,
-          })
-          if (inserted !== 'inserted') {
-            const limit = inserted === 'address' ? settings.requestLimitPerAddress : settings.requestLimit
-            return yield* new WebRateLimited({
-              message:
-                inserted === 'address'
-                  ? `too many pending sign-in requests from ${address}: at most ${String(limit)}`
-                  : `too many pending sign-in requests on this installation: at most ${String(limit)}`,
-              hint: 'Approve or deny one with `mao web requests`, or wait five minutes for them to expire, then ask again.',
-            })
-          }
-          yield* notifyOwner({ accessId, host, name, matchCode, at, expiresAt })
-          return { requestId, matchCode, host, expiresAt, ...pageHintOf(matchCode) }
-        }).pipe(Effect.withSpan('web access request'))
-
-      /** The browser's poll: approved hands it the one session token, once; every other state is a plain answer. */
-      const accessStatus = (input: { readonly requestId: string }) =>
-        Effect.gen(function* () {
-          const at = yield* now
-          const requestHash = yield* hash(input.requestId)
-          const found = yield* store.accessRequestByHash({ requestHash, at })
-          if (found === null)
-            return yield* failure(
-              'this sign-in request is not known',
-              'Ask again from the sign-in page: a request expires after five minutes, and its id stays in that browser only.',
-            )
-          if (found.status === 'pending')
-            return {
-              _tag: 'Pending' as const,
-              matchCode: found.row.match_code,
-              host: found.row.host,
-              expiresAt: found.row.expires_at,
-              ...pageHintOf(found.row.match_code),
-            }
-          if (found.status === 'denied') return { _tag: 'Denied' as const }
-          if (found.status === 'expired') return { _tag: 'Expired' as const }
-          if (found.status === 'used') return { _tag: 'Used' as const }
-          const token = `${tokenPrefix}${yield* randomToken(32)}`
-          const claimed = yield* sql
-            .withTransaction(
-              Effect.gen(function* () {
-                const claim = yield* store.claimAccessRequest({ requestHash, at })
-                if (claim === null) return null
-                const expiresAt = at + claim.sessionDays * dayMillis
-                const sessionId = yield* randomToken(16)
-                yield* store.insertSession({
-                  id: sessionId,
-                  tokenHash: yield* hash(token),
-                  participant: claim.participant,
-                  createdAt: at,
-                  expiresAt,
-                  userAgent: found.row.user_agent,
-                  address: found.row.address,
-                  ceiling: null,
-                })
-                return { participant: claim.participant, sessionId, expiresAt }
-              }),
-            )
-            .pipe(
-              // The transaction can fail at the SQL layer before a store call maps it: the browser gets one recovery path.
-              Effect.catchTag('SqlError', cause =>
-                Effect.fail(
-                  failure(
-                    `the sign-in request could not be completed: ${cause.message}`,
-                    'Ask again from the sign-in page; the owner approves the new request in one step.',
-                  ),
-                ),
-              ),
-            )
-          if (claimed === null) return { _tag: 'Used' as const }
-          return { _tag: 'Approved' as const, token, sessionId: claimed.sessionId, participant: claimed.participant, expiresAt: claimed.expiresAt }
-        }).pipe(Effect.withSpan('web access status'))
-
-      const decisionHints = {
-        missing: (id: string) =>
-          failure(
-            `no pending sign-in request ${id}`,
-            'List them with `mao web requests`, then pass the id or the two-word match code the waiting page shows; a request expires five minutes after it is made.',
-          ),
-        ambiguous: (id: string) =>
-          failure(`two pending sign-in requests show the match code ${id}`, 'List them with `mao web requests` and approve the one you mean by its id.'),
-        denied: () => failure('that sign-in request was already refused', 'Ask the browser to request access again, then compare the new match code.'),
-        expired: () => failure('that sign-in request expired', 'Ask the browser to request access again: a request only waits five minutes for its owner.'),
-        approved: () =>
-          failure(
-            'that sign-in request was already approved',
-            'Its browser receives the session on its next poll; a new sign-in needs a new request and a new match code.',
-          ),
-        used: () => failure('that sign-in request already signed a browser in', 'Ask the browser to request access again for another session.'),
-      } as const
-
-      /** The request the owner named by id or by match code; the decision itself stays one conditional UPDATE on that id. */
-      const requestIdOf = (input: { readonly id: string; readonly at: number }) =>
-        Effect.gen(function* () {
-          const resolved = yield* store.resolveAccessId({ idOrCode: input.id, at: input.at })
-          if (resolved._tag === 'Found') return resolved.id
-          return yield* decisionHints[resolved._tag === 'Ambiguous' ? 'ambiguous' : 'missing'](input.id)
-        })
-
-      /** The owner's explicit approval: only a pending, unexpired request changes, and the session speaks for the approver. */
-      const approveAccess = (input: { readonly id: string; readonly as?: 'owner' | 'viewer' | undefined }) =>
-        Effect.gen(function* () {
-          if ((input.as ?? 'owner') === 'viewer')
-            return yield* failure(
-              'a viewer session needs a read-only exposure group this installation does not have yet',
-              'Approve as the owner with `--as owner`, or invite someone to one thread with `mao invites create` for read-only access.',
-            )
-          const invocation = yield* CurrentInvocation
-          const at = yield* now
-          const participant = participantOf(invocation.participant)
-          const id = yield* requestIdOf({ id: input.id, at })
-          const decided = yield* store.approveAccessRequest({ id, participant, sessionDays: settings.sessionDays, at })
-          if (!decided.approved) return yield* decisionHints[decided.reason](input.id)
-          yield* closeNotification(id, at)
-          return { request: decided.request, participant }
-        }).pipe(Effect.withSpan('web access approve'))
-
-      const denyAccess = (input: { readonly id: string }) =>
-        Effect.gen(function* () {
-          const at = yield* now
-          const id = yield* requestIdOf({ id: input.id, at })
-          const decided = yield* store.denyAccessRequest({ id, at })
-          if (!decided.denied) return yield* decisionHints[decided.reason](input.id)
-          yield* closeNotification(id, at)
-          return { request: decided.request }
-        }).pipe(Effect.withSpan('web access deny'))
-
-      const listAccessRequests = () =>
-        Effect.gen(function* () {
-          const at = yield* now
-          return { requests: yield* store.pendingAccessRequests(at), lastExpired: yield* store.lastExpiredAccessRequest(at) }
-        }).pipe(Effect.withSpan('web access list'))
+      const settings = yield* Schema.decodeUnknownEffect(WebAppOptions)(options)
+      const servers = settings.servers ?? []
 
       /**
        * The servers this installation signs into, by name and address: the same `web-app.servers` entries `mao servers`
        * writes and `--server` reads. Never their tokens: a token is a credential, and this answer crosses the transport.
        */
-      const listServers = () => Effect.succeed({ servers: settings.servers.map(server => ({ name: server.name, url: server.url })) })
+      const listServers = () => Effect.succeed({ servers: servers.map(server => ({ name: server.name, url: server.url })) })
 
       /** The paired server's token: resolved here, on the machine that keeps it, and never named in a message. */
       const tokenOf = (server: WebServer) =>
@@ -815,9 +127,9 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
 
       /** One paired server by name, or the refusal naming the ones this installation does know. */
       const pairedServer = (name: string) => {
-        const server = settings.servers.find(entry => entry.name === name)
+        const server = servers.find(entry => entry.name === name)
         if (server !== undefined) return Effect.succeed(server)
-        const names = settings.servers.map(entry => entry.name)
+        const names = servers.map(entry => entry.name)
         return Effect.fail(
           failure(
             `no server is named ${name}`,
@@ -922,63 +234,12 @@ export const webAppPlugin = (options: WebAppPluginOptions = {}) =>
         }).pipe(Effect.withSpan('web server start'))
 
       return [
-        contribute(webLogin).impl({ name: 'web', strength: 'default', run: mintLink }),
-        contribute(webRedeem).impl({ name: 'web', strength: 'default', run: redeemCode }),
-        contribute(webSessions).impl({ name: 'sqlite', strength: 'default', run: listSessions }),
-        contribute(webRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeSession }),
-        contribute(webExtend).impl({ name: 'sqlite', strength: 'default', run: extendSession }),
-        // A session living longer than the ceiling is a longer door into this server, so past `sessionMaxDays` from its
-        // creation a person decides: an agent can ask for the extension but never grant itself one.
-        contribute(webExtend).admit({
-          name: 'ceiling-approval',
-          guard: input =>
-            Effect.gen(function* () {
-              const at = yield* now
-              const found = yield* store.findSession(input.id)
-              // An ended session is the implementation's refusal to name, not an approval question.
-              if (found === null || found.revokedAt !== null || found.expiresAt <= at) return Verdict.allow
-              const proposed = Math.max(found.expiresAt, at + input.days * dayMillis)
-              const ceiling = found.createdAt + settings.sessionMaxDays * dayMillis
-              return proposed > ceiling
-                ? Verdict.ask(
-                    `extending a browser session to ${String(input.days)} days from now is past plugins.builtin.web-app.config.sessionMaxDays (${String(settings.sessionMaxDays)} days); a person must approve`,
-                  )
-                : Verdict.allow
-            }).pipe(
-              Effect.catchTag('WebFailure', error =>
-                Effect.succeed(
-                  Verdict.deny(
-                    `the browser session ${input.id} could not be read to check its ceiling (${error.message}); retry, or run \`mao doctor\` if it keeps failing`,
-                  ),
-                ),
-              ),
-            ),
-        }),
-        contribute(webGuestLogin).impl({ name: 'web', strength: 'default', run: mintGuestLink }),
-        contribute(webGuestSessions).impl({ name: 'sqlite', strength: 'default', run: listGuestSessions }),
-        contribute(webGuestRevoke).impl({ name: 'sqlite', strength: 'default', run: revokeGuests }),
-        contribute(webRequestAccess).impl({ name: 'web', strength: 'default', run: askForAccess }),
-        contribute(webRequestStatus).impl({ name: 'web', strength: 'default', run: accessStatus }),
-        contribute(webAccessRequests).impl({ name: 'sqlite', strength: 'default', run: listAccessRequests }),
-        contribute(webApproveAccess).impl({ name: 'sqlite', strength: 'default', run: approveAccess }),
-        contribute(webDenyAccess).impl({ name: 'sqlite', strength: 'default', run: denyAccess }),
         contribute(webServers).impl({ name: 'config', strength: 'default', run: listServers }),
         contribute(webOpen).impl({ name: 'web', strength: 'default', run: openOnServer }),
         contribute(webServerInvoke).impl({ name: 'web', strength: 'default', run: invokeOnServer }),
         contribute(webServerStart).impl({ name: 'web', strength: 'default', run: startOnServer }),
         whenLoaded(exposures),
-        contributeUi({
-          plugin: 'web-app',
-          entries: [
-            pairPhonePanel,
-            pairPhoneLauncher,
-            copyUrlCommand,
-            copyUrlLauncher,
-            accessRequestsPanel,
-            signOutTimerSettingsSection,
-            browsersSettingsSection,
-          ],
-        }),
+        contributeUi({ plugin: 'web-app', entries: [copyUrlCommand, copyUrlLauncher] }),
       ]
     }),
   })

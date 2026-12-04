@@ -194,7 +194,7 @@ const copyRoots: ReadonlyArray<string> = [
   '../../plugins/team/src/ui',
   '../../plugins/tools-core/src/ui',
   '../../plugins/triggers/src/ui',
-  '../../plugins/web-app/src/ui',
+  '../../plugins/web-auth/src/ui',
 ]
 
 /** A generated module is not written by a person, so it carries no copy to fix. */
@@ -211,7 +211,7 @@ const copyBaseline = {
   'src/web/views/setting-controls.ts': { ...noDebt(), 'all-caps': 1 },
   '../../plugins/portals/src/ui/portals.ts': { ...noDebt(), 'raw-error': 4 },
   // `Extend by ${String(days)} days` is a count in the button's words, not a caught error: the guard reads the `String(` tell.
-  '../../plugins/web-app/src/ui/sign-out-timer.ts': { ...noDebt(), 'raw-error': 1 },
+  '../../plugins/web-auth/src/ui/sign-out-timer.ts': { ...noDebt(), 'raw-error': 1 },
   'src/web/views/thread-holds-component.ts': { ...noDebt(), 'raw-error': 1 },
 } satisfies Record<string, ReturnType<typeof noDebt>>
 

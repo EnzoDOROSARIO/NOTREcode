@@ -6,14 +6,10 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@effect/ui": "catalog:",
-    "@maocode/events-bus": "workspace:*",
     "@maocode/kernel": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/transport": "workspace:*",
-    "@maocode/web-app": "workspace:*",
-    "happy-dom": "catalog:"
+    "@maocode/web-app": "workspace:*"
   }
 }

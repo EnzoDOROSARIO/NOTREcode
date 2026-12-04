@@ -113,7 +113,7 @@ usage.enabled                      true                   default
 watchtower.weekly                  (plugin default)       default
   The weekly run kind (`watchtower.weekly`): when it skips because a scan is
   fresh, and where it writes the report.
-web-app.allowInsecureOrigins       (plugin default)       default
+web-auth.allowInsecureOrigins      (plugin default)       default
   Hosts (`host` or `host:port`) whose plain-HTTP origin mints links anyway:
   loopback and tailnet origins need no entry. The page shows a warning bar for
   such an origin, since the session token then travels in the clear.

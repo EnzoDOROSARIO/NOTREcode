@@ -323,7 +323,7 @@ describe('web: a viewer session', () => {
                 // Chromium resolves to this machine.
                 plugins: {
                   builtin: {
-                    'web-app': { config: { publicUrl } },
+                    'web-auth': { config: { publicUrl } },
                     // `ask` makes the loop hold every mutation for a person, so the viewer has an approval to be
                     // refused at.
                     'agent-loop': { config: { agents: [{ id: 'default', model: 'scripted/default', approvalMode: 'ask' }] } },

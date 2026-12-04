@@ -138,12 +138,15 @@ const wildcardHosts = new Set(['', '0.0.0.0', '::', '[::]'])
 
 const unknownToken = () => Effect.fail(new Unauthenticated({ reason: 'unknown token; check the token the client connects with' }))
 
+/** The served page's sign-in endpoints, answered by `web-auth` while it is on. */
+const signsIn = (request: HttpServerRequest.HttpServerRequest, path: string): boolean =>
+  request.method === 'POST' && (path === '/web/login' || path === '/web/request' || path === '/web/request/status')
+
 /**
- * What the served page answers: its own files and routes (`GET`/`HEAD`), and the one login exchange (`POST /web/login`).
- * Never the transport's own paths or a WebSocket upgrade, which belong to the frame protocol.
+ * What the served page answers: its own files and routes (`GET`/`HEAD`). Never the transport's own paths or a WebSocket
+ * upgrade, which belong to the frame protocol.
  */
 const servesWebApp = (request: HttpServerRequest.HttpServerRequest, path: string): boolean => {
-  if (request.method === 'POST') return path === '/web/login' || path === '/web/request' || path === '/web/request/status'
   if (request.method !== 'GET' && request.method !== 'HEAD') return false
   if (request.headers.upgrade?.toLowerCase() === 'websocket') return false
   return path !== '/health' && !path.startsWith('/invoke/')
@@ -238,6 +241,10 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     const path = request.url.split('?')[0] ?? ''
     const mounted = live.routes.find(route => path.startsWith(route.prefix))
     if (mounted !== undefined) return yield* mounted.app
+    if (live.web !== undefined && signsIn(request, path)) {
+      const signIn = yield* Ref.get(live.web.signIn)
+      if (Option.isSome(signIn)) return yield* signIn.value(options.kernel)
+    }
     if (live.web !== undefined && servesWebApp(request, path)) {
       const page = yield* Ref.get(live.web.app)
       if (Option.isSome(page)) return yield* page.value(options.kernel)

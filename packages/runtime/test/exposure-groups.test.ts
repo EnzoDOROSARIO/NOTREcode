@@ -162,9 +162,9 @@ const movedIslands: ReadonlyArray<string> = [
   'plugins/team/src/ui/team.ts',
   'plugins/tools-core/src/ui/approval-mode.ts',
   'plugins/triggers/src/ui/triggers.ts',
-  'plugins/web-app/src/ui/access-requests.ts',
-  'plugins/web-app/src/ui/browsers.ts',
-  'plugins/web-app/src/ui/sign-out-timer.ts',
+  'plugins/web-auth/src/ui/access-requests.ts',
+  'plugins/web-auth/src/ui/browsers.ts',
+  'plugins/web-auth/src/ui/sign-out-timer.ts',
 ]
 
 /** The source files the page runs: the shell under `apps/web/src`, every plugin's `ui/` module and the moved islands. */

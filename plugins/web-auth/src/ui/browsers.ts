@@ -18,7 +18,7 @@ import { buttonClasses } from '@maocode/web-plugin/button-classes'
  * own row marked "This device", and one command that ends it — `web.revoke` for the id the redeem answered.
  *
  * Each row says when that browser was last used and when it ends, and on an installation that set
- * `plugins.builtin.web-app.config.sessionIdleHours` it says the earlier of the two: the hours of idleness, or the date. The
+ * `plugins.builtin.web-auth.config.sessionIdleHours` it says the earlier of the two: the hours of idleness, or the date. The
  * window is not a setting of its own here — the row's `idleAt` carries it.
  *
  * The id comes from the page's own stored session, never from the list: a sign-out ends the browser that asked and
@@ -76,7 +76,7 @@ export class AskSignOut extends Command.Service<AskSignOut>()('sessions-island/A
       const dialogs = yield* PageDialog
       return ({ id }: { readonly id: string }) =>
         askPerson<typeof SessionsMessage.Type>(dialogs, {
-          plugin: 'web-app',
+          plugin: 'web-auth',
           title: 'Sign out this device?',
           body: 'Its next call is refused, and only a fresh `mao web login` link signs it back in.',
           confirmLabel: 'Sign out',
@@ -150,7 +150,7 @@ const describe = (session: WebSession): string => session.userAgent ?? 'an unrec
 const hours = (count: number): string => (count === 1 ? '1 hour' : `${String(count)} hours`)
 
 /**
- * When this session ends: its date, or — on an installation that set `plugins.builtin.web-app.config.sessionIdleHours` —
+ * When this session ends: its date, or — on an installation that set `plugins.builtin.web-auth.config.sessionIdleHours` —
  * the earlier of its date and its window, which the row carries as `idleAt`. The hours are read back from the gap between
  * `idleAt` and the call the window counts from (its last authenticated call, or its creation while there was none), so the
  * row names the number a person configured instead of a second setting of its own.

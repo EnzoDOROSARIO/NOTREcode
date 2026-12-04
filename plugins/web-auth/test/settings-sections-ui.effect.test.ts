@@ -7,17 +7,17 @@ import TimerIsland, { LoadSession, Session, SessionMessage, SessionNoDeps } from
 import { browsersSettingsSection, signOutTimerSettingsSection } from '../src/ui-metadata.ts'
 
 /**
- * Settings › Sign-out timer and Settings › Signed-in browsers are web-app's own sections (audit finding 3): the server
+ * Settings › Sign-out timer and Settings › Signed-in browsers are web-auth's own sections (audit finding 3): the server
  * that signs a browser in also says when it signs out and which browsers are in, so the page carries neither view.
  */
 
-describe('web-app’s Settings sections', () => {
-  it('are listed by web-app and drawn by its islands, under the ids links already name', () => {
-    assert.deepInclude(signOutTimerSettingsSection, { plugin: 'web-app', id: 'session', category: 'general' })
-    assert.deepStrictEqual(signOutTimerSettingsSection.source, { _tag: 'Island', module: '@maocode/web-app/ui/sign-out-timer' })
+describe('web-auth’s Settings sections', () => {
+  it('are listed by web-auth and drawn by its islands, under the ids links already name', () => {
+    assert.deepInclude(signOutTimerSettingsSection, { plugin: 'web-auth', id: 'session', category: 'general' })
+    assert.deepStrictEqual(signOutTimerSettingsSection.source, { _tag: 'Island', module: '@maocode/web-auth/ui/sign-out-timer' })
     assert.strictEqual(TimerIsland.component, Session)
-    assert.deepInclude(browsersSettingsSection, { plugin: 'web-app', id: 'sessions', category: 'general' })
-    assert.deepStrictEqual(browsersSettingsSection.source, { _tag: 'Island', module: '@maocode/web-app/ui/browsers' })
+    assert.deepInclude(browsersSettingsSection, { plugin: 'web-auth', id: 'sessions', category: 'general' })
+    assert.deepStrictEqual(browsersSettingsSection.source, { _tag: 'Island', module: '@maocode/web-auth/ui/browsers' })
     assert.strictEqual(BrowsersIsland.component, Sessions)
   })
 

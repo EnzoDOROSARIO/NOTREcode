@@ -66,6 +66,7 @@
     "@maocode/tui": "workspace:*",
     "@maocode/watchtower": "workspace:*",
     "@maocode/web-app": "workspace:*",
+    "@maocode/web-auth": "workspace:*",
     "@maocode/webmcp": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",
     "effect": "catalog:"

@@ -62,12 +62,12 @@ describe('Session on Effect UI', () => {
           ExtendSession,
           SessionMessage.Failed({
             message:
-              'WebFailure: extending a browser session to 7 days from now is past plugins.builtin.web-app.config.sessionMaxDays (30 days); a person must approve',
+              'WebFailure: extending a browser session to 7 days from now is past plugins.builtin.web-auth.config.sessionMaxDays (30 days); a person must approve',
           }),
         )
         .expect(HtmlLocator.role('alert'))
         .toHaveText(
-          'WebFailure: extending a browser session to 7 days from now is past plugins.builtin.web-app.config.sessionMaxDays (30 days); a person must approve',
+          'WebFailure: extending a browser session to 7 days from now is past plugins.builtin.web-auth.config.sessionMaxDays (30 days); a person must approve',
         )
         .expect(signsOutAt(start + day))
         .toExist()

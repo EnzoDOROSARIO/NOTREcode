@@ -127,10 +127,10 @@
       "reason": "`SessionFormats` and `FileSource` are the interface, with a reader per harness tool (Claude Code, Codex, opencode, pi) already behind it; the lanes and planning are read over the union."
     },
     {
-      "plugin": "plugins/web-app",
+      "plugin": "plugins/web-auth",
       "verdict": "keep",
-      "concerns": ["route", "asset sources", "notifications"],
-      "reason": "`assets-source.ts` already reads two sources in order (the embedded map a binary carries, then `apps/web/dist`); route resolution and match-words are one matcher."
+      "concerns": ["browser sign-in", "sessions", "access requests"],
+      "reason": "Login links, sessions, access requests and the sign-out timer are one lifecycle: a browser asks, the owner approves, a session lives and ends. It left web-app so maocode can run with no sign-in; splitting it again would put one session store behind two plugins."
     },
     {
       "plugin": "plugins/reviews",

@@ -1,7 +1,7 @@
 import { contribute, definePlugin, type KernelShape, whenLoaded } from '@maocode/kernel'
 import { titleProcess } from '@maocode/host'
 import { ConfigStores, OwnerTokens, maoCommandFor, ownerAuthorityOf, Runtime, type RuntimeShape, runtimePaths, uiExposure } from '@maocode/runtime'
-import { webLogin, webRequestAccess } from '@maocode/web-app/contracts'
+import { webLogin, webRequestAccess } from '@maocode/web-auth/contracts'
 import { Config, Effect, Option, Path, Schema, Stdio, Stream } from 'effect'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { exposedManifest } from '../exposed/manifest.ts'

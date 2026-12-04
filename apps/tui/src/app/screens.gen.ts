@@ -52,7 +52,7 @@ export const contributedScreens: ReadonlyArray<ContributedScreen> = [
   { screen: "purge", title: "Purge", slash: "purge", operations: ["threads.purgeable","threads.purge"], load: () => import('@maocode/threads/tui/purge').then(module => module.default) },
   { screen: "triggers", title: "Triggers", slash: "triggers", operations: ["triggers.list","triggers.history","triggers.enable","triggers.disable","triggers.fire","triggers.remove"], load: () => import('@maocode/triggers/tui/triggers').then(module => module.default) },
   { screen: "watchtower", title: "Watchtower", slash: "watchtower", operations: ["watchtower.featuremap","watchtower.diff","watchtower.scan"], load: () => import('@maocode/watchtower/tui/watchtower').then(module => module.default) },
-  { screen: "browsers", title: "Browsers", slash: "browsers", operations: ["web.sessions","web.extend","web.revoke"], load: () => import('@maocode/web-app/tui/browsers').then(module => module.default) },
+  { screen: "browsers", title: "Browsers", slash: "browsers", operations: ["web.sessions","web.extend","web.revoke"], load: () => import('@maocode/web-auth/tui/browsers').then(module => module.default) },
   { screen: "pull-requests", title: "Pull requests", slash: "pr", operations: ["thread.pullRequest.list","threads.get","thread.pullRequest.open"], load: () => import('@maocode/workspace-jj/tui/pull-requests').then(module => module.default) },
   { screen: "workspaces", title: "Workspaces", slash: "workspaces", operations: ["workspaces.list","workspaces.status","workspaces.diff","workspaces.integrate","workspaces.remove"], load: () => import('@maocode/workspace-jj/tui/workspaces').then(module => module.default) },
 ]

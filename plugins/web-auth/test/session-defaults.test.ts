@@ -6,14 +6,14 @@ import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { webAppPlugin, WebSessions, webExtend, webLogin, webRedeem } from '../src/index.ts'
-import { resolveWebAppOptions, WebAppOptions } from '../src/settings.ts'
+import { webAuthPlugin, WebSessions, webExtend, webLogin, webRedeem } from '../src/index.ts'
+import { resolveWebAuthOptions, WebAuthOptions } from '../src/settings.ts'
 
 describe('web app session defaults', () => {
   it.effect('ends idle sessions and holds extensions beyond seven days', () =>
     Effect.gen(function* () {
-      const decoded = yield* Schema.decodeUnknownEffect(WebAppOptions)({})
-      const settings = resolveWebAppOptions(decoded)
+      const decoded = yield* Schema.decodeUnknownEffect(WebAuthOptions)({})
+      const settings = resolveWebAuthOptions(decoded)
       assert.strictEqual(settings.sessionDays, 7)
       assert.strictEqual(settings.sessionMaxDays, 7)
       assert.strictEqual(settings.sessionIdleHours, 8)
@@ -22,7 +22,7 @@ describe('web app session defaults', () => {
       const filename = path.join(yield* fs.makeTempDirectoryScoped(), 'web-app.db')
       yield* TestClock.setTime(1_000_000)
       yield* Effect.gen(function* () {
-        const kernel = yield* makeKernel([webAppPlugin()])
+        const kernel = yield* makeKernel([webAuthPlugin()])
         const sql = yield* SqlClient.SqlClient
         const credentials = yield* WebSessions.fromSql({ sql, idleHours: decoded.sessionIdleHours })
         const alice = human('alice')

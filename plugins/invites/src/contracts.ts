@@ -126,7 +126,7 @@ export const invitesCreate = defineOperation({
     ),
     origin: Schema.optionalKey(
       WebUrl.annotate({
-        description: 'The origin the guest’s browser reaches, when `web-app.publicUrl` is not it. Default: web-app’s publicUrl, then the bound tailnet URL.',
+        description: 'The origin the guest’s browser reaches, when `web-auth.publicUrl` is not it. Default: web-auth’s publicUrl, then the bound tailnet URL.',
       }),
     ),
   }),
