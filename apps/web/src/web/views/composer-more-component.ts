@@ -3,6 +3,7 @@ import { Html } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
 import { type ComposerCommand, uiContributions } from '@maocode/runtime-contracts/ui'
 import { Effect, Schema } from 'effect'
+import { classes, popupHeight } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { iconMasks, isMask } from '@maocode/web-plugin/icons'
@@ -217,7 +218,7 @@ const ComposerMoreNoDeps = MoreDef.make({
             .class(buttonClasses.iconHeader)
             .children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
           menu.positioner(h.div.class(styles.positioner)).children(
-            menu.popup(h.div.class(styles.popup).attr('data-composer-more', '')).children(
+            menu.popup(h.div.class(classes(styles.popup, popupHeight)).attr('data-composer-more', '')).children(
               ...usable.map(entry =>
                 menu
                   .item({ element: h.div, value: entry.id })

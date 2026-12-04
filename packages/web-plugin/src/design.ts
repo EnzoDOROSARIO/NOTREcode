@@ -26,6 +26,17 @@ export const phoneTargets = css.class({
   },
 })
 
+/**
+ * One height rule for every menu and popover (owner round 17, r17-img6): at most 400 px and half the visible window, and
+ * never past the room its positioning leaves beside the anchor (`--available-height`); past that its rows scroll inside.
+ * Linear's and Raycast's menus cap the same way, so a short window keeps the conversation in sight while one is open.
+ */
+export const popupHeight = css.class({ maxHeight: 'min(400px, 50dvh, var(--available-height, 400px))', overflowY: 'auto', overscrollBehavior: 'contain' })
+
+/** `popupHeight` for a menu placed by hand: `room` is the space beside its anchor, `viewport` the visible height. */
+export const popupMaxHeight = (input: { readonly room: number; readonly viewport: number }) =>
+  Math.max(88, Math.min(input.room, 400, Math.round(input.viewport / 2)))
+
 /** The tabs of the Settings dialog: Plugins and Usage. */
 export const settingsPanel = css.class({ display: 'flex', flexDirection: 'column', gap: 3, paddingTop: 1 })
 

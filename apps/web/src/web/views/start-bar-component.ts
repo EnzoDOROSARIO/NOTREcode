@@ -144,7 +144,7 @@ const styles = {
     flexDirection: 'column',
     gap: 'px',
     width: '300px',
-    maxHeight: 'min(400px, var(--available-height, 400px))',
+    maxHeight: 'min(400px, 50dvh, var(--available-height, 400px))',
     padding: 0.5,
     borderWidth: '1px',
     borderStyle: 'solid',

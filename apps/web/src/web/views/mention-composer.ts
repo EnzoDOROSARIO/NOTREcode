@@ -15,6 +15,7 @@
  */
 import { Effect, Fiber, Queue, Stream } from 'effect'
 import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
+import { popupMaxHeight } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
@@ -290,7 +291,7 @@ export const compose = (host: Host) =>
         const gap = 4
         menu.style.width = `${Math.min(cardBox.width, globalThis.innerWidth - gap * 4)}px`
         menu.style.left = `${Math.max(cardBox.left, gap * 2)}px`
-        menu.style.maxHeight = `${Math.max(Math.min(cardBox.top - visibleTop - gap, visibleHeight - gap * 4), 88)}px`
+        menu.style.maxHeight = `${popupMaxHeight({ room: Math.min(cardBox.top - visibleTop - gap, visibleHeight - gap * 4), viewport: visibleHeight })}px`
         menu.style.top = `${Math.max(visibleTop, cardBox.top - menu.offsetHeight - gap)}px`
       }
 

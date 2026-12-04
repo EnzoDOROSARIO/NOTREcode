@@ -127,5 +127,37 @@ describe('web: one popover contract', () => {
       // Justified: one dev process and Chromium.
       90_000,
     )
+
+    it.effect(
+      'the composer menu keeps the conversation in sight on a short window and scrolls its rows; a phone keeps it above the field',
+      () =>
+        Effect.gen(function* () {
+          const { open, pageErrors, paths } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
+          for (const viewport of [short, phone]) {
+            const page = yield* open(viewport)
+            const field = '[data-part="composer-card"] [contenteditable], [data-part="composer-card"] textarea'
+            yield* seeVisible(page, field, 15_000)
+            yield* clickAt(page, field)
+            yield* Effect.promise(() => page.keyboard.type('/'))
+            yield* seeAttached(page, '#mentions [data-mention] >> nth=0')
+            const menu = yield* box(page, '#mentions')
+            const card = yield* box(page, '[data-part="composer-card"]')
+            assert.isAtMost(menu.y + menu.height, card.y + 1, 'the menu sits above the card')
+            assert.isAtMost(menu.height, viewport.height / 2 + 1, `the menu takes at most half the window (${menu.height} of ${viewport.height})`)
+            // However many rows (a home with its skills lists dozens), they scroll inside at most half the window.
+            const cap = yield* Effect.promise(() =>
+              page.evaluate(() => {
+                const list = document.getElementById('mentions')
+                return list === null ? Number.NaN : Number.parseFloat(globalThis.getComputedStyle(list).maxHeight)
+              }),
+            )
+            assert.isAtMost(cap, viewport.height / 2 + 1, `the menu's rows scroll past half the window (${cap} of ${viewport.height})`)
+            yield* paths.shoot(page, `popovers-r17/${viewport.name}-03-composer-menu.png`)
+          }
+          assert.deepStrictEqual(pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: one dev process and Chromium, two viewports.
+      90_000,
+    )
   })
 })
