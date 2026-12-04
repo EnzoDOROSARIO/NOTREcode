@@ -425,8 +425,10 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  *
  * Initial 359 300 → 359 400 for the composer editor and reference cards (R13-D): 359 221 B gz measured on this Mac;
  * the lander reads about 100 more.
+ *
+ * Entry 57 550 → 57 650 for the palette's query rows declaration (R13-G): 57 506 B gz on this Mac, 57 552 on the lander.
  */
-export const webBudgets = { entryGzipBytes: 57_550, initialGzipBytes: 359_400 } as const
+export const webBudgets = { entryGzipBytes: 57_650, initialGzipBytes: 359_400 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
