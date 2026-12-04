@@ -6,6 +6,7 @@ import type { Component } from '@effect/ui'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { Kernel } from '@maocode/kernel'
 import { Effect, Exit, Layer, Option, Schema } from 'effect'
+import { TestClock } from 'effect/testing'
 import { local, type ProfileOptions, type Runtime } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
@@ -26,7 +27,16 @@ interface Row {
   readonly variable: string
   readonly store: string | null
   readonly uses: ReadonlyArray<{ readonly source: string; readonly where: string }>
+  readonly createdAt?: number
+  readonly updatedAt?: number
+  readonly lastUsedAt?: number
 }
+
+/** The page's clock in these tests: a row's times are drawn relative to it. */
+const now = Date.UTC(2026, 11, 5, 12, 0, 0)
+const minute = 60_000
+const hour = 60 * minute
+const day = 24 * hour
 
 /** A key stored in the keychain, referenced by an account. */
 const anthropic: Row = {
@@ -76,6 +86,9 @@ const server = (initial: ReadonlyArray<Row>) => {
             state: row.store === null ? 'missing' : 'set',
             store: row.store,
             uses: row.uses,
+            createdAt: row.createdAt ?? null,
+            updatedAt: row.updatedAt ?? null,
+            lastUsedAt: row.lastUsedAt ?? null,
           })),
           problems: [],
         }
@@ -209,6 +222,36 @@ describe('Settings › Secrets on the plugin UI API', () => {
             drawn.some(text => text.includes(value)),
             'no secret value, its prefix or its length reaches the page',
           )
+        }).pipe(Effect.provide(TestHost.layer())),
+      )
+    }),
+  )
+
+  it.effect('says when each key was created, last replaced and last used, relative to now', () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(now)
+      const api = server([
+        { ...anthropic, createdAt: now - 3 * day, updatedAt: now - 2 * hour, lastUsedAt: now - 5 * minute },
+        { ...vapid, lastUsedAt: now - 40 * day },
+        { ...brave },
+      ])
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* section(api.invoke)
+          yield* TestHost.settle
+          const timesOf = (alias: string) => Locator.query(root.get(Locator.attr('data-secret-alias', alias)), Locator.attr('data-secret-times'))
+          const anthropicTimes = timesOf('ANTHROPIC_API_KEY')
+          assert.isDefined(anthropicTimes)
+          const text = (node: TestHost.TestNode | undefined) => (node === undefined ? '' : strings(node).join(' '))
+          assert.include(text(anthropicTimes), 'Created 3d ago')
+          assert.include(text(anthropicTimes), 'Updated 2h ago')
+          assert.include(text(anthropicTimes), 'Used 5m ago')
+          // The exact time is one hover away.
+          assert.include(text(anthropicTimes), new Date(now - 5 * minute).toISOString().slice(0, 16).replace('T', ' '))
+          // Only the environment holds VAPID: no stored time, but it was resolved before.
+          assert.notInclude(text(timesOf('VAPID')), 'Created')
+          assert.include(text(timesOf('VAPID')), 'Used 40d ago')
+          assert.include(text(timesOf('BRAVE')), 'Never used')
         }).pipe(Effect.provide(TestHost.layer())),
       )
     }),

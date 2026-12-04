@@ -104,6 +104,9 @@ const secrets = api => {
     state: Schema.Literals(['set', 'missing']),
     store: Schema.NullOr(Schema.String),
     uses: Schema.Array(Place),
+    createdAt: Schema.NullOr(Schema.Number),
+    updatedAt: Schema.NullOr(Schema.Number),
+    lastUsedAt: Schema.NullOr(Schema.Number),
   })
   const Problem = Schema.Struct({ source: Schema.String, problem: Schema.String, hint: Schema.String })
   const Report = Schema.Struct({ secrets: Schema.Array(Entry), problems: Schema.Array(Problem) })
@@ -112,6 +115,8 @@ const secrets = api => {
     entries: Schema.NullOr(Schema.Array(Entry)),
     problems: Schema.Array(Problem),
     busy: Schema.Boolean,
+    /** When the list was read: every "3d ago" is drawn against it, so a redraw never moves a time. */
+    now: Schema.Number,
     /** The alias whose removal is being asked about: nothing is deleted until a person confirms it. */
     pending: Schema.NullOr(Schema.String),
     error: Schema.NullOr(Schema.String),
@@ -126,16 +131,22 @@ const secrets = api => {
     ),
   })
 
-  /** The read: `{ entries, problems }`, or the error the section carries as its text. */
-  const list = Effect.match(api.invoke('secrets.list', {}), {
-    onSuccess: output => {
-      const report = decodeReport(output)
-      return report._tag === 'Some'
-        ? { entries: report.value.secrets, problems: report.value.problems }
-        : { error: 'secrets.list answered an unexpected shape; reload the page.' }
+  /** The read: `{ entries, problems, now }`, or the error the section carries as its text. */
+  const list = Effect.match(
+    Effect.zip(
+      api.invoke('secrets.list', {}),
+      Effect.clockWith(clock => clock.currentTimeMillis),
+    ),
+    {
+      onSuccess: ([output, now]) => {
+        const report = decodeReport(output)
+        return report._tag === 'Some'
+          ? { entries: report.value.secrets, problems: report.value.problems, now }
+          : { error: 'secrets.list answered an unexpected shape; reload the page.' }
+      },
+      onFailure: error => ({ error: `${error?.message ?? 'The secrets could not be read'}. ${error?.hint ?? 'Retry in a moment.'}` }),
     },
-    onFailure: error => ({ error: `${error?.message ?? 'The secrets could not be read'}. ${error?.hint ?? 'Retry in a moment.'}` }),
-  })
+  )
 
   /** The removal: `{ alias }`, or the error that says why the key is still there. */
   const forget = alias =>
@@ -151,7 +162,7 @@ const secrets = api => {
       onFailure: error => ({ error: `${error?.message ?? 'The value could not be stored'}. ${error?.hint ?? 'Retry in a moment.'}` }),
     })
 
-  const started = () => ({ entries: null, problems: [], busy: true, pending: null, error: null, query: '', form: null })
+  const started = () => ({ entries: null, problems: [], busy: true, now: 0, pending: null, error: null, query: '', form: null })
 
   const formProblem = form =>
     !aliasPattern.test(form.alias)
@@ -163,7 +174,7 @@ const secrets = api => {
   const transition = (state, message) => {
     switch (message._tag) {
       case 'Loaded':
-        return { state: { ...state, entries: message.entries, problems: message.problems, busy: false, error: null }, run: [] }
+        return { state: { ...state, entries: message.entries, problems: message.problems, now: message.now, busy: false, error: null }, run: [] }
       case 'Failed':
         return { state: { ...state, busy: false, error: message.error }, run: [] }
       case 'Refreshed':
@@ -211,7 +222,7 @@ const secrets = api => {
 }
 
 const messageFields = (Schema, Entry, Problem) => ({
-  Loaded: { entries: Schema.Array(Entry), problems: Schema.Array(Problem) },
+  Loaded: { entries: Schema.Array(Entry), problems: Schema.Array(Problem), now: Schema.Number },
   Failed: { error: Schema.String },
   Refreshed: {},
   /** A removal was asked for: the row draws the question until a person confirms it or keeps the key. */
@@ -244,6 +255,35 @@ const usedText = entry =>
       ? `Used by ${settingText(entry.uses[0].where)}`
       : `Used by ${settingText(entry.uses[0].where)} and ${entry.uses.length - 1} more`
 
+/** A past time as GitHub's and Vercel's lists say it: `5m ago`, `2h ago`, `40d ago`, `3mo ago`, `2y ago`. */
+const ago = (at, now) => {
+  const minutes = Math.max(0, Math.floor((now - at) / 60_000))
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes}m ago`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h ago`
+  const days = Math.floor(hours / 24)
+  if (days < 60) return `${days}d ago`
+  return days < 730 ? `${Math.floor(days / 30)}mo ago` : `${Math.floor(days / 365)}y ago`
+}
+
+/** The exact time behind an `ago`, for its tooltip: `2026-12-05 11:55 UTC`. */
+const exact = at => `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+
+/**
+ * When the key was stored, replaced and last resolved: `Created 3d ago · Updated 2h ago · Used 5m ago`. Created and
+ * Updated are the stored key's (none for a value only the environment holds); a key never resolved says so.
+ */
+const timeParts = (entry, now) => [
+  ...(entry.createdAt === null ? [] : [{ label: `Created ${ago(entry.createdAt, now)}`, title: `Created ${exact(entry.createdAt)}` }]),
+  ...(entry.updatedAt === null || entry.updatedAt === entry.createdAt
+    ? []
+    : [{ label: `Updated ${ago(entry.updatedAt, now)}`, title: `Updated ${exact(entry.updatedAt)}` }]),
+  entry.lastUsedAt === null
+    ? { label: 'Never used', title: 'Nothing resolved it since maocode started recording' }
+    : { label: `Used ${ago(entry.lastUsedAt, now)}`, title: `Last resolved ${exact(entry.lastUsedAt)}` },
+]
+
 const matches = (entry, query) => {
   const needle = query.trim().toLowerCase()
   return (
@@ -274,7 +314,7 @@ const effectUi = api => {
     Read.toLayer(
       Effect.succeed(() =>
         Effect.map(list, read =>
-          'error' in read ? Message.Failed({ error: read.error }) : Message.Loaded({ entries: read.entries, problems: read.problems }),
+          'error' in read ? Message.Failed({ error: read.error }) : Message.Loaded({ entries: read.entries, problems: read.problems, now: read.now }),
         ),
       ),
     ),
@@ -406,6 +446,12 @@ const effectUi = api => {
             .attr('title', entry.uses.map(placeText).join('\n'))
             .style(styles.meta)
             .children(`${entry.variable} · ${usedText(entry)}`),
+          h.span
+            .attr('data-secret-times', '')
+            .style(styles.meta)
+            .children(
+              ...timeParts(entry, state.now).flatMap((part, index) => [index === 0 ? [] : ' · ', h.span.attr('title', part.title).children(part.label)]),
+            ),
         ),
         state.pending === entry.alias ? question(h, entry) : editing ? [] : actions(h, entry),
         editing ? formView(h, state.form) : [],
