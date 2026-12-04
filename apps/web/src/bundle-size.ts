@@ -397,7 +397,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * plugin-owned keys): 58 514 and 360 103 B gz measured with `node apps/web/src/bundle-size.ts` on this Mac (Node 24.11),
  * leaving the lander's machine its usual margin.
  */
-export const webBudgets = { entryGzipBytes: 58_700, initialGzipBytes: 361_000 } as const
+/*
+ * Entry 58 700 → 58 950 for the dogfood fixes of 2026-12-04 up to the transport heartbeat: 58 583 → 58 813 B gz (initial
+ * 360 151 → 360 766, under its budget) measured with the bundle-budget test on this Mac (Node 24). The heartbeat is
+ * +191 B of it and lives in the transport client the page connects with before anything draws, so it cannot load
+ * lazily; the failed turn's Retry and the approval state ride the thread panel's own parts. The lander's machine reads
+ * up to ~130 B more.
+ */
+export const webBudgets = { entryGzipBytes: 58_950, initialGzipBytes: 361_000 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

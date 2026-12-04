@@ -113,6 +113,12 @@ export interface ConnectOptions {
    * that overruns it is cancelled and resumed from its cursor (or fails when it has none). Default 64.
    */
   readonly streamWindow?: number
+  /**
+   * Notices a server that stopped answering while its socket stays open (a frozen or suspended process): after
+   * `interval` with no frame the client sends `Ping`, and after `timeout` more with none it drops the connection and
+   * reconnects, so `status` reads `reconnecting`. Default: off.
+   */
+  readonly heartbeat?: { readonly interval: Duration.Input; readonly timeout: Duration.Input }
 }
 
 type RequestFrame = Extract<ClientFrame, { readonly operation: string }>
@@ -197,6 +203,26 @@ const frameTooLarge = (options: { readonly operation: string; readonly bytes: nu
     message: `the request frame would be ${options.bytes} bytes, over the server's ${options.limit}-byte limit; it was not sent`,
     hint: 'Send a smaller input (pass large content as an artifact or a file reference), or raise server.maxFrameBytes on the server.',
   })
+
+/**
+ * Pings a connection that went quiet for `interval`, and fails it with `Disconnected` once nothing arrived for `interval`
+ * plus `timeout`: a frozen server keeps its socket open, so only silence tells it apart from an idle one.
+ */
+const watchdog = (
+  heartbeat: NonNullable<ConnectOptions['heartbeat']>,
+  send: (frame: ClientFrame) => Effect.Effect<void, Disconnected>,
+  lastHeard: () => number,
+): Effect.Effect<never, Disconnected> => {
+  const interval = Duration.toMillis(Duration.fromInputUnsafe(heartbeat.interval))
+  const limit = interval + Duration.toMillis(Duration.fromInputUnsafe(heartbeat.timeout))
+  let pings = 0
+  const check = Effect.gen(function* () {
+    const quiet = (yield* Clock.currentTimeMillis) - lastHeard()
+    if (quiet >= limit) return yield* dropped(`the server sent nothing for ${Math.round(quiet / 1000)}s; reconnecting`)
+    if (quiet >= interval) yield* send({ _tag: 'Ping', id: `ping${++pings}` })
+  })
+  return Effect.forever(Effect.andThen(Effect.sleep(Duration.millis(Math.max(1, Math.min(interval, limit - interval)))), check))
+}
 
 const versionMismatch = (message: string, hint: string) => new ProtocolError({ kind: 'version', message, hint })
 
@@ -321,6 +347,9 @@ export const connect = Effect.fn('client connect')(function* (
         return setGeneration(frame.generation)
       case 'ProtocolError':
         return Effect.logWarning('the server could not decode a frame', frame.message)
+      // Any frame proves the server alive (`heartbeat`): the read loop noted it already.
+      case 'Pong':
+        return Effect.void
       case 'Welcome':
       case 'Rejected':
       case 'Incompatible':
@@ -432,12 +461,24 @@ export const connect = Effect.fn('client connect')(function* (
         { discard: true },
       )
     yield* routeAll(rest)
-    // A drop after Welcome ends the session normally; the loop reconnects.
-    yield* readRaw.pipe(
+    let heardAt = yield* Clock.currentTimeMillis
+    const heard = Effect.map(Clock.currentTimeMillis, now => {
+      heardAt = now
+    })
+    const reading = readRaw.pipe(
+      Effect.tap(() => heard),
       Effect.flatMap(routeAll),
       Effect.forever,
-      Effect.catchTag('Disconnected', error => Effect.logDebug('connection dropped; reconnecting', error.message)),
     )
+    // A drop after Welcome ends the session normally; the loop reconnects.
+    yield* (
+      options.heartbeat === undefined
+        ? reading
+        : Effect.raceFirst(
+            reading,
+            watchdog(options.heartbeat, send, () => heardAt),
+          )
+    ).pipe(Effect.catchTag('Disconnected', error => Effect.logDebug('connection dropped; reconnecting', error.message)))
   }).pipe(Effect.scoped)
 
   // The schedule's delay is waited out here, where Retry now can end it, and published for a countdown; the schedule

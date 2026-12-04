@@ -11,5 +11,8 @@ export const kernelClientLayer = (options: { readonly url: string; readonly toke
     connect(options.url, {
       token: options.token,
       client: { kind: 'web', name: 'maocode web', platform: navigator.platform.slice(0, 40) },
+      // A frozen server keeps the socket open: silence for 20 s brings the reconnect bar instead of a green dot (dogfood
+      // 2026-12-04 #11).
+      heartbeat: { interval: '10 seconds', timeout: '10 seconds' },
     }).pipe(Effect.map(client => KernelClient.of(client))),
   )

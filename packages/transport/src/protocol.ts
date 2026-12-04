@@ -119,6 +119,11 @@ export const ClientFrame = Schema.Union([
   Schema.TaggedStruct('Credit', { id: Schema.String, n: credits }),
   /** Cancels an `Invoke` or a `Stream` by id. */
   Schema.TaggedStruct('Cancel', { id: Schema.String }),
+  /**
+   * A client's liveness check on a quiet connection: the server answers `Pong`. A server that predates it answers
+   * `ProtocolError`, which proves it alive just as well, so no version gates it.
+   */
+  Schema.TaggedStruct('Ping', { id: Schema.String }),
 ])
 export type ClientFrame = typeof ClientFrame.Type
 
@@ -148,6 +153,8 @@ export const ServerFrame = Schema.Union([
   Schema.TaggedStruct('Failure', { id: Schema.String, error: WireError }),
   /** A frame the server could not decode. The connection stays open. */
   Schema.TaggedStruct('ProtocolError', { message: Schema.String }),
+  /** The answer to the client's `Ping` of the same id. */
+  Schema.TaggedStruct('Pong', { id: Schema.String }),
 ])
 export type ServerFrame = typeof ServerFrame.Type
 

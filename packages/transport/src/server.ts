@@ -696,6 +696,8 @@ const serveConnection = (options: {
           return Effect.sync(() => gates.get(frame.id)?.grant(frame.n))
         case 'Cancel':
           return FiberMap.remove(running, frame.id)
+        case 'Ping':
+          return send({ _tag: 'Pong', id: frame.id })
         case 'Invoke':
         case 'Stream':
           return Effect.flatMap(FiberMap.size(running), size =>
