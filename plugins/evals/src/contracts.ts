@@ -15,6 +15,23 @@ export const EvalConfig = Schema.Struct({
   preset: Schema.optionalKey(
     Schema.NonEmptyString.annotate({ description: 'The agent preset every run of this configuration runs with (`mao presets list`).' }),
   ),
+  agent: Schema.optionalKey(
+    Schema.NonEmptyString.annotate({
+      description:
+        'The agent each turn runs with (`mao agents list`): `codex`, `opencode` or `claude-code` run the official CLI on the run’s account copy, with full access inside the scratch workspace. Omitted: the default agent.',
+    }),
+  ),
+  template: Schema.optionalKey(
+    Schema.NonEmptyString.annotate({
+      description: 'A role template (`mao agents templates`): its brief opens each prompt, and its preset applies unless `preset` is set.',
+    }),
+  ),
+  price: Schema.optionalKey(
+    Schema.Struct({ inputPerMillion: Count, outputPerMillion: Count }).annotate({
+      description:
+        'Micro-dollars per million input and output tokens: the API-equivalent rate of a subscription model `mao models list` does not price, so its runs can be estimated and gated.',
+    }),
+  ),
 })
 export type EvalConfig = typeof EvalConfig.Type
 

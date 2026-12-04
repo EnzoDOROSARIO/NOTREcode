@@ -151,11 +151,26 @@ describe('evals', () => {
           { home: dirs.home, evals: { scratchRoot: dirs.runs, tasks: [idle] } },
           Effect.gen(function* () {
             const kernel = yield* Kernel
-            const ran = yield* kernel.invoke(evalsRun, { configs: [{ label: 'plain' }], dry: true, budgetMicros: 1, acceptTotalMicros: 0 })
+            // A role template brings its preset: the cheap executor runs under the executor preset.
+            const ran = yield* kernel.invoke(evalsRun, {
+              configs: [{ label: 'cheap', template: 'cheap-executor' }],
+              dry: true,
+              budgetMicros: 1,
+              acceptTotalMicros: 0,
+            })
             assert.deepStrictEqual(
-              ran.results.map(row => [row.task, row.pass]),
-              [['idle', false]],
+              ran.results.map(row => [row.task, row.preset, row.pass]),
+              [['idle', 'executor', false]],
             )
+            const unknown = yield* kernel.invoke(evalsEstimate, { configs: [{ label: 'who', template: 'nobody' }], dry: true, budgetMicros: 1 })
+            assert.include(unknown.refusals.join('\n'), 'nobody')
+            // A subscription model has no price of its own: an explicit API-equivalent price gates it.
+            const subscription = yield* kernel.invoke(evalsEstimate, {
+              configs: [{ label: 'luna', agent: 'codex', model: 'gpt-6-luna', price: { inputPerMillion: 100_000, outputPerMillion: 500_000 } }],
+              budgetMicros: 1_000_000,
+            })
+            assert.deepStrictEqual(subscription.refusals, [])
+            assert.isAbove(subscription.totalMicros, 0)
             assert.include(ran.results[0]?.detail ?? '', 'done.txt')
 
             const unpriced = yield* Effect.flip(

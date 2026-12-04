@@ -35,6 +35,14 @@ passes as often as Terra at a fifth of the cost" is a row in a table with a comm
 A run starts `mao` in its scratch home three or four times: `budgets set`, `presets set` when the configuration names a
 preset, `chat <prompt> --yes --json`, and `usage.report` for the turn's thread.
 
+## Configurations
+
+A configuration names a `model`, and may add a `preset`, an `agent` (`codex`, `opencode`, `claude-code`: the official CLI
+on the run's account copy, with full access inside the scratch workspace), a role `template` (`mao agents templates`:
+its brief opens the prompt, its preset applies unless `preset` is set) and `price`, the API-equivalent rate (µ$ per million input and output tokens) of a subscription model `mao models list`
+does not price, so its runs can be estimated and gated. The brief rides in the prompt because a CLI agent
+gets no maocode system prompt or tools (`agent-runtimes`); its preset therefore restricts only the native agent.
+
 ## Tasks
 
 | Id             | What the agent must do                                 |

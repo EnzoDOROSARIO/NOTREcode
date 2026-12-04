@@ -40,8 +40,17 @@ interface RunCell {
   readonly task: EvalTask
   readonly config: EvalConfig
   readonly attempt: number
+  /** The role template's brief, which opens the prompt: the one channel every agent, a CLI included, reads. */
+  readonly brief: string | null
+  /** The configuration's preset, else its template's. */
+  readonly preset: string | undefined
   readonly estimateMicros: number | null
 }
+
+/** What a run reads of `agents.templates`: called by id, so evals needs no dependency on the agents plugin. */
+const decodeTemplates = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ id: Schema.String, instructions: Schema.String, preset: Schema.NullOr(Schema.String) })),
+)
 
 /** Micro-dollars for a token guess at a price in micro-dollars per million tokens. */
 const priced = (guess: EvalTask['tokenGuess'], price: { readonly inputPerMillion: number; readonly outputPerMillion: number }) =>
@@ -79,18 +88,29 @@ export const makeRunner = (services: RunnerServices) => {
     const dry = input.dry === true
     const listed = dry || Option.isNone(yield* Effect.option(kernel.operation(modelsList.id))) ? [] : yield* kernel.invoke(modelsList, {})
     const refusals: Array<string> = []
+    const templates = input.configs.some(config => config.template !== undefined)
+      ? yield* kernel.invokeEncoded('agents.templates', {}).pipe(
+          Effect.flatMap(decodeTemplates),
+          Effect.orElseSucceed(() => []),
+        )
+      : []
+    const roleOf = (config: EvalConfig) => templates.find(template => template.id === config.template)
     const cells = chosen.flatMap(task =>
       task === undefined
         ? []
         : input.configs.flatMap(config =>
             Array.from({ length: input.repeats ?? 1 }, (_, attempt): RunCell => {
-              if (dry) return { task, config, attempt, estimateMicros: 0 }
-              const price = listed.find(model => model.id === config.model)?.price ?? null
-              return { task, config, attempt, estimateMicros: price === null ? null : priced(task.tokenGuess, price) }
+              const role = roleOf(config)
+              const shape = { task, config, attempt, brief: role?.instructions ?? null, preset: config.preset ?? role?.preset ?? undefined }
+              if (dry) return { ...shape, estimateMicros: 0 }
+              const price = config.price ?? listed.find(model => model.id === config.model)?.price ?? null
+              return { ...shape, estimateMicros: price === null ? null : priced(task.tokenGuess, price) }
             }),
           ),
     )
     for (const config of input.configs) {
+      if (config.template !== undefined && roleOf(config) === undefined)
+        refusals.push(`no role template is called ${config.template}: \`mao agents templates\` lists them (the agents plugin must be on)`)
       if (dry) continue
       if (config.model === undefined) refusals.push(`configuration ${config.label} names no model: a real run needs one (or run it dry)`)
       else if (cells.some(cell => cell.config === config && cell.estimateMicros === null))
@@ -220,12 +240,19 @@ export const makeRunner = (services: RunnerServices) => {
             ],
             place,
           )
-          if (cell.config.preset !== undefined) yield* setup(['presets', 'set', cell.config.preset, '--json'], place)
+          if (cell.preset !== undefined) yield* setup(['presets', 'set', cell.preset, '--json'], place)
+          if (cell.config.agent !== undefined && !input.dry) {
+            yield* setup(['plugins', 'enable', 'agent-runtimes', '--json'], place)
+            // A CLI turn cannot park an approval: without full access it runs read-only. The home and workspace are this run's.
+            yield* setup(['config', 'set', 'approvals.mode', 'full-access', '--json'], place)
+          }
           return null
         }).pipe(Effect.catchTag('SetupRefused', error => Effect.succeed(error.message)))
         const model = input.dry || cell.config.model === undefined ? [] : ['--model', cell.config.model]
+        const agent = input.dry || cell.config.agent === undefined ? [] : ['--agent', cell.config.agent]
+        const prompt = cell.brief === null || cell.brief === '' ? cell.task.prompt : `${cell.brief}\n\n${cell.task.prompt}`
         const turn =
-          refused === null ? yield* mao(['chat', cell.task.prompt, '--yes', '--json', ...model], place) : { stdout: '', stderr: refused, exitCode: 1 }
+          refused === null ? yield* mao(['chat', prompt, '--yes', '--json', ...agent, ...model], place) : { stdout: '', stderr: refused, exitCode: 1 }
         const summary = yield* decodeSummary(turn.stdout).pipe(Effect.option)
         const usage = Option.isNone(summary)
           ? { costMicros: 0, inputTokens: 0, outputTokens: 0 }
@@ -253,7 +280,7 @@ export const makeRunner = (services: RunnerServices) => {
           task: cell.task.id,
           config: cell.config.label,
           model: cell.config.model ?? null,
-          preset: cell.config.preset ?? null,
+          preset: cell.preset ?? null,
           attempt: cell.attempt,
           dry: input.dry,
           pass: state === 'completed' && differ.length === 0,
