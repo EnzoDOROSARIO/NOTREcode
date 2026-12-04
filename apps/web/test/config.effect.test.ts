@@ -191,6 +191,24 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: a key the section above draws itself is left out of its form (owner r17-img11)', () =>
+    Effect.gen(function* () {
+      const sources = info({ key: 'sessions.sources', plugin: 'sessions', jsonSchema: jsonOf(Schema.Struct({ claude: Schema.Boolean })) })
+      const batch = info({ key: 'sessions.batchSize', plugin: 'sessions', jsonSchema: jsonOf(Schema.Int) })
+      const plugins = [{ id: 'sessions', title: 'Sessions', description: '', settings: [sources, batch] }]
+      const values = [
+        setting({ key: 'sessions.sources', plugin: 'sessions', value: {} }),
+        setting({ key: 'sessions.batchSize', plugin: 'sessions', value: 20 }),
+      ]
+      const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'sessions', omit: ['sessions.sources'] })
+      s.resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values }))
+        .expect(row('sessions.sources'))
+        .toBeAbsent()
+        .expect(row('sessions.batchSize'))
+        .toExist()
+    }),
+  )
+
   it.effect('scene: a setting with no shape keeps its raw JSON behind a closed "Edit as JSON" disclosure (owner r17 #12)', () =>
     Effect.gen(function* () {
       const raw = info({ key: 'annotations.config', plugin: 'annotations', jsonSchema: jsonOf(Schema.Unknown) })

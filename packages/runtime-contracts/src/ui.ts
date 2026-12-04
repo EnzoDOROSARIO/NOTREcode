@@ -395,6 +395,11 @@ export const UiContribution = Schema.Union([
     opens: Schema.optionalKey(Schema.NonEmptyString),
     /** What draws the section; omitted for a row that only `opens` a panel. */
     source: Schema.optionalKey(UiSource),
+    /**
+     * Setting keys the `source` draws as its own control (`sessions.sources` as a toggle list): the form under it leaves
+     * them out, so one setting is never drawn twice. The settings search still finds and edits them.
+     */
+    draws: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   }),
   /**
    * How the timeline draws one tool's row, as data so the row draws with no chunk: its label and icon, the one line

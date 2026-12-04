@@ -13,6 +13,7 @@ import { KernelClient } from '@maocode/web-plugin/client'
 import { PluginUrlState } from '@maocode/web-plugin/url-state'
 import { buttonClasses } from '@maocode/web-plugin/button-classes'
 import { TextKit } from '@maocode/runtime-contracts/text'
+import { SessionSources } from './session-sources.ts'
 
 /**
  * Settings › Past sessions (channel parity rank 7): the sessions Claude Code, Codex, opencode and pi already recorded,
@@ -445,12 +446,7 @@ export const PastSessionsNoDeps = PastSessionsDef.make({
         model.hits === null
           ? model.error !== ''
             ? []
-            : h.p
-                .attr('id', 'past-sessions-empty')
-                .class(settingsNote)
-                .children(
-                  'No search yet. This looks in Claude Code, Codex, opencode and pi sessions; add a source and index it from a terminal with mao sessions.',
-                )
+            : h.p.attr('id', 'past-sessions-empty').class(settingsNote).children('No search yet.')
           : model.hits.length === 0
             ? model.error !== ''
               ? []
@@ -459,6 +455,8 @@ export const PastSessionsNoDeps = PastSessionsDef.make({
                 .attr('data-session-list', '')
                 .class(styles.list)
                 .children(...model.hits.map(match => hitRow(h, model, match))),
+        // Linear's and Raycast's settings: the search first, then what it searches, one switch per source.
+        SessionSources(h, { key: 'session-sources', props: {} }),
       ),
 })
 

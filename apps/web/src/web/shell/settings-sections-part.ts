@@ -206,6 +206,7 @@ const allSections = (registry: ShellRegistry, index: SettingsIndex, enabled: Rea
         keywords: `${section.keywords ?? ''} ${section.plugin ?? ''}`,
         description: section.description ?? '',
         opens: section.opens ?? '',
+        draws: section.draws ?? [],
       }
       return listed
     })
@@ -376,7 +377,13 @@ interface SettingsSectionsInputs<M, R> {
   /** The shown section's panel. */
   readonly draw: (value: string) => View.Content<M, R>
   /** One plugin's settings as a form (`''`: every plugin's), under the search and the Modified filter. */
-  readonly form: (input: { readonly plugin: string; readonly query: string; readonly modified: boolean }) => View.Content<M, R>
+  readonly form: (input: {
+    readonly plugin: string
+    readonly query: string
+    readonly modified: boolean
+    /** Setting keys the shown section draws itself (`SettingsSection.draws`). */
+    readonly omit?: ReadonlyArray<string>
+  }) => View.Content<M, R>
   /** The left rail: its folders and every view on it (a kept section among them). */
   readonly rail: SettingsRail
   readonly wrap: (message: SettingsSectionsMessage) => M
@@ -560,7 +567,7 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
               .children(
                 head(active.label, active.icon, active.group, active.description),
                 active.value.startsWith('config:') ? inputs.form({ plugin: active.plugin, query: '', modified: false }) : inputs.draw(active.value),
-                ownsForm ? inputs.form({ plugin: active.plugin, query: '', modified: false }) : null,
+                ownsForm ? inputs.form({ plugin: active.plugin, query: '', modified: false, omit: active.draws ?? [] }) : null,
               ),
           )
   // A phone pushes the panel past the full-screen list, with Back; a wide page draws both columns.

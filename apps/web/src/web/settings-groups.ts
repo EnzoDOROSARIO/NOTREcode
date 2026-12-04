@@ -31,6 +31,8 @@ export interface SettingsSection {
   readonly description: string
   /** A panel kind the row opens in the layout instead of a section here (`''`: none); the row ends with ↗. */
   readonly opens?: string
+  /** Setting keys the section draws itself: its form leaves them out. */
+  readonly draws?: ReadonlyArray<string>
 }
 
 /** One plugin's settings, as `config.schema` lists them: what the search reads besides the section words. */

@@ -275,7 +275,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       )
 
   /** Settings' settings form: one plugin's, or every plugin's under the search and the Modified filter. */
-  const settingsForm = (h: H, input: { readonly plugin: string; readonly query: string; readonly modified: boolean }) =>
+  const settingsForm = (h: H, input: { readonly plugin: string; readonly query: string; readonly modified: boolean; readonly omit?: ReadonlyArray<string> }) =>
     h.div
       .key(`config:${input.plugin}`)
       .attr('id', input.plugin === '' ? 'config-island' : `config-island-${input.plugin}`)
@@ -284,7 +284,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       .children(
         ConfigChild(h, {
           key: `config:${input.plugin}:${input.query !== '' || input.modified ? 'search' : 'all'}`,
-          props: { plugin: input.plugin, query: input.query, modifiedOnly: input.modified },
+          props: { plugin: input.plugin, query: input.query, modifiedOnly: input.modified, omit: [...(input.omit ?? [])] },
         }),
       )
 

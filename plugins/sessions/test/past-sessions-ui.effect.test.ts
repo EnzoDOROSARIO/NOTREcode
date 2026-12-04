@@ -145,9 +145,7 @@ describe('Settings › Past sessions on Effect UI', () => {
   it.effect('scene: a page with no search yet says where sessions come from, and a failure is an alert', () =>
     Effect.gen(function* () {
       const fresh = yield* HtmlScene.make(PastSessionsNoDeps, {})
-      fresh
-        .expect(Locator.attr('id', 'past-sessions-empty'))
-        .toHaveText('No search yet. This looks in Claude Code, Codex, opencode and pi sessions; add a source and index it from a terminal with mao sessions.')
+      fresh.expect(Locator.attr('id', 'past-sessions-empty')).toHaveText('No search yet.')
 
       // A search that matched nothing is not the same as a search nobody ran.
       const none = yield* HtmlScene.make(PastSessionsNoDeps, {})

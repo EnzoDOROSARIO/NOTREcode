@@ -13,4 +13,6 @@ export const pastSessionsSettingsSection = {
   description: 'Sessions imported from other harnesses.',
   rank: 10,
   source: { _tag: 'Island', module: '@maocode/sessions/ui/past-sessions' },
+  // The island draws the per-source settings as its Sources toggle list.
+  draws: ['sessions.sources'],
 } satisfies UiContribution

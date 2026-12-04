@@ -471,12 +471,19 @@ const refusalSentence = (message: string): string => {
 const sourceText = (setting: EffectiveSetting) => `Set in ${setting.source}${setting.hasDefault ? ` · default ${show(setting.default)}` : ''}`
 
 /** What Settings hands a form: the plugin it shows (`''`: every plugin), the search and the Modified filter. */
-const ConfigProps = Schema.Struct({ plugin: Schema.String, query: Schema.String, modifiedOnly: Schema.Boolean })
+const ConfigProps = Schema.Struct({
+  plugin: Schema.String,
+  query: Schema.String,
+  modifiedOnly: Schema.Boolean,
+  /** Setting keys the section above the form draws itself (`SettingsSection.draws`); a search never omits. */
+  omit: Schema.optionalKey(Schema.Array(Schema.String)),
+})
 type ConfigProps = typeof ConfigProps.Type
 
 const matches = (props: ConfigProps, setting: EffectiveSetting) => {
   if (props.plugin !== '' && setting.plugin !== props.plugin) return false
   if (props.modifiedOnly && !setting.modified) return false
+  if (props.omit?.includes(setting.key) === true) return false
   const haystack = `${SettingsGroups.labelOf(setting.key)} ${setting.key} ${setting.plugin} ${setting.description}`.toLowerCase()
   return props.query
     .toLowerCase()
