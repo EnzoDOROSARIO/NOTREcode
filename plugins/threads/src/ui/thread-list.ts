@@ -132,6 +132,8 @@ export const ThreadListMessage = UiSchema.TaggedEnum({
   /** The shell's facts, from its channel: which row is current, which threads another panel already shows. */
   ReceivedShell: { snapshot: ShellSnapshot },
   Selected: { threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean },
+  /** J/K, the arrows, Home or End on a row (or ArrowDown in the search): the list's one Tab stop moves to that row. */
+  MovedCursor: { threadId: Schema.String },
   /** A row pressed with a mouse or pen: the layout drags it once it moves past the tab threshold, a click stays a click. */
   PressedRow: { threadId: Schema.String, title: Schema.String, x: Schema.Number, y: Schema.Number },
   StartedNew: {},
@@ -1129,6 +1131,29 @@ const rowActionsRef = (threadId: string) => Html.ref(`thread-row-actions-${threa
 /** Puts the caret back on the row's own control; a row that left the list answers `found: false` and nothing moves. */
 const returnFocus = (threadId: string) => HtmlCommand.Focus.make({ ref: rowActionsRef(threadId) }).pipe(Command.asNoop)
 
+/** The row's own button: the list's one Tab stop, which J/K and the arrows move from row to row. */
+const rowSelectRef = (threadId: string) => Html.ref(`thread-row-select-${threadId}`, 'button')
+
+const focusRow = (threadId: string) => HtmlCommand.Focus.make({ ref: rowSelectRef(threadId) }).pipe(Command.asNoop)
+
+/**
+ * Linear's list keys over the rows in the order the list draws them: J and ArrowDown the next row, K and ArrowUp the
+ * previous one, Home and End the ends. Past either end the cursor stays put.
+ */
+const cursorTarget = (order: ReadonlyArray<string>, threadId: string, key: string): string | undefined => {
+  const at = order.indexOf(threadId)
+  const lower = key.toLowerCase()
+  if (key === 'ArrowDown' || lower === 'j') return order[at + 1]
+  if (key === 'ArrowUp' || lower === 'k') return at <= 0 ? undefined : order[at - 1]
+  if (key === 'Home') return order[0]
+  if (key === 'End') return order.at(-1)
+  return undefined
+}
+
+/** The row that holds the Tab stop: the cursor while it is drawn, else the thread on screen, else the first row. */
+const rovingRow = (order: ReadonlyArray<string>, cursor: string, activeThreadId: string): string =>
+  order.includes(cursor) ? cursor : order.includes(activeThreadId) ? activeThreadId : (order[0] ?? '')
+
 /** `group` is the marker the row's hover and focus conditions (`_groupHover`, `_groupFocusWithin`) look for. */
 const rowClass = classes('group')
 
@@ -1304,6 +1329,8 @@ const ThreadListDef = Html.component({
     collapsed: Schema.Array(Schema.String),
     activeThreadId: Schema.String,
     openThreadIds: Schema.Array(Schema.String),
+    /** The row the keyboard last moved to or picked (`''` none): it holds the list's one Tab stop while it is drawn. */
+    cursor: Schema.String,
     /** Selection mode: the toggle is on, and the rows a batch would touch, in the order they were picked. */
     selecting: Schema.Boolean,
     selected: Schema.Array(Schema.String),
@@ -1371,6 +1398,7 @@ const makeThreadList = (compact: boolean) =>
         collapsed: [],
         activeThreadId: shellChannel.current().activeThreadId,
         openThreadIds: shellChannel.current().openThreadIds,
+        cursor: '',
         selecting: false,
         selected: [],
         batch: null,
@@ -1443,8 +1471,11 @@ const makeThreadList = (compact: boolean) =>
       Selected: ($, { threadId, title, newTab }) => {
         searchWriter.cancel()
         ListUrl.write({ q: null })
-        return $.evolve({ query: '', hits: [], searching: false, opened: threadId, menu: '', renaming: null }).emit(opened({ threadId, title, newTab }))
+        return $.evolve({ query: '', hits: [], searching: false, opened: threadId, menu: '', renaming: null, cursor: threadId }).emit(
+          opened({ threadId, title, newTab }),
+        )
       },
+      MovedCursor: ($, { threadId }) => $.evolve({ cursor: threadId }).run(focusRow(threadId)),
       RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
       PressedRow: ($, { threadId, title, x, y }) => $.emit(IslandEvents.PressedSource({ kind: 'thread', params: { threadId }, title, x, y })),
       StartedNew: $ => {
@@ -2170,6 +2201,8 @@ const makeThreadList = (compact: boolean) =>
         return [
           h.button
             .attr('id', `select-${thread.id}`)
+            .ref(rowSelectRef(thread.id))
+            .attr('tabindex', thread.id === rover ? '0' : '-1')
             .class(styles.select)
             .attr('title', 'Double-click to rename')
             .attr('aria-current', thread.id === model.activeThreadId ? 'page' : undefined)
@@ -2183,7 +2216,7 @@ const makeThreadList = (compact: boolean) =>
               ({ key, meta, ctrl, alt, shift }) =>
                 closesOnEscape(thread.id, key) ??
                 (key === 'Enter' && (meta || ctrl) ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true }) : undefined) ??
-                (meta || ctrl || alt || shift ? undefined : rowKey(thread, model.facts[thread.id], key)),
+                (meta || ctrl || alt || shift ? undefined : (cursorMove(thread.id, key) ?? rowKey(thread, model.facts[thread.id], key))),
               { preventDefault: true },
             )
             .children(
@@ -2267,6 +2300,7 @@ const makeThreadList = (compact: boolean) =>
                       : [
                           h.button
                             .attr('type', 'button')
+                            .attr('tabindex', thread.id === rover ? undefined : '-1')
                             .class(classes(styles.rowActions, styles.quickDone))
                             .attr('data-row-done', thread.id)
                             .attr('aria-label', model.facts[thread.id]?.done === true ? `Not done: ${thread.title}` : `Done: ${thread.title}`)
@@ -2280,6 +2314,7 @@ const makeThreadList = (compact: boolean) =>
                       : [
                           h.button
                             .attr('type', 'button')
+                            .attr('tabindex', thread.id === rover ? undefined : '-1')
                             .class(styles.rowIcon)
                             .attr('data-row-children', thread.id)
                             .attr('aria-expanded', model.expandedParents.includes(thread.id) ? 'true' : 'false')
@@ -2299,6 +2334,7 @@ const makeThreadList = (compact: boolean) =>
                       element: h.button
                         .attr('type', 'button')
                         .attr('id', `row-actions-${thread.id}`)
+                        .attr('tabindex', thread.id === rover ? undefined : '-1')
                         .class(classes(styles.rowActions, styles.rowIcon))
                         .attr('aria-label', `Thread actions for ${thread.title}`)
                         .attr('title', 'More actions')
@@ -2318,8 +2354,13 @@ const makeThreadList = (compact: boolean) =>
           .attr('data-active', hit.thread.id === model.activeThreadId ? 'true' : 'false')
           .children(
             h.button
+              .ref(rowSelectRef(hit.thread.id))
+              .attr('tabindex', hit.thread.id === rover ? '0' : '-1')
               .class(styles.hitSelect)
               .on('click', ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: false }))
+              .on('keydown', ({ key, meta, ctrl, alt, shift }) => (meta || ctrl || alt || shift ? undefined : cursorMove(hit.thread.id, key)), {
+                preventDefault: true,
+              })
               .children(
                 h.span.class(styles.hitTitleRow).children(
                   h.span.class(classes(styles.title, truncate)).children(hit.thread.title),
@@ -2343,9 +2384,14 @@ const makeThreadList = (compact: boolean) =>
         return 'idle'
       }
 
+      /** The subagents drawn under a row while it is opened. */
+      const expandedChildren = (thread: Thread) => (model.expandedParents.includes(thread.id) ? childrenOf(thread.id) : [])
+
       /** A row, then (opened) the subagents it delegated to, one step in. */
-      const withChildren = (thread: Thread) =>
-        model.expandedParents.includes(thread.id) ? [row(thread), ...childrenOf(thread.id).map(child => row(child, true))] : [row(thread)]
+      const withChildren = (thread: Thread) => [row(thread), ...expandedChildren(thread).map(child => row(child, true))]
+
+      /** A group's rows in the order it draws them: the ones a run works on first, each opened row before its subagents. */
+      const rowsIn = (threads: ReadonlyArray<Thread>) => activeFirst(threads, model.activity).flatMap(thread => [thread, ...expandedChildren(thread)])
 
       /** Where a row belongs outside the sections: under its loaded parent, in its missing parent's group, or a draft. */
       const placeOf = (thread: Thread): 'row' | 'child' | 'orphan' | 'draft' => {
@@ -2400,7 +2446,7 @@ const makeThreadList = (compact: boolean) =>
           )
       }
 
-      const extraGroups = (threads: ReadonlyArray<Thread>) => {
+      const extraLists = (threads: ReadonlyArray<Thread>) => {
         const orphans = new Map<string, Array<Thread>>()
         for (const thread of threads)
           if (placeOf(thread) === 'orphan') {
@@ -2409,16 +2455,21 @@ const makeThreadList = (compact: boolean) =>
           }
         const drafts = threads.filter(thread => placeOf(thread) === 'draft')
         return [
-          ...[...orphans].map(([parent, children]) => extraGroup(`parent:${parent}`, `Parent thread ${parent.slice(0, 8)}`, children)),
-          ...(drafts.length === 0 ? [] : [extraGroup('drafts', 'Empty drafts', drafts)]),
+          ...[...orphans].map(([parent, children]) => ({ key: `parent:${parent}`, title: `Parent thread ${parent.slice(0, 8)}`, threads: children })),
+          ...(drafts.length === 0 ? [] : [{ key: 'drafts', title: 'Empty drafts', threads: drafts }]),
         ]
+      }
+
+      /** Whether a section is folded: Done and Archived start folded, a press flips either way. */
+      const sectionCollapsed = (section: Section) => {
+        // The Archived view holds archived rows only: its section starts open there.
+        const folded = foldedSections.includes(section) && !(section === 'archived' && model.filter === 'archived')
+        return folded !== model.collapsed.includes(`section:${section}`)
       }
 
       const stateSection = (section: Section, threads: ReadonlyArray<Thread>, count: number) => {
         const key = `section:${section}`
-        // The Archived view holds archived rows only: its section starts open there.
-        const folded = foldedSections.includes(section) && !(section === 'archived' && model.filter === 'archived')
-        const collapsed = folded !== model.collapsed.includes(key)
+        const collapsed = sectionCollapsed(section)
         return h.li
           .key(key)
           .class(styles.group)
@@ -2509,30 +2560,8 @@ const makeThreadList = (compact: boolean) =>
           )
       }
 
-      const listView = () => {
-        const searchActive = model.query.trim() !== ''
-        if (searchActive)
-          return model.hits.length === 0
-            ? h.div.attr('id', 'threads-empty-block').children(
-                h.p
-                  .attr('id', 'threads-empty')
-                  .class(styles.empty)
-                  .children(model.searching ? 'Searching…' : 'No threads found.'),
-                // The search found nothing: the one next action is to drop the query and see every thread again.
-                ...(model.searching
-                  ? []
-                  : [
-                      Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ClearedQuery() })
-                        .attr('id', 'threads-clear-search')
-                        .class(buttonClasses.primarySm)
-                        .children('Clear search'),
-                    ]),
-              )
-            : h.ul
-                .attr('id', 'threads')
-                .class(styles.groups)
-                .attr('aria-label', 'Search results')
-                .children(...model.hits.map(hitRow))
+      /** What the plain list draws: its sections or project groups, and the groups below them. */
+      const listing = () => {
         const drawn = ThreadRow.drawnThreads(model.threads, model.filter, unreadOf(model.facts))
         // Working and Done read the rows' facts: the presets DSH adds over the plain page.
         const threads =
@@ -2559,26 +2588,77 @@ const makeThreadList = (compact: boolean) =>
           }[section]
           return Math.max(inside, server)
         }
-        const sections = sectionOrder.flatMap(section => {
-          const inside = ordered.filter(thread => sectionOf(thread) === section)
-          const count = countOf(section, inside.length)
-          return count === 0 ? [] : [stateSection(section, inside, count)]
-        })
-        return h.ul
-          .attr('id', 'threads')
-          .class(styles.groups)
-          .attr('aria-label', 'Threads')
-          .children(
-            ...(model.group === 'state'
-              ? sections
+        return {
+          sections: sectionOrder.flatMap(section => {
+            const inside = ordered.filter(thread => sectionOf(thread) === section)
+            const count = countOf(section, inside.length)
+            return count === 0 ? [] : [{ section, inside, count }]
+          }),
+          groups:
+            model.group === 'state'
+              ? []
               : ThreadRow.projectGroups(
                   threads.filter(thread => placeOf(thread) === 'row'),
                   model.collapsed,
                   model.sort,
                   // Known folders without a thread yet keep their header (and its +) on the plain list only.
                   model.filter === 'all' && model.project === '' ? model.known : [],
-                ).map(projectSection)),
-            ...extraGroups(threads),
+                ),
+          extras: extraLists(threads),
+        }
+      }
+
+      const searchActive = model.query.trim() !== ''
+      const listed = listing()
+      /** Every row's id in the order the list draws it, folded groups left out: what J/K and the arrows walk. */
+      const order: ReadonlyArray<string> = searchActive
+        ? model.hits.map(hit => hit.thread.id)
+        : [
+            ...(model.group === 'state'
+              ? listed.sections.filter(entry => !sectionCollapsed(entry.section)).flatMap(entry => rowsIn(entry.inside))
+              : listed.groups.filter(group => !group.collapsed).flatMap(group => rowsIn(group.threads))),
+            ...listed.extras.filter(extra => model.collapsed.includes(`extra:${extra.key}`)).flatMap(extra => extra.threads),
+          ].map(thread => thread.id)
+      const rover = rovingRow(order, model.cursor, model.activeThreadId)
+      const cursorMove = (threadId: string, key: string) => {
+        const target = cursorTarget(order, threadId, key)
+        return target === undefined || target === threadId ? undefined : ThreadListMessage.MovedCursor({ threadId: target })
+      }
+
+      const listView = () => {
+        if (searchActive)
+          return model.hits.length === 0
+            ? h.div.attr('id', 'threads-empty-block').children(
+                h.p
+                  .attr('id', 'threads-empty')
+                  .class(styles.empty)
+                  .children(model.searching ? 'Searching…' : 'No threads found.'),
+                // The search found nothing: the one next action is to drop the query and see every thread again.
+                ...(model.searching
+                  ? []
+                  : [
+                      Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ClearedQuery() })
+                        .attr('id', 'threads-clear-search')
+                        .class(buttonClasses.primarySm)
+                        .children('Clear search'),
+                    ]),
+              )
+            : h.ul
+                .attr('id', 'threads')
+                .class(styles.groups)
+                .attr('role', 'list')
+                .attr('aria-label', 'Search results')
+                .children(...model.hits.map(hitRow))
+        return h.ul
+          .attr('id', 'threads')
+          .class(styles.groups)
+          .attr('role', 'list')
+          .attr('aria-label', 'Threads')
+          .children(
+            ...(model.group === 'state'
+              ? listed.sections.map(entry => stateSection(entry.section, entry.inside, entry.count))
+              : listed.groups.map(projectSection)),
+            ...listed.extras.map(extra => extraGroup(extra.key, extra.title, extra.threads)),
             ...(model.next === null
               ? []
               : [
@@ -2693,7 +2773,16 @@ const makeThreadList = (compact: boolean) =>
               .attr('placeholder', 'Search')
               .value(model.query)
               .on('input', ({ value }) => ThreadListMessage.TypedQuery({ value }))
-              .on('keydown', ({ key }) => (key === 'Escape' ? ThreadListMessage.ClearedQuery() : undefined), { preventDefault: true }),
+              .on(
+                'keydown',
+                ({ key }) =>
+                  key === 'Escape'
+                    ? ThreadListMessage.ClearedQuery()
+                    : key === 'ArrowDown' && order[0] !== undefined
+                      ? ThreadListMessage.MovedCursor({ threadId: order[0] })
+                      : undefined,
+                { preventDefault: true },
+              ),
           ),
           // DSH's toolbar: the project picker, then the filters popover (presets with counts, the list's order and
           // grouping, Select threads). The compact landing leaves both to the dock's own list: the rows are what it is for.

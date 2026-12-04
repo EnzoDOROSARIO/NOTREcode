@@ -41,6 +41,15 @@ const handlers: ReadonlyArray<{ readonly file: string; readonly binding: string;
   { file: 'views/palette-component.ts', binding: 'Escape', source: "key === 'Escape'" },
   { file: '../../../../plugins/threads/src/ui/thread-list.ts', binding: 'Mod+Enter', source: 'meta || ctrl' },
   { file: '../../../../plugins/threads/src/ui/thread-list.ts', binding: 'Escape', source: "key === 'Escape'" },
+  // The thread list's own keys (Linear's list keys, DSH's row keys): they act on the focused row, no page command.
+  { file: '../../../../plugins/threads/src/ui/thread-list.ts', binding: 'J', source: "key === 'ArrowDown' || lower === 'j'" },
+  { file: '../../../../plugins/threads/src/ui/thread-list.ts', binding: 'K', source: "key === 'ArrowUp' || lower === 'k'" },
+  { file: '../../../../plugins/threads/src/ui/thread-list.ts', binding: 'Home', source: "key === 'Home'" },
+  { file: '../../../../plugins/threads/src/ui/thread-list.ts', binding: 'End', source: "key === 'End'" },
+  { file: '../../../../plugins/threads/src/ui/thread-list.ts', binding: 'P', source: "p: facts?.pinned === true ? 'unpin' : 'pin'" },
+  { file: '../../../../plugins/threads/src/ui/thread-list.ts', binding: 'E', source: "e: facts?.done === true ? 'undone' : 'done'" },
+  { file: '../../../../plugins/threads/src/ui/thread-list.ts', binding: 'H', source: "h: 'snooze-hour'" },
+  { file: '../../../../plugins/threads/src/ui/thread-list.ts', binding: 'U', source: "u: 'unread'" },
 ]
 
 describe('the shortcut sheet', () => {
@@ -71,12 +80,21 @@ describe('the shortcut sheet', () => {
         .toExist()
         .expect(row('Shift+Enter'))
         .toHaveText(/Start a new line/u)
-        .expect(group('Lists and panels'))
+        .expect(group('Palette and pickers'))
         .toExist()
         .expect(row('ArrowUp'))
         .toHaveText(/Move up through the rows/u)
         .expect(row('ArrowDown'))
         .toHaveText(/Move down through the rows/u)
+        // Linear's list keys on the thread list, where only the palette answered the arrows before.
+        .expect(group('Thread list'))
+        .toExist()
+        .expect(row('J'))
+        .toHaveText(/Next thread in the list/u)
+        .expect(row('K'))
+        .toHaveText(/Previous thread in the list/u)
+        .expect(row('P'))
+        .toHaveText(/Pin or unpin/u)
         // A sequence reads as the two keys in turn, so nobody presses G and N together and expects a thread.
         .expect(group('Go to'))
         .toExist()
@@ -98,7 +116,7 @@ describe('the shortcut sheet', () => {
         .toExist()
         .expect(group('Anywhere'))
         .toBeAbsent()
-        .expect(group('Lists and panels'))
+        .expect(group('Palette and pickers'))
         .toBeAbsent()
         // A command id is searchable too: the filter finds the row to copy it from.
         .fire(search(), 'input', { value: 'page.composer.queue' })

@@ -137,7 +137,7 @@ describe('the shortcut sheet’s bindings', () => {
         .fire(Locator.attr('id', 'shortcuts-search'), 'input', { value: 'page.composer.send' })
         .expect(Locator.attr('data-shortcut-group', 'Composer'))
         .toExist()
-        .expect(Locator.attr('data-shortcut-group', 'Lists and panels'))
+        .expect(Locator.attr('data-shortcut-group', 'Thread list'))
         .toBeAbsent()
     }),
   )

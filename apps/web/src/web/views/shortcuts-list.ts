@@ -61,14 +61,30 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
     ],
   },
   {
-    title: 'Lists and panels',
+    title: 'Palette and pickers',
     shortcuts: [
       { keys: ['ArrowUp'], action: 'Move up through the rows', commands: [] },
       { keys: ['ArrowDown'], action: 'Move down through the rows', commands: [] },
       // Which command a row runs is the row's own: the key runs the selected row's, whatever that is.
       { keys: ['Enter'], action: 'Run the selected row', commands: [] },
       { keys: ['Escape'], action: 'Clear the search or close the panel', commands: ['page.overlays.dismiss'] },
+    ],
+  },
+  {
+    // Linear's list keys: the list is one Tab stop and these move inside it; the row keys are DSH's.
+    title: 'Thread list',
+    shortcuts: [
+      { keys: ['J'], action: 'Next thread in the list (or ArrowDown)', commands: [] },
+      { keys: ['K'], action: 'Previous thread in the list (or ArrowUp)', commands: [] },
+      { keys: ['Home'], action: 'First thread in the list', commands: [] },
+      { keys: ['End'], action: 'Last thread in the list', commands: [] },
+      { keys: ['Enter'], action: 'Open the thread and type in it', commands: ['page.thread.open'] },
       { keys: ['Mod', 'Enter'], action: 'Open the thread in a new tab', commands: ['page.thread.open'] },
+      { keys: ['P'], action: 'Pin or unpin the thread', commands: [] },
+      { keys: ['E'], action: 'Mark the thread done or not done', commands: [] },
+      { keys: ['H'], action: 'Snooze the thread for an hour', commands: [] },
+      { keys: ['U'], action: 'Mark the thread unread', commands: [] },
+      { keys: ['Escape'], action: 'Clear the search or close the row menu', commands: [] },
     ],
   },
 ]

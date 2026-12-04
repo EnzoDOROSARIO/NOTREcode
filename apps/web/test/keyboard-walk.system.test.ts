@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
 import {
   fill,
+  maoCli,
   openMenu,
   openSession,
   openSettings,
@@ -130,6 +131,17 @@ const focusedSection = (page: Page) =>
       document.activeElement?.closest('[role="tablist"]') === null ? '' : (document.activeElement?.getAttribute('data-settings-section') ?? ''),
     ),
   )
+
+/** The focused control once focus is (`on: true`) or is no longer (`on: false`) on the element with this id; bounded. */
+const focusedOnceIt = (page: Page, options: { readonly id: string; readonly on: boolean }) =>
+  Effect.promise(() =>
+    page
+      .waitForFunction(({ id, on }) => (document.activeElement?.id === id) === on, options, { timeout: 5_000 })
+      .then(
+        () => undefined,
+        () => undefined,
+      ),
+  ).pipe(Effect.andThen(focused(page)))
 
 const focus = (page: Page, selector: string) => Effect.promise(() => page.locator(selector).first().focus())
 
@@ -294,6 +306,54 @@ describe('web keyboard: the timeline, Settings tabs, the board and its sheet', (
         }).pipe(Effect.scoped),
       // Boots the dev server (Vite + runtime) and Chromium, then two viewports, each walking four surfaces.
       120_000,
+    )
+
+    it.effect(
+      'the thread list is one Tab stop: the arrows and J/K move it, Enter opens the thread with focus in its composer',
+      () =>
+        Effect.gen(function* () {
+          const { home, open, pageErrors } = yield* openSession(JSON.stringify([]))
+          // A thread nothing was sent in is an empty draft, folded away: pinned, each one is a row of its own.
+          for (const title of ['alpha', 'beta', 'gamma']) {
+            const created = yield* maoCli(home, ['ops', 'run', 'threads.create', JSON.stringify({ title })])
+            const thread = /"id":\s*"([^"]+)"/.exec(created)?.[1] ?? ''
+            assert.notStrictEqual(thread, '', `threads.create answered an id: ${created}`)
+            yield* maoCli(home, ['ops', 'run', 'threads.mark', JSON.stringify({ thread, pinned: true })])
+          }
+          for (const viewport of viewports) {
+            const page = yield* open(viewport)
+            if (phone(viewport)) yield* openThreads(page, viewport)
+            yield* seeVisible(page, '#threads button[id^="select-"][tabindex="0"]', 15_000)
+            yield* Effect.promise(() => page.locator('#threads button[id^="select-"]').nth(2).waitFor({ timeout: 15_000 }))
+            const stops = yield* Effect.promise(() => page.locator('#threads button[id^="select-"][tabindex="0"]').count())
+            assert.strictEqual(stops, 1, `one row is the list's Tab stop at ${viewport.name}`)
+            yield* focus(page, '#threads button[id^="select-"][tabindex="0"]')
+            const first = yield* focused(page)
+            const firstId = first.replace(/^button#/u, '')
+            yield* pressKey(page, 'ArrowDown')
+            const second = yield* focusedOnceIt(page, { id: firstId, on: false })
+            assert.notStrictEqual(second, first, `ArrowDown moves to the next row at ${viewport.name}`)
+            assert.match(second, /^button#select-/, 'focus stays on a row')
+            yield* pressKey(page, 'k')
+            assert.strictEqual(yield* focusedOnceIt(page, { id: firstId, on: true }), first, `K moves back at ${viewport.name}`)
+            yield* pressKey(page, 'j')
+            yield* focusedOnceIt(page, { id: firstId, on: false })
+            yield* pressKey(page, 'Enter')
+            const landed = yield* Effect.promise(() =>
+              page
+                .waitForFunction(() => document.activeElement?.id === 'message-draft', undefined, { timeout: 5_000 })
+                .then(
+                  () => 'composer',
+                  () => page.evaluate(() => `${document.activeElement?.tagName.toLowerCase() ?? 'none'}#${document.activeElement?.id ?? ''}`),
+                ),
+            )
+            assert.strictEqual(landed, 'composer', `Enter on a row lands in the opened thread's composer at ${viewport.name}`)
+            assert.deepStrictEqual(pageErrors, [], `no page errors at ${viewport.name}`)
+            yield* Effect.promise(() => page.close())
+          }
+        }).pipe(Effect.scoped),
+      // Boots the dev server (Vite + runtime) and Chromium, then two viewports.
+      90_000,
     )
   })
 })
