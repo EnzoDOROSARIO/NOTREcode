@@ -84,7 +84,7 @@ import { type LifecycleView, type MachineEvent, RunLifecycle } from './run-machi
 import { parkedStates } from './run-schemas.ts'
 import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
 import { runsSimulate, simulateRuns } from './simulate.ts'
-import { elsewherePanel, othersPanel, runsPanel } from './ui-metadata.ts'
+import { elsewherePanel, runsPanel } from './ui-metadata.ts'
 
 /** A decision lives in the journal under its wait key. `{ value }` is the pre-decision envelope, kept so an older run can resume after rePin. */
 const StoredApproval = Schema.Union([Schema.Struct({ decision: ApprovalDecision }), Schema.Struct({ value: Schema.String })])
@@ -1967,7 +1967,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
             phase: 'finalize',
             name: 'ui-runs',
             map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
-              Effect.succeed(input.slot === undefined ? [...entries, runsPanel, elsewherePanel, othersPanel] : entries),
+              Effect.succeed(input.slot === undefined ? [...entries, runsPanel, elsewherePanel] : entries),
           }),
         }),
       ]

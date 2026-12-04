@@ -28,6 +28,9 @@ import { TextKit } from '@maocode/runtime-contracts/text'
  * One read keeps its reason and adds one step (golden rule 4): a list the kernel could not resolve or refused says the
  * runs plugin is off and prints the command that turns it back on, any other failure points at Refresh, and a trace
  * that failed to open names its run so `mao runs show <id>` reads it without the row.
+ *
+ * Live narrows the read to the runs nothing has finished yet (`running`, `parked`): what other agents are doing right
+ * now. Like Linear's view filter chips, it is one instance's own state, so a Live panel beside an All one stays apart.
  */
 
 /** The run's newest stored trace, if the tracing plugin kept one: the `trace` URL key the traces view opens. */
@@ -35,6 +38,14 @@ const TracesOfRun = Schema.Struct({ traces: Schema.Array(Schema.Struct({ traceId
 
 /** How many runs one read asks for: the newest that fit a panel without scrolling for minutes. */
 const runLimit = 50
+
+/** The states a run is live in: `parked` is `waitingApproval` or `paused`, the two nothing drives on its own. */
+const liveStates = ['running', 'parked'] as const
+
+const shows = [
+  { value: 'all', label: 'All' },
+  { value: 'live', label: 'Live' },
+]
 
 /** The server answers an operation no loaded plugin serves like an unexposed one, so the tracing plugin is simply off. */
 const tracingOff = ({ tag, message }: { tag: string; message: string }) =>
@@ -64,19 +75,20 @@ export const RunsMessage = UiSchema.TaggedEnum({
   TraceAbsent: { runId: Schema.String },
   TraceFailed: { message: Schema.String, tag: Schema.String },
   Refreshed: {},
+  PickedShow: { live: Schema.Boolean },
 })
 
-/** `runs.list`: every run this installation holds, most recently updated first. */
+/** `runs.list`: every run this installation holds, most recently updated first; only the live ones with `live`. */
 export class LoadRuns extends Command.Service<LoadRuns>()('runs-island/LoadRuns', {
-  args: {},
+  args: { live: Schema.Boolean },
   success: RunsMessage,
   mode: 'switch',
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return () =>
-        client.invoke(runsList, { limit: runLimit }).pipe(
+      return ({ live }: { readonly live: boolean }) =>
+        client.invoke(runsList, live ? { limit: runLimit, states: [...liveStates] } : { limit: runLimit }).pipe(
           Effect.match({
             onSuccess: rows => RunsMessage.Loaded({ rows }),
             onFailure: error => {
@@ -133,6 +145,8 @@ const RunsModel = Schema.Struct({
   rows: Schema.Array(RunSummary),
   /** The filter the field holds: what narrows the list, kept in this instance alone. */
   query: Schema.String,
+  /** Live: only the running and parked runs, read again from the server; this instance's own choice. */
+  live: Schema.Boolean,
   notice: Schema.String,
   /** The failure exactly as the operation described it, and the one step that follows it. */
   error: Schema.String,
@@ -198,7 +212,7 @@ const rowView = RunsDef.fragment((h, model: RunsModel, row: RunRow) =>
 )
 
 export const RunsNoDeps = RunsDef.make({
-  init: $ => $.set({ rows: [], query: '', notice: '', error: '', step: '', opening: '', busy: false }).run(LoadRuns.make()),
+  init: $ => $.set({ rows: [], query: '', live: false, notice: '', error: '', step: '', opening: '', busy: false }).run(LoadRuns.make({ live: false })),
   update: {
     Loaded: ($, { rows }) => $.evolve({ rows, busy: false, error: '', step: '' }),
     Failed: ($, { message, tag }) => {
@@ -220,7 +234,8 @@ export const RunsNoDeps = RunsDef.make({
             notice: `Tracing was off while this run ran: Settings › Traces turns it on, and runs after that keep their span. (Run ${$.model.opening}.)`,
           })
         : $.evolve({ busy: false, error: message, step: traceStep($.model.opening) }),
-    Refreshed: $ => $.evolve({ busy: true, error: '', step: '' }).run(LoadRuns.make()),
+    Refreshed: $ => $.evolve({ busy: true, error: '', step: '' }).run(LoadRuns.make({ live: $.model.live })),
+    PickedShow: ($, { live }) => $.evolve({ live, busy: true, error: '', step: '' }).run(LoadRuns.make({ live })),
   },
   view: (h, model) => {
     const rows = visible(model)
@@ -265,6 +280,15 @@ export const RunsNoDeps = RunsDef.make({
               .value(model.query)
               .on('input', ({ value }) => RunsMessage.TypedQuery({ value })),
           ),
+          h.div.class(panelClasses.toolbar).children(
+            PanelParts.segmented(h, {
+              label: 'Show',
+              value: model.live ? 'live' : 'all',
+              options: shows,
+              onPick: value => RunsMessage.PickedShow({ live: value === 'live' }),
+              marker: 'data-runs-show',
+            }),
+          ),
           filtered ? h.p.class(panelClasses.note).children(`${rows.length} of ${model.rows.length} runs match “${model.query.trim()}”.`) : [],
           rows.length === 0
             ? model.error === ''
@@ -277,13 +301,21 @@ export const RunsNoDeps = RunsDef.make({
                       text: 'Clear the filter to see them all.',
                     }),
                   )
-                : h.div.attr('data-runs-empty', '').children(
-                    PanelParts.empty(h, {
-                      icon: panelIcons.bolt,
-                      title: 'No run recorded yet',
-                      text: 'A turn in a thread, or any durable job, starts one, and it appears here.',
-                    }),
-                  )
+                : model.live
+                  ? h.div.attr('data-runs-empty', '').children(
+                      PanelParts.empty(h, {
+                        icon: panelIcons.bolt,
+                        title: 'Nothing is running',
+                        action: { label: 'Show all runs', onPress: RunsMessage.PickedShow({ live: false }) },
+                      }),
+                    )
+                  : h.div.attr('data-runs-empty', '').children(
+                      PanelParts.empty(h, {
+                        icon: panelIcons.bolt,
+                        title: 'No run recorded yet',
+                        text: 'A turn in a thread, or any durable job, starts one, and it appears here.',
+                      }),
+                    )
               : []
             : h.ul
                 .attr('id', 'runs-list')

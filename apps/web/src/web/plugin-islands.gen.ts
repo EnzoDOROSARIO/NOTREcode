@@ -64,7 +64,6 @@ export const pluginIslands = {
   '@maocode/reviews/ui/pending': () => import('@maocode/reviews/ui/pending'),
   '@maocode/reviews/ui/review': () => import('@maocode/reviews/ui/review'),
   '@maocode/runs/ui/elsewhere': () => import('@maocode/runs/ui/elsewhere'),
-  '@maocode/runs/ui/others': () => import('@maocode/runs/ui/others'),
   '@maocode/runs/ui/runs': () => import('@maocode/runs/ui/runs'),
   '@maocode/self-improve/ui/improve': () => import('@maocode/self-improve/ui/improve'),
   '@maocode/sessions/ui/past-sessions': () => import('@maocode/sessions/ui/past-sessions'),

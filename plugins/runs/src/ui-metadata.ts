@@ -48,19 +48,3 @@ export const elsewherePanel = {
   multiple: true,
   source: { _tag: 'Island', module: '@maocode/runs/ui/elsewhere' },
 } satisfies RunsPanelKind
-
-/**
- * The "Other agents" panel: the runs that are live right now (`runs.list { states: ['running', 'parked'] }`) beside the
- * thread a person watches, one instance per focused thread, each keeping its own. Its own `./ui/others` export, so a
- * page that never opens it never loads it.
- */
-export const othersPanel = {
-  _tag: 'PanelKind',
-  plugin: 'runs',
-  id: 'others',
-  title: 'Other agents',
-  description: 'Agents of other harnesses working in your projects.',
-  icon: 'threads',
-  multiple: true,
-  source: { _tag: 'Island', module: '@maocode/runs/ui/others' },
-} satisfies RunsPanelKind

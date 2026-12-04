@@ -182,4 +182,28 @@ describe('Runs on Effect UI', () => {
       first.expect(Locator.attr('data-run')).toHaveCount(1).expect(Locator.attr('data-run', 'run_bbbbbbbb')).toExist()
     }),
   )
+
+  it.effect('scene: Live reads only the running and parked runs, in that panel alone', () =>
+    Effect.gen(function* () {
+      const rows = [run('run_aaaaaaaa', { state: 'running' })]
+      const live = yield* HtmlScene.make(RunsNoDeps, {})
+      const all = yield* HtmlScene.make(RunsNoDeps, {})
+      live
+        .expectExact(LoadRuns.make({ live: false }))
+        .resolve(LoadRuns, loaded([...rows, run('run_bbbbbbbb')]))
+        .click(Locator.attr('data-runs-show', 'live'))
+        .expectExact(LoadRuns.make({ live: true }))
+        .resolve(LoadRuns, loaded(rows))
+        .expect(Locator.attr('data-runs-show', 'live'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-run'))
+        .toHaveCount(1)
+      all
+        .resolve(LoadRuns, loaded([...rows, run('run_bbbbbbbb')]))
+        .expect(Locator.attr('data-runs-show', 'all'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-run'))
+        .toHaveCount(2)
+    }),
+  )
 })

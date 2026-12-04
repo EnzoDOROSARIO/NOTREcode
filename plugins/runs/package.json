@@ -13,7 +13,6 @@
     "./cli/runs": "./src/cli/runs.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/elsewhere": "./src/ui/elsewhere.ts",
-    "./ui/others": "./src/ui/others.ts",
     "./ui/runs": "./src/ui/runs.ts",
     "./tui/runs": "./src/tui/runs.ts"
   },

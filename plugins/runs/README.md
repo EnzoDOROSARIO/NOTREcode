@@ -339,24 +339,6 @@ gets one row with the prune command, none more within the week, a second one a w
 Recorded CLI output: `mao runs storage` before and after `mao runs prune --older-than-days 0 --keep-latest 1 --yes` in
 [`apps/cli/artifacts/runs-replay-session.txt`](../../apps/cli/artifacts/runs-replay-session.txt).
 
-## Other agents (web panel)
-
-The "Other agents" panel (`./ui/others`, contributed as the kind `others` beside the runs list and "Running elsewhere"
-in `runs-plugin.ts`) is the live work beside the thread you watch: the runs `runs.list { states: ['running', 'parked'],
-limit: 20 }` holds, one row each, with the agent (the run's `kind`), its state, its age (first write to latest write, so
-nothing reads a wall clock), the thread it drives, and its latest step line — the approval or wait it parked on, or the
-reason it carries. A row opens its thread through `IslandEvents.OpenPanel`; a run with no thread stays text instead of
-offering an action that goes nowhere. Nothing polls: Refresh reads again, so a list nobody watches spends no wakeup.
-
-Two instances keep their own (`Writing-plugins` rule 7, proved in that test): the thread an instance was opened for
-(`IslandParams['threadId']`, or this view's own `?p.others.threadId=<thread>`) leaves that thread's own runs out, and an
-instance opened with none lists every live run; Collapse folds one instance's list without moving the other's. A row's
-thread is drawn as the first eight characters of its id: `runs.list` carries no title, and reading one would be a second
-operation this panel does not make.
-
-Recorded scenes: [`artifacts/others-ui-scenes.txt`](artifacts/others-ui-scenes.txt), rewritten with
-`MAOCODE_SCREENSHOTS=1 pnpm exec vitest run plugins/runs/test/others-ui.effect.test.ts`.
-
 ## Testing faults
 
 `test/faults/` drives one real durable run through simulated process lifetimes on one scratch SQLite file: a crash armed
