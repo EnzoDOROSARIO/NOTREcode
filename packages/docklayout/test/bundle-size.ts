@@ -133,7 +133,13 @@ const pureCalls = [
  * 30 254 B on Linux by the +48 B measured there. The switcher is the phone's first frame, so it cannot load lazily; tried first, a reordered
  * list measured about the same and moved the focused node on a close. The budget is the Linux estimate plus ~0.15 %.
  */
-export const layoutBudgets = { eagerGzipBytes: 30_300 } as const
+/*
+ * Raised 30 300 → 30 500 on 2026-12-04 (PP1, drag from anywhere), measured with
+ * `node packages/docklayout/test/print-bundle-size.ts`: eager 30 355 B. The new eager bytes are the two press sources
+ * (a header grip and a tile marked `data-grip`), which must answer the first pointerdown; the drop-target reading and
+ * the key map stay lazy (`dom.ts`, `keys.ts`, `preset-calls.ts`).
+ */
+export const layoutBudgets = { eagerGzipBytes: 30_500 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

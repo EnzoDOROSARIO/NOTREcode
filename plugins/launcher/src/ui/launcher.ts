@@ -224,6 +224,9 @@ const section = Def.fragment((h, options: { readonly key: string; readonly title
                 h.button
                   .attr('type', 'button')
                   .attr('data-launcher-view', view.kind)
+                  // The layout reads a press on it as a panel source and drags it over its drop targets (PP1); a click
+                  // still opens the view in this tab's place.
+                  .attr('data-grip', view.kind)
                   .class(styles.entry)
                   .on('click', () => LauncherMessage.Picked({ kind: view.kind }))
                   .children(

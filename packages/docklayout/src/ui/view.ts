@@ -1287,12 +1287,14 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
             .class(styles.body)
             .attr('aria-labelledby', `wb-tab-${group.active}`)
             .attr('data-wb-body', group.active)
-            // A panel page's header grip (PP1) starts the tab gesture; the body reads the press for every kind's markup.
-            .on('pointerdown', pointer =>
-              document.elementFromPoint(pointer.x, pointer.y)?.closest('[data-grip]')
+            // A panel page's header grip starts the tab gesture; a tile marked `data-grip="<kind>"` is a panel source (PP1).
+            .on('pointerdown', pointer => {
+              const kind = document.elementFromPoint(pointer.x, pointer.y)?.closest('[data-grip]')?.getAttribute('data-grip')
+              if (!kind) return undefined
+              return kind === 'tab'
                 ? wrap(LayoutMessage.PressedTab({ panel: group.active, x: pointer.x, y: pointer.y, button: pointer.button }))
-                : undefined,
-            )
+                : wrap(LayoutMessage.PressedSource({ source: { kind, params: {} }, x: pointer.x, y: pointer.y }))
+            })
             .children(panel === undefined ? null : keyedBody(panel), overlayFor(group)),
         )
     }

@@ -464,7 +464,7 @@ export class PanelParts {
       .attr('data-panel-header', '')
       .class(panelClasses.header)
       .children(
-        h.span.class(panelClasses.grip).attr('data-grip', '').attr('aria-hidden', 'true').children('⋮⋮'),
+        h.span.class(panelClasses.grip).attr('data-grip', 'tab').attr('aria-hidden', 'true').children('⋮⋮'),
         h.div
           .class(panelClasses.heading)
           .children(
