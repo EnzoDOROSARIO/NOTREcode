@@ -1,3 +1,4 @@
+import { maxAttachmentsPerMessage } from '@maocode/threads/contracts'
 import { Effect, Queue, Schema, Stream } from 'effect'
 
 /** A file picked, dropped or pasted into the composer, read as a data URL until the message is sent. */
@@ -11,7 +12,7 @@ export const PickedFile = Schema.declare(
 
 /** The artifact store's default limit; the server enforces its configured one. */
 export const maxBytes = 20 * 1024 * 1024
-export const maxPending = 16
+export const maxPending = maxAttachmentsPerMessage
 
 const imageTypes: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 const isImage = (mediaType: string) => imageTypes.has(mediaType)

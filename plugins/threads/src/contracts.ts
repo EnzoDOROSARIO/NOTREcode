@@ -570,7 +570,8 @@ export const AttachmentInput = Schema.Struct({
 })
 export type AttachmentInput = typeof AttachmentInput.Type
 
-const maxAttachmentsPerMessage = 16
+/** Files one message may carry: as many as the strictest vision provider (Anthropic) reads in one request. */
+export const maxAttachmentsPerMessage = 100
 
 /**
  * `parts` may be empty when a plugin's `prepare` fills it (the annotations' quotes, the artifacts' references): the
