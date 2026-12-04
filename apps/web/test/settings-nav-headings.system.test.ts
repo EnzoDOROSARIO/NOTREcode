@@ -9,9 +9,10 @@ import { openSession, openSettings, platform, seeAttached, type Viewport } from 
  * the first row of the next group sat 4 px under the heading of the previous one: the list read as one flat column, and
  * a person could not tell "Agents & models" from the section under it.
  *
- * The check is what a person sees, not a class name: the heading is upper-cased text (computed `text-transform`), set
- * semibold and tracked (computed `font-weight` and `letter-spacing`), and the space above a group is wider than the gap
- * between the rows inside it.
+ * The check is what a person sees, not a class name. Since fa6801be4 rebuilt Settings like DSH's settings shell, a
+ * heading is DSH's: sentence case (computed `text-transform` is `none`), medium weight (`font-weight` 500), muted and
+ * no larger than the rows it names (its `color` and `font-size` against the row under it), and the space above a group is
+ * wider than the gap between the rows inside it.
  */
 
 const viewports: ReadonlyArray<Viewport> = [
@@ -21,12 +22,16 @@ const viewports: ReadonlyArray<Viewport> = [
 
 /** The heading a person reads as a title, and the room above it: the previous group's last row is the neighbour. */
 interface Heading {
-  /** `getComputedStyle(h3).textTransform`: `uppercase` once the heading is styled as a heading. */
+  /** `getComputedStyle(h3).textTransform`: `none`, DSH's sentence-case heading. */
   readonly transform: string
-  /** `getComputedStyle(h3).fontWeight`: `600` once the heading is semibold. */
+  /** `getComputedStyle(h3).fontWeight`: `500`, DSH's medium heading. */
   readonly weight: string
-  /** `getComputedStyle(h3).letterSpacing`: `normal` until the heading is tracked. */
-  readonly tracking: string
+  /** The heading's `color` and the first row's under it: muted against the row's own. */
+  readonly color: string
+  readonly rowColor: string
+  /** The heading's `font-size` and the first row's under it, in px: the heading is no larger (`sm` over `md` rows, both 13 px on a wide screen). */
+  readonly size: number
+  readonly rowSize: number
   /** Pixels between the bottom of the previous group's last row and the top of this heading. */
   readonly gapAbove: number
 }
@@ -43,11 +48,17 @@ const heading = (page: Page, title: string) =>
       const rows = previous.querySelectorAll('[role="tab"]')
       const last = rows[rows.length - 1]
       if (last === undefined) return null
+      const row = own.querySelector('[role="tab"]')
+      if (row === null) return null
       const style = getComputedStyle(drawn)
+      const rowStyle = getComputedStyle(row)
       const measured: Heading = {
         transform: style.textTransform,
         weight: style.fontWeight,
-        tracking: style.letterSpacing,
+        color: style.color,
+        rowColor: rowStyle.color,
+        size: Number.parseFloat(style.fontSize),
+        rowSize: Number.parseFloat(rowStyle.fontSize),
         gapAbove: drawn.getBoundingClientRect().top - last.getBoundingClientRect().bottom,
       }
       return measured
@@ -70,9 +81,11 @@ describe('Settings’ nav group headings', () => {
             assert.isNotNull(agents, 'the Agents & models group draws a heading under the General group’s rows')
             if (agents === null) return
 
-            assert.strictEqual(agents.transform, 'uppercase', 'the heading reads as a heading: upper-cased')
-            assert.strictEqual(agents.weight, '600', `the heading reads as a heading: semibold (${agents.weight})`)
-            assert.isTrue(agents.tracking !== 'normal' && agents.tracking !== '', `the heading reads as a heading: tracked (${agents.tracking})`)
+            // DSH's heading (fa6801be4, `groupTitle` in settings-sections-component.ts): sentence case, medium, muted, sm.
+            assert.strictEqual(agents.transform, 'none', 'the heading reads as DSH’s: sentence case')
+            assert.strictEqual(agents.weight, '500', `the heading reads as DSH’s: medium (${agents.weight})`)
+            assert.notStrictEqual(agents.color, agents.rowColor, `the heading is muted against its rows (${agents.color} on rows of ${agents.rowColor})`)
+            assert.isAtMost(agents.size, agents.rowSize, `the heading is no larger than its rows (${agents.size}px against ${agents.rowSize}px)`)
             assert.isAtLeast(agents.gapAbove, 12, `a group starts at least 12 px under the previous group’s last row (${agents.gapAbove}px)`)
 
             yield* paths.shoot(page, `settings-nav-${viewport.name}.png`)

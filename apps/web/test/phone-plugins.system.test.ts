@@ -9,11 +9,13 @@ import { openSession, openSettings, platform, type Viewport } from './dev-sessio
  * so a thumb hit it only by luck. It is 44 × 44 under a finger now, its 24 px check unchanged (DESIGN.md, Phone 2:
  * `phoneTargets`; golden rule 5).
  *
- * The section list also drew a group heading and then a section with the same words ("Plugins" twice), which reads as a
- * duplicated row: a group whose only section repeats its title now drops the heading.
+ * The section list also drew a group heading and then a section with the same words ("Plugins" twice), which read as a
+ * duplicated row. Since fa6801be4 (Settings like DSH's settings shell) every group draws its heading, the Plugins group
+ * included, so the list names the group once the way DSH does: one Plugins row a person can pick, and a heading that is
+ * `aria-hidden` decoration, never a second row.
  *
  * Red-first: before the change the phone's `#plugin-toggle-threads` measured 24 × 24, and a tap 2 px inside its corner
- * missed it; `[data-settings-group="Plugins"] h3` was drawn.
+ * missed it; `[data-settings-group="Plugins"] h3` was drawn (and is again since fa6801be4, as `aria-hidden` decoration).
  */
 const desktop: Viewport = { name: 'desktop-light', width: 1280, height: 800, colorScheme: 'light' }
 const phone: Viewport = { name: 'phone-light', width: 390, height: 844, colorScheme: 'light', touch: true }
@@ -60,12 +62,17 @@ describe('the phone plugins list', () => {
 
           const page = yield* open(phone)
           yield* ready(page)
-          // One row reads "Plugins": a group heading that repeats its only section is dropped.
+          // One row reads "Plugins": the group's heading is decoration, hidden from the list a person or a reader walks.
           yield* settingsList(page, phone)
           assert.strictEqual(
             yield* Effect.promise(() => page.locator('[data-settings-group="Plugins"] h3').count()),
-            0,
-            'the Plugins group draws no heading of its own',
+            1,
+            'the Plugins group draws its DSH heading',
+          )
+          assert.strictEqual(
+            yield* Effect.promise(() => page.locator('[data-settings-group="Plugins"] h3[aria-hidden="true"]').count()),
+            1,
+            'the Plugins group’s heading is aria-hidden decoration, not a row',
           )
           assert.strictEqual(yield* Effect.promise(() => page.getByRole('tab', { name: 'Plugins', exact: true }).count()), 1, 'one Plugins row')
           yield* paths.shoot(page, 'phone-plugins-01-list.png')
