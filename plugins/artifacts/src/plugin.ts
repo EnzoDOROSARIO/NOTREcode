@@ -195,7 +195,7 @@ const exposures = exposeTools({
           { status: '{artifact.mediaType} · {artifact.size} bytes[[ · {artifact.name}]][[ · thread {artifact.thread}]]' },
           { status: 'read handle: {handle.path} (until {handle.expiresAt|time})' },
           '[[{text}]]',
-          { status: '{truncated|yes:clipped: pass --max-chars for more}' },
+          { status: '{truncated|yes:clipped: pass --offset to read on, or --max-chars for more}' },
           '[[{base64}]]',
         ],
       },
@@ -532,7 +532,14 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
               if (include === 'base64') return { artifact, handle, text: null, truncated: false, base64: Base64.encode(bytes) }
               const text = isTextual(artifact.mediaType) ? new TextDecoder().decode(bytes) : null
               const max = input.maxChars ?? settings.maxInlineTextChars
-              return { artifact, handle, text: text === null ? null : text.slice(0, max), truncated: text !== null && text.length > max, base64: null }
+              const offset = input.offset ?? 0
+              return {
+                artifact,
+                handle,
+                text: text === null ? null : text.slice(offset, offset + max),
+                truncated: text !== null && text.length > offset + max,
+                base64: null,
+              }
             }),
         }),
         contribute(artifactsList).impl({

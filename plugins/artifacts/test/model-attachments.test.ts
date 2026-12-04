@@ -78,7 +78,7 @@ describe('attachments reach the model', () => {
       })
       const [text] = userParts(prompts[0]!)
       assert.include(text, '<file name="build.log" type="text/plain">')
-      assert.include(text, '[…4 characters omitted]')
+      assert.include(text, '[4 more characters not inlined: read them with artifacts.get')
       assert.notInclude(text, 'TAIL')
       assert.include(text, 'blob.bin (application/octet-stream, 6 B) cannot be sent to a model')
       assert.include(text, 'gone.png (image/png) unavailable: it was removed or pruned; ask the user to attach it again')

@@ -175,7 +175,7 @@ export const modelsAttachments = (options: { readonly get: Get; readonly maxInli
             const text = Result.isSuccess(bytes) ? new TextDecoder().decode(bytes.success) : ''
             const clipped =
               text.length > options.maxInlineTextChars
-                ? `${text.slice(0, options.maxInlineTextChars)}\n[…${text.length - options.maxInlineTextChars} characters omitted]`
+                ? `${text.slice(0, options.maxInlineTextChars)}\n[${text.length - options.maxInlineTextChars} more characters not inlined: read them with artifacts.get ${artifact.id} with include "text" and offset ${options.maxInlineTextChars}]`
                 : text
             notes.push(`<file name="${artifact.name ?? artifact.id}" type="${artifact.mediaType}">\n${clipped}\n</file>`)
             continue

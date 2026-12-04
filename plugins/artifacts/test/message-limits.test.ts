@@ -7,7 +7,7 @@ import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import type { Prompt } from 'effect/ai'
 import { Base64 } from 'effect/encoding'
-import { artifactsPut } from '../src/contracts.ts'
+import { artifactsGet, artifactsPut } from '../src/contracts.ts'
 import { imageSizeOf } from '../src/image-size.ts'
 import { alice, artifactsKernel, pngBytes, scratch } from './harness.ts'
 
@@ -167,6 +167,45 @@ describe('what one message may carry', () => {
       assert.isAbove(sent, 0)
       assert.isBelow(sent, 10)
       assert.strictEqual(parts[0]?.match(/not sent with this request/g)?.length, 10 - sent)
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a 200 KB text attachment reaches the model whole', () =>
+    Effect.gen(function* () {
+      const prompts: Array<Prompt.Prompt> = []
+      const kernel = yield* visionKernel(prompts)
+      const text = `${'line of a long paste\n'.repeat(10_000)}THE END`
+      const pasted = yield* kernel.invoke(artifactsPut, { text, name: 'pasted.txt' })
+      yield* run(kernel, {
+        model: 'scripted/default',
+        messages: [{ role: 'user', content: 'read this', attachments: [{ _tag: 'Ref', uri: pasted.uri, mediaType: pasted.mediaType, name: 'pasted.txt' }] }],
+      })
+      const [content] = userParts(prompts[0]!)
+      assert.include(content, `${text}\n</file>`)
+    }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('text past the inline bound names the artifacts.get call that reads the rest, and that call returns it', () =>
+    Effect.gen(function* () {
+      const prompts: Array<Prompt.Prompt> = []
+      const dir = yield* scratch
+      const kernel = yield* artifactsKernel({
+        scratch: dir,
+        artifacts: { maxInlineTextChars: 1_000 },
+        providers: [scriptedModels({ turns: [{ text: ['seen'] }], repeat: true, vision: true, onPrompt: prompt => prompts.push(prompt) })],
+      })
+      const text = `${'a'.repeat(1_000)}${'b'.repeat(1_000)}TAIL`
+      const log = yield* kernel.invoke(artifactsPut, { text, name: 'build.log' })
+      yield* run(kernel, {
+        model: 'scripted/default',
+        messages: [{ role: 'user', content: 'why?', attachments: [{ _tag: 'Ref', uri: log.uri, mediaType: log.mediaType, name: 'build.log' }] }],
+      })
+      const [content] = userParts(prompts[0]!)
+      assert.include(content, `artifacts.get ${log.id} with include "text" and offset 1000`)
+      const next = yield* kernel.invoke(artifactsGet, { id: log.id, include: 'text', offset: 1_000 })
+      assert.deepInclude(next, { text: 'b'.repeat(1_000), truncated: true })
+      const last = yield* kernel.invoke(artifactsGet, { id: log.id, include: 'text', offset: 2_000 })
+      assert.deepInclude(last, { text: 'TAIL', truncated: false })
     }).pipe(withInvocation(alice), Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

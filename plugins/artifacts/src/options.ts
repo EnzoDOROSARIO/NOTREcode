@@ -98,9 +98,13 @@ export const ArtifactsOptions = Schema.Struct({
   handleTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 86_400 }))).annotate({
     description: 'Seconds a read handle from `artifacts.get` stays valid. Default 300.',
   }),
-  /** Characters of a text attachment inlined into a model prompt. Default 50000. */
+  /**
+   * Characters of a text attachment inlined into a model prompt; past it the agent is told the artifacts.get call that
+   * reads on. Default 400000 (about 100k tokens).
+   */
   maxInlineTextChars: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 2_000_000 }))).annotate({
-    description: 'Characters of a text attachment inlined into a model prompt. Default 50000.',
+    description:
+      'Characters of a text attachment inlined into a model prompt; past it the agent is told the artifacts.get call that reads on. Default 400000 (about 100k tokens).',
   }),
   /**
    * Images sent with one model request (the most recent ones); older images are described instead. Every image of the
@@ -151,7 +155,7 @@ const defaults = {
   maxTotalBytes: 2048 * MiB,
   retentionDays: 30,
   handleTtlSeconds: 300,
-  maxInlineTextChars: 50_000,
+  maxInlineTextChars: 400_000,
   maxImagesPerRequest: 8,
   fetchTimeoutSeconds: 15,
   maxRedirects: 5,
