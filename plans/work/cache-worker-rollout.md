@@ -1,7 +1,8 @@
 # Trusted remote workers on the shared result cache
 
-Status: provisioned plan + verifier landed 2026-12-01 on `ga7-1-worker-cache-rollout`. Live two-worker proof: **not run**
-(one host, no second enrolled account and no coordinator credential here; §8 says exactly what is missing). Base:
+Status: provisioned plan + verifier landed 2026-12-01 on `ga7-1-worker-cache-rollout`. 2026-12-04: the R2 Worker is
+deployed and two darwin machines are enrolled; cross-machine hits and the cold/warm numbers are in §8b (does not pay
+on a first landing). The receipt pair (§6) was still not recorded. Base:
 `main@origin` `029a1adad`. This file serves the fleet result-cache line the planner numbers VISION 11.23; the ledger row
 itself belongs to the lead.
 
@@ -240,6 +241,28 @@ So the pinned-base recipe earns a signed pass through the land's own key and sto
 the wire counters need the second account and the coordinator. To finish it: enrol a second worker key (§3), point both
 at one disposable coordinator, and record a receipt pair for one commit; a one-host rehearsal is labelled a rehearsal and
 never quoted as a two-host proof.
+
+## 8b. Live rollout and measurement (2026-12-04)
+
+Coordinator: the R2 Worker `maocode-cache` (`deploy/wrangler.cache.deploy.jsonc`, bucket `maocode-cache`, both tokens
+as Worker secrets piped through stdin; the owner's copy sits in a 0600 `~/.config/maocode/cache-coordinator.env` on
+mac-1). Enrolled: `mac-1` (M4, this Mac) and `m1-perso` (M1 Pro), both darwin-arm64, Node 24.11.1, the same
+`node_modules/.pnpm/lock.yaml` digest. Same commit, clean git checkout on each, `regen: true` gate list.
+
+| Run | Machine | Result |
+| --- | --- | --- |
+| static gates cold (typecheck:all 6.5 s, lint 16.2 s, fmt 0.9 s, regen 11.0 s, map 4.0 s, features 0.4 s, obvious 7.8 s) | m1-perso | 7/7 green, **54 s** wall, 7 signed passes written to R2 |
+| same gates warm, empty local store | mac-1 | 7/7 `cached … from m1-perso`, **3 s** wall |
+| `cache vitest --project unit --trust signed` cold | m1-perso | 1659 files, **990 s**, 1491 stored, 10 failed, 153 "imports a file git does not track or the graph lost it" |
+| same, warm, empty `MAOCODE_CACHE_DIR` (same host: the cross-host path is the static row above) | m1-perso | 1491 hits, 168 ran, **41 s** |
+
+Verdict: the lane works across two machines and a hit is ~0.3 s per gate. It does **not** save minutes on a normal
+landing: a land gates a freshly rebased tree no trusted writer has gated before (agents never write, §9.1), so the first
+attempt is always cold. It pays only on a re-land of the same tree (a later gate or a test flake failed): ~50 s of static
+gates on M1 Pro today through the existing env opt-in (`MAOCODE_CACHE_URL` set, `--no-cache` to skip). Wiring the land's
+`tests` gate through the unit cache is not done: it would only speed those retries. cachyos was not enrolled: platform
+is in every key, so a linux pass never serves the darwin lander. Not recorded: the §6 receipt pair (no `wrangler tail`
+during the runs, so no `wire` block).
 
 ## 9. Traps
 
