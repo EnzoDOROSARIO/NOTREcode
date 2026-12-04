@@ -239,14 +239,15 @@ export const makeShellView = (options: ShellViewOptions) => {
 
   /** The first-run card: keyed by each report, so a new one mounts the card with fresh props. */
   const onboardingCard = (h: H, model: ShellModel) => {
-    const key = `onboarding:${model.onboarding.placed}:${model.onboarding.dismissed ? 'away' : JSON.stringify(model.onboarding.report)}`
+    const compact = model.threadTitles.length > 0
+    const key = `onboarding:${model.onboarding.placed}:${compact ? 'line' : 'card'}:${model.onboarding.dismissed ? 'away' : JSON.stringify(model.onboarding.report)}`
     return h.div
       .key(key)
       .attr('id', 'onboarding-island')
       .children(
         OnboardingChild(h, {
           key,
-          props: { report: model.onboarding.report, dismissed: model.onboarding.dismissed },
+          props: { report: model.onboarding.report, dismissed: model.onboarding.dismissed, compact },
           onEmit: () => ShellMessage.GotOnboardingMessage({ message: OnboardingMessage.Dismissed() }),
         }),
       )

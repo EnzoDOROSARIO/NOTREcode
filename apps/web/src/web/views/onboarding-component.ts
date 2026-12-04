@@ -73,6 +73,8 @@ const OnboardingModel = Schema.Struct({
   /** "More (optional)" expanded to the non-essential steps. */
   showExtras: Schema.Boolean,
   dismissed: Schema.Boolean,
+  /** One line (title, progress, Continue): the card folds once a thread exists, as DSH's onboarding checklist does. */
+  collapsed: Schema.Boolean,
   error: Schema.String,
 })
 
@@ -94,6 +96,7 @@ export const OnboardingMessage = UiSchema.TaggedEnum({
   Skipped: { plugin: Schema.String, step: Schema.String, skipped: Schema.Boolean },
   Done: {},
   Dismissed: {},
+  Expanded: {},
   Generation: {},
   AccountsChanged: {},
 })
@@ -294,6 +297,27 @@ const styles = {
     phone: { minHeight: '44px', flexBasis: '100%' },
   }),
   shortcut: css.class({ margin: 0, color: 'fg-subtle', fontSize: 'xs' }),
+  collapsed: css.class({
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 1.5,
+    marginBlock: 1,
+    paddingBlock: 1,
+    paddingInline: 2,
+    phone: { marginBlock: 1, gap: 1, paddingBlock: 1, paddingInline: 1.5 },
+  }),
+  collapsedTitle: css.class({
+    flex: '1 1 auto',
+    minWidth: 0,
+    margin: 0,
+    fontSize: 'md',
+    fontWeight: 'medium',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  }),
+  // A narrow pane keeps the title and the two actions on the line; the count is in the card once it opens.
+  collapsedProgress: css.class({ flex: 'none', paneNarrow: { display: 'none' } }),
   inline: css.class({ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }),
 }
 
@@ -306,6 +330,8 @@ const OnboardingProps = Schema.Struct({
   report: Schema.String,
   /** The person already dismissed it: a host that remounts the card (a write landed) must not bring it back. */
   dismissed: Schema.optionalKey(Schema.Boolean),
+  /** A thread exists already: the card starts folded to one line, so the composer under it is the page's first thing. */
+  compact: Schema.optionalKey(Schema.Boolean),
 })
 
 /** The card's props, decoded: the JSON the page handed over, once, into the report the card draws. */
@@ -524,6 +550,12 @@ const fold = (options: {
           .children(...options.steps.map(step => stepView(options.model, step, options.h))),
       )
 
+const skipButton = (h: H, label: string) =>
+  Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Dismissed() })
+    .attr('id', 'onboarding-skip')
+    .class(buttonClasses.ghostSm)
+    .children(label)
+
 const view = (h: H, model: Model) => {
   const report = model.report
   if (report === null || report.complete || model.dismissed) return h.section.attr('id', 'onboarding').attr('hidden', '').children()
@@ -531,6 +563,23 @@ const view = (h: H, model: Model) => {
   const done = steps.filter(step => step.status === 'done')
   const pending = steps.filter(step => isEssential(step) && step.status !== 'done')
   const extras = steps.filter(step => !isEssential(step) && step.status !== 'done')
+  const progress = `${done.length} of ${done.length + pending.length} done`
+  if (model.collapsed)
+    return h.section
+      .attr('id', 'onboarding')
+      .attr('aria-labelledby', 'onboarding-title')
+      .attr('data-onboarding-collapsed', '')
+      .class(classes(styles.card, styles.collapsed, phoneTargets))
+      .children(
+        h.h2.attr('id', 'onboarding-title').class(styles.collapsedTitle).children('Set up maocode'),
+        h.span.attr('id', 'onboarding-progress').class(classes(settingsNote, styles.collapsedProgress)).children(progress),
+        Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Expanded() })
+          .attr('data-onboarding-expand', '')
+          .attr('aria-expanded', 'false')
+          .class(buttonClasses.secondarySm)
+          .children('Continue'),
+        skipButton(h, 'Skip'),
+      )
   return h.section
     .attr('id', 'onboarding')
     .attr('aria-labelledby', 'onboarding-title')
@@ -541,14 +590,8 @@ const view = (h: H, model: Model) => {
         h.div.class(styles.headActions).children(
           // The steps the card lists: the ones left to do and the done ones behind their line, not the optional extras the
           // person never saw (dogfood 2026-12-04 #8: `7 of 15 done` over two listed steps).
-          h.span
-            .attr('id', 'onboarding-progress')
-            .class(settingsNote)
-            .children(`${done.length} of ${done.length + pending.length} done`),
-          Button(h, { props: { type: 'button' }, onPress: OnboardingMessage.Dismissed() })
-            .attr('id', 'onboarding-skip')
-            .class(buttonClasses.ghostSm)
-            .children('Skip for now'),
+          h.span.attr('id', 'onboarding-progress').class(settingsNote).children(progress),
+          skipButton(h, 'Skip for now'),
         ),
       ),
       h.ol
@@ -593,6 +636,7 @@ export const OnboardingNoDeps = OnboardingDef.make({
       showDone: false,
       showExtras: false,
       dismissed: $.props.dismissed === true,
+      collapsed: $.props.compact === true,
       error: '',
     }).run(LoadOnboarding.make()),
   update: {
@@ -612,6 +656,7 @@ export const OnboardingNoDeps = OnboardingDef.make({
     Skipped: ($, { plugin, step, skipped }) => $.evolve({ running: `${plugin}/${step}`, error: '' }).run(SkipOnboardingStep.make({ plugin, step, skipped })),
     Done: $ => $.run(LoadOnboarding.make()),
     Dismissed: $ => $.evolve({ dismissed: true }).emit(OnboardingEvents.Dismissed()),
+    Expanded: $ => $.evolve({ collapsed: false }),
     Generation: $ => $.run(LoadOnboarding.make()),
     AccountsChanged: $ => $.run(LoadOnboarding.make()),
   },

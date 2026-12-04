@@ -491,6 +491,7 @@ const styles = {
   composerColumn: css.class(columnBase, {
     position: 'relative',
     flex: 'none',
+    order: 1,
     paddingTop: 0,
     display: 'flex',
     flexDirection: 'column',
@@ -709,37 +710,8 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
       headerView(h, model, inputs),
       inputs.region(ThreadRegions.rail, { 'core:rail': () => railView(h, model, inputs) }),
       columnHandle(h, model, inputs),
-      h.div
-        .attr('id', scopedId('thread-scroll'))
-        // Whether the reader's place was read yet (`threads.seen`): a "Since you left" line can only follow it.
-        .attr('data-seen', model.threadView.seen.thread === model.threadView.threadId ? 'read' : 'reading')
-        .class(styles.scroll)
-        .onMount(FollowTail({}).pipe(Mount.map(following => inputs.wrap(ThreadPanelMessage.Followed({ following })))))
-        .children(
-          h.div
-            .class(styles.timelineColumn)
-            .style(columnStyle(model))
-            .children(
-              inputs.region(ThreadRegions.body, {
-                'core:landing': () => inputs.landing(),
-                'core:onboarding': () => inputs.onboarding(),
-                'core:timeline': () => ThreadViewPart.view(h, model.threadView, { part: 'timeline', panel: inputs.panel, wrap: toThreadView }),
-                'core:run-control': () =>
-                  RunControlPart.view(h, model.runControl, {
-                    call: pendingCall(model.threadView),
-                    panel: inputs.panel,
-                    wrap: message => inputs.wrap(fromRunControl(message)),
-                  }),
-                'core:review': () => ReviewCardPart.view(h, model.reviewCard, { panel: inputs.panel, wrap: message => inputs.wrap(fromReviewCard(message)) }),
-                'core:holds': () =>
-                  HoldsPart.view(h, model.holds, {
-                    threadId: model.threadView.threadId,
-                    panel: inputs.panel,
-                    wrap: message => inputs.wrap(ThreadPanelMessage.GotHoldsMessage({ message })),
-                  }),
-              }),
-            ),
-        ),
+      // The composer comes before the timeline in the document, drawn under it (`order`): Tab reaches the draft before
+      // the first-run card or a long transcript's controls (owner round 13, R13-N item 4).
       h.div
         .class(styles.composerColumn)
         .style(columnStyle(model))
@@ -886,6 +858,37 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                     .class(styles.meterHost)
                     .children(MeterLine(h, { key: `meter:${inputs.panel}:${model.threadView.threadId}`, props: { threadId: model.threadView.threadId } })),
           }),
+        ),
+      h.div
+        .attr('id', scopedId('thread-scroll'))
+        // Whether the reader's place was read yet (`threads.seen`): a "Since you left" line can only follow it.
+        .attr('data-seen', model.threadView.seen.thread === model.threadView.threadId ? 'read' : 'reading')
+        .class(styles.scroll)
+        .onMount(FollowTail({}).pipe(Mount.map(following => inputs.wrap(ThreadPanelMessage.Followed({ following })))))
+        .children(
+          h.div
+            .class(styles.timelineColumn)
+            .style(columnStyle(model))
+            .children(
+              inputs.region(ThreadRegions.body, {
+                'core:landing': () => inputs.landing(),
+                'core:onboarding': () => inputs.onboarding(),
+                'core:timeline': () => ThreadViewPart.view(h, model.threadView, { part: 'timeline', panel: inputs.panel, wrap: toThreadView }),
+                'core:run-control': () =>
+                  RunControlPart.view(h, model.runControl, {
+                    call: pendingCall(model.threadView),
+                    panel: inputs.panel,
+                    wrap: message => inputs.wrap(fromRunControl(message)),
+                  }),
+                'core:review': () => ReviewCardPart.view(h, model.reviewCard, { panel: inputs.panel, wrap: message => inputs.wrap(fromReviewCard(message)) }),
+                'core:holds': () =>
+                  HoldsPart.view(h, model.holds, {
+                    threadId: model.threadView.threadId,
+                    panel: inputs.panel,
+                    wrap: message => inputs.wrap(ThreadPanelMessage.GotHoldsMessage({ message })),
+                  }),
+              }),
+            ),
         ),
     )
 }

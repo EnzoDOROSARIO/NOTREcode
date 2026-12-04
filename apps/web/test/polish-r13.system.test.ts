@@ -56,6 +56,27 @@ const cutTabs = (page: Page) =>
     }),
   )
 
+/** Tabs from the top of the page to the composer, and names every first-run control the walk stopped on before it. */
+const cardStopsBeforeComposer = (page: Page) =>
+  Effect.promise(async () => {
+    await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined))
+    const stops: Array<string> = []
+    for (let step = 0; step < 80; step += 1) {
+      await page.keyboard.press('Tab')
+      const at = await page.evaluate(() => {
+        const active = document.activeElement
+        return {
+          composer: active?.closest('#message-draft, [id$="message-draft"]') !== null,
+          card: active?.closest('#onboarding') !== null,
+          id: active?.id ?? '',
+        }
+      })
+      if (at.composer) return { reached: true, stops }
+      if (at.card) stops.push(at.id)
+    }
+    return { reached: false, stops }
+  })
+
 describe('web: R13-N polish', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
@@ -120,6 +141,38 @@ describe('web: R13-N polish', () => {
           assert.deepStrictEqual(pageErrors, [], 'the page reported no error')
         }).pipe(Effect.scoped),
       // Boots the dev server and Chromium, then opens seven panels on a phone.
+      240_000,
+    )
+
+    it.effect(
+      'the first-run card: the composer comes first in Tab order, and the card folds to one line once a thread exists',
+      () =>
+        Effect.gen(function* () {
+          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]))
+          yield* artifacts(paths)
+          for (const viewport of [desktop, phone]) {
+            const page = yield* open(viewport)
+            yield* seeVisible(page, '#onboarding #onboarding-title', 30_000)
+            const walk = yield* cardStopsBeforeComposer(page)
+            assert.isTrue(walk.reached, `${viewport.name}: Tab reaches the composer`)
+            assert.deepStrictEqual(walk.stops, [], `${viewport.name}: no first-run control comes before the composer`)
+            if (viewport.name === 'desktop') {
+              yield* paths.shoot(page, `polish-r13/first-run-card-${viewport.name}.png`)
+              const { request } = yield* pairedTools(page, viewport)
+              yield* request('threads.create', { title: 'First thread' })
+            }
+            yield* Effect.promise(() => page.reload())
+            yield* seeVisible(page, '#onboarding[data-onboarding-collapsed]', 30_000)
+            const height = yield* Effect.promise(() => page.locator('#onboarding').evaluate(card => card.getBoundingClientRect().height))
+            assert.isAtMost(height, viewport.touch === true ? 76 : 64, `${viewport.name}: the card is one line once a thread exists (${height} px)`)
+            yield* paths.shoot(page, `polish-r13/first-run-collapsed-${viewport.name}.png`)
+            yield* Effect.promise(() => page.locator('#onboarding [data-onboarding-expand]').click())
+            yield* seeVisible(page, '#onboarding #onboarding-essentials')
+            yield* Effect.promise(() => page.close())
+          }
+          assert.deepStrictEqual(pageErrors, [], 'the page reported no error')
+        }).pipe(Effect.scoped),
+      // Boots the dev server and Chromium, then walks two viewports.
       240_000,
     )
   })
