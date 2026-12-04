@@ -86,6 +86,7 @@
     "@maocode/web-auth": "workspace:*",
     "@maocode/web-plugin": "workspace:*",
     "@maocode/webmcp": "workspace:*",
+    "@maocode/whiteboard": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",
     "effect": "catalog:",
     "yjs": "13.6.33",

@@ -89,6 +89,7 @@ export const pluginIslands = {
   '@maocode/web-auth/ui/pair-phone': () => import('@maocode/web-auth/ui/pair-phone'),
   '@maocode/web-auth/ui/sign-out-timer': () => import('@maocode/web-auth/ui/sign-out-timer'),
   '@maocode/webmcp/ui/settings': () => import('@maocode/webmcp/ui/settings'),
+  '@maocode/whiteboard/ui/boards': () => import('@maocode/whiteboard/ui/boards'),
   '@maocode/workspace-jj/ui/pull-request': () => import('@maocode/workspace-jj/ui/pull-request'),
   '@maocode/workspace-jj/ui/revision-chip': () => import('@maocode/workspace-jj/ui/revision-chip'),
   '@maocode/workspace-jj/ui/vcs-history': () => import('@maocode/workspace-jj/ui/vcs-history'),

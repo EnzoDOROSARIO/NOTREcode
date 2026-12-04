@@ -7,18 +7,28 @@
   "exports": {
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
-    "./ui-metadata": "./src/ui-metadata.ts"
+    "./ui-metadata": "./src/ui-metadata.ts",
+    "./ui/boards": "./src/ui/boards.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
+    "@excalidraw/excalidraw": "0.18.1",
+    "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
     "sharp": "0.35.5"
   },
   "devDependencies": {
     "@maocode/kernel-test": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*"
+    "@maocode/storage-sqlite": "workspace:*",
+    "@types/react": "18.3.31",
+    "@types/react-dom": "18.3.7"
   },
   "maocode": {
     "id": "whiteboard"

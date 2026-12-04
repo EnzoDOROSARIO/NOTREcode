@@ -1,4 +1,4 @@
-import { contribute, definePlugin } from '@maocode/kernel'
+import { contribute, contributeEach, definePlugin } from '@maocode/kernel'
 import { migrate } from '@maocode/storage'
 import { Effect, Schema } from 'effect'
 import {
@@ -15,6 +15,7 @@ import {
 } from './contracts.ts'
 import { renderPng, renderSvg } from './export.ts'
 import { makeBoards, migrations } from './store.ts'
+import { boardsPanel } from './ui-metadata.ts'
 
 /** The plugin configuration (`plugins.builtin.whiteboard.config`). */
 export const WhiteboardOptions = Schema.Struct({
@@ -57,6 +58,17 @@ export const whiteboardPlugin = (options: WhiteboardOptions = {}) =>
               const png = yield* renderPng({ svg: rendered.svg, scale: input.scale ?? 2 })
               return { format: 'png' as const, mimeType: 'image/png' as const, ...png }
             }),
+        }),
+        // Its panel: selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout plugin
+        // keeps this entry and the plugin never depends on the layout package.
+        contributeEach({
+          select: operation => operation.id === 'ui.contributions',
+          build: () => ({
+            phase: 'finalize',
+            name: 'ui-whiteboard',
+            map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
+              Effect.succeed(input.slot === undefined ? [...entries, boardsPanel] : entries),
+          }),
         }),
       ]
     }),

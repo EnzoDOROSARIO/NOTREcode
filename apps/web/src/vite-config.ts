@@ -126,34 +126,26 @@ const narrowEffectUiBarrels = (): Plugin => ({
   },
 })
 
-/** Libraries only a lazy chunk uses stay out of `vendor` (a group takes every match): Effect's crypto (the relay
- * handshake), the opt-in WebMCP polyfill (`@mcp-b/*` with its MCP SDK and zod, plugins/webmcp) and Yjs with lib0 (the shared-draft editor,
- * `draft-sync.ts`). */
-const lazyOnly = [
+/**
+ * `vendor` is the Effect runtime the page and every chunk share: a group takes every module its test matches, also one
+ * only a lazy chunk uses, so it names the packages it holds instead of taking all of `node_modules`. Measured
+ * 2026-12-05 (`node apps/web/src/bundle-size.ts`, M-series Mac): with the old "every `node_modules` module except a
+ * deny list" test the group held exactly `effect` and `@effect/platform-browser`, and the whiteboard's Excalidraw editor
+ * (a lazy chunk, 110 packages with React and Mermaid) pulled 2.5 MB gz into it. Every other library (Effect UI, XState,
+ * Yjs, the WebMCP polyfill, Pele, `uqr`, React) is split by the bundler with the chunk that imports it.
+ */
+const vendorPackages = ['/node_modules/effect/', '/node_modules/@effect/platform-browser/']
+/** Effect modules only a lazy chunk uses stay out of `vendor`. */
+const lazyEffect = [
+  // Effect's crypto: the relay handshake, loaded with the pairing page.
   '/effect/dist/crypto/',
-  // Effect UI: never in vendor (its docs: a vendor group pulls lazy-only framework modules, `Query` and the Markdown
-  // renderer, into the initial load); the bundler keeps what the shell draws with in the page's own chunks.
-  '/@effect/ui/',
-  '/@effect/ui-kit/',
-  '/xstate/',
-  '/@mcp-b/',
-  '/@w3c/webmcp-polyfill/',
-  '/webmcp-types/',
-  '/@modelcontextprotocol/',
-  '/zod/',
-  '/yjs/',
-  '/lib0/',
-  // The transcript's Mermaid fence owns the split Pele renderer.
-  '/pele/',
   // Effect's JSON Schema conversion: only a plugin's page command decodes its input with it, in the lazy action table.
   '/effect/dist/JsonSchema.js',
   '/effect/dist/SchemaRepresentation.js',
   '/effect/dist/internal/schema/fromJsonSchemaDocument.js',
   '/effect/dist/internal/schema/toJsonSchemaDocument.js',
-  // The invite sheet's QR code (`plugins/invites`' `uqr`, a browser island): its own lazy chunk, never vendor.
-  '/uqr/',
 ]
-const vendorModule = (id: string) => id.includes('/node_modules/') && !lazyOnly.some(path => id.includes(path))
+const vendorModule = (id: string) => vendorPackages.some(path => id.includes(path)) && !lazyEffect.some(path => id.includes(path))
 
 /** `<workspace package> > <dependency>` names a dependency apps/web itself does not list (Vite's nested form). */
 const pageDependencies = [
@@ -178,6 +170,10 @@ const pageDependencies = [
   '@maocode/docklayout > xstate/fsm',
   '@maocode/runs > xstate/persist',
   '@maocode/compositions > yaml',
+  // The whiteboard's editor chunk (`plugins/whiteboard/src/ui/canvas.ts`).
+  '@maocode/whiteboard > @excalidraw/excalidraw',
+  '@maocode/whiteboard > react',
+  '@maocode/whiteboard > react-dom/client',
   'yjs',
   'yumcss/css',
   'yumcss/preset',

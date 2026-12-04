@@ -577,6 +577,16 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * 4.1 kB smaller (427 818 → 423 699 B) but gzips 808 B larger: the growth is the library's own code, not a module that
  * moved into the page, so there is nothing to make lazy.
  */
+/*
+ * own title): 53 685 B gz measured. Effect's JSON Schema conversion stays out of the page (`vite-config.ts` lazyEffect).
+ * Initial 314 080 → 314 150 on 2026-12-05 for the whiteboard panel (owner round 19 item 11), measured with
+ * `node apps/web/src/bundle-size.ts` on this Mac: 313 745 → 314 107 B gz (entry 57 182 → 57 206). The panel, the
+ * Excalidraw editor, React and Excalidraw's stylesheet are lazy chunks; +473 B gz is Rolldown's shared runtime chunk
+ * gaining the CommonJS interop helpers React's CommonJS build needs, which every chunk shares, less 111 B elsewhere.
+ * Tried first, measured: the editor's CSS as a linked file instead of an import into the one atomic stylesheet, and
+ * `vendor` naming its two Effect packages instead of taking all of `node_modules` (`vite-config.ts`: the old test pulled
+ * the editor's 110 packages, 2.5 MB gz, into the page; the new one builds main byte-identical, 313 745).
+ */
 export const webBudgets = { entryGzipBytes: 59_130, initialGzipBytes: 316_380 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */

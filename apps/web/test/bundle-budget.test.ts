@@ -72,6 +72,14 @@ describe('web bundle budget', () => {
           [],
           'code loaded on first open is in the first load',
         )
+        // The whiteboard's Excalidraw editor and the React it needs are one chunk its Mount fetches on the first board opened.
+        assert.deepStrictEqual(
+          initialModules.filter(
+            id => /\/node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?(@excalidraw\/|react\/|react-dom\/)/u.test(id) || id.includes('/plugins/whiteboard/'),
+          ),
+          [],
+          'the whiteboard editor loads only when a board opens',
+        )
         // The Foldkit plugin UI host is gone (AGENTS.md, "Pre-release"): no chunk holds a Foldkit module.
         const foldkitModule = /\/node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?(?:@foldkit\/[^/]+|foldkit[^/]*)\//u
         assert.deepStrictEqual(

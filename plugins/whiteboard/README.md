@@ -28,6 +28,22 @@ production.
 Configuration: `plugins.builtin.whiteboard.config.maxSceneBytes` (default 900 KiB, upstream's limit), read when the
 plugin loads.
 
+## The panel
+
+**Whiteboards** in the new-tab launcher: the boards with their scope (thread, project or all threads), shape count and
+last edit; **New board** creates one in the focused thread; **Delete** asks first. Opening a board loads Excalidraw 0.18.1
+and React 18.3.1 (the versions dshfiles ships) as one lazy chunk with its own stylesheet, so the page carries neither;
+the drawing is fitted to the pane and autosaves 800 ms after the last edit at the revision it read. When someone else
+saved first, the bar says **Changed elsewhere** and **Load newer version** reopens the stored scene.
+
+| Desktop                                             | Phone                                             |
+| --------------------------------------------------- | ------------------------------------------------- |
+| ![Boards list](artifacts/wb-list-desktop.png)       | ![Boards list](artifacts/wb-list-phone.png)       |
+| ![An agent's board](artifacts/wb-board-desktop.png) | ![An agent's board](artifacts/wb-board-phone.png) |
+
+Excalidraw fetches its hand-drawn fonts from its default CDN (`esm.sh`) the first time a board opens; offline, text
+falls back to the system font.
+
 ## Deltas from upstream
 
 1. **Scope.** A board has a `project`, a `thread`, or both (upstream: one project root path). Without filters a caller
@@ -45,8 +61,10 @@ plugin loads.
 
 1. Mermaid conversion (`@excalidraw/mermaid-to-excalidraw` needs the browser DOM): agents draw with shapes.
 2. `xstate-diagram` (`machineToMermaid`): maocode's machines are XState v6; port it when a caller needs it.
-3. The project-preference page and its "Recently deleted" view: the web panel lists boards; deleted ones come back with
-   `whiteboard.restore`.
+3. The project-preference page and its "Recently deleted" view: the web panel lists live boards; deleted ones come back
+   with `whiteboard.restore`.
+4. "Keep mine" on a conflict (upstream overwrote the newer scene): the panel only offers the newer version.
+5. Serving Excalidraw's fonts from the installation (upstream served `dist/editor/fonts` from the Host).
 
 ## Tests
 

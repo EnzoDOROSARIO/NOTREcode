@@ -58,6 +58,40 @@
           "test": "exports SVG and PNG on the server"
         }
       ]
+    },
+    {
+      "id": "panel",
+      "title": "A Whiteboards panel with the Excalidraw editor, loaded on first open",
+      "summary": "The Whiteboards panel lists every board with its scope, shape count and last edit, creates one in the focused thread, and deletes after asking. Opening a board loads Excalidraw and React as their own chunk, fits the drawing to the pane (a phone's 390 px included), and autosaves 800 ms after the last edit at the revision it read; a concurrent edit shows Changed elsewhere with Load newer version. Two panels keep their own open board and half-typed title.",
+      "surfaces": ["web"],
+      "operations": ["whiteboard.list", "whiteboard.create", "whiteboard.read", "whiteboard.update", "whiteboard.remove"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/whiteboard/test/ui.effect.test.ts",
+          "test": "scene: lists boards with their scope, creates one and opens it, deletes after asking"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/whiteboard/test/ui.effect.test.ts",
+          "test": "scene: a conflict offers the newer version, and loading it remounts the canvas"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/whiteboard/test/ui.effect.test.ts",
+          "test": "scene: two panels keep their own open board and half-typed title"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/whiteboard/artifacts/wb-list-desktop.png",
+          "phone": "plugins/whiteboard/artifacts/wb-list-phone.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "plugins/whiteboard/artifacts/wb-board-desktop.png",
+          "phone": "plugins/whiteboard/artifacts/wb-board-phone.png"
+        }
+      ]
     }
   ]
 }
