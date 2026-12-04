@@ -30,6 +30,22 @@ export const whatsNewPanel = {
 } satisfies UiContribution
 
 /**
+ * One plugin in detail (owner r18 item 9; VS Code's extension editor, JetBrains' plugin page): its header and the tabs
+ * `plugins.info` and `plugins.anatomy` fill. A panel per plugin, opened from Settings › Plugins; two of them keep their
+ * own plugin and tab.
+ */
+export const pluginPanel = {
+  _tag: 'PanelKind',
+  plugin: 'plugin-manager',
+  id: 'plugin',
+  title: 'Plugin',
+  icon: 'install',
+  description: 'One plugin: what it is, its settings, what it adds, what it needs and what it may do.',
+  params: ['plugin'],
+  source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/plugin' },
+} satisfies UiContribution
+
+/**
  * Update maocode (owner round 9, dshfiles' Settings › Update DSH): the revisions the checkout maocode runs from is
  * behind, Check for updates and Update…, read through `installation.updates`.
  */

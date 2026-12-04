@@ -146,6 +146,15 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
             yield* seeText(page, '#plugin-notice', 'Removed greeter')
             yield* Effect.promise(() => page.locator('#plugin-list li[data-plugin="greeter"]').waitFor({ state: 'detached', timeout: 0 }))
+
+            // A plugin opens as a dock panel of its own (VS Code's extension editor), its tabs generated from its anatomy.
+            yield* Effect.promise(() => page.locator('#plugin-list li[data-plugin="inbox"] button[aria-label="inbox details"]').click())
+            yield* Effect.promise(() => page.locator('#plugin-open-panel').click())
+            yield* Effect.promise(() => page.keyboard.press('Escape'))
+            yield* seeAttached(page, '#plugin-panel[data-plugin="inbox"]')
+            yield* Effect.promise(() => page.locator('#plugin-panel [data-plugin-tab="contributions"]').click())
+            yield* seeText(page, '#plugin-panel [data-plugin-section="ui"]', 'thread.row.badges')
+            yield* shoot('06-plugin-panel')
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

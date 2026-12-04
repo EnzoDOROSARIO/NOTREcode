@@ -50,6 +50,7 @@ export const pluginIslands = {
   '@maocode/observability/ui/traces': () => import('@maocode/observability/ui/traces'),
   '@maocode/observability/ui/usage': () => import('@maocode/observability/ui/usage'),
   '@maocode/plugin-manager/ui/packs': () => import('@maocode/plugin-manager/ui/packs'),
+  '@maocode/plugin-manager/ui/plugin': () => import('@maocode/plugin-manager/ui/plugin'),
   '@maocode/plugin-manager/ui/update': () => import('@maocode/plugin-manager/ui/update'),
   '@maocode/plugin-manager/ui/update-chip': () => import('@maocode/plugin-manager/ui/update-chip'),
   '@maocode/plugin-manager/ui/whats-new': () => import('@maocode/plugin-manager/ui/whats-new'),

@@ -354,4 +354,16 @@ describe('Settings › Plugins on Effect UI', () => {
         .toExist()
     }),
   )
+
+  it.effect('scene: a plugin’s sheet opens it as a dock panel of its own', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
+      s.resolve(LoadPlugins, loaded([detail(greeterSchema, null)]))
+        .click(openedRow)
+        .expectExact(LoadPluginDetail.make({ id: 'greeter' }))
+        .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail: detail(greeterSchema, null) }))
+        .click(Locator.attr('id', 'plugin-open-panel'))
+        .emitted(PluginManagerEvents.OpenPanel({ kind: 'plugin', params: { plugin: 'greeter' } }))
+    }),
+  )
 })

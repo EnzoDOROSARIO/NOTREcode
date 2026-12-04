@@ -327,8 +327,8 @@
     {
       "id": "anatomy-and-impact",
       "title": "See what a plugin is made of and what turning it off does",
-      "summary": "plugins.anatomy lists the operations a plugin serves, its contributions to other plugins' operations by phase, the UI it adds, its CLI commands, TUI screens and settings, what it requires and who depends on it. plugins.impact previews turning it off: the plugins that go off with it, the ones that lose a feature and the UI that disappears.",
-      "surfaces": ["cli", "agent", "mcp"],
+      "summary": "plugins.anatomy lists the operations a plugin serves, its contributions to other plugins' operations by phase, the UI it adds, its CLI commands, TUI screens and settings, what it requires and who depends on it. plugins.impact previews turning it off: the plugins that go off with it, the ones that lose a feature and the UI that disappears. The web opens each plugin as a panel whose tabs (Overview, Settings, Contributions, Dependencies, Permissions) are generated from the same two reads.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
       "operations": ["plugins.anatomy", "plugins.impact"],
       "settings": [],
       "proof": [
@@ -345,6 +345,16 @@
         {
           "kind": "cli",
           "recording": "apps/cli/artifacts/plugins-anatomy-impact.txt"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/plugin-panel-ui.effect.test.ts",
+          "test": "two panels keep their own plugin and tab: switching one leaves the other where it was"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/plugins-desktop-06-plugin-panel.png",
+          "phone": "apps/web/artifacts/plugins-phone-06-plugin-panel.png"
         }
       ]
     }

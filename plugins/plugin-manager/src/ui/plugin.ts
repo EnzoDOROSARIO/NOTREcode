@@ -1,0 +1,279 @@
+import { Command, Component, UiSchema } from '@effect/ui'
+import { Html } from '@effect/ui/html'
+import { Button } from '@effect/ui-kit'
+import { css } from '@maocode/design/css'
+import { IslandEvents, IslandParams, type IslandModule } from '@maocode/web-plugin'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { settingsNote } from '@maocode/web-plugin/design'
+import { describeError } from '@maocode/web-plugin/errors'
+import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
+import { settingsCategoryTitles } from '@maocode/runtime-contracts/settings-category'
+import { Effect, Schema } from 'effect'
+import { PluginAnatomy, PluginDetail, pluginsAnatomy, pluginsInfo } from '../contracts.ts'
+
+/**
+ * One plugin as a dock panel (VS Code's extension editor, JetBrains' plugin details): a header with its name, version,
+ * area and status, and tabs for what it is made of. Each tab is generated from `plugins.info` and `plugins.anatomy`, never
+ * written by hand, and a tab with nothing to say is left out. Two panels of this kind keep their own plugin and tab
+ * (AGENTS.md, Writing plugins 7): the plugin is the panel's `plugin` param, the tab is the panel's own Model.
+ */
+
+export const PluginTab = Schema.Literals(['overview', 'settings', 'contributions', 'dependencies', 'permissions'])
+export type PluginTab = typeof PluginTab.Type
+
+export const PluginPanelMessage = UiSchema.TaggedEnum({
+  Loaded: { detail: PluginDetail, anatomy: PluginAnatomy },
+  Failed: { message: Schema.String },
+  Retried: {},
+  ChoseTab: { tab: PluginTab },
+  ClickedEditSettings: {},
+})
+export type PluginPanelMessage = typeof PluginPanelMessage.Type
+
+/** `plugins.info` and `plugins.anatomy` for the panel's plugin, read together. */
+export class LoadPlugin extends Command.Service<LoadPlugin>()('plugin-panel/LoadPlugin', {
+  args: {},
+  success: PluginPanelMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      const id = (yield* IslandParams)['plugin'] ?? ''
+      return () =>
+        id === ''
+          ? Effect.succeed(PluginPanelMessage.Failed({ message: 'This panel names no plugin: open it from Settings › Plugins.' }))
+          : Effect.all([client.invoke(pluginsInfo, { id }), client.invoke(pluginsAnatomy, { id })], { concurrency: 2 }).pipe(
+              Effect.match({
+                onSuccess: ([detail, anatomy]) => PluginPanelMessage.Loaded({ detail, anatomy }),
+                onFailure: error => PluginPanelMessage.Failed({ message: describeError(error) }),
+              }),
+            )
+    }),
+  )
+}
+
+const PluginPanelModel = Schema.Struct({
+  tab: PluginTab,
+  detail: Schema.NullOr(PluginDetail),
+  anatomy: Schema.NullOr(PluginAnatomy),
+  error: Schema.String,
+})
+type PluginPanelModel = typeof PluginPanelModel.Type
+
+const tabTitles = {
+  overview: 'Overview',
+  settings: 'Settings',
+  contributions: 'Contributions',
+  dependencies: 'Dependencies',
+  permissions: 'Permissions',
+} satisfies Record<PluginTab, string>
+
+/** The tabs with something to show, Overview always first (VS Code hides an extension's empty Feature Contributions). */
+const tabsOf = (detail: PluginDetail, anatomy: PluginAnatomy): ReadonlyArray<PluginTab> =>
+  PluginTab.literals.filter(tab => {
+    switch (tab) {
+      case 'overview':
+        return true
+      case 'settings':
+        return detail.configurable || anatomy.settings.length > 0
+      case 'contributions':
+        return anatomy.operations.length + anatomy.contributions.length + anatomy.ui.length + anatomy.cli.length + anatomy.tui.length > 0
+      case 'dependencies':
+        return anatomy.requires.length + anatomy.dependents.turnsOff.length + anatomy.dependents.degrades.length > 0
+      case 'permissions':
+        return detail.permissions.length + detail.calls.length > 0 || detail.placement !== 'local'
+    }
+  })
+
+const statusWords = { enabled: 'On', 'settings-only': 'Settings only', disabled: 'Off', failed: 'Failed', pending: 'Pending' } satisfies Record<
+  PluginDetail['status'],
+  string
+>
+
+const styles = {
+  facts: css.class({
+    display: 'grid',
+    gridTemplateColumns: 'max-content minmax(0, 1fr)',
+    columnGap: 2,
+    rowGap: 0.5,
+    margin: 0,
+    fontSize: 'sm',
+    '& dt': { color: 'fg-muted' },
+    '& dd': { margin: 0, overflowWrap: 'anywhere' },
+  }),
+  section: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0 }),
+  sectionTitle: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'semibold' }),
+  rows: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, margin: 0, padding: 0, listStyle: 'none', fontSize: 'sm', overflowWrap: 'anywhere' }),
+  mono: css.class({ fontFamily: 'mono', fontSize: 'xs' }),
+  muted: css.class({ color: 'fg-muted' }),
+  tabs: css.class({ overflowX: 'auto', maxWidth: '100%' }),
+  body: css.class({ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }),
+}
+
+const PluginPanelDef = Html.component({ name: 'PluginPanel', model: PluginPanelModel, message: PluginPanelMessage, events: IslandEvents })
+
+const listSection = PluginPanelDef.fragment(
+  (h, _model: PluginPanelModel, options: { readonly id: string; readonly title: string; readonly rows: ReadonlyArray<string>; readonly mono?: boolean }) =>
+    options.rows.length === 0
+      ? null
+      : h.section
+          .attr('data-plugin-section', options.id)
+          .class(styles.section)
+          .children(
+            h.h2.class(styles.sectionTitle).children(options.title),
+            h.ul.class(options.mono === true ? `${styles.rows} ${styles.mono}` : styles.rows).children(...options.rows.map(row => h.li.key(row).children(row))),
+          ),
+)
+
+const overviewView = PluginPanelDef.fragment((h, _model: PluginPanelModel, detail: PluginDetail, anatomy: PluginAnatomy) => {
+  const facts: ReadonlyArray<readonly [string, string]> = [
+    ['Status', statusWords[detail.status]],
+    ['Version', detail.version ?? '—'],
+    ['Source', detail.source],
+    ['Operations', String(anatomy.operations.length)],
+    ['UI', String(anatomy.ui.length)],
+  ]
+  return h.div
+    .class(styles.body)
+    .children(
+      detail.description === '' ? null : h.p.class(settingsNote).children(detail.description),
+      h.dl.class(styles.facts).children(...facts.flatMap(([term, value]) => [h.dt.children(term), h.dd.children(value)])),
+      ...detail.missing.map(requirement => PanelParts.error(h, { message: `Needs ${requirement.id}`, recovery: requirement.fix })),
+      ...detail.diagnostics.map(line => h.p.class(panelClasses.error).children(line)),
+    )
+})
+
+const settingsView = PluginPanelDef.fragment((h, model: PluginPanelModel, detail: PluginDetail, anatomy: PluginAnatomy) =>
+  h.div.class(styles.body).children(
+    listSection(h, model, { id: 'settings', title: 'Settings', rows: anatomy.settings, mono: true }),
+    detail.config === null
+      ? h.p.class(settingsNote).children('Runs with its defaults.')
+      : h.pre.class(styles.mono).children(JSON.stringify(detail.config, null, 2)),
+    Button(h, { props: { type: 'button' }, onPress: PluginPanelMessage.ClickedEditSettings() })
+      .attr('id', 'plugin-panel-edit-settings')
+      .class(buttonClasses.secondarySm)
+      .children('Edit in Settings'),
+  ),
+)
+
+const contributionsView = PluginPanelDef.fragment((h, model: PluginPanelModel, anatomy: PluginAnatomy) =>
+  h.div.class(styles.body).children(
+    listSection(h, model, { id: 'operations', title: 'Operations it serves', rows: anatomy.operations, mono: true }),
+    listSection(h, model, {
+      id: 'contributions',
+      title: "On other plugins' operations",
+      rows: anatomy.contributions.map(each => `${each.phase} · ${each.operation}`),
+      mono: true,
+    }),
+    listSection(h, model, {
+      id: 'ui',
+      title: 'UI',
+      rows: anatomy.ui.map(each => `${each.title} · ${each.kind}${each.slot === null ? '' : ` in ${each.slot}`}`),
+    }),
+    listSection(h, model, { id: 'cli', title: 'Commands', rows: anatomy.cli.map(each => `${each.command} — ${each.summary}`) }),
+    listSection(h, model, { id: 'tui', title: 'Terminal screens', rows: anatomy.tui.map(each => each.title) }),
+  ),
+)
+
+const dependenciesView = PluginPanelDef.fragment((h, model: PluginPanelModel, anatomy: PluginAnatomy) =>
+  h.div.class(styles.body).children(
+    listSection(h, model, {
+      id: 'requires',
+      title: 'Needs',
+      rows: anatomy.requires.map(
+        each => `${each.id}${each.range === null ? '' : ` ${each.range}`} · ${each.on ? 'on' : 'off'}${each.found === null ? '' : ` · ${each.found}`}`,
+      ),
+    }),
+    listSection(h, model, { id: 'turns-off', title: 'Turned off with it', rows: anatomy.dependents.turnsOff }),
+    listSection(h, model, { id: 'degrades', title: 'Loses a feature without it', rows: anatomy.dependents.degrades }),
+  ),
+)
+
+const permissionsView = PluginPanelDef.fragment((h, model: PluginPanelModel, detail: PluginDetail) =>
+  h.div
+    .class(styles.body)
+    .children(
+      listSection(h, model, { id: 'permissions', title: 'May use', rows: detail.permissions }),
+      listSection(h, model, { id: 'calls', title: 'Operations it may call', rows: detail.calls, mono: true }),
+      h.p.class(settingsNote).children(`Runs ${detail.placement}${detail.kind === 'builtin' ? ', in-process with maocode' : ''}.`),
+    ),
+)
+
+const tabView = PluginPanelDef.fragment((h, model: PluginPanelModel, detail: PluginDetail, anatomy: PluginAnatomy) => {
+  switch (model.tab) {
+    case 'overview':
+      return overviewView(h, model, detail, anatomy)
+    case 'settings':
+      return settingsView(h, model, detail, anatomy)
+    case 'contributions':
+      return contributionsView(h, model, anatomy)
+    case 'dependencies':
+      return dependenciesView(h, model, anatomy)
+    case 'permissions':
+      return permissionsView(h, model, detail)
+  }
+})
+
+export const PluginPanelNoDeps = PluginPanelDef.make({
+  init: $ => $.set({ tab: 'overview', detail: null, anatomy: null, error: '' }).run(LoadPlugin.make()),
+  update: {
+    Loaded: ($, { detail, anatomy }) => {
+      const tab = tabsOf(detail, anatomy).includes($.model.tab) ? $.model.tab : 'overview'
+      return $.evolve({ detail, anatomy, tab, error: '' }).emit(IslandEvents.TitleChanged({ title: detail.name }))
+    },
+    Failed: ($, { message }) => $.evolve({ error: message }),
+    Retried: $ => $.evolve({ error: '' }).run(LoadPlugin.make()),
+    ChoseTab: ($, { tab }) => $.evolve({ tab }),
+    ClickedEditSettings: $ =>
+      $.model.detail === null ? $ : $.emit(IslandEvents.RunCommand({ command: 'settings.section', input: { section: `config:${$.model.detail.id}` } })),
+  },
+  view: (h, model) => {
+    const detail = model.detail
+    const anatomy = model.anatomy
+    return h.section
+      .attr('id', 'plugin-panel')
+      .attr('data-panel-page', '')
+      .attr('data-plugin', detail?.id ?? '')
+      .attr('data-tab', model.tab)
+      .class(panelClasses.pageLane)
+      .children(
+        detail === null || anatomy === null
+          ? model.error === ''
+            ? PanelParts.loading(h, { label: 'Reading the plugin' })
+            : PanelParts.error(h, { message: model.error, id: 'plugin-panel-error', action: { label: 'Retry', onPress: PluginPanelMessage.Retried() } })
+          : h.div.class(styles.body).children(
+              PanelParts.header(h, {
+                title: detail.name,
+                subtitle: [
+                  detail.version ?? '',
+                  anatomy.area === null ? '' : settingsCategoryTitles[anatomy.area],
+                  statusWords[detail.status],
+                  detail.kind === 'builtin' ? '' : detail.kind,
+                ]
+                  .filter(part => part !== '')
+                  .join(' · '),
+              }),
+              h.div.class(styles.tabs).children(
+                PanelParts.segmented(h, {
+                  label: `${detail.name} details`,
+                  value: model.tab,
+                  options: tabsOf(detail, anatomy).map(tab => ({ value: tab, label: tabTitles[tab] })),
+                  onPick: value => PluginPanelMessage.ChoseTab({ tab: PluginTab.literals.find(tab => tab === value) ?? 'overview' }),
+                  marker: 'data-plugin-tab',
+                }),
+              ),
+              model.error === '' ? null : PanelParts.error(h, { message: model.error, id: 'plugin-panel-error' }),
+              tabView(h, model, detail, anatomy),
+            ),
+      )
+  },
+})
+
+/** What the panel tells the shell: its tab's title, and the Settings section to open. */
+export const PluginPanelEvents = IslandEvents
+
+export const PluginPanel = PluginPanelNoDeps.pipe(Component.provide([LoadPlugin.layer]))
+
+export default { component: PluginPanel, events: PluginPanelEvents } satisfies IslandModule

@@ -309,7 +309,10 @@ export const makeShellView = (options: ShellViewOptions) => {
             PluginManagerChild(h, {
               key: `plugin-manager:${model.pluginManager.installOpen}`,
               props: { openInstall: model.pluginManager.installOpen },
-              onEmit: () => ShellMessage.GotPluginManagerMessage({ message: PluginManagerMessage.InstallClosed() }),
+              onEmit: event =>
+                event._tag === 'OpenPanel'
+                  ? ShellMessage.GotIslandHostMessage({ message: IslandHostMessage.OpenPanel({ kind: event.kind, params: event.params }) })
+                  : ShellMessage.GotPluginManagerMessage({ message: PluginManagerMessage.InstallClosed() }),
             }),
           ),
         h.h3.class(styles.settingsSubhead).children('Plugin file versions'),

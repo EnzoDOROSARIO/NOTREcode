@@ -61,6 +61,8 @@ export const PluginManagerMessage = UiSchema.TaggedEnum({
   /** Serve the recorded version `to` of the open plugin's file again. */
   Revert: { to: Schema.Number },
   Closed: {},
+  /** Open the sheet's plugin as a dock panel of its own (VS Code's extension editor). */
+  OpenedAsPanel: { id: Schema.String },
   /** Text typed into the field at `path` of the config (a property, a list item, a record entry). */
   EditedAt: { path: Schema.Array(Schema.String), text: Schema.String },
   /** The field at `path` left or Enter pressed: its text becomes the value its Schema takes. */
@@ -98,8 +100,15 @@ export const PluginManagerMessage = UiSchema.TaggedEnum({
 })
 export type PluginManagerMessage = typeof PluginManagerMessage.Type
 
-/** What the island tells the page: the install form closed (cancelled, or finished by an install), so its request can go. */
-export const PluginManagerEvents = UiSchema.TaggedEnum({ InstallClosed: {} })
+/**
+ * What the island tells the page: the install form closed (cancelled, or finished by an install), so its request can go;
+ * or a plugin should open as its own panel.
+ */
+export const PluginManagerEvents = UiSchema.TaggedEnum({
+  InstallClosed: {},
+  /** Open one plugin as a dock panel of its own (the `plugin` panel kind the plugin manager contributes). */
+  OpenPanel: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.Json) },
+})
 export type PluginManagerEvents = typeof PluginManagerEvents.Type
 
 type PackTarget = { readonly name: string; readonly source: string; readonly update: boolean }
@@ -1371,14 +1380,20 @@ const sheetView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
     .class(styles.sheet)
     .attr('data-plugin', detail.id)
     .children(
-      h.div
-        .class(styles.sheetHead)
-        .children(
-          back,
-          h.span.class(dots[detail.status]),
-          h.h3.attr('id', 'plugin-sheet-title').class(styles.sheetTitle).children(detail.name),
-          h.span.class(styles.toolbar).children(switchView(h, model, detail)),
+      h.div.class(styles.sheetHead).children(
+        back,
+        h.span.class(dots[detail.status]),
+        h.h3.attr('id', 'plugin-sheet-title').class(styles.sheetTitle).children(detail.name),
+        h.span.class(styles.toolbar).children(
+          Button(h, { props: { type: 'button' }, onPress: PluginManagerMessage.OpenedAsPanel({ id: detail.id }) })
+            .attr('id', 'plugin-open-panel')
+            .attr('aria-label', `Open ${detail.name} in a panel`)
+            .attr('data-tip', 'Open in a panel')
+            .class(buttonClasses.icon)
+            .children(h.span.class(iconMasks.expand)),
+          switchView(h, model, detail),
         ),
+      ),
       detail.description === '' ? [] : h.p.class(settingsNote).children(detail.description),
       h.dl
         .class(styles.facts)
@@ -1481,6 +1496,7 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       return detail.kind === 'hot' ? next.run(LoadPluginVersions.make()) : next
     },
     LoadedVersions: ($, { entries }) => $.evolve({ versions: entries }),
+    OpenedAsPanel: ($, { id }) => $.emit(PluginManagerEvents.OpenPanel({ kind: 'plugin', params: { plugin: id } })),
     Closed: $ => {
       PageUrl.write({ plugin: null }, 'replace')
       return $.evolve({ selected: '', detail: null, pending: null, drafts: {}, fieldErrors: {} })
