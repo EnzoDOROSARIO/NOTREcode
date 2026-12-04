@@ -101,4 +101,29 @@ describe('budgets across two kernels on one SQLite file', () => {
     // Two kernels boot and migrate the same SQLite file: above the 10 s budget only on a loaded machine.
     20_000,
   )
+
+  // R13-L (the maocode lead's decision): a Retry on a refused run is just the next guarded call, and the definitions
+  // cache must not refuse it against a limit another process already raised, nor wait out the cache window.
+  it.live(
+    'a budget written by another process reaches the next guarded call, without a resume and inside the cache window',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-budgets-cross-' })
+        const filename = path.join(root, 'budgets.db')
+        const capped: Budget = { id: 'daily', scope: 'installation', metric: 'calls', window: 'day', limit: 1 }
+        const server = yield* kernelOn(filename, [], { cacheMillis: 3_600_000 })
+        yield* server.invoke(budgetsSet, { budget: capped, resume: false }).pipe(withInvocation(alice))
+        yield* server.invoke(usageRecord, oneCall)
+        assert.strictEqual((yield* Effect.flip(server.invoke(echo, { text: 'over' })))._tag, 'OperationDenied', 'the server cached the limit of 1')
+
+        // Raised beside the server: the server's next call, the retry, decides against the new limit.
+        const cli = yield* kernelOn(filename, [], { cacheMillis: 3_600_000 })
+        yield* cli.invoke(budgetsSet, { budget: { ...capped, limit: 10 }, resume: false }).pipe(withInvocation(alice))
+        assert.strictEqual(yield* server.invoke(echo, { text: 'the retry' }), 'the retry', 'the raised limit lets the retried call through')
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Two kernels boot and migrate the same SQLite file: above the 10 s budget only on a loaded machine.
+    20_000,
+  )
 })

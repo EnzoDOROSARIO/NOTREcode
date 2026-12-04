@@ -115,6 +115,7 @@ const RunIdRow = Schema.Struct({ run_id: Schema.String })
 const RemainingRow = Schema.Struct({ subject: Schema.String, remaining: Schema.Number })
 const SubjectRow = Schema.Struct({ subject: Schema.NullOr(Schema.String) })
 const SeqRow = Schema.Struct({ seq: Schema.Number })
+const RevisionRow = Schema.Struct({ seq: Schema.Number, definitions: Schema.String })
 
 const encodeBudget = Schema.encodeEffect(Schema.fromJsonString(Budget))
 
@@ -171,9 +172,19 @@ export const makeStore = Effect.gen(function* () {
           ([inserted]) => inserted?.seq ?? 0,
         ),
       ),
-    /** The newest spend fact's sequence number, from any process: a cached total is valid while this has not moved. */
-    lastSeq: query('read spend sequence')(
-      Effect.map(Effect.flatMap(sql`SELECT COALESCE(MAX(seq), 0) AS seq FROM budget_spend`, rows(SeqRow)), ([row]) => row?.seq ?? 0),
+    /**
+     * What any process last wrote, in one lookup: the newest spend fact's sequence number (a cached total is valid while it
+     * has not moved) and a fingerprint of the stored budgets (count and write times: a set or a remove moves it).
+     */
+    revision: query('read spend sequence')(
+      Effect.map(
+        Effect.flatMap(
+          sql`SELECT (SELECT COALESCE(MAX(seq), 0) FROM budget_spend) AS seq,
+            (SELECT COUNT(*) || ':' || COALESCE(SUM(updated_at), 0) FROM budget_definitions) AS definitions`,
+          rows(RevisionRow),
+        ),
+        ([row]) => row ?? { seq: 0, definitions: '' },
+      ),
     ),
     totals: (input: { readonly column: SpendColumn | null; readonly key: string | null; readonly from: number }) =>
       query('sum spend')(

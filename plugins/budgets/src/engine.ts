@@ -41,6 +41,8 @@ export interface Attribution {
 interface DefinitionsCache {
   loadedAt: number
   entries: ReadonlyArray<BudgetEntry>
+  /** The stored budgets' fingerprint when they were read (`store.revision`): another process's set or remove moves it. */
+  fingerprint: string
 }
 
 /** A model's price per million tokens, in the engine's own units. */
@@ -104,7 +106,7 @@ export const makeEngine = (options: EngineOptions) => {
   const totalsCache = new Map<string, { seq: number; totals: Totals }>()
   const quotas = new Map<string, ReadonlyArray<QuotaWindowLite>>()
   let quotasSeeded = false
-  let definitions: DefinitionsCache = { loadedAt: -Infinity, entries: [] }
+  let definitions: DefinitionsCache = { loadedAt: -Infinity, entries: [], fingerprint: '' }
   let prices: PricesCache = {
     loadedAt: -Infinity,
     byModel: new Map(),
@@ -113,17 +115,27 @@ export const makeEngine = (options: EngineOptions) => {
   const entries = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis
     if (now - definitions.loadedAt < options.cacheMillis) return definitions.entries
-    const stored = yield* store.definitions
+    const [stored, revision] = yield* Effect.all([store.definitions, store.revision])
     const storedIds = new Set(stored.map(budget => budget.id))
     const merged: ReadonlyArray<BudgetEntry> = [
       ...options.configured.filter(budget => !storedIds.has(budget.id)).map(budget => ({ budget, source: 'config' as const })),
       ...stored.map(budget => ({ budget, source: 'stored' as const })),
     ].toSorted((left, right) => left.budget.id.localeCompare(right.budget.id))
-    definitions = { loadedAt: now, entries: merged }
+    definitions = { loadedAt: now, entries: merged, fingerprint: revision.definitions }
     return merged
   })
   const invalidateDefinitions = Effect.sync(() => {
-    definitions = { loadedAt: -Infinity, entries: [] }
+    definitions = { loadedAt: -Infinity, entries: [], fingerprint: '' }
+  })
+  /**
+   * Read only on the way to a refusal, never on an allowed call: a budget another process set or removed since the
+   * definitions were cached (`mao budgets set` beside a server, then Retry) drops the cache, and the caller decides again.
+   */
+  const definitionsMoved = Effect.gen(function* () {
+    const latest = (yield* store.revision).definitions
+    if (latest === definitions.fingerprint) return false
+    yield* invalidateDefinitions
+    return true
   })
   const active = Effect.map(entries, all => all.filter(entry => entry.budget.enabled !== false).map(entry => entry.budget))
 
@@ -213,7 +225,7 @@ export const makeEngine = (options: EngineOptions) => {
     Effect.gen(function* () {
       // One primary-key lookup validates the cache against every writer (another process, a run pinned to an older
       // generation of this plugin); the sum is read again only when spend landed that this copy did not count.
-      const seq = yield* store.lastSeq
+      const seq = (yield* store.revision).seq
       const cacheKey = cacheKeyOf(input.budget, input.key, input.span)
       const cached = totalsCache.get(cacheKey)
       if (cached !== undefined && cached.seq === seq && input.budget.window !== 'rolling') return cached.totals
@@ -510,40 +522,50 @@ export const makeEngine = (options: EngineOptions) => {
       const invocation = yield* CurrentInvocation
       const thread = operationId === 'triggers.admit' ? threadOfAdmit(input) : undefined
       const attribution = yield* attribute({ invocation, thread })
-      const budgets = yield* active
+      let budgets = yield* active
       let verdict: Verdict = Verdict.allow
-      for (const budget of budgets) {
-        const key = keyFor(budget, attribution)
-        if (key === undefined) continue
-        const { spent, span } = yield* spentFor(budget, key)
-        const next = yield* estimate(budget, operationId, input)
-        const over = next > 0 ? spent + next > budget.limit : spent >= budget.limit
-        if (!over) continue
-        if (attribution.rootRun !== null && (yield* store.hasRunOverride({ budgetId: budget.id, rootRun: attribution.rootRun }))) continue
-        // A model call spends against every metric, including the two no estimate can size (a subscription's quota and a
-        // run tree's clock), so it spends the override. Starting a turn or a program spends nothing itself: it only
-        // checks that an override exists, and the model call it leads to spends it.
-        const spends = next > 0 || operationId === 'models.invoke'
-        if (spends ? yield* store.consumeOverride({ budgetId: budget.id, subject: key }) : yield* hasOverride(budget.id, key)) continue
-        const reason = `${describeSpend(budget, key, spent)}${next > 0 ? `; this call needs about ${next}${BudgetWindows.unit(budget)}` : ''}. ${recovery(budget)}`
-        const now = yield* Clock.currentTimeMillis
-        if (attribution.runId !== null && operationId !== 'triggers.admit')
-          yield* store.hold({ runId: attribution.runId, budgetId: budget.id, subject: key, mode: 'refused', reason, at: now })
-        if (yield* store.claimAlert({ budgetId: budget.id, subject: key, windowStart: span.bucket, level: 'refused', at: now }))
-          yield* notify({
-            budget,
-            key,
-            window: span.bucket,
-            level: 'refused',
-            percent: budget.limit === 0 ? 100 : Math.floor((spent * 100) / budget.limit),
-            title: `Budget ${budget.id} refused a call`,
-            body: `${operationId}: ${reason}`,
-            invocation,
-          })
-        verdict = budget.onExceed === 'ask' ? Verdict.ask(reason) : Verdict.deny(reason)
-        if (verdict._tag === 'Deny') return verdict
+      let reread = false
+      decide: for (;;) {
+        for (const budget of budgets) {
+          const key = keyFor(budget, attribution)
+          if (key === undefined) continue
+          const { spent, span } = yield* spentFor(budget, key)
+          const next = yield* estimate(budget, operationId, input)
+          const over = next > 0 ? spent + next > budget.limit : spent >= budget.limit
+          if (!over) continue
+          // Once per call, before an override is spent: decide again on budgets another process changed since.
+          if (!reread && (yield* definitionsMoved)) {
+            reread = true
+            budgets = yield* active
+            verdict = Verdict.allow
+            continue decide
+          }
+          if (attribution.rootRun !== null && (yield* store.hasRunOverride({ budgetId: budget.id, rootRun: attribution.rootRun }))) continue
+          // A model call spends against every metric, including the two no estimate can size (a subscription's quota and a
+          // run tree's clock), so it spends the override. Starting a turn or a program spends nothing itself: it only
+          // checks that an override exists, and the model call it leads to spends it.
+          const spends = next > 0 || operationId === 'models.invoke'
+          if (spends ? yield* store.consumeOverride({ budgetId: budget.id, subject: key }) : yield* hasOverride(budget.id, key)) continue
+          const reason = `${describeSpend(budget, key, spent)}${next > 0 ? `; this call needs about ${next}${BudgetWindows.unit(budget)}` : ''}. ${recovery(budget)}`
+          const now = yield* Clock.currentTimeMillis
+          if (attribution.runId !== null && operationId !== 'triggers.admit')
+            yield* store.hold({ runId: attribution.runId, budgetId: budget.id, subject: key, mode: 'refused', reason, at: now })
+          if (yield* store.claimAlert({ budgetId: budget.id, subject: key, windowStart: span.bucket, level: 'refused', at: now }))
+            yield* notify({
+              budget,
+              key,
+              window: span.bucket,
+              level: 'refused',
+              percent: budget.limit === 0 ? 100 : Math.floor((spent * 100) / budget.limit),
+              title: `Budget ${budget.id} refused a call`,
+              body: `${operationId}: ${reason}`,
+              invocation,
+            })
+          verdict = budget.onExceed === 'ask' ? Verdict.ask(reason) : Verdict.deny(reason)
+          if (verdict._tag === 'Deny') return verdict
+        }
+        return verdict
       }
-      return verdict
     }).pipe(
       Effect.withSpan('budgets admit', { attributes: { operation: operationId } }),
       // Fail closed: an unknown spend must not let a paid call through.
