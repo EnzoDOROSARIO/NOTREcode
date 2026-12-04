@@ -77,14 +77,14 @@ const paletteWith = (page: Page, row: { readonly query: string; readonly value: 
     return selector
   })
 
-/** Starts a thread in `folder` from the visible composer's folder chip, saying `text`, and waits for `answer`. */
+/** Starts a thread in `folder` from the visible new-thread page's folder chip (the start bar under the composer), saying `text`, and waits for `answer`. */
 const startThread = (page: Page, options: { readonly folder: string; readonly text: string; readonly answer: string }) =>
   Effect.gen(function* () {
-    const chip = page.locator(`${visiblePanel} #composer-card [data-project-chip]`).first()
+    const chip = page.locator(`${visiblePanel} [data-project-chip]`).first()
     yield* Effect.promise(() => chip.waitFor({ state: 'visible', timeout: 30_000 }))
     yield* Effect.promise(() => chip.click())
     yield* Effect.promise(() => page.locator(`[data-folder-option="pick:${options.folder}"]`).click())
-    yield* seeVisible(page, `${visiblePanel} #composer-card [data-project-chip="${options.folder}"]`, 10_000)
+    yield* seeVisible(page, `${visiblePanel} [data-project-chip="${options.folder}"]`, 10_000)
     const draft = page.locator(`${visiblePanel} #message-draft`).first()
     yield* Effect.promise(() => draft.fill(options.text))
     yield* Effect.promise(() => draft.press('Enter'))
@@ -159,7 +159,8 @@ describe('the VCS graph follows the focused thread unless a repository is picked
           assert.match(carried, new RegExp(`^p\\d+:${gamma.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}$`, 'u'))
           yield* session.paths.shoot(page, 'vcs-r13/desktop-06-picked-sticks.png')
 
-          // A reload keeps it.
+          // A reload keeps it, once the layout holding the graph's tab is stored (a reload before that boots the stored one).
+          yield* seeAttached(page, '[data-wb-root][data-wb-saved="true"]')
           yield* Effect.promise(() => page.reload())
           yield* seeAttached(page, '#connection[data-status="connected"]')
           yield* Effect.promise(() => tab(page, 'VCS graph').click())
