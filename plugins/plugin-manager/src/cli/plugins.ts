@@ -485,6 +485,7 @@ const toggle = (options: {
         Effect.gen(function* () {
           yield* out.line(`${options.enabled ? 'enabled' : 'disabled'} ${result.id}${options.project ? ' for this project' : ''}`)
           yield* describeChanges(result.files, result.generation)
+          for (const followUp of result.followUps ?? []) yield* out.line(`${followUp.message} Next: ${followUp.next}`)
           if (options.project) yield* projectTrustHint(caller.remote)
         }),
       )

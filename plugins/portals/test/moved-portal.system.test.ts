@@ -16,7 +16,7 @@ import {
   processesShutdown,
   processesStart,
 } from '@maocode/processes/contracts'
-import { processesPlugin } from '@maocode/processes'
+import { processesPlugin, processesSupervisorPlugin } from '@maocode/processes'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { threadsPlugin } from '@maocode/threads'
 import { threadsCreate } from '@maocode/threads/contracts'
@@ -217,6 +217,7 @@ const scenario = (
             threadsPlugin,
             makeMembersPlugin({ owners: [alice.participant.id] }),
             processesPlugin({ home }),
+            processesSupervisorPlugin({ home }),
             portalsPlugin({
               owner: alice.participant,
               gateway: { bindHost: '127.0.0.1', urlHost: '127.0.0.1' },

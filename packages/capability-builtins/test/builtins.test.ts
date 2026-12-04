@@ -27,6 +27,7 @@ const declarationOrder = [
   'workspace',
   'checkpoints',
   'processes',
+  'processes-supervisor',
   'code-intel',
   'agent-loop',
   'codemode',

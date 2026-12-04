@@ -1,12 +1,10 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
 import { definePlugin, KernelHandle } from '@maocode/kernel'
-import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Config, Effect, Option, Path, Schema } from 'effect'
 import { makeAttention, pollAttention } from './attention.ts'
 import { processOperations } from './contracts.ts'
-import { processLeftovers } from './leftovers.ts'
 import { processContributions } from './processes.ts'
 import { makeSupervisorClient, type SupervisorClientOptions } from './supervisor/client.ts'
-import { makeOwners } from '@maocode/leftovers'
 import { portsChip, processesPanel, processRowsItem } from './ui-metadata.ts'
 
 const processUi = contributeUi({ plugin: 'processes', entries: [processesPanel, portsChip, processRowsItem] })
@@ -65,6 +63,8 @@ const resolveHome = (configured: string | undefined) =>
  * Operations are contributed, so the CLI, the web UI and agents reach the same `processes.*` operations.
  */
 export const processesPlugin = (options: ProcessesOptions = {}) =>
+  // `processes.shutdown` and the `process` leftovers kind live in `processesSupervisorPlugin`, which stays loaded while
+  // this one is disabled: the supervisor and what it runs outlive this plugin on purpose.
   definePlugin({
     id: 'processes',
     version: '0.1.0',
@@ -74,8 +74,6 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
       const path = yield* Path.Path
       // Where a declared process's scratch lives: beside the supervisor state, so a restart finds the same declarations.
       const scratchDirectory = path.join(home, 'processes', 'scratch')
-      // The ownership ledger the process kind reads for each record's owner (processes.start writes it).
-      const owners = makeOwners({ fs: yield* FileSystem.FileSystem, path, home })
       const client = yield* makeSupervisorClient({
         home,
         requestTimeoutMs: options.requestTimeoutMs,
@@ -85,19 +83,10 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
       // Attach on boot when a supervisor already runs (a restart or a hot reload); never spawn here, so loading the
       // plugin in a kernel that does no process work costs one file read and no process.
       yield* client.attach.pipe(Effect.ignore)
-      // Its leftover kind: contributed only when the leftovers plugin is in the generation too.
       if (options.terminalNotifications === false)
-        return [
-          ...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, scratchDirectory })),
-          ...processLeftovers({ owners }),
-          processUi,
-        ]
+        return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, scratchDirectory })), processUi]
       const attention = yield* makeAttention({ home })
       yield* Effect.forkScoped(pollAttention({ attention, handle: yield* KernelHandle, every: options.notifyPollMs ?? 1_000 }))
-      return [
-        ...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention, scratchDirectory })),
-        ...processLeftovers({ owners }),
-        processUi,
-      ]
+      return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention, scratchDirectory })), processUi]
     }),
   })

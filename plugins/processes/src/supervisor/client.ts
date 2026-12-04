@@ -30,6 +30,8 @@ export interface SupervisorClient {
   readonly spawnable: boolean
   /** Answers only when a supervisor already runs for this home: the boot-time reattach, which never spawns. */
   readonly attach: Effect.Effect<boolean>
+  /** How many processes a live supervisor runs for this home, `0` when none answers: never spawns one to ask. */
+  readonly running: Effect.Effect<number>
   /** Stops every process and the supervisor, and answers only once the supervisor itself is gone. */
   readonly shutdown: (timeoutMs?: number) => Effect.Effect<{ readonly stopped: ReadonlyArray<string> }, ProcessesFailure>
   readonly call: <A>(options: {
@@ -261,6 +263,11 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
         if (registration === undefined || registration.protocol !== supervisorProtocol) return false
         return yield* answered(750)
       }).pipe(Effect.orElseSucceed(() => false)),
+      running: Effect.gen(function* () {
+        const registration = yield* control.registration
+        if (registration === undefined || registration.protocol !== supervisorProtocol) return 0
+        return (yield* control.ping(750))?.running ?? 0
+      }).pipe(Effect.orElseSucceed(() => 0)),
       shutdown,
       call,
     } satisfies SupervisorClient

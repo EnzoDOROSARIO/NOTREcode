@@ -8,7 +8,6 @@ import {
   processesList,
   processesLogs,
   processesRestart,
-  processesShutdown,
   processesStart,
   processesStop,
   type ProcessLogEvent,
@@ -275,20 +274,6 @@ export const processContributions = ({ client, followPollMs, attention, scratchD
             input: { name: input.name, timeoutMs: input.timeoutMs ?? defaultStopGraceMs },
             output: Process,
             timeoutMs: startTimeoutMs,
-          }),
-      }),
-
-      contribute(processesShutdown).impl({
-        name: 'supervisor',
-        strength: 'default',
-        run: () =>
-          Effect.gen(function* () {
-            // Every process leaves with the supervisor, so every attention entry goes too.
-            const listed = yield* client
-              .call({ op: 'list', input: {}, output: Schema.Array(Process) })
-              .pipe(Effect.orElseSucceed((): ReadonlyArray<Process> => []))
-            yield* Effect.forEach(listed, each => (attention === undefined ? Effect.void : attention.forget(each.name)), { discard: true })
-            return yield* client.shutdown(startTimeoutMs)
           }),
       }),
     ]

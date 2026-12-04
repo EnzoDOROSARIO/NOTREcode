@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { type InvokeError, type KernelShape, makeKernel } from '@maocode/kernel'
 import { Duration, Effect, FileSystem, Path, Schedule } from 'effect'
 import { processesLogs, processesShutdown, type ProcessesError as ProcessesFailure } from '../src/contracts.ts'
-import { processesPlugin } from '../src/index.ts'
+import { processesPlugin, processesSupervisorPlugin } from '../src/index.ts'
 
 /** A fresh installation home per test: the supervisor, its database and its logs all live under it. */
 export const installation = Effect.gen(function* () {
@@ -12,8 +12,9 @@ export const installation = Effect.gen(function* () {
   return { home, fs, path }
 }).pipe(Effect.provide(NodeServices.layer))
 
-/** A kernel that loads the plugin against `home`, as a harness entry point would. */
-export const kernelWith = (home: string) => makeKernel([processesPlugin({ home })]).pipe(Effect.provide(NodeServices.layer))
+/** A kernel that loads the plugin and its supervisor's own (which owns shutdown) against `home`, as a harness entry point would. */
+export const kernelWith = (home: string) =>
+  makeKernel([processesPlugin({ home }), processesSupervisorPlugin({ home })]).pipe(Effect.provide(NodeServices.layer))
 
 /** Stops every process and the supervisor; used as test cleanup whether the body passed or not. */
 export const shutdown = (kernel: KernelShape) => kernel.invoke(processesShutdown, { confirm: true }).pipe(Effect.ignore)

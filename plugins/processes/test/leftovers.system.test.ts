@@ -7,7 +7,7 @@ import { leftoversList, leftoversRemove } from '@maocode/leftovers/contracts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, Ref, Schedule, Schema } from 'effect'
 import { processesList, processesStart } from '../src/contracts.ts'
-import { processesPlugin } from '../src/index.ts'
+import { processesPlugin, processesSupervisorPlugin } from '../src/index.ts'
 import { installation, nodeCommand, script, shutdown } from './harness.ts'
 
 const Lock = Schema.Struct({ pid: Schema.Number, startedAt: Schema.Number })
@@ -21,7 +21,9 @@ const LedgerRecord = Schema.Struct({
 
 /** The plugin under test plus the leftovers kind it contributes, on one home. */
 const kernelWith = (home: string) =>
-  makeKernel([processesPlugin({ home }), leftoversPlugin({ kinds: ['process'], home })]).pipe(Effect.provide(NodeServices.layer))
+  makeKernel([processesPlugin({ home }), processesSupervisorPlugin({ home }), leftoversPlugin({ kinds: ['process'], home })]).pipe(
+    Effect.provide(NodeServices.layer),
+  )
 
 /** Reads until `done` accepts the value, or the attempt budget runs out; the last read is always returned. */
 const waitUntil = <A, E, R>(read: Effect.Effect<A, E, R>, done: (value: A) => boolean, timeoutMs = 15_000): Effect.Effect<A, E, R> =>

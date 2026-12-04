@@ -431,9 +431,11 @@ export const processOperations = [
   processesFollow,
   processesStop,
   processesRestart,
-  processesShutdown,
   processesScratchDeclare,
   processesScratchPark,
   processesScratchRestore,
   processesScratchList,
 ] as const
+
+/** What the `processes-supervisor` plugin owns, so the supervisor can be stopped while the `processes` plugin is disabled. */
+export const supervisorOperations = [processesShutdown] as const

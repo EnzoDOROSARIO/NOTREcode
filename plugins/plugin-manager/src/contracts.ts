@@ -191,10 +191,15 @@ export type GenerationChange = typeof GenerationChange.Type
 export const FileChange = Schema.Struct({ file: Schema.String, change: Schema.String })
 export type FileChange = typeof FileChange.Type
 
+/** What a change leaves behind that the user may want to act on, from the plugin that knows: a message and one command. */
+const ChangeFollowUp = Schema.Struct({ plugin: Schema.String, message: Schema.String, next: Schema.String })
+
 export const ChangeResult = Schema.Struct({
   id: Schema.String,
   files: Schema.Array(FileChange),
   generation: GenerationChange,
+  /** Added by other plugins' `finalize` on the change, e.g. the processes that keep running once `processes` is disabled. */
+  followUps: Schema.optionalKey(Schema.Array(ChangeFollowUp)),
 })
 
 export const ConfigIssue = Schema.Struct({ path: Schema.String, message: Schema.String })

@@ -325,6 +325,34 @@ const processesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     },
   })
 
+const ProcessesSupervisorConfig = Schema.Struct({
+  requestTimeoutMs: ProcessesConfig.fields.requestTimeoutMs,
+  spawnTimeoutMs: ProcessesConfig.fields.spawnTimeoutMs,
+})
+
+/** Stays loaded while `processes` is disabled, so the supervisor and what it runs can still be listed and stopped. */
+const processesSupervisorEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
+  builtin({
+    id: 'processes-supervisor',
+    description: 'Stops the processes supervisor (processes.shutdown) and lists its orphaned processes, also while processes is disabled.',
+    enabledByDefault: options.enabled.has('processes'),
+    config: ProcessesSupervisorConfig,
+    load: async config => {
+      const { processesSupervisorPlugin } = await import('@maocode/processes')
+      const { supervisorOperations } = await import('@maocode/processes/contracts')
+      const plugin = definePlugin({
+        id: 'processes-supervisor',
+        version: '0.1.0',
+        operations: supervisorOperations,
+        setup: Effect.gen(function* () {
+          const runtimeConfig = yield* RuntimeConfig
+          return yield* processesSupervisorPlugin({ ...config, home: runtimeConfig.home }).setup
+        }),
+      })
+      return [withSetupServices<RuntimeConfig, PlatformServices>(plugin, options.platform)]
+    },
+  })
+
 const codeIntelEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   builtin({
     id: 'code-intel',
@@ -593,6 +621,7 @@ export const capabilityBuiltins = (options: CapabilityBuiltinsOptions): Readonly
   workspaceEntry(options),
   checkpointsEntry(options),
   processesEntry(options),
+  processesSupervisorEntry(options),
   codeIntelEntry(options),
   agentLoopEntry(options),
   codemodeEntry(options),
