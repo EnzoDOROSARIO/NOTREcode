@@ -18,12 +18,13 @@ const facts = (seed: Partial<SettingsSectionsFacts> = {}): SettingsSectionsFacts
   groups: [
     {
       title: 'General',
+      category: 'general',
       sections: [
         { value: 'general', label: 'General', icon: 'i-settings', index: 0 },
         { value: 'profile', label: 'Profile', icon: 'i-users', index: 1 },
       ],
     },
-    { title: 'Data', sections: [{ value: 'usage', label: 'Usage', icon: 'i-clock', index: 2 }] },
+    { title: 'Data', category: 'data', sections: [{ value: 'usage', label: 'Usage', icon: 'i-clock', index: 2 }] },
   ],
   counts: { all: 3, harness: 2, plugins: 1 },
   origin: 'all',

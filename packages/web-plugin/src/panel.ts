@@ -111,11 +111,12 @@ const pageBase = {
   maxWidth: '1200px',
   minWidth: 0,
   marginInline: 'auto',
-  paddingBlock: 3,
+  paddingTop: 2,
+  paddingBottom: 3,
   paddingInline: 3,
   color: 'fg',
-  phone: { paddingBlock: 2, paddingInline: 1.5, gap: 2 },
-  paneNarrow: { paddingBlock: 2, paddingInline: 1.5, gap: 2 },
+  paneNarrow: { paddingTop: 1, paddingBottom: 2, paddingInline: 1.5, gap: 2 },
+  phone: { paddingTop: 1, paddingBottom: 2, paddingInline: 1.5, gap: 2 },
 } as const
 
 export const panelClasses = {
@@ -124,7 +125,24 @@ export const panelClasses = {
   /** The page of a list of rows: the 880 px lane, so a status never sits a screen away from its name. */
   pageLane: css.class(pageBase, { maxWidth: '880px' }),
   /** Title block at the start, the panel's actions at the end; on a phone the actions wrap under the title. */
-  header: css.class({ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap', minWidth: 0 }),
+  // It stays at the pane's top while the content scrolls under it (owner round 13 item 10): part of the page's inset
+  // above it is its own padding, so a stuck title keeps a gap to the pane's edge.
+  header: css.class({
+    position: 'sticky',
+    top: 0,
+    zIndex: 1,
+    display: 'flex',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 2,
+    flexWrap: 'wrap',
+    minWidth: 0,
+    paddingTop: 1,
+    paddingBottom: 1,
+    backgroundColor: 'bg',
+    // A side dock paints the sidebar's surface, so a header stuck there wears it too.
+    '[data-wb-dock] &': { backgroundColor: 'bg-sidebar' },
+  }),
   heading: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0, flex: '1 1 320px' }),
   titleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }),
   title: css.class({ margin: 0, fontSize: 'xl', fontWeight: 'semibold', lineHeight: 'snug', letterSpacing: 'display', color: 'fg', overflowWrap: 'anywhere' }),

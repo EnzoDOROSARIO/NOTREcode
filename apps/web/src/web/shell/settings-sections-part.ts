@@ -149,7 +149,7 @@ const shellSections: ReadonlyArray<SettingsSection> = [
     plugin: 'web',
     icon: iconMasks.settings,
     keywords: 'all settings theme export import share',
-    description: 'Every setting of maocode and its plugins, with export and import.',
+    description: 'Preferences for maocode, your models and your plugins.',
   },
   {
     value: 'plugins',
@@ -269,12 +269,29 @@ const styles = {
     width: '100%',
     maxWidth: '880px',
     marginInline: 'auto',
-    paddingBlock: 3,
+    paddingTop: 1.5,
+    paddingBottom: 3,
     paddingInline: 4,
-    wide: { paneNarrow: { paddingBlock: 1.5, paddingInline: 1.5, gap: 2 } },
-    phone: { paddingBlock: 1.5, paddingInline: 2, gap: 2 },
+    wide: { paneNarrow: { paddingTop: 0, paddingBottom: 1.5, paddingInline: 1.5, gap: 2 } },
+    phone: { paddingTop: 0, paddingBottom: 1.5, paddingInline: 2, gap: 2 },
   }),
-  head: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
+  // The section's head stays put while its settings scroll under it (owner round 13 item 10, DSH's settings page): the
+  // page's own surface behind it and a quiet rule once content passes beneath.
+  head: css.class({
+    position: 'sticky',
+    top: 0,
+    zIndex: 1,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    paddingTop: 1.5,
+    paddingBottom: 1.5,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    backgroundColor: 'bg',
+    '[data-wb-dock] &': { backgroundColor: 'bg-sidebar' },
+  }),
   titleRow: css.class({ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }),
   headIcon: css.class({ flex: 'none', width: '20px', height: '20px', color: 'accent' }),
   title: css.class({
@@ -397,6 +414,7 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
   settingsSectionsFacts.publish({
     groups: grouped.map(group => ({
       title: group.title,
+      category: group.category,
       sections: group.sections.map(section => ({ value: section.value, label: section.label, icon: section.icon, index: flat.indexOf(section) })),
     })),
     counts: SettingsGroups.counts(matching),

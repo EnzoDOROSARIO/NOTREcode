@@ -50,17 +50,16 @@ const targetIndex = (length: number, index: number, key: string): number => {
 }
 
 const styles = {
-  // The column scrolls itself, never the page around it.
+  // The All / maocode / Plugins switch stays at the column's top; only the sections under it scroll (owner round 13).
   nav: css.class({
     display: 'flex',
     flexDirection: 'column',
     gap: 1.5,
     flex: '1 1 auto',
     minHeight: 0,
-    overflowY: 'auto',
-    overscrollBehavior: 'contain',
-    phone: { paddingBottom: 2 },
+    overflow: 'hidden',
   }),
+  scroll: css.class({ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', phone: { paddingBottom: 2 } }),
   // DSH's All 47 / DSH 9 / Plugins 38: a segmented switch, the pressed segment raised on the track.
   origins: css.class({
     display: 'flex',
@@ -92,30 +91,33 @@ const styles = {
   }),
   // `fg-muted`: the subtle tone reads 4.2:1 on the pressed segment's fill, under the 4.5:1 the redesign test holds.
   originCount: css.class({ color: 'fg-muted', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
-  empty: css.class({ margin: 0, paddingInline: 1, color: 'fg-subtle', fontSize: 'sm' }),
+  empty: css.class({ margin: 0, paddingInline: 1.5, color: 'fg-subtle', fontSize: 'sm' }),
+  // DSH's settings column: 16 px above each heading, 2 px between its rows.
   tablist: css.class({ display: 'flex', flexDirection: 'column', gap: 2 }),
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25 }),
-  groupTitle: css.class({ margin: 0, paddingInline: 1, paddingBottom: 0.5, color: 'fg-muted', fontSize: 'sm', fontWeight: 'medium' }),
+  groupTitle: css.class({ margin: 0, paddingInline: 1.5, paddingBottom: 0.5, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
+  // A 32 px row, its words at the small size, 8 px between the glyph and the words (DSH's `navCell`).
   section: css.class({
     display: 'flex',
     alignItems: 'center',
-    gap: 1.25,
+    gap: 1,
     width: '100%',
     minHeight: '32px',
-    paddingInline: 1,
+    paddingLeft: 1.5,
+    paddingRight: 1,
     borderWidth: 0,
     borderRadius: 'md',
     backgroundColor: 'transparent',
     color: 'fg',
     font: 'inherit',
-    fontSize: 'md',
+    fontSize: 'sm',
     textAlign: 'left',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
     '&[aria-selected="true"]': { backgroundColor: 'bg-active', fontWeight: 'medium' },
-    phone: { minHeight: '44px', fontSize: 'base' },
+    phone: { minHeight: '44px', fontSize: 'md' },
   }),
-  rowIcon: css.class({ flex: 'none', width: '16px', height: '16px', color: 'fg-muted' }),
+  rowIcon: css.class({ flex: 'none', width: '16px', height: '16px' }),
   rowLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   phoneHead: css.class({ display: 'flex', flex: '0 0 auto', alignItems: 'center', gap: 1 }),
   back: css.class({
@@ -137,6 +139,18 @@ const styles = {
   backIcon: css.class({ transform: 'rotate(180deg)' }),
   phoneTitle: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 'md', fontWeight: 'semibold' }),
 }
+
+/**
+ * Each heading's identity tone on its rows' glyphs (DSH's settings column: one tone per group, never a state colour), from
+ * the six identity slots the Agents directory uses.
+ */
+const toneOf = {
+  general: css.class({ color: 'agent-1' }),
+  models: css.class({ color: 'agent-4' }),
+  data: css.class({ color: 'agent-6' }),
+  advanced: css.class({ color: 'agent-3' }),
+  plugins: css.class({ color: 'agent-2' }),
+} satisfies Record<SettingsSectionsFacts['groups'][number]['category'], string>
 
 const SettingsSectionsDef = Html.component({
   name: 'SettingsSections',
@@ -202,6 +216,7 @@ export const SettingsSections = SettingsSectionsDef.make({
             .class(styles.empty)
             .children(facts.modified && facts.query.trim() === '' ? 'Nothing differs from the defaults.' : 'No section matches.')
         : null,
+      h.div.key('settings-sections-scroll').class(styles.scroll).children(
       h.div
         .attr('role', 'tablist')
         .attr('aria-label', 'Settings sections')
@@ -241,13 +256,14 @@ export const SettingsSections = SettingsSectionsDef.make({
                       { preventDefault: true },
                     )
                     .children(
-                      h.span.class(classes(section.icon, styles.rowIcon)).attr('aria-hidden', 'true'),
+                      h.span.class(classes(section.icon, styles.rowIcon, toneOf[group.category])).attr('aria-hidden', 'true'),
                       h.span.class(styles.rowLabel).children(section.label),
                     )
                 }),
               ),
           ),
         ),
+      ),
     )
   },
 })

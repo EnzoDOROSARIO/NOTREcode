@@ -11,6 +11,8 @@ export const SettingsSectionsFacts = Schema.Struct({
   groups: Schema.Array(
     Schema.Struct({
       title: Schema.String,
+      /** The heading's category: its rows' icons take the category's tone (DSH's settings column). */
+      category: Schema.Literals(['general', 'models', 'data', 'advanced', 'plugins']),
       sections: Schema.Array(Schema.Struct({ value: Schema.String, label: Schema.String, icon: Schema.String, index: Schema.Number })),
     }),
   ),

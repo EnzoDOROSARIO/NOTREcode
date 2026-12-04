@@ -45,6 +45,7 @@ export interface SettingsIndex {
 
 interface SettingsSectionGroup {
   readonly title: string
+  readonly category: SettingsCategory
   readonly sections: ReadonlyArray<SettingsSection>
 }
 
@@ -142,7 +143,7 @@ const counts = (sections: ReadonlyArray<SettingsSection>) => ({
 const group = (sections: ReadonlyArray<SettingsSection>): ReadonlyArray<SettingsSectionGroup> =>
   categoryOrder.flatMap(category => {
     const grouped = sections.filter(section => section.category === category)
-    return grouped.length === 0 ? [] : [{ title: categoryTitles[category], sections: grouped }]
+    return grouped.length === 0 ? [] : [{ title: categoryTitles[category], category, sections: grouped }]
   })
 
 /** A search or the Modified filter is on: the page shows the matching settings rather than one section. */
