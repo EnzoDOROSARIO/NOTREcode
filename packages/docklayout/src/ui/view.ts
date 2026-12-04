@@ -338,14 +338,17 @@ const styles = {
     borderBottomColor: 'border',
     backgroundColor: 'bg-sidebar',
   }),
-  switchList: css.class({ display: 'flex', flex: '1 1 auto', gap: 0.5, minWidth: 0, overflowX: 'auto', scrollbarWidth: 'none' }),
+  // One 44 px row: a tab that does not fit wraps to a second row the strip clips, so no tab is ever cut in half.
+  switchList: css.class({ display: 'flex', flexWrap: 'wrap', flex: '1 1 auto', gap: 0.5, minWidth: 0, height: '44px', overflow: 'hidden' }),
   switchItem: css.class({
     display: 'flex',
     alignItems: 'center',
     flex: '0 0 auto',
     borderRadius: 'md',
     // The shown tab gives way first, down to a readable width: its name ends in an ellipsis before the strip scrolls.
-    '&[data-selected="true"]': { backgroundColor: 'bg', boxShadow: 'raised', flexShrink: 1, minWidth: '120px' },
+    // It leaves one icon tab's room beside it, so a crowded strip still shows a neighbour rather than only itself.
+    '&[data-selected="true"]': { backgroundColor: 'bg', boxShadow: 'raised', flexShrink: 1, minWidth: '120px', maxWidth: 'calc(100% - 48px)' },
+    '&[data-before="true"]': { order: 1 },
   }),
   switch: css.class({
     display: 'flex',
@@ -1868,6 +1871,10 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const panelIds = panels.map(panel => panel.id)
       const current = Layouts.activePanel(model.layout) ?? panels[0]
       const lead = inputs.phoneLead?.(current) ?? null
+      const shownAt = Math.max(
+        0,
+        panels.findIndex(panel => panel.id === current?.id),
+      )
       return h.section
         .class(styles.root)
         .attr('data-wb-root', '')
@@ -1890,6 +1897,10 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                       .class(styles.switchList)
                       .attr('aria-label', 'Open panels')
                       .children(
+                        // The strip holds whole tabs only: one that does not fit wraps out of view (More panels lists it),
+                        // never a sliver at either edge (owner round 13, R13-N item 3). It is drawn from the shown panel
+                        // round (`data-before` sends the earlier ones after it), so the tab right of it is the one
+                        // ArrowRight shows; the document keeps the layout's order, so no node moves under the focus.
                         panels.map(panel => {
                           const title = titleOf(panel)
                           const shown = current?.id === panel.id
@@ -1898,6 +1909,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
                             .key(panel.id)
                             .class(styles.switchItem)
                             .attr('data-selected', String(shown))
+                            .attr('data-before', String(position < shownAt))
                             .children(
                               h.button
                                 .attr('type', 'button')
