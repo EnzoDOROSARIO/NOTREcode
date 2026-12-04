@@ -12,7 +12,7 @@ import { css } from '@maocode/design/css'
  * a panel's parts by; the Settings dialog drops the page inset and the title (it draws its own) through them.
  */
 
-const touchTarget = { minHeight: '44px' } as const
+const touchTarget = { minHeight: '44px', minWidth: '44px' } as const
 
 /** The page's 16 px mask glyph, in the text role of where it sits. */
 const maskBase = {
@@ -80,7 +80,7 @@ const segment = css.class({
   _hover: { backgroundColor: 'bg-hover', color: 'fg' },
   '&[aria-pressed="true"], &[aria-selected="true"], &[aria-checked="true"], &[aria-current="true"]': { backgroundColor: 'bg-active', color: 'fg' },
   _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
-  phone: { minHeight: '44px', paddingInline: 1.5 },
+  phone: { ...touchTarget, paddingInline: 1.5 },
   touch: touchTarget,
 })
 
