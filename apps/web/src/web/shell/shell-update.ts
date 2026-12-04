@@ -538,7 +538,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step(model, [MoveFocus.make({ selector: '#thread-search' })])
       // The browser landed on another URL: Back, Forward, a reload, a link. The page follows the address bar.
       case 'ChangedUrl':
-        return appliedUrl(model, PageUrl.decode(message.search))
+        return appliedUrl({ ...model, followedUrl: message.search }, PageUrl.decode(message.search))
       case 'RequestedUrl':
         return message.external ? step(model) : appliedUrl(model, PageUrl.decode(message.search))
       case 'WebMcpPairRequested':
@@ -958,6 +958,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       currentPanel: '',
       lastThreadPanel: readLastThreadPanel(),
       runFollow: {},
+      followedUrl: search,
       installable: false,
       enabledPlugins: [],
       railOffered: readRailOffered(),

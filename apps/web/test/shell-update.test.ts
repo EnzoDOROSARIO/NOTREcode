@@ -70,18 +70,19 @@ const harness = Effect.gen(function* () {
       return current
     })
 
-  const step = (model: ShellModel, message: ShellMessage) => settle(model, message).pipe(Effect.tap(next => Effect.sync(() => write(ShellRead.placeOf(next)))))
+  const step = (model: ShellModel, message: ShellMessage) =>
+    settle(model, message).pipe(Effect.tap(next => Effect.sync(() => write(ShellRead.placeOf(next), next.followedUrl))))
 
   const pressBack = (model: ShellModel) =>
     Effect.suspend(() => {
       globalThis.history.back()
-      return step(model, ShellMessage.ChangedUrl({ search: search().replace(/^\?/u, '') }))
+      return step(model, ShellMessage.ChangedUrl({ search: search() }))
     })
 
   const pressForward = (model: ShellModel) =>
     Effect.suspend(() => {
       globalThis.history.forward()
-      return step(model, ShellMessage.ChangedUrl({ search: search().replace(/^\?/u, '') }))
+      return step(model, ShellMessage.ChangedUrl({ search: search() }))
     })
 
   /** The page a phone boots: connected, its saved layout restored (there is none), phone-sized. */
@@ -89,7 +90,7 @@ const harness = Effect.gen(function* () {
     Effect.flatMap(model => settle(model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.Restored({ document: null, notice: '' }) }))),
     Effect.flatMap(model => settle(model, ShellMessage.LoadedPluginUi({ entries: 2, enabled: ['usage', 'tracing'] }))),
     Effect.flatMap(model => settle(model, ShellMessage.GotPanelsMessage({ message: LayoutMessage.ChangedViewport({ phone: true }) }))),
-    Effect.tap(model => Effect.sync(() => write(ShellRead.placeOf(model)))),
+    Effect.tap(model => Effect.sync(() => write(ShellRead.placeOf(model), model.followedUrl))),
   )
 
   const withThreadA = booted.pipe(
@@ -137,6 +138,36 @@ describe('the Effect UI shell writes one entry per place, and Back returns to it
       const forward = yield* page.pressForward(back)
       assert.strictEqual(shownThread(forward), 'tB')
       assert.strictEqual(shownPanel(forward)?.id, panelB)
+    }).pipe(Effect.scoped),
+  )
+
+  it.effect('two quick Backs: the page lands where the browser did and keeps the entries it walked past', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const first = yield* page.withThreadA
+      const a = search()
+      const second = yield* page.openSecondThread(first)
+      const b = search()
+      const third = yield* page.step(second, ShellMessage.RequestedThreadPanel({ request: { threadId: 'tC', title: 'C', newTab: true, panel: '' } }))
+      const shownC = yield* page.step(third, ShellMessage.SyncedThreadPanels())
+      const mark = entries()
+
+      // Both steps land before the page follows the first: its popstate carries B while the address bar already says A.
+      globalThis.history.back()
+      const landedOnB = search()
+      globalThis.history.back()
+      assert.strictEqual(search(), a)
+      const followedB = yield* page.step(shownC, ShellMessage.ChangedUrl({ search: landedOnB }))
+      assert.strictEqual(search(), a, 'following the first step does not write its place over the entry the browser is on')
+      const followedA = yield* page.step(followedB, ShellMessage.ChangedUrl({ search: search() }))
+      assert.strictEqual(shownThread(followedA), 'tA', 'the page shows where the browser landed')
+      assert.strictEqual(search(), a)
+      assert.strictEqual(entries(), mark, 'the walk wrote no entry of its own')
+
+      const forward = yield* page.pressForward(followedA)
+      assert.strictEqual(search(), b, 'Forward still reaches B')
+      assert.strictEqual(shownThread(forward), 'tB')
     }).pipe(Effect.scoped),
   )
 
@@ -252,7 +283,7 @@ describe('the Effect UI shell writes one entry per place, and Back returns to it
       const booted = yield* page.booted
       const mark = entries()
       globalThis.history.replaceState(null, '', '/?panel=p9&view=usage')
-      const landed = yield* page.step(booted, ShellMessage.ChangedUrl({ search: 'panel=p9&view=usage' }))
+      const landed = yield* page.step(booted, ShellMessage.ChangedUrl({ search: '?panel=p9&view=usage' }))
       assert.strictEqual(shownPanel(landed)?.kind, 'usage')
       assert.strictEqual(shownPanel(landed)?.id, 'p5')
       assert.include(search(), 'panel=p5')
@@ -260,7 +291,7 @@ describe('the Effect UI shell writes one entry per place, and Back returns to it
 
       const elsewhere = yield* page.booted
       globalThis.history.replaceState(null, '', '/?panel=p9&view=nope')
-      const unchanged = yield* page.step(elsewhere, ShellMessage.ChangedUrl({ search: 'panel=p9&view=nope' }))
+      const unchanged = yield* page.step(elsewhere, ShellMessage.ChangedUrl({ search: '?panel=p9&view=nope' }))
       assert.strictEqual(shownPanel(unchanged)?.id, shownPanel(elsewhere)?.id)
     }).pipe(Effect.scoped),
   )

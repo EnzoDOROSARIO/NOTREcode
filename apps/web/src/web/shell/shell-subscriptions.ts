@@ -39,14 +39,22 @@ const connectionClock = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effe
  * catches up with, and closing Settings, which drops its parameter where it stands, are not a step of their own: the
  * address bar still names the place the page came from when the person moved, and already names the place the page is
  * going to when the browser did. The first write replaces the URL the page booted on.
+ *
+ * A browser step the page has not followed yet writes nothing: the place the page shows is the one before, and writing
+ * it would put that place over the entry the browser is on. Not followed yet means the address bar is not the URL the
+ * page last followed (two quick Backs), or the page still shows the place it last wrote (the thread it lands on is still
+ * loading into the panel).
  */
+const movedFrom = (place: Place, from: Place) =>
+  place.thread !== from.thread || place.panel !== from.panel || place.view !== from.view || place.settings !== from.settings
+
 export const makePlaceWriter = () => {
   const booted = PageUrl.read()
   let written: Place = { thread: booted.thread, panel: booted.panel, view: booted.view, settings: booted.settings }
   let wrote = false
-  return (state: Place): void => {
-    const named = PageUrl.read()
-    const browserMoved = named.thread !== written.thread || named.panel !== written.panel || named.view !== written.view || named.settings !== written.settings
+  return (state: Place, followedUrl: string): void => {
+    const browserMoved = movedFrom(PageUrl.read(), written)
+    if (wrote && browserMoved && (!movedFrom(state, written) || followedUrl !== PageUrl.search())) return
     const placeMoved = state.thread !== written.thread || state.panel !== written.panel
     const settingsDropped = state.settings === '' && written.settings !== ''
     const mode = !wrote || browserMoved || (settingsDropped && !placeMoved) ? 'replace' : 'push'
@@ -413,9 +421,9 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
       // The place the page shows is what a link carries; the layout has to have restored first.
       Subscription.make(
         'place-url',
-        [model.panels.restored, place.thread, place.panel, place.view, place.settings],
-        ([restored, thread, panel, view, settings]) =>
-          restored ? Stream.fromEffect(Effect.sync(() => write({ thread, panel, view, settings }))).pipe(Stream.drain) : Stream.empty,
+        [model.panels.restored, place.thread, place.panel, place.view, place.settings, model.followedUrl],
+        ([restored, thread, panel, view, settings, followedUrl]) =>
+          restored ? Stream.fromEffect(Effect.sync(() => write({ thread, panel, view, settings }, followedUrl))).pipe(Stream.drain) : Stream.empty,
       ),
       // A palette approval, rejection or interrupt runs once, from the Model: the update never runs Effects itself.
       Subscription.make('palette-request', JSON.stringify(model.paletteRequest), () => {

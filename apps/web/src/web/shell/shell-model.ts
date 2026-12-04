@@ -111,6 +111,11 @@ export const ShellModel = Schema.Struct({
   lastThreadPanel: Schema.String,
   /** A run the next panel showing that thread follows (a handoff's), by thread id. */
   runFollow: Schema.Record(Schema.String, Schema.String),
+  /**
+   * The address the page last followed (its boot URL, then each Back, Forward or pasted link): while the address bar
+   * names another one, the browser stepped again and the page has not caught up, so its place is not written back.
+   */
+  followedUrl: Schema.String,
   installable: Schema.Boolean,
   /** The enabled plugins (`plugins.list`, read again with every generation): a plugin's launcher shows only while it is on. */
   enabledPlugins: Schema.Array(Schema.String),
