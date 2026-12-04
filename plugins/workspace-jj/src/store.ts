@@ -69,6 +69,20 @@ export const migrations: ReadonlyArray<Migration> = [
       Effect.asVoid(sql`ALTER TABLE jj_workspace_recipes ADD COLUMN withheld TEXT NOT NULL DEFAULT '[]'`),
     ),
   },
+  {
+    // Where new threads in a project work (`workspaces.startDefault`): one row per project a person chose for.
+    id: '005-jj-start-defaults',
+    run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+      Effect.asVoid(
+        sql`CREATE TABLE jj_start_defaults (
+          project TEXT PRIMARY KEY,
+          mode TEXT NOT NULL,
+          base TEXT,
+          updated_at INTEGER NOT NULL
+        )`,
+      ),
+    ),
+  },
 ]
 
 const WorkspaceRow = Schema.Struct({

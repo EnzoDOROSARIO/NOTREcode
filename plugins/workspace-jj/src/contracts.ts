@@ -1,4 +1,5 @@
 import { defineOperation } from '@maocode/kernel'
+import { Thread, ThreadProjectUnavailable, ThreadsStorageFailure } from '@maocode/threads/contracts'
 import { Schema } from 'effect'
 import { GitCommandFailed, JjCommandFailed } from './command-errors.ts'
 import { threadPullRequestList, threadPullRequestOpen } from './pull-request-contracts.ts'
@@ -664,6 +665,85 @@ export const workspacesRecipe = defineOperation({
   error: RecipeError,
 })
 
+/**
+ * Where a new thread works, as t3code's "Current checkout / New worktree" and DSH's "own workspace": `folder` edits the
+ * project checkout itself, `workspace` gives the thread its own JJ workspace (or git worktree) from a base.
+ */
+const StartMode = Schema.Literals(['folder', 'workspace'])
+
+const ProjectPath = Schema.Trimmed.check(Schema.isNonEmpty()).annotate({
+  description: 'Absolute path of the project on the machine that runs this call.',
+})
+
+const Base = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
+
+export const StartOptions = Schema.Struct({
+  /** The project the answer is about, absolute; `''` when the call named none and the installation has no root. */
+  project: Schema.String,
+  /** Its version control; `null` for a folder no workspace can come from, which only runs threads in place. */
+  vcs: Schema.NullOr(Schema.Literals(['jj', 'git', 'multi'])),
+  /** Local bookmarks (jj) or branches (git), most recently committed first, at most 50; the default first. */
+  bases: Schema.Array(Schema.String),
+  /** The base a new workspace starts from unless one is picked: the remembered one, else the plugin's, else the newest. */
+  base: Schema.String,
+  /** The remembered choice for this project; `folder` until a person picks another, and always for a non-repository. */
+  mode: StartMode,
+})
+export type StartOptions = typeof StartOptions.Type
+
+export const workspacesStartOptions = defineOperation({
+  id: 'workspaces.startOptions',
+  kind: 'query',
+  description:
+    'What a new thread in a project can start from: whether the project is a jj or git repository (so it can get its own workspace), its local bookmarks or branches newest first, the default base, and the remembered choice between working in the folder and in a new workspace. A folder that is no repository answers vcs null and mode folder. Read-only.',
+  input: Schema.Struct({
+    project: Schema.optionalKey(ProjectPath).annotate({ description: 'The project folder; omitted asks about the installation’s own workspace root.' }),
+  }),
+  output: StartOptions,
+  error: WorkspaceStorageFailure,
+})
+
+export const workspacesStartDefault = defineOperation({
+  id: 'workspaces.startDefault',
+  kind: 'mutation',
+  description:
+    'Remember where new threads in a project work: `folder` (the checkout itself) or `workspace` (a new workspace from `base`). The next new thread there starts with this choice. Runs only when the user asked.',
+  input: Schema.Struct({
+    project: ProjectPath,
+    mode: StartMode.annotate({ description: '`folder` works in the project checkout; `workspace` gives each new thread its own workspace.' }),
+    base: Schema.optionalKey(Base).annotate({ description: 'The bookmark or branch new workspaces start from; omitted keeps the project default.' }),
+  }),
+  output: Schema.Struct({ project: Schema.String, mode: StartMode, base: Schema.NullOr(Schema.String) }),
+  error: WorkspaceStorageFailure,
+})
+
+export const workspacesStartThread = defineOperation({
+  id: 'workspaces.startThread',
+  kind: 'mutation',
+  description:
+    'Create a thread that works in its own new workspace of a project: `threads.create`, then `workspaces.create` from `base`. When the workspace cannot be made the thread is archived again and the error names the repository problem. Runs only when the user asked.',
+  input: Schema.Struct({
+    title: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({ description: 'The thread title.' }),
+    project: Schema.optionalKey(ProjectPath).annotate({
+      description: 'The project the workspace branches; omitted uses the installation’s own workspace root.',
+    }),
+    base: Schema.optionalKey(Base).annotate({ description: 'The bookmark or branch to start from; omitted uses the plugin’s base (`main`).' }),
+  }),
+  output: Schema.Struct({ thread: Thread, workspace: Workspace }),
+  error: Schema.Union([
+    ThreadsStorageFailure,
+    ThreadProjectUnavailable,
+    WorkspaceExists,
+    WorkspaceProjectNotFound,
+    WorkspaceStorageFailure,
+    WorkspaceIoFailure,
+    WorkspaceRecipeInvalid,
+    WorkspaceSetupFailed,
+    JjCommandFailed,
+    GitCommandFailed,
+  ]),
+})
+
 export const workspaceOperations = [
   workspacesProject,
   threadPullRequestOpen,
@@ -682,5 +762,8 @@ export const workspaceOperations = [
   workspacesStackDrop,
   workspacesRemove,
   workspacesRecipe,
+  workspacesStartOptions,
+  workspacesStartDefault,
+  workspacesStartThread,
   ...vcsOperations,
 ] as const

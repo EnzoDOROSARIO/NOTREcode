@@ -450,6 +450,9 @@ workspaces.snapshot
 workspaces.stack
 workspaces.stackDrop
 workspaces.stackLand
+workspaces.startDefault
+workspaces.startOptions
+workspaces.startThread
 workspaces.status`
   .trim()
   .split('\n')

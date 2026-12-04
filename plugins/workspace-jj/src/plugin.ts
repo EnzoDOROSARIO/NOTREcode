@@ -13,6 +13,7 @@ import { jjWorkspaceLeftovers } from './jj-leftovers.ts'
 import { workspaceLeftovers } from './leftovers.ts'
 import { shellTrailerContributions } from './shell-trailers.ts'
 import { makeRecipeStore, makeStore, migrations } from './store.ts'
+import { startContributions } from './start.ts'
 import { pullRequestPanel, revisionChip, vcsHistoryPanel, workspaceChip, workspacesPanel } from './ui-metadata.ts'
 
 /**
@@ -150,6 +151,8 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
           setupTimeoutMs: options.setupTimeoutMs ?? 10 * 60_000,
           pullRequests,
         }),
+        // Where a new thread works: the start bar's options, the remembered choice per project, a thread with its workspace.
+        ...startContributions({ sql, jj, git, fs, path, base: options.base ?? 'main' }),
         // A command an agent runs itself gets the environment that makes jj stamp its own commit trailer.
         ...shellTrailerContributions({ store, jj, fs, path, directory: trailerConfigs }),
         // A destructive git command in a colocated checkout is refused before it runs: jj could not undo it.
