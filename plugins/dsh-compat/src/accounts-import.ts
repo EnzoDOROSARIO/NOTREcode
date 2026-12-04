@@ -75,15 +75,18 @@ const conflicted = (reason: string, hint: string): Placement => ({ _tag: 'stayed
 /** The one file read, under the DSH home a run was pointed at. */
 const storePath = (path: Path.Path, dshHome: string) => path.join(dshHome, 'plugins', 'ai-accounts', 'accounts.json')
 
-/** The account id a DSH slug becomes: derived, so it never moves between runs, and valid as a maocode account id. */
+/**
+ * The account id a DSH slug becomes: the slug itself whenever maocode accepts it, so a DSH route
+ * (`claude_work_<id>/<model>`) names the same account here; derived, so it never moves between runs.
+ */
 const accountIdOf = (row: { readonly instanceId: string; readonly kind: string }): string => {
   const slug = row.instanceId
     .toLowerCase()
-    .replace(/[^a-z0-9-]+/gu, '-')
+    .replace(/[^a-z0-9_-]+/gu, '-')
     .replace(/-{2,}/gu, '-')
-    .replace(/^-+|-+$/gu, '')
+    .replace(/^[-_]+|[-_]+$/gu, '')
     .slice(0, 63)
-  if (/^[a-z0-9][a-z0-9-]{0,62}$/u.test(slug)) return slug
+  if (/^[a-z0-9][a-z0-9_-]{0,62}$/u.test(slug)) return slug
   return `${row.kind === 'github-copilot' ? 'copilot' : row.kind.replace(/[^a-z0-9-]+/gu, '-')}-dsh`
 }
 

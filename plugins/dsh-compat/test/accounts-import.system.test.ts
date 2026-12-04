@@ -330,6 +330,9 @@ describe('dsh-compat: DSH account metadata, imported onto the official CLI homes
         // An unsupported kind and a repeated row are reported, never overwritten.
         assert.strictEqual(byId.get('cursor_row')?.action, 'skipped')
         assert.include(byId.get('cursor_row')?.reason ?? '', 'cursor')
+        // DSH ids are kept as they are, so a DSH route (claude_work_<id>/<model>) names the same account here.
+        assert.strictEqual(byId.get('claude_team_a')?.account, 'claude_team_a')
+        assert.strictEqual(byId.get('not a slug')?.account, 'not-a-slug')
         assert.strictEqual(byId.get('codex_personal')?.displayName, 'Codex personal')
         assert.strictEqual(preview.counts.home, 6)
         assert.strictEqual(preview.counts.imported, 0)
@@ -347,8 +350,8 @@ describe('dsh-compat: DSH account metadata, imported onto the official CLI homes
         assert.isTrue(applied.applied)
         const byId = byInstance(applied.rows)
         assert.isTrue(byId.get('codex_personal')?.imported)
-        assert.strictEqual(byId.get('codex_personal')?.account, 'codex-personal')
-        assert.strictEqual(byId.get('claude_team_a')?.account, 'claude-team-a')
+        assert.strictEqual(byId.get('codex_personal')?.account, 'codex_personal')
+        assert.strictEqual(byId.get('claude_team_a')?.account, 'claude_team_a')
         assert.strictEqual(applied.counts.imported, applied.counts.home + applied.counts.secret)
         assert.strictEqual(applied.counts.secret, 1)
         const accounts = new Map((yield* listedAccounts(kernel)).map(each => [each.account.id, each.account]))
@@ -358,9 +361,9 @@ describe('dsh-compat: DSH account metadata, imported onto the official CLI homes
           if (account.kind === 'api') continue
           assert.match(account.profileDir ?? '', /^\//u)
         }
-        assert.deepInclude(accounts.get('codex-personal'), { kind: 'codex', host: 'local', enabled: true, allowExtraUsage: true })
-        assert.strictEqual(accounts.get('claude-parked')?.enabled, false)
-        assert.deepInclude(accounts.get('mistral-bound'), { kind: 'api', provider: 'mistral', secret: 'secret:MISTRAL_IMPORTED' })
+        assert.deepInclude(accounts.get('codex_personal'), { kind: 'codex', host: 'local', enabled: true, allowExtraUsage: true })
+        assert.strictEqual(accounts.get('claude_parked')?.enabled, false)
+        assert.deepInclude(accounts.get('mistral_bound'), { kind: 'api', provider: 'mistral', secret: 'secret:MISTRAL_IMPORTED' })
         assert.notInclude(JSON.stringify(applied), planted)
         // The same store applied again: the same ids and directories, and no second copy of any account.
         const again = yield* kernel.invoke(dshAccountsImport, { dshHome, apply: true, secrets: { mistral_bound: 'secret:MISTRAL_IMPORTED' } })
@@ -407,13 +410,13 @@ describe('dsh-compat: DSH account metadata, imported onto the official CLI homes
     it.effect('a conflicting id or home is reserved and reported, never overwritten', () =>
       Effect.gen(function* () {
         const { kernel, dshHome, root } = yield* fixture
-        yield* kernel.invokeEncoded('accounts.add', { id: 'claude-team-a', kind: 'claude', profileDir: `${root}/claude-work` })
+        yield* kernel.invokeEncoded('accounts.add', { id: 'claude_team_a', kind: 'claude', profileDir: `${root}/claude-work` })
         yield* kernel.invokeEncoded('accounts.add', { id: 'someone-else', kind: 'codex', profileDir: `${root}/codex-shadow` })
         const preview = yield* kernel.invoke(dshAccountsImport, { dshHome })
         const byId = byInstance(preview.rows)
         // The id and the home another account already holds: reported, with that account named.
         assert.strictEqual(byId.get('claude_team_a')?.action, 'conflict')
-        assert.include(byId.get('claude_team_a')?.reason ?? '', 'claude-team-a')
+        assert.include(byId.get('claude_team_a')?.reason ?? '', 'claude_team_a')
         assert.strictEqual(byId.get('codex_overlay')?.action, 'conflict')
         assert.include(byId.get('codex_overlay')?.reason ?? '', 'someone-else')
         // The two accounts added above, plus this store's own duplicate row.
@@ -421,7 +424,7 @@ describe('dsh-compat: DSH account metadata, imported onto the official CLI homes
         assert.strictEqual(preview.counts.imported, 0)
         const after = new Map((yield* listedAccounts(kernel)).map(each => [each.account.id, each.account]))
         assert.strictEqual(after.size, 2)
-        assert.strictEqual(after.get('claude-team-a')?.profileDir, `${root}/claude-work`)
+        assert.strictEqual(after.get('claude_team_a')?.profileDir, `${root}/claude-work`)
         assert.strictEqual(after.get('someone-else')?.profileDir, `${root}/codex-shadow`)
       }),
     )
@@ -430,8 +433,8 @@ describe('dsh-compat: DSH account metadata, imported onto the official CLI homes
       Effect.gen(function* () {
         const { kernel, dshHome, root } = yield* fixture
         yield* kernel.invoke(dshAccountsImport, { dshHome, apply: true })
-        const removed = yield* kernel.invokeEncoded('accounts.remove', { account: 'codex-personal', confirm: true, deleteProfile: true })
-        assert.deepStrictEqual(removed, { account: 'codex-personal', profileDeleted: false })
+        const removed = yield* kernel.invokeEncoded('accounts.remove', { account: 'codex_personal', confirm: true, deleteProfile: true })
+        assert.deepStrictEqual(removed, { account: 'codex_personal', profileDeleted: false })
         const fs = yield* FileSystem.FileSystem
         assert.isTrue(yield* fs.exists(`${root}/codex-shared`))
         assert.isTrue(yield* fs.exists(`${root}/codex-shadow`))
