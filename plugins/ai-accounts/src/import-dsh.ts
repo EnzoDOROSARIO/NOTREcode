@@ -1,6 +1,19 @@
 import { CallerGrant, CurrentInvocation, Kernel } from '@maocode/kernel'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { type AccountsImportResult, type AccountsImportRow, DshCompatError, type DshAccountRow } from './contracts.ts'
+import type { Exposure } from '@maocode/mcp/contracts'
+import { AccountsImportFailed, accountsImportFrom, type ImportResult, type ImportRow } from './import-contracts.ts'
+
+/** One DSH row, projected: identity and layout only. A keyed row keeps the variable *name* DSH reads, never its value. */
+interface DshAccountRow {
+  readonly instanceId: string
+  readonly kind: string
+  readonly displayName: string | null
+  readonly enabled: boolean
+  readonly home: string | null
+  readonly shadowHome: string | null
+  readonly keyVariable: string | null
+  readonly extraUsage: boolean
+}
 
 /**
  * DSH's account metadata lives in one file, `<DSH_HOME>/plugins/ai-accounts/accounts.json`: identity and layout per row
@@ -51,7 +64,7 @@ const StoredFile = Schema.Struct({
   shadowRoot: Schema.optionalKey(Schema.String),
 })
 
-const failed = (message: string, hint: string) => new DshCompatError({ message, hint })
+const failed = (message: string, hint: string) => new AccountsImportFailed({ message, hint })
 
 /** A maocode account kind a home can be attached as. */
 type HomeKind = 'claude' | 'codex' | 'opencode' | 'copilot' | 'vibe'
@@ -225,7 +238,7 @@ const emptyRow: DshAccountRow = {
 }
 
 /** What a run needs to know about the installation it imports onto. */
-export interface ImportAccountsOptions {
+interface ImportAccountsOptions {
   /** DSH's home; `<dshHome>/plugins/ai-accounts/accounts.json` is the only file read. */
   readonly dshHome: string
   readonly apply: boolean
@@ -234,21 +247,18 @@ export interface ImportAccountsOptions {
 }
 
 /** Reads the store (bounded), maps every row onto an existing home or secret, and with `apply` creates the accounts. */
-export const importAccounts = Effect.fn('dsh accounts import')(function* (options: ImportAccountsOptions) {
+const importAccounts = Effect.fn('dsh accounts import')(function* (options: ImportAccountsOptions) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const file = storePath(path, options.dshHome)
-  const missing = failed(
-    `${file} was not found`,
-    'Pass --dsh-home <dir> naming the DSH home whose accounts you mean: it holds plugins/ai-accounts/accounts.json.',
-  )
+  const missing = failed(`${file} was not found`, 'Pass --from <dir> naming the DSH home whose accounts you mean: it holds plugins/ai-accounts/accounts.json.')
 
   const info = yield* fs.stat(file).pipe(Effect.mapError(() => missing))
-  if (info.type !== 'File') return yield* failed(`${file} is not a file`, 'Pass --dsh-home <dir> naming the DSH home whose accounts you mean.')
+  if (info.type !== 'File') return yield* failed(`${file} is not a file`, 'Pass --from <dir> naming the DSH home whose accounts you mean.')
   if (Number(info.size) > storeLimitBytes)
     return yield* failed(
       `${file} is ${Number(info.size)} bytes, above the ${storeLimitBytes}-byte bound`,
-      'Point --dsh-home at the DSH home whose accounts you mean. Only account metadata is read, never a credential.',
+      'Point --from at the DSH home whose accounts you mean. Only account metadata is read, never a credential.',
     )
   const text = yield* fs.readFileString(file).pipe(Effect.mapError(() => failed(`${file} could not be read`, 'Check the path and its permissions.')))
   const store = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(StoredFile))(text).pipe(
@@ -329,10 +339,10 @@ export const importAccounts = Effect.fn('dsh accounts import')(function* (option
     }
   }
 
-  const rows: ReadonlyArray<AccountsImportRow> = planned.map(each => {
+  const rows: ReadonlyArray<ImportRow> = planned.map(each => {
     const common = {
-      instanceId: each.row.instanceId,
-      dshKind: each.row.kind,
+      sourceId: each.row.instanceId,
+      sourceKind: each.row.kind,
       displayName: each.row.displayName,
       enabled: each.row.enabled,
       home: each.row.home,
@@ -378,8 +388,8 @@ export const importAccounts = Effect.fn('dsh accounts import')(function* (option
         ? 'No DSH row names a home or an existing secret maocode can attach. Each row above says what it needs and what to run; nothing was written.'
         : options.apply
           ? `${counts.imported} account(s) imported from ${counts.rows} DSH row(s): \`mao accounts list\` shows them, \`mao accounts login <id>\` signs one in through its official CLI.`
-          : `${attachable} DSH row(s) can be attached (${counts.home} home(s), ${counts.secret} secret(s)); nothing was written. Re-run with \`mao dsh accounts-import --apply\` to create them.`,
-  } satisfies AccountsImportResult
+          : `${attachable} DSH row(s) can be attached (${counts.home} home(s), ${counts.secret} secret(s)); nothing was written. Re-run with \`mao accounts import-from dsh --apply\` to create them.`,
+  } satisfies ImportResult
 })
 
 /** One row: reserve its id and home, take the owner's mapping, then DSH's own rule, then check the home is there. */
@@ -461,13 +471,13 @@ const place = (input: {
  * The store names accounts and homes on this machine, so only the person at its keyboard reads it: an agent, a remote
  * caller, a guest, a project config or a shared profile is refused before a file is looked at or an account changes.
  */
-export const personOnly = Effect.gen(function* () {
+const personOnly = Effect.gen(function* () {
   const invocation = yield* CurrentInvocation
   const grant = yield* CallerGrant
   if (invocation.participant.kind === 'human' && invocation.participant.id === 'local' && grant === undefined) return
   return yield* failed(
     `only a person at this installation may import DSH accounts (${invocation.participant.kind} ${invocation.participant.id} asked)`,
-    'Run `mao dsh accounts-import` yourself (add --apply to create the accounts); an agent, a remote caller or a project config cannot read the DSH store or attach a CLI home.',
+    'Run `mao accounts import-from dsh` yourself (add --apply to create the accounts), or press Import from DSH in Settings › AI accounts; an agent, a remote caller or a project config cannot read the DSH store or attach a CLI home.',
   )
 })
 
@@ -475,7 +485,7 @@ export const personOnly = Effect.gen(function* () {
 const variable = (name: string) => Config.option(Config.String(name)).pipe(Effect.orElseSucceed((): Option.Option<string> => Option.none()))
 
 /** The DSH home a run reads: the flag, then `$DSH_HOME`, then DSH's own `~/.dsh`. */
-export const dshHomeOf = Effect.fn('dsh accounts home')(function* (given: string | undefined) {
+const dshHomeOf = Effect.fn('dsh accounts home')(function* (given: string | undefined) {
   const path = yield* Path.Path
   const root = (value: Option.Option<string>) => Option.filter(value, each => each.trim() !== '')
   if (given !== undefined) return given
@@ -483,5 +493,52 @@ export const dshHomeOf = Effect.fn('dsh accounts home')(function* (given: string
   if (Option.isSome(configured)) return configured.value.trim()
   const home = root(yield* variable('HOME'))
   if (Option.isSome(home)) return path.join(home.value.trim(), '.dsh')
-  return yield* failed('the DSH home could not be worked out', 'Pass --dsh-home <dir> (or set DSH_HOME) to name the DSH home whose accounts you mean.')
+  return yield* failed('the DSH home could not be worked out', 'Pass --from <dir> (or set DSH_HOME) to name the DSH home whose accounts you mean.')
 })
+
+/** `accounts.importFrom { source: 'dsh' }`: person-only, then the DSH home, then a preview or, with `apply`, the accounts. */
+export const importFromDsh = (input: {
+  readonly from?: string | undefined
+  readonly apply?: boolean | undefined
+  readonly homes?: Readonly<Record<string, string>> | undefined
+  readonly secrets?: Readonly<Record<string, string>> | undefined
+}) =>
+  Effect.gen(function* () {
+    // Before the store is read and before any account changes: this names homes on this machine.
+    yield* personOnly
+    const dshHome = yield* dshHomeOf(input.from)
+    return yield* importAccounts({
+      dshHome,
+      apply: input.apply === true,
+      homes: input.homes ?? {},
+      secrets: input.secrets ?? {},
+    })
+  })
+
+/** `mao accounts import-from dsh [--apply]`, the agent tool, the MCP tool and the palette row: one declaration. */
+export const importFromExposure: Exposure = {
+  _tag: 'Tool',
+  operation: accountsImportFrom.id,
+  title: 'Import AI accounts from DSH',
+  render: {
+    _tag: 'Table',
+    rows: 'rows',
+    columns: [
+      { label: 'row', value: '{sourceId}' },
+      { label: 'kind', value: '{sourceKind}' },
+      { label: 'name', value: '{displayName}' },
+      { label: 'on', value: '{enabled|yes:yes|no:no}' },
+      { label: 'action', value: '{action}' },
+      { label: 'account', value: '{account}[[ ({kind})]]' },
+      { label: 'target', value: '{target}' },
+      { label: 'imported', value: '{imported|yes:yes|no:no}' },
+      { label: 'why not', value: '{reason}' },
+      { label: 'next', value: '{hint|brief:60}' },
+    ],
+    after: [
+      'imported {counts.imported} of {counts.rows} row(s): {counts.home} home(s), {counts.secret} secret(s), {counts.skipped} skipped, {counts.conflict} reserved',
+      { status: '{hint}' },
+    ],
+  },
+  cli: { positional: ['source'] },
+}

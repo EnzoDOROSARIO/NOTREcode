@@ -24,6 +24,8 @@ import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { accountModelsExposures, makeAccountModels, modelsCaller } from './account-models.ts'
 import { type AccountsSettings, makeAccounts } from './accounts.ts'
+import { accountsImportFrom } from './import-contracts.ts'
+import { importFromDsh, importFromExposure } from './import-dsh.ts'
 import {
   type Account,
   accountsAdd,
@@ -164,6 +166,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
     version: '0.1.0',
     operations: [
       ...accountsOperations,
+      accountsImportFrom,
       ...accountPanelOperations,
       ...provisionOperations,
       agentExternalAccount,
@@ -916,6 +919,10 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         contribute(accountsAdd).impl({ name: 'sqlite', run: input => accounts.add(input) }),
         contribute(accountsDetect).impl({ name: 'files', run: () => reconciling.pipe(Effect.andThen(accounts.detect())) }),
         contribute(accountsAdopt).impl({ name: 'sqlite', run: input => accounts.adopt(input) }),
+        contribute(accountsImportFrom).impl({
+          name: 'dsh',
+          run: input => importFromDsh(input).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path)),
+        }),
         contribute(accountsDeclare).impl({ name: 'sqlite', run: input => accounts.declare(input) }),
         contribute(accountsLogin).impl({ name: 'cli', run: input => accounts.login(input) }),
         contribute(accountsStatus).impl({ name: 'cli', run: input => accounts.status(input.account) }),
@@ -952,7 +959,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         ...strategies,
         ...harnessInstallContributions(install),
         ...agentIntegration,
-        whenLoaded(exposeTools({ name: 'ai-accounts', entries: accountModelsExposures })),
+        whenLoaded(exposeTools({ name: 'ai-accounts', entries: [...accountModelsExposures, importFromExposure] })),
         subscriptionRoute({ agents, list: accounts.list({ host: localHost }), status: accounts.status }),
         ...accountQuotaSource.map(whenLoaded),
       ]

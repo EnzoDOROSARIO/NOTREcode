@@ -5,7 +5,6 @@ import { Effect, FileSystem, JsonSchema, Option, Path, Schema, SchemaRepresentat
 import { ChildProcessSpawner } from 'effect/process'
 import {
   DshCompatError,
-  dshAccountsImport,
   dshImport,
   dshInspect,
   dshPolicies,
@@ -17,7 +16,6 @@ import {
   type SyncRow,
 } from './contracts.ts'
 import { describeRunner, runnerPath } from './describe.ts'
-import { dshHomeOf, importAccounts, personOnly } from './accounts-import.ts'
 import { type DshPackage, DshPackages, RunnerSpec } from './package.ts'
 import { DshPolicies } from './policies.ts'
 import { DshProfile } from './profile.ts'
@@ -320,25 +318,6 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
           )
         }).pipe(Effect.withSpan('dsh plugins sync'))
 
-      /** DSH's own account rows, attached to the official CLI homes they name: a preview unless `apply` is set. */
-      const importAccountsOf = (input: {
-        readonly dshHome?: string | undefined
-        readonly apply?: boolean | undefined
-        readonly homes?: Readonly<Record<string, string>> | undefined
-        readonly secrets?: Readonly<Record<string, string>> | undefined
-      }) =>
-        Effect.gen(function* () {
-          // Before the store is read and before any account changes: this names homes on this machine.
-          yield* personOnly
-          const dshHome = yield* dshHomeOf(input.dshHome)
-          return yield* importAccounts({
-            dshHome,
-            apply: input.apply === true,
-            homes: input.homes ?? {},
-            secrets: input.secrets ?? {},
-          })
-        }).pipe(Effect.withSpan('dsh accounts import'))
-
       return [
         contribute(dshInspect).impl({
           name: 'cordis',
@@ -348,7 +327,6 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
         contribute(dshImport).impl({ name: 'cordis', strength: 'default', run: input => services(importOne(input)) }),
         contribute(dshSync).impl({ name: 'cordis', strength: 'default', run: input => services(sync(input)) }),
         contribute(dshPolicies).impl({ name: 'yaml', strength: 'default', run: input => services(convertPolicies(input)) }),
-        contribute(dshAccountsImport).impl({ name: 'yaml', strength: 'default', run: input => services(importAccountsOf(input)) }),
         contribute(dshProfile).impl({
           name: 'yaml',
           strength: 'default',
@@ -422,33 +400,6 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
                       after: ['{patches|count} patch row(s) target rows a bundle layer defines (not composed).'],
                     },
                     cli: { positional: ['profile'] },
-                  },
-                  {
-                    _tag: 'Tool',
-                    operation: 'dsh.accountsImport',
-                    title: 'Import DSH accounts',
-                    render: {
-                      _tag: 'Table',
-                      rows: 'rows',
-                      columns: [
-                        { label: 'row', value: '{instanceId}' },
-                        { label: 'kind', value: '{dshKind}' },
-                        { label: 'name', value: '{displayName}' },
-                        { label: 'on', value: '{enabled|yes:yes|no:no}' },
-                        { label: 'action', value: '{action}' },
-                        { label: 'account', value: '{account}[[ ({kind})]]' },
-                        { label: 'target', value: '{target}' },
-                        { label: 'imported', value: '{imported|yes:yes|no:no}' },
-                        { label: 'why not', value: '{reason}' },
-                        { label: 'next', value: '{hint|brief:60}' },
-                      ],
-                      after: [
-                        'imported {counts.imported} of {counts.rows} row(s): {counts.home} home(s), {counts.secret} secret(s), {counts.skipped} skipped, {counts.conflict} reserved',
-                        { status: '{hint}' },
-                      ],
-                    },
-                    // One command on both spellings a DSH user reaches for: `mao dsh accounts-import`, `mao accounts import-dsh`.
-                    cli: { path: ['dsh', 'accounts-import'], aliases: [['accounts', 'import-dsh']] },
                   },
                 ],
               }),

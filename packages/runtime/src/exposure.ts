@@ -350,6 +350,8 @@ export const adminOperations: ReadonlyArray<string> = [
   // First-run actions that change what runs: adopting CLI logins, network for isolated plugins, trusting the project,
   // settings (approvals, the default model) and reading other tools' session archives.
   'accounts.adopt',
+  // Importing another harness's accounts (DSH) reads that harness's store and attaches CLI homes on this machine.
+  'accounts.importFrom',
   // Local executable paths and opt-in public registry requests belong to the installation owner.
   'harness.versions',
   // Fetching the maocode checkout's remote and fast-forwarding the checkout the server runs from (Update maocode): the
