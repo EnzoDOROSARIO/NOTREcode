@@ -1,6 +1,7 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { tracesGet, tracesList } from '@maocode/observability/traces'
 import { Schema } from 'effect'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The traces the local store kept, one row per top-level call: what it was, how long it took, how many spans it holds
@@ -42,8 +43,6 @@ const keyOf = (row: ScreenRow): string => {
 }
 
 /** Milliseconds under a second, seconds above it: a turn reads `1.24 s`, a store read reads `3.2 ms`. */
-const duration = (millis: number) => (millis < 1_000 ? `${millis.toFixed(1)} ms` : `${(millis / 1_000).toFixed(2)} s`)
-
 const place = (trace: { readonly thread: string | null; readonly runId: string | null }) =>
   trace.runId !== null ? `run ${trace.runId}` : trace.thread !== null ? `thread ${trace.thread}` : 'no thread'
 
@@ -51,7 +50,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
   ScreenSpecs.decode(Listed, output).traces.map(trace => ({
     key: trace.traceId,
     label: `${trace.errors > 0 ? '✗' : '·'} ${trace.name}`,
-    detail: `${trace.spans} ${trace.spans === 1 ? 'span' : 'spans'} · ${duration(trace.durationMs)} · ${place(trace)}`,
+    detail: `${TextKit.plural({ count: trace.spans, one: 'span' })} · ${TextKit.duration({ millis: trace.durationMs })} · ${place(trace)}`,
     data: { traceId: trace.traceId },
   }))
 
@@ -78,8 +77,8 @@ const NO_FAILURE: ScreenRow = {
 const treeText = (output: Schema.Json): string => {
   const detail = ScreenSpecs.decode(Tree, output)
   return [
-    `${detail.name} · ${detail.spans} ${detail.spans === 1 ? 'span' : 'spans'} · ${duration(detail.durationMs)} · ${detail.errors === 0 ? 'ok' : `${detail.errors} ${detail.errors === 1 ? 'error' : 'errors'}`}`,
-    ...detail.tree.map(span => `${span.indent}${span.name}  ${duration(span.durationMs)}${span.status === 'error' ? ' ✗' : ''}`),
+    `${detail.name} · ${TextKit.plural({ count: detail.spans, one: 'span' })} · ${TextKit.duration({ millis: detail.durationMs })} · ${detail.errors === 0 ? 'ok' : TextKit.plural({ count: detail.errors, one: 'error' })}`,
+    ...detail.tree.map(span => `${span.indent}${span.name}  ${TextKit.duration({ millis: span.durationMs })}${span.status === 'error' ? ' ✗' : ''}`),
   ].join('\n')
 }
 

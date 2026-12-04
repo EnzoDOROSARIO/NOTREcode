@@ -1,6 +1,7 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs, type ScreenRowsContext } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
 import { KeepAwakeStatus, keepAwakeStatus } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Awake screen (the TUI half of the keep-awake plugin, beside `/health` and the web chip): `keepAwake.status` as one
@@ -11,18 +12,9 @@ import { KeepAwakeStatus, keepAwakeStatus } from '../contracts.ts'
  * it belongs to — never a command line or a path.
  */
 
-/** `just now`, `4m ago`, `3h ago`: how long one piece of work has held the machine, at the width a row has. */
-const ago = (since: number, now: number): string => {
-  const minutes = Math.floor((now - since) / 60_000)
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`
-}
-
-const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
+const rows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsContext = { now: Date.now() }): ReadonlyArray<ScreenRow> => {
   const status = ScreenSpecs.decode(KeepAwakeStatus, output)
-  const now = Date.now()
+  const now = context.now
   const tool = status.inhibitor === 'none' ? 'no sleep inhibitor' : status.inhibitor
   const work = status.holders.length === 1 ? 'one piece of work is' : `${status.holders.length} pieces of work are`
   // One header line: held or not, by which tool. A machine that runs work without holding it says so instead of claiming
@@ -42,7 +34,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
     ...status.holders.map(holder => ({
       key: holder.key,
       label: holder.label,
-      detail: `since ${ago(holder.since, now)} · ${holder.operation}${holder.subject === null ? '' : ` · ${holder.subject}`}`,
+      detail: `since ${TextKit.age({ now, at: holder.since, style: 'detail' })} · ${holder.operation}${holder.subject === null ? '' : ` · ${holder.subject}`}`,
       data: {},
     })),
   ]

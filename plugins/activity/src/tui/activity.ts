@@ -1,5 +1,6 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs, type ScreenRowsContext } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Activity screen (channel-parity rank 7, the TUI half): one timeline of what happened in this installation, the same
@@ -39,15 +40,6 @@ const threadOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data).thread
 /** Each level's one glyph, so a monochrome terminal reads the level from the row. */
 const marks = { error: '✗', warn: '!', info: '●' } as const
 
-/** `2m ago`, `3h ago`: the screen is a timeline of what just happened, so it says how long ago and not a wall clock. */
-const ago = (at: number): string => {
-  const minutes = Math.max(0, Math.floor((Date.now() - at) / 60_000))
-  if (minutes < 1) return 'now'
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`
-}
-
 /** A directory's own name, so a project reads short in a row instead of spelling its whole path. */
 const projectName = (path: string) =>
   path
@@ -74,21 +66,21 @@ const unreadKinds = (kinds: ReadonlyArray<Kind>) => kinds.filter(kind => kind.st
 const reportLines = (kinds: ReadonlyArray<Kind>): ReadonlyArray<string> => {
   const unread = unreadKinds(kinds)
   if (unread.length === 0) return []
-  return ['', `${unread.length} kind${unread.length === 1 ? '' : 's'} not read`, ...unread.map(kind => `${reportLabel(kind)} · ${reportReason(kind)}`)]
+  return ['', `${TextKit.plural({ count: unread.length, one: 'kind' })} not read`, ...unread.map(kind => `${reportLabel(kind)} · ${reportReason(kind)}`)]
 }
 
 /**
  * One row per entry, in the order `activity.list` merged them (newest first), then one row per kind that could not be
  * read: an unreadable kind is reported, never hidden, exactly as the operation reports it.
  */
-const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
+const rows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsContext = { now: Date.now() }): ReadonlyArray<ScreenRow> => {
   const timeline = ScreenSpecs.decode(Timeline, output)
   const entries: ReadonlyArray<ScreenRow> = timeline.entries.map(entry => ({
     key: entry.id,
     label: `${marks[entry.level]} ${entry.title}`,
     detail: [
       entry.kind,
-      ago(entry.at),
+      TextKit.age({ now: context.now, at: entry.at, style: 'detail' }),
       entry.thread === null ? null : 'a thread',
       entry.project === null ? null : projectName(entry.project),
       entry.inspect === null ? null : `→ ${entry.inspect}`,
@@ -110,7 +102,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
 /** An entry in full: its title, where and when, the command that digs in, then the detail a row has no room for. */
 const fullLines = (entry: Schema.Schema.Type<typeof Entry>): ReadonlyArray<string> => [
   `${marks[entry.level]} ${entry.title}`,
-  `  ${entry.kind} · ${ago(entry.at)}${entry.thread === null ? '' : ' · a thread'}${entry.inspect === null ? '' : ` · → ${entry.inspect}`}`,
+  `  ${entry.kind} · ${TextKit.age({ now: Date.now(), at: entry.at, style: 'detail' })}${entry.thread === null ? '' : ' · a thread'}${entry.inspect === null ? '' : ` · → ${entry.inspect}`}`,
   ...(entry.detail === null ? [] : [`  ${entry.detail}`]),
 ]
 
@@ -122,7 +114,7 @@ const levelText = (level: 'warn' | 'error') => (output: Schema.Json) => {
   const timeline = ScreenSpecs.decode(Timeline, output)
   const count = timeline.entries.length
   if (count === 0) return nothingText(timeline.kinds)
-  const header = `${level === 'error' ? 'errors' : 'warn or above'}, last ${windowPhrase} · ${count} ${count === 1 ? 'entry' : 'entries'}`
+  const header = `${level === 'error' ? 'errors' : 'warn or above'}, last ${windowPhrase} · ${TextKit.plural({ count: count, one: 'entry', many: 'entries' })}`
   return [header, ...timeline.entries.flatMap(entry => ['', ...fullLines(entry)]), ...reportLines(timeline.kinds)].join('\n')
 }
 
@@ -132,7 +124,7 @@ const kindText = (output: Schema.Json) => {
   const first = timeline.entries[0]
   if (first === undefined) return nothingText(timeline.kinds)
   const count = timeline.entries.length
-  const header = `every ${first.kind} entry, last ${windowPhrase} · ${count} ${count === 1 ? 'entry' : 'entries'}`
+  const header = `every ${first.kind} entry, last ${windowPhrase} · ${TextKit.plural({ count: count, one: 'entry', many: 'entries' })}`
   return [header, ...timeline.entries.flatMap(entry => ['', ...fullLines(entry)])].join('\n')
 }
 

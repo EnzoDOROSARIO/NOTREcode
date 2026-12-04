@@ -12,7 +12,7 @@ import { type Connection, errorHint, OperationDenied, ResolutionError } from '@m
 import { messagesList, messagesSend, messagesWatch, type Thread, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
 import { fsMentions } from '@maocode/tools-core/contracts'
 import { tuiPairOp } from '@maocode/tui-mcp/contracts'
-import { Cause, Effect, Option, Schema, Stream } from 'effect'
+import { Cause, Clock, Effect, Option, Schema, Stream } from 'effect'
 import { type Command, type Feature, type Msg, type QuestionCard, type Subscription, TuiModel } from './model.ts'
 import { ScreenRegistry } from './screens/index.ts'
 
@@ -369,17 +369,18 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
       return Effect.gen(function* () {
         const result = yield* connection.invokeEncoded(command.operation, command.input).pipe(Effect.result)
         if (result._tag === 'Failure') return yield* emit({ _tag: 'ScreenFailed', id: command.id, query: command.query, message: describe(result.failure) })
+        const at = yield* Clock.currentTimeMillis
         const output = yield* Schema.decodeUnknownEffect(Schema.Json)(result.success)
         const also = command.also
         if (also === undefined)
-          return yield* emit(driftedScreen(command, output, undefined) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, output })
+          return yield* emit(driftedScreen(command, output, undefined) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, at, output })
         // A second read that the first's output rules out (no team, so no feed) is skipped, not failed.
         if (also.when !== undefined && !also.when(output))
-          return yield* emit(driftedScreen(command, output, undefined) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, output })
+          return yield* emit(driftedScreen(command, output, undefined) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, at, output })
         const second = yield* connection.invokeEncoded(also.operation, also.input).pipe(Effect.result)
         if (second._tag === 'Failure') return yield* emit({ _tag: 'ScreenFailed', id: command.id, query: command.query, message: describe(second.failure) })
         const extra = yield* Schema.decodeUnknownEffect(Schema.Json)(second.success)
-        yield* emit(driftedScreen(command, output, extra) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, output, extra })
+        yield* emit(driftedScreen(command, output, extra) ?? { _tag: 'ScreenLoaded', id: command.id, query: command.query, at, output, extra })
       })
     case 'ScreenAction':
       return Effect.gen(function* () {

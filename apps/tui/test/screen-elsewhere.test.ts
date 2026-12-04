@@ -124,6 +124,7 @@ const frameOf = (start: Model): string => Canvas.toPlainText(view(start, darkThe
 const screenWith = (output: Schema.Json): Model =>
   Update.apply(Update.apply(type(model({ exposed: true }), '/elsewhere'), key('return')).model, {
     _tag: 'ScreenLoaded',
+    at: 0,
     id: 'elsewhere',
     query: '',
     output,

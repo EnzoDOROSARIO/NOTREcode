@@ -1,5 +1,6 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Plan screen (TUI parity for the pinned step, VISION 3.24): the open thread's steps, the same read the web chip and
@@ -96,7 +97,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
 /** Enter reads the plan in full: every step, where it stands and how long it took, with the count behind the timing. */
 const planText = (output: Schema.Json): string => {
   const plan = planOf(output)
-  const header = `${plan.label} · ${String(plan.completed)} of ${String(plan.total)} done · ${String(plan.writes)} ${plan.writes === 1 ? 'write' : 'writes'}`
+  const header = `${plan.label} · ${String(plan.completed)} of ${String(plan.total)} done · ${TextKit.plural({ count: plan.writes, one: 'write' })}`
   if (plan.steps.length === 0) return `${header}\nno step yet: todos_write records the whole list each time the agent works one.`
   return [header, ...plan.steps.map((step, index) => `${String(index + 1)}. ${marks[step.status]} ${step.content} · ${did(step)}`)].join('\n')
 }

@@ -82,7 +82,7 @@ describe('the triggers screen', () => {
         )
         assert.include(opened.text, 'Triggers · enabled · 2', 'the title names the section the cursor is in and the row count')
         assert.include(opened.text, '› ● tick', 'the enabled trigger comes first, as the newest')
-        assert.include(opened.text, 'timer · every 30 minutes · 1 fire · last now', 'the row names the source, its own words and the last fire')
+        assert.include(opened.text, 'timer · every 30 minutes · 1 fire · last just now', 'the row names the source, its own words and the last fire')
         assert.include(opened.text, '○ digest')
         assert.include(opened.text, 'after 1 hour · never fired', 'a trigger that never fired says so instead of a date')
         assert.include(opened.text, '[⏎] History')
@@ -97,7 +97,7 @@ describe('the triggers screen', () => {
 
         // Enter shows the history: `triggers.history` answered with the fire the pipeline recorded above.
         yield* term.press('return')
-        const history = yield* frameMatching(frames, seen => shows(seen, 'fired · now · timer: test fire'), 'the fire history')
+        const history = yield* frameMatching(frames, seen => shows(seen, 'fired · just now · timer: test fire'), 'the fire history')
         assert.include(history.text, 'triggers.history')
         yield* snapshot('triggers-history', history)
 
@@ -140,7 +140,7 @@ describe('the triggers screen', () => {
           seen => inScreen(seen) && seen.model.overlay._tag === 'Screen' && seen.text.includes('2 fires'),
           'the row with both fires',
         )
-        assert.include(refired.text, 'last now')
+        assert.include(refired.text, 'last just now')
         yield* snapshot('triggers-refired', refired)
 
         // `x` removes it after a second press, and the row leaves the list.

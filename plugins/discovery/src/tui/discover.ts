@@ -1,5 +1,6 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * Public discovery, read and withdrawn from one screen: what this installation publishes (`discovery.list`, revoked
@@ -79,8 +80,6 @@ const rankOf = (kind: string) => {
   return index === -1 ? kinds.length : index
 }
 
-const counted = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
-
 /** Verified by its glyph, revoked by the word: a row that stays listed after its withdrawal must not read as live. */
 const mark = (view: Schema.Schema.Type<typeof EntryView>) => (view.revokedAt !== null ? '✗' : view.verified ? '✓' : '!')
 
@@ -95,8 +94,8 @@ const labelOf = (view: Schema.Schema.Type<typeof EntryView>) => {
 const detailOf = (view: Schema.Schema.Type<typeof EntryView>) => {
   const { entry } = view
   return [
-    counted(entry.tags.length, 'tag'),
-    counted(entry.operations.length, 'operation'),
+    TextKit.plural({ count: entry.tags.length, one: 'tag' }),
+    TextKit.plural({ count: entry.operations.length, one: 'operation' }),
     `ref ${entry.ref}`,
     `until ${moment(entry.expiresAt)}`,
     view.revokedAt === null ? null : `revoked ${moment(view.revokedAt)}`,
@@ -139,7 +138,9 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
 const sourceRow = (source: Schema.Schema.Type<typeof Source>): ScreenRow => ({
   key: `source:${source.url}`,
   label: `✗ ${source.url}`,
-  detail: source.error ?? `${counted(source.entries, 'entry')} · ${counted(source.rejected, 'rejection')}`,
+  detail:
+    source.error ??
+    `${TextKit.plural({ count: source.entries, one: 'entry', many: 'entries' })} · ${TextKit.plural({ count: source.rejected, one: 'rejection' })}`,
   section: 'peers',
   data: { id: '', kind: '', revokedAt: null },
 })

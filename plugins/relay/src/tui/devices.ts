@@ -2,6 +2,7 @@ import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugi
 import { Schema } from 'effect'
 import { describeCarrierPath } from '../carrier.ts'
 import { Device, devicesList, devicesRevoke, relayStatus, RelayStatus } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * Who reaches this installation through the relay: the status of the connection first (the URL, how the records travel,
@@ -15,8 +16,6 @@ const RowKey = Schema.Struct({ id: Schema.optionalKey(Schema.String) })
 
 /** A timestamp the way `mao devices list` prints it: ISO 8601, to the second. */
 const at = (when: number) => new Date(when).toISOString().replace(/\.\d+Z$/u, 'Z')
-
-const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`
 
 /** What the connection line says: whether this process holds the relay, and how its records travel when it does. */
 const connectionOf = (status: RelayStatus): string => {
@@ -38,9 +37,9 @@ const statusRows = (status: RelayStatus): ReadonlyArray<ScreenRow> => [
     key: 'sessions',
     label: 'sessions',
     detail: [
-      plural(status.sessions, 'session'),
-      plural(status.devices, 'device'),
-      `${plural(status.pendingPairings, 'pairing link', 'pairing links')} open`,
+      TextKit.plural({ count: status.sessions, one: 'session' }),
+      TextKit.plural({ count: status.devices, one: 'device' }),
+      `${TextKit.plural({ count: status.pendingPairings, one: 'pairing link' })} open`,
     ].join(' · '),
     section: 'relay',
     data: {},

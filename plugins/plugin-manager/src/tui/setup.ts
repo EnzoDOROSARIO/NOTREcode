@@ -1,6 +1,7 @@
 import { presentation, type StatusRole } from '@maocode/cli-plugin/presentation'
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Option, Schema } from 'effect'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The first-run checklist as a TUI screen: `onboarding.status` as a list of the steps this installation still owes, each
@@ -100,7 +101,7 @@ const resultText = (output: Schema.Json): string => {
   if (Option.isNone(report)) return JSON.stringify(output, null, 2)
   const left = report.value.steps.filter(step => step.status !== 'done')
   if (left.length === 0) return 'every step is done or left alone: nothing is waiting'
-  return [`${left.length} step${left.length === 1 ? '' : 's'} left`, ...left.flatMap(step => ['', ...lines(step), ...observedOf(step)])].join('\n')
+  return [`${TextKit.plural({ count: left.length, one: 'step' })} left`, ...left.flatMap(step => ['', ...lines(step), ...observedOf(step)])].join('\n')
 }
 
 /** The checklist of what this installation still owes: run a step's fix, skip one or offer it again. */

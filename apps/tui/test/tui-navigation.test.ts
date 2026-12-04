@@ -263,7 +263,7 @@ describe('tui navigation', () => {
     assert.include(tui.screen, 'any other key cancels', 'the footer says how to cancel it')
 
     // The list comes back reordered: the selection and the armed action follow the key they were on.
-    tui.send({ _tag: 'ScreenLoaded', id: 'plugins', query: '', output: [plugin('b', 'disabled'), plugin('a', 'disabled')] })
+    tui.send({ _tag: 'ScreenLoaded', at: 0, id: 'plugins', query: '', output: [plugin('b', 'disabled'), plugin('a', 'disabled')] })
     const reloaded = tui.model.overlay
     assert.strictEqual(reloaded._tag === 'Screen' ? reloaded.rows[reloaded.index]?.key : null, 'a', 'the selection follows its row')
     assert.strictEqual(reloaded._tag === 'Screen' ? reloaded.confirming?.row : null, 'a', 'the armed action still names that row')
@@ -290,7 +290,7 @@ describe('tui navigation', () => {
     tui.type('x')
     assert.isNotNull(tui.model.overlay._tag === 'Screen' ? tui.model.overlay.confirming : null, 'and the next press arms again')
     // The row the action was armed on is gone after a reload: the press cannot run it.
-    tui.send({ _tag: 'ScreenLoaded', id: 'plugins', query: '', output: [plugin('b', 'disabled')] })
+    tui.send({ _tag: 'ScreenLoaded', at: 0, id: 'plugins', query: '', output: [plugin('b', 'disabled')] })
     const after = tui.model.overlay
     assert.isNull(after._tag === 'Screen' ? after.confirming : 'not-a-screen', 'a reload clears an action whose row left')
     assert.notInclude(

@@ -1,9 +1,9 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ traces.get ─────────────────────────────────────────────────────────────┐ │
-│ │ op agent.turn · 3 spans · 1.24 s · 1 error                               │ │
-│ │ op agent.turn  1.24 s                                                    │ │
-│ │   op models.call  900.3 ms                                               │ │
-│ │     op usage.record  0.4 ms ✗                                            │ │
+│ │ op agent.turn · 3 spans · 1.2s · 1 error                                 │ │
+│ │ op agent.turn  1.2s                                                      │ │
+│ │   op models.call  900ms                                                  │ │
+│ │     op usage.record  0.4ms ✗                                             │ │
 │ │                                                                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

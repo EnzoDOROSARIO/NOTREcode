@@ -1,6 +1,7 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { decisionsRecent } from '@maocode/observability/contracts'
 import { Schema } from 'effect'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The guard verdicts the decision ring kept: what an operation asked, which contribution refused it and why. Newest
@@ -81,7 +82,7 @@ const entryLines = (entry: Entry): ReadonlyArray<string> => [
 /** The line between the verdict Enter was pressed on and the ring it was read from. */
 const REST_OF_RING = '───── the rest of the ring, refusals first ─────'
 
-const count = (entries: ReadonlyArray<Entry>) => `${entries.length} ${entries.length === 1 ? 'verdict' : 'verdicts'}`
+const count = (entries: ReadonlyArray<Entry>) => TextKit.plural({ count: entries.length, one: 'verdict' })
 
 /**
  * The screen with its own state: the verdict Enter was pressed on. `decisions.recent` answers the whole ring, never the

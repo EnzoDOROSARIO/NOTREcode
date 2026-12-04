@@ -2,6 +2,7 @@ import { Option, Schema } from 'effect'
 import { Text } from '../render/text.ts'
 import { type PatchLine, Patch } from './diff-content.ts'
 import type { Model, Overlay } from './model.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** A drawn row and the kind of patch line it belongs to, so a patch reads the same without color. */
 export interface ResultRow {
@@ -97,9 +98,9 @@ const cutString = (value: string, width: number): string => {
 
 /** A node too deep to draw: what it holds and how much. */
 const foldedLine = (value: ReadonlyArray<Schema.Json> | { readonly [key: string]: Schema.Json }): string => {
-  if (Array.isArray(value)) return `[…${value.length} ${value.length === 1 ? 'item' : 'items'}]`
+  if (Array.isArray(value)) return `[…${TextKit.plural({ count: value.length, one: 'item' })}]`
   const keys = Object.keys(value).length
-  return `{…${keys} ${keys === 1 ? 'key' : 'keys'}}`
+  return `{…${TextKit.plural({ count: keys, one: 'key' })}}`
 }
 
 /** A leaf's own line: a string cut to its head, everything else as JSON writes it. */

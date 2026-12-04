@@ -1,5 +1,6 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs, type ScreenRowsContext } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Triggers screen: `/triggers` lists every trigger with the source it watches and when it last fired, Enter shows
@@ -44,19 +45,12 @@ const rowOf = (row: ScreenRow) => {
   return ScreenSpecs.decode(Row, row.data)
 }
 
-/** `now`, `4m ago`, `3h ago`: the screen is about what just happened, so it says how long ago and not a wall clock. */
-const ago = (at: number): string => {
-  const minutes = Math.max(0, Math.floor((Date.now() - at) / 60_000))
-  if (minutes < 1) return 'now'
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`
-}
+const firesText = (fires: number, lastFiredAt: number | null, now: number): string =>
+  fires === 0 || lastFiredAt === null
+    ? 'never fired'
+    : `${TextKit.plural({ count: fires, one: 'fire' })} · last ${TextKit.age({ now, at: lastFiredAt, style: 'detail' })}`
 
-const firesText = (fires: number, lastFiredAt: number | null): string =>
-  fires === 0 || lastFiredAt === null ? 'never fired' : `${fires} ${fires === 1 ? 'fire' : 'fires'} · last ${ago(lastFiredAt)}`
-
-const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
+const rows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsContext = { now: Date.now() }): ReadonlyArray<ScreenRow> => {
   const listed = ScreenSpecs.decode(Schema.Array(Listed), output)
   // No trigger at all: one row names both ways to make one, instead of an empty screen.
   if (listed.length === 0)
@@ -74,7 +68,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
     label: `${trigger.enabled ? '●' : '○'} ${trigger.name}`,
     detail: [
       activeSource(trigger),
-      firesText(trigger.fires, trigger.lastFiredAt),
+      firesText(trigger.fires, trigger.lastFiredAt, context.now),
       ...(trigger.origin === 'file' ? [`from ${trigger.file ?? 'a config file'}`] : []),
     ].join(' · '),
     section: trigger.enabled ? 'enabled' : 'disabled',
@@ -90,7 +84,9 @@ const activeSource = (trigger: Schema.Schema.Type<typeof Listed>): string =>
 const historyText = (output: Schema.Json): string => {
   const fires = ScreenSpecs.decode(Schema.Array(Fired), output)
   if (fires.length === 0) return 'nothing fired yet: press f to fire it now — left alone, it fires when its source emits an event that the where filter admits'
-  return fires.map(fire => `${fire.outcome} · ${ago(fire.at)} · ${fire.reason}\n  ${fire.event.summary}`).join('\n')
+  return fires
+    .map(fire => `${fire.outcome} · ${TextKit.age({ now: Date.now(), at: fire.at, style: 'detail' })} · ${fire.reason}\n  ${fire.event.summary}`)
+    .join('\n')
 }
 
 /** What the test fire did: the outcome and the reason the pipeline recorded, or the action's own failure. */

@@ -1,5 +1,6 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The saved prompt library: `/prompts` lists what `prompts.save` kept, `/` narrows the list with the plugin's own
@@ -41,7 +42,7 @@ const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).r
  * row is how a prompt is found, and a title plus a full stamp overflows 80 columns.
  */
 const detailOf = (prompt: Schema.Schema.Type<typeof Prompt>): string =>
-  `${prompt.text.length} character${prompt.text.length === 1 ? '' : 's'} · edited ${moment(prompt.updatedAt).slice(0, 10)}`
+  `${TextKit.plural({ count: prompt.text.length, one: 'character' })} · edited ${moment(prompt.updatedAt).slice(0, 10)}`
 
 /** One row per prompt. A library nobody filled in says which key writes the first one, instead of an empty list. */
 const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {

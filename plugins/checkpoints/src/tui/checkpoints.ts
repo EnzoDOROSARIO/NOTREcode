@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 const Checkpoint = Schema.Struct({
   id: Schema.String,
@@ -77,7 +78,7 @@ const diffText = (output: Schema.Json): string => {
   const deletions = diff.files.reduce((total, file) => total + (file.deletions ?? 0), 0)
   const noPatch = diff.patch === '' && diff.files.length > 0 && !diff.patchTruncated
   const lines = [
-    `${diff.files.length} ${diff.files.length === 1 ? 'file' : 'files'}, +${additions} −${deletions} · ${diff.conversation.newMessages} messages after`,
+    `${TextKit.plural({ count: diff.files.length, one: 'file' })}, +${additions} −${deletions} · ${diff.conversation.newMessages} messages after`,
     ...diff.files.map(file => `${file.change}  ${file.path}  +${file.additions ?? '?'} −${file.deletions ?? '?'}`),
     ...(diff.truncated ? ['… more files changed than one page lists'] : []),
     ...(diff.patch === '' ? [] : ['', ...diff.patch.split('\n')]),

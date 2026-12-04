@@ -1,6 +1,7 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
 import { BestOfBatch, BestOfComparison, BestOfDiscard, bestofCancel, bestofCompare, bestofDiscard, bestofGet, bestofList } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Best of screen: one task fanned out to N attempts, each in its own thread, so a person can read the evidence side
@@ -38,7 +39,7 @@ const keyOf = (row: ScreenRow) => {
   return ScreenSpecs.decode(RowKey, row.data)
 }
 
-const attempts = (count: number) => `${count} attempt${count === 1 ? '' : 's'}`
+const attempts = (count: number) => TextKit.plural({ count: count, one: 'attempt' })
 
 const state = (cancelled: boolean) => (cancelled ? 'cancelled' : 'open')
 
@@ -84,7 +85,7 @@ const detailText = (output: Schema.Json): string => {
 }
 
 const diffstatText = (diffstat: { readonly files: ReadonlyArray<unknown>; readonly added: number; readonly removed: number; readonly truncated: boolean }) =>
-  `${diffstat.files.length} file${diffstat.files.length === 1 ? '' : 's'} +${diffstat.added}/-${diffstat.removed}${diffstat.truncated ? ' (patch cut)' : ''}`
+  `${TextKit.plural({ count: diffstat.files.length, one: 'file' })} +${diffstat.added}/-${diffstat.removed}${diffstat.truncated ? ' (patch cut)' : ''}`
 
 const checksText = (checks: { readonly done: boolean; readonly freshness: string; readonly reason: string } | null) =>
   checks === null ? 'checks not run' : checks.done ? `checks passed (${checks.freshness})` : `checks not passing: ${checks.reason}`
@@ -118,7 +119,7 @@ const keptText = (output: Schema.Json): string => {
   return [
     result.kept.length === 0
       ? 'nothing was kept'
-      : `kept candidate ${result.kept.map(index => index + 1).join(', ')} · ${removed} workspace${removed === 1 ? '' : 's'} removed${refused === 0 ? '' : `, ${refused} refused`}`,
+      : `kept candidate ${result.kept.map(index => index + 1).join(', ')} · ${TextKit.plural({ count: removed, one: 'workspace' })} removed${refused === 0 ? '' : `, ${refused} refused`}`,
     ...result.discarded.map(
       outcome =>
         `${outcome.removed ? '✓' : '✗'} candidate ${outcome.index + 1} · ${outcome.removed ? `removed ${outcome.workspace}` : (outcome.reason ?? 'not removed')}`,

@@ -40,7 +40,7 @@ const healthOutput = Schema.decodeUnknownSync(Schema.Json)(listFixture.reply.out
 const openHealth = (): Model => {
   const typed = type({ ...ready(), focus: 'composer' }, '/health')
   const opened = Update.apply(typed, key('return'))
-  return Update.apply(opened.model, { _tag: 'ScreenLoaded', id: 'health', query: '', output: healthOutput }).model
+  return Update.apply(opened.model, { _tag: 'ScreenLoaded', at: 0, id: 'health', query: '', output: healthOutput }).model
 }
 
 describe('screen overlays', () => {
@@ -67,7 +67,13 @@ describe('screen overlays', () => {
     expect(overlay.rows.map(row => row.section)).toEqual(['failing', 'recovered'])
 
     const typed = type({ ...ready(), focus: 'composer' }, '/health')
-    const failed = Update.apply(Update.apply(typed, key('return')).model, { _tag: 'ScreenLoaded', id: 'health', query: '', output: { entries: 'no' } }).model
+    const failed = Update.apply(Update.apply(typed, key('return')).model, {
+      _tag: 'ScreenLoaded',
+      at: 0,
+      id: 'health',
+      query: '',
+      output: { entries: 'no' },
+    }).model
     if (failed.overlay._tag !== 'Screen') return expect.fail('the screen overlay stays open')
     expect(failed.overlay.rows).toEqual([])
     expect(failed.overlay.error).toContain('the operation output does not match the screen')
@@ -77,7 +83,7 @@ describe('screen overlays', () => {
     // Every keystroke of a filter starts its own read, and the answers arrive in whatever order they take: one that names
     // a query the line has moved past would redraw rows the person already narrowed away.
     const opened = openHealth()
-    const stale = Update.apply(opened, { _tag: 'ScreenLoaded', id: 'health', query: 'mode', output: { entries: [] } }).model
+    const stale = Update.apply(opened, { _tag: 'ScreenLoaded', at: 0, id: 'health', query: 'mode', output: { entries: [] } }).model
     if (stale.overlay._tag !== 'Screen' || opened.overlay._tag !== 'Screen') return expect.fail('the screen overlay stays open')
     expect(stale.overlay.rows).toEqual(opened.overlay.rows)
     expect(stale.overlay.error).toBe('')

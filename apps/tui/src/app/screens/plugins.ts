@@ -1,5 +1,6 @@
 import { Result, Schema } from 'effect'
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 const Requirement = Schema.Struct({
   kind: Schema.String,
@@ -88,7 +89,7 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
   const plugins = ScreenSpecs.decode(Schema.Array(PluginSummary), output).map(plugin => ({
     key: plugin.id,
     label: `${glyphs[plugin.status]} ${plugin.name}`,
-    detail: `${plugin.kind} · ${plugin.version ?? 'no version'} · ${plugin.exposes.length} ${plugin.exposes.length === 1 ? 'op' : 'ops'}${
+    detail: `${plugin.kind} · ${plugin.version ?? 'no version'} · ${TextKit.plural({ count: plugin.exposes.length, one: 'op' })}${
       plugin.status === 'settings-only' ? ' · settings only' : ''
     }${plugin.missing.length === 0 ? '' : ` · ${plugin.missing.length} missing`}${
       plugin.status === 'failed' ? ` · ${plugin.diagnostics[0] ?? 'not serving'}` : ''

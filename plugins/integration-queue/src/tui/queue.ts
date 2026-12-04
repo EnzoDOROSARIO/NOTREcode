@@ -1,6 +1,7 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs, type ScreenRowsContext } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
 import { IntegrationStatus, isCancellable } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Landing queue screen (work order NN1, the TUI half of the Landing queue panel): what `integrations.list` holds,
@@ -40,18 +41,6 @@ const marks = { queued: '◌', running: '▶', landed: '✓', conflicted: '!', r
 
 /** The thread, short enough to sit beside the rest: the action's result names the full id. */
 const short = (thread: string) => thread.slice(0, 8)
-
-/** `2026-11-29 09:04` in UTC: the same moment in every reader's terminal. */
-const moment = (at: number): string => new Date(at).toISOString().slice(0, 16).replace('T', ' ')
-
-/** How long an entry has waited, in the unit a person reads it in; past a day the date itself is the useful answer. */
-const age = (at: number, now: number): string => {
-  const minutes = Math.max(0, Math.round((now - at) / 60_000))
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes} min ago`
-  const hours = Math.round(minutes / 60)
-  return hours < 24 ? `${hours} h ago` : moment(at)
-}
 
 /** A batch of one is `alone`, so the phrase only appears when a bisection really named this entry out of a stack. */
 const bisected = (entry: QueueEntry): boolean => {
@@ -94,15 +83,15 @@ const reasonOf = (note: string): string => {
  */
 const detailOf = (entry: QueueEntry, now: number): string => {
   const parts = entry.note === null ? [] : [reasonOf(entry.note)]
-  parts.push(`queued ${age(entry.enqueuedAt, now)}`)
+  parts.push(`queued ${TextKit.age({ now, at: entry.enqueuedAt, style: 'detail' })}`)
   if (entry.attempts > 0) parts.push(`attempt ${entry.attempts}`)
   return parts.join(' · ')
 }
 
 /** One row per entry, in queue order, under the target it lands on: Tab moves between the targets. */
-const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
+const rows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsContext = { now: Date.now() }): ReadonlyArray<ScreenRow> => {
   const entries = ScreenSpecs.decode(Schema.Array(QueueEntry), output)
-  const now = Date.now()
+  const now = context.now
   return entries.map(entry => ({
     key: entry.id,
     label: `${marks[entry.status]} ${short(entry.thread)} ${stateOf(entry, batchOf(entries, entry.target))}`,

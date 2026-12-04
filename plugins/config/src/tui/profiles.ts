@@ -1,6 +1,7 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
 import { ProfileDiff } from '../profile-diff.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 const ProfileRow = Schema.Struct({
   name: Schema.String,
@@ -63,7 +64,7 @@ const diffText = (output: Schema.Json): string => {
   const diff = ScreenSpecs.decode(ProfileDiff, output)
   const base = diff.against === null ? 'the defaults' : diff.against
   const head =
-    diff.count === 0 ? `${diff.name} against ${base}: no changes` : `${diff.name} against ${base}: ${diff.count} setting${diff.count === 1 ? '' : 's'}`
+    diff.count === 0 ? `${diff.name} against ${base}: no changes` : `${diff.name} against ${base}: ${TextKit.plural({ count: diff.count, one: 'setting' })}`
   return [head, ...diff.rows.map(row => `  ${row.key} = ${valueText(row.value)}  [was ${valueText(row.base)} · ${row.baseSource}]`)].join('\n')
 }
 

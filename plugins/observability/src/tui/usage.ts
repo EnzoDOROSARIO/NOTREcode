@@ -1,5 +1,6 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** What one row totals, in the order `g` walks it: the model, the provider that served it, the account that paid, the project the work belongs to, and the thread that holds it. */
 const GroupBy = Schema.Literals(['model', 'provider', 'account', 'project', 'thread'])
@@ -48,11 +49,11 @@ const cacheShare = (group: Schema.Schema.Type<typeof UsageGroup>) => {
 
 /** One screen row's right column: it has about 47 columns at 80 wide, so the cache hit stays in the result view. */
 const summary = (group: Schema.Schema.Type<typeof UsageGroup>) =>
-  `${group.calls} ${group.calls === 1 ? 'call' : 'calls'} · ${tokens(group.inputTokens)} in · ${tokens(group.outputTokens)} out · ${dollars(group.costMicros)}${group.estimatedCalls === 0 ? '' : ' · est.'}`
+  `${TextKit.plural({ count: group.calls, one: 'call' })} · ${tokens(group.inputTokens)} in · ${tokens(group.outputTokens)} out · ${dollars(group.costMicros)}${group.estimatedCalls === 0 ? '' : ' · est.'}`
 
 /** The same numbers in the wide result view, where the cache hit reads as a share of the prompt. */
 const detailed = (group: Schema.Schema.Type<typeof UsageGroup>) =>
-  `${group.calls} ${group.calls === 1 ? 'call' : 'calls'} · ${tokens(group.inputTokens)} in · ${tokens(group.outputTokens)} out · ${cacheShare(group)} · ${dollars(group.costMicros)}${group.estimatedCalls === 0 ? '' : ` · ${group.estimatedCalls} estimated`}`
+  `${TextKit.plural({ count: group.calls, one: 'call' })} · ${tokens(group.inputTokens)} in · ${tokens(group.outputTokens)} out · ${cacheShare(group)} · ${dollars(group.costMicros)}${group.estimatedCalls === 0 ? '' : ` · ${group.estimatedCalls} estimated`}`
 
 const nameOf = (key: string | null, dimension: string) => key ?? `(no ${dimension})`
 

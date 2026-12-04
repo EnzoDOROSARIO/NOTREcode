@@ -229,7 +229,7 @@ describe('the traces screen’s error filter', () => {
         )
         assert.deepStrictEqual((yield* Ref.get(calls)).at(-1), { operation: 'traces.list', input: { limit: 50, errors: true } })
         assert.include(narrowed.text, 'Traces · 1')
-        assert.include(narrowed.text, '3 spans · 1.24 s · run run-1', 'the narrowed row is the same row, from the same read')
+        assert.include(narrowed.text, '3 spans · 1.2s · run run-1', 'the narrowed row is the same row, from the same read')
         assert.notInclude(narrowed.text, '· op threads.list', 'a clean read does not survive the errors filter')
         assert.strictEqual(queryOf(narrowed), 'errors')
 
@@ -252,8 +252,8 @@ describe('the traces screen’s error filter', () => {
         yield* callsUntil(calls, 2, 'traces.get')
         const tree = yield* frameMatching(frames, seen => seen.model.overlay._tag === 'OpResult' && seen.text.includes('op usage.record'), 'the span tree')
         assert.deepStrictEqual((yield* Ref.get(calls)).at(-1), { operation: 'traces.get', input: { traceId: 'tr-failed' } })
-        assert.include(tree.text, 'op agent.turn · 3 spans · 1.24 s · 1 error')
-        assert.include(tree.text, '    op usage.record  0.4 ms ✗', 'the failed span is marked, indented by its depth')
+        assert.include(tree.text, 'op agent.turn · 3 spans · 1.2s · 1 error')
+        assert.include(tree.text, '    op usage.record  0.4ms ✗', 'the failed span is marked, indented by its depth')
         yield* record('spans', tree)
 
         yield* term.press('escape', 'escape', 'escape')

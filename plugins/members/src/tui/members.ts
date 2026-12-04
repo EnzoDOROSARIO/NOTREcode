@@ -1,6 +1,7 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Invitation, Org } from '@maocode/members/contracts'
 import { Schema } from 'effect'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Members screen (VISION 8, the TUI half): who belongs to this installation's organizations, the role each member
@@ -40,8 +41,6 @@ const OrgsGot = Schema.Struct({
 const RowKey = Schema.Struct({ org: Schema.String })
 
 const keyOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data)
-
-const count = (many: number, one: string) => `${many} ${one}${many === 1 ? '' : 's'}`
 
 /** A member's line: who, the role they hold and where their identity came from, then the project it applies in. */
 const memberLine = (member: Schema.Schema.Type<typeof OrgsGot>['members'][number]): string =>
@@ -107,7 +106,7 @@ const orgOfRow = (row: ScreenRow): string => {
 const rosterText = (output: Schema.Json): string => {
   const detail = ScreenSpecs.decode(OrgsGot, output)
   return [
-    `${detail.org.id} · ${count(detail.members.length, 'member')} · ${count(detail.projects.length, 'project')}`,
+    `${detail.org.id} · ${TextKit.plural({ count: detail.members.length, one: 'member' })} · ${TextKit.plural({ count: detail.projects.length, one: 'project' })}`,
     ...(detail.members.length === 0
       ? ['nobody else yet: `mao members add <org> <participant> --role member` adds a participant']
       : detail.members.map(memberLine)),
@@ -122,7 +121,7 @@ const invitationsText = (output: Schema.Json): string => {
   const listed = ScreenSpecs.decode(Schema.Array(Invitation), output)
   const pending = listed.filter(invitation => invitation.acceptedAt === null && invitation.revokedAt === null)
   return [
-    `${count(pending.length, 'pending invitation')} of ${count(listed.length, 'invitation')}`,
+    `${TextKit.plural({ count: pending.length, one: 'pending invitation' })} of ${TextKit.plural({ count: listed.length, one: 'invitation' })}`,
     ...(listed.length === 0 ? ['none yet'] : listed.map(invitationLine)),
     '`mao members invite <org> --role member` mints another code',
     ...(pending.length === 0 ? [] : ['a waiting one stops working with `mao members uninvite <id>`']),

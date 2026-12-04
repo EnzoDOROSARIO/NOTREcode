@@ -1,6 +1,7 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
 import { type Task, Task as TaskSchema, Contributor, TaskDetail, TaskReceipt, VerificationResult } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The tasks the backlog items were published as: what state each reached, how many contributors hold it and what
@@ -38,7 +39,7 @@ const verificationText = (task: Task): string =>
 
 const verified = (receipt: { readonly verified: boolean }) => (receipt.verified ? 'receipt signed and verified' : 'receipt FORGED')
 
-const contributions = (count: number) => `${count} contribution${count === 1 ? '' : 's'}`
+const contributions = (count: number) => TextKit.plural({ count: count, one: 'contribution' })
 
 const contributors = (task: Task) => `${task.activeContributors}/${task.maxContributors} contributors`
 

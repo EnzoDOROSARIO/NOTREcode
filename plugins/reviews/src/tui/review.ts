@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 const DiffLine = Schema.Struct({
   kind: Schema.Literals(['context', 'add', 'delete']),
@@ -89,7 +90,7 @@ const diffText = (output: Schema.Json): string => {
   // No file to count: `0 files, +0 −0` would leave the truncation that emptied it unsaid.
   if (diff.files.length === 0) return emptyRead(diff).join('\n')
   const lines = [
-    `${diff.stats.files} ${diff.stats.files === 1 ? 'file' : 'files'}, +${diff.stats.additions} −${diff.stats.deletions}${diff.stats.binary === 0 ? '' : ` · ${diff.stats.binary} binary`}${diff.truncated ? ' · truncated' : ''}`,
+    `${TextKit.plural({ count: diff.stats.files, one: 'file' })}, +${diff.stats.additions} −${diff.stats.deletions}${diff.stats.binary === 0 ? '' : ` · ${diff.stats.binary} binary`}${diff.truncated ? ' · truncated' : ''}`,
     ...(diff.base === '' ? [] : [`base ${diff.base.slice(0, 12)}`]),
     ...(diff.comments.length === 0
       ? []

@@ -163,7 +163,7 @@ describe('previewing a trigger fire from the triggers screen', () => {
 
         // Enter shows the history: the pipeline recorded the dryRun row with its reason.
         yield* term.press('return')
-        const history = yield* frameMatching(frames, seen => shows(seen, 'dryRun · now · would fire on'), 'the recorded preview')
+        const history = yield* frameMatching(frames, seen => shows(seen, 'dryRun · just now · would fire on'), 'the recorded preview')
         assert.include(history.text, 'triggers.history')
         assert.include(history.text, 'test fire')
         yield* snapshot('triggers-preview-history', 'Enter: triggers.history keeps the dryRun row with its reason', history)
@@ -181,7 +181,7 @@ describe('previewing a trigger fire from the triggers screen', () => {
 
         // The row counts the one fire the live press made; the preview is not one of them.
         yield* term.press('escape')
-        const counted = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('1 fire · last now'), 'the row with its single fire')
+        const counted = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('1 fire · last just now'), 'the row with its single fire')
         assert.notInclude(counted.text, '2 fires')
         yield* snapshot('triggers-preview-fired', 'f twice on the same row: only the live fire ran the action', counted)
 

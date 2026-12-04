@@ -1,6 +1,6 @@
 ┌─ threads 0 ──────────┐┌─ new thread ─────────────────────────────────────────┐
 │/┌─ triggers.history ───────────────────────────────────────────────────────┐ │
-│ │ fired · now · timer: test fire                                           │ │
+│ │ fired · just now · timer: test fire                                      │ │
 │ │   test fire                                                              │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

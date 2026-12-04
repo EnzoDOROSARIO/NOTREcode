@@ -26,7 +26,11 @@ const hours = 3_600_000
 const day = 24 * hours
 
 /** A scan date and a report date are minted per run: the snapshots keep the frame's shape. */
-const clean = (text: string) => text.replace(/\d{4}-\d{2}-\d{2}/gu, '<date>')
+const clean = (text: string) =>
+  text
+    .replace(/\d{4}-\d{2}-\d{2}/gu, '<date>')
+    // A stamp over a week old reads as its month and day, which move with the wall clock: fold them, keeping the width.
+    .replace(/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}(?:, \d{4})? */gu, date => '<date>'.padEnd(date.length))
 
 const snapshot = (name: string, seen: Seen) =>
   Effect.promise(() => expect(clean(seen.text)).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))
@@ -172,7 +176,7 @@ describe('the watchtower screen', () => {
         const shown = yield* frameMatching(frames, seen => inScreen(seen) && seen.model.tools !== null, 'the watchtower screen')
 
         // The age is on every row, and the stale one is named: nine days is past the weekly cadence, an hour is not.
-        assert.include(rowOf(shown, 't3code'), 'scanned 9d ago', 'the row says how long ago the project was read')
+        assert.match(rowOf(shown, 't3code'), /scanned [A-Z][a-z]{2} \d{1,2}/u, 'a project read over a week ago says the date it was read')
         assert.include(rowOf(shown, 't3code'), 'stale', 'a project nobody scanned in a week is called stale')
         assert.include(rowOf(shown, 'OpenCode'), 'scanned 1h ago', 'the recently scanned project says its age')
         assert.notInclude(rowOf(shown, 'OpenCode'), 'stale', 'only the stale project is marked')

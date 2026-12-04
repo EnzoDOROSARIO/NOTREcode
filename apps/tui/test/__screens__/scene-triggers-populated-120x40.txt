@@ -9,7 +9,7 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │              ┌─ Triggers · enabled · 2 ───────────────────────────────────────────────────────────────┐              │
-│              │ › ● nightly sweep timer · every 60 minutes · 3 fires · last now                        │              │
+│              │ › ● nightly sweep timer · every 60 minutes · 3 fires · last just now                   │              │
 │              │   ○ pr review     github.pr · PR astahmer/maocode#12 · never fired · from ~/.maocode/… │              │
 │              │                                                                                        │              │
 │              │                                                                                        │              │

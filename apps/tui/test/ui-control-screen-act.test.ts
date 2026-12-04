@@ -67,7 +67,8 @@ const opened = (id: string, output: Schema.Json, extra?: Schema.Json): Model => 
       filtering: false,
     },
   }
-  const loaded: Msg = extra === undefined ? { _tag: 'ScreenLoaded', id, query: '', output } : { _tag: 'ScreenLoaded', id, query: '', output, extra }
+  const loaded: Msg =
+    extra === undefined ? { _tag: 'ScreenLoaded', at: 0, id, query: '', output } : { _tag: 'ScreenLoaded', at: 0, id, query: '', output, extra }
   return step(model, loaded, []).model
 }
 

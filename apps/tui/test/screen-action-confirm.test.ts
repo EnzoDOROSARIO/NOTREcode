@@ -44,7 +44,7 @@ const opened = (state: RunState): Model => {
       filtering: false,
     },
   }
-  const loaded: Msg = { _tag: 'ScreenLoaded', id: 'runs', query: '', output: [run('r1', state)] }
+  const loaded: Msg = { _tag: 'ScreenLoaded', at: 0, id: 'runs', query: '', output: [run('r1', state)] }
   return step(model, loaded, []).model
 }
 

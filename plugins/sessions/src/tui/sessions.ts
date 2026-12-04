@@ -1,5 +1,6 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs, type ScreenRowsContext } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Sessions screen: the archive of other harnesses' sessions. `/sessions` lists every source with whether it is on and
@@ -80,15 +81,6 @@ const labels = new Map([
 ])
 const labelOf = (source: string) => labels.get(source) ?? source
 
-/** `now`, `4m ago`, `3h ago`, `12d ago`: a session's age, not a wall clock. */
-const ago = (at: number): string => {
-  const minutes = Math.max(0, Math.floor((Date.now() - at) / 60_000))
-  if (minutes < 1) return 'now'
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`
-}
-
 /** The directory a session ran in, as its own name: a hit says `codex · api`, not the whole path. */
 const projectOf = (cwd: string | null): string =>
   cwd === null
@@ -98,26 +90,28 @@ const projectOf = (cwd: string | null): string =>
         .filter(part => part !== '')
         .at(-1) ?? cwd)
 
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
-
 /**
  * What a source's row says under its name: whether it is on, how many sessions the index holds of it, and — when it is
  * off or unread — the key that makes it searchable next. Short enough to read whole beside the name on an 80-column
  * terminal.
  */
-const detailOf = (status: Schema.Schema.Type<typeof SourceStatus>): string =>
+const detailOf = (status: Schema.Schema.Type<typeof SourceStatus>, now: number): string =>
   [
     status.enabled ? 'on' : 'off',
-    count(status.sessions, 'session'),
-    !status.enabled ? 'e enables it' : status.lastIndexedAt === null ? 'never indexed: r reads it' : `indexed ${ago(status.lastIndexedAt)} · r re-reads`,
+    TextKit.plural({ count: status.sessions, one: 'session' }),
+    !status.enabled
+      ? 'e enables it'
+      : status.lastIndexedAt === null
+        ? 'never indexed: r reads it'
+        : `indexed ${TextKit.age({ now, at: status.lastIndexedAt, style: 'detail' })} · r re-reads`,
   ].join(' · ')
 
 /** One row per source, in the order the plugin declares them, with maocode's own threads among them. */
-const sourceRows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
+const sourceRows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsContext = { now: Date.now() }): ReadonlyArray<ScreenRow> =>
   ScreenSpecs.decode(Sources, output).sources.map(status => ({
     key: status.source,
     label: `${status.enabled ? '●' : '○'} ${labelOf(status.source)}`,
-    detail: detailOf(status),
+    detail: detailOf(status, context.now),
     data: { kind: 'source', source: status.source, enabled: status.enabled },
   }))
 
@@ -129,7 +123,12 @@ const hitRows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   return hits.map(hit => ({
     key: hit.session.id,
     label: `◈ ${hit.session.title}`,
-    detail: [labelOf(hit.session.source), projectOf(hit.session.cwd), ago(hit.session.updatedAt), count(hit.matches, 'match')].join(' · '),
+    detail: [
+      labelOf(hit.session.source),
+      projectOf(hit.session.cwd),
+      TextKit.age({ now: Date.now(), at: hit.session.updatedAt, style: 'detail' }),
+      TextKit.plural({ count: hit.matches, one: 'match' }),
+    ].join(' · '),
     data: { kind: 'hit', id: hit.session.id },
   }))
 }
@@ -140,7 +139,7 @@ const showText = (output: Schema.Json): string => {
   const session = shown.session
   return [
     `◈ ${session.title}`,
-    `${session.id} · ${labelOf(session.source)} · ${projectOf(session.cwd)} · ${count(session.messages, 'message')} · ${ago(session.updatedAt)}`,
+    `${session.id} · ${labelOf(session.source)} · ${projectOf(session.cwd)} · ${TextKit.plural({ count: session.messages, one: 'message' })} · ${TextKit.age({ now: Date.now(), at: session.updatedAt, style: 'detail' })}`,
     '',
     ...shown.messages.map(message => `[${message.seq}] ${message.role}: ${message.text}`),
     ...(shown.next === null ? [] : ['', `next page from ${shown.next}: sessions.show this id with an offset`]),

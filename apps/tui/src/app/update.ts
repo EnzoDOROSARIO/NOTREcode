@@ -361,7 +361,7 @@ const queryOf = (model: Model): string => (model.overlay._tag === 'Screen' ? mod
 const filteredRows = (spec: ScreenSpec, overlay: Extract<Overlay, { _tag: 'Screen' }>, msg: Extract<Msg, { _tag: 'ScreenLoaded' }>) => {
   const { filter } = spec
   if (filter !== undefined && overlay.query.text.trim() !== '' && msg.extra !== undefined) return filter.rows(msg.extra)
-  return spec.rows(msg.output, msg.extra)
+  return spec.rows(msg.output, msg.extra, { now: msg.at })
 }
 
 /**

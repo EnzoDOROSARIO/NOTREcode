@@ -3,7 +3,7 @@
 │ no threads yet       ││                                                      │
 │                      ││                                                      │
 │ ┌─ Watchtower · watched projects · 5 ──────────────────────────────────────┐ │
-│ │ › opencode                            scanned 0m ago · 1 new commit sin… │ │
+│ │ › opencode                            scanned just now · 1 new commit s… │ │
 │ │   t3code                              never scanned · stale · changes u… │ │
 │ │   changes unavailable                 press s to scan: a count needs a … │ │
 │ │   1. attach a terminal to a running … UI/CLI · 1 project has it · maoco… │ │

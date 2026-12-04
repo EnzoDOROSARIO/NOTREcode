@@ -1,7 +1,8 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs, type ScreenRowsContext } from '@maocode/cli-plugin/tui'
 import { Result, Schema } from 'effect'
 import { type FeatureMap, FeatureMap as FeatureMapSchema, ScanResult, WatchDiff } from '../contracts.ts'
 import { Comparison } from '../render.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Watchtower screen (VISION 3.29, the TUI half): the projects watchtower watches with when each was last scanned, the
@@ -28,17 +29,9 @@ const gapLimit = 8
 /** `2026-11-20` in UTC: one day for every reader, as the web panel and the report print it. */
 const day = (at: number): string => new Date(at).toISOString().slice(0, 10)
 
-/** `9d ago`: an age a person reads at a glance, because a scan date alone hides how long ago it was. */
-const ago = (at: number, now: number): string => {
-  const minutes = Math.max(0, Math.floor((now - at) / 60_000))
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`
-}
-
 /** The commits a source has since the last report, in the words the row has room for. */
 const sinceReport = (commits: number, sinceAt: number | null): string => {
-  const count = `${commits} new commit${commits === 1 ? '' : 's'}`
+  const count = TextKit.plural({ count: commits, one: 'new commit' })
   return sinceAt === null ? `${count}, no report yet` : `${count} since ${day(sinceAt)}`
 }
 
@@ -81,10 +74,10 @@ const leaders = (map: FeatureMap, cells: FeatureMap['rows'][number]['cells']): R
  * is unavailable: an unknown age or an unread count is a fact, never a fresh-looking zero. The gap rows need no scan, so
  * they are here either way.
  */
-const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow> => {
+const rows = (output: Schema.Json, also?: Schema.Json, context: ScreenRowsContext = { now: Date.now() }): ReadonlyArray<ScreenRow> => {
   const map: FeatureMap = ScreenSpecs.decode(FeatureMapSchema, output)
   const diff = also === undefined ? null : ScreenSpecs.decode(WatchDiff, also)
-  const now = Date.now()
+  const now = context.now
   const watched = map.projects.map((project): ScreenRow => {
     const commits = diff?.sources.find(source => source.sourceId === project.id)?.commits.length
     const stale = project.scannedAt === null || now - project.scannedAt > staleDays * dayMillis
@@ -94,7 +87,11 @@ const rows = (output: Schema.Json, also?: Schema.Json): ReadonlyArray<ScreenRow>
     return {
       key: project.id,
       label: project.name,
-      detail: [project.scannedAt === null ? 'never scanned' : `scanned ${ago(project.scannedAt, now)}`, ...(stale ? ['stale'] : []), changes].join(' · '),
+      detail: [
+        project.scannedAt === null ? 'never scanned' : `scanned ${TextKit.age({ now, at: project.scannedAt, style: 'detail' })}`,
+        ...(stale ? ['stale'] : []),
+        changes,
+      ].join(' · '),
       section: 'watched projects',
       data: { source: project.id },
     }

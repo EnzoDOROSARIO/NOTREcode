@@ -5,8 +5,8 @@
 │                      ││                                                      │
 │ ┌─ Traces · 2 ─────────────────────────────────────────────────────────────┐ │
 │ │ / filter                                                                 │ │
-│ │ › ✗ op agent.turn   3 spans · 1.24 s · run run-1                         │ │
-│ │   · op threads.list 1 span · 3.2 ms · no thread                          │ │
+│ │ › ✗ op agent.turn   3 spans · 1.2s · run run-1                           │ │
+│ │   · op threads.list 1 span · 3.2ms · no thread                           │ │
 │ │                                                                          │ │
 │ │ [s] Spans  [/] filter  [esc] close                                       │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │

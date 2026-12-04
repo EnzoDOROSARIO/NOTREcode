@@ -1,5 +1,6 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Spaces screen (VISION 24, the TUI half, read-only): a space is a titled tree of Markdown pages that people and
@@ -78,7 +79,7 @@ const scopeOrder: ReadonlyArray<string> = ['thread', 'project', 'team']
 
 const scopeText = (scope: Schema.Schema.Type<typeof Space>['scope']): string => (scope.ref === null ? scope.kind : `${scope.kind} ${scope.ref}`)
 
-const pagesText = (count: number) => `${count} ${count === 1 ? 'page' : 'pages'}`
+const pagesText = (count: number) => TextKit.plural({ count: count, one: 'page' })
 
 /**
  * The spaces, grouped by scope, newest first inside each: a tie on the millisecond falls back to the slug, so the order
@@ -193,7 +194,7 @@ const historyText = (output: Schema.Json): string => {
   return [
     head,
     '',
-    `${history.revisions.length} revision${history.revisions.length === 1 ? '' : 's'}, newest first`,
+    `${TextKit.plural({ count: history.revisions.length, one: 'revision' })}, newest first`,
     '',
     ...history.revisions.map(revision => `rev ${revision.rev} · ${revision.kind} · ${revision.author} · ${revision.text.length} characters`),
     '',

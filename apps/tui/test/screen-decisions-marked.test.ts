@@ -87,7 +87,7 @@ const opened = (id: string, output: Schema.Json): Model => {
       filtering: false,
     },
   }
-  return step(model, { _tag: 'ScreenLoaded', id, query: '', output }, []).model
+  return step(model, { _tag: 'ScreenLoaded', at: 0, id, query: '', output }, []).model
 }
 
 /** A controller over one terminal, keeping every command its presses asked the runtime for. */

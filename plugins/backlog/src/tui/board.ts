@@ -2,6 +2,7 @@ import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugi
 import { Schema } from 'effect'
 import { waitEdges } from '../board.ts'
 import { Link } from '../contracts.ts'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * The Backlog screen (channel-parity rank 7, the TUI half): the board the web panel draws, read as `backlog.list` answers
@@ -220,7 +221,7 @@ const readyText = (output: Schema.Json) => {
   const startable = readiness.filter(entry => entry.ready).length
   if (readiness.length === 0) return 'no open item: mao backlog create adds one'
   return [
-    `${readiness.length} open ${readiness.length === 1 ? 'item' : 'items'} · an agent can start ${startable} now`,
+    `${TextKit.plural({ count: readiness.length, one: 'open item' })} · an agent can start ${startable} now`,
     ...readiness.flatMap(entry => [
       '',
       `  ${entry.ready ? 'start' : 'wait '} ${refOf(entry.id)} ${entry.title} · ${entry.status} · ${entry.priority}`,

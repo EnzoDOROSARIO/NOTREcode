@@ -37,6 +37,12 @@ interface ScreenFilter {
   readonly rows: (output: Schema.Json) => ReadonlyArray<ScreenRow>
 }
 
+/** What the shell knows when it turns an answer into rows. */
+export interface ScreenRowsContext {
+  /** Epoch milliseconds at which the answer arrived. */
+  readonly now: number
+}
+
 /** One row of a screen: what it shows, the section Tab moves through, and the output its actions read. */
 export interface ScreenRow {
   readonly key: string
@@ -113,8 +119,11 @@ export interface ScreenSpec {
    * records it has instead of a placeholder row, and the footer offers only the keys that run without a row.
    */
   readonly empty?: string | undefined
-  /** Decodes the operation's output with Effect Schema; a shape mismatch becomes the screen's error line. */
-  readonly rows: (output: Schema.Json, also?: Schema.Json) => ReadonlyArray<ScreenRow>
+  /**
+   * Decodes the operation's output with Effect Schema; a shape mismatch becomes the screen's error line. `context.now` is
+   * the moment the answer arrived, so a row that ages a stamp reads the shell's clock instead of its own.
+   */
+  readonly rows: (output: Schema.Json, also?: Schema.Json, context?: ScreenRowsContext) => ReadonlyArray<ScreenRow>
   readonly actions: ReadonlyArray<ScreenAction>
   /** The thread a row names, which Enter opens; `null` on a row that names none, such as a roster row. */
   readonly open?: ((row: ScreenRow) => string | null) | undefined

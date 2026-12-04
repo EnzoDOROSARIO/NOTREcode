@@ -412,7 +412,15 @@ export type Msg =
   | { readonly _tag: 'QuestionAnswered'; readonly thread: string }
   | { readonly _tag: 'ScreenSpecLoaded'; readonly id: string }
   /** An answer to one read a screen named, tagged with the filter query it answered so a stale one is dropped. */
-  | { readonly _tag: 'ScreenLoaded'; readonly id: string; readonly query: string; readonly output: Schema.Json; readonly extra?: Schema.Json | undefined }
+  | {
+      readonly _tag: 'ScreenLoaded'
+      readonly id: string
+      readonly query: string
+      /** Epoch milliseconds at which the answer arrived: the `now` a screen ages its stamps against. */
+      readonly at: number
+      readonly output: Schema.Json
+      readonly extra?: Schema.Json | undefined
+    }
   | { readonly _tag: 'ScreenFailed'; readonly id: string; readonly message: string; readonly query?: string | undefined }
   | {
       readonly _tag: 'ScreenActionDone'

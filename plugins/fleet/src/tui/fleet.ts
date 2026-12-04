@@ -1,5 +1,6 @@
 import { type ScreenAvailability, type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 /** What `fleet.workers` answers, one summary per worker the coordinator holds a lease for (`./contracts.ts`). */
 const Workers = Schema.Array(
@@ -36,7 +37,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> => {
   return workers.map(worker => ({
     key: worker.id,
     label: `● ${worker.id}`,
-    detail: [worker.platform, `${worker.slots} slot${worker.slots === 1 ? '' : 's'}`, leaseOf(worker)].join(' · '),
+    detail: [worker.platform, TextKit.plural({ count: worker.slots, one: 'slot' }), leaseOf(worker)].join(' · '),
     section: 'workers',
     data: { id: worker.id },
   }))

@@ -9,7 +9,7 @@
 │                              ││                                                                                      │
 │                              ││                                                                                      │
 │              ┌─ Watchtower · watched projects · 5 ────────────────────────────────────────────────────┐              │
-│              │ › opencode                            scanned 0m ago · 1 new commit since 2026-11-24   │              │
+│              │ › opencode                            scanned just now · 1 new commit since 2026-11-24 │              │
 │              │   t3code                              never scanned · stale · changes unavailable      │              │
 │              │   changes unavailable                 press s to scan: a count needs a scan to measur… │              │
 │              │   1. attach a terminal to a running … UI/CLI · 1 project has it · maocode: no          │              │

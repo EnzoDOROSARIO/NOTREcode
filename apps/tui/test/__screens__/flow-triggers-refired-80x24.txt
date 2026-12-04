@@ -4,7 +4,7 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │ ┌─ Triggers · enabled · 2 ─────────────────────────────────────────────────┐ │
-│ │ › ● tick     timer · every 30 minutes · 2 fires · last now               │ │
+│ │ › ● tick     timer · every 30 minutes · 2 fires · last just now          │ │
 │ │   ○ digest   timer · after 1 hour · never fired                          │ │
 │ │                                                                          │ │
 │ │                                                                          │ │

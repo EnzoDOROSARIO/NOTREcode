@@ -20,13 +20,13 @@ import { frameMatching } from './screen-frames.ts'
 
 /**
  * Thread ids, session ages and the indexed-at stamp are minted per run: the snapshots keep the frame's shape, with those
- * folded to `<id>` and `<age>`. The fixture's session is dated, so its age grows with the wall clock ("9d ago", then
- * "10d ago") and moves the padding up to the next border: the fold keeps that cell span, so the border stays put.
+ * folded to `<id>` and `<age>`. The fixture's session is dated, so its age grows with the wall clock ("6d ago", then
+ * "Nov 21") and moves the padding up to the next border: the fold keeps that cell span, so the border stays put.
  */
 const clean = (text: string) =>
   text
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, '<id>')
-    .replace(/\d+[mhd] ago([^│]*?) *(?=│)/gu, (span, rest: string) => `<age>${rest}`.padEnd(span.length))
+    .replace(/(?:\d+[mhd] ago|[A-Z][a-z]{2} \d{1,2}(?:, \d{4})?)([^│]*?) *(?=│)/gu, (span, rest: string) => `<age>${rest}`.padEnd(span.length))
 
 const snapshot = (name: string, seen: Seen) =>
   Effect.promise(() => expect(clean(seen.text)).toMatchFileSnapshot(`./__screens__/flow-${name}-${seen.model.width}x${seen.model.height}.txt`))

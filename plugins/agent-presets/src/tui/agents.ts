@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { TextKit } from '@maocode/runtime-contracts/text'
 
 const Tools = Schema.Union([
   Schema.Literal('inherit'),
@@ -49,7 +50,7 @@ const toolsText = (tools: Schema.Schema.Type<typeof Tools> | undefined): string 
   if (tools === undefined || tools === 'inherit') return 'all tools'
   const allowed = tools.allow?.length
   const denied = tools.deny?.length ?? 0
-  const base = allowed === undefined ? 'all tools' : `${allowed} tool${allowed === 1 ? '' : 's'}`
+  const base = allowed === undefined ? 'all tools' : TextKit.plural({ count: allowed, one: 'tool' })
   return denied === 0 ? base : `${base} minus ${denied}`
 }
 
