@@ -2,6 +2,30 @@
   "plugin": "config",
   "features": [
     {
+      "id": "settings-shell",
+      "title": "Settings as a tab, its sections drawn by their plugins",
+      "summary": "Settings opens as a tab (web.settingsOpensIn: overlay keeps the dialog). Its list column has All / maocode / Plugins with counts and sections under headings with an icon each; a plugin adds a section with a SettingsSection contribution, listed only while the plugin is on, and a plugin with settings and no section gets its settings form as one. The search reads section words and every setting's label, key and description; Modified lists what differs from the defaults, with Reset.",
+      "surfaces": ["web"],
+      "operations": [],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "apps/web/test/settings.system.test.ts",
+          "test": "opens from the rail as a tab; search, Modified and Reset work; a disabled plugin’s section leaves"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/settings-groups.test.ts",
+          "test": "the search finds a section by its words or by a setting’s label, key or description"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/settings/settings-desktop-01-general.png",
+          "phone": "apps/web/artifacts/settings/settings-phone-01-list.png"
+        }
+      ]
+    },
+    {
       "id": "settings-browser",
       "title": "Every setting, with its Schema, default and scopes",
       "summary": "config.schema returns each setting's type, default, description, scopes and deprecation, config.get reads a value for an installation, project, profile or thread, config.location says which file and layer answered, and config.search finds a setting by name or description. Settings › General draws the same list as a vertical section list on the desktop and on a phone.",

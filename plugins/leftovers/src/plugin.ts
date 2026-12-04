@@ -273,7 +273,8 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             phase: 'finalize',
             name: 'ui-leftovers',
             map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
-              Effect.succeed(input.slot === undefined || input.slot === leftoversSettingsSection.slot ? [...entries, leftoversSettingsSection] : entries),
+              // A Settings section is in no slot: a slot-filtered read leaves it out.
+              Effect.succeed(input.slot === undefined ? [...entries, leftoversSettingsSection] : entries),
           }),
         }),
       ]

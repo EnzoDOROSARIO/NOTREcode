@@ -9,7 +9,7 @@ import { FlipSwitch, ReadSwitch, type WebMcpBrowserShape, WebMcpSettingsMessage,
  * Settings › WebMCP, ported from the page module `ui/settings.js` to a typed Effect UI island. The behaviours the
  * module had, one assertion each:
  *
- * 1. it contributes one section to `settings.sections`, titled WebMCP;
+ * 1. it contributes one Settings section (`SettingsSection`), titled WebMCP;
  * 2. a browser that has not opted in is offered the switch, and it is not disabled;
  * 3. flipping it on stores this browser's opt-in (`polyfillKey` = `mcp-b`) and shows the switch on;
  * 4. flipping it back off leaves the polyfill installed for the page, so the note says to reload;
@@ -37,11 +37,12 @@ const note = Locator.attr('id', 'webmcp-polyfill-note')
 describe('Settings › WebMCP on Effect UI', () => {
   it('contributes its section as an island from the plugin’s own typed module', () => {
     assert.deepStrictEqual(settingsSection, {
-      _tag: 'SlotItem',
+      _tag: 'SettingsSection',
       plugin: 'webmcp',
-      slot: 'settings.sections',
       id: 'webmcp.settings',
       title: 'WebMCP',
+      group: 'plugins',
+      keywords: 'browser agent pair mcp-b',
       source: { _tag: 'Island', module: '@maocode/webmcp/ui/settings' },
     })
   })

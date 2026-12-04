@@ -1,89 +1,91 @@
 import { assert, describe, it } from '@effect/vitest'
 import { islands } from '../src/web/effect-ui/islands.ts'
-import { SettingsGroups } from '../src/web/settings-groups.ts'
+import { SettingsGroups, type SettingsIndex, type SettingsSection } from '../src/web/settings-groups.ts'
 
-const section = (value: string, label: string) => ({ value, label })
+const section = (value: string, label: string, over: Partial<SettingsSection> = {}): SettingsSection => ({
+  value,
+  label,
+  group: 'harness',
+  category: 'general',
+  plugin: '',
+  icon: '',
+  keywords: '',
+  description: '',
+  ...over,
+})
 
-const all = [
-  section('general', 'General'),
+const index: SettingsIndex = {
+  plugins: [
+    { id: 'web', title: 'Web', description: '', settings: [{ key: 'web.busyEnter', description: 'What Enter does in a thread while a turn runs.' }] },
+    { id: 'webmcp', title: 'WebMCP', description: '', settings: [{ key: 'webmcp.pageActions', description: 'Register the page actions as tools.' }] },
+    { id: 'budgets', title: 'Budgets', description: 'Spend limits.', settings: [{ key: 'budgets.enabled', description: 'Load the budgets plugin.' }] },
+    { id: 'runtime', title: 'Runtime', description: '', settings: [{ key: 'approvals.mode', description: 'When agents ask before acting.' }] },
+    { id: 'empty', title: 'Empty', description: '', settings: [] },
+  ],
+  modified: ['webmcp.pageActions'],
+}
+
+const listed = [
+  section('general', 'General', { plugin: 'web' }),
   section('plugins', 'Plugins'),
-  section('usage', 'Usage'),
-  section('traces', 'Traces'),
-  section('budgets', 'Budgets'),
-  section('profile', 'Profile'),
-  section('accounts', 'Accounts'),
-  section('island:health', 'Health'),
-  section('island:backup', 'Backup'),
-  section('island:skills', 'Skills'),
-  section('island:memory', 'Memory'),
-  section('island:instructions', 'Instructions'),
-  section('island:models', 'Models'),
-  section('island:mcp-servers', 'MCP servers'),
-  section('plugin:leftovers.settings', 'Leftovers'),
-  section('plugin:secrets.settings', 'Secrets'),
+  section('island:health', 'Health', { category: 'advanced' }),
+  section('plugin:webmcp.settings', 'WebMCP', { group: 'plugins', category: 'plugins', plugin: 'webmcp', keywords: 'browser agent pair' }),
 ]
 
+const values = (sections: ReadonlyArray<SettingsSection>) => sections.map(entry => entry.value)
+const none = { origin: 'all', query: '', modified: false } as const
+
 describe('Settings sections grouping', () => {
-  it('derives the group from what a section is: built-in views, islands, and every plugin contribution under Plugins', () => {
-    const groups = SettingsGroups.group(all)
-    const titles = groups.map(group => group.title)
-    assert.deepStrictEqual(titles, ['General', 'Agents & models', 'Plugins', 'Data', 'Advanced'])
-    const grouped = (title: string) => groups.find(group => group.title === title)?.sections.map(entry => entry.value) ?? []
-    assert.deepStrictEqual(grouped('General'), ['general'])
-    assert.deepStrictEqual(grouped('Agents & models'), [
-      'profile',
-      'accounts',
-      'island:skills',
-      'island:memory',
-      'island:instructions',
-      'island:models',
-      'island:mcp-servers',
-    ])
-    assert.deepStrictEqual(grouped('Plugins'), ['plugins', 'plugin:leftovers.settings', 'plugin:secrets.settings'])
-    assert.deepStrictEqual(grouped('Data'), ['usage', 'traces', 'island:backup'])
-    assert.deepStrictEqual(grouped('Advanced'), ['budgets', 'island:health'])
-  })
-
-  it('never drops a section a future plugin or island adds, and never names a plugin in the grouping', () => {
+  it('puts the sections under their headings in a fixed order and leaves an empty heading out', () => {
     const groups = SettingsGroups.group([
+      section('island:health', 'Health', { category: 'advanced' }),
+      section('config:x', 'X', { group: 'plugins', category: 'plugins' }),
       section('general', 'General'),
-      section('plugin:brand-new.settings', 'Brand new'),
-      section('island:brand-new', 'Brand new island'),
-      section('some-future-view', 'Some future view'),
+      section('island:models', 'Models', { category: 'models' }),
     ])
-    const values = groups.flatMap(group => group.sections.map(entry => entry.value))
-    assert.deepStrictEqual(values, ['general', 'plugin:brand-new.settings', 'island:brand-new', 'some-future-view'])
-    assert.deepStrictEqual(
-      groups.find(group => group.title === 'Plugins')?.sections.map(entry => entry.value),
-      ['plugin:brand-new.settings'],
-    )
-    assert.deepStrictEqual(
-      groups.find(group => group.title === 'Advanced')?.sections.map(entry => entry.value),
-      ['island:brand-new', 'some-future-view'],
-    )
-  })
-
-  it('omits a group with no section instead of drawing an empty heading', () => {
-    const groups = SettingsGroups.group([section('general', 'General'), section('plugin:x.settings', 'X')])
     assert.deepStrictEqual(
       groups.map(group => group.title),
-      ['General', 'Plugins'],
+      ['General', 'Agents & models', 'Advanced', 'Plugins'],
     )
   })
 
-  it('filters by label, case-insensitively, keeps the shown section, and drops a group left empty', () => {
-    const groups = SettingsGroups.group(all)
-    const filtered = SettingsGroups.filter(groups, { query: ' BACK ', selected: 'general' })
+  it('adds a settings form for each enabled plugin with settings and no section of its own', () => {
+    assert.deepStrictEqual(values(SettingsGroups.generic(listed, index, undefined)), ['config:budgets', 'config:runtime'])
     assert.deepStrictEqual(
-      filtered.map(group => group.title),
-      ['General', 'Data'],
+      values(SettingsGroups.generic(listed, index, ['web', 'webmcp'])),
+      ['config:runtime'],
+      'a plugin the page knows is off gets no section; one with no switch is always on',
     )
-    assert.deepStrictEqual(
-      filtered.flatMap(group => group.sections.map(entry => entry.value)),
-      ['general', 'island:backup'],
-      'the shown section stays listed while the query does not match it',
-    )
-    assert.deepStrictEqual(SettingsGroups.filter(groups, { query: '', selected: 'profile' }), groups)
+    const [budgets] = SettingsGroups.generic(listed, index, ['budgets'])
+    assert.deepInclude(budgets, { label: 'Budgets', group: 'plugins', category: 'plugins', plugin: 'budgets', description: 'Spend limits.' })
+  })
+
+  it('the search finds a section by its words or by a setting’s label, key or description', () => {
+    const found = (query: string) => values(listed.filter(entry => SettingsGroups.matches(entry, { ...none, query }, index)))
+    assert.deepStrictEqual(found('BROWSER'), ['plugin:webmcp.settings'], 'by keyword, case-insensitively')
+    assert.deepStrictEqual(found('turn runs'), ['general'], 'by a setting’s description: every word must match')
+    assert.deepStrictEqual(found('page actions'), ['plugin:webmcp.settings'], 'by the label a person reads')
+    assert.deepStrictEqual(found('webmcp.pageActions'), ['plugin:webmcp.settings'], 'by the key')
+    assert.deepStrictEqual(found(''), values(listed))
+  })
+
+  it('Modified keeps the sections whose plugin has a changed setting, and the search then reads only those', () => {
+    const modified = (query: string) => values(listed.filter(entry => SettingsGroups.matches(entry, { ...none, modified: true, query }, index)))
+    assert.deepStrictEqual(modified(''), ['plugin:webmcp.settings'])
+    assert.deepStrictEqual(modified('turn runs'), [])
+    assert.isTrue(SettingsGroups.searching({ query: '', modified: true }))
+    assert.isFalse(SettingsGroups.searching({ query: '  ', modified: false }))
+  })
+
+  it('the origin switch keeps maocode’s own or the plugins’ sections, and counts each', () => {
+    assert.deepStrictEqual(values(listed.filter(entry => SettingsGroups.inOrigin(entry, 'plugins'))), ['plugin:webmcp.settings'])
+    assert.deepStrictEqual(SettingsGroups.counts(listed), { all: 4, harness: 3, plugins: 1 })
+  })
+
+  it('names a setting for a person from its key', () => {
+    assert.strictEqual(SettingsGroups.labelOf('webmcp.pageActions'), 'Page actions')
+    assert.strictEqual(SettingsGroups.labelOf('budgets.enabled'), 'Budgets enabled')
+    assert.strictEqual(SettingsGroups.labelOf('runs.poll-interval'), 'Poll interval')
   })
 
   it('never lets two Settings tabs differ only by a trailing s', () => {
@@ -96,10 +98,5 @@ describe('Settings sections grouping', () => {
       assert.isUndefined(taken, `Settings tabs ${taken?.id} ("${taken?.label}") and ${entry.id} ("${entry.label}") differ only by a trailing s`)
       labels.set(stem, entry)
     }
-  })
-
-  it('shows the filter only once the list is longer than the threshold', () => {
-    assert.isFalse(SettingsGroups.filterNeeded(8))
-    assert.isTrue(SettingsGroups.filterNeeded(9))
   })
 })

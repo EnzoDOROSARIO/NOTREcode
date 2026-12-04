@@ -380,13 +380,18 @@ export const makeShellView = (options: ShellViewOptions) => {
         }),
       )
 
+  /** Settings' settings form: one plugin's, or every plugin's under the search and the Modified filter. */
+  const settingsForm = (h: H, input: { readonly plugin: string; readonly query: string; readonly modified: boolean }) =>
+    h.div
+      .key(`config:${input.plugin}`)
+      .attr('id', input.plugin === '' ? 'config-island' : `config-island-${input.plugin}`)
+      // The search results are a form of their own: they read the settings again as they open, so Modified lists what
+      // changed since Settings opened (another page, the CLI or an agent wrote it).
+      .children(ConfigChild(h, { key: `config:${input.plugin}:${input.query !== '' || input.modified ? 'search' : 'all'}`, props: { plugin: input.plugin, query: input.query, modifiedOnly: input.modified } }))
+
   /** One Settings section's panel: a built-in view, a registered island (`island:<id>`) or a plugin's section (`plugin:<id>`). */
   const settingsSectionPanel = (h: H, model: ShellModel, value: string): Content => {
-    if (value === 'general')
-      return h.div
-        .key('config')
-        .attr('id', 'config-island')
-        .children(ConfigChild(h, { key: 'config' }))
+    if (value === 'general') return settingsForm(h, { plugin: '', query: '', modified: false })
     // The manager first; the hot-plugin versions (history and revert) below it.
     if (value === 'plugins')
       return h.div.class(settingsPanel).children(
@@ -446,7 +451,10 @@ export const makeShellView = (options: ShellViewOptions) => {
       selected: model.settingsTab,
       phone: model.panels.phone,
       registry,
+      index: model.settingsIndex,
+      enabled: model.pluginsLoaded ? model.enabledPlugins : undefined,
       draw: value => settingsSectionPanel(h, model, value),
+      form: input => settingsForm(h, input),
       wrap: message => ShellMessage.GotSettingsSectionsMessage({ message }),
     })
 

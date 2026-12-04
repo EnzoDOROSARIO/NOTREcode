@@ -1,80 +1,154 @@
 /**
- * Settings' sections as the dialog's vertical list: the fixed group order, what a section is (never a plugin's name,
- * which a plugin picks at runtime), the filter, and when the filter is worth showing. Pure so the grouping is pinned by
- * a unit test without a page.
+ * Settings' section list, as data a unit test pins without a page (DSH's settings shell, VS Code's settings search):
+ * what a section is, the headings it sits under, the origin filter (All / maocode / Plugins), the search over section
+ * words and every setting's key and description, and the Modified filter.
  */
-const settingsGroupOrder = ['General', 'Agents & models', 'Plugins', 'Data', 'Advanced'] as const
 
-type SettingsGroup = (typeof settingsGroupOrder)[number]
+/** The headings, in the order the list draws them. */
+const categoryOrder = ['general', 'models', 'data', 'advanced', 'plugins'] as const
+export type SettingsCategory = (typeof categoryOrder)[number]
 
-/** A section as the list needs it: the value the shell selects, and the words it shares with its panel. */
-interface SettingsSection {
+const categoryTitles = {
+  general: 'General',
+  models: 'Agents & models',
+  data: 'Data',
+  advanced: 'Advanced',
+  plugins: 'Plugins',
+} satisfies Record<SettingsCategory, string>
+
+/** A section as the list needs it. `plugin` is the plugin whose settings it covers (`''`: none). */
+export interface SettingsSection {
   readonly value: string
   readonly label: string
+  readonly group: 'harness' | 'plugins'
+  readonly category: SettingsCategory
+  readonly plugin: string
+  readonly icon: string
+  readonly keywords: string
+  /** The one line under the section's title. */
+  readonly description: string
 }
 
-interface SettingsSectionGroupOf<Section extends SettingsSection> {
-  readonly title: SettingsGroup
-  readonly sections: ReadonlyArray<Section>
+/** One plugin's settings, as `config.schema` lists them: what the search reads besides the section words. */
+interface SettingsIndexPlugin {
+  readonly id: string
+  readonly title: string
+  readonly description: string
+  readonly settings: ReadonlyArray<{ readonly key: string; readonly description: string }>
 }
 
-const settingsFilterThreshold = 8
+export interface SettingsIndex {
+  readonly plugins: ReadonlyArray<SettingsIndexPlugin>
+  /** The keys that differ from their default (`config.diff`). */
+  readonly modified: ReadonlyArray<string>
+}
+
+interface SettingsSectionGroup {
+  readonly title: string
+  readonly sections: ReadonlyArray<SettingsSection>
+}
+
+interface SettingsFilter {
+  readonly origin: 'all' | 'harness' | 'plugins'
+  readonly query: string
+  readonly modified: boolean
+}
+
+const wordsOf = (query: string) =>
+  query
+    .toLowerCase()
+    .split(/\s+/u)
+    .filter(word => word !== '')
+
+const hasEvery = (text: string, words: ReadonlyArray<string>) => {
+  const haystack = text.toLowerCase()
+  return words.every(word => haystack.includes(word))
+}
+
+const isOff = (plugin: SettingsIndexPlugin, enabled: ReadonlyArray<string> | undefined) =>
+  enabled !== undefined && !enabled.includes(plugin.id) && plugin.settings.some(setting => setting.key === `${plugin.id}.enabled`)
 
 /**
- * The group a section sits in, by what it is: a plugin's own `settings.sections` contribution is always Plugins, the
- * shell's built-in views and registered islands by value, and anything new under Advanced, so a section a future
- * plugin or island adds is never dropped.
+ * The generic sections: one per plugin with settings and no section of its own, drawn as its settings form. A plugin
+ * that can be turned off (it has an `<id>.enabled` setting) and that the page knows is off is left out; the runtime's
+ * own settings and the web UI's have no switch and are always listed (`enabled` undefined: not known yet).
  */
-const fixedGroups = new Map<string, SettingsGroup>([
-  ['general', 'General'],
-  ['island:session', 'General'],
-  ['plugins', 'Plugins'],
-  ['profile', 'Agents & models'],
-  ['accounts', 'Agents & models'],
-  ['island:skills', 'Agents & models'],
-  ['island:memory', 'Agents & models'],
-  ['island:instructions', 'Agents & models'],
-  ['island:models', 'Agents & models'],
-  // An MCP server gives the agent tools, so it is configured where its tools are chosen.
-  ['island:mcp-servers', 'Agents & models'],
-  ['island:sessions', 'General'],
-  ['usage', 'Data'],
-  ['traces', 'Data'],
-  ['island:backup', 'Data'],
-  ['island:past-sessions', 'Data'],
-  ['budgets', 'Advanced'],
-  ['island:health', 'Advanced'],
-])
-
-const groupOf = (section: SettingsSection): SettingsGroup => {
-  if (section.value.startsWith('plugin:')) return 'Plugins'
-  return fixedGroups.get(section.value) ?? 'Advanced'
+const genericSections = (
+  sections: ReadonlyArray<SettingsSection>,
+  index: SettingsIndex,
+  enabled: ReadonlyArray<string> | undefined,
+): ReadonlyArray<SettingsSection> => {
+  const covered = new Set(sections.map(section => section.plugin))
+  return index.plugins
+    .filter(plugin => plugin.settings.length > 0 && !covered.has(plugin.id) && !isOff(plugin, enabled))
+    .map(plugin => ({
+      value: `config:${plugin.id}`,
+      label: plugin.title,
+      group: 'plugins',
+      category: 'plugins',
+      plugin: plugin.id,
+      icon: '',
+      keywords: plugin.id,
+      description: plugin.description,
+    }))
 }
-
-/** The sections in the fixed group order, a group with no section left out rather than drawn empty. */
-const groupSettingsSections = <Section extends SettingsSection>(sections: ReadonlyArray<Section>): ReadonlyArray<SettingsSectionGroupOf<Section>> =>
-  settingsGroupOrder.flatMap(title => {
-    const grouped = sections.filter(section => groupOf(section) === title)
-    return grouped.length === 0 ? [] : [{ title, sections: grouped }]
-  })
-
-const settingsFilterNeeded = (count: number): boolean => count > settingsFilterThreshold
 
 /**
- * The groups whose sections match the query, by label and case-insensitively. The shown section stays listed while it
- * does not match: its panel is still drawn beside the list, and a list without it would name nothing.
+ * A setting's name as a person reads it, from its key's last part: `webmcp.pageActions` → Page actions. `enabled`
+ * names its plugin (`budgets.enabled` → Budgets enabled), since alone it says nothing.
  */
-const filterSettingsGroups = <Section extends SettingsSection>(
-  groups: ReadonlyArray<SettingsSectionGroupOf<Section>>,
-  options: { readonly query: string; readonly selected: string },
-): ReadonlyArray<SettingsSectionGroupOf<Section>> => {
-  const needle = options.query.trim().toLowerCase()
-  if (needle === '') return groups
-  return groups.flatMap(group => {
-    const sections = group.sections.filter(section => section.value === options.selected || section.label.toLowerCase().includes(needle))
-    return sections.length === 0 ? [] : [{ title: group.title, sections }]
-  })
+const labelOf = (key: string): string => {
+  const parts = key.split('.')
+  const last = parts.at(-1) ?? key
+  const named = last === 'enabled' && parts.length > 1 ? `${parts.at(-2) ?? ''} enabled` : last
+  const words = named
+    .replace(/([a-z0-9])([A-Z])/gu, '$1 $2')
+    .replace(/[-_]+/gu, ' ')
+    .trim()
+    .toLowerCase()
+  return words === '' ? key : `${words.charAt(0).toUpperCase()}${words.slice(1)}`
 }
 
-/** The list's grouping and filter, as one entry point: the vertical section list reads it, the unit test pins it. */
-export const SettingsGroups = { groupOf, group: groupSettingsSections, filter: filterSettingsGroups, filterNeeded: settingsFilterNeeded } as const
+/** Whether a section stays listed under the search and the Modified filter. */
+const matches = (section: SettingsSection, filter: SettingsFilter, index: SettingsIndex): boolean => {
+  const settings = index.plugins.find(plugin => plugin.id === section.plugin)?.settings ?? []
+  if (filter.modified && !settings.some(setting => index.modified.includes(setting.key))) return false
+  const words = wordsOf(filter.query)
+  if (words.length === 0) return true
+  return (
+    hasEvery(`${section.label} ${section.keywords} ${section.description}`, words) ||
+    settings.some(
+      setting => (!filter.modified || index.modified.includes(setting.key)) && hasEvery(`${labelOf(setting.key)} ${setting.key} ${setting.description}`, words),
+    )
+  )
+}
+
+const inOrigin = (section: SettingsSection, origin: SettingsFilter['origin']) => origin === 'all' || section.group === origin
+
+/** How many sections each origin holds, under the search: what the segmented control's counts say. */
+const counts = (sections: ReadonlyArray<SettingsSection>) => ({
+  all: sections.length,
+  harness: sections.filter(section => section.group === 'harness').length,
+  plugins: sections.filter(section => section.group === 'plugins').length,
+})
+
+/** The sections under their headings, in the fixed heading order; an empty heading is left out. */
+const group = (sections: ReadonlyArray<SettingsSection>): ReadonlyArray<SettingsSectionGroup> =>
+  categoryOrder.flatMap(category => {
+    const grouped = sections.filter(section => section.category === category)
+    return grouped.length === 0 ? [] : [{ title: categoryTitles[category], sections: grouped }]
+  })
+
+/** A search or the Modified filter is on: the page shows the matching settings rather than one section. */
+const searching = (filter: Pick<SettingsFilter, 'query' | 'modified'>) => filter.modified || filter.query.trim() !== ''
+
+/** The list's grouping and filters, as one entry point: the shell's Settings part reads it, the unit test pins it. */
+export class SettingsGroups {
+  static readonly generic = genericSections
+  static readonly matches = matches
+  static readonly inOrigin = inOrigin
+  static readonly counts = counts
+  static readonly group = group
+  static readonly searching = searching
+  static readonly labelOf = labelOf
+}

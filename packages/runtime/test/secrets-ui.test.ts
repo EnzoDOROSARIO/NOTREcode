@@ -150,10 +150,10 @@ describe('Settings › Secrets on the plugin UI API', () => {
           profile: { project: dirs.project, pluginLoad: 'off' },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            const entries = yield* kernel.invoke(uiContributions, { slot: 'settings.sections' })
-            const section = entries.find(entry => entry._tag === 'SlotItem' && entry.id === 'secrets.settings')
-            assert.isDefined(section, 'the secrets section is contributed to settings.sections')
-            if (section === undefined || section._tag !== 'SlotItem') return
+            const entries = yield* kernel.invoke(uiContributions, {})
+            const section = entries.find(entry => entry._tag === 'SettingsSection' && entry.id === 'secrets.settings')
+            assert.isDefined(section, 'the secrets section is contributed as a Settings section')
+            if (section === undefined || section._tag !== 'SettingsSection') return
             assert.strictEqual(section.source._tag, 'Module')
             if (section.source._tag !== 'Module') return
             assert.strictEqual(section.source.path, 'ui/secrets.js')

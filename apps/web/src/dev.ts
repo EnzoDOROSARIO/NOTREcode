@@ -111,6 +111,8 @@ const devConfig = (options: {
   readonly webmcpReads?: boolean | undefined
   /** `MAOCODE_WEB_ALLOW_UNENFORCED_NETWORK=1`: isolated plugins keep the network, for tests on a host whose sandbox cannot run. */
   readonly allowUnenforcedNetwork?: boolean | undefined
+  /** `web.settingsOpensIn`: the browser suites written against the Settings dialog keep it (`overlay`). */
+  readonly settingsOpensIn?: string | undefined
 }) => {
   // `federation` is installation config, not a built-in: `MAOCODE_WEB_ENABLE=federation` sets `federation.enabled`, with a
   // `publicUrl` standing in for the fixed address federation wants (the dev transport binds port 0; no peer dials it).
@@ -121,6 +123,7 @@ const devConfig = (options: {
   if (options.modelsAccounts !== undefined) builtin.models = { config: { accounts: options.modelsAccounts } }
   if (options.webmcpReads === true) builtin.webmcp = { config: { reads: true } }
   if (options.defaultModel !== undefined) builtin['agent-loop'] = { config: { defaultModel: options.defaultModel } }
+  if (options.settingsOpensIn !== undefined) builtin.web = { config: { settingsOpensIn: options.settingsOpensIn } }
   const plugins =
     options.allowUnenforcedNetwork === true
       ? { load: 'watch' as const, builtin, isolationNetwork: { allowUnenforced: true } }
@@ -206,6 +209,8 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   const presenceHeartbeatMillis = Option.getOrUndefined(yield* Config.option(Config.Int('MAOCODE_WEB_PRESENCE_HEARTBEAT')))
   // `MAOCODE_WEB_WEBMCP_READS=1`: this session serves the page reads, so a test proves them against the real DOM.
   const webmcpReads = Option.getOrUndefined(yield* Config.option(Config.String('MAOCODE_WEB_WEBMCP_READS'))) === '1'
+  // `MAOCODE_WEB_SETTINGS_OPENS_IN=overlay`: Settings opens as the dialog over the page instead of a tab.
+  const settingsOpensIn = Option.getOrUndefined(yield* Config.option(Config.Literals(['tab', 'overlay'], 'MAOCODE_WEB_SETTINGS_OPENS_IN')))
   if ((secondParticipant === undefined) !== (secondToken === undefined))
     return yield* Effect.die('MAOCODE_WEB_SECOND_PARTICIPANT and MAOCODE_WEB_SECOND_TOKEN go together')
   yield* fs.writeFileString(
@@ -221,6 +226,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
         presenceHeartbeatMillis,
         webmcpReads,
         allowUnenforcedNetwork,
+        settingsOpensIn,
       }),
       null,
       2,

@@ -6,7 +6,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { EffectiveSetting, ImportResult, SettingInfo } from '@maocode/config/contracts'
 import { Effect, Schema } from 'effect'
-import { ConfigMessage, ConfigNoDeps, ExportConfig, ImportConfig, LoadConfig, SetConfigValue } from '../src/web/views/config-component.ts'
+import { ConfigMessage, ConfigNoDeps, ExportConfig, ImportConfig, LoadConfig, SetConfigValue, UnsetConfigValue } from '../src/web/views/config-component.ts'
 
 /** The JSON Schema `config.schema` sends for an Effect Schema (the registry uses `toJsonSchemaDocument(...).schema`). */
 const jsonOf = (schema: Schema.Top): Schema.Json =>
@@ -70,10 +70,13 @@ const pollValue = setting({ key: 'runs.pollIntervalMillis', value: 1000 })
 
 const row = (key: string) => Locator.attr('data-key', key)
 
+/** Settings › General: every plugin's settings, no search, every setting. */
+const every = { plugin: '', query: '', modifiedOnly: false }
+
 describe('Settings › Config on Effect UI', () => {
   it.effect('scene: the panel counts the settings it draws and saves a changed number', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
       s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
         // A group starts closed: its head is what a person presses first.
         .click(Locator.attr('id', 'config-group-x'))
@@ -96,7 +99,7 @@ describe('Settings › Config on Effect UI', () => {
 
   it.effect('scene: a refused value says why under its row', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
       s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
         .click(Locator.attr('id', 'config-group-x'))
         .change(Locator.attr('id', 'setting-runs-pollIntervalMillis'), '1')
@@ -106,19 +109,64 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: the search and the Modified switch narrow the list', () =>
+  it.effect('scene: the search Settings hands in matches a setting by the name a person reads, and opens its group', () =>
     Effect.gen(function* () {
       const other = info({ key: 'trust.reaskOnChange', jsonSchema: jsonOf(Schema.Boolean) })
-      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, query: 'poll interval' })
       s.resolve(
         LoadConfig,
         loaded({ infos: [poll, other], values: [pollValue, setting({ key: 'trust.reaskOnChange', value: false, modified: true, source: 'installation' })] }),
       )
-        .type(Locator.attr('id', 'config-search'), 'poll')
         .expect(Locator.attr('id', 'config-count'))
         .toHaveText('1 of 2 settings')
-        .click(HtmlLocator.label('Modified'))
+        .expect(row('runs.pollIntervalMillis'))
+        .toExist()
+        // The row is named for a person; its key is the tooltip.
+        .expect(Locator.attr('for', 'setting-runs-pollIntervalMillis'))
+        .toHaveText('Poll interval millis')
+        .expect(Locator.attr('for', 'setting-runs-pollIntervalMillis'))
+        .toHaveAttribute('title', 'runs.pollIntervalMillis')
+    }),
+  )
+
+  it.effect('scene: Modified lists only what differs from the defaults, with a Reset that unsets it', () =>
+    Effect.gen(function* () {
+      const other = info({ key: 'trust.reaskOnChange', jsonSchema: jsonOf(Schema.Boolean) })
+      const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, modifiedOnly: true })
+      s.resolve(
+        LoadConfig,
+        loaded({ infos: [poll, other], values: [pollValue, setting({ key: 'trust.reaskOnChange', value: false, modified: true, source: 'installation' })] }),
+      )
+        .expect(row('runs.pollIntervalMillis'))
+        .toBeAbsent()
         .expect(row('trust.reaskOnChange'))
+        .toHaveAttribute('data-modified', 'true')
+        .click(Locator.attr('id', `reset-${fieldId('trust.reaskOnChange')}`))
+        .expectExact(UnsetConfigValue.make({ key: 'trust.reaskOnChange' }))
+        .resolve(UnsetConfigValue, ConfigMessage.Saved({ key: 'trust.reaskOnChange', notice: 'Reset trust.reaskOnChange.' }))
+        // Read again: back at its default, it leaves the Modified list.
+        .resolve(LoadConfig, loaded({ infos: [poll, other], values: [pollValue, setting({ key: 'trust.reaskOnChange', value: false })] }))
+        .expect(row('trust.reaskOnChange'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: one plugin’s form draws its rows under its section, with no group head and no export', () =>
+    Effect.gen(function* () {
+      const other = info({ key: 'trust.reaskOnChange', plugin: 'trust', jsonSchema: jsonOf(Schema.Boolean) })
+      const plugins = [
+        { id: 'x', title: 'X', description: '', settings: [poll] },
+        { id: 'trust', title: 'Trust', description: '', settings: [other] },
+      ]
+      const s = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'trust' })
+      s.resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: [pollValue, setting({ key: 'trust.reaskOnChange', plugin: 'trust', value: false })] }))
+        .expect(row('trust.reaskOnChange'))
+        .toExist()
+        .expect(row('runs.pollIntervalMillis'))
+        .toBeAbsent()
+        .expect(Locator.attr('id', 'config-group-trust'))
+        .toBeAbsent()
+        .expect(Locator.attr('id', 'config-export'))
         .toBeAbsent()
     }),
   )
@@ -134,7 +182,7 @@ describe('Settings › Config on Effect UI', () => {
       }))
       const values = plugins.flatMap(plugin => plugin.settings.map(entry => setting({ key: entry.key, plugin: plugin.id, value: 1 })))
       const rows = Locator.inside(Locator.attr('id', 'config'), Locator.tag('li'))
-      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
       s.resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values }))
         .expect(Locator.attr('id', 'config-count'))
         // The count still says what the groups hold, closed or not.
@@ -151,21 +199,19 @@ describe('Settings › Config on Effect UI', () => {
         .toHaveCount(10)
         .expect(Locator.attr('id', 'config-group-beta'))
         .toHaveAttribute('aria-expanded', 'true')
-        // A search draws what it matches in every group, opened or not.
-        .type(Locator.attr('id', 'config-search'), '.s1')
+      // A search draws what it matches in every group, opened or not.
+      const searched = yield* HtmlScene.make(ConfigNoDeps, { ...every, query: '.s1' })
+      searched
+        .resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values }))
         .expect(rows)
         .toHaveCount(3)
-        .type(Locator.attr('id', 'config-search'), '')
-        // No search again: the group somebody opened by hand is still open.
-        .expect(rows)
-        .toHaveCount(10)
     }),
   )
 
   it.effect('scene: a list of objects gets a fieldset per row, Add and Remove, no JSON textarea', () =>
     Effect.gen(function* () {
       const columns = info({ key: 'x.columns', jsonSchema: jsonOf(Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String }))) })
-      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
       s.resolve(LoadConfig, loaded({ infos: [columns], values: [setting({ key: 'x.columns', value: [{ id: 'todo', name: 'Todo' }] })] }))
         .click(Locator.attr('id', 'config-group-x'))
         .expect(Locator.inside(row('x.columns'), Locator.tag('fieldset')))
@@ -197,7 +243,7 @@ describe('Settings › Config on Effect UI', () => {
           ]),
         ),
       })
-      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
       s.resolve(LoadConfig, loaded({ infos: [provider], values: [setting({ key: 'x.provider', value: { id: 'brave', key: 'secret:BRAVE' } })] }))
         .click(Locator.attr('id', 'config-group-x'))
         .expect(HtmlLocator.label('x.provider id'))
@@ -212,7 +258,7 @@ describe('Settings › Config on Effect UI', () => {
   it.effect('scene: an optional choice keeps a (default) entry that takes the value back out', () =>
     Effect.gen(function* () {
       const prefs = info({ key: 'x.prefs', jsonSchema: jsonOf(Schema.Struct({ mode: Schema.optionalKey(Schema.Literals(['short', 'long'])) })) })
-      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
       s.resolve(LoadConfig, loaded({ infos: [prefs], values: [setting({ key: 'x.prefs', value: { mode: 'long' } })] }))
         .click(Locator.attr('id', 'config-group-x'))
         .childEmit(SelectField, fieldId('x.prefs', ['mode']), SelectFieldEvents.Changed({ value: '' }))
@@ -229,7 +275,7 @@ describe('Settings › Config on Effect UI', () => {
         jsonSchema: jsonOf(Schema.Int),
         deprecated: { since: '2026-11-01', removeAfter: '2027-03-01', replacement: 'runs.leaseMillis', reason: 'Leases replaced polling.' },
       })
-      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
       s.resolve(LoadConfig, loaded({ infos: [deprecated], values: [setting({ key: 'x.poll', value: 1000 })] }))
         .click(Locator.attr('id', 'config-group-x'))
         .expect(Locator.attr('data-setting-deprecated', 'x.poll'))
@@ -239,8 +285,8 @@ describe('Settings › Config on Effect UI', () => {
 
   it.effect('story: export rides one Command, and an import is previewed before it is applied', () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(ConfigNoDeps, {})
-      assert.deepStrictEqual(s.subscriptions, ['configUrl', 'configChanges'])
+      const s = yield* Story.make(ConfigNoDeps, every)
+      assert.deepStrictEqual(s.subscriptions, ['configChanges'])
       s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
         .send(ConfigMessage.Export())
         .expectExact(ExportConfig)

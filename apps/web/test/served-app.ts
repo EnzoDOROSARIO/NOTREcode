@@ -142,6 +142,12 @@ export const startServe = (options: {
         : undefined
     const base = { ...options.env, HOME: options.home, MAOCODE_HOME: options.home, MAOCODE_OPEN: '0' }
     const env = owner === undefined ? base : { ...base, MAOCODE_TEST_OWNER_PIPE: '1' }
+    // The suites written against the Settings dialog keep it (a tab is the default), as the dev sessions do.
+    const preference = yield* spawn({ args: [options.bundle, 'config', 'set', 'web.settingsOpensIn', 'overlay'], cwd: options.cwd, env: base })
+    yield* preference.stdout.pipe(Stream.runDrain, Effect.forkScoped)
+    yield* preference.stderr.pipe(Stream.runDrain, Effect.forkScoped)
+    const preferred = yield* preference.exitCode
+    if (Number(preferred) !== 0) return yield* Effect.die(new Error(`mao config set web.settingsOpensIn exited ${preferred}`))
     const child = yield* spawn({
       args: [options.bundle, 'serve', '--port', '0'],
       cwd: options.cwd,

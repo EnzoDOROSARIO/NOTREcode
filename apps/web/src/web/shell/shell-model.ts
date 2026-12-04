@@ -46,6 +46,19 @@ import { ThreadAct } from './thread-tab-act.ts'
 
 const ThreadTitle = Schema.Struct({ threadId: Schema.String, title: Schema.String })
 
+/** `settings-groups.ts`' `SettingsIndex` as a Schema: each plugin's settings, and the keys that differ from the defaults. */
+const SettingsIndexSchema = Schema.Struct({
+  plugins: Schema.Array(
+    Schema.Struct({
+      id: Schema.String,
+      title: Schema.String,
+      description: Schema.String,
+      settings: Schema.Array(Schema.Struct({ key: Schema.String, description: Schema.String })),
+    }),
+  ),
+  modified: Schema.Array(Schema.String),
+})
+
 export const ShellModel = Schema.Struct({
   status: Schema.String,
   webmcpRequested: Schema.Boolean,
@@ -59,6 +72,10 @@ export const ShellModel = Schema.Struct({
   /** The app menu drawer on a phone. */
   sidebarOpen: Schema.Boolean,
   settingsTab: Schema.String,
+  /** Where Settings opens (`web.settingsOpensIn`): a tab (the default) or the dialog over the page. */
+  settingsOpensIn: Schema.Literals(['tab', 'overlay']),
+  /** Every plugin's settings and which differ from the defaults, read while Settings shows: what its search reads. */
+  settingsIndex: SettingsIndexSchema,
   /** The agent and model each thread runs with, chosen in the picker; absent means the installation default. */
   agentChoices: Schema.Record(Schema.String, Schema.Struct({ id: Schema.String, model: Schema.String, effort: Schema.optionalKey(Schema.String) })),
   palette: PaletteState,
@@ -159,6 +176,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   ToggledSidebar: {},
   ClosedSidebar: {},
   OpenedSettings: {},
+  ReceivedSettingsPlacement: { opensIn: Schema.Literals(['tab', 'overlay']) },
+  ReceivedSettingsIndex: { index: SettingsIndexSchema },
   /** Settings leaves its dialog and becomes a panel (a tab that splits, moves and docks). */
   OpenedSettingsTab: {},
   ToggledSettingsSize: {},

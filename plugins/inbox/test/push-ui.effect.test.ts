@@ -9,7 +9,7 @@ import { pushSettingsSection } from '../src/ui-metadata.ts'
  * Settings › Notifications, ported from the page module `ui/push.js` to a typed Effect UI island. The behaviours the
  * module had, one assertion each:
  *
- * 1. it contributes one section to `settings.sections`, titled Notifications;
+ * 1. it contributes one Settings section (`SettingsSection`), titled Notifications;
  * 2. a browser without `Notification`, a service worker or `PushManager` is told it cannot receive push, and the switch
  *    is disabled;
  * 3. a browser that blocked notifications reads the sentence that says where to allow them, and the switch offers no
@@ -35,11 +35,13 @@ const ready = (over: Partial<PushStatus> = {}) => PushSettingsMessage.Ready({ st
 describe('Settings › Notifications on Effect UI', () => {
   it('contributes its section as an island from the plugin’s own typed module', () => {
     assert.deepStrictEqual(pushSettingsSection, {
-      _tag: 'SlotItem',
+      _tag: 'SettingsSection',
       plugin: 'web-push',
-      slot: 'settings.sections',
       id: 'web-push.settings',
       title: 'Notifications',
+      group: 'plugins',
+      icon: 'bell',
+      keywords: 'push browser alerts',
       source: { _tag: 'Island', module: '@maocode/inbox/ui/push' },
     })
   })

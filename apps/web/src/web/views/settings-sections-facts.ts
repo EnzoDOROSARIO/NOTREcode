@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { makePanelChannels } from '../effect-ui/panel-channel.ts'
+import { SettingsOrigin } from '../url-state.ts'
 
 /**
  * What Settings' section list draws, as the shell publishes it on every draw (`settings-sections-body.ts`): the shell
@@ -10,15 +11,17 @@ export const SettingsSectionsFacts = Schema.Struct({
   groups: Schema.Array(
     Schema.Struct({
       title: Schema.String,
-      sections: Schema.Array(Schema.Struct({ value: Schema.String, label: Schema.String, index: Schema.Number })),
+      sections: Schema.Array(Schema.Struct({ value: Schema.String, label: Schema.String, icon: Schema.String, index: Schema.Number })),
     }),
   ),
-  /** The list is long enough to be worth a filter box. */
-  filter: Schema.Boolean,
+  /** How many sections each origin lists under the search: the All / maocode / Plugins counts. */
+  counts: Schema.Struct({ all: Schema.Number, harness: Schema.Number, plugins: Schema.Number }),
+  origin: SettingsOrigin,
   query: Schema.String,
+  modified: Schema.Boolean,
   /** The roving tab stop and the Enter target. */
   focused: Schema.String,
-  /** The section whose panel is shown. */
+  /** The section whose panel is shown; `''` while the search results are. */
   selected: Schema.String,
   activeLabel: Schema.String,
   phone: Schema.Boolean,
@@ -27,7 +30,18 @@ export const SettingsSectionsFacts = Schema.Struct({
 })
 export type SettingsSectionsFacts = typeof SettingsSectionsFacts.Type
 
-const emptyFacts: SettingsSectionsFacts = { groups: [], filter: false, query: '', focused: '', selected: '', activeLabel: '', phone: false, pushed: false }
+const emptyFacts: SettingsSectionsFacts = {
+  groups: [],
+  counts: { all: 0, harness: 0, plugins: 0 },
+  origin: 'all',
+  query: '',
+  modified: false,
+  focused: '',
+  selected: '',
+  activeLabel: '',
+  phone: false,
+  pushed: false,
+}
 
 const sameFacts = (left: SettingsSectionsFacts, right: SettingsSectionsFacts): boolean => JSON.stringify(left) === JSON.stringify(right)
 

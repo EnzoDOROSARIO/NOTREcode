@@ -1,22 +1,29 @@
 import { Command, Component, UiSchema, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { resolveSlot } from '@maocode/docklayout/order'
 import { Effect, Schema } from 'effect'
+import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { islands } from '../effect-ui/islands.ts'
-import { SettingsGroups } from '../settings-groups.ts'
-import { PageUrl } from '../url-state.ts'
+import { iconMasks, isMask } from '../icons.ts'
+import { type SettingsCategory, SettingsGroups, type SettingsIndex, type SettingsSection } from '../settings-groups.ts'
+import { PageUrl, SettingsOrigin } from '../url-state.ts'
 import { settingsSectionsFacts } from '../views/settings-sections-facts.ts'
-import { type ShellRegistry, shellSlots } from './shell-layout.ts'
+import type { ShellRegistry } from './shell-layout.ts'
 
 /**
- * Settings' sections as one vertical list, a part of the Effect UI shell (`views/settings-sections-body.ts` on Foldkit):
- * the shell keeps the filter, the focused row and the phone's push, because its commands and the address bar act on
- * them; the list itself is `settings-sections-component.ts`, a child that reads them from its facts channel. The shell
- * draws the shown section's panel.
+ * Settings as DSH's settings shell draws it, a part of the Effect UI shell: a left list with the search, the Modified
+ * filter and the All / maocode / Plugins switch over sections grouped under headings, beside the shown section. The
+ * shell keeps the search, the filters, the focused row and the phone's push, because its commands and the address bar
+ * act on them; the list itself is `settings-sections-component.ts`, a child that reads them from its facts channel.
+ * While a search or Modified is on, the page shows every matching setting (VS Code's settings search); picking a
+ * section from the narrowed list clears them and shows it.
  */
 export const SettingsSectionsModel = Schema.Struct({
+  /** Searches section words and every setting's key and description (`configQ`). */
   query: Schema.String,
+  /** Only what differs from the defaults (`configOnly`). */
+  modified: Schema.Boolean,
+  origin: SettingsOrigin,
   /** The section the arrows moved to (`''` follows the shown one): the roving tabindex and the Enter target. */
   focused: Schema.String,
   /** A phone pushed past the list into the shown section's panel; a wide screen always draws both. */
@@ -26,8 +33,10 @@ export type SettingsSectionsModel = typeof SettingsSectionsModel.Type
 
 export const SettingsSectionsMessage = UiSchema.TaggedEnum({
   Filtered: { value: Schema.String },
-  /** The address bar moved (Back or Forward): this filter is the one it names now. */
-  UrlState: { value: Schema.String },
+  ToggledModified: {},
+  ChoseOrigin: { origin: SettingsOrigin },
+  /** The address bar moved (Back or Forward): these filters are the ones it names now. */
+  UrlState: { query: Schema.String, modified: Schema.Boolean, origin: SettingsOrigin },
   Focused: { value: Schema.String },
   Opened: { value: Schema.String, push: Schema.Boolean },
   Back: {},
@@ -47,8 +56,13 @@ const FocusPanel = Command.make('FocusSettingsPanel', { args: {} }, () =>
   }),
 )
 
-const WriteFilter = Command.make('WriteSettingsFilter', { args: { value: Schema.String } }, ({ value }) =>
-  Effect.sync(() => PageUrl.write({ settingsQ: value.trim() === '' ? null : value })).pipe(Effect.as(Component.noop)),
+const WriteFilters = Command.make(
+  'WriteSettingsFilters',
+  { args: { query: Schema.String, modified: Schema.Boolean, origin: SettingsOrigin } },
+  ({ query, modified, origin }) =>
+    Effect.sync(() =>
+      PageUrl.write({ configQ: query.trim() === '' ? null : query, configOnly: modified ? '1' : null, settingsIn: origin === 'all' ? null : origin }),
+    ).pipe(Effect.as(Component.noop)),
 )
 
 interface SettingsSectionsStep {
@@ -58,22 +72,34 @@ interface SettingsSectionsStep {
   readonly selected?: string
 }
 
-const init = (): SettingsSectionsModel => ({ query: PageUrl.read().settingsQ, focused: '', pushed: false })
+const init = (): SettingsSectionsModel => {
+  const url = PageUrl.read()
+  return { query: url.configQ, modified: url.configOnly, origin: url.settingsIn, focused: '', pushed: false }
+}
+
+const writing = (model: SettingsSectionsModel): SettingsSectionsStep => ({
+  model,
+  commands: [WriteFilters.make({ query: model.query, modified: model.modified, origin: model.origin })],
+})
 
 const update = (model: SettingsSectionsModel, message: SettingsSectionsMessage): SettingsSectionsStep => {
   switch (message._tag) {
     case 'Filtered':
-      return { model: { ...model, query: message.value }, commands: [WriteFilter.make({ value: message.value })] }
+      return writing({ ...model, query: message.value })
+    case 'ToggledModified':
+      return writing({ ...model, modified: !model.modified })
+    case 'ChoseOrigin':
+      return writing({ ...model, origin: message.origin })
     case 'UrlState':
-      return { model: { ...model, query: message.value }, commands: [] }
+      return { model: { ...model, query: message.query, modified: message.modified, origin: message.origin }, commands: [] }
     case 'Focused':
       return { model: { ...model, focused: message.value }, commands: [] }
-    case 'Opened':
-      return {
-        model: { ...model, focused: message.value, pushed: model.pushed || message.push },
-        commands: message.push ? [FocusPanel.make({})] : [],
-        selected: message.value,
-      }
+    case 'Opened': {
+      // Picking a section from a narrowed list goes there: the search and Modified have done their job.
+      const opened = { ...model, focused: message.value, pushed: model.pushed || message.push, query: '', modified: false }
+      const written = SettingsGroups.searching(model) ? writing(opened).commands : []
+      return { model: opened, commands: [...written, ...(message.push ? [FocusPanel.make({})] : [])], selected: message.value }
+    }
     case 'Back':
       return { model: { ...model, pushed: false }, commands: [] }
     case 'FocusSet':
@@ -81,45 +107,249 @@ const update = (model: SettingsSectionsModel, message: SettingsSectionsMessage):
   }
 }
 
-type Section = { readonly value: string; readonly label: string }
+const maskOf = (name: string | undefined, fallback: string) => (name !== undefined && isMask(name) ? iconMasks[name] : fallback)
 
-/** The shell's own sections, in the order they are offered; one per registered Settings island and plugin section follow. */
-const sections = (registry: ShellRegistry): ReadonlyArray<Section> => [
-  { value: 'general', label: 'General' },
-  { value: 'plugins', label: 'Plugins' },
-  { value: 'usage', label: 'Usage' },
-  { value: 'traces', label: 'Traces' },
-  { value: 'budgets', label: 'Budgets' },
-  { value: 'profile', label: 'Profile' },
-  { value: 'accounts', label: 'Accounts' },
-  { value: 'harnesses', label: 'Harnesses' },
-  ...islands.filter(entry => entry.place === 'settings').map(entry => ({ value: `island:${entry.id}`, label: entry.label })),
-  ...resolveSlot(registry.slotItems(shellSlots.settings)).ordered.map(item => ({ value: `plugin:${item.id}`, label: item.title ?? item.id })),
+/** The shell's own sections, with the plugin whose settings each covers; always listed. */
+const shellSections: ReadonlyArray<SettingsSection> = [
+  {
+    value: 'general',
+    label: 'General',
+    group: 'harness',
+    category: 'general',
+    plugin: 'web',
+    icon: iconMasks.settings,
+    keywords: 'all settings theme export import share',
+    description: 'Every setting of maocode and its plugins, with export and import.',
+  },
+  {
+    value: 'plugins',
+    label: 'Plugins',
+    group: 'harness',
+    category: 'general',
+    plugin: 'plugin-manager',
+    icon: iconMasks.install,
+    keywords: 'install enable disable update revert versions',
+    description: 'Install, turn on or off, update and revert plugins.',
+  },
+  // Still drawn by the shell; each offers to turn its plugin on, so it is listed while the plugin is off.
+  {
+    value: 'profile',
+    label: 'Profile',
+    group: 'harness',
+    category: 'models',
+    plugin: 'config',
+    icon: iconMasks.users,
+    keywords: 'profiles switch theme layout preset',
+    description: 'The active profile, where it comes from, and the others to switch to.',
+  },
+  {
+    value: 'usage',
+    label: 'Usage',
+    group: 'harness',
+    category: 'data',
+    plugin: 'usage',
+    icon: iconMasks.clock,
+    keywords: 'tokens cost spend model account thread chart',
+    description: 'Tokens and cost by model, account and thread.',
+  },
+  {
+    value: 'traces',
+    label: 'Traces',
+    group: 'harness',
+    category: 'data',
+    plugin: 'tracing',
+    icon: iconMasks.search,
+    keywords: 'spans slow errors runs operations',
+    description: 'Spans of turns, tool calls and operations, slowest first.',
+  },
+  {
+    value: 'budgets',
+    label: 'Budgets',
+    group: 'harness',
+    category: 'advanced',
+    plugin: 'budgets',
+    icon: iconMasks.pause,
+    keywords: 'limit spend cost tokens pause held runs',
+    description: 'Spend limits per window, and the runs they hold.',
+  },
 ]
 
+/** Where each built-in Settings island sits and its one line; one not named here is Advanced, so it is never dropped. */
+const islandSections = new Map<string, { readonly category: SettingsCategory; readonly description: string }>([
+  ['session', { category: 'general', description: 'How long a browser stays signed in while idle.' }],
+  ['sessions', { category: 'general', description: 'The browsers signed in to this installation.' }],
+  ['skills', { category: 'models', description: 'The skills agents can load, and their instructions.' }],
+  ['memory', { category: 'models', description: 'What agents remember across threads.' }],
+  ['instructions', { category: 'models', description: 'The instruction files every agent reads.' }],
+  ['models', { category: 'models', description: 'The models each account offers, and the defaults.' }],
+  // An MCP server gives the agent tools, so it is configured where its tools are chosen.
+  ['mcp-servers', { category: 'models', description: 'MCP servers that give agents tools.' }],
+  ['backup', { category: 'data', description: 'Back up and restore this installation.' }],
+  ['past-sessions', { category: 'data', description: 'Sessions imported from other harnesses.' }],
+  ['health', { category: 'advanced', description: 'What works, what does not, and how to fix it.' }],
+  ['members', { category: 'advanced', description: 'Who can use this installation.' }],
+  ['triggers', { category: 'advanced', description: 'Schedules and events that start work.' }],
+  ['improve', { category: 'advanced', description: 'Friction maocode recorded, and what to change.' }],
+])
+
+/** Off is known only once `plugins.list` answered: until then every section is listed. */
+const isOn = (plugin: string | undefined, enabled: ReadonlyArray<string> | undefined) =>
+  plugin === undefined || enabled === undefined || enabled.includes(plugin)
+
+/**
+ * Every section Settings can list now: the shell's own, the built-in islands and each plugin's `SettingsSection`
+ * while its plugin is on, then a settings form for each plugin with settings and no section of its own.
+ */
+const allSections = (registry: ShellRegistry, index: SettingsIndex, enabled: ReadonlyArray<string> | undefined): ReadonlyArray<SettingsSection> => {
+  const builtIn = islands.flatMap(entry => {
+    if (entry.place !== 'settings' || !isOn(entry.plugin, enabled)) return []
+    const known = islandSections.get(entry.id)
+    const section: SettingsSection = {
+      value: `island:${entry.id}`,
+      label: entry.label,
+      group: 'harness',
+      category: known?.category ?? 'advanced',
+      plugin: entry.plugin ?? '',
+      icon: entry.icon,
+      keywords: entry.id,
+      description: known?.description ?? '',
+    }
+    return [section]
+  })
+  const contributed = [...registry.settingsSections()]
+    .sort((left, right) => (left.rank ?? 0) - (right.rank ?? 0))
+    .flatMap(section => {
+      if (!isOn(section.plugin, enabled)) return []
+      const listed: SettingsSection = {
+        value: `plugin:${section.id}`,
+        label: section.title,
+        group: section.group,
+        category: section.category ?? (section.group === 'plugins' ? 'plugins' : 'advanced'),
+        plugin: section.plugin ?? '',
+        icon: maskOf(section.icon, iconMasks.settings),
+        keywords: `${section.keywords ?? ''} ${section.plugin ?? ''}`,
+        description: section.description ?? '',
+      }
+      return [listed]
+    })
+  const listed = [...shellSections, ...builtIn, ...contributed]
+  return [...listed, ...SettingsGroups.generic(listed, index, enabled).map(section => ({ ...section, icon: iconMasks.wrench }))]
+}
+
 const styles = {
-  // A wide dialog puts the list beside the shown section; a phone shows one of the two at a time.
+  // DSH's settings page: the list in its own column beside the shown section, each scrolling on its own; a phone shows
+  // one of the two at a time.
   layout: css.class({
     display: 'grid',
-    gridTemplateColumns: '220px minmax(0, 1fr)',
+    gridTemplateColumns: '260px minmax(0, 1fr)',
     gridTemplateRows: 'minmax(0, 1fr)',
-    gap: 2,
     flex: '1 1 auto',
+    height: '100%',
     minHeight: 0,
-    phone: { display: 'flex', flexDirection: 'column', gap: 0, overflow: 'hidden' },
+    phone: { display: 'flex', flexDirection: 'column', overflow: 'hidden' },
   }),
-  // The list scrolls inside the column, so the host passes the column's height on; a phone's pushed panel is taller
-  // than the screen, so the Back row above it keeps its height instead of shrinking under it.
-  host: css.class({ display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, '&[data-pushed="true"]': { flexShrink: 0 } }),
-  /** A view drawn on the shared panel page loses its inset and its title here: the section list names it already. */
+  // The list column: its own scroll, a quiet rule against the section.
+  host: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    minWidth: 0,
+    minHeight: 0,
+    paddingBlock: 2,
+    paddingInline: 1.5,
+    borderRightWidth: '1px',
+    borderRightStyle: 'solid',
+    borderRightColor: 'border',
+    backgroundColor: 'bg-sidebar',
+    phone: { flex: '1 1 auto', padding: 2, borderRightWidth: 0, backgroundColor: 'transparent' },
+    '&[data-pushed="true"]': { flex: '0 0 auto', paddingBottom: 0 },
+  }),
+  /** A view drawn on the shared panel page loses its inset and its title here: the section header names it already. */
   panel: css.class({
     minWidth: 0,
     minHeight: 0,
     overflowY: 'auto',
-    paddingInline: 0.5,
-    phone: { padding: 0 },
+    overscrollBehavior: 'contain',
+    phone: { flex: '1 1 auto' },
     '& [data-panel-page]': { padding: 0, maxWidth: 'none' },
     '& [data-panel-header]': { display: 'none' },
+  }),
+  page: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 3,
+    boxSizing: 'border-box',
+    width: '100%',
+    maxWidth: '880px',
+    marginInline: 'auto',
+    paddingBlock: 3,
+    paddingInline: 4,
+    phone: { paddingBlock: 1.5, paddingInline: 2, gap: 2 },
+  }),
+  head: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
+  titleRow: css.class({ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }),
+  headIcon: css.class({ flex: 'none', width: '20px', height: '20px', color: 'accent' }),
+  title: css.class({
+    margin: 0,
+    minWidth: 0,
+    fontSize: 'xl',
+    fontWeight: 'semibold',
+    letterSpacing: 'display',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  }),
+  subtitle: css.class({ margin: 0, marginTop: -1, color: 'fg-muted', fontSize: 'md' }),
+  // DSH's "DSH default" / "Plugin" tag: where the section comes from, quiet, at the end of the title row.
+  origin: css.class({
+    marginLeft: 'auto',
+    flex: 'none',
+    paddingInline: 1,
+    paddingBlock: 0.25,
+    borderRadius: 'sm',
+    backgroundColor: 'bg-active',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    fontWeight: 'medium',
+  }),
+  tools: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  searchBox: css.class({ position: 'relative', display: 'flex', flex: '1 1 auto', minWidth: 0 }),
+  searchIcon: css.class({ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'fg-subtle', pointerEvents: 'none' }),
+  search: css.class({
+    boxSizing: 'border-box',
+    width: '100%',
+    minWidth: 0,
+    height: '36px',
+    paddingLeft: 4,
+    paddingRight: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    '&::placeholder': { color: 'fg-subtle' },
+    phone: { height: '44px' },
+  }),
+  // DSH's Modified: a quiet button beside the search, pressed while only changed settings are listed.
+  modified: css.class({
+    flex: 'none',
+    height: '36px',
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-hover',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'md',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+    '&[aria-pressed="true"]': { backgroundColor: 'bg-active', borderColor: 'border-strong', color: 'fg', fontWeight: 'medium' },
+    phone: { height: '44px' },
   }),
 }
 
@@ -127,43 +357,81 @@ interface SettingsSectionsInputs<M, R> {
   readonly selected: string
   readonly phone: boolean
   readonly registry: ShellRegistry
+  readonly index: SettingsIndex
+  /** The enabled plugins, once `plugins.list` answered. */
+  readonly enabled: ReadonlyArray<string> | undefined
   /** The shown section's panel. */
   readonly draw: (value: string) => View.Content<M, R>
+  /** One plugin's settings as a form (`''`: every plugin's), under the search and the Modified filter. */
+  readonly form: (input: { readonly plugin: string; readonly query: string; readonly modified: boolean }) => View.Content<M, R>
   readonly wrap: (message: SettingsSectionsMessage) => M
 }
 
+/** The search and Modified (DSH: under the section's title; on a phone's list, above the sections). */
+const tools = <M>(h: Html.H<M>, model: SettingsSectionsModel, wrap: (message: SettingsSectionsMessage) => M) =>
+  h.div.class(styles.tools).children(
+    h.div.class(styles.searchBox).children(
+      h.span.class(classes(iconMasks.search, styles.searchIcon)).attr('aria-hidden', 'true'),
+      h.input
+        .attr('id', 'config-search')
+        .attr('type', 'search')
+        .class(styles.search)
+        .attr('aria-label', 'Search settings')
+        .attr('placeholder', 'Search settings')
+        .value(model.query)
+        .on('input', ({ value }) => wrap(SettingsSectionsMessage.Filtered({ value }))),
+    ),
+    h.button
+      .attr('type', 'button')
+      .attr('id', 'config-modified')
+      .attr('aria-pressed', String(model.modified))
+      .class(styles.modified)
+      .on('click', wrap(SettingsSectionsMessage.ToggledModified()))
+      .children('Modified'),
+  )
+
 /** The list's host and the shown section's panel; the host keeps one key so a push or a Back never remounts the list. */
 const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: SettingsSectionsInputs<M, R>) => {
-  const all = sections(inputs.registry)
-  const grouped = SettingsGroups.filter(SettingsGroups.group(all), { query: model.query, selected: inputs.selected })
+  const all = allSections(inputs.registry, inputs.index, inputs.enabled)
+  const searching = SettingsGroups.searching(model)
+  const filter = { origin: model.origin, query: model.query, modified: model.modified }
+  const matching = all.filter(section => SettingsGroups.matches(section, filter, inputs.index))
+  const listed = matching.filter(section => SettingsGroups.inOrigin(section, model.origin))
+  const grouped = SettingsGroups.group(listed)
   const flat = grouped.flatMap(group => group.sections)
-  const active = flat.find(section => section.value === inputs.selected) ?? flat[0]
-  const focused = flat.some(section => section.value === model.focused) ? model.focused : (active?.value ?? '')
+  const active = all.find(section => section.value === inputs.selected) ?? all[0]
+  const focused = flat.some(section => section.value === model.focused)
+    ? model.focused
+    : (flat.find(section => section.value === active?.value)?.value ?? flat[0]?.value ?? '')
   settingsSectionsFacts.publish({
     groups: grouped.map(group => ({
       title: group.title,
-      sections: group.sections.map(section => ({ value: section.value, label: section.label, index: flat.indexOf(section) })),
+      sections: group.sections.map(section => ({ value: section.value, label: section.label, icon: section.icon, index: flat.indexOf(section) })),
     })),
-    filter: SettingsGroups.filterNeeded(all.length),
+    counts: SettingsGroups.counts(matching),
+    origin: model.origin,
     query: model.query,
+    modified: model.modified,
     focused,
-    selected: active?.value ?? '',
-    activeLabel: active?.label ?? '',
+    selected: searching ? '' : (active?.value ?? ''),
+    activeLabel: searching ? 'Search results' : (active?.label ?? ''),
     phone: inputs.phone,
     pushed: model.pushed,
   })
+  const listedPhone = inputs.phone && !model.pushed
   const host = h.div
     .key('settings-sections-island')
     .attr('id', 'settings-sections-island')
     .class(styles.host)
     .attr('data-pushed', String(inputs.phone && model.pushed))
     .children(
+      listedPhone ? tools(h, model, inputs.wrap) : null,
       SettingsSectionsChild(h, {
         key: 'settings-sections',
         onEmit: event => {
           switch (event._tag) {
-            case 'Filtered':
-              return inputs.wrap(SettingsSectionsMessage.Filtered({ value: event.value }))
+            case 'ChoseOrigin':
+              return inputs.wrap(SettingsSectionsMessage.ChoseOrigin({ origin: event.origin }))
             case 'Focused':
               return inputs.wrap(SettingsSectionsMessage.Focused({ value: event.value }))
             case 'Opened':
@@ -174,20 +442,59 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
         },
       }),
     )
-  const panel =
-    active === undefined
-      ? h.div.key('settings-section-panel').attr('id', 'settings-section-panel').attr('role', 'tabpanel').attr('tabindex', '-1').class(styles.panel)
-      : h.div
-          .key('settings-section-panel')
-          .attr('id', 'settings-section-panel')
-          .attr('role', 'tabpanel')
-          .attr('aria-label', active.label)
-          .attr('tabindex', '-1')
-          .class(styles.panel)
+  // DSH's section head: the icon and the big title, the origin tag, one line under it, then the search and Modified.
+  const head = (label: string, icon: string, origin: string | null, description: string) =>
+    h.div
+      .class(styles.head)
+      .attr('data-settings-head', '')
+      .children(
+        h.div.class(styles.titleRow).children(
+          h.span.class(classes(icon, styles.headIcon)).attr('aria-hidden', 'true'),
+          h.h2.class(styles.title).attr('id', 'settings-section-title').children(label),
+          origin === null
+            ? null
+            : h.span
+                .class(styles.origin)
+                .attr('data-settings-origin', origin)
+                .children(origin === 'harness' ? 'maocode' : 'Plugin'),
+        ),
+        description === '' ? null : h.p.class(styles.subtitle).attr('id', 'settings-section-description').children(description),
+        tools(h, model, inputs.wrap),
+      )
+  const panelBox = h.div.key('settings-section-panel').attr('id', 'settings-section-panel').attr('role', 'tabpanel').attr('tabindex', '-1').class(styles.panel)
+  const firstOfPlugin = active !== undefined && active.plugin !== '' && all.find(section => section.plugin === active.plugin) === active
+  const ownsForm =
+    active !== undefined &&
+    firstOfPlugin &&
+    !active.value.startsWith('config:') &&
+    active.value !== 'general' &&
+    inputs.index.plugins.some(plugin => plugin.id === active.plugin && plugin.settings.length > 0)
+  const results = model.modified && model.query.trim() === '' ? 'Modified settings' : 'Search results'
+  const panel = searching
+    ? panelBox
+        .attr('aria-label', results)
+        .attr('data-settings-section-panel', 'search')
+        .children(
+          h.div
+            .class(styles.page)
+            .children(head(results, iconMasks.search, null, ''), inputs.form({ plugin: '', query: model.query, modified: model.modified })),
+        )
+    : active === undefined
+      ? panelBox
+      : panelBox
+          .attr('aria-labelledby', 'settings-section-title')
           .attr('data-settings-section-panel', active.value)
-          .children(inputs.draw(active.value))
-  // A phone pushes the panel past the full-screen list, with Back; a wide dialog draws both columns.
-  if (inputs.phone && !model.pushed) return h.div.class(styles.layout).children(host)
+          .children(
+            h.div
+              .class(styles.page)
+              .children(
+                head(active.label, active.icon, active.group, active.description),
+                active.value.startsWith('config:') ? inputs.form({ plugin: active.plugin, query: '', modified: false }) : inputs.draw(active.value),
+                ownsForm ? inputs.form({ plugin: active.plugin, query: '', modified: false }) : null,
+              ),
+          )
+  // A phone pushes the panel past the full-screen list, with Back; a wide page draws both columns.
+  if (listedPhone) return h.div.class(styles.layout).children(host)
   return h.div.class(styles.layout).children(host, panel)
 }
 

@@ -138,7 +138,9 @@ export const openSession = (
       Effect.promise(() => engine.type.launch({ args: [...(options.browserArgs ?? [])] })),
       browser => Effect.promise(() => browser.close()),
     )
-    const [ready, browser] = yield* Effect.all([startDev({ paths, home, scriptFile, args: options.devArgs ?? [], env: options.env ?? {} }), launch], {
+    // The suites written against the Settings dialog keep it; a test of the default passes `MAOCODE_WEB_SETTINGS_OPENS_IN: 'tab'`.
+    const env = { MAOCODE_WEB_SETTINGS_OPENS_IN: 'overlay', ...options.env }
+    const [ready, browser] = yield* Effect.all([startDev({ paths, home, scriptFile, args: options.devArgs ?? [], env }), launch], {
       concurrency: 'unbounded',
     })
     const pageErrors: Array<string> = []
@@ -362,6 +364,8 @@ const settingsWithin = (page: Page, timeout: number) =>
 export const openSettings = (page: Page, viewport: Viewport) =>
   Effect.gen(function* () {
     yield* openMenu(page, viewport)
+    // The session asks for the dialog (`MAOCODE_WEB_SETTINGS_OPENS_IN=overlay`); a press before the page read it opens a tab.
+    yield* Effect.promise(() => page.locator('#open-settings[data-opens-in="overlay"]').first().waitFor({ state: 'attached', timeout: 20_000 }))
     for (let attempt = 0; attempt < 3; attempt += 1) {
       // A dialog that opened late covers the control: that click fails, and the wait below reports the dialog instead.
       const clicked = yield* Effect.promise(() =>

@@ -8,9 +8,10 @@ import { SettingsSections, SettingsSectionsEvents, SettingsSectionsMessage } fro
 import { type SettingsSectionsFacts, settingsSectionsFacts } from '../src/web/views/settings-sections-facts.ts'
 
 /**
- * Settings' section list as an Effect UI island: the shell keeps the filter, the focused row and the phone's push
- * (`settings-sections.ts`), because its commands and the address bar act on them, and draws the shown section's panel
- * itself. The island draws the filter, the grouped tablist and the phone's Back, and reports every choice up.
+ * Settings' section list as an Effect UI island: the shell keeps the search, the filters, the focused row and the
+ * phone's push (`settings-sections-part.ts`), because its commands and the address bar act on them, and draws the
+ * search and the shown section's panel itself. The island draws the All / maocode / Plugins switch, the grouped
+ * tablist with an icon per row and the phone's Back, and reports every choice up.
  */
 
 const facts = (seed: Partial<SettingsSectionsFacts> = {}): SettingsSectionsFacts => ({
@@ -18,14 +19,16 @@ const facts = (seed: Partial<SettingsSectionsFacts> = {}): SettingsSectionsFacts
     {
       title: 'General',
       sections: [
-        { value: 'general', label: 'General', index: 0 },
-        { value: 'profile', label: 'Profile', index: 1 },
+        { value: 'general', label: 'General', icon: 'i-settings', index: 0 },
+        { value: 'profile', label: 'Profile', icon: 'i-users', index: 1 },
       ],
     },
-    { title: 'Data', sections: [{ value: 'usage', label: 'Usage', index: 2 }] },
+    { title: 'Data', sections: [{ value: 'usage', label: 'Usage', icon: 'i-clock', index: 2 }] },
   ],
-  filter: true,
+  counts: { all: 3, harness: 2, plugins: 1 },
+  origin: 'all',
   query: '',
+  modified: false,
   focused: 'general',
   selected: 'general',
   activeLabel: 'General',
@@ -64,27 +67,24 @@ describe('web: Settings sections island', () => {
         .toHaveAttribute('aria-selected', 'false')
         .expect(row('usage'))
         .toHaveText('Usage')
-        .expect(Locator.attr('id', 'settings-filter'))
-        .toHaveAttribute('aria-label', 'Filter settings sections')
+        .expect(Locator.attr('id', 'settings-origin-all'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('id', 'settings-origin-harness'))
+        .toHaveText('maocode2')
         .expect(Locator.attr('id', 'settings-section-back'))
         .toBeAbsent()
     }),
   )
 
-  it.effect('a short list draws no filter', () =>
-    Effect.gen(function* () {
-      const s = yield* opened({ filter: false })
-      s.expect(Locator.attr('id', 'settings-filter')).toBeAbsent()
-    }),
-  )
-
-  it.effect('typing in the filter reports it, and a filter the address bar names arrives as a fact', () =>
+  it.effect('the All / maocode / Plugins switch reports the origin, and a narrowed list that matches nothing says so', () =>
     Effect.gen(function* () {
       const s = yield* opened()
-      s.type(Locator.attr('id', 'settings-filter'), 'usage').emitted(SettingsSectionsEvents.Filtered({ value: 'usage' }))
-      s.expect(Locator.attr('id', 'settings-filter')).toHaveValue('usage')
-      s.subscription('facts', SettingsSectionsMessage.Received({ facts: facts({ query: '' }) }))
-      s.expect(Locator.attr('id', 'settings-filter')).toHaveValue('')
+      s.click(Locator.attr('id', 'settings-origin-plugins')).emitted(SettingsSectionsEvents.ChoseOrigin({ origin: 'plugins' }))
+      s.subscription('facts', SettingsSectionsMessage.Received({ facts: facts({ groups: [], origin: 'plugins', selected: '' }) }))
+      s.expect(Locator.attr('id', 'settings-origin-plugins'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('id', 'settings-sections-empty'))
+        .toHaveText('No section matches.')
     }),
   )
 
@@ -105,8 +105,6 @@ describe('web: Settings sections island', () => {
       s.keydown(row('general'), 'Tab').expectIgnored()
       s.keydown(row('usage'), 'Enter').emitted(SettingsSectionsEvents.Opened({ value: 'usage', push: false }))
       s.click(row('profile')).emitted(SettingsSectionsEvents.Opened({ value: 'profile', push: false }))
-      s.keydown(Locator.attr('id', 'settings-filter'), 'ArrowDown').emitted(SettingsSectionsEvents.Focused({ value: 'general' }))
-      s.resolve(HtmlCommand.Focus, { found: true })
     }),
   )
 

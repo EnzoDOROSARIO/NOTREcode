@@ -8,7 +8,6 @@ import { LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDeps } from 
 import { BacklogMessage, BacklogNoDeps, LoadBoard } from '../src/web/views/backlog-component.ts'
 import { LoadUsage, UsageMessage, UsageNoDeps } from '../src/web/views/usage-component.ts'
 import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
-import { ConfigMessage, ConfigNoDeps, LoadConfig } from '../src/web/views/config-component.ts'
 import { LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps, LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/web/views/traces-component.ts'
@@ -169,18 +168,18 @@ const usage = (): Surface => {
   }
 }
 
-/** The Settings section list: its own filter narrows the list, and the section it opens is the same URL's. */
+/** Settings' search: it narrows the list and lists the matching settings, and the section it opens is the same URL's. */
 const settingsSections = (): Surface => {
-  let live: SettingsSectionsModel = { query: '', focused: '', pushed: false }
+  let live: SettingsSectionsModel = { query: '', modified: false, origin: 'all', focused: '', pushed: false }
   return {
-    surface: 'the Settings list',
-    key: 'settingsQ',
+    surface: 'the Settings search',
+    key: 'configQ',
     pick: 'usage',
     placement: { _tag: 'section', value: 'usage' },
     open: () =>
       Effect.sync(() => {
-        // A reload: the list reads `settingsQ` when it mounts (`init` in `shell/settings-sections-part.ts`).
-        live = { query: PageUrl.read().settingsQ, focused: '', pushed: false }
+        // A reload: Settings reads `configQ` when it mounts (`init` in `shell/settings-sections-part.ts`).
+        live = SettingsSectionsPart.init()
       }),
     choose: () =>
       Effect.sync(() => {
@@ -191,37 +190,13 @@ const settingsSections = (): Surface => {
       }),
     readUrl: () =>
       Effect.sync(() => {
-        live = SettingsSectionsPart.update(live, SettingsSectionsMessage.UrlState({ value: PageUrl.read().settingsQ })).model
+        const url = PageUrl.read()
+        live = SettingsSectionsPart.update(
+          live,
+          SettingsSectionsMessage.UrlState({ query: url.configQ, modified: url.configOnly, origin: url.settingsIn }),
+        ).model
       }),
     chosen: () => live.query,
-  }
-}
-
-/** Settings › General (the config panel): its search and its modified-only switch. */
-const config = (): Surface => {
-  let choose = () => {}
-  let readUrl = () => {}
-  let chosen = () => ''
-  return {
-    surface: 'Settings › General',
-    key: 'configQ',
-    pick: 'memory',
-    placement: { _tag: 'section', value: 'general' },
-    open: () =>
-      Effect.gen(function* () {
-        let panel = yield* Story.make(ConfigNoDeps, {})
-        panel = panel.resolve(LoadConfig, ConfigMessage.Loaded({ plugins: [], settings: [] }))
-        choose = () => {
-          panel = panel.send(ConfigMessage.Typed({ value: 'memory' }))
-        }
-        readUrl = () => {
-          panel = panel.send(ConfigMessage.FilteredByUrl({ query: PageUrl.read().configQ, modifiedOnly: PageUrl.read().configOnly }))
-        }
-        chosen = () => panel.model.query
-      }),
-    choose: () => Effect.sync(choose),
-    readUrl: () => Effect.sync(readUrl),
-    chosen: () => chosen(),
   }
 }
 
@@ -450,7 +425,7 @@ const activity = (): Surface => {
 }
 
 /** One case per surface of the web app: its own control, its reload, and Back and Forward over the searches it writes. */
-const surfaces: ReadonlyArray<() => Surface> = [threadList, board, usage, settingsSections, config, plugins, discover, traces, team, memory, skills, activity]
+const surfaces: ReadonlyArray<() => Surface> = [threadList, board, usage, settingsSections, plugins, discover, traces, team, memory, skills, activity]
 
 /** Whether a link naming this surface lands on it: the shell's boot state, as a reload of that link reads it. */
 const lands = (placement: Placement): boolean => {

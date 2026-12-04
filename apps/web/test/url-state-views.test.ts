@@ -11,7 +11,6 @@ import { LoadUsage, UsageMessage, UsageNoDeps } from '../src/web/views/usage-com
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
 import { LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
 import { LoadPluginDetail, LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/web/views/plugin-manager-component.ts'
-import { ConfigMessage, ConfigNoDeps, LoadConfig } from '../src/web/views/config-component.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/web/views/traces-component.ts'
 import { LoadTeam, TeamMessage, TeamNoDeps } from '../src/web/views/islands/team-component.ts'
@@ -159,31 +158,6 @@ describe('a view writes the choice it owns to the URL', () => {
         .resolve(LoadPluginDetail, PluginManagerMessage.Failed({ message: 'Disconnected: retry' }))
       assert.strictEqual(reloaded.model.query, 'git')
       assert.strictEqual(reloaded.model.selected, 'goals')
-    }),
-  )
-
-  it.effect('the config search and its modified-only filter, and Back moving them', () =>
-    Effect.gen(function* () {
-      const config = yield* Story.make(ConfigNoDeps, {})
-      config.resolve(LoadConfig, ConfigMessage.Loaded({ plugins: [], settings: [] }))
-      config.send(ConfigMessage.Typed({ value: 'memory' }))
-      assert.include(search(), 'configQ=memory')
-      config.send(ConfigMessage.ToggledModified())
-      assert.include(search(), 'configOnly=1')
-      assert.isTrue(config.model.modifiedOnly)
-
-      // Back: the address bar names the search before the filter, and the panel is that search again.
-      globalThis.history.replaceState(null, '', '/?configQ=memory')
-      config.send(ConfigMessage.FilteredByUrl({ query: 'memory', modifiedOnly: false }))
-      assert.isFalse(config.model.modifiedOnly)
-      assert.strictEqual(config.model.query, 'memory')
-
-      // A reload boots on the URL it names.
-      globalThis.history.replaceState(null, '', '/?configQ=memory&configOnly=1')
-      const reloaded = yield* Story.make(ConfigNoDeps, {})
-      reloaded.resolve(LoadConfig, ConfigMessage.Loaded({ plugins: [], settings: [] }))
-      assert.strictEqual(reloaded.model.query, 'memory')
-      assert.isTrue(reloaded.model.modifiedOnly)
     }),
   )
 
@@ -397,16 +371,27 @@ describe('a view writes the choice it owns to the URL', () => {
     }),
   )
 
-  it('the Settings list filter, the section it narrows to, and the same filter from the address bar', () => {
-    const open = { query: '', focused: '', pushed: false }
+  it('the Settings search, Modified and origin, the section a pick opens, and the same filters from the address bar', () => {
+    const open = SettingsSectionsPart.init()
     const filtered = ran(SettingsSectionsPart.update(open, SettingsSectionsMessage.Filtered({ value: 'usage' })))
     assert.strictEqual(filtered.model.query, 'usage')
-    assert.include(search(), 'settingsQ=usage')
-    // Back: the address bar names the whole list again, and the list is that filter again.
-    globalThis.history.replaceState(null, '', '/')
-    const restored = ran(SettingsSectionsPart.update(filtered.model, SettingsSectionsMessage.UrlState({ value: '' })))
-    assert.strictEqual(restored.model.query, '')
-    assert.isFalse(search().includes('settingsQ='))
+    assert.include(search(), 'configQ=usage')
+    const modified = ran(SettingsSectionsPart.update(filtered.model, SettingsSectionsMessage.ToggledModified()))
+    assert.include(search(), 'configOnly=1')
+    const plugins = ran(SettingsSectionsPart.update(modified.model, SettingsSectionsMessage.ChoseOrigin({ origin: 'plugins' })))
+    assert.include(search(), 'settingsIn=plugins')
+    // A pick from the narrowed list goes there: the search and Modified are done, the origin stays.
+    const picked = ran(SettingsSectionsPart.update(plugins.model, SettingsSectionsMessage.Opened({ value: 'usage', push: false })))
+    assert.strictEqual(picked.selected, 'usage')
+    assert.isFalse(search().includes('configQ='))
+    assert.isFalse(search().includes('configOnly='))
+    assert.include(search(), 'settingsIn=plugins')
+    // Back: the address bar names the search again, and Settings is that search again.
+    globalThis.history.replaceState(null, '', '/?configQ=usage&configOnly=1')
+    const restored = ran(SettingsSectionsPart.update(picked.model, SettingsSectionsMessage.UrlState({ query: 'usage', modified: true, origin: 'all' })))
+    assert.deepInclude(restored.model, { query: 'usage', modified: true, origin: 'all' })
+    // A reload boots on the URL it names.
+    assert.deepInclude(SettingsSectionsPart.init(), { query: 'usage', modified: true, origin: 'all' })
   })
 
   it('the board being open, and its close', () => {

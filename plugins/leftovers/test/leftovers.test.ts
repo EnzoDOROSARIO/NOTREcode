@@ -148,7 +148,7 @@ describe('leftovers', () => {
     Effect.gen(function* () {
       const reaped = yield* Ref.make<ReadonlyArray<string>>([])
       const kernel = yield* withKernel(reaped)
-      const sections = yield* kernel.invoke(uiContributions, { slot: 'settings.sections' })
+      const sections = (yield* kernel.invoke(uiContributions, {})).filter(entry => entry._tag === 'SettingsSection')
       assert.deepStrictEqual(
         sections.map(entry => [entry.id, 'source' in entry ? entry.source : null]),
         [['leftovers.settings', leftoversSettingsSection.source]],

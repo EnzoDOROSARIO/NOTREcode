@@ -189,6 +189,27 @@ describe('the Effect UI shell writes one entry per place, and Back returns to it
     }).pipe(Effect.scoped),
   )
 
+  it.effect('Settings opens as a tab by default, and as the dialog over the page when web.settingsOpensIn is overlay', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const thread = yield* page.withThreadA
+      const asTab = yield* page.step(thread, ShellMessage.OpenedSettings())
+      assert.isTrue(
+        Object.values(asTab.panels.layout.panels).some(panel => panel.kind === 'settings'),
+        'the default opens Settings as a tab',
+      )
+      assert.isFalse(asTab.settings.isOpen, 'no dialog over the page')
+
+      fresh()
+      const overlay = yield* harness
+      const placed = yield* overlay.step(yield* overlay.withThreadA, ShellMessage.ReceivedSettingsPlacement({ opensIn: 'overlay' }))
+      const asDialog = yield* overlay.step(placed, ShellMessage.OpenedSettings())
+      assert.isTrue(asDialog.settingsShown, 'the dialog frame mounts')
+      assert.isFalse(Object.values(asDialog.panels.layout.panels).some(panel => panel.kind === 'settings'))
+    }).pipe(Effect.scoped),
+  )
+
   it.effect('Back onto a tab this device has since closed refines that entry to the tab it shows instead', () =>
     Effect.gen(function* () {
       fresh()

@@ -57,6 +57,8 @@ describe('the shell as an Effect UI root', () => {
       const page = yield* booted
       yield* appeared(page.element, '#thread-title')
 
+      // `web.settingsOpensIn: overlay`: Settings is the dialog over the page (a tab is the default).
+      page.root.send(ShellMessage.ReceivedSettingsPlacement({ opensIn: 'overlay' }))
       for (const message of commandMessages('settings.open')) page.root.send(message)
       yield* appeared(page.element, 'dialog#settings')
       // The frame is a lazy child and its sections its slot: both arrive with the first open, inside the dialog.

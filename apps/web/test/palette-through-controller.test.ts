@@ -124,7 +124,9 @@ describe('the palette and the keys through the page’s controller', () => {
   })
 
   it('runs a row by its command id, and shows a refusal with its next step', () => {
-    const mounted = shell.update(initial(), ShellMessage.PaletteCommandRan({ command: { id: WebCommands.id('settings.open'), input: {} } })).model
+    // `web.settingsOpensIn: overlay`: Settings is the dialog (a tab is the default).
+    const overlaid = shell.update(initial(), ShellMessage.ReceivedSettingsPlacement({ opensIn: 'overlay' })).model
+    const mounted = shell.update(overlaid, ShellMessage.PaletteCommandRan({ command: { id: WebCommands.id('settings.open'), input: {} } })).model
     // The first open mounts the Settings frame closed and asks it to open once it is in the page; a second run is the
     // later-open path, the one a frame already in the page takes.
     assert.isTrue(mounted.settingsShown)

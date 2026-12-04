@@ -1,6 +1,6 @@
 /**
  * Settings › Leftovers as data, in the shape `ui.contributions` lists (`packages/docklayout/src/contracts.ts`, the
- * `SlotItem` variant of `UiContribution`): the section list, the palette and the TUI reach it without loading a view.
+ * `SettingsSection` variant of `UiContribution`): the section list, the palette and the TUI reach it without loading a view.
  *
  * A local interface rather than a value typed by `@maocode/docklayout/contracts`, because `plugins/leftovers` cannot
  * depend on the layout package: `node --run lint:cycles` reports the cycle docklayout → mcp → tools-core → inbox →
@@ -10,11 +10,13 @@
  * where both packages are visible, since this one cannot say `satisfies UiContribution` at home.
  */
 export interface LeftoversSettingsEntry {
-  readonly _tag: 'SlotItem'
+  readonly _tag: 'SettingsSection'
   readonly plugin: string
-  readonly slot: string
   readonly id: string
   readonly title: string
+  readonly group: 'plugins'
+  readonly category: 'data'
+  readonly keywords: string
   readonly icon?: string
   readonly source: { readonly _tag: 'Island'; readonly module: string }
 }
@@ -25,11 +27,13 @@ export interface LeftoversSettingsEntry {
  * `ui.module` (plans/17).
  */
 export const leftoversSettingsSection = {
-  _tag: 'SlotItem',
+  _tag: 'SettingsSection',
   plugin: 'leftovers',
-  slot: 'settings.sections',
   id: 'leftovers.settings',
   title: 'Leftovers',
+  group: 'plugins',
+  category: 'data',
+  keywords: 'cleanup worktrees processes',
   icon: 'trash',
   source: { _tag: 'Island', module: '@maocode/leftovers/ui/leftovers' },
 } satisfies LeftoversSettingsEntry

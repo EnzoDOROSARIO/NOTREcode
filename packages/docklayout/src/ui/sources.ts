@@ -9,7 +9,7 @@ import type { DialogBusy, DialogDecision, DialogHost, DialogRequest } from '@mao
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { type UiContribution, uiModule, UiModuleUnavailable, type UiSource } from '@maocode/runtime-contracts/ui'
 import type { Invoke } from '../store.ts'
-import type { Body, PanelKind, Registry, SlotItem } from './body.ts'
+import { type Body, type PanelKind, type Registry, type SlotItem, settingsSectionSlot } from './body.ts'
 import { decodeFrameRequest, encodeFrameReply, type FrameReply, type FrameTheme } from './frame-protocol.ts'
 
 /**
@@ -444,6 +444,11 @@ const registerContributions = <R>(options: {
     if (entry._tag === 'ToolView') return [options.registry.registerToolView(entry)]
     if (entry._tag === 'SlotItem') return [options.registry.registerSlotItem(itemOf(entry))]
     if (entry._tag === 'PageCommand') return [options.registry.registerPageCommand(entry)]
+    if (entry._tag === 'SettingsSection') {
+      const { _tag, source, ...section } = entry
+      const item = itemOf({ _tag: 'SlotItem', plugin: entry.plugin, slot: settingsSectionSlot, id: entry.id, title: entry.title, source })
+      return [options.registry.registerSlotItem(item), options.registry.registerSettingsSection(section)]
+    }
     return []
   })
   return () => {

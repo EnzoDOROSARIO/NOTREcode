@@ -20,27 +20,24 @@ import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
-import { PageUrl } from '../url-state.ts'
+import { SettingsGroups } from '../settings-groups.ts'
 import { fieldId, shapeControl } from './setting-controls.ts'
 import { type Shape, SettingShape } from './setting-shape.ts'
 
 const { applyAt, invalidText, isWide, omitIn, parseText, problemOf, at: shapeAt, of: shapeOf } = SettingShape
 
 /**
- * Settings › General as an Effect UI island (`effect-ui/island.ts`): every plugin's settings as forms from their
- * Schemas, what differs from the defaults, export and import, over `config.schema`, `config.get`, `config.set`,
- * `config.unset`, `config.export` and `config.import`. The shell hands it no props and it tells the page nothing; it reads
- * and writes through the page's connection (`plans/30-effect-ui.md`, phase 1).
+ * Settings' settings forms as an Effect UI island (`effect-ui/island.ts`): one plugin's settings (`plugin`), or every
+ * plugin's with export and import (General and the search results), each from its Schema with what differs from the
+ * defaults and a Reset, over `config.schema`, `config.get`, `config.set`, `config.unset`, `config.export` and
+ * `config.import`. Settings' list owns the search and the Modified filter and hands them in; it reads and writes through
+ * the page's connection (`plans/30-effect-ui.md`, phase 1).
  */
 export const ConfigMessage = UiSchema.TaggedEnum({
   Loaded: { plugins: Schema.Array(PluginSettings), settings: Schema.Array(EffectiveSetting) },
   Failed: { message: Schema.String },
-  Typed: { value: Schema.String },
-  ToggledModified: {},
   /** A group's head was pressed: its rows are shown, or hidden again. */
   ToggledGroup: { plugin: Schema.String },
-  /** The address bar moved (Back or Forward): this search and this filter are the ones it names now. */
-  FilteredByUrl: { query: Schema.String, modifiedOnly: Schema.Boolean },
   Drafted: { key: Schema.String, value: Schema.String },
   Committed: { key: Schema.String, value: Schema.String },
   /** Text typed into the field at `path` inside a setting (an object's field, a list item, a record entry). */
@@ -101,7 +98,7 @@ export class SetConfigValue extends Command.Service<SetConfigValue>()('config-is
   )
 }
 
-class UnsetConfigValue extends Command.Service<UnsetConfigValue>()('config-island/UnsetConfigValue', {
+export class UnsetConfigValue extends Command.Service<UnsetConfigValue>()('config-island/UnsetConfigValue', {
   args: { key: Schema.String },
   success: ConfigMessage,
 }) {
@@ -162,8 +159,6 @@ export class ImportConfig extends Command.Service<ImportConfig>()('config-island
 const ConfigModel = Schema.Struct({
   plugins: Schema.Array(PluginSettings),
   settings: Schema.Array(EffectiveSetting),
-  query: Schema.String,
-  modifiedOnly: Schema.Boolean,
   /** The groups a person opened, by plugin id: presentation only, so it stays out of the address bar. */
   expanded: Schema.Array(Schema.String),
   /** Text a field holds while it is edited, by key; committed on change (Enter or leaving the field). */
@@ -289,16 +284,6 @@ const fieldBase = {
 
 const styles = {
   toolbar: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }),
-  search: css.class(fieldBase, { flex: 1, width: 'auto', minWidth: '160px' }),
-  toggle: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 1,
-    minHeight: '32px',
-    fontSize: 'md',
-    cursor: 'pointer',
-    phone: { minHeight: '44px' },
-  }),
   group: css.class({ display: 'flex', flexDirection: 'column', gap: 1, margin: 0 }),
   groupHead: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0 }),
   // The title and its count on one line; the description and the id below, as before.
@@ -320,32 +305,30 @@ const styles = {
   groupCount: css.class({ color: 'fg-muted', fontSize: 'sm' }),
   groupTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
   groupDescription: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
-  groupKey: css.class({ margin: 0, color: 'fg-subtle', fontFamily: 'mono', fontSize: 'xs', overflowWrap: 'anywhere' }),
-  list: css.class({ margin: 0, padding: 0, borderWidth: '1px', borderStyle: 'solid', borderColor: 'border', borderRadius: 'lg', listStyle: 'none' }),
+  // DSH's settings rows: no box around them, a hairline between, the words left and the control right.
+  list: css.class({ margin: 0, padding: 0, listStyle: 'none' }),
   row: css.class({
     display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 220px)',
-    alignItems: 'start',
-    columnGap: 2,
-    rowGap: 0.5,
-    paddingBlock: 1.25,
-    paddingInline: 1.75,
-    borderLeftWidth: '2px',
-    borderLeftStyle: 'solid',
-    borderLeftColor: 'transparent',
+    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 260px)',
+    alignItems: 'center',
+    columnGap: 4,
+    rowGap: 1,
+    paddingBlock: 2,
+    paddingInline: 0,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
-    '&[data-modified="true"]': { borderLeftColor: 'accent' },
+    // DSH's override mark: a thin accent rule at the row's start while it differs from the default.
+    '&[data-modified="true"]': { paddingLeft: 1.5, borderLeftWidth: '2px', borderLeftStyle: 'solid', borderLeftColor: 'accent' },
     // A group, list or JSON value takes its own line under the text.
     '&[data-wide="true"]': { gridTemplateColumns: 'minmax(0, 1fr)' },
     phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
   }),
-  text: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, fontSize: 'md' }),
-  key: css.class({ fontFamily: 'mono', fontSize: 'sm', overflowWrap: 'anywhere' }),
-  source: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  text: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
+  label: css.class({ color: 'fg', fontSize: 'md', fontWeight: 'medium', overflowWrap: 'anywhere' }),
+  description: css.class({ color: 'fg-muted', fontSize: 'sm', lineHeight: 'normal' }),
+  source: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
   control: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1, minWidth: 0, '& > :first-child': { flex: '1 1 auto', minWidth: 0 } }),
   json: css.class(fieldBase, { minHeight: '64px', maxHeight: '160px', overflowY: 'auto', fontFamily: 'mono', fontSize: 'sm', overflowWrap: 'anywhere' }),
   deprecated: css.class({ color: 'warning-ink', fontSize: 'xs' }),
-  checkbox: css.class({ width: '18px', height: '18px', margin: 0, accentColor: 'accent', cursor: 'pointer' }),
   portable: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   changes: css.class({ margin: 0, paddingLeft: 3, fontFamily: 'mono', fontSize: 'xs' }),
 }
@@ -367,17 +350,17 @@ const refusalSentence = (message: string): string => {
     .trim()
 }
 
-const sourceText = (setting: EffectiveSetting) =>
-  setting.modified
-    ? `Modified · ${setting.source}${setting.hasDefault ? ` · default ${show(setting.default)}` : ''}`
-    : setting.hasDefault
-      ? 'Default'
-      : 'Default (computed by the plugin)'
+const sourceText = (setting: EffectiveSetting) => `Set in ${setting.source}${setting.hasDefault ? ` · default ${show(setting.default)}` : ''}`
 
-const matches = (model: ConfigModel, setting: EffectiveSetting) => {
-  if (model.modifiedOnly && !setting.modified) return false
-  const haystack = `${setting.key} ${setting.plugin} ${setting.description}`.toLowerCase()
-  return model.query
+/** What Settings hands a form: the plugin it shows (`''`: every plugin), the search and the Modified filter. */
+const ConfigProps = Schema.Struct({ plugin: Schema.String, query: Schema.String, modifiedOnly: Schema.Boolean })
+type ConfigProps = typeof ConfigProps.Type
+
+const matches = (props: ConfigProps, setting: EffectiveSetting) => {
+  if (props.plugin !== '' && setting.plugin !== props.plugin) return false
+  if (props.modifiedOnly && !setting.modified) return false
+  const haystack = `${SettingsGroups.labelOf(setting.key)} ${setting.key} ${setting.plugin} ${setting.description}`.toLowerCase()
+  return props.query
     .toLowerCase()
     .split(/\s+/)
     .filter(word => word !== '')
@@ -393,7 +376,7 @@ const deprecationText = (deprecation: { readonly since: string; readonly removeA
     deprecation.replacement === undefined ? '' : ` Use ${deprecation.replacement} instead.`,
   ].join('')
 
-const ConfigDef = Html.component({ name: 'Config', model: ConfigModel, message: ConfigMessage })
+const ConfigDef = Html.component({ name: 'Config', props: ConfigProps, model: ConfigModel, message: ConfigMessage })
 
 const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, setting: EffectiveSetting) => {
   const shape = shapeFor(info)
@@ -407,12 +390,21 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
     .attr('data-deprecated', String(info.deprecated !== undefined))
     .children(
       h.div.class(styles.text).children(
-        h.label.class(styles.key).attr('for', fieldId(info.key)).children(info.key),
-        h.span.children(info.description),
+        // A person reads the setting's name; its key stays in the tooltip and in the search.
+        h.label.class(styles.label).attr('for', fieldId(info.key)).attr('title', info.key).children(SettingsGroups.labelOf(info.key)),
+        info.description === '' ? [] : h.span.class(styles.description).children(info.description),
         info.deprecated === undefined
           ? []
           : h.span.class(styles.deprecated).attr('data-setting-deprecated', info.key).children(deprecationText(info.deprecated)),
-        h.span.class(styles.source).children(sourceText(setting), info.apply === 'restart' ? ' · restart' : ' · live'),
+        setting.modified || info.apply === 'restart'
+          ? h.span
+              .class(styles.source)
+              .children(
+                [setting.modified ? sourceText(setting) : '', info.apply === 'restart' ? 'applies after a restart' : '']
+                  .filter(part => part !== '')
+                  .join(' · '),
+              )
+          : [],
         setting.note === null ? [] : h.span.class(styles.source).children(setting.note),
         model.errors[info.key] === undefined
           ? []
@@ -512,8 +504,6 @@ export const ConfigNoDeps = ConfigDef.make({
     $.set({
       plugins: [],
       settings: [],
-      query: PageUrl.read().configQ,
-      modifiedOnly: PageUrl.read().configOnly,
       expanded: [],
       drafts: {},
       errors: {},
@@ -533,16 +523,6 @@ export const ConfigNoDeps = ConfigDef.make({
         error: '',
         pending: Object.fromEntries(Object.entries($.model.pending).filter(([key]) => $.model.errors[key] !== undefined)),
       }),
-    Typed: ($, { value }) => {
-      PageUrl.write({ configQ: value.trim() === '' ? null : value })
-      return $.evolve({ query: value })
-    },
-    ToggledModified: $ => {
-      const modifiedOnly = !$.model.modifiedOnly
-      PageUrl.write({ configOnly: modifiedOnly ? '1' : null })
-      return $.evolve({ modifiedOnly })
-    },
-    FilteredByUrl: ($, { query, modifiedOnly }) => $.evolve({ query, modifiedOnly }),
     ToggledGroup: ($, { plugin }) =>
       $.evolve({
         expanded: $.model.expanded.includes(plugin) ? $.model.expanded.filter(id => id !== plugin) : [...$.model.expanded, plugin],
@@ -578,11 +558,6 @@ export const ConfigNoDeps = ConfigDef.make({
     Failed: ($, { message }) => $.evolve({ error: message }),
   },
   subscriptions: () => [
-    // The search and the modified-only filter are what a link carries, so Back and Forward are those two choices again.
-    Subscription.make(
-      'configUrl',
-      PageUrl.changes.pipe(Stream.map(() => ConfigMessage.FilteredByUrl({ query: PageUrl.read().configQ, modifiedOnly: PageUrl.read().configOnly }))),
-    ),
     // Another client's write (the CLI over the transport, an agent) reloads the page's view of the settings.
     Subscription.make(
       'configChanges',
@@ -593,44 +568,49 @@ export const ConfigNoDeps = ConfigDef.make({
     ),
   ],
   view: (h, model) => {
-    const visible = model.settings.filter(setting => matches(model, setting))
+    const props = h.props
+    const visible = model.settings.filter(setting => matches(props, setting))
     const byKey = new Map(model.plugins.flatMap(plugin => plugin.settings).map(info => [info.key, info] as const))
     const groups = model.plugins
       .map(plugin => ({ plugin, rows: visible.filter(setting => setting.plugin === plugin.id) }))
       .filter(group => group.rows.length > 0)
+    const rows = (group: (typeof groups)[number]) =>
+      h.ul.class(styles.list).children(
+        group.rows.flatMap(setting => {
+          const info = byKey.get(setting.key)
+          return info === undefined ? [] : [rowView(h, model, info, setting)]
+        }),
+      )
+    // One plugin's form sits under its section's own title: its rows, with no group head, count or export.
+    if (props.plugin !== '')
+      return h.section
+        .attr('id', `config-${props.plugin}`)
+        .attr('data-config-plugin', props.plugin)
+        .class(settingsPanel)
+        .children(
+          model.notice === ''
+            ? h.p.attr('id', 'config-notice')
+            : h.p.attr('id', 'config-notice').class(settingsNote).attr('role', 'status').children(model.notice),
+          groups.map(rows),
+          model.error === '' ? [] : h.p.attr('id', 'config-error').class(inlineError).attr('role', 'alert').children(model.error),
+        )
+    const searching = props.query !== '' || props.modifiedOnly
     return h.section
       .attr('id', 'config')
       .class(settingsPanel)
       .children(
-        h.div.class(styles.toolbar).children(
-          h.input
-            .attr('type', 'search')
-            .attr('id', 'config-search')
-            .attr('aria-label', 'Search settings')
-            .attr('placeholder', 'Search settings')
-            .class(styles.search)
-            .value(model.query)
-            .on('input', ({ value }) => ConfigMessage.Typed({ value })),
-          h.label
-            .class(styles.toggle)
-            .attr('for', 'config-modified')
-            .children(
-              h.input
-                .attr('type', 'checkbox')
-                .attr('id', 'config-modified')
-                .class(styles.checkbox)
-                .checked(model.modifiedOnly)
-                .on('change', () => ConfigMessage.ToggledModified()),
-              'Modified',
-            ),
-        ),
-        h.p.attr('id', 'config-count').class(settingsNote).attr('aria-live', 'polite').children(`${visible.length} of ${model.settings.length} settings`),
+        h.p
+          .attr('id', 'config-count')
+          .class(settingsNote)
+          .attr('aria-live', 'polite')
+          .attr('aria-busy', String(model.settings.length === 0 && model.error === ''))
+          .children(model.settings.length === 0 ? 'Reading settings…' : `${visible.length} of ${model.settings.length} settings`),
         model.notice === ''
           ? h.p.attr('id', 'config-notice')
           : h.p.attr('id', 'config-notice').class(settingsNote).attr('role', 'status').children(model.notice),
         groups.map(group => {
           // A group draws its rows once somebody opens it, or while a search or the Modified switch asks for what matches.
-          const open = model.query !== '' || model.modifiedOnly || model.expanded.includes(group.plugin.id)
+          const open = searching || model.expanded.includes(group.plugin.id)
           return h.section
             .class(styles.group)
             .attr('data-plugin', group.plugin.id)
@@ -654,20 +634,12 @@ export const ConfigNoDeps = ConfigDef.make({
                   h.span.class(styles.groupCount).attr('id', `config-group-${group.plugin.id}-count`).children(`${group.rows.length} settings`),
                 ),
                 group.plugin.description === '' ? [] : h.p.class(styles.groupDescription).children(group.plugin.description),
-                h.p.class(styles.groupKey).children(group.plugin.id),
               ),
-              open
-                ? h.ul.class(styles.list).children(
-                    group.rows.flatMap(setting => {
-                      const info = byKey.get(setting.key)
-                      return info === undefined ? [] : [rowView(h, model, info, setting)]
-                    }),
-                  )
-                : [],
+              open ? rows(group) : [],
             )
         }),
         groups.length === 0 && model.settings.length > 0 ? h.p.attr('id', 'config-empty').class(settingsNote).children('No setting matches.') : [],
-        portableView(h, model),
+        searching ? [] : portableView(h, model),
         model.error === '' ? h.p.attr('id', 'config-error') : h.p.attr('id', 'config-error').class(inlineError).attr('role', 'alert').children(model.error),
       )
   },

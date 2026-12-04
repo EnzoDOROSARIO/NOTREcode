@@ -39,13 +39,15 @@ describe('the leftovers built-in', () => {
 
             // Its Settings section is the plugin's own Effect UI island (`./ui/leftovers`), contributed by the plugin
             // itself: the built-in serves no `ui/` folder for it any more.
-            const sections = yield* kernel.invoke(uiContributions, { slot: 'settings.sections' })
+            const sections = (yield* kernel.invoke(uiContributions, {})).filter(entry => entry._tag === 'SettingsSection')
             assert.deepInclude(sections, {
-              _tag: 'SlotItem',
+              _tag: 'SettingsSection',
               plugin: 'leftovers',
-              slot: 'settings.sections',
               id: 'leftovers.settings',
               title: 'Leftovers',
+              group: 'plugins',
+              category: 'data',
+              keywords: 'cleanup worktrees processes',
               icon: 'trash',
               source: { _tag: 'Island', module: '@maocode/leftovers/ui/leftovers' },
             })

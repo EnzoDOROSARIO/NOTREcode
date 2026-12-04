@@ -86,7 +86,8 @@ export const shellStyles = {
   }),
   threadsPanel: css.class({ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }),
   settingsActions: css.class({ display: 'flex', alignItems: 'center', gap: 0.5 }),
-  settingsTab: css.class({ boxSizing: 'border-box', height: '100%', overflowY: 'auto', padding: 3, phone: { padding: 2 } }),
+  // Settings fills its tab and each of its columns scrolls on its own (DSH), never the tab around them.
+  settingsTab: css.class({ display: 'flex', flexDirection: 'column', boxSizing: 'border-box', height: '100%', minHeight: 0, overflow: 'hidden' }),
   main: css.class({
     display: 'flex',
     flexDirection: 'column',
@@ -309,11 +310,10 @@ const footControls = (h: FootH, model: ShellModel, options: { readonly compact: 
       : null,
   'core:theme': () => themeSwitch(h, model, { compact: options.compact, wrap: identity }),
   'core:settings': () =>
-    commandButton(
-      h,
-      { id: 'open-settings', title: 'Settings', icon: iconMasks.settings, command: { command: 'page.settings.open', input: noInput } },
-      options,
-    ).attr('aria-haspopup', 'dialog'),
+    commandButton(h, { id: 'open-settings', title: 'Settings', icon: iconMasks.settings, command: { command: 'page.settings.open', input: noInput } }, options)
+      // Where it opens (`web.settingsOpensIn`): a dialog over the page is a popup, a tab is not.
+      .attr('aria-haspopup', model.settingsOpensIn === 'overlay' ? 'dialog' : undefined)
+      .attr('data-opens-in', model.settingsOpensIn),
   // The dot is the readiness hook (`#connection[data-status]`) and a glance, not an announcement: the status strip
   // under the panel header is the one place that says it in words (WW6).
   'core:connection': () =>

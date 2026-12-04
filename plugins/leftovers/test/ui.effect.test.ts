@@ -73,11 +73,13 @@ const opened = (message: typeof LeftoversMessage.Type = loaded) =>
 describe('Settings › Leftovers', () => {
   it('contributes its section as an Effect UI island from its own ui-metadata, not a page module', () => {
     assert.deepStrictEqual(leftoversSettingsSection, {
-      _tag: 'SlotItem',
+      _tag: 'SettingsSection',
       plugin: 'leftovers',
-      slot: 'settings.sections',
       id: 'leftovers.settings',
       title: 'Leftovers',
+      group: 'plugins',
+      category: 'data',
+      keywords: 'cleanup worktrees processes',
       icon: 'trash',
       source: { _tag: 'Island', module: '@maocode/leftovers/ui/leftovers' },
     })

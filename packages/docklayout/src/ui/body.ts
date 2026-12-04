@@ -82,6 +82,12 @@ const instanceKeyOf = (kind: Pick<PanelKind, 'instanceKey' | 'params'> | undefin
 export type SlotItem<R = never> = Contributing<'SlotItem'> &
   ({ readonly body: () => Promise<Body<R>>; readonly command?: undefined } | { readonly command: Omit<SlotCommand, '_tag'>; readonly body?: undefined })
 
+/** A Settings page as its list reads it: the contribution's fields, without its source (its body is a slot item). */
+type SettingsSectionEntry = Contributing<'SettingsSection'>
+
+/** The slot a Settings page's body registers in, under the page's own id. */
+export const settingsSectionSlot = 'settings.sections'
+
 export interface Registry<R = never> {
   readonly registerKind: (kind: PanelKind<R>) => () => void
   readonly registerSlotItem: (item: SlotItem<R>) => () => void
@@ -95,6 +101,12 @@ export interface Registry<R = never> {
   /** A plugin's typed page command (`PageCommand`): data the shell's palette and page tools list beside its own. */
   readonly registerPageCommand: (command: PageCommand) => () => void
   readonly pageCommands: () => ReadonlyArray<PageCommand>
+  /**
+   * A plugin's Settings page (`SettingsSection`): its list entry as data, while its body loads as the `settings.sections`
+   * slot item of the same id.
+   */
+  readonly registerSettingsSection: (section: SettingsSectionEntry) => () => void
+  readonly settingsSections: () => ReadonlyArray<SettingsSectionEntry>
   /** Loads a kind's or a slot item's body once; concurrent calls share one load, a failed load is retried next time. */
   readonly load: (key: string) => Promise<Body<R> | undefined>
   /** The last body that loaded for the key: after a registration change, the previous one until its replacement loaded. */
@@ -118,6 +130,7 @@ export const createRegistry = <R = never>(): Registry<R> => {
   const items = new Map<string, SlotItem<R>>()
   const toolViews = new Map<string, ToolView>()
   const pageCommands = new Map<string, PageCommand>()
+  const settingsSections = new Map<string, SettingsSectionEntry>()
   const bodies = new Map<string, Body<R>>()
   const stale = new Set<string>()
   const pending = new Map<string, { readonly loader: () => Promise<Body<R>>; readonly loading: Promise<Body<R> | undefined> }>()
@@ -176,6 +189,8 @@ export const createRegistry = <R = never>(): Registry<R> => {
     // A command has no body either: the shell builds its action from the data each time it lists the page's commands.
     registerPageCommand: command => register(pageCommands, command.id, command),
     pageCommands: () => [...pageCommands.values()],
+    registerSettingsSection: section => register(settingsSections, section.id, section),
+    settingsSections: () => [...settingsSections.values()],
     load,
     loaded: key => bodies.get(key),
     stale: key => stale.has(key),

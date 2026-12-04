@@ -45,12 +45,19 @@ export type UsageChartBy = typeof UsageChartBy.Type
 export const UsageRange = Schema.Literals(['24h', '7d', '30d', 'all'])
 export type UsageRange = typeof UsageRange.Type
 
-/** A Settings section: a registry tab (`general`, `usage`, …) or an island's own tab (`island:health`). */
+/**
+ * A Settings section: a shell tab (`general`, `usage`, …), an island's own tab (`island:health`), a plugin's page
+ * (`plugin:webmcp.settings`) or a plugin's settings form (`config:budgets`).
+ */
 const SettingsSection = Schema.String.check(
-  Schema.isPattern(/^(?:[a-z][a-z0-9-]{0,31}|island:[a-z0-9-]{1,32})$/u, {
-    message: 'a Settings section is a tab name such as `general` or `island:health`',
+  Schema.isPattern(/^(?:[a-z][a-z0-9-]{0,31}|island:[a-z0-9-]{1,32}|(?:plugin|config):[a-z0-9][a-z0-9.-]{0,63})$/u, {
+    message: 'a Settings section is a tab name such as `general`, `island:health` or `plugin:webmcp.settings`',
   }),
 )
+
+/** Which sections Settings lists (DSH's All / DSH / Plugins): every one, maocode's own, or the plugins'. */
+export const SettingsOrigin = Schema.Literals(['all', 'harness', 'plugins'])
+export type SettingsOrigin = typeof SettingsOrigin.Type
 
 /** The page's URL state with every default filled in: what a view reads, and what a link is written from. */
 export interface PageUrlState {
@@ -59,14 +66,16 @@ export interface PageUrlState {
   /** The panel's kind: a panel id is minted per device, so a link from another device carries the kind it lands on. */
   readonly view: string
   readonly settings: string
-  /** The Settings list's own filter: the sections it draws, not which one is open (`settings`). */
-  readonly settingsQ: string
+  /** Settings' origin filter: All, maocode or Plugins. */
+  readonly settingsIn: SettingsOrigin
   readonly discover: string
   readonly pluginsQ: string
   readonly plugin: string
   /** Settings › Skills: the search over the list; the skill whose instructions are open is `skill`. */
   readonly skillsQ: string
+  /** Settings' search, over section titles and every setting's key and description. */
   readonly configQ: string
+  /** Settings' Modified filter: only what differs from the defaults. */
   readonly configOnly: boolean
   readonly trace: string
   /** Settings › Traces' list, narrowed to what a person picked: a status, and the operation a trace started from. */
@@ -103,7 +112,7 @@ const initial: PageUrlState = {
   panel: '',
   view: '',
   settings: '',
-  settingsQ: '',
+  settingsIn: 'all',
   discover: '',
   pluginsQ: '',
   plugin: '',
@@ -158,7 +167,7 @@ export class PageUrl {
       panel: raw(params, 'panel'),
       view: raw(params, 'view'),
       settings: decoded(SettingsSection, raw(params, 'settings'), ''),
-      settingsQ: raw(params, 'settingsQ'),
+      settingsIn: decoded(SettingsOrigin, raw(params, 'settingsIn'), initial.settingsIn),
       discover: raw(params, 'discover'),
       pluginsQ: raw(params, 'pluginsQ'),
       plugin: raw(params, 'plugin'),

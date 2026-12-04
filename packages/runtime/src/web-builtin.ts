@@ -31,6 +31,12 @@ const WebConfig = Schema.Struct({
       default: 'queue',
     }),
   ),
+  settingsOpensIn: Schema.optionalKey(
+    Schema.Literals(['tab', 'overlay']).annotate({
+      description: 'Where Settings opens: as a tab in the layout, or as a dialog over the page. Every open page follows a change.',
+      default: 'tab',
+    }),
+  ),
   statusChips: Schema.optionalKey(
     Schema.Struct({
       order: Schema.Array(Schema.String),

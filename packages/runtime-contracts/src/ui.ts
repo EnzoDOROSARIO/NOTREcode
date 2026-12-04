@@ -29,7 +29,6 @@ export const knownSlots = [
   'timeline.part:<kind>',
   'markdown.inline:<scheme>',
   'sidebar.sections',
-  'settings.sections',
   'palette.actions',
   'statusbar.items',
 ] as const
@@ -208,6 +207,26 @@ export const UiContribution = Schema.Union([
     source: Schema.Union([...sources, CommandSource]),
   }),
   /**
+   * One page of Settings (DSH's settings shell): listed only while its plugin is on, under `group` (`harness`: about
+   * maocode itself, `plugins`: one plugin's feature) and the heading `category` names, found by its `title`, `keywords`
+   * and `description` and by its plugin's settings. The page draws the `source` (an island with no props) and, under
+   * the plugin's first section, that plugin's settings as a form from their Schema; a plugin with settings and no
+   * section gets that form as a section of its own.
+   */
+  Schema.TaggedStruct('SettingsSection', {
+    plugin: Schema.NonEmptyString,
+    id: Schema.NonEmptyString,
+    title: Schema.NonEmptyString,
+    group: Schema.Literals(['harness', 'plugins']),
+    category: Schema.optionalKey(Schema.Literals(['general', 'models', 'data', 'advanced'])),
+    icon: Schema.optionalKey(Schema.String),
+    keywords: Schema.optionalKey(Schema.String),
+    description: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(160))),
+    /** Order inside its heading, lowest first; ties keep `ui.contributions` order. */
+    rank: Schema.optionalKey(Schema.Number),
+    source: UiSource,
+  }),
+  /**
    * How the timeline draws one tool's row, as data so the row draws with no chunk: its label and icon, the one line
    * that sums up the call (`summary`) and the one that sums up its answer (`result`). Each is a list of templates over
    * the call, `{input.path}` or `exit {output.exitCode}` (a path's `.length` counts a list); the first whose every
@@ -284,12 +303,13 @@ export type UiContribution = typeof UiContribution.Type
 export type ToolView = Extract<UiContribution, { readonly _tag: 'ToolView' }>
 export type ComposerCommand = Extract<UiContribution, { readonly _tag: 'ComposerCommand' }>
 export type PageCommand = Extract<UiContribution, { readonly _tag: 'PageCommand' }>
+export type SettingsSection = Extract<UiContribution, { readonly _tag: 'SettingsSection' }>
 
 export const uiContributions = defineOperation({
   id: 'ui.contributions',
   kind: 'query',
   description:
-    "The UI plugins contribute: panel kinds (dockable views, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, the composer's `/` commands and typed page commands (`page.<plugin>.<name>`). Plugins add entries with `contributeUi`. Read-only.",
+    "The UI plugins contribute: panel kinds (dockable views, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands and typed page commands (`page.<plugin>.<name>`). Plugins add entries with `contributeUi`. Read-only.",
   input: Schema.Struct({ slot: Schema.optionalKey(SlotName) }),
   output: Schema.Array(UiContribution),
 })

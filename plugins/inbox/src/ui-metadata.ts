@@ -2,7 +2,7 @@ import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /**
  * Settings › Notifications as data, in the shape `ui.contributions` lists (`packages/docklayout/src/contracts.ts`, the
- * `SlotItem` variant of `UiContribution`).
+ * `SettingsSection` variant of `UiContribution`).
  *
  * A local interface rather than a value typed by `@maocode/docklayout/contracts`, because `plugins/inbox` cannot depend
  * on the layout package: `node --run lint:cycles` reports the cycle docklayout → mcp → tools-core → inbox → docklayout.
@@ -11,11 +11,13 @@ import type { UiContribution } from '@maocode/runtime-contracts/ui'
  * where both packages are visible, since this one cannot say `satisfies UiContribution` at home.
  */
 export interface PushSettingsSectionKind {
-  readonly _tag: 'SlotItem'
+  readonly _tag: 'SettingsSection'
   readonly plugin: string
-  readonly slot: string
   readonly id: string
   readonly title: string
+  readonly group: 'plugins'
+  readonly icon: string
+  readonly keywords: string
   readonly source: { readonly _tag: 'Island'; readonly module: string }
 }
 
@@ -25,11 +27,13 @@ export interface PushSettingsSectionKind {
  * the plugin removes the section with it.
  */
 export const pushSettingsSection = {
-  _tag: 'SlotItem',
+  _tag: 'SettingsSection',
   plugin: 'web-push',
-  slot: 'settings.sections',
   id: 'web-push.settings',
   title: 'Notifications',
+  group: 'plugins',
+  icon: 'bell',
+  keywords: 'push browser alerts',
   source: { _tag: 'Island', module: '@maocode/inbox/ui/push' },
 } satisfies PushSettingsSectionKind
 

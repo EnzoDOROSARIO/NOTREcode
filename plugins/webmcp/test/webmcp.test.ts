@@ -644,14 +644,17 @@ const contributionsFixture = definePlugin({
 })
 
 describe('Settings › WebMCP', () => {
-  it.effect('the plugin contributes its polyfill switch as an island in settings.sections, and nothing once it is gone', () =>
+  it.effect('the plugin contributes its polyfill switch as an island Settings section, and nothing once it is gone', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([makeWebMcpPlugin(), contributionsFixture])
-      const sections = yield* kernel.invoke(uiContributions, { slot: 'settings.sections' })
+      const sections = (yield* kernel.invoke(uiContributions, {})).filter(entry => entry._tag === 'SettingsSection')
       assert.deepStrictEqual(sections, [settingsSection])
       assert.deepStrictEqual(settingsSection.source, { _tag: 'Island', module: '@maocode/webmcp/ui/settings' }, 'a Frame has no page localStorage')
       const without = yield* makeKernel([contributionsFixture])
-      assert.deepStrictEqual(yield* without.invoke(uiContributions, { slot: 'settings.sections' }), [])
+      assert.deepStrictEqual(
+        (yield* without.invoke(uiContributions, {})).filter(entry => entry._tag === 'SettingsSection'),
+        [],
+      )
     }).pipe(Effect.scoped),
   )
 })

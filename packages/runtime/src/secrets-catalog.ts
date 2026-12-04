@@ -213,11 +213,13 @@ const exposures = exposeTools({
 
 /** Settings › Secrets: the browser over `secrets.list`, served as a page module the runtime provides. */
 const settingsSection = {
-  _tag: 'SlotItem',
+  _tag: 'SettingsSection',
   plugin: 'secrets',
-  slot: 'settings.sections',
   id: 'secrets.settings',
   title: 'Secrets',
+  group: 'harness',
+  category: 'models',
+  keywords: 'api keys env variables credentials',
   icon: 'key',
   source: { _tag: 'Module', path: 'ui/secrets.js' },
 } as const

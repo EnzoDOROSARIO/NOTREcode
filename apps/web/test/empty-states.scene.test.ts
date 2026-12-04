@@ -23,14 +23,18 @@ const onThread = (model: ShellModel) =>
 /** The thread the focused tab shows: `''` is the new-thread page. */
 const shown = (model: ShellModel) => ShellRead.currentThread(model)?.threadView.threadId
 
+/** These hosts are the Settings dialog's (`web.settingsOpensIn: overlay`); a tab is the default. */
+const overlay = ShellMessage.ReceivedSettingsPlacement({ opensIn: 'overlay' })
+
 const settingsOn = (section: string) => (model: ShellModel) =>
-  commandMessages('settings.section', model, { section }).reduce((current, message) => shell.update(current, message).model, model)
+  commandMessages('settings.section', model, { section }).reduce((current, message) => shell.update(current, message).model, shell.update(model, overlay).model)
 
 /** Boots the root, opens Settings on `section` and waits for its host. */
 const hostIn = (section: string, selector: string) =>
   Effect.gen(function* () {
     const page = yield* bootShell()
     yield* appeared(page.element, '#thread-title')
+    page.root.send(overlay)
     for (const message of commandMessages('settings.section', page.model(), { section })) page.root.send(message)
     return yield* appeared(page.element, `dialog#settings ${selector}`)
   })

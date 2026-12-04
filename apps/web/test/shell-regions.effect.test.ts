@@ -114,6 +114,8 @@ describe('the shell’s regions as slots', () => {
       const page = yield* bootShell()
       yield* appeared(page.element, '#thread-title')
 
+      // `web.settingsOpensIn: overlay`: Settings is the dialog in the overlays slot (a tab is the default).
+      page.root.send(ShellMessage.ReceivedSettingsPlacement({ opensIn: 'overlay' }))
       for (const message of commandMessages('settings.open')) page.root.send(message)
       yield* appeared(page.element, '[data-ui-item="core:settings"] dialog#settings')
       conform(page.element)

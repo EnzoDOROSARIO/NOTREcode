@@ -52,7 +52,7 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
       assert.match(data.refusal, /config is invalid/u, 'the operation names the plugin, as the field used to repeat it')
       assert.match(data.refusal, /mao config/u, 'and hands out a CLI command the page cannot run')
 
-      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: '', query: '', modifiedOnly: false })
       s.resolve(LoadConfig, loaded(data))
         // A group starts closed: its head is what a person presses to reach the fields.
         .click(Locator.attr('id', 'config-group-runs'))
@@ -77,7 +77,7 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
   it.effect('a value the field itself refuses says what it takes, and the Saved notice goes too', () =>
     Effect.gen(function* () {
       const data = yield* panel
-      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: '', query: '', modifiedOnly: false })
       s.resolve(LoadConfig, loaded(data))
         // A group starts closed: its head is what a person presses to reach the fields.
         .click(Locator.attr('id', 'config-group-runs'))
@@ -102,7 +102,7 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
       assert.isDefined(runs, 'the registry lists the runs plugin')
       assert.strictEqual(runs?.title, 'Runs')
 
-      const s = yield* HtmlScene.make(ConfigNoDeps, {})
+      const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: '', query: '', modifiedOnly: false })
       s.resolve(LoadConfig, loaded(data))
         .expect(Locator.inside(Locator.attr('data-plugin', 'runs'), Locator.tag('h3')))
         .toHaveText('Runs')

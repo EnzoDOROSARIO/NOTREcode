@@ -173,12 +173,12 @@ describe('secrets.list', () => {
           profile: { project: dirs.project, pluginLoad: 'off' },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
-            const entries = yield* kernel.invoke(uiContributions, { slot: 'settings.sections' })
-            const section = entries.find(entry => entry._tag === 'SlotItem' && entry.id === 'secrets.settings')
-            assert.isDefined(section, 'the secrets section is contributed to settings.sections')
+            const entries = yield* kernel.invoke(uiContributions, {})
+            const section = entries.find(entry => entry._tag === 'SettingsSection' && entry.id === 'secrets.settings')
+            assert.isDefined(section, 'the secrets section is contributed as a Settings section')
             assert.deepInclude(section, {
               plugin: 'secrets',
-              slot: 'settings.sections',
+              group: 'harness',
               title: 'Secrets',
               icon: 'key',
               source: { _tag: 'Module', path: 'ui/secrets.js' },

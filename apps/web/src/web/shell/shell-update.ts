@@ -9,7 +9,7 @@ import { promptInstall } from '../install.ts'
 import type { PageActions } from '../shell-actions.ts'
 import { type PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
 import type * as PageCommands from '../ui-control/run-command.ts'
-import { PageUrl, type PageUrlState } from '../url-state.ts'
+import { PageUrl, type PageUrlState, SettingsOrigin } from '../url-state.ts'
 import { Palette, paletteInitial } from '../views/palette.ts'
 import { Picker, pickerInitial } from '../views/picker.ts'
 import { ChromeParts, type IslandHostMessage, SettingsDialogMessage, type ThreadListMessage } from './chrome-parts.ts'
@@ -139,9 +139,12 @@ const OpenSettingsPanel = Command.make('OpenSettingsPanel', { args: {} }, () =>
   Effect.succeed(toPanels(LayoutMessage.OpenedPanel({ kind: shellKinds.settings, params: {} }))),
 )
 
-/** The Settings list's filter, as the address bar names it: the shell hands it the child's own message. */
-const SettingsSectionsFiltered = Command.make('SettingsSectionsFiltered', { args: { query: Schema.String } }, ({ query }) =>
-  Effect.succeed(ShellMessage.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.UrlState({ value: query }) })),
+/** Settings' search and filters, as the address bar names them: the shell hands the list its own message. */
+const SettingsSectionsFiltered = Command.make(
+  'SettingsSectionsFiltered',
+  { args: { query: Schema.String, modified: Schema.Boolean, origin: SettingsOrigin } },
+  ({ query, modified, origin }) =>
+    Effect.succeed(ShellMessage.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.UrlState({ query, modified, origin }) })),
 )
 
 const MoveFocus = Command.make('MoveFocus', { args: { selector: Schema.String } }, ({ selector }) =>
@@ -182,11 +185,12 @@ const OpenSettingsFrame = Command.make('OpenSettingsFrame', { args: {} }, () =>
 )
 
 /**
- * Opens Settings and reads its sections: the dialog, or the Settings tab when it is one already (VS Code's settings
- * editor: a dialog first, "Open as tab" from there).
+ * Opens Settings and reads its sections: a tab by default (DSH's settings page), the dialog when `web.settingsOpensIn`
+ * is `overlay` (VS Code's settings editor: a dialog first, "Open as tab" from there), and the Settings tab whenever one
+ * is open already.
  */
 const openSettings = (model: ShellModel): ShellStep => {
-  if (Object.values(model.panels.layout.panels).some(panel => panel.kind === shellKinds.settings))
+  if (model.settingsOpensIn === 'tab' || Object.values(model.panels.layout.panels).some(panel => panel.kind === shellKinds.settings))
     return step(model, [OpenSettingsPanel.make({}), ...loadingSettings()])
   if (!model.settingsShown) return step({ ...model, settingsShown: true, settingsOpening: true }, [OpenSettingsFrame.make({}), ...loadingSettings()])
   return step({ ...model, settings: { ...model.settings, isOpen: true } }, loadingSettings())
@@ -332,9 +336,16 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     }
     if (!ShellRead.settingsShowing(model)) {
       const opened = openSettings({ ...model, settingsTab: state.settings })
-      return step(opened.model, [...commands, SettingsSectionsFiltered.make({ query: state.settingsQ }), ...opened.commands])
+      return step(opened.model, [
+        ...commands,
+        SettingsSectionsFiltered.make({ query: state.configQ, modified: state.configOnly, origin: state.settingsIn }),
+        ...opened.commands,
+      ])
     }
-    return step({ ...model, settingsTab: state.settings }, [...commands, SettingsSectionsFiltered.make({ query: state.settingsQ })])
+    return step({ ...model, settingsTab: state.settings }, [
+      ...commands,
+      SettingsSectionsFiltered.make({ query: state.configQ, modified: state.configOnly, origin: state.settingsIn }),
+    ])
   }
 
   const applied = (done: ShellStep, message: ShellMessage): ShellStep => {
@@ -491,6 +502,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step({ ...model, installable: message.outcome === 'unavailable' ? false : model.installable })
       case 'OpenedSettings':
         return openSettings({ ...model, sidebarOpen: false })
+      case 'ReceivedSettingsPlacement':
+        return step({ ...model, settingsOpensIn: message.opensIn })
+      case 'ReceivedSettingsIndex':
+        return step({ ...model, settingsIndex: message.index })
       case 'OpenedSettingsTab':
         return step(closeSettings(model), [OpenSettingsPanel.make({}), ...loadingSettings()])
       case 'ToggledSettingsSize':
@@ -805,6 +820,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       badges: {},
       pluginsLoaded: false,
       settingsExpanded: false,
+      settingsOpensIn: 'tab',
+      settingsIndex: { plugins: [], modified: [] },
       settingsShown: false,
       settingsOpening: false,
       dialog: null,

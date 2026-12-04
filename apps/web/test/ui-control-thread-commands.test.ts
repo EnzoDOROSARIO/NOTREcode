@@ -126,7 +126,8 @@ describe('the thread’s click-only rows as commands', () => {
       const refused = yield* closed.controller.run('page.settings.expand', { expanded: true }, { _tag: 'human' }).pipe(Effect.flip)
       assert.equal(refused.code, 'precondition')
 
-      const open = yield* driver(page({}))
+      // `web.settingsOpensIn: overlay`: the dialog Expand sizes (a tab is the default).
+      const open = yield* driver({ ...page({}), settingsOpensIn: 'overlay' })
       yield* open.controller.run('page.settings.open', {}, { _tag: 'human' })
       // The first open mounts the Settings frame and asks it to open once its chunk is in the page. This driver has no
       // renderer to run that deferred command, so a second open is the later-open path the frame takes once it is shown.

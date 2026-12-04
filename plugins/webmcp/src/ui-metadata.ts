@@ -8,11 +8,12 @@ import type { UiContribution } from '@maocode/runtime-contracts/ui'
  * Plain data in the shape `ui.contributions` lists: `plugin.ts` contributes it with `contributeUi`.
  */
 export const settingsSection = {
-  _tag: 'SlotItem',
+  _tag: 'SettingsSection',
   plugin: 'webmcp',
-  slot: 'settings.sections',
   id: 'webmcp.settings',
   title: 'WebMCP',
+  group: 'plugins',
+  keywords: 'browser agent pair mcp-b',
   source: { _tag: 'Island', module: '@maocode/webmcp/ui/settings' },
 } satisfies UiContribution
 

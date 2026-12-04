@@ -59,9 +59,9 @@ describe('ui-metadata entries', () => {
     }
   })
 
-  it('name the panel kind or slot item the shell looks them up by', () => {
+  it('name the panel kind, slot item or Settings section the shell looks them up by', () => {
     for (const [plugin, entry] of entries) {
-      assert.include(['PanelKind', 'SlotItem'], entry._tag, plugin)
+      assert.include(['PanelKind', 'SlotItem', 'SettingsSection'], entry._tag, plugin)
       assert.isAbove(entry.id.length, 0, plugin)
       assert.isAbove(entry.title.length, 0, plugin)
       assert.strictEqual(entry.plugin.length > 0, true, plugin)

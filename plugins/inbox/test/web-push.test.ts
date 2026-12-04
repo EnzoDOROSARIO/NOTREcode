@@ -310,11 +310,13 @@ describe('web push subscriptions and delivery against a local push service', () 
 describe('Settings › Notifications', () => {
   it('is an island, not a frame: it needs the page’s own Notification and service worker', () => {
     assert.deepStrictEqual(pushSettingsSection, {
-      _tag: 'SlotItem',
+      _tag: 'SettingsSection',
       plugin: 'web-push',
-      slot: 'settings.sections',
       id: 'web-push.settings',
       title: 'Notifications',
+      group: 'plugins',
+      icon: 'bell',
+      keywords: 'push browser alerts',
       source: { _tag: 'Island', module: '@maocode/inbox/ui/push' },
     })
   })

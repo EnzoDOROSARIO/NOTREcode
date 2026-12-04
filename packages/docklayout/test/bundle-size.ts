@@ -90,8 +90,12 @@ const pureCalls = [
  * script above on this Mac (Node 24.11): the view's stacked panes, their splitter and the second rail list (+650 B),
  * the operations and the document's `stack` (+550 B), the splitter's gesture in the update (+156 B). A stored stacked
  * dock draws on the first frame, so none of it can load lazily; the budget is the measurement plus ~0.2 %.
+ *
+ * 2026-12-04: Settings sections as a contribution of their own (G6): 28 860 → 28 900 B, measured 28 879 B (+19 B over the
+ * budget, +74 B over 28 805) with the script above on this Mac: the registry keeps each plugin's `SettingsSection` beside
+ * its body (`ui/body.ts`, `ui/sources.ts`). Registration runs when the page reads `ui.contributions`, so it cannot be lazy.
  */
-export const layoutBudgets = { eagerGzipBytes: 28_860 } as const
+export const layoutBudgets = { eagerGzipBytes: 28_900 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

@@ -1,9 +1,11 @@
 import { Subscription } from '@effect/ui'
+import type { TransportClient } from '@maocode/transport/client'
 import type { DialogHost } from '@maocode/ui-control/dialog'
 import { agentsList } from '@maocode/agent-loop/contracts'
 import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { modelsList } from '@maocode/models/contracts'
 import { threadsList, threadsWatch } from '@maocode/threads/contracts'
+import { loadChunk } from '@maocode/web-plugin/chunk-load'
 import { Effect, Option, Queue, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { installEvents } from '../install.ts'
@@ -163,6 +165,51 @@ const threadTitles = Stream.unwrap(
   ),
 )
 
+const configContracts = loadChunk(() => import('@maocode/config/contracts'))
+
+/** A read now and after every settings change; a page without the config plugin reads nothing. */
+const onConfig = <A>(read: (client: TransportClient, contracts: typeof import('@maocode/config/contracts')) => Effect.Effect<A, unknown>) =>
+  Stream.unwrap(
+    configContracts.pipe(
+      Effect.flatMap(contracts =>
+        KernelClient.use(client =>
+          Effect.succeed(
+            Stream.concat(Stream.make(undefined), client.stream(contracts.configChanges, {})).pipe(
+              Stream.mapEffect(() => read(client, contracts).pipe(Effect.option)),
+              Stream.flatMap(answered => Option.match(answered, { onNone: () => Stream.empty, onSome: value => Stream.make(value) })),
+            ),
+          ),
+        ),
+      ),
+    ),
+  ).pipe(Stream.catch(() => Stream.empty))
+
+/** Where Settings opens (`web.settingsOpensIn`), followed live. */
+const settingsPlacement = onConfig((client, contracts) =>
+  client
+    .invoke(contracts.configGet, { key: 'web.settingsOpensIn' })
+    .pipe(Effect.map(result => ShellMessage.ReceivedSettingsPlacement({ opensIn: result.settings[0]?.value === 'overlay' ? 'overlay' : 'tab' }))),
+)
+
+/** Every plugin's settings and the modified keys, while Settings shows: what its search and Modified filter read. */
+const settingsIndex = onConfig((client, contracts) =>
+  Effect.all([client.invoke(contracts.configSchema, {}), client.invoke(contracts.configDiff, {})], { concurrency: 2 }).pipe(
+    Effect.map(([schema, diff]) =>
+      ShellMessage.ReceivedSettingsIndex({
+        index: {
+          plugins: schema.plugins.map(plugin => ({
+            id: plugin.id,
+            title: plugin.title ?? plugin.id,
+            description: plugin.description,
+            settings: plugin.settings.map(setting => ({ key: setting.key, description: setting.description })),
+          })),
+          modified: diff.groups.flatMap(group => group.settings.map(setting => setting.key)),
+        },
+      }),
+    ),
+  ),
+)
+
 interface PluginUiLoaded {
   readonly entries: number
   readonly enabled: ReadonlyArray<string>
@@ -223,6 +270,13 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         ),
       ),
       Subscription.make('thread-titles', connected, on => (on ? threadTitles : Stream.empty)),
+      Subscription.make('settings-placement', connected, on => (on ? settingsPlacement : Stream.empty)),
+      // Read again on every Modified or search start, so a value written outside this page is listed.
+      Subscription.make(
+        'settings-index',
+        [connected && ShellRead.settingsShowing(model), model.settingsSections.modified, model.settingsSections.query !== ''],
+        ([on]) => (on ? settingsIndex : Stream.empty),
+      ),
       Subscription.make('keys', keys(overlays)),
       // The kinds' counts restart with the kinds declaring one: a plugin turned on adds its pill, one turned off drops it.
       Subscription.make('panel-badges', JSON.stringify(badgeSources), () =>

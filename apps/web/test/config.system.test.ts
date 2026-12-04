@@ -64,20 +64,29 @@ describe('Settings > General', () => {
             yield* commit(page, '#setting-runs-pollIntervalMillis')
             yield* seeText(page, '#config-notice', 'Saved runs.pollIntervalMillis')
             yield* seeAttached(page, `${row('runs.pollIntervalMillis')}[data-modified="true"]`)
-            yield* seeText(page, row('runs.pollIntervalMillis'), 'Modified · installation')
+            yield* seeText(page, row('runs.pollIntervalMillis'), 'Set in installation')
 
             // A refused value says why under its row and writes nothing.
             yield* fill(page, '#setting-runs-pollIntervalMillis', '1')
             yield* commit(page, '#setting-runs-pollIntervalMillis')
             yield* seeAttached(page, `${row('runs.pollIntervalMillis')} [role="alert"]`)
 
-            // Modified: only what differs from the defaults (the dev config sets the server and approvals too).
-            yield* Effect.promise(() => page.getByLabel('Modified', { exact: true }).check())
+            // Modified: only what differs from the defaults (the dev config sets the server and approvals too), as
+            // search results read again as they open.
+            yield* Effect.promise(() => page.locator('#config-modified').click())
+            yield* seeAttached(page, '[data-settings-section-panel="search"] #config-count[aria-busy="false"]')
             yield* Effect.promise(() => page.locator(row('trust.reaskOnChange')).waitFor({ state: 'detached', timeout: 0 }))
             assert.strictEqual(yield* count(page, row('runs.pollIntervalMillis'), ''), 1)
             yield* fill(page, '#config-search', 'poll')
             yield* seeText(page, '#config-count', '1 of')
             yield* shoot('02-modified')
+            // No search and Modified off again: General, as it was.
+            yield* fill(page, '#config-search', '')
+            yield* Effect.promise(() => page.locator('#config-modified').click())
+            yield* seeAttached(page, '[data-settings-section-panel="general"] #config-count[aria-busy="false"]')
+            // General's groups start closed again: open the one this test edits.
+            yield* Effect.promise(() => page.locator('#config-group-runs').click())
+            yield* seeAttached(page, '#config-group-runs[aria-expanded="true"]')
 
             // Export, then import the share string: the preview shows the changes, Apply writes them.
             yield* click(page, 'button', 'Export')
@@ -87,7 +96,7 @@ describe('Settings > General', () => {
 
             yield* click(page, 'button', 'Reset runs.pollIntervalMillis to default')
             yield* seeText(page, '#config-notice', 'Reset runs.pollIntervalMillis')
-            yield* seeText(page, '#config-count', '0 of')
+            yield* seeAttached(page, `${row('runs.pollIntervalMillis')}[data-modified="false"]`)
 
             yield* fill(page, '#config-import', exported)
             yield* click(page, 'button', 'Preview import')
@@ -96,11 +105,11 @@ describe('Settings > General', () => {
             yield* shoot('03-import-preview')
             yield* click(page, 'button', 'Apply import')
             yield* seeText(page, '#config-import-hint', 'Wrote')
-            yield* seeText(page, '#config-count', '1 of')
-            assert.include(yield* text(page, row('runs.pollIntervalMillis')), 'Modified · installation')
+            yield* seeAttached(page, `${row('runs.pollIntervalMillis')}[data-modified="true"]`)
+            assert.include(yield* text(page, row('runs.pollIntervalMillis')), 'Set in installation')
             // The next viewport starts from the defaults again.
             yield* click(page, 'button', 'Reset runs.pollIntervalMillis to default')
-            yield* seeText(page, '#config-count', '0 of')
+            yield* seeAttached(page, `${row('runs.pollIntervalMillis')}[data-modified="false"]`)
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
@@ -159,10 +168,10 @@ describe('Settings > General', () => {
             assert.include(groups, 'General')
             assert.include(groups, 'Plugins')
             if (settled) {
-              // More than the threshold: the filter narrows the list by label, and clearing it brings every section back.
-              const filter = page.locator('#settings-filter')
+              // The search narrows the list, and clearing it brings every section back.
+              const filter = page.locator('#config-search')
               yield* Effect.promise(() => filter.waitFor())
-              yield* Effect.promise(() => filter.fill('plug'))
+              yield* Effect.promise(() => filter.fill('past sessions'))
               yield* Effect.promise(() => page.waitForFunction(() => document.querySelectorAll('[aria-label="Settings sections"] [role="tab"]').length < 8))
               yield* Effect.promise(() => filter.fill(''))
               yield* Effect.promise(() =>
@@ -203,7 +212,11 @@ describe('Settings > General', () => {
             const labels = yield* Effect.promise(() => tabs.allTextContents())
             const rows = labels.length
             assert.isAtLeast(rows, total, `the listed sections are still there (${rows} of ${total})`)
+            // Every section a view draws, and the first of the plugins' settings forms: the rest draw that same form.
+            const values = yield* Effect.promise(() => tabs.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-settings-section') ?? '')))
+            const firstForm = values.findIndex(value => value.startsWith('config:'))
             for (let index = 0; index < rows; index += 1) {
+              if ((values[index] ?? '').startsWith('config:') && index !== firstForm) continue
               const tab = tabs.nth(index)
               yield* Effect.promise(() => tab.scrollIntoViewIfNeeded())
               assert.isTrue(yield* Effect.promise(() => tab.isVisible()), `${labels[index]} is visible`)
@@ -216,9 +229,13 @@ describe('Settings > General', () => {
               // The panel names the section it draws once the update landed: the selection assertion below then sees it.
               const panel = dialog.locator(`#settings-section-panel[data-settings-section-panel="${value}"]`)
               yield* Effect.promise(() => panel.waitFor())
-              assert.strictEqual(yield* Effect.promise(() => panel.getAttribute('aria-label')), labels[index], `${labels[index]} opens`)
+              assert.strictEqual(yield* Effect.promise(() => panel.locator('#settings-section-title').innerText()), labels[index], `${labels[index]} opens`)
               // A phone replaces the list with the panel, so its row is gone by now; a wide screen keeps it selected.
-              if (!phone) assert.strictEqual(yield* Effect.promise(() => tab.getAttribute('aria-selected')), 'true', `${labels[index]} stays selected`)
+              // The list is an island that hears the shown section a moment after the panel draws it.
+              if (!phone)
+                yield* Effect.promise(() =>
+                  dialog.locator(`[aria-label="Settings sections"] [data-settings-section="${value}"][aria-selected="true"]`).waitFor({ timeout: 5_000 }),
+                )
               seeInside(yield* Effect.promise(() => panel.boundingBox()), yield* Effect.promise(() => frame.boundingBox()), `the ${labels[index]} panel`)
 
               if (phone) {

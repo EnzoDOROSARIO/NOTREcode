@@ -351,8 +351,16 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * scope and the composer card's id (entry +67), the shared vendor chunk (+92) and the thread panel (+38), the rest being
  * the renamed chunks' import strings. Tried first, measured: passing one id scope instead of two ids (entry 55 143 → 55 111
  * on the old base).
+ *
+ * Entry 56 000 → 57 050 and initial 355 450 → 358 700 for Settings as DSH's settings page (owner rounds 7 and 12, G6):
+ * 55 900 → 56 968 and 355 367 → 358 614 B gz measured with `node apps/web/src/bundle-size.ts` on this Mac (Node 24.11).
+ * Settings now opens as a tab, which the layout restores and draws on the first frame: its section model, the search
+ * and Modified head, the All / maocode / Plugins filter and its URL state (`shell/settings-sections-part.ts`, the shared
+ * `settings-groups` chunk). Tried first, measured: moving the section listing into the shared chunk left the entry at
+ * 56 949; the list itself and every form stay lazy children.
+ * With L2 below it, the two together: entry 57 256 and initial 359 162 B gz measured (budgets 57 300 / 359 200).
  */
-export const webBudgets = { entryGzipBytes: 56_000, initialGzipBytes: 355_750 } as const
+export const webBudgets = { entryGzipBytes: 57_300, initialGzipBytes: 359_200 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

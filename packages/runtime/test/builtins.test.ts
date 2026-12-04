@@ -175,7 +175,7 @@ describe('built-in plugins', () => {
             const served = yield* kernel.invoke(uiModule, { plugin: 'presence', path: 'ui/watching.js' })
             assert.strictEqual(served.contentType, 'text/javascript')
             assert.include(served.source, 'presence.watch')
-            const entries = yield* kernel.invoke(uiContributions, { slot: 'settings.sections' })
+            const entries = (yield* kernel.invoke(uiContributions, {})).filter(entry => entry._tag === 'SettingsSection')
             assert.include(
               entries.map(entry => entry.id),
               'leftovers.settings',
