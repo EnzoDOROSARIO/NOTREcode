@@ -317,14 +317,15 @@ describe.concurrent('fleet and federation commands', () => {
 
 describe('help', () => {
   live(
-    'the model flag names the offline demo as the no-account route, not only a scripted model',
+    'the model flag names where the ids come from, never the test-only offline demo',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
         // The model flag is the root command's, so the full tree is what carries its description.
         const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['--help', '--all'] })
         assert.isTrue(result.success, result.output)
-        assert.include(result.stdout, 'or offline/default to try without an account')
+        assert.include(result.stdout, '`mao models list` shows the ids')
+        assert.notInclude(result.stdout, 'offline/default')
       }),
     30_000,
   )

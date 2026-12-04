@@ -6,7 +6,6 @@ no account	opencode-go/deepseek-v4.1-flash	opencode-go	$0.15/M in · $0.60/M out
 no account	openai/gpt-5	openai	$1.25/M in · $10.00/M out · cached $0.13
 no account	openai/gpt-5-mini	openai	$0.25/M in · $2.00/M out · cached $0.03
 no account	openai/gpt-5-codex	openai	$1.25/M in · $10.00/M out · cached $0.13
-ready	offline/default	offline	price unknown
 no account	mistral/mistral-large-latest	mistral	$0.70/M in · $2.10/M out · cached $0.07
 no account	mistral/mistral-small-latest	mistral	$0.15/M in · $0.60/M out · cached $0.01
 no account	mistral/ministral-14b-latest	mistral	$0.20/M in · $0.20/M out · cached $0.02
@@ -27,13 +26,11 @@ no account	opencode-go/deepseek-v4.1-flash	opencode-go	$0.15/M in · $0.60/M out
 
 $ MAOCODE_HOME=<scratch> mao models recommend
 {
-  "recommended": "offline/default",
-  "choices": [
-    "offline/default"
-  ],
+  "recommended": null,
+  "choices": [],
   "fallback": true,
   "usable": false,
-  "reason": "no model account is configured, so offline/default answers without a provider; add an account (mao setup, or mao plugins configure models) and pick again",
+  "reason": "no model account is configured: add an account (mao setup, or mao accounts add) and pick again",
   "agents": [],
   "runtimesMissing": []
 }
@@ -50,7 +47,6 @@ ready	opencode-go/deepseek-v4.1-flash	opencode-go	$0.15/M in · $0.60/M out · c
 no account	openai/gpt-5	openai	$1.25/M in · $10.00/M out · cached $0.13
 no account	openai/gpt-5-mini	openai	$0.25/M in · $2.00/M out · cached $0.03
 no account	openai/gpt-5-codex	openai	$1.25/M in · $10.00/M out · cached $0.13
-ready	offline/default	offline	price unknown
 no account	mistral/mistral-large-latest	mistral	$0.70/M in · $2.10/M out · cached $0.07
 no account	mistral/mistral-small-latest	mistral	$0.15/M in · $0.60/M out · cached $0.01
 no account	mistral/ministral-14b-latest	mistral	$0.20/M in · $0.20/M out · cached $0.02
@@ -77,8 +73,7 @@ $ MAOCODE_HOME=<scratch> MAOCODE_SECRET_OPENCODE_GO_KEY=<not-a-real-key> MAOCODE
     "anthropic/claude-haiku-4-5",
     "anthropic/claude-sonnet-4-5",
     "anthropic/claude-opus-4-5",
-    "anthropic/claude-opus-4-1",
-    "offline/default"
+    "anthropic/claude-opus-4-1"
   ],
   "fallback": false,
   "usable": true,

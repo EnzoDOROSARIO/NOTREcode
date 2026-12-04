@@ -4,7 +4,7 @@
 │ │                                                                          │ │
 │ │ ! needs setup Connect a model                                            │ │
 │ │   Adopt a Claude Code or Codex login (mao accounts adopt) or add an API  │ │
-│ │ key; until then the offline demo answers.                                │ │
+│ │ key; until then nothing answers a turn.                                  │ │
 │ │   next: mao accounts adopt                                               │ │
 │ │   models.recommend usable is false                                       │ │
 │ │                                                                          │ │

@@ -23,19 +23,18 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
   {
     id: 'model-source',
     title: 'Connect a model',
-    hint: 'Adopt a Claude Code or Codex login (mao accounts adopt) or add an API key; until then the offline demo answers.',
+    hint: 'Adopt a Claude Code or Codex login (mao accounts adopt) or add an API key; until then nothing answers a turn.',
     check: { operation: 'models.recommend', path: 'usable', anyOf: [true] },
     action: { operation: 'accounts.adopt', input: {}, label: 'Adopt logins' },
     command: 'mao accounts adopt',
-    // Recommended, not required: every channel answers through the offline demo without an account, so a real model
-    // improves the answers without blocking setup. The unattended run still leaves it to the owner.
-    optional: true,
+    // Required: nothing answers a turn without it (the offline demo is a test model). Signing in is the owner's decision,
+    // so the unattended run leaves it and names it as the next step.
     unattended: 'leave',
   },
   {
     id: 'default-model',
     title: 'Pick a default model',
-    hint: 'The cheapest available model is offered first; with no account the offline fallback answers until you add one.',
+    hint: 'The cheapest available model is offered first; with no account there is nothing to pick until you add one.',
     check: chosen('agent-loop.defaultModel'),
     action: {
       operation: 'config.set',
@@ -43,6 +42,9 @@ const harnessTail: ReadonlyArray<OnboardingStep> = [
       label: 'Use this model',
       prompts: [{ key: 'model', label: 'Model', choicesFrom: { operation: 'models.recommend', path: 'choices' } }],
     },
+    // Recommended: a turn naming no model starts on the cheapest usable one, and a subscription-only install has no
+    // model to pick. Connecting a model (`model-source`) is the required step.
+    optional: true,
   },
   {
     // Dogfooding F7: adopted subscriptions are agents, not model routes; nothing used them after `mao setup --yes`.

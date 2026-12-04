@@ -41,7 +41,7 @@ const COLUMNS = 80
 
 /** The hint that made the rule necessary: longer than the terminal, with the command it names inside it. */
 const LONG_HINT =
-  'The cheapest available model is offered first; with no account the offline fallback answers until you add one, which `mao accounts add --kind api --provider anthropic` does.'
+  'The cheapest available model is offered first; with no account there is nothing to pick until you add one, which `mao accounts add --kind api --provider anthropic` does.'
 
 /** A command longer than the terminal: it belongs on a line of its own, whole, never cut. */
 const LONG_COMMAND = `mao plugins configure models '{"accounts":[{"id":"anthropic","provider":"anthropic","apiKey":"secret:ANTHROPIC_KEY"}]}'`
@@ -73,15 +73,15 @@ const stepOf = (fixture: Fixture): Schema.Json => ({
   action: fixture.label === undefined ? null : { operation: operationOf(fixture), input: {}, label: fixture.label, prompts: fixture.prompts ?? [] },
 })
 
-/** The model step as a home with no account has it: one choice, the offline demo, and no other answer to give. */
+/** The model step as a home with one API account has it: one choice, and no other answer to give. */
 const modelStep: Fixture = {
   plugin: 'harness',
   id: 'default-model',
   title: 'Pick a default model',
   hint: LONG_HINT,
-  command: 'mao config set agent-loop.defaultModel offline/default',
+  command: 'mao config set agent-loop.defaultModel anthropic/claude-haiku-4',
   label: 'Use this model',
-  prompts: [{ key: 'model', label: 'Model', default: 'offline/default', choices: ['offline/default'] }],
+  prompts: [{ key: 'model', label: 'Model', default: 'anthropic/claude-haiku-4', choices: ['anthropic/claude-haiku-4'] }],
 }
 
 /** An optional step a run leaves: it improves the setup without blocking it. */
@@ -184,7 +184,7 @@ describe('mao setup: what a step prints on the terminal it is on', () => {
       )
       // The step's own command keeps its `or:` prefix, and fits.
       assert.isAtMost(presentation.cellWidth(printed[commandAt] ?? ''), COLUMNS, printed[commandAt] ?? '')
-      assert.strictEqual(printed[commandAt], '  or: mao config set agent-loop.defaultModel offline/default')
+      assert.strictEqual(printed[commandAt], '  or: mao config set agent-loop.defaultModel anthropic/claude-haiku-4')
       yield* recordOutput({ name: 'setup-presentation', command: 'mao setup  # on an 80-column terminal', text: walked.text, replace: [] })
     }),
   )
@@ -224,9 +224,9 @@ describe('mao setup: what a step prints on the terminal it is on', () => {
       })
       // The frame that asked the step, read as it was drawn: the choice carries the answer Enter will send.
       const asked = walked.frames.filter(frame => frame.includes('Pick a default model?')).at(-1) ?? ''
-      assert.include(asked, 'Use this model (offline/default)', 'the first choice names the model it would set')
+      assert.include(asked, 'Use this model (anthropic/claude-haiku-4)', 'the first choice names the model it would set')
       // Enter ran the step with exactly that answer, and the model selector still asked for one value.
-      assert.include(walked.text, '✓ Use this model: offline/default')
+      assert.include(walked.text, '✓ Use this model: anthropic/claude-haiku-4')
       assert.include(walked.text.replaceAll('\u001b', ''), 'Model', 'the model selector is unchanged')
     }),
   )

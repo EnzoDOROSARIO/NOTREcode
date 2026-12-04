@@ -50,6 +50,8 @@ export interface LocalOptions {
   readonly config?: boolean
   /** Scripted model turns: adds the `scripted/*` provider (and makes it the default model) for demos and tests. */
   readonly scripted?: ReadonlyArray<ScriptedStep>
+  /** Tests only: adds the `offline/default` demo model, which answers how to add an account. Default false. */
+  readonly offlineModel?: boolean
   /** More built-in entries, after the SDK's. */
   readonly builtins?: ReadonlyArray<BuiltinPlugin>
   /** Plugins added to every generation (your own operations, fixtures). */
@@ -70,11 +72,10 @@ const capabilityBuiltins = (options: LocalOptions): ReadonlyArray<BuiltinPlugin>
       description: 'Language-model access and provider plugins; accounts come from plugins.builtin.models.config.accounts.',
       enabledByDefault: enabled.has('models'),
       config: ModelsSettings,
-      // The offline fallback is what a first message answers with before any account exists; every channel loads it.
       plugins: config => [
         ...modelsPlugins(config, FetchHttpClient.layer),
         ...(scripted === undefined ? [] : [scriptedModels({ turns: scripted })]),
-        offlineModels(),
+        ...(options.offlineModel === true ? [offlineModels()] : []),
       ],
     }),
     builtin({

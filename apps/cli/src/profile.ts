@@ -1,5 +1,5 @@
 import type { Plugin } from '@maocode/kernel'
-import { type CapabilityBuiltinsOptions, capabilityBuiltins, type PlatformServices } from '@maocode/capability-builtins/builtins'
+import { type CapabilityBuiltinsOptions, capabilityBuiltins, offlineModelFlag, type PlatformServices } from '@maocode/capability-builtins/builtins'
 import { capabilities, type Capability } from './capabilities.ts'
 import { withConfigBuiltin } from '@maocode/config/builtin'
 import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
@@ -29,6 +29,8 @@ export interface CliBuiltinsOptions {
   readonly scriptedModel?: string | undefined
   /** Turn on auto-workspace provisioning for the threads this profile creates. */
   readonly autoWorkspace: boolean
+  /** Load the test-only offline demo model (`MAOCODE_OFFLINE_MODEL=1`). */
+  readonly offlineModel?: boolean
   /** Keep only these built-in entry ids (`ProfileBuiltins`); omitted means every entry. The `config` entry is always added. */
   readonly builtins?: ReadonlyArray<string>
 }
@@ -48,6 +50,7 @@ export const cliBuiltins = (options: CliBuiltinsOptions): ReadonlyArray<BuiltinP
       enabled: options.enabled,
       scriptedTurns: options.scriptedTurns,
       scriptedModel: options.scriptedModel,
+      offlineModel: options.offlineModel === true,
       autoWorkspace: options.autoWorkspace,
       // The turn's context variables (`MAO_THREAD_ID`, `MAO_CLI`, …) so a nested `mao` call targets the same run.
       turnContext: true,
@@ -98,6 +101,7 @@ export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
       platform: Layer.succeedContext(platform),
       scriptedTurns: options.scriptedTurns,
       scriptedModel: options.scriptedModel,
+      offlineModel: yield* offlineModelFlag,
       autoWorkspace: options.autoWorkspace ?? false,
       ...pinned,
     })

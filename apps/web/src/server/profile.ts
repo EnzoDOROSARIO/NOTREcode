@@ -18,6 +18,8 @@ export interface WebProfileOptions {
   readonly project: string | null
   /** Load the file tools (`fs.read`, `fs.glob`, `fs.grep`) for a real model to inspect the project. */
   readonly coreTools: boolean
+  /** Load the test-only offline demo model (`MAOCODE_OFFLINE_MODEL=1`). */
+  readonly offlineModel?: boolean
 }
 
 /**
@@ -54,6 +56,7 @@ export const webBuiltins = (options: WebProfileOptions): ReadonlyArray<BuiltinPl
       platform: NodeServices.layer,
       enabled: webCapabilities,
       scriptedTurns: options.scriptedTurns,
+      offlineModel: options.offlineModel === true,
       // The scripted provider lists both ids the dev UI switches a thread's model between; a turn that names none
       // starts on the first, which the agent-loop entry resolves.
       scriptedModelIds: ['default', 'alt'],

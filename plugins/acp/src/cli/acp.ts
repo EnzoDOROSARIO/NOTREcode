@@ -16,7 +16,7 @@ const flags = Schema.Struct({
   agent: Schema.optionalKey(Schema.String.annotate({ description: 'Agent id (default: the configured default agent).' })),
   model: Schema.optionalKey(
     Schema.String.annotate({
-      description: 'Model id, e.g. anthropic/claude-sonnet-4-5, or offline/default to try without an account.',
+      description: 'Model id, e.g. anthropic/claude-sonnet-4-5 (`mao models list` shows the ids).',
     }),
   ),
 })

@@ -395,7 +395,17 @@ describe('models.recommend', () => {
     }),
   )
 
-  it.effect('with no account it falls back to offline/default, which answers how to add one, every time', () =>
+  it.effect('a live install with no account recommends nothing and never offers the offline demo', () =>
+    Effect.gen(function* () {
+      const kernel = yield* modelsKernel([anthropicProvider()])
+      const pick = yield* kernel.invoke(modelsRecommend, {})
+      assert.deepInclude(pick, { recommended: null, fallback: true, usable: false, choices: [] })
+      assert.include(pick.reason, 'add an account')
+      assert.notInclude(pick.reason, 'offline')
+    }),
+  )
+
+  it.effect('the test-only offline demo, when a harness loads it, answers how to add an account every time', () =>
     Effect.gen(function* () {
       const kernel = yield* modelsKernel([offlineModels(), anthropicProvider()])
       const pick = yield* kernel.invoke(modelsRecommend, {})

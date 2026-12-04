@@ -174,7 +174,7 @@ const ops = Command.make('ops', { kind: kindFlag }, config =>
 
 const agentFlag = Flag.optional(Flag.String('agent')).pipe(Flag.withDescription('Agent id (default: the configured default agent).'))
 const modelFlag = Flag.optional(Flag.String('model')).pipe(
-  Flag.withDescription('Model id, e.g. anthropic/claude-sonnet-4-5, or offline/default to try without an account.'),
+  Flag.withDescription('Model id, e.g. anthropic/claude-sonnet-4-5 (`mao models list` shows the ids).'),
 )
 const yesFlag = Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Approve every parked tool call without asking.'))
 const workspaceFlag = Flag.Boolean('workspace').pipe(Flag.withDefault(false), Flag.withDescription("Create the new thread's JJ workspace together with it."))

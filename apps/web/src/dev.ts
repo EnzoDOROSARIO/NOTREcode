@@ -6,6 +6,7 @@ import { Config, ConfigProvider, Console, Context, Effect, FileSystem, Layer, Op
 import { Command, Flag } from 'effect/cli'
 import { createServer, loadEnv } from 'vite'
 import { demoToolsPlugin } from './server/demo-tool.ts'
+import { offlineModelFlag } from '@maocode/capability-builtins/builtins'
 import { webBuiltins } from './server/profile.ts'
 import { loadScriptedTurns } from './server/scripted.ts'
 import { webViteConfig } from './vite-config.ts'
@@ -254,7 +255,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   const runtimeContext = yield* Layer.build(
     server({
       project,
-      builtins: webBuiltins({ scriptedTurns: scripted, project, coreTools: options.coreTools }),
+      builtins: webBuiltins({ scriptedTurns: scripted, project, coreTools: options.coreTools, offlineModel: yield* offlineModelFlag }),
       plugins: [demoToolsPlugin, ...extraPlugins],
     }).pipe(Layer.provide(devEnvironment)),
   )

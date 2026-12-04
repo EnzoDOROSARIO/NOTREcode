@@ -14,7 +14,7 @@ import { SandboxOptions } from '@maocode/tools-core/sandbox-settings'
 import type { ShellJobs, Workspace } from '@maocode/tools-core'
 import { WatchtowerOptions, WeeklyOptions } from '@maocode/watchtower/options'
 import { watchtowerOperations } from '@maocode/watchtower/contracts'
-import { Effect, type FileSystem, Layer, Option, type Path, Schema } from 'effect'
+import { Config, Effect, type FileSystem, Layer, Option, type Path, Schema } from 'effect'
 import type { HttpClient } from 'effect/http/HttpClient'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
@@ -58,6 +58,11 @@ export interface CapabilityBuiltinsOptions {
   readonly enabled: ReadonlySet<Capability>
   /** Scripted model turns (`MAOCODE_SCRIPTED_MODEL`): turns on the scripted provider. */
   readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined
+  /**
+   * Load the offline demo (`offline/default`, `MAOCODE_OFFLINE_MODEL=1`): test harnesses only. A live install never
+   * offers it; with no account a turn says how to add one instead.
+   */
+  readonly offlineModel?: boolean
   /** Model names the scripted provider lists; omitted means the models plugin's default (`['default']`). */
   readonly scriptedModelIds?: ReadonlyArray<string>
   /** The id those models answer as when a file names one (`scripted/alt`): the model a scripted turn that names none starts on. */
@@ -74,6 +79,15 @@ export interface CapabilityBuiltinsOptions {
   /** The profile renders the web shell: the agent loop then serves its timeline views from its `ui/` folder. */
   readonly webUi?: boolean
 }
+
+/**
+ * `MAOCODE_OFFLINE_MODEL=1`: the test-only switch that loads the offline demo model, for harnesses and scripted
+ * sessions that need a turn to answer without an account. Unset, unreadable or anything but true: off.
+ */
+export const offlineModelFlag = Config.Boolean('MAOCODE_OFFLINE_MODEL').pipe(
+  Config.withDefault(false),
+  Effect.orElseSucceed(() => false),
+)
 
 /** An entry that reads or writes the project's tree needs one: the dev app runs without `--project`, the CLI always has one. */
 const withProject = (options: CapabilityBuiltinsOptions, capability: Capability): boolean => options.enabled.has(capability) && options.project !== null
@@ -96,9 +110,7 @@ const modelsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
                 options.scriptedModelIds === undefined ? { turns: options.scriptedTurns } : { turns: options.scriptedTurns, models: options.scriptedModelIds },
               ),
             ]),
-        // The fallback a fresh installation answers with until an account exists: free, no network, says how to add one.
-        // Loaded everywhere (CLI, TUI, web) so a first message answers through the agent loop's own fallback choice.
-        offlineModels(),
+        ...(options.offlineModel === true ? [offlineModels()] : []),
       ]
     },
   })

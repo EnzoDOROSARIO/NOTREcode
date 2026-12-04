@@ -6,7 +6,6 @@ no account	opencode-go/deepseek-v4.1-flash	opencode-go	$0.15/M in · $0.60/M out
 no account	openai/gpt-5	openai	$1.25/M in · $10.00/M out · cached $0.13
 no account	openai/gpt-5-mini	openai	$0.25/M in · $2.00/M out · cached $0.03
 no account	openai/gpt-5-codex	openai	$1.25/M in · $10.00/M out · cached $0.13
-ready	offline/default	offline	price unknown
 no account	mistral/mistral-large-latest	mistral	$0.70/M in · $2.10/M out · cached $0.07
 no account	mistral/mistral-small-latest	mistral	$0.15/M in · $0.60/M out · cached $0.01
 no account	mistral/ministral-14b-latest	mistral	$0.20/M in · $0.20/M out · cached $0.02

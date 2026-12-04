@@ -8,8 +8,8 @@
 │                              ││                                                                                      │
 │              ┌─ Setup · installation · 9 ─────────────────────────────────────────────────────────────┐              │
 │              │   ✓ done Trust this project                     harness · mao trust                    │              │
-│              │   ! needs setup Connect a model                 harness · optional · mao accounts ado… │              │
-│              │   · unavailable Pick a default model            harness · follow the hint              │              │
+│              │   ! needs setup Connect a model                 harness · mao accounts adopt           │              │
+│              │   · unavailable Pick a default model            harness · optional · follow the hint   │              │
 │              │   ✓ done Run turns on your subscription         harness · optional · nothing left to … │              │
 │              │   · unavailable Choose what agents may do unas… harness · mao config set approvals.mo… │              │
 │              │ › ! needs setup Start a first thread            harness · optional · mao threads list  │              │

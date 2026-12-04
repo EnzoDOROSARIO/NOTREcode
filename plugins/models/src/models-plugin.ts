@@ -77,7 +77,7 @@ const providerLabels = new Map<string, string>([
   ['anthropic', 'Anthropic'],
   ['deepseek', 'DeepSeek'],
   ['mistral', 'Mistral'],
-  ['offline', 'Offline demo'],
+  ['offline', 'Offline (tests)'],
   ['openai', 'OpenAI'],
   ['opencode-go', 'OpenCode Go'],
   ['openrouter', 'OpenRouter'],
@@ -99,13 +99,16 @@ const providersOf = (models: ReadonlyArray<ModelInfo>): ReadonlyArray<ModelProvi
   return [...byId.values()]
 }
 
-/** The cheapest available real model (priced ones first, then by id), else scripted, else offline. */
+/**
+ * The cheapest available real model (priced ones first, then by id), else a loaded test fallback (scripted, offline),
+ * else none: a live install never offers the offline demo, it names how to add an account instead.
+ */
 const recommend = (models: ReadonlyArray<ModelInfo>): ModelRecommendation => {
   const real = models
     .filter(model => model.available && !isFallback(model))
     .toSorted((left, right) => priceOf(left) - priceOf(right) || left.id.localeCompare(right.id))
   const fallbacks = fallbackProviders.flatMap(provider => models.filter(model => model.available && model.provider === provider).map(model => model.id))
-  const choices = [...real.map(model => model.id), ...(fallbacks.length > 0 ? fallbacks : ['offline/default'])]
+  const choices = [...real.map(model => model.id), ...fallbacks]
   // Only `offline` is the demo that answers "add a model": a scripted provider answers a real prompt from its file.
   const usable = models.some(model => model.available && model.provider !== 'offline')
   const first = real[0]
@@ -117,13 +120,16 @@ const recommend = (models: ReadonlyArray<ModelInfo>): ModelRecommendation => {
       usable,
       reason: first.price === null ? `${first.id}: available, price unknown` : `${first.id}: the cheapest available model`,
     }
-  const recommended = choices[0] ?? 'offline/default'
+  const recommended = choices[0] ?? null
   return {
     recommended,
     choices,
     fallback: true,
     usable,
-    reason: `no model account is configured, so ${recommended} answers without a provider; add an account (mao setup, or mao plugins configure models) and pick again`,
+    reason:
+      recommended === null
+        ? 'no model account is configured: add an account (mao setup, or mao accounts add) and pick again'
+        : `no model account is configured, so ${recommended} answers without a provider; add an account (mao setup, or mao accounts add) and pick again`,
   }
 }
 
@@ -333,8 +339,8 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
         contribute(modelsRecommend).impl({
           name: 'cheapest',
           strength: 'default',
-          // Best effort: a catalog nobody can read names no available model, which is the documented offline fallback,
-          // and the warning says why the answer is the fallback. `models.recommend` has no error channel on purpose: a
+          // Best effort: a catalog nobody can read names no available model, so the answer says how to add an account,
+          // and the warning says why. `models.recommend` has no error channel on purpose: a
           // person asking for a default model is never refused.
           run: () =>
             Effect.gen(function* () {
@@ -343,7 +349,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
                 .invoke(modelsList, {})
                 .pipe(
                   Effect.catch((error): Effect.Effect<ReadonlyArray<ModelInfo>> =>
-                    Effect.as(Effect.logWarning(`models.recommend could not read the catalog (${error._tag}); recommending the offline default`), []),
+                    Effect.as(Effect.logWarning(`models.recommend could not read the catalog (${error._tag}); recommending none`), []),
                   ),
                 )
               return recommend(models)

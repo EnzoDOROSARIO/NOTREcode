@@ -12,7 +12,7 @@ interface ChapterTexts {
 }
 
 export const chapters: ChapterTexts = {
-  start: `Getting started, five minutes, no account needed: with no model connected the offline demo answers.
+  start: `Getting started, five minutes, no account needed to look around: a first message names how to connect a model.
 
   mao setup                          trust, a login or API key, the default model, approvals (--yes unattended)
   mao                                the REPL: type a message, press Enter

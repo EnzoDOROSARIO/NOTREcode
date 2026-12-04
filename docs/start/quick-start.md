@@ -1,7 +1,7 @@
 # Quick start
 
 From nothing to a first answer in five minutes: install `mao`, run the guided setup, ask a question, open the UI, invite
-someone. No account is needed to finish: with no model connected the offline demo answers and says how to connect one.
+someone. No account is needed to finish: with no model connected a message says how to connect one.
 
 ## 1. Install
 

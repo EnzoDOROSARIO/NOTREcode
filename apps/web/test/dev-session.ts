@@ -68,7 +68,8 @@ const startDev = (options: {
   Effect.gen(function* () {
     const child = yield* ChildProcess.make(process.execPath, [options.paths.dev, '--port', '0', '--home', options.home, ...options.args], {
       cwd: options.paths.root,
-      env: { ...options.env, MAOCODE_SCRIPTED_MODEL: options.scriptFile, MAOCODE_OPEN: '0', MAOCODE_WEB_VITE_CACHE_DIR: viteCacheDir },
+      // A test that wants no model at all (a live install with no account) passes `MAOCODE_SCRIPTED_MODEL: undefined`.
+      env: { MAOCODE_SCRIPTED_MODEL: options.scriptFile, ...options.env, MAOCODE_OPEN: '0', MAOCODE_WEB_VITE_CACHE_DIR: viteCacheDir },
       extendEnv: true,
     })
     // The child's last output lines, so a server that dies before READY names its cause in the test's own error.

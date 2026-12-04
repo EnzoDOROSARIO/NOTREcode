@@ -29,18 +29,19 @@ const approvalValue = (mode: string) =>
   mode === 'ask' ? 'ask: a change waits for you' : mode === 'auto-edit' ? 'auto-edit: file edits run, commands wait for you' : `${mode}: nothing asks`
 
 /**
- * The model a turn would use, and what answers: the fallback is a real answer (the offline demo replies to a prompt, it
- * just cannot be asked anything about a provider), so a screen that called it "nothing answers yet" contradicted the
- * `mao -p` in the next terminal. The verdict above names the one command that changes it.
+ * The model a turn would use, and what answers: a test fallback (the offline demo a harness loads) is a real answer, so
+ * a screen that called it "nothing answers yet" contradicted the `mao -p` in the next terminal; with no account and no
+ * fallback there is no model at all. The verdict above names the one command that changes it.
  */
 const modelValue = (model: ModelState | null) => {
   if (model === null) return null
+  if (model.id === null) return 'none — nothing answers yet'
   if (model.usable) return model.id
   return model.fallback ? `${model.id} — the offline demo answers` : `${model.id} — nothing answers yet`
 }
 
 /** The same fact as `--json` carries it, unchanged since before the block was redesigned: the id, and the next step. */
-const modelJson = (model: ModelState | null) => (model === null ? null : model.usable ? model.id : `${model.id} (nothing answers yet: mao setup)`)
+const modelJson = (model: ModelState | null) => (model === null ? null : model.usable ? model.id : `${model.id ?? 'none'} (nothing answers yet: mao setup)`)
 
 /** `~/x` for a path under the user's home, so the block fits a narrow terminal and reads like the shell beside it. */
 const tildify = (value: string, home: string | undefined) => {
@@ -62,7 +63,7 @@ type InboxCounts = typeof InboxCounts.Type
  * What `models.recommend` answers, in the facts the verdict and the model row read: read by id, like the inbox.
  * `fallback` says the recommended id is a demo that answers without an account, which is what a fresh install has.
  */
-const Recommendation = Schema.Struct({ recommended: Schema.String, usable: Schema.Boolean, fallback: Schema.Boolean })
+const Recommendation = Schema.Struct({ recommended: Schema.NullOr(Schema.String), usable: Schema.Boolean, fallback: Schema.Boolean })
 
 /**
  * What `onboarding.status` answers in the one fact the verdict reads: whether a required step is still `todo`. A step
@@ -75,7 +76,8 @@ const OnboardingBlocking = Schema.Struct({
 
 /** What a turn can reach: the id, whether a provider answers it, and whether a fallback answers instead. */
 interface ModelState {
-  readonly id: string
+  /** `null`: no account and no test fallback, so no model is named at all. */
+  readonly id: string | null
   readonly usable: boolean
   readonly fallback: boolean
 }
@@ -102,6 +104,8 @@ const verdictLine = (options: {
 }) => {
   const label = (role: 'ok' | 'warning', word: string) => presentation.statusLabel(role, { color: options.color, word })
   if (options.model !== null && !options.model.usable) {
+    // No model at all: connecting one is the owed step, whatever else setup still asks.
+    if (options.model.id === null) return `${label('warning', 'needs an account')} — nothing answers yet: run mao accounts adopt, or mao setup to add one`
     if (options.blocking === 0)
       return options.model.fallback
         ? `${label('warning', 'needs an account')} — the offline demo answers; run mao accounts adopt to add one, or mao setup to pick another`

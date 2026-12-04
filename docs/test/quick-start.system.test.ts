@@ -91,10 +91,7 @@ export const argsOf = (command: string): ReadonlyArray<string> => {
  * next line, and the temporary directory's length (long under macOS's /private/var/folders) decides whether it does.
  */
 const wrappable = (path: string) =>
-  new RegExp(
-    [...path].map(character => character.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join(String.raw`(?:\n[ \t]*)?`),
-    'gu',
-  )
+  new RegExp([...path].map(character => character.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join(String.raw`(?:\n[ \t]*)?`), 'gu')
 
 /** Ids, paths and durations change every run: they become the placeholders `apps/cli/artifacts/README.md` names. */
 export const normalize = (text: string, dirs: Scratch): string =>
@@ -149,7 +146,12 @@ describe('the Start pages run', () => {
               continue
             }
             for (const command of block.commands) {
-              const result = yield* runCliIn({ home: dirs.home, project: dirs.project, args: argsOf(command), env: { MAOCODE_OPEN: '0' } })
+              const result = yield* runCliIn({
+                home: dirs.home,
+                project: dirs.project,
+                args: argsOf(command),
+                env: { MAOCODE_OPEN: '0', MAOCODE_OFFLINE_MODEL: '1' },
+              })
               assert.isTrue(
                 result.success,
                 `${page}:${String(block.line)}: \`${command}\` failed (exit ${String(result.exitCode)}):\n${normalize(result.output, dirs)}`,

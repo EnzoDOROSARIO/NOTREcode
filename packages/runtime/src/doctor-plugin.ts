@@ -86,7 +86,7 @@ const SelectedAgent = Schema.Struct({ settings: Schema.Array(Schema.Struct({ val
 
 /** `models.recommend` as much as this check needs: whether any route can answer a turn, and which one. */
 const ModelView = Schema.Struct({
-  recommended: Schema.String,
+  recommended: Schema.NullOr(Schema.String),
   fallback: Schema.Boolean,
   /** Absent from an older models plugin: a non-fallback recommendation answers either way. */
   usable: Schema.optionalKey(Schema.Boolean),
@@ -377,7 +377,8 @@ export const doctorPlugin = definePlugin({
           'Run `mao models list`; if that fails too, fix the models plugin config with `mao plugins configure models`, then run `mao doctor` again.',
         )
       const usable = picked.value.usable ?? !picked.value.fallback
-      if (!usable) return warn('model', 'nothing answers but the offline demo', 'mao setup (adopt a login) or mao accounts adopt')
+      if (!usable || picked.value.recommended === null)
+        return warn('model', 'no model account: nothing answers a turn yet', 'mao setup (adopt a login) or mao accounts adopt')
       // A fallback answers without a provider, so no account is behind it: naming a signed-in subscription would claim a
       // sign-in the accounts check can see does not exist (a scripted provider in a test, a demo build in a fixture).
       return ok(

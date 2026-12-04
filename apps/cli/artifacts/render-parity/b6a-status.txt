@@ -1,5 +1,5 @@
 $ mao status
-! needs setup — run mao setup to pick a model
+! needs an account — nothing answers yet: run mao accounts adopt, or mao setup to add one
 
 Installation
   mode      local
@@ -11,7 +11,7 @@ Installation
   trust     trusted
 
 Model & approvals
-  model     offline/default — the offline demo answers
+  model     none — nothing answers yet
   approvals ask: a change waits for you
 
 · nothing runs here · elsewhere not checked (mao servers list, mao harness peers)

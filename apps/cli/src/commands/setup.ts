@@ -1,4 +1,4 @@
-import { onboardingSkip } from '@maocode/plugin-manager/contracts'
+import { type OnboardingStepStatus, onboardingSkip } from '@maocode/plugin-manager/contracts'
 import { runSteps, type StepCalls, SetupWalk } from '@maocode/plugin-manager/cli/setup-walk'
 import { Effect, Stdio } from 'effect'
 import { callerOf } from '../caller.ts'
@@ -15,20 +15,19 @@ import { CliSettings } from '../settings.ts'
 
 const keyOf = (step: { readonly plugin: string; readonly id: string }) => `${step.plugin}/${step.id}`
 
-/** `--yes`: every pending step whose `unattended` is `run` runs with its defaults; the others are left and listed. */
-const runUnattended = (calls: StepCalls) =>
-  SetupWalk.walk({
-    calls,
-    plugin: undefined,
-    decide: step =>
-      Effect.succeed(
-        step.unattended === 'leave'
-          ? SetupWalk.settle(step, 'left', `${keyOf(step)}: left for you (${step.command ?? step.hint})`)
-          : step.action === null
-            ? SetupWalk.settle(step, 'left', `${keyOf(step)}: no action — ${step.hint}`)
-            : SetupWalk.answer(SetupWalk.defaultsOf(step)),
-      ),
-  })
+/**
+ * `--yes`: every pending step whose `unattended` is `run` runs with its defaults; the others are left and listed, and so
+ * is a step with a prompt nothing answers (no default, no choice: a model to pick before any account offers one).
+ */
+const unattendedDecision = (step: OnboardingStepStatus) => {
+  if (step.unattended === 'leave') return SetupWalk.settle(step, 'left', `${keyOf(step)}: left for you (${step.command ?? step.hint})`)
+  if (step.action === null) return SetupWalk.settle(step, 'left', `${keyOf(step)}: no action — ${step.hint}`)
+  if (step.action.prompts.some(prompt => prompt.default === null && prompt.choices.length === 0))
+    return SetupWalk.settle(step, 'left', `${keyOf(step)}: nothing to choose yet — ${step.hint}`)
+  return SetupWalk.answer(SetupWalk.defaultsOf(step))
+}
+
+const runUnattended = (calls: StepCalls) => SetupWalk.walk({ calls, plugin: undefined, decide: step => Effect.succeed(unattendedDecision(step)) })
 
 export interface SetupOptions {
   readonly yes: boolean

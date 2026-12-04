@@ -23,8 +23,6 @@ const reviewFirst: ReadonlyArray<PackPlugin> = [
 ]
 
 const offline: ReadonlyArray<PackPlugin> = [
-  // The fallback a fresh installation answers with: free, no network, and it says how to add a real model.
-  { id: 'agent-loop', config: { defaultModel: 'offline/default' } },
   // Nothing that would reach the network on its own: no web fetch or search (its Brave, Tavily, Exa, SearXNG and
   // DuckDuckGo providers live inside this plugin), and none of the transports that dial another machine.
   { id: 'web-tools', enabled: false },
@@ -94,8 +92,7 @@ const builtinPresets: ReadonlyArray<Preset> = [
   preset({
     name: 'offline',
     version: '1.0.0',
-    description:
-      'No network: web fetch and search and the transports that dial another machine are off, and turns answer on the offline model until a real one is configured.',
+    description: 'No network: web fetch and search and the transports that dial another machine are off.',
     plugins: offline,
   }),
 ]

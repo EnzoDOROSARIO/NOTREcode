@@ -8,14 +8,13 @@ import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
 
 /**
- * A fresh installation has no model account. The first message still answers: the offline demo replies and its answer
- * says how to connect one. Before the fallback lived in the agent loop, the turn failed with `AgentModelMissing` and the
- * timeline showed a banner where the answer belongs.
+ * A fresh installation has no model account, and the offline demo is a test model that never loads there: the first
+ * message names `mao setup` as the next step instead of answering.
  */
 describe('a first message on a fresh install', () => {
   it.layer(NodeServices.layer)(it => {
     it.effect(
-      'answers through the offline demo instead of drawing an AgentModelMissing banner',
+      'names mao setup as the next step, never answering on the offline demo',
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({})
@@ -27,17 +26,12 @@ describe('a first message on a fresh install', () => {
           yield* frames.until(seen => seen.model.connection === 'ready')
           yield* term.type('hi')
           yield* term.press('return')
-          const answered = yield* frames.until(seen => seen.model.messages.some(message => message.author.kind === 'agent'), {
-            timeoutMs: 20_000,
-          })
-          const answer = answered.model.messages
-            .flatMap(message => message.parts)
-            .flatMap(part => (part._tag === 'Text' ? [part.text] : []))
-            .join(' ')
-          assert.include(answer, 'offline fallback answering')
-          assert.include(answer, 'Run `mao setup`')
-          assert.notInclude(answered.text, 'AgentModelMissing')
-          assert.strictEqual(answered.model.error, '')
+          const refused = yield* frames.until(seen => seen.text.includes('mao setup'), { timeoutMs: 20_000 })
+          assert.include(refused.text, 'Run `mao setup` to connect a model')
+          assert.isFalse(
+            refused.model.messages.some(message => message.author.kind === 'agent'),
+            'nothing answered',
+          )
         }).pipe(Effect.scoped),
       30_000,
     )
@@ -59,7 +53,8 @@ describe('the agent picked before the first message', () => {
           const home = yield* scratchHome({
             plugins: { builtin: { 'agent-loop': { config: { agents: [{ id: 'default' }, { id: 'second' }] } } } },
           })
-          const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'] })
+          // The offline demo (test-only) answers, so the run has a model to start on.
+          const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], offlineModel: true })
           yield* Effect.addFinalizer(() => connection.close)
           const term = yield* makeTestTerminal({ columns: 100, rows: 30 })
           const frames = yield* makeFrames

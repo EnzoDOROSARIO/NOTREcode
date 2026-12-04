@@ -110,9 +110,8 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
       const settings = resolveSettings(decoded)
       /**
        * A turn naming no model, on an agent with no default, starts on what `models.recommend` names: the cheapest
-       * usable model, else the offline demo, whose answer says how to connect an account. The choice lives here so every
-       * channel (CLI, REPL, TUI, web, MCP) answers a first message the same way; a kernel without `models.recommend`
-       * keeps the AgentModelMissing hint, the one case nothing can answer.
+       * usable model. The choice lives here so every channel (CLI, REPL, TUI, web, MCP) answers a first message the same
+       * way; with nothing to name (no account yet) or no `models.recommend`, the AgentModelMissing hint says how to add one.
        */
       const recommendedModel = (missing: AgentModelMissing) =>
         Effect.gen(function* () {
@@ -124,6 +123,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
                 Effect.fail<AgentModelMissing | ResolutionError>(error.kind === 'UnknownOperation' || error.kind === 'MissingImpl' ? missing : error),
               ),
             )
+          if (recommendation.recommended === null) return yield* missing
           return recommendation.recommended
         })
       const modelFor = (agent: ResolvedAgent, requested: string | undefined) => {

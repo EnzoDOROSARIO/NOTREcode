@@ -148,13 +148,13 @@ describe('mao doctor', () => {
         // and finds no account (it is `skipped` only in a profile that leaves the plugin off, e.g. the runtime tests).
         assert.strictEqual(report.findings.find(finding => finding.check === 'lkg')?.status, 'warn')
         assert.strictEqual(report.findings.find(finding => finding.check === 'accounts')?.status, 'ok')
-        // Nothing answers a turn yet: not a failure (the offline demo does), but never hidden either.
+        // Nothing answers a turn yet: a warning with the next step (no account on a fresh install), never hidden.
         assert.deepEqual(
           report.findings.find(finding => finding.check === 'model'),
           {
             check: 'model',
             status: 'warn',
-            summary: 'nothing answers but the offline demo',
+            summary: 'no model account: nothing answers a turn yet',
             hint: 'mao setup (adopt a login) or mao accounts adopt',
           },
         )
@@ -165,7 +165,7 @@ describe('mao doctor', () => {
         // The report a person reads, byte for byte from the report the same home answered: the failures, then the
         // warnings with the command that fixes each, then how many checks passed.
         assert.strictEqual(text.stdout.trimEnd(), expectedText(report), text.stdout)
-        assert.include(text.stdout, '! model     nothing answers but the offline demo')
+        assert.include(text.stdout, '! model     no model account: nothing answers a turn yet')
         assert.notInclude(text.stdout, '\t')
         assert.notInclude(text.stdout, 'worst: warn')
         yield* recordOutput({

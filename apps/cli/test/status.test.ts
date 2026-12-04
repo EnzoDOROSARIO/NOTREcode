@@ -69,7 +69,7 @@ describe('mao status', () => {
         // The verdict comes first, not a header: a fresh installation has setup steps still owed, so the first thing a
         // person reads is the one command that answers them instead of the middle of a list. What is missing here is
         // the setup, not the account: the step that picks a model is still `todo`.
-        assert.strictEqual(lines[0], '! needs setup — run mao setup to pick a model')
+        assert.strictEqual(lines[0], '! needs an account — nothing answers yet: run mao accounts adopt, or mao setup to add one')
         assert.strictEqual(lines[1], '')
         assert.strictEqual(lines[2], 'Installation')
         // Keys are aligned by the vocabulary, and the home this shell already calls home reads `~`.
@@ -89,8 +89,9 @@ describe('mao status', () => {
         assert.notMatch(status.stdout, /^ {2}builtins +[a-z-]+, /mu)
         // The one section naming what a turn depends on; the model row states it without repeating the verdict's command.
         assert.match(status.stdout, /^Model & approvals$/mu)
-        // `offline/default` is the demo that answers a prompt, so the row cannot say nothing answers.
-        assert.match(status.stdout, /^ {2}model +offline\/default — the offline demo answers$/mu)
+        // No account and no test fallback: no model is named, and the row says nothing answers.
+        assert.match(status.stdout, /^ {2}model +none — nothing answers yet$/mu)
+        assert.notInclude(status.stdout, 'offline')
         assert.match(status.stdout, /^ {2}approvals +ask: \S.*$/mu)
         // Nothing runs here: no empty section, one line, so an installation doing nothing still fits a screen. The
         // line says what it did not check: this installation names nowhere else, and nothing else was probed.
@@ -108,7 +109,7 @@ describe('mao status', () => {
         const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
         // The two blocking steps a completed `mao setup` leaves done: a chosen default model and an approval mode.
         // Nothing adopted a login, so the model that was chosen has no account behind it.
-        const model = yield* mao(['config', 'set', 'agent-loop.defaultModel', 'offline/default'])
+        const model = yield* mao(['config', 'set', 'agent-loop.defaultModel', 'anthropic/claude-sonnet-4-5'])
         assert.isTrue(model.success, model.output)
         const approvals = yield* mao(['config', 'set', 'approvals.mode', 'ask'])
         assert.isTrue(approvals.success, approvals.output)
@@ -117,12 +118,12 @@ describe('mao status', () => {
         const lines = status.stdout.split('\n')
         assert.match(lines[0] ?? '', /^! needs an account/u)
         assert.include(lines[0] ?? '', 'mao accounts adopt')
-        // It also says what answers meanwhile: `offline/default` is the fallback demo, which replies to a prompt, so
-        // telling a person who just walked `mao setup` to run it again is the loop the 2026-12-01 dogfood walked into.
-        assert.include(lines[0] ?? '', 'the offline demo answers')
+        // Nothing answers meanwhile (the offline demo is a test model); telling a person who just walked `mao setup` to
+        // run it again is the loop the 2026-12-01 dogfood walked into.
+        assert.include(lines[0] ?? '', 'nothing answers yet')
         assert.notInclude(status.stdout, 'needs setup', 'setup finished: nothing asks for it again')
         // The model row states the same fact without repeating the verdict's command.
-        assert.match(status.stdout, /^ {2}model +offline\/default — the offline demo answers$/mu)
+        assert.match(status.stdout, /^ {2}model +none — nothing answers yet$/mu)
       }),
     20_000,
   )

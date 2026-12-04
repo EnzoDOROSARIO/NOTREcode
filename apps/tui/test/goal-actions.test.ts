@@ -155,7 +155,7 @@ describe('goal pause and resume', () => {
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({})
-          const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'] })
+          const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], offlineModel: true })
           yield* Effect.addFinalizer(() => connection.close)
           const opened = yield* connection.invoke(threadsCreate, { title: 'Fix the flaky watcher test' })
           // `start: false`: the goal exists and stays active, with no round to run before the person pauses it here.
@@ -261,7 +261,7 @@ describe('goal complete', () => {
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({})
-          const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'] })
+          const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], offlineModel: true })
           yield* Effect.addFinalizer(() => connection.close)
           const opened = yield* connection.invoke(threadsCreate, { title: 'Fix the flaky watcher test' })
           // `start: false`: the goal exists and stays active, with no round running while the person completes it here.
@@ -307,7 +307,7 @@ describe('a refused goal write', () => {
       () =>
         Effect.gen(function* () {
           const home = yield* scratchHome({})
-          const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'] })
+          const connection = localConnection({ home, project: null, capabilities: ['models', 'agent-loop'], offlineModel: true })
           yield* Effect.addFinalizer(() => connection.close)
           const opened = yield* connection.invoke(threadsCreate, { title: 'Fix the flaky watcher test' })
           yield* connection.invoke(goalsCreate, { threadId: opened.id, objective: 'Make the watcher test deterministic', start: false })

@@ -313,15 +313,15 @@ export const modelsAccount = defineOperation({
 export const fallbackProviders = ['scripted', 'offline'] as const
 
 export const ModelRecommendation = Schema.Struct({
-  /** The cheapest available model, else the scripted or offline fallback. */
-  recommended: Schema.String,
+  /** The cheapest available model, else a loaded test fallback (scripted, offline); `null` when nothing can answer. */
+  recommended: Schema.NullOr(Schema.String),
   /** `recommended` first, then the other available models cheapest first, then the fallbacks: what a picker offers. */
   choices: Schema.Array(Schema.String),
-  /** True when no real model is available and `recommended` is a fallback that replies without a provider. */
+  /** True when no real model is available: `recommended` is a test fallback, or `null` until an account is added. */
   fallback: Schema.Boolean,
   /**
    * True when a turn can answer at all: a real or scripted model, or a signed-in subscription agent (`agents`). False on
-   * a fresh install, where only the offline demo answers; setup never calls itself complete before it turns true.
+   * a fresh install, where nothing answers until an account is added; setup never calls itself complete before it turns true.
    */
   usable: Schema.Boolean,
   /** Why this one, with the next step when it is a fallback. */
@@ -341,7 +341,7 @@ export const modelsRecommend = defineOperation({
   id: 'models.recommend',
   kind: 'query',
   description:
-    'A cheap default model from what is available (an account is configured for it): the lowest input plus output price, priced models first; with none available, the scripted or offline fallback. Reads models.list only.',
+    'A cheap default model from what is available (an account is configured for it): the lowest input plus output price, priced models first; with none available, a test fallback when one is loaded, else null and how to add an account. Reads models.list only.',
   input: Schema.Struct({}),
   output: ModelRecommendation,
 })

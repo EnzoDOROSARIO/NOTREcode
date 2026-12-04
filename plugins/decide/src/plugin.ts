@@ -67,7 +67,7 @@ const decideEntriesOf = (options: DecideOptions) => {
       if (options.model !== undefined) return options.model
       const kernel = yield* Kernel
       const recommendation = yield* kernel.invoke(modelsRecommend, {})
-      if (!recommendation.usable)
+      if (!recommendation.usable || recommendation.recommended === null)
         return yield* new DecideNotConfigured({
           message: 'no model can answer a judge question on this installation',
           hint: `Set one up with \`mao models list\` and \`plugins.builtin.decide.config.model\`, or set a model on the call. ${recommendation.reason}`,

@@ -69,6 +69,29 @@ describe('Models on Effect UI', () => {
     }),
   )
 
+  it.effect('story: with no account the section is a guided empty state whose Add account opens the AI accounts panel', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ModelsNoDeps, {})
+      s.resolve(LoadModels, loaded([]))
+        .resolve(
+          LoadRecommend,
+          ModelsMessage.LoadedRecommend({
+            recommendation: recommendation({ recommended: null, choices: [], fallback: true, usable: false, reason: 'no model account is configured' }),
+          }),
+        )
+        .expect(Locator.attr('data-models-no-account', ''))
+        .toExist()
+        .expect(Locator.text('No AI account connected'))
+        .toExist()
+        .expect(Locator.attr('data-models-recommend'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-models-empty', ''))
+        .toBeAbsent()
+        .click(button('Add account'))
+        .emitted(Island.events.OpenPanel({ kind: 'ai-accounts', params: {} }))
+    }),
+  )
+
   it.effect('scene: a row names its provider, whether an account pays for it and its price, and Check limits asks the catalog', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ModelsNoDeps, {})

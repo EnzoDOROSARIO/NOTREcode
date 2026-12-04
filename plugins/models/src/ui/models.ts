@@ -27,6 +27,8 @@ export const ModelsMessage = UiSchema.TaggedEnum({
   ClickedRecommend: {},
   ClickedLimits: { model: Schema.String },
   ClickedRefreshCatalog: {},
+  /** The empty state's Add account: opens the AI accounts panel, where the add-account flow lives. */
+  ClickedAddAccount: {},
   /** The catalog answered: what it carried, and where the rows went (the SQLite database, or memory only). */
   RefreshedCatalog: { refresh: CatalogRefresh },
   /** Each read refuses on its own: a failed `models.recommend` says nothing about the model list. */
@@ -232,19 +234,31 @@ const modelRow = ModelsDef.fragment((h, model: ModelsModel, row: ModelRow) =>
     ),
 )
 
-/** What a turn would run on now, why, and whether anything can answer at all. */
-const recommendView = ModelsDef.fragment((h, recommendation: ModelRecommendation) =>
+/** Nothing can answer until an account exists (a live install never offers the offline demo): say so and go add one. */
+const noAccountView = ModelsDef.fragment(h =>
   h.div
-    .attr('data-models-recommend', recommendation.recommended)
+    .attr('data-models-no-account', '')
+    .class(styles.recommend)
+    .children(
+      h.p.class(styles.recommended).children('No AI account connected'),
+      h.div.class(styles.actions).children(
+        Button(h, { props: { type: 'button' }, onPress: ModelsMessage.ClickedAddAccount() })
+          .attr('data-action', 'add-account')
+          .class(buttonClasses.primarySm)
+          .children('Add account'),
+      ),
+    ),
+)
+
+/** What a turn would run on now, why, and whether anything can answer at all. */
+const recommendView = ModelsDef.fragment((h, recommendation: ModelRecommendation, recommended: string) =>
+  h.div
+    .attr('data-models-recommend', recommended)
     .class(styles.recommend)
     .children(
       h.p
         .class(styles.recommended)
-        .children(
-          recommendation.fallback
-            ? `Recommended: ${recommendation.recommended} — a fallback: it answers without a provider.`
-            : `Recommended: ${recommendation.recommended}`,
-        ),
+        .children(recommendation.fallback ? `Recommended: ${recommended} — a fallback: it answers without a provider.` : `Recommended: ${recommended}`),
       h.p.class(styles.reason).children(recommendation.reason),
       recommendation.usable ? [] : h.p.attr('data-models-unusable', '').class(styles.reason).children('Nothing can answer a turn yet.'),
     ),
@@ -267,6 +281,7 @@ const listView = ModelsDef.fragment((h, model: ModelsModel) => {
       .children(...model.models.map(row => modelRow(h, model, row)))
   if (model.listError !== '') return []
   if (model.loading) return h.p.attr('data-models-loading', '').attr('role', 'status').class(styles.loading).children('Reading the models…')
+  if (model.recommendation?.recommended === null) return []
   return h.p.attr('data-models-empty', '').class(settingsNote).children('No model offered yet: connect an account in Settings › Accounts.')
 })
 
@@ -297,6 +312,7 @@ export const ModelsNoDeps = ModelsDef.make({
     ClickedRecommend: $ => $.evolve({ busyRecommend: true, recommendError: '' }).run(LoadRecommend.make()),
     ClickedLimits: ($, { model }) => $.evolve({ busyLimits: true, limits: null, limitsError: '' }).run(LoadLimits.make({ model })),
     ClickedRefreshCatalog: $ => $.evolve({ busyCatalog: true, catalogNotice: '', catalogError: '' }).run(RefreshCatalog.make()),
+    ClickedAddAccount: $ => $.emit(IslandEvents.OpenPanel({ kind: 'ai-accounts', params: {} })),
     // The catalog answered: the notice names what it carried, and the list reads again so the rows show its limits.
     RefreshedCatalog: ($, { refresh }) =>
       $.evolve({
@@ -318,7 +334,11 @@ export const ModelsNoDeps = ModelsDef.make({
       .class(classes(settingsPanel, phoneTargets))
       .children(
         errorView(h, 'models-error', model.listError),
-        model.recommendation === null ? [] : recommendView(h, model.recommendation),
+        model.recommendation === null
+          ? []
+          : model.recommendation.recommended === null
+            ? noAccountView(h)
+            : recommendView(h, model.recommendation, model.recommendation.recommended),
         errorView(h, 'models-recommend-error', model.recommendError),
         h.p.class(styles.heading).children('Models an installed provider offers'),
         errorView(h, 'models-limits-error', model.limitsError),

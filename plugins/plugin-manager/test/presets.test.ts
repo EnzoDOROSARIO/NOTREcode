@@ -315,24 +315,16 @@ describe('presets', () => {
 
             const offline = yield* kernel.invoke(presetsPreview, { name: 'offline' })
             const offlineSwitches = offline.items.filter(item => item.kind === 'plugin')
-            assert.deepStrictEqual(offlineSwitches.map(item => item.id).sort(), [
-              'agent-loop',
-              'carrier-iroh',
-              'carrier-lan',
-              'discovery',
-              'relay',
-              'web-tools',
-            ])
-            assert.include(offlineSwitches.find(item => item.id === 'agent-loop')?.detail ?? '', '"defaultModel":"offline/default"')
+            assert.deepStrictEqual(offlineSwitches.map(item => item.id).sort(), ['carrier-iroh', 'carrier-lan', 'discovery', 'relay', 'web-tools'])
             for (const id of ['web-tools', 'carrier-lan', 'carrier-iroh', 'discovery', 'relay'])
               assert.include(offlineSwitches.find(item => item.id === id)?.detail ?? '', 'disabled', `${id} is one of the switches this recipe turns off`)
             yield* kernel.invoke(presetsApply, { name: 'offline', confirm: true })
             for (const id of ['web-tools', 'carrier-lan', 'carrier-iroh', 'discovery', 'relay'])
               assert.strictEqual((yield* kernel.invoke(pluginsInfo, { id })).status, 'disabled')
-            assert.deepStrictEqual(
-              (yield* kernel.invoke(pluginsInfo, { id: 'agent-loop' })).settings.installation.config,
+            assert.notDeepInclude(
+              (yield* kernel.invoke(pluginsInfo, { id: 'agent-loop' })).settings.installation.config ?? {},
               { defaultModel: 'offline/default' },
-              'the offline model answers, so a turn still runs without a provider',
+              'the offline demo is a test model: no recipe makes a live install answer on it',
             )
           }),
         })
