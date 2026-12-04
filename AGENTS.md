@@ -63,6 +63,7 @@ Read [PRINCIPLES.md](PRINCIPLES.md): the five axioms, their corollaries and the 
 12. **The UI is a thin view.** No business logic lives in a view; everything shown is an operation's result and everything done is a command. Each user-visible action in the web UI and the TUI is a typed, Schema-described command that runs deterministically, and the resulting UI state is readable as data. Keys, clicks and palette rows are bindings to those commands; WebMCP, the TUI MCP, replay, tests and other plugins drive the UI through the same commands, never through simulated input. Decisions that belong to a person (approve, deny, send) stay human-only.
 13. **Nothing outlives its owner.** Every process, worktree, server or file an agent, test or run starts names its owner and is cleaned up.
 14. **Long and remote jobs resume by default.** They survive machine or provider crashes and resume without repeating side effects.
+15. **One concern, one system.** When two parts of maocode do the same job (a formatter, a runner, a renderer, a registry), they share one implementation; a second one needs a written reason.
 
 ## Pre-release: break freely, delete dead code
 
