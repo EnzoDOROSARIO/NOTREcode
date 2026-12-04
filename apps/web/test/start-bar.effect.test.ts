@@ -10,7 +10,8 @@ import { LoadHosts, LoadOptions, Remember, StartBarEvents, StartBarMessage, Star
  * server is in `new-thread-start.system.test.ts`.
  */
 
-const options = { project: '/srv/app', vcs: 'git' as const, bases: ['main', 'release'], base: 'main', mode: 'folder' as const }
+const ref = (name: string) => ({ base: name, name, remote: null, date: 1_700_000_000_000, author: 'Ada', description: `${name} tip` })
+const options = { project: '/srv/app', vcs: 'git' as const, bases: [ref('main'), ref('release')], workspaces: [], base: 'main', mode: 'folder' as const }
 
 describe('the new-thread start bar', () => {
   it.effect('reads the folder’s options and the paired servers, then hands the page the remembered pick', () =>
@@ -28,7 +29,7 @@ describe('the new-thread start bar', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(StartBarNoDeps, { id: 'thread-start', project: '/srv/notes', host: '', mode: 'folder', base: '' })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: { project: '/srv/notes', vcs: null, bases: [], base: '', mode: 'workspace' } })).emitted(
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: { project: '/srv/notes', vcs: null, bases: [], workspaces: [], base: '', mode: 'workspace' } })).emitted(
         StartBarEvents.Loaded({ project: '/srv/notes', host: '', vcs: null, base: '', mode: 'folder' }),
       )
     }),

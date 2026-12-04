@@ -1292,7 +1292,8 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       _tag: 'Text',
       lines: [
         '{project|default:(no workspace root)}\t{vcs|default:not a repository}\tnew threads: {mode}\tdefault base {base|default:none}',
-        'bases: {bases|join:, |default:none: threads work in the folder}',
+        { each: 'bases', lines: ['{base}\t[[{date|time}\t]]{author}\t{description|brief:72}'], empty: 'no bases: threads work in the folder' },
+        { each: 'workspaces', lines: ['workspace {name}\t{path}\t{description|brief:72}'] },
       ],
     },
   },

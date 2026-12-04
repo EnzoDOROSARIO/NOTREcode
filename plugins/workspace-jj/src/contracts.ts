@@ -677,13 +677,45 @@ const ProjectPath = Schema.Trimmed.check(Schema.isNonEmpty()).annotate({
 
 const Base = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
 
+/** The revision a ref or workspace points at, as a picker row shows it: when, who and what. */
+const LastRevision = {
+  /** Committer time in epoch milliseconds; `null` for a conflicted bookmark that points at no one revision. */
+  date: Schema.NullOr(Schema.Number),
+  author: Schema.String,
+  /** The first line of its description; `''` when it has none. */
+  description: Schema.String,
+}
+
+const StartBase = Schema.Struct({
+  /** What `workspaces.startThread` takes as `base`: `main`, `main@origin` (jj) or `origin/main` (git). */
+  base: Schema.String,
+  /** The bookmark or branch name without its remote. */
+  name: Schema.String,
+  /** The remote it tracks (`origin`); `null` for a local bookmark or branch. */
+  remote: Schema.NullOr(Schema.String),
+  ...LastRevision,
+})
+
+const StartWorkspace = Schema.Struct({
+  /** The jj workspace's or git worktree's name (a git worktree's is its branch, else its folder). */
+  name: Schema.String,
+  /** Its checkout, absolute: a thread started there works in this folder. */
+  path: Schema.String,
+  ...LastRevision,
+})
+
 export const StartOptions = Schema.Struct({
   /** The project the answer is about, absolute; `''` when the call named none and the installation has no root. */
   project: Schema.String,
   /** Its version control; `null` for a folder no workspace can come from, which only runs threads in place. */
   vcs: Schema.NullOr(Schema.Literals(['jj', 'git', 'multi'])),
-  /** Local bookmarks (jj) or branches (git), most recently committed first, at most 50; the default first. */
-  bases: Schema.Array(Schema.String),
+  /**
+   * Bookmarks (jj) or branches (git), local and remote, most recently committed first, at most 50 of each; the default
+   * first.
+   */
+  bases: Schema.Array(StartBase),
+  /** The project's other jj workspaces or git worktrees, newest first, at most 50: a thread can start in one. */
+  workspaces: Schema.Array(StartWorkspace),
   /** The base a new workspace starts from unless one is picked: the remembered one, else the plugin's, else the newest. */
   base: Schema.String,
   /** The remembered choice for this project; `folder` until a person picks another, and always for a non-repository. */
@@ -695,7 +727,7 @@ export const workspacesStartOptions = defineOperation({
   id: 'workspaces.startOptions',
   kind: 'query',
   description:
-    'What a new thread in a project can start from: whether the project is a jj or git repository (so it can get its own workspace), its local bookmarks or branches newest first, the default base, and the remembered choice between working in the folder and in a new workspace. A folder that is no repository answers vcs null and mode folder. Read-only.',
+    'What a new thread in a project can start from: whether the project is a jj or git repository (so it can get its own workspace), its local and remote bookmarks or branches newest first with the date, author and description of the revision each points at, its other existing jj workspaces or git worktrees (a thread can start in one by taking its path as the project), the default base, and the remembered choice between working in the folder and in a new workspace. A folder that is no repository answers vcs null and mode folder. Read-only.',
   input: Schema.Struct({
     project: Schema.optionalKey(ProjectPath).annotate({ description: 'The project folder; omitted asks about the installation’s own workspace root.' }),
   }),

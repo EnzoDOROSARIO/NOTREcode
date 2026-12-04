@@ -21,7 +21,17 @@ const StartMode = Schema.Literals(['folder', 'workspace'])
 
 const StartVcs = Schema.NullOr(Schema.Literals(['jj', 'git', 'multi']))
 
-const StartOptions = Schema.Struct({ project: Schema.String, vcs: StartVcs, bases: Schema.Array(Schema.String), base: Schema.String, mode: StartMode })
+const LastRevision = { date: Schema.NullOr(Schema.Number), author: Schema.String, description: Schema.String }
+const StartBase = Schema.Struct({ base: Schema.String, name: Schema.String, remote: Schema.NullOr(Schema.String), ...LastRevision })
+const StartWorkspace = Schema.Struct({ name: Schema.String, path: Schema.String, ...LastRevision })
+const StartOptions = Schema.Struct({
+  project: Schema.String,
+  vcs: StartVcs,
+  bases: Schema.Array(StartBase),
+  workspaces: Schema.Array(StartWorkspace),
+  base: Schema.String,
+  mode: StartMode,
+})
 const decodeOptions = Schema.decodeUnknownEffect(StartOptions)
 const decodeServers = Schema.decodeUnknownEffect(Schema.Struct({ servers: Schema.Array(Schema.Struct({ name: Schema.String, url: Schema.String })) }))
 
@@ -242,6 +252,8 @@ const whereRows = (model: StartBarModel, props: typeof StartBarProps.Type): Read
   const needle = model.query.trim().toLowerCase()
   const chosenBase = props.base === '' ? options.base : props.base
   const bases = options.bases
+    .filter(entry => entry.remote === null)
+    .map(entry => entry.base)
     .filter(name => name.toLowerCase().includes(needle))
     .map(name => ({ value: `base:${name}`, label: name, section: 'Start from', selected: props.mode === 'workspace' && name === chosenBase }))
   const modes =

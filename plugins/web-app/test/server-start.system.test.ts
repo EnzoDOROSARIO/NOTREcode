@@ -41,7 +41,14 @@ const serving = (routes: Readonly<Record<string, Schema.Json>>) =>
   })
 
 const routes = {
-  'workspaces.startOptions': { project: '/srv/app', vcs: 'git', bases: ['main'], base: 'main', mode: 'workspace' },
+  'workspaces.startOptions': {
+    project: '/srv/app',
+    vcs: 'git',
+    bases: [{ base: 'main', name: 'main', remote: null, date: 1_700_000_000_000, author: 'Ada', description: 'base' }],
+    workspaces: [],
+    base: 'main',
+    mode: 'workspace',
+  },
   'threads.create': { id: 'th_plain' },
   'workspaces.startThread': { thread: { id: 'th_isolated', title: 'Fix it' }, workspace: { path: '/srv/app-threads/thread-th_isolated' } },
   'messages.send': { id: 'msg_1' },

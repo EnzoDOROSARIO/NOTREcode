@@ -16,13 +16,13 @@ describe.concurrent('new-thread start options', () => {
         assert.strictEqual(first.vcs, 'jj')
         assert.strictEqual(first.mode, 'folder')
         assert.strictEqual(first.base, 'main')
-        assert.deepStrictEqual([...first.bases].sort(), ['feature', 'main'])
-        assert.strictEqual(first.bases[0], 'main', 'the default base leads the list')
+        assert.deepStrictEqual(first.bases.map(entry => entry.base).sort(), ['feature', 'main'])
+        assert.strictEqual(first.bases[0]?.base, 'main', 'the default base leads the list')
         yield* kernel.invoke(workspacesStartDefault, { project: root, mode: 'workspace', base: 'feature' })
         const remembered = yield* kernel.invoke(workspacesStartOptions, { project: root })
         assert.strictEqual(remembered.mode, 'workspace')
         assert.strictEqual(remembered.base, 'feature')
-        assert.strictEqual(remembered.bases[0], 'feature')
+        assert.strictEqual(remembered.bases[0]?.base, 'feature')
       }).pipe(Effect.provide(services)),
     30_000,
   )
@@ -38,9 +38,81 @@ describe.concurrent('new-thread start options', () => {
         const kernel = yield* autoWorkspaceKernel()
         const git = yield* kernel.invoke(workspacesStartOptions, { project: gitRoot })
         assert.strictEqual(git.vcs, 'git')
-        assert.deepStrictEqual(git.bases, ['main'])
+        assert.deepStrictEqual(
+          git.bases.map(entry => entry.base),
+          ['main'],
+        )
         const folder = yield* kernel.invoke(workspacesStartOptions, { project: plain })
-        assert.deepStrictEqual({ vcs: folder.vcs, bases: folder.bases, mode: folder.mode }, { vcs: null, bases: [], mode: 'folder' })
+        assert.deepStrictEqual(
+          { vcs: folder.vcs, bases: folder.bases, workspaces: folder.workspaces, mode: folder.mode },
+          { vcs: null, bases: [], workspaces: [], mode: 'folder' },
+        )
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    "a jj project names each bookmark's last revision, its remote bookmarks and its other workspaces",
+    () =>
+      Effect.gen(function* () {
+        const { root, jj } = yield* initRepo
+        const fs = yield* FileSystem.FileSystem
+        const remote = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-start-remote-' })
+        const { git } = yield* initGitRepo(`${remote}/seed`)
+        yield* git.text(['init', '--bare', `${remote}/origin.git`], { cwd: remote })
+        yield* jj.text(['git', 'remote', 'add', 'origin', `${remote}/origin.git`], { cwd: root })
+        yield* jj.text(['git', 'push', '--bookmark', 'main'], { cwd: root })
+        const other = `${root}-threads/other`
+        yield* fs.makeDirectory(`${root}-threads`, { recursive: true })
+        yield* jj.text(['workspace', 'add', other, '--name', 'other', '-r', 'main'], { cwd: root })
+        const kernel = yield* autoWorkspaceKernel()
+        const options = yield* kernel.invoke(workspacesStartOptions, { project: root })
+        const main = options.bases.find(entry => entry.base === 'main')
+        assert.deepStrictEqual(
+          { name: main?.name, remote: main?.remote, description: main?.description, dated: typeof main?.date },
+          { name: 'main', remote: null, description: 'base', dated: 'number' },
+        )
+        assert.isAbove(main?.author.length ?? 0, 0, 'a bookmark names who wrote its revision')
+        const remotes = options.bases.filter(entry => entry.remote !== null)
+        assert.deepStrictEqual(
+          remotes.map(entry => ({ base: entry.base, name: entry.name, remote: entry.remote })),
+          [{ base: 'main@origin', name: 'main', remote: 'origin' }],
+          'a remote bookmark is offered as its revset; the colocated git remote is not',
+        )
+        assert.deepStrictEqual(
+          options.workspaces.map(entry => ({ name: entry.name, path: entry.path, description: entry.description })),
+          [{ name: 'other', path: yield* fs.realPath(other), description: '' }],
+          'the project checkout itself is "In the folder", not one of its workspaces',
+        )
+      }).pipe(Effect.provide(services)),
+    30_000,
+  )
+
+  it.live(
+    'a git project names its remote branches and its other worktrees',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const gitRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-start-git-' })
+        const { git } = yield* initGitRepo(gitRoot)
+        yield* git.text(['update-ref', 'refs/remotes/origin/main', 'HEAD'], { cwd: gitRoot })
+        const tree = `${gitRoot}-trees/fix`
+        yield* Effect.addFinalizer(() => fs.remove(`${gitRoot}-trees`, { recursive: true, force: true }).pipe(Effect.ignore))
+        yield* git.text(['worktree', 'add', '-b', 'fix', tree], { cwd: gitRoot })
+        const kernel = yield* autoWorkspaceKernel()
+        const options = yield* kernel.invoke(workspacesStartOptions, { project: gitRoot })
+        assert.deepStrictEqual(
+          options.bases.map(entry => ({ base: entry.base, name: entry.name, remote: entry.remote, description: entry.description })),
+          [
+            { base: 'main', name: 'main', remote: null, description: 'base' },
+            { base: 'fix', name: 'fix', remote: null, description: 'base' },
+            { base: 'origin/main', name: 'main', remote: 'origin', description: 'base' },
+          ],
+        )
+        assert.deepStrictEqual(
+          options.workspaces.map(entry => ({ name: entry.name, path: entry.path, description: entry.description })),
+          [{ name: 'fix', path: yield* fs.realPath(tree), description: 'base' }],
+        )
       }).pipe(Effect.provide(services)),
     30_000,
   )
@@ -64,7 +136,10 @@ describe.concurrent('new-thread start options', () => {
         yield* initGitRepo(gitRoot)
         yield* Effect.addFinalizer(() => fs.remove(`${gitRoot}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
         yield* kernel.invoke(workspacesStartThread, { title: 'In git', project: gitRoot })
-        assert.deepStrictEqual((yield* kernel.invoke(workspacesStartOptions, { project: gitRoot })).bases, ['main'])
+        assert.deepStrictEqual(
+          (yield* kernel.invoke(workspacesStartOptions, { project: gitRoot })).bases.map(entry => entry.base),
+          ['main'],
+        )
       }).pipe(Effect.provide(services)),
     30_000,
   )
