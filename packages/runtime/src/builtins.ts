@@ -19,7 +19,7 @@ import { type PluginManifest, requiredPlugins } from './manifest.ts'
 import { ServerClientsOptions } from '@maocode/server-clients/settings'
 import type { ServerConnections } from '@maocode/server-clients'
 import { drainObserversOnClose } from './observers.ts'
-import type { PluginControl } from './plugin-control.ts'
+import { PluginControl } from './plugin-control.ts'
 import { Secrets } from './secrets.ts'
 import type { TrustStore } from './trust.ts'
 import { TriggersRuntime } from './triggers-builtin.ts'
@@ -474,7 +474,15 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
       return [
         definePlugin({
           ...threads.makeThreadsPlugin(threadsOptions(config)),
-          setup: RuntimeConfig.use(runtime => threads.makeThreadsPlugin({ ...threadsOptions(config), installation: runtime.participant }).setup),
+          setup: Effect.gen(function* () {
+            const runtime = yield* RuntimeConfig
+            const control = yield* PluginControl
+            return yield* threads.makeThreadsPlugin({
+              ...threadsOptions(config),
+              installation: runtime.participant,
+              serverProject: control.project ?? undefined,
+            }).setup
+          }),
         }),
       ]
     },

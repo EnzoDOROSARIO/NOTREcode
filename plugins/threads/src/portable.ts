@@ -74,6 +74,8 @@ export interface ThreadsOptions {
    * they came through, like artifacts' `path` sources. Absent, the kernel's `local` participant.
    */
   readonly installation?: Participant
+  /** The server's own project (the runtime's): a remote caller may always start a thread there. */
+  readonly serverProject?: string | undefined
   /**
    * `auto` (default) indexes threads and messages with SQLite FTS5 when the build has it and falls back to LIKE
    * otherwise; `like` always takes the fallback, which tests use to prove both paths return the same result.
@@ -173,7 +175,12 @@ export const makePortableThreadsPlugin = (
       const changeThread = <E>(change: (at: number) => Effect.Effect<Thread, E>) =>
         Clock.currentTimeMillis.pipe(Effect.flatMap(change), Effect.flatMap(publishThread), Semaphore.withPermit(live.writes))
 
-      const projects = { sql, localFolders: options.localFolders === true, installation: options.installation ?? localParticipant }
+      const projects = {
+        sql,
+        localFolders: options.localFolders === true,
+        installation: options.installation ?? localParticipant,
+        serverProject: options.serverProject,
+      }
       return [
         ...projectContributions(projects),
         // DSH's `/archive` in the composer's menus.

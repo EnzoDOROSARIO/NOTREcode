@@ -377,8 +377,12 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * outside-press test and the phone sheet's rail sections into the lazy `rail-popovers.ts` (entry 58 709 → 58 628).
  *
  * Entry 58 700 → 58 800: the lander's machine measured 58 720 B gz for the same tree (this Mac 58 628).
+ *
+ * Initial 361 500 → 362 000 for the project picker's group headers and folder chip (M7) on top of M5's rail polish:
+ * 361 918 B gz measured (the picker itself loads lazily).
+ * Entry 58 800 → 58 900: the lander's machine measured 58 856 B gz for this tree (this Mac 58 726).
  */
-export const webBudgets = { entryGzipBytes: 58_800, initialGzipBytes: 361_500 } as const
+export const webBudgets = { entryGzipBytes: 58_900, initialGzipBytes: 362_000 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

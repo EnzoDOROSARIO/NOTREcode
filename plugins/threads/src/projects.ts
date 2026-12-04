@@ -67,6 +67,8 @@ export interface ProjectsContext {
   readonly localFolders: boolean
   /** The installation's own participant: like artifacts' `path` sources, its calls are local whatever door they came through. */
   readonly installation: Participant
+  /** The server's own project, which a remote caller may always use (the runtime's `project`). */
+  readonly serverProject: string | undefined
 }
 
 /**
@@ -248,6 +250,9 @@ export const checkRemoteProject = Effect.fn('projects check remote')(function* (
   const files = yield* filesOf(context.localFolders)
   if (project === undefined || Option.isNone(files) || !files.value.path.isAbsolute(project)) return
   if (!(yield* remoteCaller(context.installation))) return
+  // The server's own project (what a remote create naming none files under) is always known to a remote caller.
+  const server = context.serverProject
+  if (server !== undefined && isInside(files.value, server, project)) return
   const real = yield* files.value.fs.realPath(project).pipe(Effect.orElseSucceed(() => project))
   yield* refuseOutsideProjects(context, files.value, real).pipe(
     Effect.mapError(error =>
