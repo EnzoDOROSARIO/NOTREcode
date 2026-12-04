@@ -149,7 +149,12 @@ const pureCalls = [
  * click no longer leaves a press open): 30 378 → 30 443 B on this Mac. The listeners are the gesture's own, which run
  * while a press is pending, so they cannot load later.
  */
-export const layoutBudgets = { eagerGzipBytes: 30_540 } as const
+/*
+ * Raised 30 540 → 30 640 on 2026-12-05 for the combined web-UX stack (r18-a, popover kit, secret picker, agent presets,
+ * Plugins page): measured 30 539 B on this Mac at the stack tip, 1 B under, and the Linux lander reads ~50 B more. No new
+ * module entered the eager chunk.
+ */
+export const layoutBudgets = { eagerGzipBytes: 30_640 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(

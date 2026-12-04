@@ -564,7 +564,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * first: a page-named renderer hook in the entry (314 190), the hook named from the first plugin island (314 119), and
  * the frame grouped with the markdown parser (315 274: the group joined the initial chunks).
  */
-export const webBudgets = { entryGzipBytes: 58_960, initialGzipBytes: 315_890 } as const
+/*
+ * Entry 58 960 → 59 130 and initial 315 890 → 316 380 on 2026-12-05 for the combined web-UX stack (r18-a, the popover
+ * kit's Menu and data-tip tooltips, palette tabs, the secret picker and SettingControl seam, agent presets, the Plugins
+ * page): measured at the stack tip on this Mac, entry 59 029 and initial 316 282 B gz; each budget sits ~100 B above for
+ * the Linux lander. The new views load lazily (plugin panel, anatomy, secret picker); what grew the entry is the slot and
+ * tooltip wiring the shell draws at boot.
+ */
+export const webBudgets = { entryGzipBytes: 59_130, initialGzipBytes: 316_380 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
