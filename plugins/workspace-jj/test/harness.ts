@@ -6,7 +6,7 @@ import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
 import { human } from '@maocode/kernel-test/invocation'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import type { HttpClient } from 'effect/http'
-import { workspaceJjPlugin } from '../src/index.ts'
+import { vcsGraphPlugin, workspaceJjPlugin } from '../src/index.ts'
 import { makeGit } from '../src/git.ts'
 import { makeJj } from '../src/jj.ts'
 
@@ -73,6 +73,13 @@ export const workspaceKernel = (
       toolsCorePlugin(),
     ])
   })
+
+/** What a server started without `--project` loads: threads and the VCS graph alone, no file tools or workspaces. */
+export const vcsGraphKernel = Effect.gen(function* () {
+  const jj = yield* executable('jj')
+  const git = yield* executable('git')
+  return yield* makeKernel([threadsPlugin, vcsGraphPlugin({ command: jj, git: { command: git }, environment: gitEnvironment })])
+})
 
 /** Threads and workspaces in one kernel, with auto-workspace on when `projectRoot` is given. */
 export const autoWorkspaceKernel = (projectRoot?: string) =>

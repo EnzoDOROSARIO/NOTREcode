@@ -1,11 +1,14 @@
 import { contribute, type Contribution, CurrentInvocation, Kernel, type OperationDef, withInvocation } from '@maocode/kernel'
+import { threadsGet } from '@maocode/threads/contracts'
+import { projectsList } from '@maocode/threads/projects'
 import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { Clock, Effect, Exit, Option, type Path, Schema } from 'effect'
+import { Clock, Effect, Exit, type FileSystem, Option, type Path, Schema } from 'effect'
 import { GitCommandFailed } from './command-errors.ts'
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
 import { layoutGraph } from './vcs-graph.ts'
 import {
+  type VcsCheckout,
   type VcsFileChange,
   type VcsKind,
   type VcsLandmark,
@@ -220,6 +223,7 @@ const untrackedPatches = 200
 export interface VcsHistoryDependencies {
   readonly jj: Jj
   readonly git: Git
+  readonly fs: FileSystem.FileSystem
   readonly path: Path.Path
   /** Read a jj repository through jj; false reads a colocated checkout through git and finds no jj-only one. */
   readonly jjBackend: boolean
@@ -227,42 +231,95 @@ export interface VcsHistoryDependencies {
 
 /**
  * `vcs.log`, `vcs.show`, `vcs.fetch`, `vcs.push` and `vcs.undo`: one repository's history and the writes the History
- * panel's toolbar offers, for jj and git alike. Each call finds its repository from the root it names, else the thread
- * workspace, else this installation's workspace root (`workspace.root`), and runs the system's CLI there through the
- * plugin's own runners (bounded output, a timeout, one span per command).
+ * panel's toolbar offers, for jj and git alike. Each call finds its repository from the root it names, else the thread's
+ * workspace, else the thread's project folder, else this installation's workspace root (`workspace.root`), and runs the
+ * system's CLI there through the plugin's own runners (bounded output, a timeout, one span per command).
  */
-export const vcsHistoryContributions = ({ jj, git, path, jjBackend }: VcsHistoryDependencies): ReadonlyArray<Contribution> => {
-  const notFound = (target: string, message: string) =>
-    new VcsRepositoryNotFound({
-      path: target,
-      message,
-      hint: 'Pass `--root <path>` naming a jj or git repository on this machine, or open the panel from a thread that has a workspace.',
+export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHistoryDependencies): ReadonlyArray<Contribution> => {
+  const notFound = (target: string, message: string, hint: string) => new VcsRepositoryNotFound({ path: target, message, hint })
+
+  /** An absolute project folder the thread was started in, or undefined (no thread, no folder, a label). */
+  const threadFolder = (thread: string) =>
+    Effect.gen(function* () {
+      const kernel = yield* Kernel
+      const read = yield* kernel.invoke(threadsGet, { thread }).pipe(Effect.exit)
+      if (Exit.isFailure(read)) return undefined
+      const project = read.value.project
+      return project !== null && path.isAbsolute(project) ? project : undefined
     })
 
-  /** The directory a call names: its root, else the thread's workspace, else the installation's workspace root. */
+  /** The project folder used last (`projects.list`, newest use first), or undefined when none is known. */
+  const newestProject = Effect.gen(function* () {
+    const kernel = yield* Kernel
+    const listed = yield* kernel.invoke(projectsList, {}).pipe(Effect.exit)
+    return Exit.isSuccess(listed) ? listed.value.projects[0]?.path : undefined
+  })
+
+  /**
+   * The directory a call names: its root, else the thread's workspace, else the folder the thread was started in, else
+   * the installation's workspace root, else (a server started without a project) the project folder used last. A
+   * thread's folder needs no `--project`: a server without one reads it the same.
+   */
   const startOf = Effect.fn('vcs start resolve')(function* (input: { readonly root?: string | undefined; readonly thread?: string | undefined }) {
     if (input.root !== undefined) return path.resolve(input.root)
     const kernel = yield* Kernel
     const invocation = yield* CurrentInvocation
-    const scope = input.thread === undefined ? invocation.scope : { ...invocation.scope, thread: input.thread }
+    const thread = input.thread ?? invocation.scope.thread
+    const folder = thread === undefined ? undefined : yield* threadFolder(thread)
+    const threadScope = thread === undefined ? invocation.scope : { ...invocation.scope, thread }
+    const scope = folder === undefined ? threadScope : { ...threadScope, project: folder }
     const answer = yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation({ ...invocation, scope }), Effect.exit)
     if (Exit.isSuccess(answer)) return answer.value.root
-    return yield* notFound('(none)', 'No repository was named, and this installation has no workspace root to read.')
+    if (folder !== undefined) return folder
+    const recent = thread === undefined ? yield* newestProject : undefined
+    if (recent !== undefined) return recent
+    return yield* notFound(
+      '(none)',
+      'No repository to read: this thread has no project folder, and the server was started without one.',
+      'Start a thread in a project folder, or pick a repository (`--root <path>`).',
+    )
+  })
+
+  /** The jj workspace a root is: `.jj/repo` is the store itself in the repository's own folder, a file naming it elsewhere. */
+  const jjCheckout = Effect.fn('vcs checkout jj')(function* (root: string) {
+    const pointer = yield* fs.readFileString(path.join(root, '.jj', 'repo')).pipe(Effect.option)
+    const repository = Option.isSome(pointer) ? path.dirname(path.dirname(path.resolve(root, '.jj', pointer.value.trim()))) : root
+    const listed = yield* jj
+      .text(['workspace', 'list', '--color=never', '-T', 'name ++ "\\t" ++ root ++ "\\n"'], { cwd: root })
+      .pipe(Effect.orElseSucceed(() => ''))
+    const name = lines(listed).flatMap(line => {
+      const [named = '', folder = ''] = line.split('\t')
+      return folder === root ? [named] : []
+    })[0]
+    const checkout: VcsCheckout = { kind: repository === root ? 'root' : 'workspace', name: name ?? 'default', repository }
+    return checkout
+  })
+
+  /** The git worktree a top level is: a linked worktree's common directory is the main checkout's `.git`. */
+  const gitCheckout = Effect.fn('vcs checkout git')(function* (root: string) {
+    const common = yield* git.text(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: root }).pipe(Effect.option)
+    const repository = Option.isSome(common) && path.basename(common.value) === '.git' ? path.dirname(common.value) : root
+    const checkout: VcsCheckout = { kind: repository === root ? 'root' : 'worktree', name: path.basename(root), repository }
+    return checkout
   })
 
   /**
    * The repository the directory is in, asked of the CLIs themselves so a workspace's subfolder finds its root: jj first
-   * when its backend is on, because a colocated checkout is Jujutsu's, then git.
+   * when its backend is on, because a colocated checkout is Jujutsu's, then git. The commands run in the checkout the
+   * folder is in, so `@` and HEAD are that workspace's or worktree's.
    */
   const locate = Effect.fn('vcs locate')(function* (input: { readonly root?: string | undefined; readonly thread?: string | undefined }) {
-    const located = (root: string, vcs: VcsKind) => ({ root, vcs })
     const start = yield* startOf(input)
     // No `jj` on this machine fails the probe the same way: the repository reads through git.
     const jjRoot = jjBackend ? yield* jj.root({ cwd: start }).pipe(Effect.option) : Option.none()
-    if (Option.isSome(jjRoot)) return located(jjRoot.value, 'jj')
+    if (Option.isSome(jjRoot)) return { root: jjRoot.value, vcs: 'jj' as const }
     const gitRoot = yield* git.text(['rev-parse', '--show-toplevel'], { cwd: start }).pipe(Effect.option)
-    if (Option.isSome(gitRoot)) return located(gitRoot.value, 'git')
-    return yield* notFound(start, `${start} is not inside a jj or git repository.`)
+    if (Option.isSome(gitRoot)) return { root: gitRoot.value, vcs: 'git' as const }
+    return yield* notFound(
+      start,
+      `${start} is not inside a git or jj repository.`,
+      `Run \`git init\` (or \`jj git init\`) in ${start}, or pick another repository (\`--root <path>\`).`,
+    )
   })
 
   const jjLog = Effect.fn('vcs log jj')(function* (root: string, revset: string, limit: number) {
@@ -456,7 +513,7 @@ export const vcsHistoryContributions = ({ jj, git, path, jjBackend }: VcsHistory
   const jjShow = Effect.fn('vcs show jj')(function* (root: string, revision: string) {
     const head = yield* jj.text(['log', '--no-graph', '--color=never', '-r', revision, '--limit', '1', '-T', jjShowTemplate], { cwd: root })
     const decoded = decodeJjShow(head)
-    if (Option.isNone(decoded)) return yield* notFound(root, `jj printed no revision for ${revision}.`)
+    if (Option.isNone(decoded)) return yield* notFound(root, `jj printed no revision for ${revision}.`, 'Pick a revision the graph lists, or refresh it.')
     const summary = yield* jj.text(['diff', '--summary', '--color=never', '-r', decoded.value.commitId], { cwd: root, maxOutputBytes: logOutputBytes })
     const patch = yield* jjPatch(root, decoded.value.commitId)
     const files = withCounts(
@@ -552,6 +609,7 @@ export const vcsHistoryContributions = ({ jj, git, path, jjBackend }: VcsHistory
           const limit = input.limit ?? defaultLimit
           const read =
             located.vcs === 'jj' ? yield* jjLog(located.root, input.revset ?? jjDefaultRevset, limit) : yield* gitLog(located.root, input.revset, limit)
+          const checkout = located.vcs === 'jj' ? yield* jjCheckout(located.root) : yield* gitCheckout(located.root)
           // Git's uncommitted row comes on top of the `limit` commits, never in place of one.
           const listed = read.revisions.slice(0, limit + read.extra)
           const landmarks = landmarksOf(listed, read.defaultWorkspace)
@@ -567,6 +625,7 @@ export const vcsHistoryContributions = ({ jj, git, path, jjBackend }: VcsHistory
             revisions: placed(shown),
             truncated: read.revisions.length > limit + read.extra,
             landmarks,
+            checkout,
           }
         }),
     }),

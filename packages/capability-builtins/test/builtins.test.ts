@@ -40,7 +40,8 @@ const declarationOrder = [
 const optIn = new Set(['codemode', 'agent-runtimes'])
 
 /** Entries that read or write the project's tree: without a project they stay off, whatever a config says. */
-const needingProject = new Set(['tools', 'instructions', 'workspace', 'checkpoints', 'code-intel'])
+// `workspace` stays on without a project: it then loads the VCS graph alone, which reads each thread's own folder.
+const needingProject = new Set(['tools', 'instructions', 'checkpoints', 'code-intel'])
 
 describe('the shared capability built-ins', () => {
   it('declares every capability id exactly once, in the documented order, each with a description and a config schema', () => {

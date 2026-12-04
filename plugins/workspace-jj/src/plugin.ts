@@ -5,6 +5,7 @@ import { FetchHttpClient, HttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { workspaceOperations } from './contracts.ts'
+import { vcsOperations } from './vcs-contracts.ts'
 import { makeGit } from './git.ts'
 import { gitGuardContributions } from './git-guard.ts'
 import { makeJj } from './jj.ts'
@@ -157,7 +158,7 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
         ...workspaceLeftovers,
         ...jjWorkspaceLeftovers({ jj, fs, path }),
         // The VCS graph: one repository's history and its writes, through git, or jj when the repository is jj's.
-        ...vcsHistoryContributions({ jj, git, path, jjBackend: options.vcsJj ?? true }),
+        ...vcsHistoryContributions({ jj, git, fs, path, jjBackend: options.vcsJj ?? true }),
         // Its panel: selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout plugin
         // keeps this entry and workspace never depends on the layout package.
         contributeEach({
@@ -166,6 +167,46 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
             phase: 'finalize',
             name: 'ui-pull-request',
             map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) => Effect.succeed(slotEntries({ entries, slot: input.slot })),
+          }),
+        }),
+      ]
+    }),
+  })
+
+/** The VCS graph's own entries: its panel and the timeline's `jj:` chip, every one when no slot is asked. */
+const vcsSlotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
+  if (input.slot === undefined) return [...input.entries, vcsHistoryPanel, revisionChip]
+  return [...input.entries, ...[revisionChip].filter(item => item.slot === input.slot)]
+}
+
+/**
+ * The VCS graph alone (`vcs.*` and its panel), for a server started without a project: no thread workspaces and no
+ * file tools, yet each thread's graph reads the repository of the folder the thread was started in. Same plugin id as
+ * the full plugin, which replaces it once a project is set.
+ */
+export const vcsGraphPlugin = (options: Pick<WorkspaceJjOptions, 'command' | 'environment' | 'git' | 'timeoutMs' | 'vcsJj'> = {}) =>
+  definePlugin({
+    id: 'workspace-jj',
+    version: '0.1.0',
+    operations: vcsOperations,
+    setup: Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const jj = yield* makeJj({ command: options.command ?? 'jj', environment: options.environment ?? {}, timeoutMs: options.timeoutMs ?? 60_000 })
+      const git = yield* makeGit({
+        command: options.git?.command ?? 'git',
+        environment: Object.assign({}, options.environment, options.git?.environment),
+        timeoutMs: options.git?.timeoutMs ?? options.timeoutMs ?? 60_000,
+      })
+      return [
+        ...vcsHistoryContributions({ jj, git, fs, path, jjBackend: options.vcsJj ?? true }),
+        contributeEach({
+          select: operation => operation.id === 'ui.contributions',
+          build: () => ({
+            phase: 'finalize',
+            name: 'ui-vcs-graph',
+            map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
+              Effect.succeed(vcsSlotEntries({ entries, slot: input.slot })),
           }),
         }),
       ]

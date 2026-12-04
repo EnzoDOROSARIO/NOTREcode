@@ -17,11 +17,14 @@ export type VcsKind = typeof VcsKind.Type
 
 const Root = Schema.optionalKey(
   Schema.Trimmed.check(Schema.isNonEmpty()).annotate({
-    description: 'Absolute path of a repository or any folder inside it. Omit it for the thread workspace (`thread`), else this installation’s workspace root.',
+    description:
+      'Absolute path of a repository or any folder inside it. Omit it for the thread’s workspace or project folder (`thread`), else this installation’s workspace root.',
   }),
 )
 const Thread = Schema.optionalKey(
-  Schema.Trimmed.check(Schema.isNonEmpty()).annotate({ description: 'A thread whose workspace is the repository, when `root` is omitted.' }),
+  Schema.Trimmed.check(Schema.isNonEmpty()).annotate({
+    description: 'A thread whose workspace, else whose project folder, is in the repository, when `root` is omitted.',
+  }),
 )
 
 /** A revision as a caller names it: a jj revset or a git revision, never an option. */
@@ -90,6 +93,17 @@ export const VcsLandmark = Schema.Struct({
 })
 export type VcsLandmark = typeof VcsLandmark.Type
 
+/**
+ * Which checkout of its repository the graph reads: the repository's own folder (`root`), a jj workspace or a git
+ * worktree beside it. `repository` is the main folder either way, `name` the workspace's or the worktree's.
+ */
+export const VcsCheckout = Schema.Struct({
+  kind: Schema.Literals(['root', 'workspace', 'worktree']),
+  name: Schema.String,
+  repository: Schema.String,
+})
+export type VcsCheckout = typeof VcsCheckout.Type
+
 /** The root resolved to no jj or git repository: the one next step names the path to pass. */
 export class VcsRepositoryNotFound extends Schema.TaggedError<VcsRepositoryNotFound>()('VcsRepositoryNotFound', {
   path: Schema.String,
@@ -134,6 +148,7 @@ export const vcsLog = defineOperation({
     /** More revisions matched than `limit` listed. */
     truncated: Schema.Boolean,
     landmarks: Schema.Array(VcsLandmark),
+    checkout: VcsCheckout,
   }),
   error: VcsError,
 })

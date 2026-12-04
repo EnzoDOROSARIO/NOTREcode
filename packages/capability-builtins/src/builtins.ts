@@ -204,14 +204,18 @@ const WorkspaceConfig = Schema.Struct({
 const workspaceEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   builtin({
     id: 'workspace',
-    description: 'One JJ workspace per thread; file and shell tools resolve inside it.',
+    description: 'One JJ workspace per thread; file and shell tools resolve inside it. The VCS graph of each thread’s folder.',
     manifest: { requires: { plugins: ['threads', 'tools'] } },
-    enabledByDefault: withProject(options, 'workspace'),
+    // Without a project the VCS graph still reads each thread's own folder: only the workspaces need the project.
+    enabledByDefault: options.enabled.has('workspace'),
     config: WorkspaceConfig,
     threadSettings: ['autoWorkspace'],
     load: async config => {
       const project = options.project
-      if (project === null) return []
+      if (project === null) {
+        const { vcsGraphPlugin } = await import('@maocode/workspace-jj')
+        return [withSetupServices<never, PlatformServices>(vcsGraphPlugin(), options.platform)]
+      }
       const { workspaceJjPlugin } = await import('@maocode/workspace-jj')
       const { workspaceOperations } = await import('@maocode/workspace-jj/contracts')
       const workspacePlugin = (trailerDirectory: string) =>
