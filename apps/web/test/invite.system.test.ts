@@ -150,6 +150,11 @@ const openThread = (page: Page, viewport: (typeof viewports)[number], title: str
   Effect.gen(function* () {
     if (viewport.touch) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: /^Threads$/u }).click())
     yield* Effect.promise(async () => {
+      // Nothing was sent in it yet, so the list folds it into Empty drafts (83fa94940) once its facts arrive: unfold it.
+      const drafts = page.locator('#threads [data-extra-group="drafts"]')
+      await drafts.waitFor({ state: 'attached', timeout: 0 })
+      const folded = drafts.locator('button[aria-expanded="false"]')
+      if ((await folded.count()) > 0) await folded.click()
       const row = page.locator('#threads li[data-thread]', { hasText: title })
       await row.waitFor({ state: 'attached', timeout: 0 })
       await row.locator('button').first().click()
