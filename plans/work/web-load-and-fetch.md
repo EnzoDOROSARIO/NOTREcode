@@ -1,0 +1,196 @@
+# Web page: load only what is needed, fetch less
+
+> Status (2026-12-04): **Planned; slice L1 implemented in its own revision.** Owner ask r15-brief item 5: most things
+> lazy and invisible to the user (smooth, instant), fetch requests optimized. Measured on this M-series Mac (Node
+> 24.11) at `main@origin` `914f64c7`.
+
+## Baseline, measured
+
+| What                                      | Command / fixture                                                     | Number                                                                                |
+| ----------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Entry chunk                               | `node apps/web/src/bundle-size.ts`                                    | 58 067 B gz (budget 58 200)                                                           |
+| Initial chunks (entry + static imports)   | same                                                                  | 362 109 B gz in 48 files (budget 362 200)                                             |
+| Whole build                               | same                                                                  | 1 579 800 B gz                                                                        |
+| Built page, first paint                   | scratch `up`, built `apps/web/dist` served by the kernel, Playwright  | 52 requests (50 scripts), 402 006 B transferred                                       |
+| Built page, first 5 s                     | same, reload                                                          | 158 requests (154 scripts), `/catalog.json` twice                                     |
+| Operation calls opened by the shell       | same, WebSocket frames, first 5 s                                     | 54–56 (≈ 41 invokes, 15 streams)                                                      |
+| Opening one thread                        | same, click a sidebar row                                             | 57–63 calls, 20 script requests                                                       |
+| Opening Settings                          | same, `#open-settings`                                                | 9 calls, 4 script requests                                                            |
+
+The probe is a throwaway Playwright script against one scripted scratch instance (`verify-maocode`): it records every
+request, every `Invoke`/`Stream` frame with its input and the time of its first answer. It is not committed; slice L9
+turns it into `bench/web-boot`.
+
+## Findings
+
+### Bundle
+
+1. **The `@effect/ui` and `@effect/ui/html` barrels keep every module they name in the page.** Rolldown does not drop
+   an `export * as X from` re-export that no importer uses, so `import { Html } from '@effect/ui/html'` (≈ 170 files)
+   puts `Markdown` + `markdownEntities` (67 kB rendered), `HtmlHydrate` + `hydrateRun`, `Canvas`, `HtmlServer`,
+   `HtmlHead`, `BrowserRouter` in the initial `html` chunk, and `import { Component } from '@effect/ui'` keeps
+   `Router`, `Query`, `MessageLog`, `Route`, `Validation`, `stateRestore`, `serialize`, `prefetch`. Evidence: the
+   app's only static path to them is `@effect/ui/dist/html/index.js` (importer trace through Vite's
+   `getModuleInfo`); a redirect to a module naming only what the app imports gives initial **312 885 B gz (−49 224,
+   −13.6 %)** and the whole build −51 kB, while the same redirect naming every barrel export gives back 362 450.
+   `@effect/ui-kit` and `effect` measured the same way gain nothing (−13 B, −41 B): leave them.
+2. `apps/web/src/web/entry.ts:3` and `login/session.ts:1` take `BrowserSocket` from the `@effect/platform-browser`
+   barrel, which reaches `BrowserCrypto` → `effect/crypto/Aead` and `BrowserKeyValueStore`. Deep import: initial
+   −454 B gz, entry −52 B.
+3. `effect/dist/Schema.js` imports `crypto/Aead` (+ `chacha` 20 kB), `crypto/KeyFormat` and `net/*` statically:
+   117 kB of the `vendor` chunk's 906 kB rendered is crypto, net and socket code the page mostly never runs. Not
+   fixable here (Effect 4.1.5 is pinned); an upstream report, not a slice.
+4. The built page fetches 154 scripts in its first 5 s; 30 of the initial files are under 1 kB gz
+   (`bundle-size.ts` output: `params` 122 B, `rolldown-runtime` 154 B, `client` 173 B…). Each is a request and a
+   modulepreload entry in the entry chunk.
+
+### Reads at boot (operation calls, first 5 s)
+
+5. **`config.get` seven times, `config.changes` four times** — one per `web.*` key: `shell-subscriptions.ts:174`
+   (`onConfig`: `web.settingsOpensIn`, `web.regions`), `theme-part.ts:116` (`web.theme`, `web.fontSize`),
+   `thread/thread-view-part.ts:1198` (`web.toolCalls`, `web.busyEnter`), the status chips (`web.statusChips`). Each
+   follower re-reads on **every** setting written anywhere, though `ConfigChange` carries the key
+   (`plugins/config/src/contracts.ts:389`).
+6. **The inbox opens `inbox.watch` six times (four with `{}`) and `inbox.counts` four times** at boot:
+   `plugins/inbox/src/ui/bell.ts`, `notifications.ts`, `row-badge.ts` each follow on their own.
+7. **Identical reads in flight at the same moment**: `projects.list` ×2 at the same millisecond
+   (`views/thread-list-component.ts`, `views/project-picker-component.ts`); `threads.watch` ×2 (`shell-subscriptions.ts`
+   and the thread list); `onboarding.status` ×3–4 (`shell/chrome-parts.ts`, `views/onboarding-component.ts`,
+   `views/discover-component.ts`); `web.accessRequests`, `reviews.list` ×2. The transport client sends every call it
+   is given (`packages/transport/src/client.ts`, `invoke`), nothing coalesces.
+8. Slow reads on the boot path: `installation.updates` 250–1 930 ms (`plugins/plugin-manager/src/ui/update-chip.ts`),
+   `processes.count` 100–430 ms, `threads.facts` 130–500 ms. They do not gate the first frame but hold a server fiber
+   each and compete with the reads that do.
+9. `server.clients` every ~3 s while the page is open (`plugins/server-clients/ui/clients-chip`), visible or not.
+10. `docklayout.set` writes the layout after boot and after each open even when nothing the user did changed it.
+
+### Opening a thread
+
+11. **57–63 calls for one thread**: `agent.events` ×4 (`thread-view-part.ts`, `live-work-component.ts`,
+    `thread-context-component.ts`, `meter-line-component.ts`), `messages.watch` ×5 (whole, `tail: 80`, `tail: 1` ×3),
+    `accounts.list` ×4, `accounts.thread` ×3, `processes.list` ×3, `todos.get`, `threads.get`, `threads.model`,
+    `delegation.activity`, `annotations.watch` ×2.
+12. Opening a thread re-issues the status bar's reads (`installation.updates`, `keepAwake.status`,
+    `agentPresets.list`, `accounts.working`, `runs.watch {fromNow}`, `server.clients`): their islands remount with the
+    thread's tab. Cause not confirmed; the first step of L6 is to find which region remounts.
+13. Nothing is prefetched: the first thread open fetches 20 script chunks, the first Settings open 4, after the click.
+
+## Targets
+
+| Measure                         | Baseline           | Target                         | Slices          |
+| ------------------------------- | ------------------ | ------------------------------ | --------------- |
+| Initial chunks                  | 362 109 B gz       | ≤ 314 000 (budget lowered)     | L1              |
+| Entry chunk                     | 58 067 B gz        | ≤ 58 200 (held)                | L1, L3          |
+| Calls at boot (first 5 s)       | 54–56              | ≤ 32                           | L2, L3, L4, L6  |
+| Calls to open a thread          | 57–63              | ≤ 35                           | L3, L5, L6      |
+| Scripts in the first 5 s        | 154                | ≤ 100                          | L8              |
+| First thread open after hover   | 20 chunk fetches   | 0 on click (fetched on hover)  | L7              |
+| Time to first `threads.list`    | not measured alone | baseline then −20 %            | L9 first        |
+
+## Slices, ranked by user value
+
+Each slice is one revision with its own failing-first test. File sets are disjoint except where named.
+
+### L1 — Narrow the Effect UI barrels in the build (done in this batch)
+
+Files: `apps/web/src/vite-config.ts`, `apps/web/src/web/entry.ts`, `apps/web/src/web/login/session.ts`,
+`apps/web/src/bundle-size.ts`, `apps/web/test/bundle-budget.test.ts`.
+
+1. A `pre` Vite plugin, build only, resolves `@effect/ui` and `@effect/ui/html` imported from the app's own sources
+   (not from `node_modules`) to a virtual module that re-exports, by deep path, only the namespaces the app uses.
+2. A name the app imports that the narrowed module does not export fails the build, naming the list to extend.
+3. Deep-import `BrowserSocket` in the two files above.
+4. Test first: `bundle-budget.test.ts` asserts no `@effect/ui/dist/(Router|Query|MessageLog|html/HtmlHydrate|html/Markdown)`
+   module in an initial chunk (fails on main: all five are initial).
+5. Proof: bundle-size before/after; the built page served by a scratch kernel boots, opens a thread and Settings with
+   the same calls as before (Playwright probe). Lower the initial budget with the measured number.
+
+### L2 — One follower for the page's `web.*` settings
+
+Files: new `apps/web/src/web/web-settings.ts`; `shell/shell-subscriptions.ts`, `shell/theme-part.ts`,
+`shell/thread/thread-view-part.ts` (the `preferences` stream only).
+
+1. One `config.get { plugin: 'web' }` and one `config.changes` stream, shared by the page (`Stream.share` with a
+   `SubscriptionRef` of the last values); each follower selects its key and `Stream.changes`.
+2. A change re-reads only when its key starts with `web.`.
+3. Test first: an `@effect/vitest` test over a real kernel with the config plugin counts the calls the shell's three
+   followers make at start and after `config.set other.key` (today 6 reads and 3 streams; after: 1 and 1, and 0 re-reads
+   for the unrelated key).
+
+### L3 — Coalesce identical queries in flight in the transport client
+
+Files: `packages/transport/src/client.ts`, `packages/transport/test/client-coalesce.test.ts`.
+
+1. `invoke` of a `kind: 'query'` operation with the same operation id, the same encoded input and no `pin` or
+   `correlationId` joins the call already in flight (a `Map<string, Deferred>` cleared on completion). Commands and
+   streams are untouched.
+2. Test first: two concurrent `invoke(projectsList, {})` against a real `server` send one `Invoke` frame (count frames
+   on the server side) and both get the result; a failure reaches both; a command is never coalesced.
+3. The client is in the entry chunk: measure; the change must fit under 58 200 or move a byte elsewhere.
+
+### L4 — One inbox follower per page
+
+Files: `plugins/inbox/src/ui/bell.ts`, `notifications.ts`, `row-badge.ts`, new `plugins/inbox/src/ui/inbox-feed.ts`.
+
+1. One `inbox.watch {}` and one `inbox.counts` shared by the three islands; the per-thread badge filters that feed
+   instead of opening `inbox.watch {thread}` per row.
+2. Test first: mount the bell and two row badges on a real kernel; count `inbox.watch` subscriptions (today 3+, after 1).
+
+### L5 — One thread feed for the thread's views
+
+Files: `shell/thread/thread-view-part.ts`, `views/live-work-component.ts`, `views/thread-context-component.ts`,
+`views/meter-line-component.ts`.
+
+1. The thread view keeps the one `agent.events {threadId}` and `messages.watch {tail: 80}` it opens and hands the
+   lazy children a scoped feed (a `PubSub` per thread in the panel's scope) instead of each child subscribing.
+2. Test first: open a thread in `shell-root.effect.test.ts`'s harness and count `agent.events` and `messages.watch`
+   per thread (today 4 and 5; after 1 and 1).
+
+### L6 — Keep status chips mounted; defer slow reads to idle
+
+Files: the region that remounts (find first: `shell/regions.ts` / `shell/chrome-parts.ts`),
+`plugins/plugin-manager/src/ui/update-chip.ts`, `plugins/server-clients` chip.
+
+1. Find why opening a thread remounts the status bar's islands (finding 12) and key them by slot item, not by tab.
+2. `installation.updates` and `processes.count` start after the first frame and the first `threads.list` answer
+   (`requestIdleCallback` behind a page-level `idle` signal), not at mount.
+3. `server.clients` pauses while `document.visibilityState === 'hidden'`.
+4. Test first: opening a thread issues no `installation.updates` (count calls in the shell-root harness).
+
+### L7 — Prefetch on intent (Linear-style)
+
+Files: `views/thread-list-component.ts` (row pointer-enter / focus), `shell/chrome-parts.ts` (Settings button),
+`packages/web-plugin/src/chunk-load.ts`.
+
+1. Pointer-enter or focus on a thread row for 80 ms starts the thread panel's lazy imports (timeline, composer,
+   header) and `threads.get`; the Settings button does the same for the Settings chunks. Idle after boot prefetches the
+   timeline chunk once.
+2. Test first: `bundle-budget.test.ts`-style build plus a browser test (`MAOCODE_SCREENSHOTS=1`) that hovers a row,
+   then clicks, and asserts no script request after the click.
+
+### L8 — Fewer, larger lazy chunks
+
+Files: `apps/web/src/vite-config.ts` only.
+
+1. Measure Rolldown's `codeSplitting.minSize` (and a `minShareCount` group for tiny shared modules) against request
+   count and bytes; keep a value only when the initial budget holds and the 5 s request count drops.
+2. Proof: bundle-size table plus the probe's request count.
+
+### L9 — Keep the probe: `bench/web-boot`
+
+Files: new `bench/web-boot/` (README, script).
+
+1. The Playwright probe used for this plan, against a scratch instance's built page: requests, calls per operation,
+   duplicates, time to first `threads.list` answer. Numbers go in the README, never in a test assertion.
+
+## Not slices
+
+1. Effect's `Schema.js` pulling crypto and net code (finding 3): upstream report to Effect.
+2. Rolldown not dropping unused `export * as` re-exports (finding 1): upstream report to Rolldown with the measured
+   repro; L1 is removed when it is fixed.
+3. `/catalog.json` fetched twice and `docklayout.set` on boot (findings 10, built page): small; fold into L6 if the same
+   files are open, else a follow-up.
+
+## Resume here
+
+L1 implemented in its own revision. Next: L2 and L3 (disjoint), then L4 and L5.
