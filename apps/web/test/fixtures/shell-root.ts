@@ -37,10 +37,26 @@ if (!('showPopover' in HTMLElement.prototype)) {
   })
 }
 
-/** A registry with the shell's own kinds and its islands' panel kinds, as the page's. */
+/**
+ * A registry with the shell's own kinds, its islands' panel kinds and the threads plugin's thread list (the sidebar a new
+ * device starts with, and the phone's landing), as the page's once the plugin's UI registered.
+ */
 export const shellRegistry = (): ShellRegistry => {
   const registry = createRegistry<ShellBodyRequirements>()
   ShellLayout.registerKinds(registry)
+  registry.registerKind({
+    id: 'threads',
+    title: 'Threads',
+    plugin: 'threads',
+    multiple: false,
+    body: () => import('@maocode/threads/ui/thread-list').then(module => module.default),
+  })
+  registry.registerSlotItem({
+    slot: 'shell.phone-landing',
+    id: 'threads:landing',
+    plugin: 'threads',
+    body: () => import('@maocode/threads/ui/thread-list-landing').then(module => module.default),
+  })
   return registry
 }
 

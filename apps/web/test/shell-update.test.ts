@@ -16,7 +16,7 @@ import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { ShellRead } from '../src/web/shell/shell-read.ts'
 import { makePlaceWriter } from '../src/web/shell/shell-subscriptions.ts'
 import { makeShellActions, makeShellUpdate, shellCommands } from '../src/web/shell/shell-update.ts'
-import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '../src/web/views/thread-list-component.ts'
+import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '@maocode/threads/ui/thread-list'
 // @vitest-environment happy-dom
 
 /**
@@ -284,13 +284,13 @@ describe('the thread list: a keystroke refines the entry it types into, a sort i
       list.send(ThreadListMessage.TypedQuery({ value: 'release notes' }))
       vi.advanceTimersByTime(400)
       list.resolve(SearchThreads, ThreadListMessage.FoundHits({ hits: [] }))
-      assert.include(search(), 'q=release+notes', 'the search is in the address bar')
+      assert.include(search(), 'p.threads.q=release+notes', 'the search is in the address bar')
       assert.strictEqual(entries(), mark, 'and typing added no entry')
 
       // A sort is a view of the list the person chose: `VISION.md` §10.22 promises sort and filter walk with Back and
       // Forward, and `url-restore.system.test.ts` drives that in a browser, so a sort toggle is one entry.
       list.send(ThreadListMessage.ChoseSort({ sort: 'title' }))
-      assert.include(search(), 'sort=title', 'the sort is in the address bar')
+      assert.include(search(), 'p.threads.sort=title', 'the sort is in the address bar')
       assert.strictEqual(entries(), mark + 1, 'and the sort is one entry')
     }),
   )

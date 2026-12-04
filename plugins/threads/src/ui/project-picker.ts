@@ -1,17 +1,17 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
-import { BrowsedFolder, KnownProject, projectsAdd, projectsBrowse, projectsList } from '@maocode/threads/projects'
-import { threadsGet } from '@maocode/threads/contracts'
+import { BrowsedFolder, KnownProject, projectsAdd, projectsBrowse, projectsList } from '../projects-contracts.ts'
+import { threadsGet } from '../contracts.ts'
 import { Effect, Schema, Stream } from 'effect'
-import { classes, phoneTargets, truncate } from '../design/common.ts'
-import { css } from '../design/css.ts'
+import { classes, phoneTargets, truncate } from '@maocode/web-plugin/design'
+import { css } from '@maocode/design/css'
 import { folderPicker } from '@maocode/web-plugin/folder-picker'
-import { describeError } from '../errors.ts'
+import { describeError } from '@maocode/web-plugin/errors'
 import { iconMasks } from '@maocode/web-plugin/icons'
-import { KernelClient } from '../kernel-client.ts'
+import { KernelClient } from '@maocode/web-plugin/client'
 import { HostCall } from '@maocode/web-plugin/host-call'
-import { buttonClasses } from '../ui/button-classes.ts'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
 
 /**
  * t3code's project picker, as a combobox over the server's folders: an empty search lists the recent projects, a typed
@@ -95,6 +95,9 @@ const nameOf = (path: string) =>
     .filter(segment => segment !== '')
     .at(-1) ?? path
 
+/** What `runtime.info` says of the server's own folder, the one field the picker reads. */
+const decodeInfo = Schema.decodeUnknownOption(Schema.Struct({ project: Schema.NullOr(Schema.String) }))
+
 /** The recent projects, the server's own folder and the home folder, read when the popup opens. */
 export class LoadProjects extends Command.Service<LoadProjects>()('project-picker/Load', {
   args: { host: Schema.String },
@@ -104,7 +107,6 @@ export class LoadProjects extends Command.Service<LoadProjects>()('project-picke
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      const decodeInfo = Schema.decodeUnknownOption(Schema.Struct({ project: Schema.NullOr(Schema.String) }))
       return ({ host }) =>
         Effect.gen(function* () {
           const listed = yield* HostCall.typed(client, host, projectsList, {}).pipe(Effect.orElseSucceed(() => ({ projects: [] })))

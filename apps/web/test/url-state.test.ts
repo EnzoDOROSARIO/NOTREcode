@@ -1,7 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { PluginUrl } from '@maocode/web-plugin'
 import { Effect, Option, Schema, Stream } from 'effect'
-import { UrlSearch, type Timers } from '../src/web/url-search.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 
 const stateOf = (overrides: Partial<typeof PageUrl.initial>) => ({ ...PageUrl.initial, ...overrides })
@@ -12,38 +11,7 @@ const patchOf = (state: typeof PageUrl.initial) => ({
   panel: state.panel === '' ? null : state.panel,
   view: state.view === '' ? null : state.view,
   settings: state.settings === '' ? null : state.settings,
-  q: state.q === '' ? null : state.q,
-  sort: state.sort === PageUrl.initial.sort ? null : state.sort,
-  filter: state.filter === PageUrl.initial.filter ? null : state.filter,
 })
-
-/** A clock a test advances by hand: the debounce's timer is the only thing that waits. */
-const fakeTimers = () => {
-  const pending = new Map<number, { readonly at: number; readonly run: () => void }>()
-  let at = 0
-  let seq = 0
-  const timers: Timers<number> = {
-    set: (millis, run) => {
-      seq += 1
-      pending.set(seq, { at: at + millis, run })
-      return seq
-    },
-    clear: handle => {
-      pending.delete(handle)
-    },
-  }
-  return {
-    timers,
-    advance: (millis: number) => {
-      at += millis
-      for (const [id, entry] of [...pending].sort((left, right) => left[1].at - right[1].at)) {
-        if (entry.at > at) continue
-        pending.delete(id)
-        entry.run()
-      }
-    },
-  }
-}
 
 describe('PageUrl.changes', () => {
   it.effect('offers no Back and Forward signal where there is no history to walk', () =>
@@ -57,7 +25,7 @@ describe('the typed URL state', () => {
   it('decodes every parameter it owns, and the new-thread page from an empty search', () => {
     assert.deepStrictEqual(PageUrl.decode(''), PageUrl.initial)
     assert.deepStrictEqual(
-      PageUrl.decode('?thread=t1&panel=p2&view=usage&settings=island:health&discover=goals&pluginsQ=git&plugin=goals&q=release+notes'),
+      PageUrl.decode('?thread=t1&panel=p2&view=usage&settings=island:health&discover=goals&pluginsQ=git&plugin=goals'),
       // Spelled from the defaults, so a new parameter states its own case here instead of failing this one.
       {
         ...PageUrl.initial,
@@ -68,23 +36,17 @@ describe('the typed URL state', () => {
         discover: 'goals',
         pluginsQ: 'git',
         plugin: 'goals',
-        q: 'release notes',
       },
     )
-    assert.deepStrictEqual(PageUrl.decode('?sort=oldest&filter=archived'), {
-      ...PageUrl.initial,
-      sort: 'oldest',
-      filter: 'archived',
-    })
   })
 
   it('falls back to the default for a value it cannot decode, instead of refusing the link', () => {
-    assert.deepStrictEqual(PageUrl.decode('?sort=bogus&filter=&settings=NOT%20A%20SECTION'), PageUrl.initial)
+    assert.deepStrictEqual(PageUrl.decode('?settingsIn=bogus&settings=NOT%20A%20SECTION'), PageUrl.initial)
   })
 
   it('writes what differs from the default, over a search it does not own', () => {
-    const state = stateOf({ thread: 't1', q: 'hello world', filter: 'unread' })
-    assert.strictEqual(PageUrl.patch('?as=alex&relay=1', patchOf(state)), '?as=alex&relay=1&thread=t1&q=hello+world&filter=unread')
+    const state = stateOf({ thread: 't1', view: 'usage' })
+    assert.strictEqual(PageUrl.patch('?as=alex&relay=1', patchOf(state)), '?as=alex&relay=1&thread=t1&view=usage')
     assert.strictEqual(PageUrl.patch('?as=alex', patchOf(PageUrl.initial)), '?as=alex', 'a default state writes nothing and drops nothing')
   })
 
@@ -94,18 +56,15 @@ describe('the typed URL state', () => {
       panel: 'p4',
       view: 'settings',
       settings: 'plugin:usage',
-      q: 'x',
-      sort: 'title',
-      filter: 'unread',
     })
     assert.deepStrictEqual(PageUrl.decode(PageUrl.patch('', patchOf(state))), state)
   })
 
   it('patches one parameter without dropping the others or reordering them', () => {
     assert.strictEqual(PageUrl.patch('?as=alex&thread=t1', { thread: 't2', panel: 'p1' }), '?as=alex&thread=t2&panel=p1')
-    assert.strictEqual(PageUrl.patch('?as=alex&thread=t1&q=notes', { thread: null, q: null }), '?as=alex')
-    assert.strictEqual(PageUrl.patch('', { q: 'release notes' }), '?q=release+notes')
-    assert.strictEqual(PageUrl.patch('?q=x', { q: 'x' }), '?q=x', 'an unchanged patch keeps the URL it was given')
+    assert.strictEqual(PageUrl.patch('?as=alex&thread=t1&view=usage', { thread: null, view: null }), '?as=alex')
+    assert.strictEqual(PageUrl.patch('', { configQ: 'release notes' }), '?configQ=release+notes')
+    assert.strictEqual(PageUrl.patch('?view=x', { view: 'x' }), '?view=x', 'an unchanged patch keeps the URL it was given')
   })
 
   it('spells every default as an absent parameter', () => {
@@ -117,34 +76,7 @@ describe('the typed URL state', () => {
 
   it('does nothing without an address bar, so a test or a replay page can call it', () => {
     assert.deepStrictEqual(PageUrl.read(), PageUrl.initial)
-    PageUrl.write({ q: null })
-  })
-})
-
-describe('the debounced search writer', () => {
-  it('runs once with the last value, after the typing stops', () => {
-    const clock = fakeTimers()
-    const written: string[] = []
-    const search = UrlSearch.debounced(300, (value: string) => written.push(value), clock.timers)
-    search.schedule('a')
-    clock.advance(100)
-    search.schedule('ab')
-    clock.advance(100)
-    search.schedule('abc')
-    clock.advance(299)
-    assert.deepStrictEqual(written, [])
-    clock.advance(1)
-    assert.deepStrictEqual(written, ['abc'])
-  })
-
-  it('cancels the run it replaced, so a closed list writes nothing', () => {
-    const clock = fakeTimers()
-    const written: string[] = []
-    const search = UrlSearch.debounced(300, (value: string) => written.push(value), clock.timers)
-    search.schedule('a')
-    search.cancel()
-    clock.advance(400)
-    assert.deepStrictEqual(written, [])
+    PageUrl.write({ view: null })
   })
 })
 

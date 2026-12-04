@@ -19,15 +19,6 @@ export const PluginsMessage = UiSchema.TaggedEnum({ Install: {} })
 /** An island asks the shell to open the panel it names. */
 export const IslandHostMessage = UiSchema.TaggedEnum({ OpenPanel: { kind: Schema.String, params: Params }, Loaded: {} })
 export type IslandHostMessage = typeof IslandHostMessage.Type
-export const ThreadListMessage = UiSchema.TaggedEnum({
-  /** `newTab`: open beside the current thread (middle click, Ctrl/⌘+Enter) instead of in its panel. */
-  Selected: { threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean },
-  StartedNew: {},
-  /** A project's `+`: a new thread in that folder (`page.thread.new { project }`). */
-  StartedIn: { project: Schema.String },
-  Archived: { threadId: Schema.String },
-})
-export type ThreadListMessage = typeof ThreadListMessage.Type
 
 /** The Settings dialog: whether it is open; its id is the dialog element's. */
 export const SettingsDialogModel = Schema.Struct({ id: Schema.String, isOpen: Schema.Boolean })

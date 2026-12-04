@@ -190,6 +190,8 @@ const sourceDirectories: ReadonlyArray<string> = [
   '../../plugins/side-chat/src/ui',
   '../../plugins/skills/src/ui',
   '../../plugins/team/src/ui',
+  // The thread list (PP8 stage a).
+  '../../plugins/threads/src/ui',
   '../../plugins/tools-core/src/ui',
   '../../plugins/triggers/src/ui',
 ]
@@ -313,8 +315,8 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   { file: 'src/web/views/plugins-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
   // The phone sheets sit off the dock's own inset: an 8 px gutter each side.
   // A thread row is a 44 px floor with the archive affordance inside it, so its text pad is asymmetric.
-  { file: 'src/web/views/thread-list-component.ts', recipe: 'styles.hitSelect', property: 'paddingBlock', value: '7px', count: 1 },
-  { file: 'src/web/views/thread-list-component.ts', recipe: 'styles.hitSelect', property: 'paddingRight', value: '44px', count: 1 },
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.hitSelect', property: 'paddingBlock', value: '7px', count: 1 },
+  { file: '../../plugins/threads/src/ui/thread-list.ts', recipe: 'styles.hitSelect', property: 'paddingRight', value: '44px', count: 1 },
   // The tool body's rail: 3 px of hairline offset beside the 8 px indent.
   { file: 'src/web/views/timeline-component.ts', recipe: 'styles.toolBody', property: 'marginLeft', value: '3px', count: 1 },
   // The wake menu is anchored under a 48 px header and hangs over the phone sheet's gutter.

@@ -45,15 +45,12 @@ const conform = (page: Page) =>
         .filter(child => !child.hasAttribute('data-wb-root'))
         .map(child => child.hasAttribute('data-ui-region')),
       items: [...document.querySelectorAll('[data-ui-region] > *')].every(item => item.hasAttribute('data-ui-item')),
-      threads: [...document.querySelectorAll('[data-ui-region="shell.threads"] > [data-ui-item]')].map(item => item.getAttribute('data-ui-item')),
     }))
     assert.isAbove(state.drawn.length, 0, 'the page draws its regions')
     for (const name of state.drawn) assert.include(regions, name, `${String(name)} is a region the shell names`)
     assert.isTrue(state.app.every(Boolean), 'every child of the app is a region')
     assert.isTrue(state.main.every(Boolean), 'every child of the work area is a region')
     assert.isTrue(state.items, 'every child of a region is an item')
-    // A phone draws the threads panel only when its layout holds one; a wide page always does.
-    if (state.drawn.includes('shell.threads')) assert.deepStrictEqual(state.threads, ['core:thread-list', 'core:sidebar-sections'])
   })
 
 describe('the shell’s regions on the real page', () => {
@@ -91,7 +88,7 @@ describe('the shell’s regions on the real page', () => {
                 locator: page.locator('[data-ui-region="shell.overlays"]'),
                 state: 'attached',
               })
-            else yield* waitStep({ page, step: 'the thread list drew', locator: page.locator('[data-ui-region="shell.threads"] #thread-list-island') })
+            else yield* waitStep({ page, step: 'the thread list drew', locator: page.locator('#thread-list-island[data-threads-panel]') })
             // The first-run card is a lazy body: wait for the line its accounts read settles on before shooting.
             yield* seeText(page, '#onboarding', 'No AI account yet')
             yield* conform(page)

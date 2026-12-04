@@ -4,7 +4,7 @@ import { Story } from '@effect/ui/testing'
 import { Effect, type Scope } from 'effect'
 import { bootModel } from './fixtures/shell-root.ts'
 import { PageUrl } from '../src/web/url-state.ts'
-import { LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDeps } from '../src/web/views/thread-list-component.ts'
+import { ListUrl, LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDeps } from '@maocode/threads/ui/thread-list'
 import { BacklogMessage, BacklogNoDeps, LoadBoard, urlFilter } from '@maocode/backlog/ui/board'
 import { LoadUsage, UsageMessage, UsageNoDeps } from '@maocode/observability/ui/usage'
 import { SettingsSectionsMessage, type SettingsSectionsModel, SettingsSectionsPart } from '../src/web/shell/settings-sections-part.ts'
@@ -82,7 +82,8 @@ const threadList = (): Surface => {
   let chosen = () => ''
   return {
     surface: 'the thread list',
-    key: 'filter',
+    // The threads plugin's list keeps its preset in its own parameter (`PluginUrl`, `p.threads.filter`).
+    key: 'p.threads.filter',
     pick: 'unread',
     placement: { _tag: 'page' },
     open: () =>
@@ -95,7 +96,7 @@ const threadList = (): Surface => {
           list = list.send(ThreadListMessage.ChoseFilter({ filter: 'unread' }))
         }
         readUrl = () => {
-          list = list.send(ThreadListMessage.UrlState(PageUrl.read()))
+          list = list.send(ThreadListMessage.UrlState(ListUrl.read()))
         }
         chosen = () => (list.model.filter === 'all' ? '' : list.model.filter)
       }),

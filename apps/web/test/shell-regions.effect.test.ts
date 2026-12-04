@@ -38,8 +38,8 @@ const regions = {
   'shell.empty-main': ['core:new-thread'],
   'shell.rail-foot': ['core:install', 'core:theme', 'core:settings', 'core:connection'],
   'shell.phone-lead': ['core:drawer-button'],
-  'shell.threads': ['core:thread-list', 'core:sidebar-sections'],
-  'shell.phone-landing': ['core:thread-list'],
+  // The threads plugin's list is the landing's one item (its `ui-metadata.ts`); the shell has none of its own there.
+  'shell.phone-landing': [],
   'shell.overlays': ['core:settings', 'core:palette', 'core:shortcuts', 'core:tab-menu', 'core:dialog', 'core:tips'],
   'shell.statusbar': ['core:status-row'],
 } as const
@@ -102,7 +102,6 @@ describe('the shell’s regions as slots', () => {
       yield* appeared(page.element, '#thread-title')
       assert.isAtLeast(page.element.querySelectorAll('[data-ui-region]').length, 1, 'the shell draws its regions through slots')
       conform(page.element)
-      assert.deepStrictEqual(items(page.element, 'shell.threads'), regions['shell.threads'])
       assert.deepStrictEqual(items(page.element, 'shell.notices'), regions['shell.notices'])
       assert.deepStrictEqual(items(page.element, 'shell.rail-foot'), regions['shell.rail-foot'])
       assert.deepStrictEqual(items(page.element, 'shell.overlays'), regions['shell.overlays'])
@@ -262,10 +261,10 @@ describe('the shell’s regions as slots', () => {
 
       yield* appeared(page.element, '[data-ui-region="shell.drawer"] [data-ui-item="core:drawer"] #sidebar')
       yield* appeared(page.element, '[data-ui-region="shell.scrim"] [data-ui-item="core:scrim"]')
-      yield* appeared(page.element, '[data-ui-region="shell.phone-landing"] [data-ui-item="core:thread-list"] #thread-list-island')
+      yield* appeared(page.element, '[data-ui-region="shell.phone-landing"] [data-ui-item="threads:landing"] #thread-list-island')
       assert.deepStrictEqual(items(page.element, 'shell.drawer'), regions['shell.drawer'])
       assert.deepStrictEqual(items(page.element, 'shell.scrim'), regions['shell.scrim'])
-      assert.deepStrictEqual(items(page.element, 'shell.phone-landing'), regions['shell.phone-landing'])
+      assert.deepStrictEqual(items(page.element, 'shell.phone-landing'), ['threads:landing'])
       conform(page.element)
 
       // A panel with no header of its own gets the shell's way back to the drawer, through its slot.

@@ -1,0 +1,2747 @@
+import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
+import { askPerson } from '@maocode/web-plugin/ask-person'
+import { PageDialog } from '@maocode/web-plugin/dialog'
+import { Html, HtmlCommand } from '@effect/ui/html'
+import { Button, Combobox, Menu, MenuTrigger } from '@effect/ui-kit'
+import {
+  Thread,
+  ThreadSearchHit,
+  threadsArchive,
+  threadsFork,
+  threadsList,
+  threadsPurge,
+  threadsRename,
+  threadsSearch,
+  threadsUnarchive,
+  threadsWatch,
+} from '../contracts.ts'
+import { Clock, Duration, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
+import { classes, inlineError, phoneTargets, srOnly, truncate } from '@maocode/web-plugin/design'
+import { css } from '@maocode/design/css'
+import { shellChannel, ShellSnapshot } from '@maocode/web-plugin/shell-channel'
+import { pageSlots, pageTurns } from '@maocode/web-plugin/page-sources'
+import { registryVersions, slotItems } from '@maocode/web-plugin/slot-items'
+import { describeError } from '@maocode/web-plugin/errors'
+import { relativeTime } from '@maocode/web-plugin/relative-time'
+import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { iconMasks } from '@maocode/web-plugin/icons'
+import { KernelClient } from '@maocode/web-plugin/client'
+import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { toasts } from '@maocode/web-plugin/toast'
+import { copyText } from '@maocode/web-plugin/clipboard'
+import { ListUrl, ThreadSort, ThreadFilter, ThreadGroup, urlParams } from './list-url.ts'
+import { UrlSearch } from './search-writer.ts'
+import { viewer } from '@maocode/web-plugin/viewer'
+import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
+
+/** t3code's Add project: the folder picker over the server's folders (lazy: a list nobody adds to never loads it). */
+const ProjectPicker = Component.lazy('ProjectPicker', () => import('./project-picker.ts').then(module => module.ProjectPicker))
+
+/**
+ * The sidebar's thread list as an Effect UI component (`plans/30-effect-ui.md`, phase 3): one `threads.list` page, more
+ * on the bottom sentinel, a debounced search, project groups with row actions and the archive toast. A row a run is
+ * working on sorts first inside its project and wears its state (`running`, `waiting`) beside the title. The shell reads the
+ * thread it shows and the threads other panels hold open from its channel (`@maocode/web-plugin/shell-channel`), because a
+ * root's props are fixed at mount; everything else the list reads through kernel operations itself.
+ */
+
+/** One page of the sidebar: small enough to page, large enough that most lists never ask for a second. */
+const pageSize = 30
+
+/**
+ * A row's facts (`@maocode/threads/facts`), mirrored here so the model can hold them while the contract itself loads with
+ * the first read.
+ */
+const Facts = Schema.Struct({
+  thread: Schema.String,
+  unread: Schema.Boolean,
+  state: Schema.Literals(['idle', 'working', 'waiting', 'failed']),
+  activity: Schema.String,
+  notified: Schema.Number,
+  jobs: Schema.Number,
+  subagents: Schema.Number,
+  pinned: Schema.Boolean,
+  done: Schema.Boolean,
+  snoozedUntil: Schema.NullOr(Schema.Number),
+  parent: Schema.NullOr(Schema.String),
+  empty: Schema.Boolean,
+  host: Schema.String,
+})
+type Facts = typeof Facts.Type
+
+/** The list's counts (`@maocode/threads/facts`, `threads.counts`), mirrored like the facts. */
+const Counts = Schema.Struct({
+  all: Schema.Number,
+  archived: Schema.Number,
+  pinned: Schema.Number,
+  done: Schema.Number,
+  unread: Schema.Number,
+  working: Schema.Number,
+})
+type Counts = typeof Counts.Type
+
+/** Every thread's counts, read again when the project, the page or a turn changes (`[project, version]`). */
+const readCounts = (input: readonly [string, string]) =>
+  Stream.fromEffect(
+    Effect.gen(function* () {
+      const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
+      const counts = yield* KernelClient.use(client => client.invoke(contracts.threadsCounts, input[0] === '' ? {} : { project: serverProject(input[0]) }))
+      return ThreadListMessage.LoadedCounts({ counts })
+      // A server that cannot count draws the presets without counts, never a count of zero it did not read.
+    }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedCounts({ counts: null })))),
+  )
+
+/**
+ * The folders threads run in (`projects.list`), read again after a project is added or removed (`version`). A
+ * subscription, like the counts: a read nobody asked a person for, so a scene that never adds a project never answers it.
+ */
+const readKnownProjects = (_version: number) =>
+  Stream.fromEffect(
+    Effect.gen(function* () {
+      const contracts = yield* Effect.promise(() => import('../projects-contracts.ts'))
+      const result = yield* KernelClient.use(client => client.invoke(contracts.projectsList, {}))
+      return ThreadListMessage.ReceivedKnownProjects({ paths: result.projects.map(project => project.path) })
+    }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.ReceivedKnownProjects({ paths: [] })))),
+  )
+
+/**
+ * The facts of the rows on the page, read again when the page or a turn changes (`version`). A subscription rather than
+ * a Command: a read the page did not ask a person for, so a scene that resolves pages never has to answer it.
+ */
+const readFacts = (input: readonly [string, number]) =>
+  Stream.fromEffect(
+    Effect.gen(function* () {
+      if (input[0] === '') return ThreadListMessage.LoadedFacts({ facts: [] })
+      const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
+      const found = yield* KernelClient.use(client => client.invoke(contracts.threadsFacts, { threads: input[0].split(',') }))
+      return ThreadListMessage.LoadedFacts({ facts: found.facts })
+    }).pipe(Effect.catch(() => Effect.succeed(ThreadListMessage.LoadedFacts({ facts: [] })))),
+  )
+
+/** What a row can be doing right now: a turn works on it, or a turn parked on an approval waits for the person. */
+const ThreadRunState = Schema.Literals(['running', 'waiting'])
+type ThreadRunState = typeof ThreadRunState.Type
+
+/** One thread a run is working on, as the rows read it: the chip beside the title and the place in the list. */
+const ThreadActivity = Schema.Struct({ threadId: Schema.String, state: ThreadRunState })
+type ThreadActivity = typeof ThreadActivity.Type
+
+const searchWriter = UrlSearch.debouncedSearch()
+
+export const ThreadListMessage = UiSchema.TaggedEnum({
+  /** The shell's facts, from its channel: which row is current, which threads another panel already shows. */
+  ReceivedShell: { snapshot: ShellSnapshot },
+  Selected: { threadId: Schema.String, title: Schema.String, newTab: Schema.Boolean },
+  /** A row pressed with a mouse or pen: the layout drags it once it moves past the tab threshold, a click stays a click. */
+  PressedRow: { threadId: Schema.String, title: Schema.String, x: Schema.Number, y: Schema.Number },
+  StartedNew: {},
+  /** A project's `+`: a new thread that runs in that folder. */
+  StartedIn: { project: Schema.String },
+  /** `projects.list` answered: the folders threads run in, newest use first. */
+  ReceivedKnownProjects: { paths: Schema.Array(Schema.String) },
+  /** The Add project picker added a folder (`projects.add`). */
+  AddedProject: { path: Schema.String },
+  /** A project's Remove from the list: its threads stay (`projects.remove`). */
+  RemovedProject: { project: Schema.String },
+  ProjectRemoved: { project: Schema.String, error: Schema.String },
+  ReceivedPage: { threads: Schema.Array(Thread), next: Schema.NullOr(Schema.String), append: Schema.Boolean },
+  TypedQuery: { value: Schema.String },
+  ClearedQuery: {},
+  UrlState: { q: Schema.String, sort: ThreadSort, filter: ThreadFilter, group: ThreadGroup, project: Schema.String },
+  ChoseGroup: { group: ThreadGroup },
+  /** The filters popover opened or closed; Reset puts the presets, the order and the grouping back to the defaults. */
+  ToggledFilters: { open: Schema.Boolean },
+  /** A row's \"N subagents ⌄\" opened or closed the threads it delegated to, drawn under it. */
+  ToggledChildren: { threadId: Schema.String },
+  /** A group's Archive all (orphaned subagents, empty drafts): the batch archive, with its Undo. */
+  ArchiveGroup: { threadIds: Schema.Array(Schema.String) },
+  ResetList: {},
+  /** `threads.counts` answered: every thread's count per preset and section, not only the loaded page's. */
+  LoadedCounts: { counts: Schema.NullOr(Counts) },
+  /** DSH's project picker: open or close it, type in its search, pick a project (`''` for every project). */
+  ToggledProjectMenu: { open: Schema.Boolean },
+  TypedProjectQuery: { value: Schema.String },
+  ChoseProject: { project: Schema.String },
+  /** The row menu's marks (DSH's Pin, Done, Snooze, Mark unread): the reader's own, through `threads.mark`. */
+  MarkThread: { threadId: Schema.String, mark: Schema.Literals(['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread']) },
+  Marked: { threadId: Schema.String },
+  CopyLink: { threadId: Schema.String },
+  CopiedLink: { copied: Schema.Boolean },
+  /** `threads.facts` answered for the rows on the page: their state, activity, notices, jobs, subagents and marks. */
+  LoadedFacts: { facts: Schema.Array(Facts) },
+  ChoseSort: { sort: ThreadSort },
+  ChoseFilter: { filter: ThreadFilter },
+  FoundHits: { hits: Schema.Array(ThreadSearchHit) },
+  SearchFailed: { message: Schema.String },
+  ReachedEnd: {},
+  Ticked: { now: Schema.Number },
+  /** One step of a turn, from `agent.events`: it moves that row's chip and place, and the page when it ended. */
+  TurnProgress: { step: Schema.Struct({ threadId: Schema.String, state: Schema.NullOr(ThreadRunState), refresh: Schema.Boolean }) },
+  /** The page registry changed: a plugin's row badge arrived or left. */
+  RegistryChanged: { version: Schema.Number },
+  ArchiveThread: { threadId: Schema.String },
+  Archived: { threadId: Schema.String },
+  UndoArchive: { threadId: Schema.String },
+  /** Restore, from an archived row's menu: the same `threads.unarchive` the toast's Undo runs. */
+  RestoreThread: { threadId: Schema.String },
+  Unarchived: { threadId: Schema.String },
+  /** Purge, from the same menu: the page dialog asks first (`AskPurge`), then what `threads.purge` said. */
+  BeganPurge: { threadId: Schema.String, title: Schema.String },
+  CancelledPurge: { threadId: Schema.String },
+  ConfirmedPurge: { threadId: Schema.String },
+  Purged: { threadId: Schema.String, purged: Schema.Boolean, reason: Schema.String },
+  /** Selection mode and the rows it holds: component-local presentation, never in the URL or on disk. */
+  ToggledSelecting: {},
+  ToggledSelection: { threadId: Schema.String },
+  ArchiveSelected: {},
+  ArchivedSelected: { archived: Schema.Array(Schema.String), refusedThreadId: Schema.NullOr(Schema.String), refusedReason: Schema.String },
+  UndoSelected: {},
+  UndoneSelected: { restored: Schema.Array(Schema.String), refusedThreadId: Schema.NullOr(Schema.String), refusedReason: Schema.String },
+  DismissedBatch: {},
+  Refresh: {},
+  Failed: { message: Schema.String },
+  ToggledRowMenu: { threadId: Schema.String },
+  ClosedRowMenu: {},
+  /** The row menu's Snooze › or More › submenu opened, or closed. */
+  OpenedSubmenu: { submenu: Schema.Literals(['snooze', 'more']) },
+  ClosedSubmenu: {},
+  BeganRename: { threadId: Schema.String, title: Schema.String },
+  TypedRename: { value: Schema.String },
+  CommittedRename: { threadId: Schema.String },
+  CancelledRename: {},
+  Renamed: { threadId: Schema.String, title: Schema.String },
+  ForkThread: { threadId: Schema.String },
+  Forked: { threadId: Schema.String, title: Schema.String },
+  Toasted: { message: Schema.String },
+  ToastExpired: { id: Schema.Int },
+  DismissedToast: {},
+  ToggledProject: { project: Schema.String },
+})
+export type ThreadListMessage = typeof ThreadListMessage.Type
+
+/**
+ * A row picked: `page.thread.open` shows it in the focused thread tab, or in a new tab beside it with `newTab` (middle
+ * click, Ctrl/⌘+Enter), as the palette's thread rows do.
+ */
+const opened = (input: { readonly threadId: string; readonly title: string; readonly newTab: boolean }) =>
+  IslandEvents.RunCommand({
+    command: 'thread.open',
+    input: input.newTab ? { threadId: input.threadId, title: input.title, newTab: true } : { threadId: input.threadId, title: input.title },
+  })
+
+/** The activity list with one thread's state set, or dropped when the turn ended. */
+const withRunState = (activity: ReadonlyArray<ThreadActivity>, threadId: string, state: ThreadRunState | null): ReadonlyArray<ThreadActivity> => {
+  const rest = activity.filter(entry => entry.threadId !== threadId)
+  return state === null ? rest : [...rest, { threadId, state }]
+}
+
+/**
+ * Where a row goes in its project: the rows a run works on first, running before waiting, then the order the sort asked
+ * for. `Array.prototype.sort` is stable, so the sort's own order survives inside each group of three.
+ */
+const activeFirst = (threads: ReadonlyArray<Thread>, activity: ReadonlyArray<ThreadActivity>): ReadonlyArray<Thread> => {
+  const rank = (thread: Thread): number => {
+    const state = activity.find(entry => entry.threadId === thread.id)?.state
+    return state === 'running' ? 0 : state === 'waiting' ? 1 : 2
+  }
+  return [...threads].sort((left, right) => rank(left) - rank(right))
+}
+
+/** One `threads.list` input as this list builds it: a page size, and only the fields that apply. */
+interface ListInput {
+  readonly limit: number
+  cursor?: string
+  includeArchived?: boolean
+  project?: string
+}
+
+/**
+ * One `threads.list` input: the page size, the cursor when there is one, and `includeArchived` only for the Archived
+ * view. Built field by field so an absent field stays absent instead of arriving as an explicit `undefined`.
+ */
+const listInput = (options: {
+  readonly cursor?: string | undefined
+  readonly includeArchived?: boolean | undefined
+  readonly project?: string | undefined
+}): ListInput => {
+  const input: ListInput = { limit: pageSize }
+  if (options.cursor !== undefined) input.cursor = options.cursor
+  if (options.includeArchived === true) input.includeArchived = true
+  // `''` is the threads with no project (the picker's No project), so only an absent project is left out.
+  if (options.project !== undefined) input.project = options.project
+  return input
+}
+
+export class LoadThreadsPage extends Command.Service<LoadThreadsPage>()('thread-list-island/LoadThreadsPage', {
+  args: {
+    cursor: Schema.optionalKey(Schema.String),
+    append: Schema.Boolean,
+    /** The Archived view is the only one that asks for them: `threads.list` hides archived threads by default. */
+    includeArchived: Schema.optionalKey(Schema.Boolean),
+    /** The project picker's choice: `threads.list` reads that project's threads only. */
+    project: Schema.optionalKey(Schema.String),
+  },
+  success: ThreadListMessage,
+  // The latest read answers: a page asked for before an archive must not land after it and draw the archived row again.
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({
+        cursor,
+        append,
+        includeArchived,
+        project,
+      }: {
+        readonly cursor?: string
+        readonly append: boolean
+        readonly includeArchived?: boolean
+        readonly project?: string
+      }) =>
+        client.invoke(threadsList, listInput({ cursor, includeArchived, project })).pipe(
+          Effect.map(page => ThreadListMessage.ReceivedPage({ threads: page.threads, next: page.next, append })),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/**
+ * The page read a filter draws: the Archived view asks `threads.list` for archived threads, every other view asks for
+ * the plain page. Returning the same args an unfiltered reload always sent keeps the rest of the list unchanged.
+ */
+/** The picker's \"No project\" (`?project=none`, never a path): `threads.list` reads `''` as the threads with none. */
+const noProject = 'none'
+/** The picker's "All projects" item: a combobox value is never `''`, which it reads as no value at all. */
+const allProjects = 'all'
+const serverProject = (project: string) => (project === noProject ? '' : project)
+
+/** `LoadThreadsPage`'s args, built field by field so an absent field stays absent. */
+interface PageRequest {
+  readonly append: boolean
+  cursor?: string
+  includeArchived?: boolean
+  project?: string
+}
+
+const pageRequest = (filter: ThreadFilter, project = '') => {
+  const request: PageRequest = { append: false }
+  if (filter === 'archived') request.includeArchived = true
+  if (project !== '') request.project = serverProject(project)
+  return request
+}
+
+/** The next page's request: the cursor, and the archived threads only in the view that draws them. */
+const moreRequest = (filter: ThreadFilter, cursor: string, project = '') => {
+  const request: PageRequest = { cursor, append: true }
+  if (filter === 'archived') request.includeArchived = true
+  if (project !== '') request.project = serverProject(project)
+  return request
+}
+
+/** Whether two filters draw from different pages: only the Archived view asks `threads.list` for archived threads. */
+const crossesArchive = (from: ThreadFilter, to: ThreadFilter): boolean => (from === 'archived') !== (to === 'archived')
+
+/** Typing restarts the run, so the delay debounces: only the query that rests for 150 ms reaches the kernel. */
+export class SearchThreads extends Command.Service<SearchThreads>()('thread-list-island/SearchThreads', {
+  args: { query: Schema.String },
+  success: ThreadListMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ query }: { readonly query: string }) =>
+        Effect.sleep(Duration.millis(150)).pipe(
+          Effect.andThen(client.invoke(threadsSearch, { query, limit: 20 })),
+          Effect.map(result => ThreadListMessage.FoundHits({ hits: result.hits })),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.SearchFailed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+const RowMark = Schema.Literals(['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread'])
+type RowMark = typeof RowMark.Type
+
+/** What a row-menu mark sends to `threads.mark`; a snooze's time is read here, so the view stays pure. */
+const markInput = (mark: string, now: number) => {
+  if (mark === 'pin' || mark === 'unpin') return { pinned: mark === 'pin' }
+  if (mark === 'done' || mark === 'undone') return { done: mark === 'done' }
+  if (mark === 'snooze-hour') return { snoozedUntil: now + 3_600_000 }
+  if (mark === 'snooze-tomorrow') {
+    const tomorrow = new Date(now)
+    tomorrow.setDate(tomorrow.getDate() + 1)
+    tomorrow.setHours(9, 0, 0, 0)
+    return { snoozedUntil: tomorrow.getTime() }
+  }
+  if (mark === 'wake') return { snoozedUntil: null }
+  return { unread: true as const }
+}
+
+export class MarkThread extends Command.Service<MarkThread>()('thread-list-island/MarkThread', {
+  args: { threadId: Schema.String, mark: Schema.String },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId, mark }) =>
+        Effect.gen(function* () {
+          const contracts = yield* Effect.promise(() => import('../facts-contracts.ts'))
+          const now = yield* Clock.currentTimeMillis
+          yield* client.invoke(contracts.threadsMark, { thread: threadId, ...markInput(mark, now) })
+          return ThreadListMessage.Marked({ threadId })
+        }).pipe(Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: `Could not mark the thread: ${describeError(error)}` }))))
+    }),
+  )
+}
+
+/** Copy link: the thread's address on this page, onto the clipboard (DSH's Copy thread link). */
+export class CopyLink extends Command.Service<CopyLink>()('thread-list-island/CopyLink', { args: { threadId: Schema.String }, success: ThreadListMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ threadId }) =>
+      Effect.map(copyText(new URL(`/?view=thread&thread=${threadId}`, location.origin).toString()), copied => ThreadListMessage.CopiedLink({ copied })),
+    ),
+  )
+}
+
+class ArchiveThread extends Command.Service<ArchiveThread>()('thread-list-island/ArchiveThread', {
+  args: { threadId: Schema.String },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId }: { readonly threadId: string }) =>
+        client.invoke(threadsArchive, { thread: threadId }).pipe(
+          Effect.map(thread => ThreadListMessage.Archived({ threadId: thread.id })),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+export class UnarchiveThread extends Command.Service<UnarchiveThread>()('thread-list-island/UnarchiveThread', {
+  args: { threadId: Schema.String },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId }: { readonly threadId: string }) =>
+        client.invoke(threadsUnarchive, { thread: threadId }).pipe(
+          Effect.map(thread => ThreadListMessage.Unarchived({ threadId: thread.id })),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/**
+ * Asks the page dialog whether to purge the row: it names the row, says what goes with it and that there is no Undo,
+ * and only a person answers it. A dialog already open answers as the list's error, naming the one to settle first.
+ */
+class AskPurge extends Command.Service<AskPurge>()('thread-list-island/AskPurge', {
+  args: { threadId: Schema.String, title: Schema.String },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return ({ threadId, title }: { readonly threadId: string; readonly title: string }) =>
+        askPerson<typeof ThreadListMessage.Type>(dialogs, {
+          plugin: 'threads',
+          title: `Purge “${title}” for good?`,
+          body: 'Its messages, search entries and lineage links are deleted with it. There is no Undo: this cannot be undone.',
+          confirmLabel: 'Purge for good',
+          tone: 'danger',
+          yes: ThreadListMessage.ConfirmedPurge({ threadId }),
+          no: ThreadListMessage.CancelledPurge({ threadId }),
+          busy: message => ThreadListMessage.Failed({ message }),
+        })
+    }),
+  )
+}
+
+/**
+ * Deletes one archived thread for good, with what it holds: the existing `threads.purge` for that one id, with the
+ * `confirm: true` its contract demands. The answer is read as it is: a row the server skipped is never reported as
+ * purged.
+ */
+class PurgeThread extends Command.Service<PurgeThread>()('thread-list-island/PurgeThread', {
+  args: { threadId: Schema.String },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId }: { readonly threadId: string }) =>
+        client.invoke(threadsPurge, { threads: [threadId], confirm: true }).pipe(
+          Effect.map(result =>
+            ThreadListMessage.Purged({
+              threadId,
+              purged: result.purged.includes(threadId),
+              reason: result.skipped.find(skip => skip.thread === threadId)?.reason ?? '',
+            }),
+          ),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/**
+ * The most rows one batch takes: past this a selection is not a review any more, and an undo nobody reads is not an
+ * undo. The cap is presentation only, so it lives here rather than in `threads`.
+ */
+const maxSelected = 50
+
+/**
+ * Archives the rows a person picked: the existing `threads.archive`, one call per id and in the order the list drew
+ * them, and it stops at the first refusal. A batch that raced ahead would hide rows nobody watched succeed, which is
+ * the one thing an Undo for "the successful ones" cannot repair.
+ */
+export class ArchiveSelected extends Command.Service<ArchiveSelected>()('thread-list-island/ArchiveSelected', {
+  args: { threadIds: Schema.Array(Schema.String) },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadIds }: { readonly threadIds: ReadonlyArray<string> }) =>
+        Effect.gen(function* () {
+          const archived: Array<string> = []
+          let refused: { readonly threadId: string; readonly reason: string } | null = null
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one archive at a time and it stops at the first refusal: the later ids must not run after that
+          for (const threadId of threadIds) {
+            const answered = yield* client.invoke(threadsArchive, { thread: threadId }).pipe(Effect.result)
+            if (answered._tag === 'Success') archived.push(answered.success.id)
+            else {
+              refused = { threadId, reason: describeError(answered.failure) }
+              break
+            }
+          }
+          return ThreadListMessage.ArchivedSelected({
+            archived,
+            refusedThreadId: refused === null ? null : refused.threadId,
+            refusedReason: refused === null ? '' : refused.reason,
+          })
+        })
+    }),
+  )
+}
+
+/** Restores exactly the rows the batch archived: no other id, and no other privilege, reaches this list. */
+export class UndoSelected extends Command.Service<UndoSelected>()('thread-list-island/UndoSelected', {
+  args: { threadIds: Schema.Array(Schema.String) },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadIds }: { readonly threadIds: ReadonlyArray<string> }) =>
+        Effect.gen(function* () {
+          const restored: Array<string> = []
+          let refused: { readonly threadId: string; readonly reason: string } | null = null
+          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one restore at a time and it stops at the first refusal, so the notice names one row and keeps the rest
+          for (const threadId of threadIds) {
+            const answered = yield* client.invoke(threadsUnarchive, { thread: threadId }).pipe(Effect.result)
+            if (answered._tag === 'Success') restored.push(answered.success.id)
+            else {
+              refused = { threadId, reason: describeError(answered.failure) }
+              break
+            }
+          }
+          return ThreadListMessage.UndoneSelected({
+            restored,
+            refusedThreadId: refused === null ? null : refused.threadId,
+            refusedReason: refused === null ? '' : refused.reason,
+          })
+        })
+    }),
+  )
+}
+
+export class RemoveProject extends Command.Service<RemoveProject>()('thread-list-island/RemoveProject', {
+  args: { project: Schema.String },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ project }) =>
+        Effect.promise(() => import('../projects-contracts.ts')).pipe(
+          Effect.flatMap(contracts => client.invoke(contracts.projectsRemove, { path: project })),
+          Effect.map(() => ThreadListMessage.ProjectRemoved({ project, error: '' })),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.ProjectRemoved({ project, error: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+class RenameThread extends Command.Service<RenameThread>()('thread-list-island/RenameThread', {
+  args: { threadId: Schema.String, title: Schema.String },
+  success: ThreadListMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId, title }: { readonly threadId: string; readonly title: string }) =>
+        client.invoke(threadsRename, { thread: threadId, title }).pipe(
+          Effect.map(thread => ThreadListMessage.Renamed({ threadId: thread.id, title: thread.title })),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+class ForkThread extends Command.Service<ForkThread>()('thread-list-island/ForkThread', { args: { threadId: Schema.String }, success: ThreadListMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId }: { readonly threadId: string }) =>
+        client.invoke(threadsFork, { threadId }).pipe(
+          Effect.map(thread => ThreadListMessage.Forked({ threadId: thread.id, title: thread.title })),
+          Effect.catch(error => Effect.succeed(ThreadListMessage.Failed({ message: describeError(error) }))),
+        )
+    }),
+  )
+}
+
+/** The one toast leaves after five seconds; its id keeps an older timer from dismissing a newer toast. */
+export class ExpireToast extends Command.Service<ExpireToast>()('thread-list-island/ExpireToast', { args: { id: Schema.Int }, success: ThreadListMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ id }: { readonly id: number }) => Effect.sleep(Duration.millis(5000)).pipe(Effect.as(ThreadListMessage.ToastExpired({ id })))),
+  )
+}
+
+/** The row ages are drawn against a ticking clock, so the view stays pure. */
+export class ReadClock extends Command.Service<ReadClock>()('thread-list-island/ReadClock', { args: {}, success: ThreadListMessage }) {
+  static readonly layer = this.toLayer(Effect.succeed(() => Effect.map(Clock.currentTimeMillis, now => ThreadListMessage.Ticked({ now }))))
+}
+
+/** The sentinel after the last row: reaching it loads the next page with the cursor `threads.list` returned. */
+const ReachedEnd = Mount.makeStream('ThreadListReachedEnd', { args: {} }, (element: Element) =>
+  Stream.callback<void>(queue =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const observer = new IntersectionObserver(
+          entries => {
+            if (entries.some(entry => entry.isIntersecting)) Queue.offerUnsafe(queue, undefined)
+          },
+          { root: element.closest('.thread-list'), rootMargin: '200px' },
+        )
+        observer.observe(element)
+        return observer
+      }),
+      observer => Effect.sync(() => observer.disconnect()),
+    ),
+  ),
+)
+
+const withTitle = (threads: ReadonlyArray<Thread>, threadId: string, title: string): ReadonlyArray<Thread> =>
+  threads.map(thread => (thread.id === threadId ? { ...thread, title } : thread))
+
+const mergePage = (current: ReadonlyArray<Thread>, page: ReadonlyArray<Thread>): ReadonlyArray<Thread> => {
+  const known = new Set(current.map(thread => thread.id))
+  return [...current, ...page.filter(thread => !known.has(thread.id))]
+}
+
+/** What a batch picks from: the threads the filter draws, minus the project groups folded away. */
+interface RenderedList {
+  readonly threads: ReadonlyArray<Thread>
+  readonly filter: ThreadFilter
+  readonly facts: Readonly<Record<string, Facts>>
+  readonly collapsed: ReadonlyArray<string>
+}
+
+/** The threads the caller has not read to the end (`threads.facts`): what the Unread preset draws and counts. */
+const unreadOf = (facts: Readonly<Record<string, Facts>>) => Object.values(facts).flatMap(fact => (fact.unread ? [{ thread: fact.thread }] : []))
+
+/** The rows the list draws right now, in the order it draws them. A row it does not draw cannot be picked. */
+const renderedThreads = (model: RenderedList): ReadonlyArray<Thread> =>
+  ThreadRow.projectGroups(ThreadRow.drawnThreads(model.threads, model.filter, unreadOf(model.facts)), model.collapsed)
+    .filter(group => !group.collapsed)
+    .flatMap(group => group.threads)
+
+/** An archived row is read-only, so a batch never takes one: the Archived view offers no selection at all. */
+const selectableThreads = (model: RenderedList): ReadonlyArray<Thread> => renderedThreads(model).filter(thread => thread.archivedAt === null)
+
+/** The title the notice names a row by; the row is still drawn unless it was archived, so the id is the last resort. */
+const titleOf = (threads: ReadonlyArray<Thread>, threadId: string): string => threads.find(thread => thread.id === threadId)?.title ?? threadId
+
+/**
+ * What the batch notice says: how many rows changed, and the one that did not with the plain reason its operation
+ * gave. A failed Undo keeps the ids it could not restore, so the button stays and can be pressed again.
+ */
+const batchNoticeText = (input: {
+  readonly done: number
+  readonly total: number
+  readonly verb: 'archived' | 'restored'
+  readonly refusal: { readonly title: string; readonly reason: string } | null
+}): string => {
+  const counted = `${input.verb === 'archived' ? 'Archived' : 'Restored'} ${input.done === 1 ? '1 thread' : `${input.done} threads`}`
+  if (input.refusal === null) return `${counted}.`
+  if (input.done === 0)
+    return input.verb === 'archived'
+      ? `Could not archive “${input.refusal.title}”: ${input.refusal.reason}`
+      : `Could not restore “${input.refusal.title}”: ${input.refusal.reason}`
+  return `${counted} of ${input.total}. “${input.refusal.title}” could not be ${input.verb}: ${input.refusal.reason}`
+}
+
+/** The receipt a purge leaves: the row that went, and that it is not coming back. */
+const purgeToastText = (title: string): string => `Purged “${title}” for good.`
+
+/** Why a skipped purge deleted nothing: the row was restored since, or it is not there any more. */
+const purgeSkipText = (title: string, reason: string): string =>
+  reason === 'not-archived' ? `“${title}” was restored since, so nothing was deleted.` : `“${title}” is no longer there, so nothing was deleted.`
+
+const selectBase = {
+  display: 'flex',
+  flex: 1,
+  alignItems: 'center',
+  gap: 1,
+  minWidth: 0,
+  minHeight: '32px',
+  paddingInline: 1.25,
+  border: 0,
+  borderRadius: 'md',
+  backgroundColor: 'transparent',
+  color: 'inherit',
+  font: 'inherit',
+  fontSize: 'md',
+  textAlign: 'left',
+  cursor: 'pointer',
+  phone: { minHeight: '44px' },
+} as const
+
+const ageBase = {
+  color: 'fg-subtle',
+  fontSize: 'xs',
+  fontVariantNumeric: 'tabular-nums',
+  wide: { _groupHover: { visibility: 'hidden' }, _groupFocusWithin: { visibility: 'hidden' } },
+} as const
+
+const styles = {
+  /** The panel's body: the list fills it, the other plugins' sections sit under it. */
+  host: css.class({ display: 'flex', flex: 1, flexDirection: 'column', height: '100%', minHeight: 0, minWidth: 0 }),
+  sidebarSlot: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, paddingInline: 1, paddingBlock: 1 }),
+  list: css.class({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    flex: 1,
+    minHeight: 0,
+    overflowY: 'auto',
+    paddingTop: 0,
+    paddingInline: 1,
+    paddingBottom: 1,
+  }),
+  searchBox: css.class({ position: 'sticky', top: 0, zIndex: 2, flex: 'none', marginBottom: 1, color: 'fg-subtle' }),
+  searchIcon: css.class({ position: 'absolute', top: 0, bottom: 0, left: '10px', display: 'flex', alignItems: 'center', pointerEvents: 'none' }),
+  search: css.class({
+    boxSizing: 'border-box',
+    width: '100%',
+    height: '30px',
+    paddingBlock: 0,
+    paddingRight: 1.25,
+    paddingLeft: 4,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    // DSH's search: a bordered field on the sidebar, not a filled one.
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    appearance: 'none',
+    _placeholder: { color: 'fg-subtle' },
+    _focus: { borderColor: 'accent', backgroundColor: 'bg-raised' },
+    '&::-webkit-search-cancel-button': { appearance: 'none' },
+    phone: { height: '44px' },
+  }),
+  empty: css.class({ marginBlock: 1, marginInline: 1.25, color: 'fg-subtle', fontSize: 'sm' }),
+  phoneOnly: css.class({ display: 'none', phone: { display: 'block' } }),
+  newThread: css.class({ justifyContent: 'flex-start', width: '100%', marginBottom: 1, fontWeight: 'medium' }),
+  groups: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0, listStyle: 'none' }),
+  group: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0 }),
+  groupHeader: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    width: '100%',
+    minHeight: '24px',
+    paddingInline: 1.25,
+    paddingBlock: 0.25,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    font: 'inherit',
+    fontSize: 'xs',
+    fontWeight: 'medium',
+    textAlign: 'left',
+    cursor: 'pointer',
+    phone: { minHeight: '44px' },
+  }),
+  groupChevron: css.class({ flex: 'none', transitionProperty: 'transform', transitionDuration: 'fast', transitionTimingFunction: 'out' }),
+  groupChevronOpen: css.class({ transform: 'rotate(90deg)' }),
+  groupLabel: css.class({ flex: 1, minWidth: 0 }),
+  // A section's count in a pill, as DSH draws it.
+  groupCount: css.class({
+    flex: 'none',
+    minWidth: '18px',
+    paddingInline: 0.75,
+    borderRadius: 'full',
+    backgroundColor: 'bg-hover',
+    color: 'fg-muted',
+    textAlign: 'center',
+    fontVariantNumeric: 'tabular-nums',
+  }),
+  threads: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', margin: 0, padding: 0, listStyle: 'none' }),
+  row: css.class({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    borderRadius: 'md',
+    _hover: { '&:not([data-active="true"]):not([data-open="true"])': { backgroundColor: 'bg-hover' } },
+    '&:not([data-active="true"]):not([data-open="true"]):focus-within': { backgroundColor: 'bg-hover' },
+    // The open thread is outlined, not filled (DSH): its glyph and tint stay readable on it.
+    '&[data-active="true"]': { outlineWidth: '1px', outlineStyle: 'solid', outlineColor: 'border-strong', outlineOffset: '-1px' },
+  }),
+  rowMain: css.class({ display: 'flex', alignItems: 'center', minWidth: 0 }),
+  select: css.class(selectBase, { paddingBlock: 0.75, paddingRight: 0.5 }),
+  hitSelect: css.class(selectBase, {
+    flexDirection: 'column',
+    alignItems: 'flex-start',
+    gap: 'px',
+    overflow: 'hidden',
+    $raw: { paddingBlock: '7px', paddingRight: '44px' },
+  }),
+  title: css.class({ flex: 1, minWidth: 0 }),
+  // A done thread's title steps back, as DSH's does; its check says why.
+  titleDone: css.class({ color: 'fg-muted' }),
+  snippet: css.class({ display: 'block', width: '100%', color: 'fg-subtle', fontSize: 'xs' }),
+  age: css.class(ageBase),
+  creator: css.class({ flex: 'none', maxWidth: '7rem', color: 'fg-subtle', fontSize: 'xs' }),
+  /** Beside the title of a thread another installation shared: a word, not a colour, so the row reads without colour. */
+  remote: css.class({
+    flex: 'none',
+    paddingInline: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    color: 'fg-subtle',
+    fontSize: 'xs',
+    lineHeight: 'tight',
+  }),
+  /**
+   * The row's state glyph (DSH's): a ring that pulses while a turn works, a half ring while it waits, a cross when it
+   * failed, a check when done, an empty ring when idle. Its words stay for a screen reader.
+   */
+  glyph: css.class({
+    flex: 'none',
+    display: 'grid',
+    placeItems: 'center',
+    width: '14px',
+    height: '14px',
+    color: 'fg-subtle',
+    lineHeight: 'none',
+    // The mark is drawn, the words are the element's text: a screen reader reads them, the eye reads the mark.
+    fontSize: 0,
+    '&::before': { content: 'attr(data-mark)', fontSize: 'sm' },
+    '&[data-state="running"], &[data-state="working"]': { color: 'accent', animation: 'pulse 1.4s ease-in-out infinite' },
+    '&[data-state="failed"]': { color: 'danger-ink' },
+  }),
+  /** The row's two lines: what the thread is, then where and what it does. */
+  lines: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', flex: 1, minWidth: 0 }),
+  line: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }),
+  meta: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, color: 'fg-subtle', fontSize: 'xs' }),
+  metaText: css.class({ flex: 1, minWidth: 0 }),
+  metaCount: css.class({ flex: 'none', fontVariantNumeric: 'tabular-nums' }),
+  avatar: css.class({
+    flex: 'none',
+    display: 'grid',
+    placeItems: 'center',
+    width: '18px',
+    height: '16px',
+    borderRadius: 'sm',
+    fontSize: '2xs',
+    fontWeight: 'semibold',
+  }),
+  avatarAccent: css.class({ backgroundColor: 'accent-subtle', color: 'accent-ink' }),
+  avatarSuccess: css.class({ backgroundColor: 'success-subtle', color: 'success-ink' }),
+  avatarWarning: css.class({ backgroundColor: 'warning-subtle', color: 'warning-ink' }),
+  /** A thread whose last turn failed: tinted, with Review where its project was. */
+  rowFailed: css.class({ backgroundColor: 'danger-subtle' }),
+  // A subagent's row under its parent: one step in, with a rule the eye follows back up.
+  nested: css.class({ marginLeft: 2.5, borderLeftWidth: '1px', borderLeftStyle: 'solid', borderLeftColor: 'border', borderRadius: 0 }),
+  metaHost: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0, maxWidth: '45%' }),
+  chevronUp: css.class({ transform: 'rotate(180deg)' }),
+  // A group the sections do not hold (orphaned subagents, empty drafts): its title, its count and Archive all.
+  extraGroup: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 1.25, marginTop: 1, color: 'fg-subtle', fontSize: 'xs' }),
+  extraTitle: css.class({ flex: 1, minWidth: 0 }),
+  pickerBox: css.class({ position: 'relative', flex: 1 }),
+  picker: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    width: '100%',
+    height: '32px',
+    paddingInline: 1.25,
+    border: 0,
+    borderRadius: 'md',
+    backgroundColor: 'bg-hover',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'sm',
+    textAlign: 'left',
+    cursor: 'pointer',
+    phone: { height: '44px' },
+  }),
+  // DSH's project list is as wide as its button, and scrolls under its search past the room below it.
+  projectPopup: css.class({ width: 'var(--anchor-width)', minWidth: '200px', maxHeight: 'min(420px, var(--available-height))' }),
+  pickerSearchBox: css.class({ position: 'relative', flex: 'none', marginBottom: 0.5, color: 'fg-subtle' }),
+  projectList: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', minHeight: 0, overflowY: 'auto' }),
+  toolbar: css.class({ display: 'flex', gap: 1, marginBottom: 1, '& > *': { minWidth: 0 } }),
+  filtersBox: css.class({ flex: 'none', maxWidth: '50%' }),
+  filtersPopup: css.class({ minWidth: '260px' }),
+  menuHead: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingInline: 1.25,
+    paddingBlock: 0.5,
+    fontWeight: 'semibold',
+    fontSize: 'sm',
+  }),
+  menuHeading: css.class({ paddingInline: 1.25, paddingTop: 0.75, paddingBottom: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
+  menuCount: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  menuCheck: css.class({ display: 'grid', placeItems: 'center', flex: 'none', width: '16px' }),
+  // The row menu floats in the top layer: the positioner is a bare popover, the popup is the card. Until the kit has
+  // placed it (`--anchor-width` written) it sits at the viewport's corner, over the picker's own button: a click's
+  // release would land on an item there and pick it, so it stays see-through and lets presses pass until then.
+  menuPositioner: css.class({
+    margin: 0,
+    padding: 0,
+    border: 0,
+    backgroundColor: 'transparent',
+    overflow: 'visible',
+    zIndex: 20,
+    '&:not([style*="--anchor-width"])': { opacity: 0, pointerEvents: 'none' },
+  }),
+  menuPopup: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 'px',
+    minWidth: '220px',
+    padding: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    boxShadow: 'popover',
+    outline: 'none',
+  }),
+  menuEntry: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.25,
+    minHeight: '32px',
+    paddingInline: 1.25,
+    borderRadius: 'md',
+    fontSize: 'sm',
+    cursor: 'pointer',
+    userSelect: 'none',
+    outline: 'none',
+    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
+    phone: { minHeight: '44px' },
+  }),
+  menuLabel: css.class({ flex: 1, minWidth: 0 }),
+  menuKey: css.class({
+    flex: 'none',
+    minWidth: '20px',
+    paddingInline: 0.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    color: 'fg-muted',
+    fontSize: 'xs',
+    textAlign: 'center',
+  }),
+  menuSeparator: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
+  rowIcon: css.class({
+    display: 'grid',
+    placeItems: 'center',
+    minWidth: '28px',
+    minHeight: '28px',
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    _hover: { color: 'fg', backgroundColor: 'bg-hover' },
+  }),
+  quickDone: css.class({
+    minWidth: '28px',
+    minHeight: '28px',
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-subtle',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+  }),
+  review: css.class({ flex: 'none', color: 'danger-ink', fontWeight: 'medium' }),
+  sectionHeader: css.class({ marginTop: 1 }),
+  hitTitleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, width: '100%', minWidth: 0 }),
+  // A project header: the toggle takes the row, its actions sit at the end (the toggle never holds a button).
+  projectHead: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, '& > button:first-child': { flex: 1, minWidth: 0 } }),
+  projectActions: css.class({
+    display: 'flex',
+    flex: 'none',
+    alignItems: 'center',
+    opacity: 0,
+    _groupHover: { opacity: 1 },
+    _groupFocusWithin: { opacity: 1 },
+    touch: { opacity: 1 },
+    phone: { opacity: 1 },
+  }),
+  rowActions: css.class({
+    flex: 'none',
+    opacity: 0,
+    _groupHover: { opacity: 1 },
+    _groupFocusWithin: { opacity: 1 },
+    touch: { opacity: 1 },
+    phone: { opacity: 1 },
+  }),
+  rename: css.class({
+    flex: 1,
+    minWidth: 0,
+    height: '32px',
+    marginInline: 0.75,
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'accent',
+    borderRadius: 'md',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    phone: { height: '44px' },
+  }),
+  sentinel: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '24px', color: 'fg-subtle', fontSize: 'xs' }),
+  /**
+   * In the list's flow, under the rows: the list is positioned, so the toast stays inside it and above the sidebar's
+   * footer, where plugins keep their status items. Fixed to the window corner, it covered that footer's controls at
+   * 1280, and the list's `paddingInline` left it half over the sidebar's edge at 390.
+   */
+  toast: css.class({
+    position: 'absolute',
+    right: '4px',
+    bottom: '4px',
+    zIndex: 40,
+    display: 'flex',
+    alignItems: 'center',
+    gap: 2,
+    maxWidth: 'calc(100% - 8px)',
+    paddingBlock: 1.5,
+    paddingInline: 2,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'lg',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+    color: 'fg',
+    fontSize: 'sm',
+    animation: 'rise 160ms var(--mao-ease-out) both',
+    phone: { left: '4px', right: '4px', bottom: '4px', maxWidth: 'none' },
+  }),
+  toastMessage: css.class({ flex: 1, minWidth: 0 }),
+  /** The batch bar sits above the rows, in the flow: a mode, not an overlay, so the rows keep their place. */
+  selectionBar: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+    marginBottom: 1,
+    paddingInline: 1.25,
+    minHeight: '32px',
+    borderRadius: 'md',
+    backgroundColor: 'bg-hover',
+    color: 'fg-subtle',
+    fontSize: 'sm',
+    phone: { minHeight: '44px' },
+  }),
+  selectionCount: css.class({ flex: 1, minWidth: 0 }),
+  /** The label a thumb hits to pick a row: the checkbox inside stays a checkbox, the target around it is 44 px. */
+  pickTarget: css.class({
+    flex: 'none',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '24px',
+    minHeight: '32px',
+    cursor: 'pointer',
+    phone: { width: '44px', minHeight: '44px' },
+  }),
+  pick: css.class({
+    flex: 'none',
+    width: '18px',
+    height: '18px',
+    margin: 0,
+    accentColor: 'accent',
+    cursor: 'pointer',
+    phone: { width: '22px', height: '22px' },
+  }),
+  batchNotice: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 2,
+    marginBottom: 1,
+    paddingBlock: 1,
+    paddingInline: 1.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    fontSize: 'sm',
+  }),
+  batchMessage: css.class({ flex: 1, minWidth: 0 }),
+}
+
+/**
+ * The row's `⋯` control. A menu that closes hands focus back to it (`returnFocus`), so a keyboard user who closed the
+ * menu with Escape keeps their place in the list instead of starting again at the top of the page.
+ */
+const rowActionsRef = (threadId: string) => Html.ref(`thread-row-actions-${threadId}`, 'button')
+
+/** Puts the caret back on the row's own control; a row that left the list answers `found: false` and nothing moves. */
+const returnFocus = (threadId: string) => HtmlCommand.Focus.make({ ref: rowActionsRef(threadId) }).pipe(Command.asNoop)
+
+/** `group` is the marker the row's hover and focus conditions (`_groupHover`, `_groupFocusWithin`) look for. */
+const rowClass = classes('group')
+
+/** A thread another installation hosts carries its owner key in its id, as an owner-keyed `mao://…` resource. */
+const isRemoteThread = (threadId: string): boolean => threadId.startsWith('mao://')
+
+/** One row-menu entry: what it does, its words, its icon and the key that does it on a focused row. */
+interface RowMenuEntry {
+  readonly value: string
+  readonly label: string
+  readonly icon: keyof typeof iconMasks
+  readonly key?: string
+}
+
+type RowMenuParts = Component.Headless.Parts<typeof Menu>
+type ProjectPickerParts = Component.Headless.Parts<typeof Combobox>
+
+/**
+ * DSH's row menu for one thread: Pin, Done and Snooze › with their keys (P, E, H), Rename, Show in thread panel, Copy
+ * thread link, then More › (Mark unread U, Fork, Archive or Restore, Purge on an archived row). An archived row has no
+ * marks: its way back is Restore.
+ */
+const rowMenuPlan = (thread: Thread, facts: Facts | undefined) => {
+  const archived = thread.archivedAt !== null
+  const marks: ReadonlyArray<RowMenuEntry> = archived
+    ? []
+    : [
+        facts?.pinned === true ? { value: 'unpin', label: 'Unpin', icon: 'pin', key: 'P' } : { value: 'pin', label: 'Pin', icon: 'pin', key: 'P' },
+        facts?.done === true
+          ? { value: 'undone', label: 'Not done', icon: 'circleCheck', key: 'E' }
+          : { value: 'done', label: 'Done', icon: 'circleCheck', key: 'E' },
+      ]
+  const snoozed = (facts?.snoozedUntil ?? null) !== null
+  return {
+    main: [
+      // An archived row's way back comes first: it has no marks to offer.
+      // Purge is permanent, so it is offered only on an archived row, and it asks first: one row, never a batch.
+      ...(archived
+        ? [
+            { value: 'restore', label: 'Restore', icon: 'archive' } satisfies RowMenuEntry,
+            { value: 'purge', label: 'Purge…', icon: 'close' } satisfies RowMenuEntry,
+          ]
+        : []),
+      ...marks,
+      { value: 'rename', label: 'Rename', icon: 'pencil' },
+      { value: 'side', label: 'Show in thread panel', icon: 'panel' },
+      { value: 'copy-link', label: 'Copy thread link', icon: 'link' },
+    ] satisfies ReadonlyArray<RowMenuEntry>,
+    snooze: archived ? null : ({ value: 'snooze', label: 'Snooze', icon: 'clock', key: 'H' } satisfies RowMenuEntry),
+    snoozeEntries: [
+      ...(snoozed ? [{ value: 'wake', label: 'Wake now', icon: 'bell' } satisfies RowMenuEntry] : []),
+      { value: 'snooze-hour', label: 'For an hour', icon: 'clock' },
+      { value: 'snooze-tomorrow', label: 'Until tomorrow 9:00', icon: 'clock' },
+    ] satisfies ReadonlyArray<RowMenuEntry>,
+    more: { value: 'more', label: 'More', icon: 'dots' } satisfies RowMenuEntry,
+    moreEntries: [
+      ...(archived ? [] : [{ value: 'unread', label: 'Mark unread', icon: 'mail', key: 'U' } satisfies RowMenuEntry]),
+      { value: 'fork', label: 'Fork', icon: 'branch' },
+      ...(archived ? [] : [{ value: 'archive', label: 'Archive', icon: 'archive' } satisfies RowMenuEntry]),
+    ] satisfies ReadonlyArray<RowMenuEntry>,
+  }
+}
+
+const rowMarks: ReadonlyArray<string> = ['pin', 'unpin', 'done', 'undone', 'snooze-hour', 'snooze-tomorrow', 'wake', 'unread']
+const isRowMark = (value: string): value is RowMark => rowMarks.includes(value)
+
+/** What a row-menu entry (or its key) sends: the same message each of these always sent. */
+const rowAction = (thread: Thread, value: string): ThreadListMessage | undefined => {
+  if (isRowMark(value)) return ThreadListMessage.MarkThread({ threadId: thread.id, mark: value })
+  switch (value) {
+    case 'rename':
+      return ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title })
+    case 'side':
+      return ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true })
+    case 'copy-link':
+      return ThreadListMessage.CopyLink({ threadId: thread.id })
+    case 'fork':
+      return ThreadListMessage.ForkThread({ threadId: thread.id })
+    case 'archive':
+      return ThreadListMessage.ArchiveThread({ threadId: thread.id })
+    case 'restore':
+      return ThreadListMessage.RestoreThread({ threadId: thread.id })
+    case 'purge':
+      return ThreadListMessage.BeganPurge({ threadId: thread.id, title: thread.title })
+    default:
+      return undefined
+  }
+}
+
+/** The keys a focused row answers (DSH's): P pins, E marks done, H snoozes an hour, U marks unread. */
+const rowKey = (thread: Thread, facts: Facts | undefined, key: string): ThreadListMessage | undefined => {
+  if (thread.archivedAt !== null) return undefined
+  const value = { p: facts?.pinned === true ? 'unpin' : 'pin', e: facts?.done === true ? 'undone' : 'done', h: 'snooze-hour', u: 'unread' }[key.toLowerCase()]
+  return value === undefined ? undefined : rowAction(thread, value)
+}
+
+/** DSH's sections, in the order the list draws them; Done and Archived start folded. */
+type Section = 'pinned' | 'active' | 'idle' | 'done' | 'archived'
+const sectionOrder: ReadonlyArray<Section> = ['pinned', 'active', 'idle', 'done', 'archived']
+const foldedSections: ReadonlyArray<Section> = ['done', 'archived']
+const sectionTitles = { pinned: 'Pinned', active: 'Active', idle: 'Idle', done: 'Done', archived: 'Archived' } satisfies Record<Section, string>
+
+/** Each row state's mark and the words a screen reader says for it. */
+const glyphs = {
+  failed: ['✕', 'The last turn failed'],
+  working: ['◌', 'A turn is running'],
+  waiting: ['◔', 'Waiting for you'],
+  done: ['✓', 'Done'],
+  idle: ['○', 'Idle'],
+} as const
+
+/** A project's avatar colour, the same for a project on every row: a hash of its label over three quiet tones. */
+const avatarTone = (label: string) => {
+  const tones = [styles.avatarAccent, styles.avatarSuccess, styles.avatarWarning]
+  let hash = 0
+  for (const char of label) hash = (hash * 31 + char.charCodeAt(0)) % 997
+  return tones[hash % tones.length] ?? styles.avatarAccent
+}
+
+const ThreadListDef = Html.component({
+  name: 'ThreadList',
+  props: Schema.Struct({}),
+  model: Schema.Struct({
+    compact: Schema.Boolean,
+    threads: Schema.Array(Thread),
+    next: Schema.NullOr(Schema.String),
+    query: Schema.String,
+    sort: ThreadSort,
+    filter: ThreadFilter,
+    group: ThreadGroup,
+    project: Schema.String,
+    projectMenu: Schema.Boolean,
+    projectQuery: Schema.String,
+    /** Every project a page of every project showed: what the picker offers once one project narrows the list. */
+    projects: Schema.Array(Schema.String),
+    /** The folders threads run in (`projects.list`): grouped by project, one with no thread yet still has its header. */
+    known: Schema.Array(Schema.String),
+    /** Bumped when a project is added or removed: `projects.list` is read again. */
+    knownVersion: Schema.Number,
+    /** Every thread's counts per preset and section; `null` until `threads.counts` answered. */
+    counts: Schema.NullOr(Counts),
+    filtersOpen: Schema.Boolean,
+    /** The rows whose subagents are drawn under them. */
+    expandedParents: Schema.Array(Schema.String),
+    /** The rows' facts by thread id; a row without any is drawn from its thread alone. */
+    facts: Schema.Record(Schema.String, Facts),
+    /** Bumped when a turn moves: the facts are read again. */
+    factsVersion: Schema.Number,
+    hits: Schema.Array(ThreadSearchHit),
+    searching: Schema.Boolean,
+    loadingMore: Schema.Boolean,
+    now: Schema.Number,
+    error: Schema.String,
+    /** The page registry's version: a plugin's row badge registers after the first frame, and the rows redraw with it. */
+    registry: Schema.Number,
+    /**
+     * The rows a run is working on right now, from `agent.events`: a live fact, so a thread whose turn began before this
+     * page loaded wears no chip until its next event reaches the list.
+     */
+    activity: Schema.Array(ThreadActivity),
+    opened: Schema.String,
+    menu: Schema.String,
+    /** The row menu's open submenu, `''` when none. */
+    submenu: Schema.Literals(['', 'snooze', 'more']),
+    renaming: Schema.NullOr(Schema.Struct({ threadId: Schema.String, title: Schema.String })),
+    toast: Schema.NullOr(Schema.Struct({ id: Schema.Int, message: Schema.String, unarchive: Schema.optionalKey(Schema.String) })),
+    toastSeq: Schema.Int,
+    collapsed: Schema.Array(Schema.String),
+    activeThreadId: Schema.String,
+    openThreadIds: Schema.Array(Schema.String),
+    /** Selection mode: the toggle is on, and the rows a batch would touch, in the order they were picked. */
+    selecting: Schema.Boolean,
+    selected: Schema.Array(Schema.String),
+    /**
+     * The notice a finished batch leaves: what changed, and the rows an Undo would restore with their titles, so a
+     * failed restore still names the row it could not bring back. It stays until the person dismisses it or undoes it.
+     */
+    batch: Schema.NullOr(
+      Schema.Struct({
+        message: Schema.String,
+        undo: Schema.Array(Schema.Struct({ threadId: Schema.String, title: Schema.String })),
+      }),
+    ),
+  }),
+  message: ThreadListMessage,
+  events: IslandEvents,
+})
+
+/** The toast a command raises, with the next id so an old timer never dismisses a newer toast. */
+const startToast = (toastSeq: number, toast: { readonly message: string; readonly unarchive?: string }) => {
+  const id = toastSeq + 1
+  return { toast: { id, ...toast }, toastSeq: id }
+}
+
+/**
+ * `compact` is the phone's landing (the shell's `shell.phone-landing` region): the threads to resume above the composer,
+ * with the search and the rows but without the dock's sort and filter.
+ */
+const makeThreadList = (compact: boolean) =>
+  ThreadListDef.make({
+    init: $ =>
+      $.set({
+        compact,
+        threads: [],
+        next: null,
+        query: ListUrl.read().q,
+        sort: ListUrl.read().sort,
+        filter: ListUrl.read().filter,
+        group: ListUrl.read().group,
+        project: ListUrl.read().project,
+        projectMenu: false,
+        projectQuery: '',
+        projects: ListUrl.read().project === '' ? [] : [ListUrl.read().project],
+        known: [],
+        knownVersion: 0,
+        counts: null,
+        filtersOpen: false,
+        expandedParents: [],
+        facts: {},
+        factsVersion: 0,
+        hits: [],
+        searching: ListUrl.read().q !== '',
+        loadingMore: false,
+        now: 0,
+        error: '',
+        registry: pageSlots.version(),
+        activity: [],
+        opened: '',
+        menu: '',
+        submenu: '',
+        renaming: null,
+        toast: null,
+        toastSeq: 0,
+        collapsed: [],
+        activeThreadId: shellChannel.current().activeThreadId,
+        openThreadIds: shellChannel.current().openThreadIds,
+        selecting: false,
+        selected: [],
+        batch: null,
+      }).run(
+        LoadThreadsPage.make(pageRequest(ListUrl.read().filter, ListUrl.read().project)),
+        ReadClock.make(),
+        ...(ListUrl.read().q.trim() === '' ? [] : [SearchThreads.make({ query: ListUrl.read().q })]),
+      ),
+    subscriptions: $ => [
+      Subscription.make('url', ListUrl.changes.pipe(Stream.map(() => ThreadListMessage.UrlState(ListUrl.read())))),
+      Subscription.make('known-projects', $.model.knownVersion, readKnownProjects),
+      Subscription.make(
+        'counts',
+        [$.model.project, `${$.model.factsVersion}:${$.model.threads.length}:${$.model.threads[0]?.updatedAt ?? 0}`] as const,
+        readCounts,
+      ),
+      Subscription.make(
+        'facts',
+        [
+          $.model.threads
+            .slice(0, 100)
+            .map(thread => thread.id)
+            .join(','),
+          $.model.factsVersion,
+        ] as const,
+        readFacts,
+      ),
+      // The server's own feed: a thread created anywhere (another client, a phone) is `Upserted` as it is made.
+      Subscription.make(
+        'threads',
+        Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(threadsWatch, {})))).pipe(
+          Stream.filter(event => event._tag !== 'Snapshot'),
+          Stream.map(() => ThreadListMessage.Refresh()),
+          Stream.catch(error => Stream.make(ThreadListMessage.Failed({ message: describeError(error) }))),
+        ),
+      ),
+      // Every step of a turn moves its row's chip and place; the two that change the page itself also read it again.
+      Subscription.make(
+        'turns',
+        pageTurns.steps.pipe(
+          Stream.map(step => ThreadListMessage.TurnProgress({ step })),
+          Stream.catch(error => Stream.make(ThreadListMessage.Failed({ message: describeError(error) }))),
+        ),
+      ),
+      // Plugin UI loads after the first frame: a row badge that registers late redraws the rows with it.
+      Subscription.make('registry', registryVersions.pipe(Stream.map(version => ThreadListMessage.RegistryChanged({ version })))),
+      Subscription.make(
+        'clock',
+        Stream.tick('30 seconds').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => ThreadListMessage.Ticked({ now })))),
+      ),
+      // The shell's facts: a redraw publishes them, so the row of the thread the shell shows is marked current and an open
+      // thread never wears an unread badge, without a remount (`@maocode/web-plugin/shell-channel`).
+      Subscription.make('shell', shellChannel.changes.pipe(Stream.map(snapshot => ThreadListMessage.ReceivedShell({ snapshot })))),
+      // `api.toast` for plugin UI (`@maocode/web-plugin/toast`): the list owns the one visible toast and its timer.
+      Subscription.make(
+        'toasts',
+        Stream.callback<ThreadListMessage>(queue =>
+          Effect.gen(function* () {
+            yield* Effect.acquireRelease(
+              Effect.sync(() => toasts.subscribe(input => Queue.offerUnsafe(queue, ThreadListMessage.Toasted({ message: input.message })))),
+              unsubscribe => Effect.sync(unsubscribe),
+            )
+            return yield* Effect.never
+          }),
+        ),
+      ),
+    ],
+    update: {
+      ReceivedShell: ($, { snapshot }) => $.evolve({ activeThreadId: snapshot.activeThreadId, openThreadIds: snapshot.openThreadIds }),
+      Selected: ($, { threadId, title, newTab }) => {
+        searchWriter.cancel()
+        ListUrl.write({ q: null })
+        return $.evolve({ query: '', hits: [], searching: false, opened: threadId, menu: '', renaming: null }).emit(opened({ threadId, title, newTab }))
+      },
+      RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
+      PressedRow: ($, { threadId, title, x, y }) => $.emit(IslandEvents.PressedSource({ kind: 'thread', params: { threadId }, title, x, y })),
+      StartedNew: $ => {
+        searchWriter.cancel()
+        ListUrl.write({ q: null })
+        return $.evolve({ query: '', hits: [], opened: '', menu: '', renaming: null }).emit(IslandEvents.RunCommand({ command: 'thread.new', input: {} }))
+      },
+      StartedIn: ($, { project }) =>
+        $.evolve({ opened: '', menu: '', renaming: null }).emit(IslandEvents.RunCommand({ command: 'thread.new', input: { project } })),
+      ReceivedKnownProjects: ($, { paths }) => $.evolve({ known: paths, projects: [...new Set([...$.model.projects, ...paths])].sort() }),
+      // A folder just added shows under its own header: the list groups by project, as t3code's sidebar does.
+      AddedProject: $ => {
+        ListUrl.write({ group: 'project' }, 'push')
+        return $.evolve({ group: 'project', knownVersion: $.model.knownVersion + 1 })
+      },
+      RemovedProject: ($, { project }) => $.run(RemoveProject.make({ project })),
+      ProjectRemoved: ($, { project, error }) =>
+        error === ''
+          ? $.evolve({
+              known: $.model.known.filter(path => path !== project),
+              projects: $.model.projects.filter(path => path !== project),
+              knownVersion: $.model.knownVersion + 1,
+            })
+          : $.evolve({ error }),
+      ArchiveThread: ($, { threadId }) => $.evolve({ menu: '' }).run(ArchiveThread.make({ threadId })),
+      Archived: ($, { threadId }) => {
+        const title = $.model.threads.find(thread => thread.id === threadId)?.title ?? threadId
+        const toasted = startToast($.model.toastSeq, { message: ThreadRow.archiveToast(title), unarchive: threadId })
+        return $.evolve({
+          ...toasted,
+          threads: $.model.threads.filter(thread => thread.id !== threadId),
+          hits: $.model.hits.filter(hit => hit.thread.id !== threadId),
+          // The row left the list, and with it the chip and the place its run gave it.
+          activity: withRunState($.model.activity, threadId, null),
+        }).run(ExpireToast.make({ id: toasted.toast.id }))
+      },
+      UndoArchive: ($, { threadId }) => $.evolve({ toast: null }).run(UnarchiveThread.make({ threadId })),
+      RestoreThread: ($, { threadId }) => $.evolve({ menu: '' }).run(UnarchiveThread.make({ threadId })),
+      // The restored thread comes back through `threads.watch`; reading the page again keeps the age and order honest.
+      // Only this thread's own Undo goes with it, since it no longer has anything to undo: a toast about another
+      // thread, or a plugin's `api.toast`, is not this restore's to dismiss and keeps its five seconds.
+      Unarchived: ($, { threadId }) =>
+        $.evolve({ toast: $.model.toast?.unarchive === threadId ? null : $.model.toast }).run(
+          LoadThreadsPage.make(pageRequest($.model.filter, $.model.project)),
+        ),
+      // The archived row's own Purge: it opens a question about that row, and closes the menu that asked it.
+      BeganPurge: ($, { threadId, title }) => $.evolve({ menu: '', renaming: null }).run(AskPurge.make({ threadId, title })),
+      CancelledPurge: ($, { threadId }) => $.evolve({}).run(returnFocus(threadId)),
+      // One question, one run: the confirmation goes with the answer, so a second click has nothing left to press.
+      ConfirmedPurge: ($, { threadId }) => $.evolve({}).run(PurgeThread.make({ threadId })),
+      Purged: ($, { threadId, purged, reason }) => {
+        const title = titleOf($.model.threads, threadId)
+        const toasted = startToast($.model.toastSeq, { message: purged ? purgeToastText(title) : purgeSkipText(title, reason) })
+        const next = $.evolve({
+          ...toasted,
+          // Only the server's own `purged` list takes a row off the page: a skipped thread is still there, and the list
+          // reads the page again to show it where it now belongs.
+          threads: purged ? $.model.threads.filter(thread => thread.id !== threadId) : $.model.threads,
+          hits: purged ? $.model.hits.filter(hit => hit.thread.id !== threadId) : $.model.hits,
+          activity: purged ? withRunState($.model.activity, threadId, null) : $.model.activity,
+        })
+        return next.run(ExpireToast.make({ id: toasted.toast.id }), LoadThreadsPage.make(pageRequest($.model.filter, $.model.project)))
+      },
+      ToggledSelecting: $ => $.evolve({ selecting: !$.model.selecting, selected: [] }),
+      ToggledSelection: ($, { threadId }) => {
+        // Only a row the list draws now, and only one that can be archived: a fold, a filter or a search takes a row
+        // out of reach as surely as it takes it off the screen.
+        if (!selectableThreads($.model).some(thread => thread.id === threadId)) return $.evolve({})
+        if ($.model.selected.includes(threadId)) return $.evolve({ selected: $.model.selected.filter(id => id !== threadId) })
+        if ($.model.selected.length >= maxSelected) return $.evolve({})
+        return $.evolve({ selected: [...$.model.selected, threadId] })
+      },
+      // Frozen at the human's submit: a page that arrives mid-batch cannot widen what the batch touches.
+      ArchiveSelected: $ => {
+        const threadIds = [...new Set($.model.selected)].slice(0, maxSelected)
+        return threadIds.length === 0 ? $.evolve({}) : $.evolve({ selected: threadIds }).run(ArchiveSelected.make({ threadIds }))
+      },
+      ArchivedSelected: ($, { archived, refusedThreadId, refusedReason }) => {
+        const done = new Set(archived)
+        const remaining = $.model.selected.filter(threadId => !done.has(threadId))
+        const batch = {
+          message: batchNoticeText({
+            done: archived.length,
+            total: $.model.selected.length,
+            verb: 'archived',
+            refusal: refusedThreadId === null ? null : { title: titleOf($.model.threads, refusedThreadId), reason: refusedReason },
+          }),
+          undo: archived.map(threadId => ({ threadId, title: titleOf($.model.threads, threadId) })),
+        }
+        const next = $.evolve({
+          // A row leaves only on its own confirmation: the refused one is still there, and still picked.
+          threads: $.model.threads.filter(thread => !done.has(thread.id)),
+          hits: $.model.hits.filter(hit => !done.has(hit.thread.id)),
+          activity: $.model.activity.filter(entry => !done.has(entry.threadId)),
+          selected: remaining,
+          selecting: remaining.length > 0,
+          batch,
+        })
+        return next.run(LoadThreadsPage.make(pageRequest($.model.filter, $.model.project)))
+      },
+      UndoSelected: $ =>
+        $.model.batch === null || $.model.batch.undo.length === 0
+          ? $.evolve({})
+          : $.evolve({}).run(UndoSelected.make({ threadIds: $.model.batch.undo.map(entry => entry.threadId) })),
+      UndoneSelected: ($, { restored, refusedThreadId, refusedReason }) => {
+        const batch = $.model.batch
+        if (batch === null) return $.evolve({})
+        const done = new Set(restored)
+        const remaining = batch.undo.filter(entry => !done.has(entry.threadId))
+        const message = batchNoticeText({
+          done: restored.length,
+          total: batch.undo.length,
+          verb: 'restored',
+          refusal:
+            refusedThreadId === null
+              ? null
+              : { title: batch.undo.find(entry => entry.threadId === refusedThreadId)?.title ?? refusedThreadId, reason: refusedReason },
+        })
+        // Nothing left to restore: the notice has said what it came to say and goes. A refusal keeps its ids, so the
+        // person can press Undo again instead of hunting the row down in the Archived view.
+        return $.evolve({ batch: remaining.length === 0 && refusedThreadId === null ? null : { message, undo: remaining } }).run(
+          LoadThreadsPage.make(pageRequest($.model.filter, $.model.project)),
+        )
+      },
+      DismissedBatch: $ => $.evolve({ batch: null }),
+      Refresh: $ => $.evolve({}).run(LoadThreadsPage.make(pageRequest($.model.filter, $.model.project))),
+      ReceivedPage: ($, { threads, next, append }) =>
+        $.evolve({
+          threads: append ? mergePage($.model.threads, threads) : threads,
+          next,
+          loadingMore: false,
+          error: '',
+          projects: [...new Set([...$.model.projects, ...threads.flatMap(thread => (thread.project === null ? [] : [thread.project]))])].sort(),
+        }).run(ReadClock.make()),
+      ToggledProjectMenu: ($, { open }) => $.evolve({ projectMenu: open, projectQuery: '' }),
+      TypedProjectQuery: ($, { value }) => $.evolve({ projectQuery: value }),
+      ChoseProject: ($, { project }) => {
+        ListUrl.write({ project: project === '' ? null : project }, 'push')
+        const next = $.evolve({ project, projectMenu: false, projectQuery: '', selected: [] })
+        return project === $.model.project ? next : next.run(LoadThreadsPage.make(pageRequest($.model.filter, project)))
+      },
+      TypedQuery: ($, { value }) => {
+        searchWriter.schedule(value)
+        return $.evolve({ query: value, hits: [], searching: value.trim() !== '', error: '', selected: [] }).run(
+          value.trim() === '' ? ReadClock.make() : SearchThreads.make({ query: value }),
+        )
+      },
+      ClearedQuery: $ => {
+        searchWriter.cancel()
+        ListUrl.write({ q: null })
+        return $.evolve({ query: '', hits: [], searching: false, error: '', selected: [] })
+      },
+      UrlState: ($, { q, sort, filter, group, project }) => {
+        searchWriter.cancel()
+        const next = $.evolve({
+          query: q,
+          sort,
+          filter,
+          group,
+          project,
+          hits: [],
+          searching: q.trim() !== '',
+          selected: [],
+          selecting: filter === 'archived' ? false : $.model.selecting,
+        })
+        // Back and Forward cross the same boundary the filter's own control does.
+        const reloaded =
+          crossesArchive($.model.filter, filter) || project !== $.model.project ? next.run(LoadThreadsPage.make(pageRequest(filter, project))) : next
+        return q.trim() === '' ? reloaded : reloaded.run(SearchThreads.make({ query: q }))
+      },
+      ToggledFilters: ($, { open }) => $.evolve({ filtersOpen: open }),
+      ToggledChildren: ($, { threadId }) =>
+        $.evolve({
+          expandedParents: $.model.expandedParents.includes(threadId)
+            ? $.model.expandedParents.filter(id => id !== threadId)
+            : [...$.model.expandedParents, threadId],
+        }),
+      ArchiveGroup: ($, { threadIds }) => {
+        const picked = [...new Set(threadIds)].slice(0, maxSelected)
+        return picked.length === 0 ? $.evolve({}) : $.evolve({ selected: picked }).run(ArchiveSelected.make({ threadIds: picked }))
+      },
+      LoadedCounts: ($, { counts }) => $.evolve({ counts }),
+      ResetList: $ => {
+        ListUrl.write({ filter: null, sort: null, group: null }, 'push')
+        const next = $.evolve({ filter: 'all', sort: 'recent', group: 'state', filtersOpen: false, selected: [] })
+        return crossesArchive($.model.filter, 'all') ? next.run(LoadThreadsPage.make(pageRequest('all', $.model.project))) : next
+      },
+      ChoseGroup: ($, { group }) => {
+        ListUrl.write({ group: group === 'state' ? null : group }, 'push')
+        return $.evolve({ group })
+      },
+      MarkThread: ($, { threadId, mark }) => $.evolve({ menu: '' }).run(MarkThread.make({ threadId, mark })),
+      // The marks moved a row between sections: read the facts again rather than guess what the server decided.
+      Marked: $ => $.evolve({ factsVersion: $.model.factsVersion + 1 }),
+      CopyLink: ($, { threadId }) => $.evolve({ menu: '' }).run(CopyLink.make({ threadId })),
+      CopiedLink: ($, { copied }) => {
+        const toasted = startToast($.model.toastSeq, { message: copied ? 'Link copied' : 'Could not copy the link: the browser refused the clipboard.' })
+        return $.evolve(toasted).run(ExpireToast.make({ id: toasted.toast.id }))
+      },
+      LoadedFacts: ($, { facts }) => $.evolve({ facts: { ...$.model.facts, ...Object.fromEntries(facts.map(fact => [fact.thread, fact])) } }),
+      ChoseSort: ($, { sort }) => {
+        ListUrl.write({ sort: sort === 'recent' ? null : sort }, 'push')
+        return $.evolve({ sort, selected: [] })
+      },
+      ChoseFilter: ($, { filter }) => {
+        ListUrl.write({ filter: filter === 'all' ? null : filter }, 'push')
+        // Another scope draws other rows, so a pick taken in the old one would name a row nobody can see.
+        const next = $.evolve({ filter, selected: [], selecting: filter === 'archived' ? false : $.model.selecting })
+        // Only the Archived view asks for archived threads, so crossing that boundary needs a page of its own.
+        return crossesArchive($.model.filter, filter) ? next.run(LoadThreadsPage.make(pageRequest(filter, $.model.project))) : next
+      },
+      FoundHits: ($, { hits }) => $.evolve({ hits, searching: false, error: '' }),
+      SearchFailed: ($, { message }) => $.evolve({ searching: false, error: message }),
+      ReachedEnd: $ =>
+        $.model.next === null || $.model.loadingMore || $.model.query.trim() !== ''
+          ? $.evolve({})
+          : $.evolve({ loadingMore: true }).run(LoadThreadsPage.make(moreRequest($.model.filter, $.model.next, $.model.project))),
+      Ticked: ($, { now }) => $.evolve({ now }),
+      TurnProgress: ($, { step }) => {
+        const changed = (step.state ?? '') !== ($.model.activity.find(each => each.threadId === step.threadId)?.state ?? '')
+        const next = $.evolve({
+          activity: withRunState($.model.activity, step.threadId, step.state),
+          factsVersion: changed ? $.model.factsVersion + 1 : $.model.factsVersion,
+        })
+        return step.refresh ? next.run(LoadThreadsPage.make(pageRequest($.model.filter, $.model.project))) : next
+      },
+      Failed: ($, { message }) => $.evolve({ searching: false, loadingMore: false, menu: '', renaming: null, error: message }),
+      ToggledRowMenu: ($, { threadId }) => $.evolve({ menu: $.model.menu === threadId ? '' : threadId, submenu: '', renaming: null }),
+      // The menu hands focus back to the row's `⋯` itself (its trigger), so closing it only forgets which row it was for.
+      ClosedRowMenu: $ => $.evolve({ menu: '', submenu: '' }),
+      OpenedSubmenu: ($, { submenu }) => $.evolve({ submenu }),
+      ClosedSubmenu: $ => $.evolve({ submenu: '' }),
+      BeganRename: ($, { threadId, title }) => $.evolve({ menu: '', renaming: { threadId, title } }),
+      TypedRename: ($, { value }) => ($.model.renaming === null ? $.evolve({}) : $.evolve({ renaming: { ...$.model.renaming, title: value } })),
+      CommittedRename: ($, { threadId }) => {
+        const renaming = $.model.renaming
+        if (renaming === null || renaming.threadId !== threadId) return $.evolve({ renaming: null })
+        const title = ThreadRow.renameTitle(renaming.title)
+        const current = $.model.threads.find(thread => thread.id === threadId)?.title
+        // An empty name is refused in place: the field stays open with what was typed and the row says why, instead of
+        // closing on the old title as if the rename had happened (QA 2026-11-28 item 9).
+        if (title === null) return $.evolve({})
+        if (title === current) return $.evolve({ renaming: null })
+        return $.evolve({ renaming: null }).run(RenameThread.make({ threadId, title }))
+      },
+      CancelledRename: $ => $.evolve({ renaming: null }),
+      Renamed: ($, { threadId, title }) =>
+        $.evolve({
+          threads: withTitle($.model.threads, threadId, title),
+          hits: $.model.hits.map(hit => (hit.thread.id === threadId ? { ...hit, thread: { ...hit.thread, title } } : hit)),
+          renaming: null,
+        }),
+      ForkThread: ($, { threadId }) => $.evolve({ menu: '' }).run(ForkThread.make({ threadId })),
+      Forked: ($, { threadId, title }) => $.evolve({ menu: '' }).emit(opened({ threadId, title, newTab: false })),
+      Toasted: ($, { message }) => {
+        const toasted = startToast($.model.toastSeq, { message })
+        return $.evolve(toasted).run(ExpireToast.make({ id: toasted.toast.id }))
+      },
+      ToastExpired: ($, { id }) => ($.model.toast?.id === id ? $.evolve({ toast: null }) : $.evolve({})),
+      DismissedToast: $ => $.evolve({ toast: null }),
+      ToggledProject: ($, { project }) => {
+        const collapsed = $.model.collapsed.includes(project) ? $.model.collapsed.filter(key => key !== project) : [...$.model.collapsed, project]
+        // A folded group's rows are not drawn, so they leave the batch with the screen.
+        const shown = new Set(renderedThreads({ threads: $.model.threads, filter: $.model.filter, facts: $.model.facts, collapsed }).map(thread => thread.id))
+        return $.evolve({ collapsed, selected: $.model.selected.filter(threadId => shown.has(threadId)) })
+      },
+    },
+    view: (h, model) => {
+      /** What the run on `threadId` is doing right now, if one is: the chip beside the title and the row's place. */
+      const runState = (threadId: string): ThreadRunState | undefined => model.activity.find(entry => entry.threadId === threadId)?.state
+
+      /** The row's state: the live chip's while a turn moves, else the facts the list read for it. */
+      const stateOf = (threadId: string): Facts['state'] => {
+        const live = runState(threadId)
+        if (live === 'running') return 'working'
+        if (live === 'waiting') return 'waiting'
+        return model.facts[threadId]?.state ?? 'idle'
+      }
+
+      /** The glyph before the title: the live run's chip while a turn moves, else the state the facts or the marks say. */
+      const glyphOf = (thread: Thread) => {
+        if (runState(thread.id) !== undefined) return stateChip(thread.id)
+        const facts = model.facts[thread.id]
+        const state = stateOf(thread.id)
+        const done = facts?.done === true
+        const [mark, words] = state === 'idle' && done ? glyphs.done : glyphs[state]
+        return [
+          h.span
+            .attr('data-part', 'row-glyph')
+            .attr('data-state', done && state === 'idle' ? 'done' : state)
+            .attr('title', words)
+            .class(styles.glyph)
+            .attr('data-mark', mark)
+            .children(words),
+        ]
+      }
+
+      /** The row's second line: the project's avatar, then what the turn does or the project, its jobs and subagents. */
+      /** The loaded threads made from `threadId` (its subagents, a handoff): drawn under it, not in a section. */
+      const loadedIds = new Set(model.threads.map(thread => thread.id))
+      const childrenOf = (threadId: string) => model.threads.filter(thread => model.facts[thread.id]?.parent === threadId)
+
+      const metaLine = (thread: Thread) => {
+        const facts = model.facts[thread.id]
+        const state = stateOf(thread.id)
+        const project = thread.project === null ? '' : ThreadRow.projectLabel(thread.project)
+        const what = state === 'failed' ? project : (facts?.activity ?? '') !== '' ? (facts?.activity ?? '') : project
+        return h.span
+          .class(styles.meta)
+          .attr('data-part', 'row-meta')
+          .children(
+            ...(project === ''
+              ? []
+              : [
+                  h.span
+                    .class(classes(styles.avatar, avatarTone(project)))
+                    .attr('aria-hidden', 'true')
+                    .children(project.slice(0, 2).toUpperCase()),
+                ]),
+            h.span.class(classes(styles.metaText, truncate)).attr('data-part', 'row-activity').children(what),
+            ...(state === 'failed' ? [h.span.class(styles.review).attr('data-part', 'row-review').children('Review')] : []),
+            // The fleet worker its last turn ran on (DSH's machine on the row); nothing when it ran here.
+            ...((facts?.host ?? '') === ''
+              ? []
+              : [
+                  h.span
+                    .class(classes(styles.metaCount, styles.metaHost))
+                    .attr('data-part', 'row-host')
+                    .children(h.span.class(iconMasks.monitor).attr('aria-hidden', 'true'), h.span.class(truncate).children(facts?.host ?? '')),
+                ]),
+            ...((facts?.jobs ?? 0) === 0 ? [] : [h.span.class(styles.metaCount).children(`${facts?.jobs} ${facts?.jobs === 1 ? 'job' : 'jobs'}`)]),
+            ...((facts?.subagents ?? 0) === 0
+              ? []
+              : [h.span.class(styles.metaCount).children(`${facts?.subagents} ${facts?.subagents === 1 ? 'subagent' : 'subagents'}`)]),
+          )
+      }
+
+      const stateChip = (threadId: string) => {
+        const state = runState(threadId)
+        return state === undefined
+          ? []
+          : [
+              h.span
+                .attr('data-part', 'run-state')
+                .attr('data-state', state)
+                .attr('aria-label', state === 'running' ? 'A turn is running' : 'Waiting for you')
+                .attr('title', state === 'running' ? 'A turn is running' : 'Waiting for you')
+                .class(styles.glyph)
+                .attr('data-mark', state === 'running' ? '◌' : '◔')
+                .children(state),
+            ]
+      }
+
+      /**
+       * Escape closes the open menu from whichever control has the caret. The framework hands a key to the innermost
+       * element that handles it, so the row's own control, its items and the row itself each answer Escape themselves;
+       * a handler on the row alone would only see a key pressed on the row's own background.
+       */
+      const closesOnEscape = (threadId: string, key: string) => (key === 'Escape' && model.menu === threadId ? ThreadListMessage.ClosedRowMenu() : undefined)
+
+      /**
+       * What plugins put beside a row's title (`thread.row.badges`, the inbox's unread pill): each item gets the row's
+       * thread, whether a panel shows it and whether the person picked it here, so it can stay quiet on a thread being read.
+       */
+      const rowBadges = (threadId: string) =>
+        slotItems(h, {
+          slot: 'thread.row.badges',
+          params: {
+            threadId,
+            inPanel: String(model.openThreadIds.includes(threadId)),
+            selected: String(model.opened === threadId),
+          },
+          key: `badges:${threadId}`,
+          inline: true,
+        })
+
+      /**
+       * DSH's filters popover (\"All threads ▾\"): the presets with every thread's count, the list's order and grouping,
+       * and Select threads. A radio item keeps the popover open, as DSH's does; a preset closes it.
+       */
+      const filtersMenu = () => {
+        const counts = model.counts
+        const presets: ReadonlyArray<{ readonly value: ThreadFilter; readonly label: string; readonly count: number | null }> = [
+          { value: 'all', label: 'All threads', count: counts?.all ?? null },
+          { value: 'working', label: 'Working', count: counts?.working ?? null },
+          { value: 'unread', label: 'Unread', count: counts?.unread ?? null },
+          { value: 'done', label: 'Done', count: counts?.done ?? null },
+          { value: 'archived', label: 'Archived', count: counts?.archived ?? null },
+        ]
+        const sorts = [
+          { value: 'recent', label: 'Newest first' },
+          { value: 'oldest', label: 'Oldest first' },
+          { value: 'title', label: 'By title' },
+        ] as const
+        const groups = [
+          { value: 'state', label: 'Group by state' },
+          { value: 'project', label: 'Group by project' },
+        ] as const
+        const selectable = model.filter !== 'archived' && model.threads.length > 0
+        const items = [
+          ...presets.map(preset => ({ value: `filter:${preset.value}`, label: preset.label })),
+          ...sorts.map(sort => ({ value: `sort:${sort.value}`, label: sort.label })),
+          ...groups.map(group => ({ value: `group:${group.value}`, label: group.label })),
+          ...(selectable ? [{ value: 'select', label: model.selecting ? 'Done selecting' : 'Select threads' }] : []),
+        ]
+        const picked = (value: string): ThreadListMessage | undefined => {
+          const [kind, option] = value.split(':')
+          if (kind === 'filter' && Schema.is(ThreadFilter)(option)) return ThreadListMessage.ChoseFilter({ filter: option })
+          if (kind === 'sort' && Schema.is(ThreadSort)(option)) return ThreadListMessage.ChoseSort({ sort: option })
+          if (kind === 'group' && Schema.is(ThreadGroup)(option)) return ThreadListMessage.ChoseGroup({ group: option })
+          return value === 'select' ? ThreadListMessage.ToggledSelecting() : undefined
+        }
+        const current = presets.find(preset => preset.value === model.filter)?.label ?? 'All threads'
+        const radio = (menu: RowMenuParts, value: string, label: string, count: number | null, closeOnClick: boolean) =>
+          menu
+            .radioItem({ element: h.div, value, closeOnClick })
+            .class(styles.menuEntry)
+            .attr('data-list-option', value)
+            .children(
+              h.span.class(classes(styles.menuLabel, truncate)).children(label),
+              ...(count === null ? [] : [h.span.class(styles.menuCount).children(String(count))]),
+              h.span.class(styles.menuCheck).children(menu.radioItemIndicator({ element: h.span.class(iconMasks.check), value }) ?? []),
+            )
+        return Menu(h, {
+          key: 'list-filters',
+          // DSH opens it beside the sidebar, top-aligned with the button, so it never covers the list it filters; a phone
+          // has no room beside it and falls back below (`fallbackAxisSide`).
+          props: {
+            open: model.filtersOpen,
+            id: 'thread-filters-menu',
+            items,
+            side: 'inline-end',
+            align: 'start',
+            sideOffset: 16,
+            collisionAvoidance: { fallbackAxisSide: 'end' },
+          },
+          onEmit: {
+            Picked: ({ value }) => picked(value),
+            Highlighted: () => undefined,
+            RequestedQuery: () => undefined,
+            Settled: () => undefined,
+            RequestedOpen: () => ThreadListMessage.ToggledFilters({ open: true }),
+            RequestedClose: () => ThreadListMessage.ToggledFilters({ open: false }),
+          },
+          view: (menu: RowMenuParts) =>
+            h.div.class(styles.filtersBox).children(
+              menu
+                .trigger({ element: h.button })
+                .attr('type', 'button')
+                .attr('id', 'thread-filters')
+                .attr('data-filter', model.filter)
+                .attr('data-sort', model.sort)
+                .attr('data-group', model.group)
+                .class(styles.picker)
+                .children(h.span.class(iconMasks.filter).attr('aria-hidden', 'true'), h.span.class(truncate).children(current)),
+              menu.positioner(h.div.class(styles.menuPositioner)).children(
+                menu
+                  .popup(h.div.class(classes(styles.menuPopup, styles.filtersPopup)))
+                  .attr('aria-label', 'Filters')
+                  .children(
+                    h.div.class(styles.menuHead).children(
+                      h.span.children('Filters'),
+                      Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ResetList() })
+                        .attr('id', 'thread-filters-reset')
+                        .class(buttonClasses.ghostSm)
+                        .children('Reset'),
+                    ),
+                    h.div.class(styles.menuHeading).children('Presets'),
+                    menu
+                      .radioGroup({ element: h.div, value: `filter:${model.filter}` })
+                      .children(...presets.map(preset => radio(menu, `filter:${preset.value}`, preset.label, preset.count, true))),
+                    menu.separator(h.div.class(styles.menuSeparator)),
+                    h.div.class(styles.menuHeading).children('Thread list'),
+                    menu
+                      .radioGroup({ element: h.div, value: `sort:${model.sort}` })
+                      .children(...sorts.map(sort => radio(menu, `sort:${sort.value}`, sort.label, null, false))),
+                    menu
+                      .radioGroup({ element: h.div, value: `group:${model.group}` })
+                      .children(...groups.map(group => radio(menu, `group:${group.value}`, group.label, null, false))),
+                    ...(selectable
+                      ? [
+                          menu.separator(h.div.class(styles.menuSeparator)),
+                          menu
+                            .item({ element: h.div, value: 'select' })
+                            .class(styles.menuEntry)
+                            .attr('data-list-option', 'select')
+                            .children(
+                              h.span.class(iconMasks.check).attr('aria-hidden', 'true'),
+                              h.span.class(styles.menuLabel).children(model.selecting ? 'Done selecting' : 'Select threads'),
+                            ),
+                        ]
+                      : []),
+                  ),
+              ),
+            ),
+        })
+      }
+
+      /**
+       * DSH's project picker, a combobox whose search sits in its popup (ui-kit `Combobox`, `inputInPopup`): opening it
+       * focuses the search, the arrows move through the projects, Enter picks, Escape closes and gives focus back to the
+       * button. The popup is in the top layer, so the rows never draw over it.
+       */
+      const projectPicker = () => {
+        const label = model.project === '' ? 'All projects' : model.project === noProject ? 'No project' : ThreadRow.projectLabel(model.project)
+        const query = model.projectQuery.trim().toLowerCase()
+        const projects = model.projects.map(project => ({ value: project, label: ThreadRow.projectLabel(project) }))
+        const fixed = [
+          { value: allProjects, label: 'All projects' },
+          { value: noProject, label: 'No project' },
+        ]
+        // A project matches on its whole path, not only the name the row shows; the two fixed choices only while unsearched.
+        const offered = query === '' ? [...fixed, ...projects] : projects.filter(project => project.value.toLowerCase().includes(query))
+        const avatar = (value: string) =>
+          value === allProjects || value === noProject
+            ? []
+            : [
+                h.span
+                  .class(classes(styles.avatar, avatarTone(ThreadRow.projectLabel(value))))
+                  .attr('aria-hidden', 'true')
+                  .children(ThreadRow.projectLabel(value).slice(0, 2).toUpperCase()),
+              ]
+        return Combobox(h, {
+          key: 'project-picker',
+          props: {
+            open: model.projectMenu,
+            inputValue: model.projectQuery,
+            items: [...fixed, ...projects],
+            filteredItems: offered,
+            value: model.project === '' ? allProjects : model.project,
+            inputInPopup: true,
+            autoHighlight: true,
+            id: 'thread-project',
+            side: 'bottom',
+            align: 'start',
+            sideOffset: 4,
+          },
+          onEmit: {
+            RequestedOpen: () => ThreadListMessage.ToggledProjectMenu({ open: true }),
+            RequestedClose: () => ThreadListMessage.ToggledProjectMenu({ open: false }),
+            Picked: ({ value }) => (typeof value === 'string' ? ThreadListMessage.ChoseProject({ project: value === allProjects ? '' : value }) : undefined),
+            RequestedInputValue: ({ inputValue }) => ThreadListMessage.TypedProjectQuery({ value: inputValue }),
+            Highlighted: () => undefined,
+            Settled: () => undefined,
+          },
+          view: (combobox: ProjectPickerParts) =>
+            h.div.class(styles.pickerBox).children(
+              combobox
+                .trigger(h.button)
+                .attr('type', 'button')
+                .class(styles.picker)
+                .attr('title', model.project === '' ? undefined : model.project)
+                .children(
+                  combobox.value(h.span.class(classes(styles.groupLabel, truncate))).children(label),
+                  combobox.icon(h.span.class(iconMasks.chevronDown)).attr('aria-hidden', 'true'),
+                ),
+              combobox.positioner(h.div.class(styles.menuPositioner)).children(
+                combobox
+                  .popup(h.div.class(classes(styles.menuPopup, styles.projectPopup)))
+                  .attr('id', 'thread-project-menu')
+                  .children(
+                    h.div
+                      .class(styles.pickerSearchBox)
+                      .children(
+                        h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
+                        combobox
+                          .input(h.input)
+                          .attr('id', 'thread-project-search')
+                          .attr('aria-label', 'Search projects')
+                          .attr('placeholder', 'Search projects…')
+                          .class(styles.search),
+                      ),
+                    combobox.empty(h.div.class(styles.empty)).children('No project matches.'),
+                    combobox.list(h.div.class(styles.projectList)).children(
+                      ...combobox.items.map(item =>
+                        combobox
+                          .item({ element: h.div, value: item.value })
+                          .class(styles.menuEntry)
+                          .attr('data-project-option', item.value)
+                          .attr('title', item.value === allProjects || item.value === noProject ? undefined : item.value)
+                          .children(
+                            ...avatar(item.value),
+                            h.span.class(classes(styles.menuLabel, truncate)).children(item.label),
+                            h.span
+                              .class(styles.menuCheck)
+                              .children(combobox.itemIndicator({ element: h.span.class(iconMasks.check), value: item.value }) ?? []),
+                          ),
+                      ),
+                    ),
+                  ),
+              ),
+            ),
+        })
+      }
+
+      /** t3code's Add project: the folder picker, beside the project picker it adds to. */
+      const addProject = () =>
+        h.span.key('add-project').children(
+          ProjectPicker(h, {
+            key: 'add-project',
+            props: { id: 'add-project', mode: 'add', project: '', threadId: '' },
+            onEmit: event => (event._tag === 'Added' ? ThreadListMessage.AddedProject({ path: event.path }) : undefined),
+          }),
+        )
+
+      /**
+       * DSH's row menu, one for the list: the open row's actions with their icons and keys, Snooze › and More › as
+       * submenus. The `⋯` of every row is its trigger (`MenuTrigger`), so the popup floats over the list instead of pushing
+       * its rows down, and focus goes back to that row's `⋯` when it closes.
+       */
+      const rowMenu = () => {
+        const thread = model.threads.find(each => each.id === model.menu) ?? model.hits.find(hit => hit.thread.id === model.menu)?.thread
+        const plan = thread === undefined ? null : rowMenuPlan(thread, model.facts[thread.id])
+        const pick = (value: string) => (thread === undefined ? undefined : rowAction(thread, value))
+        const events = {
+          Picked: ({ value }: { readonly value: string }) => pick(value),
+          Highlighted: () => undefined,
+          RequestedQuery: () => undefined,
+          Settled: () => undefined,
+        }
+        const entry = (menu: RowMenuParts, item: RowMenuEntry) =>
+          menu
+            .item({ element: h.div, value: item.value })
+            .class(styles.menuEntry)
+            .attr('data-row-menu-item', item.value)
+            .children(...entryBody(item))
+        const entryBody = (item: RowMenuEntry) => [
+          h.span.class(iconMasks[item.icon]).attr('aria-hidden', 'true'),
+          h.span.class(classes(styles.menuLabel, truncate)).children(item.label),
+          ...(item.key === undefined ? [] : [h.span.class(styles.menuKey).attr('aria-hidden', 'true').children(item.key)]),
+        ]
+        const submenu = (menu: RowMenuParts, name: 'snooze' | 'more', item: RowMenuEntry, entries: ReadonlyArray<RowMenuEntry>) =>
+          Menu(h, {
+            key: `row-menu-${name}`,
+            props: { open: model.submenu === name, items: entries.map(each => ({ value: each.value, label: each.label })), parentItem: item.value },
+            onEmit: {
+              ...events,
+              RequestedOpen: () => ThreadListMessage.OpenedSubmenu({ submenu: name }),
+              RequestedClose: () => ThreadListMessage.ClosedSubmenu(),
+            },
+            view: (sub: RowMenuParts) =>
+              h.div.children(
+                menu
+                  .item({ element: sub.submenuTrigger(h.div), value: item.value })
+                  .class(styles.menuEntry)
+                  .attr('data-row-menu-item', item.value)
+                  .children(...entryBody(item), h.span.class(iconMasks.chevron).attr('aria-hidden', 'true')),
+                sub
+                  .positioner(h.div.class(styles.menuPositioner))
+                  .children(sub.popup(h.div.class(styles.menuPopup)).children(...entries.map(each => entry(sub, each)))),
+              ),
+          })
+        return Menu(h, {
+          key: 'row-menu',
+          props: {
+            open: plan !== null,
+            id: 'thread-row-menu',
+            triggerId: plan === null ? null : `row-actions-${model.menu}`,
+            items:
+              plan === null ? [] : [...plan.main, plan.snooze, plan.more].flatMap(each => (each === null ? [] : [{ value: each.value, label: each.label }])),
+            side: 'bottom',
+            align: 'end',
+          },
+          onEmit: { ...events, RequestedOpen: () => undefined, RequestedClose: () => ThreadListMessage.ClosedRowMenu() },
+          view: (menu: RowMenuParts) =>
+            menu.positioner(h.div.class(styles.menuPositioner)).children(
+              menu
+                .popup(h.div.class(styles.menuPopup))
+                .attr('aria-label', thread === undefined ? 'Thread actions' : `Actions for ${thread.title}`)
+                .children(
+                  ...(plan === null
+                    ? []
+                    : [
+                        ...plan.main.map(item => entry(menu, item)),
+                        ...(plan.snooze === null ? [] : [submenu(menu, 'snooze', plan.snooze, plan.snoozeEntries)]),
+                        menu.separator(h.div.class(styles.menuSeparator)),
+                        submenu(menu, 'more', plan.more, plan.moreEntries),
+                      ]),
+                ),
+            ),
+        })
+      }
+
+      /**
+       * A row pressed with a mouse's or pen's primary button may become a drag into the layout. A finger keeps the list's
+       * scroll and its long-press menu; the phone landing and selection mode keep the press to themselves.
+       */
+      const pressedRow = (thread: Thread, pointer: { readonly button: number; readonly x: number; readonly y: number; readonly pointerType: string }) =>
+        pointer.button === 0 && (pointer.pointerType === 'mouse' || pointer.pointerType === 'pen') && !model.compact && !model.selecting
+          ? ThreadListMessage.PressedRow({ threadId: thread.id, title: thread.title, x: pointer.x, y: pointer.y })
+          : undefined
+
+      const rowBody = (thread: Thread) => {
+        if (model.renaming?.threadId === thread.id)
+          return [
+            h.input
+              .attr('id', `rename-${thread.id}`)
+              .class(styles.rename)
+              .attr('type', 'text')
+              .value(model.renaming.title)
+              .attr('aria-label', `Rename ${thread.title}`)
+              .attr('autofocus', '')
+              .on('input', ({ value }) => ThreadListMessage.TypedRename({ value }))
+              .on(
+                'keydown',
+                ({ key }) =>
+                  key === 'Enter'
+                    ? ThreadListMessage.CommittedRename({ threadId: thread.id })
+                    : key === 'Escape'
+                      ? ThreadListMessage.CancelledRename()
+                      : undefined,
+                { preventDefault: true },
+              ),
+            h.span.class(srOnly).children('Enter to save, Escape to cancel'),
+            // The field is empty: the row says why Enter will not save it, and stays open.
+            ...(model.renaming.title.trim() === ''
+              ? [h.span.attr('id', `rename-empty-${thread.id}`).class(inlineError).attr('role', 'alert').children('A thread needs a title.')]
+              : []),
+          ]
+        const creator = ThreadRow.creator(thread, viewer.participant)
+        return [
+          h.button
+            .attr('id', `select-${thread.id}`)
+            .class(styles.select)
+            .attr('title', 'Double-click to rename')
+            .attr('aria-current', thread.id === model.activeThreadId ? 'page' : undefined)
+            .on('click', ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: false }))
+            .on('dblclick', ThreadListMessage.BeganRename({ threadId: thread.id, title: thread.title }))
+            .on('pointerdown', pointer =>
+              pointer.button === 1 ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true }) : pressedRow(thread, pointer),
+            )
+            .on(
+              'keydown',
+              ({ key, meta, ctrl, alt, shift }) =>
+                closesOnEscape(thread.id, key) ??
+                (key === 'Enter' && (meta || ctrl) ? ThreadListMessage.Selected({ threadId: thread.id, title: thread.title, newTab: true }) : undefined) ??
+                (meta || ctrl || alt || shift ? undefined : rowKey(thread, model.facts[thread.id], key)),
+              { preventDefault: true },
+            )
+            .children(
+              h.span.class(styles.lines).children(
+                h.span.class(styles.line).children(
+                  ...glyphOf(thread),
+                  h.span
+                    .class(classes(styles.title, truncate, model.facts[thread.id]?.done === true ? styles.titleDone : false))
+                    .attr('data-part', 'row-title')
+                    .children(thread.title),
+                  ...Option.match(creator, {
+                    onNone: () => [],
+                    onSome: (id: string) => [
+                      h.span.attr('data-creator', id).attr('title', `started by ${id}`).class(classes(styles.creator, truncate)).children(id),
+                    ],
+                  }),
+                  // A thread another installation hosts says so beside its title: the word carries it, the colour does not.
+                  ...(isRemoteThread(thread.id)
+                    ? [
+                        h.span
+                          .attr('data-part', 'remote')
+                          .attr('aria-label', 'On another installation')
+                          .attr('title', 'On another installation')
+                          .class(styles.remote)
+                          .children('Remote'),
+                      ]
+                    : []),
+                  ...rowBadges(thread.id),
+                  h.span.class(styles.age).children(relativeTime({ now: model.now, at: thread.updatedAt })),
+                ),
+                metaLine(thread),
+              ),
+            ),
+        ]
+      }
+
+      const row = (thread: Thread, nested = false) =>
+        h.li
+          .key(thread.id)
+          .class(classes(rowClass, styles.row, stateOf(thread.id) === 'failed' ? styles.rowFailed : false, nested ? styles.nested : false))
+          .attr('data-child-of', nested ? (model.facts[thread.id]?.parent ?? undefined) : undefined)
+          .attr('data-active', thread.id === model.activeThreadId ? 'true' : 'false')
+          .attr('data-open', model.menu === thread.id ? 'true' : 'false')
+          .attr('data-thread', thread.id)
+          .on('keydown', ({ key }) => (key === 'Escape' && model.menu === thread.id ? ThreadListMessage.ClosedRowMenu() : undefined), { preventDefault: true })
+          // A right click opens the same menu, against the row's `⋯` (DSH's context menu). Archived rows in a batch keep
+          // the browser's own menu: the row has nothing more to offer there.
+          .on('contextmenu', () => (model.renaming?.threadId === thread.id ? undefined : ThreadListMessage.ToggledRowMenu({ threadId: thread.id })), {
+            preventDefault: true,
+          })
+          .children(
+            h.div.class(styles.rowMain).children(
+              // The batch's own control: a real checkbox, so a keyboard and a screen reader reach it, named by the row, and
+              // inside a label so the whole square beside the title picks the row instead of the 22 px box alone.
+              ...(model.selecting && model.renaming?.threadId !== thread.id && thread.archivedAt === null
+                ? [
+                    h.label
+                      .attr('data-pick', thread.id)
+                      .class(styles.pickTarget)
+                      .children(
+                        h.input
+                          .attr('type', 'checkbox')
+                          .attr('id', `pick-${thread.id}`)
+                          .class(styles.pick)
+                          .attr('aria-label', `Select ${thread.title}`)
+                          .checked(model.selected.includes(thread.id))
+                          .on('click', ThreadListMessage.ToggledSelection({ threadId: thread.id })),
+                      ),
+                  ]
+                : []),
+              ...rowBody(thread),
+              ...(model.renaming?.threadId === thread.id
+                ? []
+                : [
+                    // DSH's quick action on hover: Done in one press (Not done on a done row); the menu holds the rest.
+                    ...(thread.archivedAt !== null
+                      ? []
+                      : [
+                          h.button
+                            .attr('type', 'button')
+                            .class(classes(styles.rowActions, styles.quickDone))
+                            .attr('data-row-done', thread.id)
+                            .attr('aria-label', model.facts[thread.id]?.done === true ? `Not done: ${thread.title}` : `Done: ${thread.title}`)
+                            .on('click', ThreadListMessage.MarkThread({ threadId: thread.id, mark: model.facts[thread.id]?.done === true ? 'undone' : 'done' }))
+                            .attr('title', model.facts[thread.id]?.done === true ? 'Not done' : 'Done')
+                            .children(h.span.class(iconMasks.circleCheck).attr('aria-hidden', 'true')),
+                        ]),
+                    // DSH's \"N subagents ⌄\": the threads this one delegated to, opened under the row.
+                    ...(childrenOf(thread.id).length === 0
+                      ? []
+                      : [
+                          h.button
+                            .attr('type', 'button')
+                            .class(styles.rowIcon)
+                            .attr('data-row-children', thread.id)
+                            .attr('aria-expanded', model.expandedParents.includes(thread.id) ? 'true' : 'false')
+                            .attr(
+                              'aria-label',
+                              `${model.expandedParents.includes(thread.id) ? 'Hide' : 'Show'} ${childrenOf(thread.id).length} subagent threads of ${thread.title}`,
+                            )
+                            .attr('title', 'Subagents')
+                            .on('click', ThreadListMessage.ToggledChildren({ threadId: thread.id }))
+                            .children(
+                              h.span
+                                .class(classes(iconMasks.chevronDown, model.expandedParents.includes(thread.id) ? styles.chevronUp : false))
+                                .attr('aria-hidden', 'true'),
+                            ),
+                        ]),
+                    MenuTrigger(h, {
+                      element: h.button
+                        .attr('type', 'button')
+                        .attr('id', `row-actions-${thread.id}`)
+                        .class(classes(styles.rowActions, styles.rowIcon))
+                        .attr('aria-label', `Thread actions for ${thread.title}`)
+                        .attr('title', 'More actions')
+                        .attr('data-row-actions', thread.id)
+                        .ref(rowActionsRef(thread.id)),
+                      props: { open: model.menu === thread.id, popupId: 'thread-row-menu' },
+                      onPress: ThreadListMessage.ToggledRowMenu({ threadId: thread.id }),
+                    }).children(h.span.class(iconMasks.dots).attr('aria-hidden', 'true')),
+                  ]),
+            ),
+          )
+
+      const hitRow = (hit: ThreadSearchHit) =>
+        h.li
+          .key(hit.thread.id)
+          .class(classes(rowClass, styles.row))
+          .attr('data-active', hit.thread.id === model.activeThreadId ? 'true' : 'false')
+          .children(
+            h.button
+              .class(styles.hitSelect)
+              .on('click', ThreadListMessage.Selected({ threadId: hit.thread.id, title: hit.thread.title, newTab: false }))
+              .children(
+                h.span
+                  .class(styles.hitTitleRow)
+                  .children(
+                    h.span.class(classes(styles.title, truncate)).children(hit.thread.title),
+                    h.span.class(styles.age).children(relativeTime({ now: model.now, at: hit.thread.updatedAt })),
+                  ),
+                h.span.class(classes(styles.snippet, truncate)).children(hit.snippet),
+              ),
+          )
+
+      /** The section a row sits in (DSH's): archived, pinned, a turn working or waiting, done or snoozed, else idle. */
+      const sectionOf = (thread: Thread): Section => {
+        const facts = model.facts[thread.id]
+        if (thread.archivedAt !== null) return 'archived'
+        if (facts?.pinned === true) return 'pinned'
+        const state = stateOf(thread.id)
+        if (state === 'working' || state === 'waiting') return 'active'
+        if (facts?.done === true || (facts?.snoozedUntil ?? null) !== null) return 'done'
+        return 'idle'
+      }
+
+      /** A row, then (opened) the subagents it delegated to, one step in. */
+      const withChildren = (thread: Thread) =>
+        model.expandedParents.includes(thread.id) ? [row(thread), ...childrenOf(thread.id).map(child => row(child, true))] : [row(thread)]
+
+      /** Where a row belongs outside the sections: under its loaded parent, in its missing parent's group, or a draft. */
+      const placeOf = (thread: Thread): 'row' | 'child' | 'orphan' | 'draft' => {
+        const facts = model.facts[thread.id]
+        const parent = facts?.parent ?? null
+        if (parent !== null) return loadedIds.has(parent) ? 'child' : 'orphan'
+        const open = thread.id === model.activeThreadId || model.openThreadIds.includes(thread.id)
+        // A thread the reader marked (pinned, done) is theirs to keep in its section, however empty.
+        const marked = facts?.pinned === true || facts?.done === true
+        return facts?.empty === true && !open && !marked && thread.archivedAt === null ? 'draft' : 'row'
+      }
+
+      /**
+       * DSH's groups below the sections: the subagents whose parent the list has not loaded (\"Parent thread 6065bf1e (9)\")
+       * and the threads nothing was ever sent in (\"Empty drafts (4)\"). Folded until opened; Archive all clears one.
+       */
+      const extraGroup = (key: string, title: string, threads: ReadonlyArray<Thread>) => {
+        const foldKey = `extra:${key}`
+        const open = model.collapsed.includes(foldKey)
+        const archivable = threads.filter(thread => thread.archivedAt === null).map(thread => thread.id)
+        return h.li
+          .key(foldKey)
+          .class(styles.group)
+          .attr('data-extra-group', key)
+          .children(
+            h.div.class(styles.extraGroup).children(
+              h.button
+                .attr('type', 'button')
+                .class(classes(styles.groupHeader, styles.extraTitle))
+                .attr('aria-expanded', open ? 'true' : 'false')
+                .on('click', ThreadListMessage.ToggledProject({ project: foldKey }))
+                .children(
+                  h.span.class(classes(styles.groupLabel, truncate)).children(title),
+                  h.span.class(styles.groupCount).children(String(threads.length)),
+                  h.span.class(classes(iconMasks.chevron, open ? styles.groupChevronOpen : false)).attr('aria-hidden', 'true'),
+                ),
+              ...(archivable.length === 0
+                ? []
+                : [
+                    h.button
+                      .attr('type', 'button')
+                      .class(styles.rowIcon)
+                      .attr('data-archive-group', key)
+                      .attr('aria-label', `Archive all ${threads.length}: ${title}`)
+                      .attr('title', 'Archive all')
+                      .on('click', ThreadListMessage.ArchiveGroup({ threadIds: archivable }))
+                      .children(h.span.class(iconMasks.archive).attr('aria-hidden', 'true')),
+                  ]),
+            ),
+            ...(open ? [h.ul.class(styles.threads).children(...threads.map(thread => row(thread)))] : []),
+          )
+      }
+
+      const extraGroups = (threads: ReadonlyArray<Thread>) => {
+        const orphans = new Map<string, Array<Thread>>()
+        for (const thread of threads)
+          if (placeOf(thread) === 'orphan') {
+            const parent = model.facts[thread.id]?.parent ?? ''
+            orphans.set(parent, [...(orphans.get(parent) ?? []), thread])
+          }
+        const drafts = threads.filter(thread => placeOf(thread) === 'draft')
+        return [
+          ...[...orphans].map(([parent, children]) => extraGroup(`parent:${parent}`, `Parent thread ${parent.slice(0, 8)}`, children)),
+          ...(drafts.length === 0 ? [] : [extraGroup('drafts', 'Empty drafts', drafts)]),
+        ]
+      }
+
+      const stateSection = (section: Section, threads: ReadonlyArray<Thread>, count: number) => {
+        const key = `section:${section}`
+        // The Archived view holds archived rows only: its section starts open there.
+        const folded = foldedSections.includes(section) && !(section === 'archived' && model.filter === 'archived')
+        const collapsed = folded !== model.collapsed.includes(key)
+        return h.li
+          .key(key)
+          .class(styles.group)
+          .attr('data-section', section)
+          .children(
+            h.button
+              .attr('type', 'button')
+              .attr('id', `section-${section}`)
+              .class(classes(styles.groupHeader, styles.sectionHeader))
+              .attr('aria-expanded', collapsed ? 'false' : 'true')
+              .attr('aria-controls', `section-rows-${section}`)
+              .on('click', ThreadListMessage.ToggledProject({ project: key }))
+              .children(
+                h.span.class(classes(styles.groupLabel, truncate)).children(sectionTitles[section]),
+                h.span.class(styles.groupCount).children(String(count)),
+                h.span.class(classes(iconMasks.chevron, collapsed ? false : styles.groupChevronOpen)).attr('aria-hidden', 'true'),
+              ),
+            ...(collapsed
+              ? []
+              : [
+                  h.ul
+                    .attr('id', `section-rows-${section}`)
+                    .class(styles.threads)
+                    .children(...activeFirst(threads, model.activity).flatMap(withChildren)),
+                ]),
+          )
+      }
+
+      /**
+       * t3code's project header: the folder, its count, then a new thread in it and (for a folder) Remove from the list.
+       * The actions sit beside the toggle, never inside it, and show on hover or focus; a touch screen always shows them.
+       */
+      const projectActions = (group: ThreadProjectGroup) =>
+        h.span.class(styles.projectActions).children(
+          h.button
+            .attr('type', 'button')
+            .class(styles.rowIcon)
+            .attr('data-project-new', group.key === '' ? 'none' : group.key)
+            .attr('aria-label', group.key === '' ? 'New thread' : `New thread in ${group.label}`)
+            .attr('data-tip', group.key === '' ? 'New thread' : `New thread in ${group.label}`)
+            .on('click', group.key === '' ? ThreadListMessage.StartedNew() : ThreadListMessage.StartedIn({ project: group.key }))
+            .children(h.span.class(iconMasks.compose).attr('aria-hidden', 'true')),
+          group.key === '' || !model.known.includes(group.key)
+            ? null
+            : h.button
+                .attr('type', 'button')
+                .class(styles.rowIcon)
+                .attr('data-project-remove', group.key)
+                .attr('aria-label', `Remove ${group.label} from the list`)
+                .attr('data-tip', 'Remove from the list')
+                .on('click', ThreadListMessage.RemovedProject({ project: group.key }))
+                .children(h.span.class(iconMasks.close).attr('aria-hidden', 'true')),
+        )
+
+      const projectSection = (group: ThreadProjectGroup) => {
+        const key = group.key === '' ? 'none' : group.key
+        return h.li
+          .key(`project:${group.key}`)
+          .class(styles.group)
+          .attr('data-project', key)
+          .children(
+            h.div.class(classes(rowClass, styles.projectHead)).children(
+              h.button
+                .attr('type', 'button')
+                .attr('id', `project-${key}`)
+                .class(styles.groupHeader)
+                .attr('aria-expanded', group.collapsed ? 'false' : 'true')
+                .attr('aria-controls', `project-rows-${key}`)
+                .on('click', ThreadListMessage.ToggledProject({ project: group.key }))
+                .children(
+                  h.span.class(classes(iconMasks.chevron, group.collapsed ? false : styles.groupChevronOpen)).attr('aria-hidden', 'true'),
+                  h.span
+                    .class(classes(styles.groupLabel, truncate))
+                    .attr('title', group.key === '' ? undefined : group.key)
+                    .children(group.label),
+                  h.span.class(styles.groupCount).children(String(group.threads.length)),
+                ),
+              projectActions(group),
+            ),
+            ...(group.collapsed
+              ? []
+              : [
+                  h.ul
+                    .attr('id', `project-rows-${key}`)
+                    .class(styles.threads)
+                    .children(...activeFirst(group.threads, model.activity).flatMap(withChildren)),
+                ]),
+          )
+      }
+
+      const listView = () => {
+        const searchActive = model.query.trim() !== ''
+        if (searchActive)
+          return model.hits.length === 0
+            ? h.div.attr('id', 'threads-empty-block').children(
+                h.p
+                  .attr('id', 'threads-empty')
+                  .class(styles.empty)
+                  .children(model.searching ? 'Searching…' : 'No threads found.'),
+                // The search found nothing: the one next action is to drop the query and see every thread again.
+                ...(model.searching
+                  ? []
+                  : [
+                      Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ClearedQuery() })
+                        .attr('id', 'threads-clear-search')
+                        .class(buttonClasses.primarySm)
+                        .children('Clear search'),
+                    ]),
+              )
+            : h.ul
+                .attr('id', 'threads')
+                .class(styles.groups)
+                .attr('aria-label', 'Search results')
+                .children(...model.hits.map(hitRow))
+        const drawn = ThreadRow.drawnThreads(model.threads, model.filter, unreadOf(model.facts))
+        // Working and Done read the rows' facts: the presets DSH adds over the plain page.
+        const threads =
+          model.filter === 'working'
+            ? drawn.filter(thread => stateOf(thread.id) === 'working' || stateOf(thread.id) === 'waiting')
+            : model.filter === 'done'
+              ? drawn.filter(thread => model.facts[thread.id]?.done === true)
+              : drawn
+        const ordered = ThreadRow.orderThreads(threads, model.sort).filter(thread => placeOf(thread) === 'row')
+        // Every thread's count when the list shows every thread (DSH's \"Done 295\" over rows that are not loaded), else the
+        // rows drawn: a search or a preset narrows them, and a count of every thread would not be theirs.
+        const counted = model.filter === 'all' && model.counts !== null ? model.counts : null
+        const elsewhere = threads.filter(thread => thread.archivedAt === null && placeOf(thread) !== 'row').length
+        // Never below the rows drawn: a count read a moment before a turn started must not hide the row it now holds.
+        const countOf = (section: Section, inside: number) => {
+          if (counted === null) return inside
+          const server = {
+            pinned: counted.pinned,
+            active: counted.working,
+            done: counted.done,
+            archived: 0,
+            // Subagents under their parent, orphans and drafts are drawn in their own places, not in Idle.
+            idle: counted.all - counted.pinned - counted.working - counted.done - elsewhere,
+          }[section]
+          return Math.max(inside, server)
+        }
+        const sections = sectionOrder.flatMap(section => {
+          const inside = ordered.filter(thread => sectionOf(thread) === section)
+          const count = countOf(section, inside.length)
+          return count === 0 ? [] : [stateSection(section, inside, count)]
+        })
+        return h.ul
+          .attr('id', 'threads')
+          .class(styles.groups)
+          .attr('aria-label', 'Threads')
+          .children(
+            ...(model.group === 'state'
+              ? sections
+              : ThreadRow.projectGroups(
+                  threads.filter(thread => placeOf(thread) === 'row'),
+                  model.collapsed,
+                  model.sort,
+                  // Known folders without a thread yet keep their header (and its +) on the plain list only.
+                  model.filter === 'all' && model.project === '' ? model.known : [],
+                ).map(projectSection)),
+            ...extraGroups(threads),
+            ...(model.next === null
+              ? []
+              : [
+                  h.li
+                    .attr('id', 'threads-more')
+                    .class(styles.sentinel)
+                    .attr('aria-hidden', 'true')
+                    .onMount(ReachedEnd({}).pipe(Mount.map(() => ThreadListMessage.ReachedEnd())))
+                    .children(h.span.children(model.loadingMore ? 'Loading…' : ''), h.span.class(srOnly).children('Load more threads')),
+                ]),
+          )
+      }
+
+      /** The bar the mode adds: how many rows the batch holds, and the one button that runs it. */
+      const selectionBar = () =>
+        model.selecting
+          ? [
+              h.div
+                .attr('id', 'selection-bar')
+                .class(styles.selectionBar)
+                .children(
+                  h.span
+                    .attr('id', 'selection-count')
+                    .class(styles.selectionCount)
+                    .children(model.selected.length === 0 ? 'Select threads to archive' : `${model.selected.length} selected`),
+                  Button(h, { props: { type: 'button', disabled: model.selected.length === 0 }, onPress: ThreadListMessage.ArchiveSelected() })
+                    .attr('id', 'archive-selected')
+                    .class(buttonClasses.primarySm)
+                    .children('Archive selected'),
+                  // The mode is entered from the filters popover (Select threads) and left here.
+                  Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.ToggledSelecting() })
+                    .attr('id', 'thread-select')
+                    .attr('aria-pressed', 'true')
+                    .class(buttonClasses.ghostSm)
+                    .children('Done'),
+                ),
+            ]
+          : []
+
+      /**
+       * The notice a finished batch leaves: what changed, then Undo for the rows that did, and Dismiss. It has no timer
+       * of its own, because a batch is several receipts and one toast with one Undo would lose the rest.
+       */
+      const batchView = () => {
+        const batch = model.batch
+        if (batch === null) return []
+        return [
+          h.div
+            .attr('id', 'batch-notice')
+            .class(styles.batchNotice)
+            .attr('role', 'status')
+            .attr('aria-live', 'polite')
+            .children(
+              h.span.attr('id', 'batch-message').class(styles.batchMessage).children(batch.message),
+              ...(batch.undo.length === 0
+                ? []
+                : [
+                    Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.UndoSelected() })
+                      .attr('id', 'batch-undo')
+                      .class(buttonClasses.ghostSm)
+                      .children('Undo'),
+                  ]),
+              Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.DismissedBatch() })
+                .attr('id', 'batch-dismiss')
+                .class(buttonClasses.ghostSm)
+                .children('Dismiss'),
+            ),
+        ]
+      }
+
+      /** No toast, nothing drawn: an empty `#toast` box would still take a corner over the list. */
+      const toastView = () => {
+        const toast = model.toast
+        if (toast === null) return []
+        return [
+          h.div
+            .attr('id', 'toast')
+            .class(styles.toast)
+            .attr('role', 'status')
+            .attr('aria-live', 'polite')
+            .attr('aria-atomic', 'true')
+            .children(
+              h.span.class(styles.toastMessage).children(toast.message),
+              toast.unarchive === undefined
+                ? Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.DismissedToast() })
+                    .attr('id', 'toast-dismiss')
+                    .class(buttonClasses.ghostSm)
+                    .children('Dismiss')
+                : Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.UndoArchive({ threadId: toast.unarchive }) })
+                    .attr('id', 'toast-undo')
+                    .class(buttonClasses.ghostSm)
+                    .children('Undo'),
+            ),
+        ]
+      }
+
+      /** What other plugins put under the list in its dock (`sidebar.sections`); the phone's landing draws only the rows. */
+      const sidebarSections = () =>
+        model.compact ? [] : [h.div.class(styles.sidebarSlot).children(...slotItems(h, { slot: 'sidebar.sections', params: {}, key: 'sidebar' }))]
+
+      const list = h.div
+        .attr('id', 'thread-list')
+        .class(styles.list)
+        .children(
+          h.div.class(styles.searchBox).children(
+            h.span.class(styles.searchIcon).children(h.span.class(iconMasks.search).attr('aria-hidden', 'true')),
+            h.input
+              .attr('id', 'thread-search')
+              .class(styles.search)
+              .attr('type', 'search')
+              .attr('aria-label', 'Search threads')
+              .attr('placeholder', 'Search')
+              .value(model.query)
+              .on('input', ({ value }) => ThreadListMessage.TypedQuery({ value }))
+              .on('keydown', ({ key }) => (key === 'Escape' ? ThreadListMessage.ClearedQuery() : undefined), { preventDefault: true }),
+          ),
+          // DSH's toolbar: the project picker, then the filters popover (presets with counts, the list's order and
+          // grouping, Select threads). The compact landing leaves both to the dock's own list: the rows are what it is for.
+          model.compact ? null : h.div.class(styles.toolbar).children(projectPicker(), addProject(), filtersMenu()),
+          // Only a phone keeps this row: a wide page starts a thread from the sidebar head (owner round 7).
+          h.div.class(styles.phoneOnly).children(
+            Button(h, { props: { type: 'button' }, onPress: ThreadListMessage.StartedNew() })
+              .attr('id', 'new-thread')
+              .class(classes(buttonClasses.ghost, styles.newThread))
+              .children(h.span.class(iconMasks.plus).attr('aria-hidden', 'true'), 'New thread'),
+          ),
+          model.error === ''
+            ? h.p.attr('id', 'thread-list-error').children('')
+            : h.p.attr('id', 'thread-list-error').class(inlineError).attr('role', 'alert').children(model.error),
+          ...selectionBar(),
+          ...batchView(),
+          listView(),
+          rowMenu(),
+          ...toastView(),
+        )
+      return h.div
+        .attr('id', 'thread-list-island')
+        .attr('data-threads-panel', model.compact ? undefined : '')
+        .class(classes(styles.host, phoneTargets))
+        .children(list, ...(pageSlots.ordered('sidebar.sections').length === 0 ? [] : sidebarSections()))
+    },
+  })
+
+export const ThreadListNoDeps = makeThreadList(false)
+
+/** The phone's landing: the same list without the dock's toolbar. */
+export const ThreadListLandingNoDeps = makeThreadList(true)
+
+/** The Commands the list runs, provided by the island at mount: they read through the page's connection. */
+const commandLayers = [
+  LoadThreadsPage.layer,
+  MarkThread.layer,
+  CopyLink.layer,
+  SearchThreads.layer,
+  ArchiveThread.layer,
+  UnarchiveThread.layer,
+  PurgeThread.layer,
+  AskPurge.layer.pipe(Layer.provide(PageDialog.layer)),
+  ArchiveSelected.layer,
+  UndoSelected.layer,
+  RenameThread.layer,
+  RemoveProject.layer,
+  ForkThread.layer,
+  ExpireToast.layer,
+  ReadClock.layer,
+] as const
+
+export const ThreadList = ThreadListNoDeps.pipe(Component.provide(commandLayers))
+
+export const ThreadListLanding = ThreadListLandingNoDeps.pipe(Component.provide(commandLayers))
+
+/** The list's own address-bar state (`p.threads.*`), for a view or a test that reads what the list wrote. */
+export { ListUrl } from './list-url.ts'
+
+/** How a row reads (its creator, its project group): the browser tests check the labels against it. */
+export { ThreadRow }
+
+/** The threads plugin's `threads` panel (`ui-metadata.ts`): the list in a dock or a tab. */
+export default { component: ThreadList, events: IslandEvents, urlParams } satisfies IslandModule

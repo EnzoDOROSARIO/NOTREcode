@@ -22,7 +22,6 @@ import {
   SettingsDialogModel,
   ShortcutsMessage,
   ShortcutsModel,
-  ThreadListMessage,
 } from './chrome-parts.ts'
 import { SettingsSectionsMessage, SettingsSectionsModel } from './settings-sections-part.ts'
 import { ThemeMessage, ThemeModel } from './theme-part.ts'
@@ -244,7 +243,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PressedInstall: {},
   AnsweredInstall: { outcome: Schema.String },
   GotThreadsMessage: { key: Schema.String, message: ThreadPanelMessage },
-  GotThreadListMessage: { message: ThreadListMessage },
+  /** A thread left the list (archived, here or anywhere): its tabs close, since they would only offer dead actions. */
+  ThreadLeftList: { threadId: Schema.String },
   GotConfigMessage: { message: ConfigMessage },
   GotPluginManagerMessage: { message: PluginManagerMessage },
   GotSettingsMessage: { message: SettingsDialogMessage },

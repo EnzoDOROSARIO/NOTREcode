@@ -31,18 +31,9 @@ import {
   PluginManagerChild,
   PluginsChild,
   ShortcutsChild,
-  ThreadListChild,
 } from './children.ts'
 import { type CommandItem, ShellChrome, shellStyles } from './chrome.ts'
-import {
-  IslandHostMessage,
-  OnboardingMessage,
-  PluginManagerMessage,
-  PluginsMessage,
-  SettingsDialogMessage,
-  ShortcutsMessage,
-  ThreadListMessage,
-} from './chrome-parts.ts'
+import { IslandHostMessage, OnboardingMessage, PluginManagerMessage, PluginsMessage, SettingsDialogMessage, ShortcutsMessage } from './chrome-parts.ts'
 import { PanelBadgeCounts } from './panel-badges.ts'
 import { RailOrganize } from './rail-organize.ts'
 import { paletteFrame } from './palette-frame.ts'
@@ -89,8 +80,6 @@ const rightDockOpen = (model: ShellModel) => {
 const toPanels = (message: Parameters<typeof ShellMessage.GotPanelsMessage>[0]['message']) => ShellMessage.GotPanelsMessage({ message })
 
 const styles = {
-  /** The thread list fills the panel it is drawn in: its host passes the column on. */
-  threadListHost: css.class({ display: 'flex', flex: 1, flexDirection: 'column', minHeight: 0, minWidth: 0 }),
   seat: css.class({ display: 'contents' }),
   settingsSubhead: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
   /**
@@ -145,48 +134,6 @@ export const makeShellView = (options: ShellViewOptions) => {
     })
 
   /**
-   * The thread list, its host publishing the shell's facts (the thread shown, the threads open in any panel). `compact`
-   * is the phone's landing: the rows and the search, without the dock's sort and filter. The child reads its props at
-   * mount, so the key names the variant.
-   */
-  const threadList = (h: H, inputs: { readonly activeId: string; readonly openIds: ReadonlyArray<string>; readonly compact: boolean }) => {
-    shellChannel.publish({ activeThreadId: inputs.activeId, openThreadIds: [...inputs.openIds] })
-    const key = `thread-list:${String(inputs.compact)}`
-    return h.div
-      .attr('id', 'thread-list-island')
-      .class(styles.threadListHost)
-      .children(
-        ThreadListChild(h, {
-          key,
-          props: { compact: inputs.compact },
-          onEmit: event => {
-            switch (event._tag) {
-              case 'Selected':
-                return ShellMessage.GotThreadListMessage({
-                  message: ThreadListMessage.Selected({ threadId: event.threadId, title: event.title, newTab: event.newTab }),
-                })
-              // The layout takes the press: past the drag threshold the row is dragged over its drop targets.
-              case 'Pressed':
-                return toPanels(
-                  LayoutMessage.PressedSource({
-                    source: { kind: shellKinds.thread, params: { threadId: event.threadId }, title: event.title },
-                    x: event.x,
-                    y: event.y,
-                  }),
-                )
-              case 'Archived':
-                return ShellMessage.GotThreadListMessage({ message: ThreadListMessage.Archived({ threadId: event.threadId }) })
-              case 'StartedNew':
-                return ShellMessage.GotThreadListMessage({ message: ThreadListMessage.StartedNew() })
-              case 'StartedIn':
-                return ShellMessage.GotThreadListMessage({ message: ThreadListMessage.StartedIn({ project: event.project }) })
-            }
-          },
-        }),
-      )
-  }
-
-  /**
    * A phone's new-thread page draws the thread list above its composer: agent workbenches on a phone open on the
    * running and recent work beside a way to start new (plans/09-decisions.md, Phone landing).
    */
@@ -200,34 +147,10 @@ export const makeShellView = (options: ShellViewOptions) => {
               name: ShellRegions.phoneLanding,
               input: {},
               key: 'phone-landing',
-              core: {
-                'core:thread-list': () => threadList(h, { activeId: '', openIds: ShellRead.openThreadIdsOf(model), compact: true }),
-              },
+              core: {},
             }),
           )
       : null
-
-  /** The thread list as a panel, with the plugins' sidebar sections and status items. */
-  const threadsPanelView = (h: H, model: ShellModel) => {
-    const openThreadIds = ShellRead.openThreadIdsOf(model)
-    return h.div
-      .class(classes(shellStyles.threadsPanel, phoneTargets))
-      .attr('data-threads-panel', '')
-      .children(
-        region(h, model, {
-          name: ShellRegions.threads,
-          input: { threadId: ShellRead.currentThreadId(model) || openThreadIds[0] || '' },
-          key: 'threads',
-          core: {
-            'core:thread-list': () => threadList(h, { activeId: ShellRead.currentThreadId(model), openIds: openThreadIds, compact: false }),
-            'core:sidebar-sections': () =>
-              filled(shellSlots.sidebar)
-                ? h.div.class(shellStyles.sidebarSlot).children(slot(h, model, { name: shellSlots.sidebar, input: {}, key: 'sidebar' }))
-                : null,
-          },
-        }),
-      )
-  }
 
   /** The host's missing required step, named on a page reached from another machine (`views/setup-notice-component.ts`). */
   const hostSetup = (h: H, step: ShellModel['onboarding']['blocking']) =>
@@ -429,7 +352,6 @@ export const makeShellView = (options: ShellViewOptions) => {
       const plain = model.currentPanel === '' ? panel.id : model.currentPanel
       return withIdScope(panel.id === plain ? '' : panel.id, () => ThreadPanelPart.view(h, item, threadInputs(h, model, item, panel.id)))
     }
-    if (panel.kind === shellKinds.threads) return threadsPanelView(h, model)
     if (panel.kind === shellKinds.railOrganize)
       return RailOrganize.view(h, model, {
         registry,
@@ -566,6 +488,8 @@ export const makeShellView = (options: ShellViewOptions) => {
   }
 
   const view = (h: H, model: ShellModel) => {
+    // The thread list (the threads plugin's panel) marks the row the shell shows and keeps open threads unbadged.
+    shellChannel.publish({ activeThreadId: ShellRead.currentThreadId(model), openThreadIds: [...ShellRead.openThreadIdsOf(model)] })
     const item = ShellRead.currentThread(model)
     const empty = item === undefined || item.threadView.threadId === ''
     const context = paletteContext(model)

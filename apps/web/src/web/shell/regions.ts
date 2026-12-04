@@ -45,7 +45,6 @@ export const ShellRegions = {
   emptyMain: 'shell.empty-main',
   railFoot: 'shell.rail-foot',
   phoneLead: 'shell.phone-lead',
-  threads: 'shell.threads',
   phoneLanding: 'shell.phone-landing',
   overlays: 'shell.overlays',
   /** DSH's status bar: plugins' status items across the window's bottom (accounts, keep-awake, portals…). */
@@ -72,9 +71,8 @@ const coreItem = (slot: ShellRegionName, id: string, rank: number): ShellSlotIte
 })
 
 /**
- * The shell's own content, as the items it stands in for. `rank` is the order the shell drew them in: the thread list
- * above the plugins' sidebar sections, those above the status row; Settings before the palette and the `?`
- * sheet. The model picker opens from the composer card's chip (`thread-regions.ts`).
+ * The shell's own content, as the items it stands in for. `rank` is the order the shell drew them in: Settings before
+ * the palette and the `?` sheet. The model picker opens from the composer card's chip (`thread-regions.ts`).
  */
 export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.drawer, 'core:drawer', 100),
@@ -90,10 +88,7 @@ export const coreRegionItems: ReadonlyArray<ShellSlotItem> = [
   coreItem(ShellRegions.railFoot, 'core:settings', 600),
   coreItem(ShellRegions.railFoot, 'core:connection', 700),
   coreItem(ShellRegions.phoneLead, 'core:drawer-button', 100),
-  coreItem(ShellRegions.threads, 'core:thread-list', 100),
-  coreItem(ShellRegions.threads, 'core:sidebar-sections', 200),
   coreItem(ShellRegions.statusbar, 'core:status-row', 100),
-  coreItem(ShellRegions.phoneLanding, 'core:thread-list', 100),
   coreItem(ShellRegions.overlays, 'core:settings', 100),
   coreItem(ShellRegions.overlays, 'core:palette', 200),
   coreItem(ShellRegions.overlays, 'core:shortcuts', 300),

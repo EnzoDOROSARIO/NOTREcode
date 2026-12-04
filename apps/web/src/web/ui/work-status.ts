@@ -51,7 +51,7 @@ export const workStatusOf = (facts: WorkFacts): WorkStatus | null => {
   if (facts.state === 'waiting') return 'waiting'
   if (facts.state === 'paused') return 'paused'
   if (facts.state === 'cancelled') return 'stopped'
-  // The stream's own end, for a surface that tracks turns instead of runs (`thread-list-component.ts`).
+  // The stream's own end, for a surface that tracks turns instead of runs (the threads plugin's `ui/thread-list.ts`).
   if (facts.stopReason === 'stop') return facts.seen === false ? 'ready' : 'done'
   // A turn out of steps, interrupted or rejected did not finish its work: never a result to read.
   if (facts.stopReason === 'max-steps' || facts.stopReason === 'interrupted' || facts.stopReason === 'rejected') return 'stopped'

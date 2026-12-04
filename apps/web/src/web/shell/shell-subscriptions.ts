@@ -168,6 +168,18 @@ const threadTitles = Stream.unwrap(
   ),
 )
 
+/** A thread that leaves the list (archived from any client or the CLI) closes its tabs. */
+const threadsLeaving = Stream.unwrap(
+  KernelClient.use(client =>
+    Effect.succeed(
+      client.stream(threadsWatch, {}).pipe(
+        Stream.flatMap(event => (event._tag === 'Removed' ? Stream.make(ShellMessage.ThreadLeftList({ threadId: event.thread })) : Stream.empty)),
+        Stream.catch(() => Stream.empty),
+      ),
+    ),
+  ),
+)
+
 const configContracts = loadChunk(() => import('@maocode/config/contracts'))
 
 /** A read now and after every settings change; a page without the config plugin reads nothing. */
@@ -305,6 +317,7 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         ),
       ),
       Subscription.make('thread-titles', connected, on => (on ? threadTitles : Stream.empty)),
+      Subscription.make('threads-leaving', connected, on => (on ? threadsLeaving : Stream.empty)),
       Subscription.make('settings-placement', connected, on => (on ? settingsPlacement : Stream.empty)),
       Subscription.make('region-layout', connected, on => (on ? regionLayout : Stream.empty)),
       // Read again on every Modified or search start, so a value written outside this page is listed.

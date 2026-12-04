@@ -4,7 +4,7 @@ import { workStatuses, workStatusGlyph, workStatusInk, workStatusOf, workStatusW
 /**
  * One status vocabulary for the header and the list (plans, WW5). Before this module they disagreed about the same fact:
  * the panel's header said `Needs approval` for a run parked on an approval (`thread-panel.ts` `runStateWords`) while the
- * sidebar row said `waiting` with the accessible name "Waiting for you" (`thread-list-component.ts` `stateChip`), and a
+ * sidebar row said `waiting` with the accessible name "Waiting for you" (`plugins/threads/src/ui/thread-list.ts` `stateChip`), and a
  * finished run showed nothing at all. The lookup below is presentation only: it reads the typed run facts the two
  * surfaces already hold (`RunState` from `runs`, the list's reduction of `agent.events`, a turn's `stopReason`) and says
  * which glyph, ink and word they wear. It never decides whether a turn failed, and it never folds in health, unread

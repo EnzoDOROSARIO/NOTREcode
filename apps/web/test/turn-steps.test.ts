@@ -1,0 +1,31 @@
+import { assert, describe, it } from '@effect/vitest'
+import type { AgentEvent } from '@maocode/agent-loop/contracts'
+import { turnStepOf } from '../src/web/shell/turn-steps.ts'
+
+/**
+ * The turns a plugin's thread list follows (`@maocode/web-plugin/page-sources`): the shell reduces `agent.events` to what a
+ * row needs, so the threads plugin reads no agent contract (agent-loop depends on threads).
+ */
+const event = (tag: 'StepStarted' | 'TurnFinished' | 'TextDelta' | 'ApprovalNeeded', step: number): AgentEvent =>
+  tag === 'TextDelta'
+    ? { _tag: 'TextDelta', runId: 'run-1', threadId: 'thread-1', step, delta: 'x' }
+    : tag === 'StepStarted'
+      ? { _tag: 'StepStarted', runId: 'run-1', threadId: 'thread-1', step }
+      : tag === 'ApprovalNeeded'
+        ? { _tag: 'ApprovalNeeded', runId: 'run-1', threadId: 'thread-1', step, callId: 'c1', reason: 'Write a file' }
+        : { _tag: 'TurnFinished', runId: 'run-1', threadId: 'thread-1', step, stopReason: 'stop' }
+
+describe('a turn step as the thread list reads it', () => {
+  it('refreshes the list when a turn starts or finishes, not on every step', () => {
+    assert.isTrue(turnStepOf(event('StepStarted', 1)).refresh, 'a new thread is listed while its first turn runs')
+    assert.isFalse(turnStepOf(event('StepStarted', 2)).refresh)
+    assert.isTrue(turnStepOf(event('TurnFinished', 3)).refresh)
+    assert.isFalse(turnStepOf(event('TextDelta', 1)).refresh)
+  })
+
+  it('says what the row is doing: running, waiting on a person, or idle once the turn ended', () => {
+    assert.deepStrictEqual(turnStepOf(event('TextDelta', 2)), { threadId: 'thread-1', state: 'running', refresh: false })
+    assert.strictEqual(turnStepOf(event('ApprovalNeeded', 2)).state, 'waiting')
+    assert.isNull(turnStepOf(event('TurnFinished', 2)).state)
+  })
+})

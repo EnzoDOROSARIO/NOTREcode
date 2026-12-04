@@ -5,14 +5,13 @@ import { measureWeb, webBudgets } from '../src/bundle-size.ts'
 
 /**
  * The shell root's children that load with their own chunk on first draw (`Component.lazy`), not with the page: the
- * Settings panels, the sidebar's thread list, and each thread tab's timeline, composer and header controls.
+ * Settings panels and each thread tab's timeline, composer and header controls.
  */
 const lazyComponents = [
   'plugin-manager-component',
   'config-component',
   'plugins-component',
   'onboarding-component',
-  'thread-list-component',
   'timeline-component',
   'composer-component',
   'review-card-component',

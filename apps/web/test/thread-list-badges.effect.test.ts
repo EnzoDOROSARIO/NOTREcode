@@ -9,7 +9,7 @@ import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
-import { ThreadList, ThreadListEvents } from '../src/web/views/thread-list-component.ts'
+import { ThreadList } from '@maocode/threads/ui/thread-list'
 import { appeared } from './fixtures/appeared.ts'
 
 /**
@@ -43,7 +43,7 @@ describe('a thread row draws the badges plugins put in thread.row.badges', () =>
       )
       yield* mountIsland({
         component: ThreadList,
-        events: ThreadListEvents,
+        events: IslandEvents,
         props: {},
         element,
         layer: Layer.succeed(KernelClient, KernelClient.of(scene.client)),

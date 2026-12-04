@@ -1,8 +1,8 @@
 import { Option, Schema, Stream } from 'effect'
 
 /**
- * The page URL is the state a link carries: which thread and panel are open, which Settings section, the thread
- * list's search, sort and filter. Everything here is one typed vocabulary for that state —
+ * The page URL is the state a link carries: which thread and panel are open, which Settings section. The thread list's
+ * search, sort and filter are the threads plugin's own (`p.threads.*`). Everything here is one typed vocabulary —
  * the Effect Schemas below are the only place a parameter's name, its accepted values and its default are written
  * down — and a view reads and writes it through `PageUrl`, never through `location` or `history` itself. Drafts,
  * secrets and transient state (an open menu, a hover, a running mutation) stay out of the URL.
@@ -13,21 +13,6 @@ import { Option, Schema, Stream } from 'effect'
 
 /** One parameter's change: a value sets it, `null` removes it, an absent name keeps its place and its value. */
 export type UrlPatch = Readonly<Record<string, string | null>>
-
-/** The thread list's order: newest first (the default), oldest first, or by title. */
-export const ThreadSort = Schema.Literals(['recent', 'oldest', 'title'])
-export type ThreadSort = typeof ThreadSort.Type
-
-/**
- * Which threads the list draws (DSH's presets): every unarchived one (the default), the ones a turn works on, the
- * unread ones, the done ones, or the archived ones.
- */
-export const ThreadFilter = Schema.Literals(['all', 'working', 'unread', 'done', 'archived'])
-export type ThreadFilter = typeof ThreadFilter.Type
-
-/** How the list groups its rows: DSH's state sections (the default), or one group per project. */
-export const ThreadGroup = Schema.Literals(['state', 'project'])
-export type ThreadGroup = typeof ThreadGroup.Type
 
 /**
  * A Settings section: a shell tab (`general`, `plugins`), an island's own tab (`island:health`), a plugin's page
@@ -59,12 +44,6 @@ export interface PageUrlState {
   readonly configQ: string
   /** Settings' Modified filter: only what differs from the defaults. */
   readonly configOnly: boolean
-  readonly q: string
-  readonly sort: ThreadSort
-  readonly filter: ThreadFilter
-  readonly group: ThreadGroup
-  /** The thread list's project: its path, or `''` for every project. */
-  readonly project: string
 }
 
 /** The state of a page whose URL names nothing: the new-thread page with the default list. */
@@ -79,11 +58,6 @@ const initial: PageUrlState = {
   plugin: '',
   configQ: '',
   configOnly: false,
-  q: '',
-  sort: 'recent',
-  filter: 'all',
-  group: 'state',
-  project: '',
 }
 
 /** A parameter's raw value, `''` when the URL does not carry it. */
@@ -117,11 +91,6 @@ export class PageUrl {
       plugin: raw(params, 'plugin'),
       configQ: raw(params, 'configQ'),
       configOnly: params.get('configOnly') === '1',
-      q: raw(params, 'q'),
-      sort: decoded(ThreadSort, raw(params, 'sort'), initial.sort),
-      filter: decoded(ThreadFilter, raw(params, 'filter'), initial.filter),
-      group: decoded(ThreadGroup, raw(params, 'group'), initial.group),
-      project: raw(params, 'project'),
     }
   }
 

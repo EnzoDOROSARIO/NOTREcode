@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Thread } from '@maocode/threads/contracts'
-import { ThreadRow } from '../src/web/views/thread-list-helpers.ts'
+import { ThreadRow } from '../src/ui/thread-list-helpers.ts'
 
 const thread = (id: string, project: string | null, updatedAt: number): Thread => ({
   id,

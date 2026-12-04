@@ -18,12 +18,14 @@ export type ShellRegistry = Registry<ShellBodyRequirements>
 /** The panel kinds the shell draws itself. */
 export const shellKinds = {
   thread: 'thread',
-  threads: 'threads',
   settings: 'settings',
   /** One Settings section on its own, so it can be kept on the rail (DSH's settings ⋯ › Keep in sidebar). */
   settingsSection: 'settings-section',
   railOrganize: 'rail-organize',
 } as const
+
+/** The threads plugin's list (its `ui-metadata.ts`): the left sidebar a new device starts with holds it. */
+const threadListKind = 'threads'
 
 /** The thread a thread tab shows; `''` is the new-thread page. */
 const threadOf = (panel: Pick<Panel, 'params'>): string => {
@@ -77,12 +79,6 @@ const registerShellKinds = (registry: ShellRegistry): void => {
   // The thread id is the tab's own, never the focused thread's: `instanceKey` without `params`, so opening it fills nothing.
   registry.registerKind({ id: shellKinds.thread, title: 'Thread', icon: iconMasks.chat, instanceKey: 'threadId' })
   registry.registerKind({
-    id: shellKinds.threads,
-    title: 'Threads',
-    icon: iconMasks.threads,
-    multiple: false,
-  })
-  registry.registerKind({
     id: shellKinds.settings,
     title: 'Settings',
     icon: iconMasks.settings,
@@ -128,7 +124,7 @@ const defaultLayout: Layout = {
   groups: { g1: { id: 'g1', panels: ['p1'], active: 'p1' }, g2: { id: 'g2', panels: ['p2'], active: 'p2' } },
   panels: {
     p1: { id: 'p1', kind: shellKinds.thread, params: { threadId: '' } },
-    p2: { id: 'p2', kind: shellKinds.threads, params: {} },
+    p2: { id: 'p2', kind: threadListKind, params: {} },
   },
   floating: [],
   active: 'g1',
@@ -147,7 +143,7 @@ const upgradeLayout = (layout: Layout): Layout => {
   return {
     ...layout,
     groups: { ...layout.groups, [group]: { id: group, panels: [panel], active: panel } },
-    panels: { ...layout.panels, [panel]: { id: panel, kind: shellKinds.threads, params: {} } },
+    panels: { ...layout.panels, [panel]: { id: panel, kind: threadListKind, params: {} } },
     docks: { left: { ...leftDock, group }, right: rightDock },
     seq: layout.seq + 2,
   }

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { PluginsMessage, ThreadListMessage } from '../src/web/shell/chrome-parts.ts'
+import { PluginsMessage } from '../src/web/shell/chrome-parts.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { ShellRead } from '../src/web/shell/shell-read.ts'
 import { appeared } from './fixtures/appeared.ts'
@@ -18,7 +18,7 @@ const shell = shellUpdate()
 
 /** The page with a thread shown in its focused tab, so a "Start a thread" has a tab to take to the new-thread page. */
 const onThread = (model: ShellModel) =>
-  shell.update(model, ShellMessage.GotThreadListMessage({ message: ThreadListMessage.Selected({ threadId: 't1', title: 'One', newTab: false }) })).model
+  commandMessages('thread.open', model, { threadId: 't1', title: 'One' }).reduce((current, message) => shell.update(current, message).model, model)
 
 /** The thread the focused tab shows: `''` is the new-thread page. */
 const shown = (model: ShellModel) => ShellRead.currentThread(model)?.threadView.threadId
@@ -51,11 +51,12 @@ describe('web: every empty view offers one next action, and the shell answers it
   it.effect('the thread list: the root draws its host, and its Start a thread opens the new-thread page', () =>
     Effect.gen(function* () {
       const page = yield* bootShell()
-      yield* appeared(page.element, '[data-threads-panel] #thread-list-island')
+      yield* appeared(page.element, '#thread-list-island[data-threads-panel]')
       const before = onThread(bootModel())
       assert.strictEqual(shown(before), 't1')
-      const next = shell.update(before, ShellMessage.GotThreadListMessage({ message: ThreadListMessage.StartedNew() }))
-      assert.strictEqual(shown(next.model), '', 'the focused tab shows the new-thread page')
+      // Its Start a thread is `page.thread.new` (`thread-list.effect.test.ts`): the command a palette row runs.
+      const next = commandMessages('thread.new', before, {}).reduce((current, message) => shell.update(current, message).model, before)
+      assert.strictEqual(shown(next), '', 'the focused tab shows the new-thread page')
     }).pipe(Effect.scoped),
   )
 })

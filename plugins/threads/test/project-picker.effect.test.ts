@@ -1,10 +1,10 @@
 import { Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { AddProject, BrowseFolders, LoadProjects, PickerMessage, ProjectPickerEvents, ProjectPickerNoDeps } from '../src/web/views/project-picker-component.ts'
+import { AddProject, BrowseFolders, LoadProjects, PickerMessage, ProjectPickerEvents, ProjectPickerNoDeps } from '../src/ui/project-picker.ts'
 
 /**
- * t3code's folder picker as data (`views/project-picker-component.ts`): a typed path reads its folder once and filters
+ * t3code's folder picker as data (`ui/project-picker.ts`): a typed path reads its folder once and filters
  * the typed name locally, a pick opens a folder, the open folder's own row takes it. The real server is in
  * `project-picker.system.test.ts`.
  */

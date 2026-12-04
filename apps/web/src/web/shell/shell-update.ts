@@ -14,7 +14,7 @@ import type * as PageCommands from '../ui-control/run-command.ts'
 import { PageUrl, type PageUrlState, SettingsOrigin } from '../url-state.ts'
 import { Palette, paletteInitial } from '../views/palette.ts'
 import { Picker, pickerClosed, pickerInitial, pickerOpened } from '../views/picker.ts'
-import { ChromeParts, type IslandHostMessage, SettingsDialogMessage, type ThreadListMessage } from './chrome-parts.ts'
+import { ChromeParts, type IslandHostMessage, SettingsDialogMessage } from './chrome-parts.ts'
 import { readLastThreadPanel, RememberLastThreadPanel } from './last-thread.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from './rail-offers.ts'
 import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sections-part.ts'
@@ -275,22 +275,6 @@ const threadPanelAsked = (model: ShellModel, out: ThreadPanelOut, key: string): 
       const { [newThreadChoiceKey]: _draft, ...rest } = model.agentChoices
       return { ...model, threadPanelRequest: request, agentChoices: { ...rest, [out.threadId]: choice } }
     }
-  }
-}
-
-/** What the thread list told the shell (`main.ts`'s `onOut` for `threadList`). */
-const threadListAsked = (model: ShellModel, message: ThreadListMessage): ShellModel => {
-  // An archived thread's tab closes (QA #13): it is read-only now, so an open tab would only offer dead actions.
-  // A batch archives several in one go: each joins the list, so none overwrites another before the tabs close.
-  if (message._tag === 'Archived') return { ...model, closedThreads: [...model.closedThreads, message.threadId] }
-  const threadId = message._tag === 'Selected' ? message.threadId : ''
-  const title = message._tag === 'Selected' ? message.title : ''
-  const { [newThreadChoiceKey]: _draft, ...choices } = model.agentChoices
-  return {
-    ...model,
-    threadPanelRequest: { threadId, title, newTab: message._tag === 'Selected' && message.newTab, panel: '' },
-    sidebarOpen: false,
-    agentChoices: choices,
   }
 }
 
@@ -724,11 +708,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           next.model.outbox?._tag === 'OpenPanel' ? [OpenedIslandPanel.make({ kind: next.model.outbox.kind, params: next.model.outbox.params })] : []
         return step(asked, [...lifted(next.commands, toThreads(message.key)), ...opening])
       }
-      case 'GotThreadListMessage':
-        // A project's `+` is `page.thread.new { project }`: the same command an agent or the palette runs.
-        if (message.message._tag === 'StartedIn')
-          return runCommand({ ...model, sidebarOpen: false }, { id: pageCommandId('thread.new'), input: { project: message.message.project } })
-        return step(threadListAsked(model, message.message))
+      // An archived thread's tab closes (QA #13): it is read-only now. A batch archives several in one go: each joins the
+      // list, so none overwrites another before the tabs close.
+      case 'ThreadLeftList':
+        return step({ ...model, closedThreads: [...model.closedThreads, message.threadId] })
       case 'GotConfigMessage':
       case 'GotPluginManagerMessage':
         return step({ ...model, pluginManager: ChromeParts.pluginManagerUpdate(model.pluginManager, message.message) })

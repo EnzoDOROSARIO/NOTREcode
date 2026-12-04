@@ -37,8 +37,8 @@ const handlers: ReadonlyArray<{ readonly file: string; readonly binding: string;
   { file: 'views/palette-component.ts', binding: 'ArrowUp', source: "key === 'ArrowUp'" },
   { file: 'views/palette-component.ts', binding: 'Enter', source: "key === 'Enter'" },
   { file: 'views/palette-component.ts', binding: 'Escape', source: "key === 'Escape'" },
-  { file: 'views/thread-list-component.ts', binding: 'Mod+Enter', source: 'meta || ctrl' },
-  { file: 'views/thread-list-component.ts', binding: 'Escape', source: "key === 'Escape'" },
+  { file: '../../../../plugins/threads/src/ui/thread-list.ts', binding: 'Mod+Enter', source: 'meta || ctrl' },
+  { file: '../../../../plugins/threads/src/ui/thread-list.ts', binding: 'Escape', source: "key === 'Escape'" },
 ]
 
 describe('the shortcut sheet', () => {

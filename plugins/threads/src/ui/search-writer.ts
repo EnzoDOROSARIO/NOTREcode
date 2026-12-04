@@ -1,8 +1,8 @@
-import { PageUrl } from './url-state.ts'
+import { ListUrl } from './list-url.ts'
 
 /**
  * The address bar's debounced writer: a search box types, and the query reaches the URL once the typing stops instead of
- * once per keystroke. This lives beside `url-state.ts` rather than inside it because only a view that draws a search box
+ * once per keystroke. This lives beside `list-url.ts` rather than inside it because only a view that draws a search box
  * imports it, and the page's entry chunk should not carry the timer wiring of a view the user may never open.
  */
 
@@ -58,5 +58,5 @@ export class UrlSearch {
 
   /** The thread list's search writer: one debounced `q`, replaced in the current history entry. */
   static debouncedSearch = (timers: Timers<TimerHandle> = browserTimers): Debounced<string> =>
-    UrlSearch.debounced(UrlSearch.searchDelayMillis, value => PageUrl.write({ q: value.trim() === '' ? null : value }, 'replace'), timers)
+    UrlSearch.debounced(UrlSearch.searchDelayMillis, value => ListUrl.write({ q: value.trim() === '' ? null : value }, 'replace'), timers)
 }

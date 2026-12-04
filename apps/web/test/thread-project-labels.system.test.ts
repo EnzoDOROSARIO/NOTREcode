@@ -3,7 +3,7 @@ import { invokeOperation } from '@maocode/kernel-test/child'
 import type { Thread } from '@maocode/threads/contracts'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { ThreadRow } from '../src/web/views/thread-list-helpers.ts'
+import { ThreadRow } from '@maocode/threads/ui/thread-list'
 import { listOption, openSession, openThreads, platform, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**

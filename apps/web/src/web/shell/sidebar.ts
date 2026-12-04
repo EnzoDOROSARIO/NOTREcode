@@ -3,15 +3,14 @@ import type { Html } from '@effect/ui/html'
 import { classes, phoneTargets, settingsNote, truncate } from '../design/common.ts'
 import type { KernelClient } from '../kernel-client.ts'
 import { ShellChrome, shellStyles } from './chrome.ts'
-import { ThreadListMessage } from './chrome-parts.ts'
+import { pageCommandId } from '../ui-control/palette-command.ts'
 import { ShellMessage, type ShellModel } from './shell-model.ts'
 import { ShellRead } from './shell-read.ts'
 
 /**
  * The drawer's thread list: the first eight of the same threads the Threads panel lists (`model.threadTitles`), drawn
  * as rows of their own. A second draw of the panel's own view would repeat its ids (`#thread-list`, `#new-thread`), so
- * these rows carry their own, and picking one goes through the list's own message so the shell closes the drawer and
- * opens the thread.
+ * these rows carry their own, and picking one runs `page.thread.open`, which closes the drawer and opens the thread.
  */
 const drawerThreads = (h: Html.H<ShellMessage>, model: ShellModel) => {
   const active = ShellRead.currentThreadId(model)
@@ -33,7 +32,7 @@ const drawerThreads = (h: Html.H<ShellMessage>, model: ShellModel) => {
               .attr('title', thread.title)
               .on(
                 'click',
-                ShellMessage.GotThreadListMessage({ message: ThreadListMessage.Selected({ threadId: thread.threadId, title: thread.title, newTab: false }) }),
+                ShellMessage.PressedCommand({ command: { id: pageCommandId('thread.open'), input: { threadId: thread.threadId, title: thread.title } } }),
               )
               .children(h.span.class(truncate).children(thread.title)),
           )),

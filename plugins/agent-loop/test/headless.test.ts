@@ -86,6 +86,9 @@ it.live('with a web shell loaded, the same loop serves its timeline views from i
     assert.deepStrictEqual(
       entries.flatMap(entry => (entry._tag === 'ComposerCommand' || entry._tag === 'MentionSource' ? [] : [entry.id])),
       [
+        // The threads plugin's thread list panel and its phone landing item (moved from apps/web, PP8 stage (a)).
+        'threads',
+        'threads:landing',
         'runs',
         'elsewhere',
         'others',

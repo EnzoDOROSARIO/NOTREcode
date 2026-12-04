@@ -1,7 +1,6 @@
-import type { Thread } from '@maocode/threads/contracts'
+import type { Thread } from '../contracts.ts'
 import { Option } from 'effect'
-import type { ThreadFilter, ThreadSort } from '../url-state.ts'
-import { refreshesOn } from './thread-refresh.ts'
+import type { ThreadFilter, ThreadSort } from './list-url.ts'
 
 /**
  * Who started a thread, when that is not the person looking at it. The viewer is the participant the page signed in as;
@@ -134,7 +133,6 @@ const renameTitle = (title: string): string | null => {
 
 /** What a thread row reads from its thread: when the list reloads, who started it, where it sits. */
 export class ThreadRow {
-  static readonly refreshesOn = refreshesOn
   static readonly creator = creator
   static readonly orderThreads = orderThreads
   static readonly drawnThreads = drawnThreads

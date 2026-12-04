@@ -32,7 +32,7 @@ describe('the shell as an Effect UI root', () => {
   it.effect('boots on the default layout: the sidebar thread list, an empty new-thread panel and the app controls', () =>
     Effect.gen(function* () {
       const page = yield* booted
-      yield* appeared(page.element, '[data-threads-panel] #thread-list-island')
+      yield* appeared(page.element, '#thread-list-island[data-threads-panel]')
       yield* appeared(page.element, '[data-thread-panel=""][data-thread-empty="true"]')
       assert.strictEqual((yield* appeared(page.element, '#thread-title')).textContent, '')
       yield* appeared(page.element, '[data-composer-island] #message-draft')

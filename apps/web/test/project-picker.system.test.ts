@@ -57,7 +57,7 @@ describe('web: start a thread in any folder', () => {
           yield* press(page, '#add-project-search', 'Enter')
           // The list groups by project, and the folder has its header (no thread yet) with its own +.
           yield* seeVisible(page, `[data-project="${project}"]`, 10_000)
-          assert.strictEqual(new URL(page.url()).searchParams.get('group'), 'project')
+          assert.strictEqual(new URL(page.url()).searchParams.get('p.threads.group'), 'project')
           assert.include(yield* maoCli(session.home, ['projects', 'list']), project)
 
           yield* Effect.promise(() => page.locator(`[data-project-new="${project}"]`).click())

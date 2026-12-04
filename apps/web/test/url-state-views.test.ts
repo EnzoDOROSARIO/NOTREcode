@@ -5,7 +5,7 @@ import { SettingsSectionsMessage, SettingsSectionsPart } from '../src/web/shell/
 import { bootModel } from './fixtures/shell-root.ts'
 import { Story } from '@effect/ui/testing'
 import { Effect } from 'effect'
-import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '../src/web/views/thread-list-component.ts'
+import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '@maocode/threads/ui/thread-list'
 import { LoadUsage, UsageMessage, UsageNoDeps } from '@maocode/observability/ui/usage'
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps } from '../src/web/views/discover-component.ts'
 import { LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
@@ -43,11 +43,11 @@ describe('a view writes the choice it owns to the URL', () => {
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       list.send(ThreadListMessage.ChoseSort({ sort: 'title' }))
-      assert.include(search(), 'sort=title')
+      assert.include(search(), 'p.threads.sort=title')
       list.send(ThreadListMessage.ChoseFilter({ filter: 'unread' }))
-      assert.include(search(), 'filter=unread')
+      assert.include(search(), 'p.threads.filter=unread')
       list.send(ThreadListMessage.ChoseSort({ sort: 'recent' }))
-      assert.isFalse(search().includes('sort='))
+      assert.isFalse(search().includes('p.threads.sort='))
     }),
   )
 
@@ -59,12 +59,12 @@ describe('a view writes the choice it owns to the URL', () => {
       list.resolve(ReadClock, ThreadListMessage.Ticked({ now: 0 }))
       vi.useFakeTimers()
       list.send(ThreadListMessage.TypedQuery({ value: 'release notes' }))
-      assert.isFalse(search().includes('q='))
+      assert.isFalse(search().includes('p.threads.q='))
       vi.advanceTimersByTime(400)
-      assert.include(search(), 'q=release+notes')
+      assert.include(search(), 'p.threads.q=release+notes')
       list.resolve(SearchThreads, ThreadListMessage.FoundHits({ hits: [] }))
       list.send(ThreadListMessage.ClearedQuery())
-      assert.isFalse(search().includes('q='))
+      assert.isFalse(search().includes('p.threads.q='))
     }),
   )
 

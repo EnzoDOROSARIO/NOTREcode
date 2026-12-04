@@ -1,4 +1,5 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { phoneLandingThreads, threadListPanel } from './ui-metadata.ts'
 import {
   contribute,
   contributeEach,
@@ -193,10 +194,12 @@ export const makePortableThreadsPlugin = (
       }
       return [
         ...projectContributions(projects),
-        // DSH's `/archive` in the composer's menus.
+        // The thread list and its phone landing, `@t:` mentions and DSH's `/archive` in the composer's menus.
         contributeUi({
           plugin: 'threads',
           entries: [
+            threadListPanel,
+            phoneLandingThreads,
             // The composer's `@t:` lists the other threads by title, with their project and age.
             {
               _tag: 'MentionSource',

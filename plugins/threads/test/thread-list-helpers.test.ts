@@ -1,8 +1,7 @@
 import { describe, expect, it } from '@effect/vitest'
-import type { AgentEvent } from '@maocode/agent-loop/contracts'
-import type { Thread } from '@maocode/threads/contracts'
+import type { Thread } from '../src/contracts.ts'
 import { Option } from 'effect'
-import { ThreadRow } from '../src/web/views/thread-list-helpers.ts'
+import { ThreadRow } from '../src/ui/thread-list-helpers.ts'
 
 const by = (id: string, installation: string | null): Thread['createdBy'] => ({ id, kind: 'human', installation })
 
@@ -16,22 +15,6 @@ const threadBy = (id: string, installation: string | null): Thread => ({
   archivedAt: null,
   forkedFrom: null,
   importedFrom: null,
-})
-
-const event = (tag: 'StepStarted' | 'TurnFinished' | 'TextDelta', step: number): AgentEvent =>
-  tag === 'TextDelta'
-    ? { _tag: 'TextDelta', runId: 'run-1', threadId: 'thread-1', step, delta: 'x' }
-    : tag === 'StepStarted'
-      ? { _tag: 'StepStarted', runId: 'run-1', threadId: 'thread-1', step }
-      : { _tag: 'TurnFinished', runId: 'run-1', threadId: 'thread-1', step, stopReason: 'stop' }
-
-describe('thread list refresh', () => {
-  it('refreshes when a turn starts or finishes, not on every step', () => {
-    expect(ThreadRow.refreshesOn(event('StepStarted', 1)), 'a new thread is listed while its first turn runs').toBe(true)
-    expect(ThreadRow.refreshesOn(event('StepStarted', 2))).toBe(false)
-    expect(ThreadRow.refreshesOn(event('TurnFinished', 3))).toBe(true)
-    expect(ThreadRow.refreshesOn(event('TextDelta', 1))).toBe(false)
-  })
 })
 
 describe('thread row creator label', () => {

@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
-import type { Thread } from '@maocode/threads/contracts'
+import type { Thread } from '../src/contracts.ts'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { Subscription } from '@effect/ui'
 import { Effect } from 'effect'
+import { IslandEvents } from '@maocode/web-plugin'
 import { shellChannel } from '@maocode/web-plugin/shell-channel'
 import {
   ArchiveSelected,
@@ -16,12 +17,11 @@ import {
   ReadClock,
   RemoveProject,
   SearchThreads,
-  ThreadListEvents,
   ThreadListMessage,
   ThreadListNoDeps,
   UnarchiveThread,
   UndoSelected,
-} from '../src/web/views/thread-list-component.ts'
+} from '../src/ui/thread-list.ts'
 
 /**
  * The sidebar's thread list as an Effect UI component: its page, its paging cursor, its search, its presets and the
@@ -160,19 +160,19 @@ describe('the thread list tells the shell what was picked', () => {
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2)])
       s.send(ThreadListMessage.Selected({ threadId: 'a', title: 'Alpha', newTab: false })).emitted(
-        ThreadListEvents.Selected({ threadId: 'a', title: 'Alpha', newTab: false }),
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'Alpha' } }),
       )
       s.send(ThreadListMessage.Selected({ threadId: 'a', title: 'Alpha', newTab: true })).emitted(
-        ThreadListEvents.Selected({ threadId: 'a', title: 'Alpha', newTab: true }),
+        IslandEvents.RunCommand({ command: 'thread.open', input: { threadId: 'a', title: 'Alpha', newTab: true } }),
       )
-      s.send(ThreadListMessage.StartedNew()).emitted(ThreadListEvents.StartedNew())
+      s.send(ThreadListMessage.StartedNew()).emitted(IslandEvents.RunCommand({ command: 'thread.new', input: {} }))
     }),
   )
 
   it.effect("a project's + starts a thread in that folder; Add project groups by project; Remove forgets the folder only", () =>
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2)])
-      s.send(ThreadListMessage.StartedIn({ project: '/srv/app' })).emitted(ThreadListEvents.StartedIn({ project: '/srv/app' }))
+      s.send(ThreadListMessage.StartedIn({ project: '/srv/app' })).emitted(IslandEvents.RunCommand({ command: 'thread.new', input: { project: '/srv/app' } }))
       s.send(ThreadListMessage.ReceivedKnownProjects({ paths: ['/srv/app', '/srv/docs'] }))
       assert.deepStrictEqual(s.model.known, ['/srv/app', '/srv/docs'])
       s.send(ThreadListMessage.AddedProject({ path: '/srv/new' }))
@@ -189,11 +189,10 @@ describe('the thread list tells the shell what was picked', () => {
     }),
   )
 
-  it.effect('an archived row leaves the list, raises the undo toast, and tells the shell to close its tab', () =>
+  it.effect('an archived row leaves the list, and raises the undo toast (the shell closes its tab from threads.watch)', () =>
     Effect.gen(function* () {
       const s = yield* loaded([thread('a', 2), thread('b', 1)])
       s.send(ThreadListMessage.Archived({ threadId: 'a' }))
-        .emitted(ThreadListEvents.Archived({ threadId: 'a' }))
         .expectExact(ExpireToast.make({ id: 1 }))
         .check(current => {
           assert.deepStrictEqual(
@@ -351,7 +350,6 @@ describe('the thread list archives a selection', () => {
         .expectExact(ArchiveSelected.make({ threadIds: ['a', 'c'] }))
         // `threads.archive` refuses the second row (`ThreadNotFound`): the batch reports it instead of pretending.
         .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: ['a'], refusedThreadId: 'c', refusedReason: 'ThreadNotFound: no thread c' }))
-        .emitted(ThreadListEvents.Archived({ threadId: 'a' }))
         .expectExact(LoadThreadsPage.make({ append: false }))
         .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 2), thread('c', 1)], next: null, append: false }))
         .expectExact(ReadClock.make())
@@ -389,7 +387,6 @@ describe('the thread list archives a selection', () => {
         .click(Locator.attr('id', 'archive-selected'))
         .expectExact(ArchiveSelected.make({ threadIds: ['a'] }))
         .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: ['a'], refusedThreadId: null, refusedReason: '' }))
-        .emitted(ThreadListEvents.Archived({ threadId: 'a' }))
         .expectExact(LoadThreadsPage.make({ append: false }))
         .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('b', 2), thread('c', 1)], next: null, append: false }))
         .expectExact(ReadClock.make())
@@ -423,7 +420,6 @@ describe('the thread list archives a selection', () => {
         .click(Locator.attr('id', 'archive-selected'))
         .expectExact(ArchiveSelected.make({ threadIds: ['b'] }))
         .resolve(ArchiveSelected, ThreadListMessage.ArchivedSelected({ archived: ['b'], refusedThreadId: null, refusedReason: '' }))
-        .emitted(ThreadListEvents.Archived({ threadId: 'b' }))
         .expectExact(LoadThreadsPage.make({ append: false }))
         .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('a', 3), thread('c', 1)], next: null, append: false }))
         .expectExact(ReadClock.make())
@@ -453,25 +449,19 @@ describe('the thread list puts the rows a run is working on first', () => {
       const s = yield* loadedScene([thread('busy', 1), thread('idle', 2)])
       assert.deepStrictEqual(drawn(s), ['idle', 'busy'])
       // A step of its turn reaches the list on the stream it already reads, and the row moves above the idle one.
-      s.subscription('turns', ThreadListMessage.TurnProgress({ event: { _tag: 'TextDelta', runId: 'run-1', threadId: 'busy', step: 2, delta: 'Wr' } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'busy', state: 'running', refresh: false } }))
       assert.deepStrictEqual(drawn(s), ['busy', 'idle'])
       // The word carries the state: a colour alone would not reach a screen reader or a monochrome screen.
       s.expect(chip('busy')).toHaveText('running')
       s.expect(chip('busy')).toHaveAttribute('aria-label', 'A turn is running')
       s.expect(chip('idle')).toBeAbsent()
       // A turn parked on an approval waits for the person, and keeps its place above the idle row.
-      s.subscription(
-        'turns',
-        ThreadListMessage.TurnProgress({ event: { _tag: 'ApprovalNeeded', runId: 'run-1', threadId: 'busy', step: 2, callId: 'c1', reason: 'Write a file' } }),
-      )
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'busy', state: 'waiting', refresh: false } }))
       s.expect(chip('busy')).toHaveText('waiting')
       s.expect(chip('busy')).toHaveAttribute('aria-label', 'Waiting for you')
       assert.deepStrictEqual(drawn(s), ['busy', 'idle'])
       // The turn ended: the row goes back where its age puts it, the chip goes with it, and the page is read again.
-      s.subscription(
-        'turns',
-        ThreadListMessage.TurnProgress({ event: { _tag: 'TurnFinished', runId: 'run-1', threadId: 'busy', step: 2, stopReason: 'stop' } }),
-      )
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'busy', state: null, refresh: true } }))
         .expectExact(LoadThreadsPage.make({ append: false }))
         .resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [thread('busy', 1), thread('idle', 2)], next: null, append: false }))
         .expectExact(ReadClock.make())
@@ -526,7 +516,6 @@ describe('the thread list archived view', () => {
       // restore settled, so it keeps its place and its five seconds: `UndoArchive` dismisses it, and only for "b".
       const s = yield* loaded([thread('gone', 1, 900), thread('b', 0)])
       s.send(ThreadListMessage.Archived({ threadId: 'b' }))
-        .emitted(ThreadListEvents.Archived({ threadId: 'b' }))
         .expectExact(ExpireToast.make({ id: 1 }))
         .keepPending(ExpireToast)
         .check(current => assert.deepStrictEqual(current.model.toast, { id: 1, message: 'Archived “b”', unarchive: 'b' }))

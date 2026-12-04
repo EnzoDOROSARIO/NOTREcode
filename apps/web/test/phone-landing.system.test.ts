@@ -38,7 +38,9 @@ describe('the phone landing', () => {
           })
           const wideLanding = yield* Effect.promise(() => wide.locator('[data-landing-threads]').count())
           assert.strictEqual(wideLanding, 0, 'a wide new-thread page draws no list of its own: the dock holds it')
-          // The dock's own list keeps both controls: the compact landing is the only list without them.
+          // The dock's own list keeps both controls: the compact landing is the only list without them. The list is the
+          // threads plugin's panel, drawn once the page has its plugins' UI.
+          yield* Effect.promise(() => wide.locator('#thread-list-island[data-threads-panel] #thread-filters').waitFor())
           assert.strictEqual(yield* Effect.promise(() => wide.locator('#thread-filters').count()), 1, 'the wide sidebar keeps its filters')
           yield* paths.shoot(wide, 'phone-landing-00-desktop.png')
           yield* Effect.promise(() => wide.close())

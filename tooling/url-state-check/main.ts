@@ -47,10 +47,7 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
   ['apps/web/src/web/views/palette-component.ts', 'the palette island draws that same popover query from `palette.ts`'],
   ['apps/web/src/web/views/picker.ts', "the agent and model picker's query is a popover over a pending choice"],
   ['apps/web/src/web/views/picker-component.ts', 'the picker island draws that same popover query from `picker.ts`'],
-  [
-    'apps/web/src/web/views/project-picker-component.ts',
-    "the project picker's query filters its own popover over the new-thread folder; it is gone when it closes",
-  ],
+  ['plugins/threads/src/ui/project-picker.ts', "the project picker's query filters its own popover over the new-thread folder; it is gone when it closes"],
   ['apps/web/src/web/views/shortcuts-component.ts', "the shortcuts sheet's search is a help overlay, closed with it"],
   [
     'apps/web/src/web/views/settings-sections-component.ts',
