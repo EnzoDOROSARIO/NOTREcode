@@ -30,7 +30,7 @@ describe('phone tabs', () => {
           yield* ready(page)
           yield* Effect.promise(async () => {
             // The usage plugin's kind registers with the page's plugin UI: its rail tab says it is there.
-            await page.locator('[data-wb-rail="left"] [data-wb-rail-item][title="Usage"]').waitFor({ timeout: 30_000 })
+            await page.locator('[data-wb-rail="left"] [data-wb-rail-item][data-tip="Usage"]').waitFor({ timeout: 30_000 })
             await page.locator('[data-wb-group]:has([data-thread-panel]) [data-wb-menu]').first().click()
             await page.locator('[data-wb-open-kind="usage"]').first().click()
             await page.locator('[data-wb-tab]').nth(1).waitFor()

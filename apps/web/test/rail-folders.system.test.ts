@@ -13,7 +13,7 @@ const desktop: Viewport = { name: 'desktop', width: 1280, height: 800, colorSche
 const phone: Viewport = { name: 'phone', width: 390, height: 844, colorScheme: 'light', touch: true }
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
-const railItem = (title: string) => `[data-wb-rail="left"] [data-wb-rail-item][title="${title}"]`
+const railItem = (title: string) => `[data-wb-rail="left"] [data-wb-rail-item][data-tip="${title}"]`
 
 const centerOf = (page: Page, selector: string) =>
   Effect.promise(async () => {

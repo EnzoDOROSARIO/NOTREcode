@@ -127,7 +127,7 @@ const dragging = (page: Page) =>
  * on, and wait for Traces, the last view the page offers the rail, before they count the rail.
  */
 const railViews = { env: { MAOCODE_WEB_ENABLE: 'tracing' } }
-const lastRailView = '[data-wb-rail="left"] [data-wb-rail-item][title="Traces"]'
+const lastRailView = '[data-wb-rail="left"] [data-wb-rail-item][data-tip="Traces"]'
 
 describe('touch pointers on the dock', () => {
   it.layer(platform, { excludeTestServices: true })(it => {

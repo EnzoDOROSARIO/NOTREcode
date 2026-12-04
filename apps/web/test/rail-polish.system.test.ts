@@ -11,7 +11,7 @@ import { openSession, platform, seeAttached, seeGone, seeVisible, type Viewport 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800, colorScheme: 'light' }
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
-const railItem = (title: string) => `[data-wb-rail="left"] [data-wb-rail-item][title="${title}"]`
+const railItem = (title: string) => `[data-wb-rail="left"] [data-wb-rail-item][data-tip="${title}"]`
 
 const centerOf = (page: Page, selector: string) =>
   Effect.promise(async () => {
@@ -92,7 +92,7 @@ describe('rail polish', () => {
           yield* Effect.promise(() => page.keyboard.up(modKey))
           yield* seeVisible(page, '[data-wb-center] [data-wb-tab][title="Activity"]', 10_000)
           yield* seeVisible(page, railItem('Activity'))
-          assert.strictEqual(yield* count(page, '[data-wb-tab][title="Activity"]'), 2, 'the rail icon and the new panel')
+          assert.strictEqual(yield* count(page, '[data-wb-tab][data-tip="Activity"], [data-wb-tab][title="Activity"]'), 2, 'the rail icon and the new panel')
           yield* paths.shoot(page, 'rail-polish/desktop-04-copied.png')
 
           // Traces held over Threads' centre folds the two into a folder; a phone's sheet shows it as a section.

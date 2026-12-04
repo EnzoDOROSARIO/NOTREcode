@@ -1370,6 +1370,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       const at = railInsertAt(side, group)
       const last = at === group.panels.length && position === group.panels.length - 1 ? 'after' : undefined
       const insert = at === position ? 'before' : last
+      // Named in the shell's tooltip (DSH's, as on the rail foot), since the label under the icon truncates.
       return h.div
         .key(panel.id)
         .attr('role', 'tab')
@@ -1383,7 +1384,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('data-insert', foldTarget ? undefined : insert)
         .attr('data-fold-target', String(foldTarget))
         .attr('tabindex', group.active === panel.id ? '0' : '-1')
-        .attr('title', title)
+        .attr('data-tip', title)
+        .attr('data-tip-side', side === 'left' ? 'right' : 'left')
         .on('pointerdown', pointer =>
           wrap(LayoutMessage.PressedTab({ panel: panel.id, x: pointer.x, y: pointer.y, button: pointer.pointerType === 'mouse' ? pointer.button : 0 })),
         )
@@ -1531,7 +1533,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .attr('aria-controls', `wb-folder-popover-${folder.id}`)
         .attr('data-fold-target', String(foldTarget))
         .attr('tabindex', '0')
-        .attr('title', `${title} (${members.length})`)
+        .attr('data-tip', `${title} (${members.length})`)
+        .attr('data-tip-side', side === 'left' ? 'right' : 'left')
         .on('click', toggle)
         .on('dblclick', wrap(LayoutMessage.RenamingFolder({ folder: folder.id })))
         .on('contextmenu', () => toggle, { preventDefault: true })

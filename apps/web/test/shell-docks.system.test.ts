@@ -51,7 +51,7 @@ describe('the shell as docklayout areas', () => {
           const shoot = (name: string) => paths.shoot(page, `shell-desktop-${name}.png`)
           yield* ready(page)
           // Usage and Traces are their plugins' rail views: Traces, offered last, says the rail is complete.
-          yield* wait(page.locator('[data-wb-rail="left"] [data-wb-rail-item][title="Traces"]'))
+          yield* wait(page.locator('[data-wb-rail="left"] [data-wb-rail-item][data-tip="Traces"]'))
           assert.strictEqual(yield* count(page, '[data-wb-rail="left"] [data-wb-rail-item]'), 3, 'Threads, Usage and Traces in the rail')
           yield* wait(page.locator('[data-wb-dock="left"] #thread-search'))
           yield* shoot('01-rail')

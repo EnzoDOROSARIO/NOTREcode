@@ -14,7 +14,7 @@ const ready = (page: Page) => Effect.promise(() => page.locator('#thread-view [d
 /** The usage plugin's kind asks for the rail (`rail: true`), so its tab is there on a fresh device: showing it draws the panel. */
 const openUsage = (page: Page) =>
   Effect.promise(async () => {
-    const item = page.locator('[data-wb-rail="left"] [data-wb-rail-item][title="Usage"]')
+    const item = page.locator('[data-wb-rail="left"] [data-wb-rail-item][data-tip="Usage"]')
     await item.waitFor({ timeout: 30_000 })
     await item.click()
   })
