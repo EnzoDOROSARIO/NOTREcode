@@ -139,8 +139,8 @@ const clampTwo = {
 
 const styles = {
   filters: css.class({ position: 'sticky', top: 0, zIndex: 1, display: 'flex', flexDirection: 'column', gap: 2.5, paddingBlock: 1, backgroundColor: 'bg' }),
-  /** The thread picker's lane: DSH's 288 px, the whole row on a phone. */
-  threadPick: css.class({ flex: '0 1 288px', minWidth: 0, phone: { flexBasis: '100%' } }),
+  /** The thread picker's lane: DSH's 288 px, the whole row in a narrow pane. */
+  threadPick: css.class({ flex: '0 1 288px', minWidth: 0, paneNarrow: { flexBasis: '100%' } }),
   /** The filter fills what the picker leaves, as DSH's does. */
   searchBox: css.class({ flex: '1 1 240px', display: 'flex', minWidth: 0 }),
   search: css.class({ maxWidth: 'none', width: '100%' }),
@@ -154,7 +154,10 @@ const styles = {
     overflow: 'hidden',
     fontSize: 'sm',
   }),
-  /** Name 2/5, Source 1/4, Description the rest; a phone stacks the three and drops the header row. */
+  /**
+   * Name 2/5, Source 1/4, Description the rest. A narrow pane (a sidebar, a stacked half, a phone) stacks the three and
+   * drops the header row: three columns there squeezed the chips against the description.
+   */
   toolRow: css.class({
     display: 'grid',
     gridTemplateColumns: 'minmax(0, 8fr) minmax(0, 5fr) minmax(0, 7fr)',
@@ -164,9 +167,9 @@ const styles = {
     paddingBlock: 1.25,
     paddingInline: 2,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
-    phone: { gridTemplateColumns: 'minmax(0, 1fr)', paddingInline: 1.5 },
+    paneCompact: { gridTemplateColumns: 'minmax(0, 1fr)', paddingInline: 1.5 },
   }),
-  headRow: css.class({ phone: { display: 'none' } }),
+  headRow: css.class({ paneCompact: { display: 'none' } }),
   headCell: css.class({ fontWeight: 'medium', color: 'fg' }),
   pluginRow: css.class({
     display: 'grid',
@@ -178,7 +181,7 @@ const styles = {
     paddingInline: 2,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
     '&[data-off="true"]': { opacity: 0.6 },
-    phone: { gridTemplateColumns: 'minmax(0, 1fr) auto', paddingInline: 1.5 },
+    paneCompact: { gridTemplateColumns: 'minmax(0, 1fr) auto', paddingInline: 1.5 },
   }),
   skillRow: css.class({
     display: 'grid',
@@ -189,7 +192,7 @@ const styles = {
     paddingBlock: 1.25,
     paddingInline: 2,
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
-    phone: { gridTemplateColumns: 'minmax(0, 1fr)', paddingInline: 1.5 },
+    paneCompact: { gridTemplateColumns: 'minmax(0, 1fr)', paddingInline: 1.5 },
   }),
   name: css.class({ fontFamily: 'mono', fontSize: 'sm', color: 'fg', overflowWrap: 'anywhere' }),
   stack: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
