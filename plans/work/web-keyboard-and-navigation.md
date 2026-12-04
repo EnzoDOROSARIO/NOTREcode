@@ -1,6 +1,6 @@
 # Web keyboard and navigation, Linear-grade (owner round 15, item 6)
 
-Status: **Planned; S1 implemented in the revision after this plan, S2–S9 open.** Owner ask: everything keyboard accessible, navigation, keys,
+Status: **S1, S1b, S2, S3 and S4 implemented (one revision each); S5–S8 open, S9 deferred.** Owner ask: everything keyboard accessible, navigation, keys,
 UX and page layout follow the state of the art (Linear first; Raycast, VS Code, GitHub, Notion), audited on the running app,
 desktop and phone.
 
@@ -74,7 +74,12 @@ Each slice: one revision, failing test first, gates from the batch rules, screen
    bare `section role=dialog`, which brings the trap, inert background and Escape. Test: Tab ×10 from the search stays in
    `#shortcuts`.
 
-### S2 — thread list: roving focus, `J`/`K`/arrows, Enter lands in the thread (F2, F3)
+### S2 — thread list: roving focus, `J`/`K`/arrows, Enter lands in the thread (F2, F3) — **implemented**
+
+As built: the list moved to `plugins/threads/src/ui/thread-list.ts` (scene test
+`plugins/threads/test/thread-list-keys.effect.test.ts`). Enter already reached the composer through `SwitchThread`'s
+`focusComposer`; the walk (`keyboard-walk.system.test.ts`) now asserts it on desktop and phone. The sheet's "Lists and
+panels" group became "Palette and pickers" plus "Thread list" (the S5 split, done here).
 
 1. Files: `apps/web/src/web/views/thread-list-component.ts` (row keydown at `:2190`, list `<ul>`), `shell/shell-update.ts`
    (`threadListAsked` → a step with a focus command), new `apps/web/test/thread-list-keys.effect.test.ts`.
@@ -89,7 +94,11 @@ Each slice: one revision, failing test first, gates from the batch rules, screen
 6. Fails first: scene with three rows: ArrowDown moves `document.activeElement` from row 1 to row 2; only one row has
    `tabindex=0`. Extend `keyboard-walk.system.test.ts` (on cachyos): Enter on a row then `activeElement` is `#message-draft`.
 
-### S3 — `/` focuses the thread search; `Alt+↑`/`Alt+↓` previous/next thread (F4)
+### S3 — `/` focuses the thread search; `Alt+↑`/`Alt+↓` previous/next thread (F4) — **implemented**
+
+As built: the list lives in a plugin, so it publishes its drawn order on `threadOrderChannel`
+(`@maocode/web-plugin/shell-channel`) and the shell keeps it as `threadOrder` (fallback: `threads.list` order). Alt+↑/↓ are ignored in a textarea and on a control whose
+`aria-keyshortcuts` claims them (the queue row). Test: `apps/web/test/thread-next-previous.test.ts`.
 
 `DECIDED` (lead, 2026-12-04): `Alt+↑`/`Alt+↓` open the previous/next thread, and the shortcut sheet lists them.
 
@@ -104,7 +113,11 @@ Each slice: one revision, failing test first, gates from the batch rules, screen
 4. Fails first: `shortcuts-commands.test.ts` names `thread.next`; a controller test runs `page.thread.next` on a three-thread
    snapshot and reads the focused thread.
 
-### S4 — keys where the action lives (F5)
+### S4 — keys where the action lives (F5) — **implemented**
+
+As built: `WebKeys` (`ui-control/key-bindings.ts`: the always-on bindings, `keysOf`, `keyCaps`, `bindingLabel`,
+`ariaKeys`), small enough for the entry chunk the chrome's tips need; the caps hide on touch screens. A sequence (`G N`) has no `aria-keyshortcuts` form, so only its tip names it. Test:
+`apps/web/test/keys-where-they-live.effect.test.ts`; screenshots `apps/web/artifacts/web-keyboard/`.
 
 1. Files: `ui-control/commands.ts` (export `WebCommands.keysOf(commandId)`), `views/palette-component.ts` (right-aligned
    `kbd` per row, `Ui.kbdKey` from `ui/parts.ts:9`), `shell/sidebar.ts` + rail launchers (`title` "New thread  G then N",
@@ -158,4 +171,4 @@ plugin's files only and can run in parallel with anything. S9 waits for the owne
 
 ## Resume here
 
-S1 is the revision after this plan. Next: S2 — start with the failing scene in `apps/web/test/thread-list-keys.effect.test.ts`.
+S1–S4 landed as their own revisions. Next: S5 (derive the sheet's global groups from `WebCommands.keys`), then S6.
