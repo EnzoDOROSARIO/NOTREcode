@@ -148,11 +148,11 @@ export default definePlugin({
    they like; each instance keeps its own model and shares nothing with another tab of the same kind. `multiple: false`
    makes it a singleton. An Effect UI island keeps its model in the page, so it starts fresh after a reload — keep what
    must outlive the page in the kernel (an operation of your plugin), not in the model.
-2. **A slot item** goes into a named place the shell draws: `thread.header.actions`, `thread.composer.start` and
-   `thread.composer.end` (the composer card's control row, before and after the model chip),
-   `timeline.card:<tool>` (under a tool row of that tool), `timeline.tool.body:<tool>` (what an opened tool row of that
-   tool shows, instead of its JSON), `sidebar.sections`, `statusbar.items`, `settings.sections` (one Settings tab per
-   item, titled by `title`) and `palette.actions`. Order items with `before` / `after` / `rank`.
+2. **A slot item** goes into a named place the shell draws. Every slot, with the params its items receive as
+   `IslandParams` and where it draws, is listed in `slotCatalog` (`packages/runtime-contracts/src/ui.ts`): the ones
+   plugins fill most are `statusbar.items`, `thread.header.lead` / `thread.header.actions`, `thread.composer.dock`,
+   `timeline.card:<tool>`, `timeline.tool.meta` and `shell.rail-foot`. Order items with `before` / `after` / `rank`;
+   `replace` stands in for another item of the slot.
    **A tool view** says how the timeline draws your tools' rows, as data so the row draws with no chunk:
    `{ _tag: 'ToolView', plugin, id, tool: 'fs.read', label: 'Read', summary: ['{input.path}'], result: ['{output.total} matches'] }`.
    Each template line reads the call's `input` or `output` (`.length` counts a list); the first whose every field is
@@ -184,43 +184,39 @@ export default definePlugin({
    instead of hard-coding a colour:
 
    ```js
-
+   // A panel body, written for the plugin UI API: the page hands it the namespaces it draws with (`api.ui` for
+   // `UiSchema`, `api.html` for `Html`) and it answers an Effect UI component plus the events it emits. The page mounts
+   // that component as an island, one per open Scratchpad tab, so each tab keeps its own model in the page (a reload starts
+   // empty: what must outlive the page belongs in an operation). The module bundles neither framework.
+   export default api => {
+     const Model = api.Schema.Struct({ text: api.Schema.String })
+     const Message = api.ui.UiSchema.TaggedEnum({ Edited: { text: api.Schema.String } })
+     const Events = api.ui.UiSchema.TaggedEnum({})
+     const Note = api.html.Html.component({ name: 'ScratchpadNote', model: Model, message: Message, events: Events }).make({
+       init: () => ({ text: '' }),
+       update: { Edited: ($, { text }) => $.set({ text }) },
+       view: (h, state) =>
+         h.textarea
+           .attr('aria-label', 'Scratchpad')
+           .attr('data-scratchpad', '')
+           .value(state.text)
+           .on('input', ({ value }) => Message.Edited({ text: value }))
+           .style({
+             boxSizing: 'border-box',
+             width: '100%',
+             height: '100%',
+             padding: '16px',
+             border: '0',
+             resize: 'none',
+             background: 'var(--mao-color-bg)',
+             color: 'var(--mao-color-fg)',
+             font: '14px/1.6 var(--mao-font-mono, ui-monospace, monospace)',
+             outline: 'none',
+           }),
+     })
+     return { component: Note, events: Events }
+   }
    ```
-
-// A panel body, written for the plugin UI API: the page hands it the namespaces it draws with (`api.ui` for
-// `UiSchema`, `api.html` for `Html`) and it answers an Effect UI component plus the events it emits. The page mounts
-// that component as an island, one per open Scratchpad tab, so each tab keeps its own model in the page (a reload starts
-// empty: what must outlive the page belongs in an operation). The module bundles neither framework.
-export default api => {
-const Model = api.Schema.Struct({ text: api.Schema.String })
-const Message = api.ui.UiSchema.TaggedEnum({ Edited: { text: api.Schema.String } })
-const Events = api.ui.UiSchema.TaggedEnum({})
-const Note = api.html.Html.component({ name: 'ScratchpadNote', model: Model, message: Message, events: Events }).make({
-init: () => ({ text: '' }),
-update: { Edited: ($, { text }) => $.set({ text }) },
-view: (h, state) =>
-h.textarea
-.attr('aria-label', 'Scratchpad')
-.attr('data-scratchpad', '')
-.value(state.text)
-.on('input', ({ value }) => Message.Edited({ text: value }))
-.style({
-boxSizing: 'border-box',
-width: '100%',
-height: '100%',
-padding: '16px',
-border: '0',
-resize: 'none',
-background: 'var(--mao-color-bg)',
-color: 'var(--mao-color-fg)',
-font: '14px/1.6 var(--mao-font-mono, ui-monospace, monospace)',
-outline: 'none',
-}),
-})
-return { component: Note, events: Events }
-}
-
-````
 
 A body that reads data writes the read as a Command, as `plugins/presence/ui/watching.js` does: `class Load extends
 api.ui.Command.Service()('scratchpad/Load', { args: {}, success: Message }) {}`, a `Load.toLayer(...)` whose function
@@ -230,16 +226,16 @@ A default export that throws, or returns anything but `{ component, events }`, i
 panel names the plugin and the module, points here and keeps the module's own error as the cause.
 
 4. **An isolated plugin** cannot run code in the page: it ships a `Frame` (`{ _tag: 'Frame', path: 'ui/settings.html' }`),
-a sandboxed iframe that reaches the kernel only through `postMessage` (`mao.invoke` → `mao.result`; it gets its input
-as `mao.init`, and may ask for it again with `mao.ready`), for the operations its plugin serves plus the cross-plugin
-reads its manifest declares it calls (`capabilities.access.operations`). It asks a person a question with
-`mao.ask { id, request }` and gets `mao.answer { id, decision }` (or `{ id, error: { _tag, message, hint } }`); a question
-needs no grant, runs nothing, and is asked in the frame's own plugin name.
+   a sandboxed iframe that reaches the kernel only through `postMessage` (`mao.invoke` → `mao.result`; it gets its input
+   as `mao.init`, and may ask for it again with `mao.ready`), for the operations its plugin serves plus the cross-plugin
+   reads its manifest declares it calls (`capabilities.access.operations`). It asks a person a question with
+   `mao.ask { id, request }` and gets `mao.answer { id, decision }` (or `{ id, error: { _tag, message, hint } }`); a question
+   needs no grant, runs nothing, and is asked in the frame's own plugin name.
 5. **A frame gets the app's tokens.** It cannot read the page's stylesheet, so `mao.init` also carries
-`theme: { scheme: 'light' | 'dark', tokens: { '--mao-color-fg': '#171717', … } }`: every `--mao-*` variable of the
-styling contract ([apps/web README](../../apps/web/README.md#styling-a-plugin-view)) as it resolves in the page right
-now. When the user's scheme flips, the page sends `{ type: 'mao.theme', theme }` with the new values. Set them on your
-root and write your CSS against the variables, with fallbacks so the page still draws on its own:
+   `theme: { scheme: 'light' | 'dark', tokens: { '--mao-color-fg': '#171717', … } }`: every `--mao-*` variable of the
+   styling contract ([apps/web README](../../apps/web/README.md#styling-a-plugin-view)) as it resolves in the page right
+   now. When the user's scheme flips, the page sends `{ type: 'mao.theme', theme }` with the new values. Set them on your
+   root and write your CSS against the variables, with fallbacks so the page still draws on its own:
 
 ```js
 addEventListener('message', ({ data }) => {
@@ -247,7 +243,7 @@ addEventListener('message', ({ data }) => {
   for (const [name, value] of Object.entries(data.theme.tokens)) document.documentElement.style.setProperty(name, value)
   document.documentElement.style.colorScheme = data.theme.scheme
 })
-````
+```
 
 ```css
 body {

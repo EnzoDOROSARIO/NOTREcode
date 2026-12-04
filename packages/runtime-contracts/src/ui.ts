@@ -8,7 +8,7 @@ import { Effect, Schema } from 'effect'
  */
 
 /**
- * A named slot plugins put UI in. The well-known names are below; `<area>.<part>` names and `timeline.card:<type>`
+ * A named slot plugins put UI in. The page's own are in `slotCatalog`; `<area>.<part>` names and `timeline.card:<type>`
  * (one slot per timeline card type) are open, so a plugin can declare a slot of its own and others can fill it.
  * `markdown.inline:<scheme>` draws a `<scheme>:<value>` token a message writes (`jj:kxqpmzvw`) inside its line: the item
  * gets `{ threadId, value }`, and a token no item claims stays text. `timeline.part:<kind>` draws a message's `Extension`
@@ -18,20 +18,59 @@ import { Effect, Schema } from 'effect'
 export const SlotName = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*(\.[a-z][a-zA-Z0-9-]*)+(:[A-Za-z0-9._-]+)?$/))
 export type SlotName = typeof SlotName.Type
 
-export const knownSlots = [
-  'thread.header.lead',
-  'thread.header.actions',
-  'thread.composer.start',
-  'thread.composer.end',
-  'thread.composer.attachments',
-  'timeline.card:<type>',
-  'timeline.tool.body:<tool>',
-  'timeline.part:<kind>',
-  'markdown.inline:<scheme>',
-  'sidebar.sections',
-  'palette.actions',
-  'statusbar.items',
-] as const
+/** One place a plugin can put UI: its name, the params each item gets as `IslandParams`, and where it draws. */
+interface SlotCatalogEntry {
+  readonly name: string
+  readonly params: ReadonlyArray<string>
+  readonly what: string
+}
+
+/**
+ * Every slot the page draws, as one list a plugin author reads instead of the shell's source. A `:<…>` name is a family
+ * (`timeline.card:checks.run`). `apps/web/test/slot-catalog.test.ts` fails when the page draws, or a first-party plugin
+ * fills, a slot missing here.
+ */
+export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
+  { name: 'shell.drawer', params: [], what: "The phone's menu drawer." },
+  { name: 'shell.scrim', params: [], what: 'The dimmed layer behind the open drawer.' },
+  { name: 'shell.notices', params: [], what: 'Banners across the top of the page (connection, WebMCP, undo).' },
+  { name: 'shell.empty-main', params: [], what: 'What the main area shows with no panel open.' },
+  { name: 'shell.rail-foot', params: ['compact'], what: "The left rail's foot: one 30 px square each; the phone menu's rows. Takes Command items." },
+  { name: 'shell.phone-lead', params: [], what: "The phone top bar's start." },
+  { name: 'shell.threads', params: ['threadId'], what: "The sidebar: the thread list, then the plugins' sections." },
+  { name: 'shell.phone-landing', params: [], what: "The phone's landing page." },
+  { name: 'shell.overlays', params: [], what: 'Settings, the palette, the shortcuts sheet, menus and the page dialog.' },
+  { name: 'shell.statusbar', params: [], what: "The status row's container." },
+  { name: 'sidebar.sections', params: [], what: 'Sections under the thread list.' },
+  { name: 'statusbar.items', params: ['threadId'], what: "The status row's chips (accounts, keep-awake, portals); the row wraps." },
+  { name: 'palette.actions', params: [], what: "The palette's plugin actions." },
+  { name: 'settings.sections', params: [], what: 'One Settings page each (contribute a SettingsSection, not a SlotItem).' },
+  { name: 'thread.header', params: ['threadId'], what: "A thread panel's top bar." },
+  { name: 'thread.header.lead', params: ['threadId'], what: "The top bar's start group: what the thread is doing (plan progress, ports)." },
+  { name: 'thread.header.actions', params: ['threadId'], what: "The top bar's end group; past five items (three on a phone) they fold into a menu." },
+  { name: 'thread.body', params: ['threadId'], what: "A thread panel's body, around the timeline." },
+  { name: 'thread.composer', params: ['threadId'], what: 'The composer card.' },
+  { name: 'thread.composer.attachments', params: ['threadId'], what: "The composer card's attachment row, above the draft." },
+  { name: 'thread.composer.start', params: ['threadId'], what: "The composer card's control row, before the model chip." },
+  { name: 'thread.composer.end', params: ['threadId'], what: "The composer card's control row, the model chip, the context ring and Send." },
+  { name: 'thread.composer.dock', params: ['threadId'], what: 'The stack above the composer card: live work, the goal, reminders, plan steps.' },
+  { name: 'thread.composer.meter', params: ['threadId'], what: 'The meter line under the composer card: where the thread runs, what it cost.' },
+  { name: 'thread.start', params: ['threadId'], what: "A new thread's start bar under the composer: folder, workspace, machine." },
+  { name: 'thread.rail', params: ['threadId'], what: "The turn rail on the thread panel's right edge." },
+  { name: 'thread.row.badges', params: ['threadId', 'inPanel', 'selected'], what: "Beside a thread row's title in the thread list (inline)." },
+  { name: 'timeline.card:<tool>', params: ['threadId', 'callId'], what: 'Under every timeline row of that tool.' },
+  {
+    name: 'timeline.tool.body:<tool>',
+    params: ['threadId', 'callId', 'tool', 'input', 'output', 'isError'],
+    what: "An opened tool row's body, instead of its JSON.",
+  },
+  { name: 'timeline.tool.meta', params: ['threadId', 'callId', 'tool', 'at', 'status'], what: "A tool row's end, beside its status." },
+  { name: 'timeline.part:<kind>', params: ['threadId', 'messageId', 'at', 'data'], what: "A message's Extension part of that kind, in place of its text." },
+  { name: 'timeline.message.meta', params: ['threadId', 'messageId', 'at'], what: "Beside a message's Copy." },
+  { name: 'timeline.turn.footer', params: ['threadId', 'runId'], what: 'Under a finished turn.' },
+  { name: 'timeline.rail.meta', params: ['threadId', 'at'], what: "A turn rail mark's card, beside the turn's kind." },
+  { name: 'markdown.inline:<scheme>', params: ['threadId', 'value'], what: 'A `<scheme>:<value>` token inside a message line (inline).' },
+]
 
 /**
  * Where a contribution's code comes from. `Builtin`: a module the page already knows by id (first-party plugins
