@@ -30,6 +30,7 @@
     "@maocode/best-of": "workspace:*",
     "@maocode/budgets": "workspace:*",
     "@maocode/capability-builtins": "workspace:*",
+    "@maocode/catch-up": "workspace:*",
     "@maocode/checkpoints": "workspace:*",
     "@maocode/code-intel": "workspace:*",
     "@maocode/compositions": "workspace:*",

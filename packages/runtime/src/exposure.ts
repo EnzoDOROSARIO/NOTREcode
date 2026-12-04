@@ -794,6 +794,8 @@ export const uiOperations: ReadonlyArray<string> = [
   'agentPresets.set',
   'turns.summary',
   'turns.timing',
+  // The catch-up row (plugins/catch-up, off by default): what happened in a thread since the caller's place (a read).
+  'catchUp.recap',
   // The timeline cards: a project check's receipt, and the agent's question plus the person's answer.
   'checks.get',
   // The owner's reads of the same families: a trigger, the source catalog, the landing queue and a thread's check receipts.

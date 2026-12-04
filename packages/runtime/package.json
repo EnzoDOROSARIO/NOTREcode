@@ -37,6 +37,7 @@
     "@maocode/cache": "workspace:*",
     "@maocode/carrier-iroh": "workspace:*",
     "@maocode/carrier-lan": "workspace:*",
+    "@maocode/catch-up": "workspace:*",
     "@maocode/compositions": "workspace:*",
     "@maocode/compute": "workspace:*",
     "@maocode/compute-docker": "workspace:*",
