@@ -1,11 +1,8 @@
 import { Caller, Confirm, defineCliCommand, failure, Output, render, renderElement } from '@maocode/cli-plugin'
 import { presentation, type StatusRole } from '@maocode/cli-plugin/presentation'
 import { Effect, Schema, Stream } from 'effect'
-import { type RunDetail, type RunEvent, type RunEventBody, type RunState, runsCancel, runsGet, runsWatch } from '../contracts.ts'
+import { type RunDetail, type RunEvent, type RunEventBody, type RunState, runsCancel, runsGet, runsWatch, RunStates } from '../contracts.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
-
-/** The states a run never leaves: the journal entry that records one is the run's last, so a followed run ends there. */
-const isTerminal = (state: RunState) => state === 'completed' || state === 'failed' || state === 'cancelled'
 
 /** What each run state means to a reader: settled well, settled badly, stopped on purpose, or still going. */
 const stateRoles = {
@@ -90,7 +87,7 @@ export const followRun = (subject: Followed) => {
   const body = (entry: RunEvent): ReadonlyArray<string> => {
     const event = entry.event
     if (event._tag === 'Lifecycle')
-      return isTerminal(event.state)
+      return RunStates.isTerminal(event.state)
         ? [...closeStep(), ...settle(entry, event)]
         : [...closeStep(), `${clockTime(entry.at)}  ${event.state}${event.reason === null ? '' : ` · ${event.reason}`}`]
     if (event._tag === 'Progress') return [`${clockTime(entry.at)}  ${event.phase} ${event.key}${event.label === null ? '' : ` ${event.label}`}`]
@@ -152,14 +149,14 @@ const watch = (options: { readonly runId: string | undefined; readonly after: nu
         return view
       })
     // A run that already ended replays from the top: a cursor past its last entry would wait for events that cannot come.
-    const ended = detail !== undefined && isTerminal(detail.state)
+    const ended = detail !== undefined && RunStates.isTerminal(detail.state)
     yield* caller
       .stream(runsWatch, {
         ...(options.runId === undefined ? {} : { runId: options.runId }),
         ...(ended || options.after === undefined ? {} : { after: options.after }),
       })
       .pipe(
-        Stream.takeUntil(entry => options.runId !== undefined && entry.event._tag === 'Lifecycle' && isTerminal(entry.event.state)),
+        Stream.takeUntil(entry => options.runId !== undefined && entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
         // The replay of an ended run still honours the cursor: nothing it already printed is printed again. After the
         // takeUntil, so the entry that ends the run stops the stream even when it is at or before the cursor.
         Stream.filter(entry => !ended || options.after === undefined || entry.cursor > options.after),
@@ -204,11 +201,11 @@ const follow = (options: { readonly after: number | undefined; readonly runId: s
       Effect.forEach(opening, line => out.line(line), { discard: true }),
     )
     // A run that already ended has no changes left to stream: its header said where it stands, and the follow is over.
-    if (isTerminal(detail.state)) return yield* out.status(`followed ${detail.runId.slice(0, 8)} to ${stateLabel(detail.state)}`)
+    if (RunStates.isTerminal(detail.state)) return yield* out.status(`followed ${detail.runId.slice(0, 8)} to ${stateLabel(detail.state)}`)
     let ended: RunState = detail.state
     yield* caller.stream(runsWatch, { runId: detail.runId, ...(options.after === undefined ? { fromNow: true } : { after: options.after }) }).pipe(
       Stream.filter(entry => entry.event._tag === 'Lifecycle'),
-      Stream.takeUntil(entry => entry.event._tag === 'Lifecycle' && isTerminal(entry.event.state)),
+      Stream.takeUntil(entry => entry.event._tag === 'Lifecycle' && RunStates.isTerminal(entry.event.state)),
       Stream.runForEach(entry =>
         Effect.gen(function* () {
           if (entry.event._tag === 'Lifecycle') ended = entry.event.state
@@ -246,7 +243,7 @@ const stop = (options: { readonly runId: string; readonly yes: boolean }) =>
     const detail = yield* caller.invoke(runsGet, { runId: options.runId })
     const short = detail.runId.slice(0, 8)
     const answer = (stopped: boolean) => ({ runId: detail.runId, state: detail.state, stopped })
-    if (isTerminal(detail.state)) return yield* render(answer(false), out.line(`nothing to stop: run ${short} ${stateLabel(detail.state)}`))
+    if (RunStates.isTerminal(detail.state)) return yield* render(answer(false), out.line(`nothing to stop: run ${short} ${stateLabel(detail.state)}`))
     const accepted = yield* ask({
       yes: options.yes,
       question: `Stop run ${short} (${detail.kind}, ${detail.state})?`,

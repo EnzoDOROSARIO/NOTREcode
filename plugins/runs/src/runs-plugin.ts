@@ -68,6 +68,7 @@ import {
   SkipRejected,
   UnknownRunKind,
   WaitOutcome,
+  RunStates,
 } from './contracts.ts'
 import { runActivity } from './activity.ts'
 import { describe } from './run-control.ts'
@@ -121,8 +122,6 @@ const summary = (row: RunRow): RunSummary => {
   if (row.timeout_millis !== null) base.timeoutMillis = row.timeout_millis
   return base
 }
-
-const isSettled = (state: RunSummary['state']) => state === 'completed' || state === 'failed' || state === 'cancelled'
 
 /** The event a parent's child wait listens for. */
 const childEvent = (childRunId: string) => `run.child:${childRunId}`
@@ -512,7 +511,7 @@ const makeEngine = (options: {
             yield* transition({ type: 'waitRequested', key, kind: 'child', until: null, event })
             // The child may have settled between the parent's look and the parked wait: wake now instead of never.
             const child = yield* journal.loadRun(childRunId)
-            if (Option.isSome(child) && isSettled(RunLifecycle.read(child.value.snapshot).state))
+            if (Option.isSome(child) && RunStates.isTerminal(RunLifecycle.read(child.value.snapshot).state))
               yield* journal.recordSignal({ runId, signalId: `wake:${key}`, kind: 'wake', payload: { key, by: childParticipant, reason: 'child' } })
             yield* drain
             if (view().state === 'running') return
@@ -644,7 +643,7 @@ const makeEngine = (options: {
     Effect.gen(function* () {
       const children = yield* journal.children(parentRunId)
       yield* Effect.forEach(
-        children.filter(child => !isSettled(RunLifecycle.read(child.snapshot).state)),
+        children.filter(child => !RunStates.isTerminal(RunLifecycle.read(child.snapshot).state)),
         child =>
           Effect.andThen(
             journal.recordSignal({
@@ -847,7 +846,7 @@ const makeEngine = (options: {
    * can take the child's lock again when its body looks at the child.
    */
   const notifyParent = (run: RunSummary): Effect.Effect<void, never, Kernel> =>
-    run.parentRunId === undefined || !isSettled(run.state)
+    run.parentRunId === undefined || !RunStates.isTerminal(run.state)
       ? Effect.void
       : Effect.gen(function* () {
           const waits = yield* journal.waitingFor({ event: childEvent(run.runId), runId: run.parentRunId })
@@ -886,7 +885,7 @@ const makeEngine = (options: {
         const kernel = yield* Kernel
         const row = yield* load(runId)
         const state = RunLifecycle.read(row.snapshot).state
-        if (!isSettled(state)) return yield* conflict(runId, state, `run ${runId} is ${state}; cancel it with runs.cancel before compensating it`)
+        if (!RunStates.isTerminal(state)) return yield* conflict(runId, state, `run ${runId} is ${state}; cancel it with runs.cancel before compensating it`)
         if (row.compensation === 'done') return summary(row)
         if (!request.rePin) yield* kernel.invoke(runsKinds, {}, { pin: pinOf(row) })
         const claimed = yield* journal.claim({ runId, owner, leaseMillis, respectLease: request.respectLease === true })
@@ -1202,7 +1201,7 @@ const makeEngine = (options: {
       // Sagas a crash interrupted continue where their journal stopped; a run another process drives is left to it.
       const sagas = yield* journal.listRuns({ compensations: ['pending', 'running'], scope, limit: 1000 })
       const compensated = yield* Effect.forEach(
-        sagas.filter(row => isSettled(RunLifecycle.read(row.snapshot).state)),
+        sagas.filter(row => RunStates.isTerminal(RunLifecycle.read(row.snapshot).state)),
         row =>
           compensateRun(row.run_id, { rePin: false, respectLease: true }).pipe(
             Effect.map(run => ({ _tag: 'resumed' as const, run })),
@@ -1520,7 +1519,7 @@ const makeEngine = (options: {
           : yield* Effect.forEach(input.runIds, load)
       for (const row of rows) {
         const state = RunLifecycle.read(row.snapshot).state
-        if (!isSettled(state) || row.compensation === 'pending' || row.compensation === 'running')
+        if (!RunStates.isTerminal(state) || row.compensation === 'pending' || row.compensation === 'running')
           return yield* conflict(
             row.run_id,
             state,

@@ -2,6 +2,7 @@ import type { RunSummary, RunTimeline, TimelineEntry, ToolFailureKind } from './
 import { describeFailure, type FailureRow, summarizeFailures } from './failures.ts'
 import type { EventRow, SignalHistoryRow, WaitHistoryRow } from './journal.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
+import { RunStates } from './contracts.ts'
 
 /** `350ms`, `4.2s`, `3m05s`, `2h10m`: short enough for a column. */
 const formatMillis = (millis: number): string => {
@@ -12,8 +13,6 @@ const formatMillis = (millis: number): string => {
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, '0')}s`
   return `${Math.floor(seconds / 3600)}h${String(Math.floor((seconds % 3600) / 60)).padStart(2, '0')}m`
 }
-
-const settled = (state: RunSummary['state']) => state === 'completed' || state === 'failed' || state === 'cancelled'
 
 /** Journal names that are bookkeeping of another entry: a wait's deadline and outcome, an approval's decision, a child's result. */
 const bookkeeping = (name: string) => name.endsWith(':until') || name.startsWith('approval:') || name.startsWith('wait:') || name.startsWith('child:')
@@ -200,7 +199,7 @@ export const buildTimeline = (input: {
         name: child.kind,
         status: child.state,
         startedAt: child.createdAt,
-        endedAt: settled(child.state) ? child.updatedAt : null,
+        endedAt: RunStates.isTerminal(child.state) ? child.updatedAt : null,
         attempts: 1,
         detail: child.reason,
         childRunId: child.runId,
@@ -222,7 +221,7 @@ export const buildTimeline = (input: {
         duration: durationMillis === null ? null : formatMillis(durationMillis),
       }
     })
-  const end = settled(input.run.state) ? input.run.updatedAt : input.now
+  const end = RunStates.isTerminal(input.run.state) ? input.run.updatedAt : input.now
   return {
     run: input.run,
     duration: formatMillis(end - base),
