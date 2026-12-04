@@ -78,3 +78,23 @@ export const backlogMentionSource = {
     open: { command: 'page.panel.open', input: { kind: 'backlog.board' } },
   },
 } satisfies UiContribution
+
+/** The palette's Backlog tab (`b:`): board items by title, their column beside them; a pick opens the board. */
+export const backlogPaletteScope = {
+  _tag: 'PaletteScope',
+  plugin: 'backlog',
+  id: 'backlog.items',
+  title: 'Backlog',
+  prefix: 'b',
+  rank: 40,
+  icon: 'backlog',
+  search: {
+    operation: 'backlog.list',
+    input: { search: '{query}', limit: '{limit}' },
+    list: 'items',
+    target: 'id',
+    label: ['{title}'],
+    detail: ['b:{id}', '{status|words}', '{updatedAt|ago}'],
+  },
+  open: { command: 'page.panel.open', input: { kind: 'backlog.board' } },
+} satisfies UiContribution

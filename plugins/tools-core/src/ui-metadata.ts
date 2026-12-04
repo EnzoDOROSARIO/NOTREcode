@@ -49,3 +49,20 @@ export const revealPageCommand = {
   authority: 'human',
   run: { _tag: 'Operation', operation: 'fs.reveal', input: { path: '{input.path}' } },
 } satisfies UiContribution
+
+/**
+ * The palette's Files tab (`f:`): the focused thread's workspace files a query names; a pick mentions the file in that
+ * thread's message box, as the composer's `@f:` does.
+ */
+export const filesPaletteScope = {
+  _tag: 'PaletteScope',
+  plugin: 'tools-core',
+  id: 'tools-core.files',
+  title: 'Files',
+  prefix: 'f',
+  rank: 30,
+  icon: 'file',
+  search: { operation: 'fs.mentions', input: { query: '{query}', limit: '{limit}' }, list: 'paths' },
+  open: { command: 'page.composer.type', input: { text: ' @file:{target} ', append: true } },
+  needsThread: true,
+} satisfies UiContribution

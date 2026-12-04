@@ -89,6 +89,9 @@ it.live('with a web shell loaded, the same loop serves its timeline views from i
         // The threads plugin's thread list panel and its phone landing item (moved from apps/web, PP8 stage (a)).
         'threads',
         'threads:landing',
+        // Its command palette tabs: Threads and Messages.
+        'threads.threads',
+        'threads.messages',
         'runs',
         'elsewhere',
         // The models plugin's Settings section (moved from apps/web, round 12 B1).

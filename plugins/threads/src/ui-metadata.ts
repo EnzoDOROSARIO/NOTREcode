@@ -26,3 +26,57 @@ export const phoneLandingThreads = {
   rank: 100,
   source: { _tag: 'Island', module: '@maocode/threads/ui/thread-list-landing' },
 } satisfies UiContribution
+
+/**
+ * The palette's Threads tab (DSH's ⌘K): its recent threads before anything is typed, each with its state and age read from
+ * `threads.facts`, then the threads a query finds by title or text; a pick opens the thread.
+ */
+export const threadsPaletteScope = {
+  _tag: 'PaletteScope',
+  plugin: 'threads',
+  id: 'threads.threads',
+  title: 'Threads',
+  prefix: 't',
+  rank: 10,
+  icon: 'chat',
+  search: {
+    operation: 'threads.search',
+    input: { query: '{query}', limit: '{limit}' },
+    list: 'hits',
+    target: 'thread.id',
+    label: ['{thread.title}'],
+    detail: ['{thread.project|tail}', '{facts.state|words}', '{thread.updatedAt|ago}'],
+  },
+  recent: {
+    title: 'Recent threads',
+    operation: 'threads.list',
+    input: { limit: '{limit}' },
+    list: 'threads',
+    target: 'id',
+    label: ['{title}'],
+    detail: ['{project|tail}', '{facts.state|words}', '{updatedAt|ago}'],
+  },
+  facts: { operation: 'threads.facts', input: { threads: '{targets}' }, list: 'facts', match: 'thread' },
+  state: ['{facts.state}'],
+  open: { command: 'page.thread.open', input: { threadId: '{target}' } },
+} satisfies UiContribution
+
+/** The palette's Messages tab: the message a query matched, under its thread's title; a pick opens that thread. */
+export const messagesPaletteScope = {
+  _tag: 'PaletteScope',
+  plugin: 'threads',
+  id: 'threads.messages',
+  title: 'Messages',
+  prefix: 'm',
+  rank: 20,
+  icon: 'chat',
+  search: {
+    operation: 'threads.search',
+    input: { query: '{query}', limit: '{limit}' },
+    list: 'hits',
+    target: 'thread.id',
+    label: ['{snippet}', '{thread.title}'],
+    detail: ['{thread.title}', '{thread.updatedAt|ago}'],
+  },
+  open: { command: 'page.thread.open', input: { threadId: '{target}' } },
+} satisfies UiContribution

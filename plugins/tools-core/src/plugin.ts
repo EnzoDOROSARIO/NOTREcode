@@ -1,6 +1,6 @@
 import { Host } from '@maocode/host'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { approvalModePanel, filesMentionSource, revealPageCommand } from './ui-metadata.ts'
+import { approvalModePanel, filesMentionSource, filesPaletteScope, revealPageCommand } from './ui-metadata.ts'
 import { contribute, CurrentInvocation, definePlugin, type Participant } from '@maocode/kernel'
 import { SharedServerEnvironment } from '@maocode/runtime-contracts/shared-server'
 import { Effect, Option } from 'effect'
@@ -95,8 +95,11 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
         ...(Option.isSome(sessions) ? [sharedServerEnvironment(sessions.value)] : []),
         ...(changed?.contributions ?? []),
         // How the timeline draws these tools' rows: this plugin's own, as any plugin contributes its tools'.
-        contributeUi({ plugin: 'tools-core', entries: [...toolViews, ...toolBodies, folderAsk, approvalModePanel, filesMentionSource] }),
-        contributeUi({ plugin: 'tools-core', entries: [...toolViews, ...toolBodies, approvalModePanel, filesMentionSource, revealPageCommand] }),
+        contributeUi({ plugin: 'tools-core', entries: [...toolViews, ...toolBodies, folderAsk, approvalModePanel, filesMentionSource, filesPaletteScope] }),
+        contributeUi({
+          plugin: 'tools-core',
+          entries: [...toolViews, ...toolBodies, approvalModePanel, filesMentionSource, filesPaletteScope, revealPageCommand],
+        }),
       ]
     }),
   })
