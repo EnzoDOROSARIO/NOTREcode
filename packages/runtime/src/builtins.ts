@@ -928,7 +928,7 @@ export const resolveBuiltins = (options: {
         for (const required of requiredPlugins(entry.manifest ?? {})) {
           if (!byId.has(required.id) || closed.has(required.id)) continue
           // An explicit `enabled: false` wins over another entry's requirement: the user turned that built-in off, and a
-          // dependency must not turn it back on behind their back (the plugin's own setup then reports the gap).
+          // dependency must not turn it back on behind their back (`withoutOrphans` then leaves the dependent out).
           if (options.config.plugins.builtin[required.id]?.enabled === false) continue
           closed.add(required.id)
           pending.push(required.id)
@@ -936,9 +936,26 @@ export const resolveBuiltins = (options: {
       }
       return closed
     }
-    const enabledIds = withRequirements(options.builtins.filter(entry => isBuiltinEnabled(entry, options.config)).map(entry => entry.id))
+    // An entry whose required built-in stays off is left out too, transitively: loaded, it would contribute to operations
+    // nobody defines and the whole generation would be rejected, every surface and `mao plugins enable` with it (golden
+    // rule 1). `plugins.list` reports such an entry as enabled but not serving.
+    const withoutOrphans = (ids: Set<string>) => {
+      const kept = new Set(ids)
+      let dropped = true
+      while (dropped) {
+        dropped = false
+        for (const id of kept) {
+          const missing = requiredPlugins(byId.get(id)?.manifest ?? {}).some(required => byId.has(required.id) && !kept.has(required.id))
+          if (!missing) continue
+          kept.delete(id)
+          dropped = true
+        }
+      }
+      return kept
+    }
+    const enabledIds = withoutOrphans(withRequirements(options.builtins.filter(entry => isBuiltinEnabled(entry, options.config)).map(entry => entry.id)))
     const only = options.only
-    const kept = only === undefined ? enabledIds : withRequirements([...enabledIds].filter(id => only.includes(id)))
+    const kept = only === undefined ? enabledIds : withoutOrphans(withRequirements([...enabledIds].filter(id => only.includes(id))))
     const enabled = options.builtins.filter(entry => kept.has(entry.id))
     const resolved = yield* Effect.forEach(enabled, entry =>
       entry.resolve(builtinConfig(entry, options.config)).pipe(

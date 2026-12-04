@@ -8,11 +8,18 @@ import { environment, platform, scratch } from './harness.ts'
  * A built-in whose config Schema records every decode of it. The count is what tells a boot that decodes only the entries
  * it loads apart from one that decodes the whole catalog, without timing anything.
  */
-const counted = <A>(options: { readonly id: string; readonly config: Schema.Codec<A, unknown>; readonly decodes: Array<string> }) =>
+const counted = <A>(options: {
+  readonly id: string
+  readonly config: Schema.Codec<A, unknown>
+  readonly decodes: Array<string>
+  readonly requires?: ReadonlyArray<string>
+  readonly enabledByDefault?: boolean
+}) =>
   builtin({
     id: options.id,
     description: `fixture: ${options.id}`,
-    enabledByDefault: false,
+    enabledByDefault: options.enabledByDefault ?? false,
+    manifest: { requires: { plugins: [...(options.requires ?? [])] } },
     config: options.config.pipe(
       Schema.check(
         Schema.makeFilter(() => {
@@ -66,6 +73,25 @@ describe('built-in config decode', () => {
       yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'fixture-label': { enabled: true, config: { label: 42 } } } } })
       const failure = yield* Effect.flip(session({ home: dirs.home, profile, use: Effect.map(Kernel, () => undefined) }))
       assert.include(String(failure), 'plugins.builtin.fixture-label.config is invalid')
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  )
+
+  // Golden rule 1: a `config.json` that turns off a built-in others require (by hand, or `mao config import`) leaves the
+  // dependents unloaded, transitively, instead of loading them against operations nobody serves, which rejected the whole
+  // generation and with it every surface, `mao plugins enable` included (plans/work/any-plugin-off.md, S2).
+  it.live('an entry turned off leaves what requires it unloaded instead of rejecting the boot', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const decodes: Array<string> = []
+      const entries = [
+        counted({ id: 'fixture-base', config: NoConfig, decodes, enabledByDefault: true }),
+        counted({ id: 'fixture-mid', config: NoConfig, decodes, enabledByDefault: true, requires: ['fixture-base'] }),
+        counted({ id: 'fixture-top', config: NoConfig, decodes, enabledByDefault: true, requires: ['fixture-mid'] }),
+        counted({ id: 'fixture-leaf', config: NoConfig, decodes, enabledByDefault: true }),
+      ]
+      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'fixture-base': { enabled: false } } } })
+      yield* session({ home: dirs.home, profile: { project: dirs.project, pluginLoad: 'off', builtins: entries }, use: Effect.map(Kernel, () => undefined) })
+      assert.deepStrictEqual(decodes, ['fixture-leaf'])
     }).pipe(Effect.scoped, Effect.provide(platform)),
   )
 })
