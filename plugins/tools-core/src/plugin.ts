@@ -1,6 +1,6 @@
 import { Host } from '@maocode/host'
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { contribute, definePlugin } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin } from '@maocode/kernel'
 import { SharedServerEnvironment } from '@maocode/runtime-contracts/shared-server'
 import { Effect, Option } from 'effect'
 import { shellEnvironment, toolOperations, workspaceRoot } from './contracts.ts'
@@ -43,7 +43,18 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
       const workspace = yield* Workspace
       const limits = { ...defaultLimits, ...options.limits }
       const resolve = yield* makeResolver
-      const root = contribute(workspaceRoot).impl({ name: 'installation-root', strength: 'default', run: () => Effect.succeed({ root: workspace.root }) })
+      // A thread started in a folder (`threads.create` with an absolute project, checked there) works in that folder;
+      // every other call works in the installation's own root. A folder deleted since makes the tools refuse with a
+      // recovery hint, never fall back to another directory.
+      const root = contribute(workspaceRoot).impl({
+        name: 'installation-root',
+        strength: 'default',
+        run: () =>
+          Effect.map(CurrentInvocation, invocation => {
+            const project = invocation.scope.project
+            return { root: project !== undefined && project.startsWith('/') ? project : workspace.root }
+          }),
+      })
       const fileChanged = resolveFileChanged(options.fileChanged)
       // One ledger for both: the guard reads it, and the reminder reads the same receipts. Off, no receipt carries a
       // read time and the generation gets no contribution.

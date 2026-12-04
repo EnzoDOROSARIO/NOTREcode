@@ -235,6 +235,10 @@ export const exposedOperationIds: ReadonlyArray<string> = [
   "presets.installPreview",
   "presets.list",
   "presets.preview",
+  "projects.add",
+  "projects.browse",
+  "projects.list",
+  "projects.remove",
   "questions.answer",
   "questions.ask",
   "questions.get",
@@ -533,6 +537,7 @@ export type NotesItem = { readonly plugin: string; readonly version: string; rea
 export type ReadItem = { readonly plugin: string; readonly through: string | null }
 export type PluginsWhatsNewOutput = { readonly notes: ReadonlyArray<NotesItem>; readonly read: ReadonlyArray<ReadItem> }
 export type WatchersItem = { readonly participant: string; readonly kind: "human" | "device" | "agent" | "peer" | "service"; readonly via: "web" | "cli" | "tui" | "mcp" | "agent" | "peer" | "other"; readonly session: string; readonly name: string | null; readonly runId: string | null; readonly source: "lease" | "subscription" | "run"; readonly since: number; readonly seenAt: number; readonly ageMillis: number; readonly stale: boolean }
+export type ProjectsAddOutput = { readonly path: string; readonly name: string; readonly addedAt: number | null; readonly lastUsedAt: number; readonly threads: number }
 export type OptionsItem = { readonly label: string; readonly description?: string }
 export type Answer = { readonly selected: ReadonlyArray<string>; readonly custom: string | null; readonly by: string; readonly at: number }
 export type QuestionsAnswerOutput = { readonly id: string; readonly askedBy: string; readonly recipient: string; readonly threadId: string | null; readonly relayThreadId?: string; readonly question: string; readonly options: ReadonlyArray<OptionsItem>; readonly multiSelect: boolean; readonly allowCustom: boolean; readonly preview: string | null; readonly status: "pending" | "answered" | "skipped" | "expired"; readonly answer: Answer | null; readonly createdAt: number; readonly expiresAt: number }
@@ -844,6 +849,10 @@ export interface ExposedOperations {
   readonly "presets.installPreview": { readonly kind: "query"; readonly input: { readonly name: string; readonly scope?: "installation" | "project"; readonly apply?: boolean }; readonly output: { readonly preset: { readonly name: string; readonly version: string; readonly description: string; readonly plugins: ReadonlyArray<string>; readonly token: string }; readonly items: ReadonlyArray<ItemsItem>; readonly skipped: ReadonlyArray<ItemsItem>; readonly warnings: ReadonlyArray<string> } }
   readonly "presets.list": { readonly kind: "query"; readonly input: unknown; readonly output: ReadonlyArray<{ readonly name: string; readonly version: string; readonly description: string; readonly plugins: ReadonlyArray<string>; readonly applied: boolean; readonly source: "builtin" | "installation" | "project" }> }
   readonly "presets.preview": { readonly kind: "query"; readonly input: { readonly name: string; readonly scope?: "installation" | "project" }; readonly output: { readonly preset: string; readonly version: string; readonly description: string; readonly scope: "installation" | "project"; readonly items: ReadonlyArray<ItemsItem>; readonly installed: boolean; readonly warnings: ReadonlyArray<string> } }
+  readonly "projects.add": { readonly kind: "mutation"; readonly input: { readonly path: string }; readonly output: ProjectsAddOutput }
+  readonly "projects.browse": { readonly kind: "query"; readonly input: { readonly path?: string }; readonly output: { readonly directory: string; readonly parent: string | null; readonly home: string; readonly filter: string; readonly folders: ReadonlyArray<{ readonly name: string; readonly path: string; readonly repository: boolean }>; readonly truncated: boolean } }
+  readonly "projects.list": { readonly kind: "query"; readonly input: unknown; readonly output: { readonly projects: ReadonlyArray<ProjectsAddOutput> } }
+  readonly "projects.remove": { readonly kind: "mutation"; readonly input: { readonly path: string }; readonly output: { readonly path: string; readonly removed: boolean } }
   readonly "questions.answer": { readonly kind: "mutation"; readonly input: { readonly id: string; readonly selected?: ReadonlyArray<string>; readonly custom?: string }; readonly output: QuestionsAnswerOutput }
   readonly "questions.ask": { readonly kind: "mutation"; readonly input: { readonly question: string; readonly options?: ReadonlyArray<OptionsItem>; readonly multiSelect?: boolean; readonly allowCustom?: boolean; readonly preview?: string; readonly threadId?: string; readonly timeoutSeconds?: number }; readonly output: { readonly questionId: string; readonly status: "pending" | "answered" | "skipped" | "expired"; readonly selected: ReadonlyArray<string>; readonly custom: string | null; readonly note: string } }
   readonly "questions.get": { readonly kind: "query"; readonly input: { readonly id?: string; readonly threadId?: string; readonly callId?: string }; readonly output: QuestionsAnswerOutput }

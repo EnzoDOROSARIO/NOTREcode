@@ -26,7 +26,7 @@ const checkProject = (project: string | undefined) =>
     return project
   })
 
-export const makeThreadsPlugin = (options: ThreadsOptions = {}) => makePortableThreadsPlugin({ ...options, checkProject })
+export const makeThreadsPlugin = (options: ThreadsOptions = {}) => makePortableThreadsPlugin({ ...options, checkProject, localFolders: true })
 
 /** Threads with the default options (FTS5 when the SQLite build has it). */
 export const threadsPlugin = makeThreadsPlugin()

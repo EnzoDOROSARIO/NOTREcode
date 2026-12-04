@@ -1,5 +1,16 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { contribute, CurrentInvocation, delegationChain, definePlugin, InvalidInput, Kernel, KernelHandle, type Participant, whenLoaded } from '@maocode/kernel'
+import {
+  contribute,
+  CurrentInvocation,
+  delegationChain,
+  definePlugin,
+  InvalidInput,
+  Kernel,
+  KernelHandle,
+  localParticipant,
+  type Participant,
+  whenLoaded,
+} from '@maocode/kernel'
 import { leftoverFailure, leftoversOwnerGone } from '@maocode/leftovers'
 import { type EventBusShape, EventBuses, EventTopic } from '@maocode/events-bus'
 import { migrate } from '@maocode/storage'
@@ -48,6 +59,8 @@ import { Housekeeping, type ThreadsHousekeepingOptions } from './housekeeping.ts
 import { makePresence } from './presence.ts'
 import { ThreadSearch, ThreadSearchIndex } from './search.ts'
 import { makeStore, migrations } from './store.ts'
+import { checkRemoteProject, projectContributions, projectsMigration } from './projects.ts'
+import { projectOperations } from './projects-contracts.ts'
 
 const defaultPageSize = 50
 const defaultSearchLimit = 20
@@ -56,6 +69,11 @@ const defaultPurgeLimit = 200
 const dayMillis = 24 * 60 * 60 * 1000
 
 export interface ThreadsOptions {
+  /**
+   * The installation's own participant (`participant` in config): its calls are local for `projects.*` whatever door
+   * they came through, like artifacts' `path` sources. Absent, the kernel's `local` participant.
+   */
+  readonly installation?: Participant
   /**
    * `auto` (default) indexes threads and messages with SQLite FTS5 when the build has it and falls back to LIKE
    * otherwise; `like` always takes the fallback, which tests use to prove both paths return the same result.
@@ -126,15 +144,17 @@ export const makePortableThreadsPlugin = (
   options: ThreadsOptions & {
     /** Local runtimes may validate a project label as a checkout path. */
     readonly checkProject?: (project: string | undefined) => Effect.Effect<string | undefined, ThreadProjectUnavailable>
+    /** Local runtimes browse and check the server's folders for `projects.*`; elsewhere a project path is a label. */
+    readonly localFolders?: boolean
   } = {},
 ) =>
   definePlugin({
     id: 'threads',
     version: '0.3.0',
-    operations: [...operations, ...seenOperations, threadsFacts, threadsMark, threadsCounts],
+    operations: [...operations, ...seenOperations, threadsFacts, threadsMark, threadsCounts, ...projectOperations],
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      yield* migrate({ plugin: 'threads', migrations })
+      yield* migrate({ plugin: 'threads', migrations: [...migrations, projectsMigration] })
       yield* ThreadSearchIndex.backfill(sql)
       const fullTextSearch = options.search === 'like' ? false : yield* ThreadSearchIndex.prepare(sql)
       const store = makeStore({ sql, fullTextSearch })
@@ -153,7 +173,9 @@ export const makePortableThreadsPlugin = (
       const changeThread = <E>(change: (at: number) => Effect.Effect<Thread, E>) =>
         Clock.currentTimeMillis.pipe(Effect.flatMap(change), Effect.flatMap(publishThread), Semaphore.withPermit(live.writes))
 
+      const projects = { sql, localFolders: options.localFolders === true, installation: options.installation ?? localParticipant }
       return [
+        ...projectContributions(projects),
         // DSH's `/archive` in the composer's menus.
         contributeUi({
           plugin: 'threads',
@@ -179,6 +201,7 @@ export const makePortableThreadsPlugin = (
             Effect.gen(function* () {
               const invocation = yield* CurrentInvocation
               const project = options.checkProject === undefined ? input.project : yield* options.checkProject(input.project)
+              yield* checkRemoteProject(projects, project)
               return yield* changeThread(at =>
                 store.createThread({
                   id: crypto.randomUUID(),

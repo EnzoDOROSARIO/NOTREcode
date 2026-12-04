@@ -33,6 +33,11 @@ export const clientOperations: ReadonlyArray<string> = [
   'threads.side.promote',
   'threads.archive',
   'threads.unarchive',
+  // The folders threads run in and the folder picker: a remote caller stays inside the known projects (threads plugin).
+  'projects.list',
+  'projects.browse',
+  'projects.add',
+  'projects.remove',
   'messages.send',
   'messages.list',
   'messages.watch',

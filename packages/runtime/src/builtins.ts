@@ -468,7 +468,16 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     config: ThreadsConfig,
     threadSettings: ['autoArchive'],
     // Imported lazily: presence's XState machine stays out of the CLI's shared chunk.
-    load: async config => [(await loadPlugin('@maocode/threads')).makeThreadsPlugin(threadsOptions(config))],
+    load: async config => {
+      const threads = await loadPlugin('@maocode/threads')
+      // `projects.*` reads the installation's own participant as local, like artifacts' `path` sources.
+      return [
+        definePlugin({
+          ...threads.makeThreadsPlugin(threadsOptions(config)),
+          setup: RuntimeConfig.use(runtime => threads.makeThreadsPlugin({ ...threadsOptions(config), installation: runtime.participant }).setup),
+        }),
+      ]
+    },
   }),
   builtin({
     id: 'runs',

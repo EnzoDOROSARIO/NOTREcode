@@ -155,6 +155,41 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       lines: [{ each: 'holds', lines: ['{by}: {reason} → {hint}'], empty: 'nothing holds this thread; auto-archive may archive it once idle.' }],
     },
   },
+  // The folders threads run in (`mao projects add ~/dev/app`, then `mao threads new --project ~/dev/app`).
+  {
+    _tag: 'Tool',
+    operation: 'projects.list',
+    cli: { capabilities: [] },
+    render: {
+      _tag: 'Text',
+      lines: [{ each: 'projects', lines: ['{path}\t{threads} open\t{lastUsedAt|time}'], empty: 'no projects yet; next: mao projects add <dir>' }],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'projects.browse',
+    cli: { capabilities: [], positional: ['path'] },
+    render: {
+      _tag: 'Text',
+      lines: [
+        '{directory}',
+        { each: 'folders', lines: ['{name}/{repository|yes:\trepository}'], empty: 'no folders here; type another path.' },
+        { status: '{truncated|yes:more folders match; type more of the name.}' },
+      ],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'projects.add',
+    cli: { capabilities: [], positional: ['path'] },
+    render: { _tag: 'Text', lines: ['added {path}; next: mao threads new --project {path}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'projects.remove',
+    cli: { capabilities: [], positional: ['path'] },
+    render: { _tag: 'Text', lines: ['{removed|yes:removed}{removed|no:not a project:} {path}'] },
+  },
   // The export document is the artifact: pretty JSON in every mode (`mao threads export <id> > thread.json`).
   { _tag: 'Tool', operation: 'threads.export', cli: { capabilities: [], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] } },
   { _tag: 'Tool', operation: 'threads.import' },

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { withInvocation } from '@maocode/kernel'
 import { Effect } from 'effect'
-import { fsEdit, fsGlob, fsGrep, fsRead, fsWrite } from '../src/contracts.ts'
+import { fsEdit, fsGlob, fsGrep, fsRead, fsWrite, workspaceRoot } from '../src/contracts.ts'
 import { agentIn, workspace } from './harness.ts'
 
 const threadA = agentIn('thread-a')
@@ -189,6 +189,21 @@ describe('fs.glob and fs.grep', () => {
       assert.strictEqual((yield* kernel.invoke(fsGrep, { pattern: 'answer', path: 'src/util.ts' })).matches.length, 1)
       const invalid = yield* Effect.flip(kernel.invoke(fsGrep, { pattern: '(' }))
       assert.isTrue(invalid._tag === 'InvalidPattern' && invalid.hint.includes('escape'))
+    }),
+  )
+})
+
+describe('workspace.root', () => {
+  it.live('a thread started in a folder works in that folder; a label or no project keeps the installation root', () =>
+    Effect.gen(function* () {
+      const { kernel, root, fs, path } = yield* workspace({ files: { 'here.txt': 'installation' } })
+      const project = yield* fs.makeTempDirectoryScoped({ prefix: 'tools-core-project-' })
+      yield* fs.writeFileString(path.join(project, 'here.txt'), 'project')
+      const inProject = withInvocation(agentIn('thread-p', project))
+      assert.strictEqual((yield* kernel.invoke(workspaceRoot, {}).pipe(inProject)).root, project)
+      assert.strictEqual((yield* kernel.invoke(fsRead, { path: 'here.txt' }).pipe(inProject)).content, '1: project')
+      assert.strictEqual((yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(agentIn('thread-l', 'my-label')))).root, root)
+      assert.strictEqual((yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(threadA))).root, root)
     }),
   )
 })

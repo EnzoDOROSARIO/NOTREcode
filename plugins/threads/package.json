@@ -14,7 +14,8 @@
     "./tui/holds": "./src/tui/holds.ts",
     "./tui/purge": "./src/tui/purge.ts",
     "./seen": "./src/seen-contracts.ts",
-    "./facts": "./src/facts-contracts.ts"
+    "./facts": "./src/facts-contracts.ts",
+    "./projects": "./src/projects-contracts.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

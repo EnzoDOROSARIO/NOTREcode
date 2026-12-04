@@ -1,0 +1,126 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { CallerGrant, makeKernel, withInvocation } from '@maocode/kernel'
+import { ConfigProvider, Effect, FileSystem, Path } from 'effect'
+import { threadsArchive } from '../src/contracts.ts'
+import { projectsAdd, projectsBrowse, projectsList, projectsRemove } from '../src/projects-contracts.ts'
+import { makePortableThreadsPlugin } from '../src/portable.ts'
+import { threadsPlugin } from '../src/index.ts'
+import { alice, createThread, database } from './harness.ts'
+
+/** A scratch home with `dev/maocode` (a jj repository), `dev/notes`, a hidden `.config` and a plain file. */
+const scratchHome = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'projects-home-' }))
+  yield* fs.makeDirectory(path.join(home, 'dev', 'maocode', '.jj'), { recursive: true })
+  yield* fs.makeDirectory(path.join(home, 'dev', 'notes'), { recursive: true })
+  yield* fs.makeDirectory(path.join(home, '.config'), { recursive: true })
+  yield* fs.writeFileString(path.join(home, 'dev', 'README.md'), 'not a folder')
+  return { home, path }
+})
+
+const withHome = (home: string) => ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home } }))
+
+/** t3code's sidebar projects: the folders threads run in, added by browsing the server's folders. */
+describe('projects', () => {
+  it.live('browse lists folders under a typed path, filters by the typed name and marks repositories', () =>
+    Effect.gen(function* () {
+      const { home, path } = yield* scratchHome
+      const kernel = yield* makeKernel([threadsPlugin])
+      const browse = (typed?: string) => kernel.invoke(projectsBrowse, typed === undefined ? {} : { path: typed }).pipe(Effect.provide(withHome(home)))
+
+      const atHome = yield* browse()
+      assert.strictEqual(atHome.directory, home)
+      assert.deepStrictEqual(
+        atHome.folders.map(folder => folder.name),
+        ['dev'],
+        'hidden folders stay out until the typed name starts with a dot',
+      )
+      const dev = yield* browse('~/dev/')
+      assert.deepStrictEqual(
+        dev.folders.map(folder => [folder.name, folder.repository]),
+        [
+          ['maocode', true],
+          ['notes', false],
+        ],
+        'files are not listed',
+      )
+      assert.strictEqual(dev.parent, home)
+      const filtered = yield* browse('~/dev/mao')
+      assert.deepStrictEqual(
+        [filtered.directory, filtered.filter, filtered.folders.map(folder => folder.path)],
+        [path.join(home, 'dev'), 'mao', [path.join(home, 'dev', 'maocode')]],
+      )
+      assert.deepStrictEqual(
+        (yield* browse('~/.c')).folders.map(folder => folder.name),
+        ['.config'],
+      )
+      const missing = yield* Effect.flip(browse('~/nowhere/'))
+      assert.strictEqual(missing._tag, 'ProjectUnavailable')
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('add, list and remove: a thread folder is known too, newest use first, and a removed one stays removed', () =>
+    Effect.gen(function* () {
+      const { home, path } = yield* scratchHome
+      const kernel = yield* makeKernel([threadsPlugin])
+      const maocode = path.join(home, 'dev', 'maocode')
+      const notes = path.join(home, 'dev', 'notes')
+      const list = kernel.invoke(projectsList, {}).pipe(Effect.map(result => result.projects.map(project => [project.name, project.threads])))
+
+      const added = yield* kernel.invoke(projectsAdd, { path: '~/dev/notes' }).pipe(Effect.provide(withHome(home)))
+      assert.deepStrictEqual([added.path, added.name, added.threads], [notes, 'notes', 0])
+      const thread = yield* createThread(kernel, { title: 'In maocode', project: maocode })
+      assert.deepStrictEqual(yield* list, [
+        ['maocode', 1],
+        ['notes', 0],
+      ])
+      yield* kernel.invoke(threadsArchive, { thread: thread.id }).pipe(withInvocation(alice))
+      const removed = yield* kernel.invoke(projectsRemove, { path: maocode })
+      assert.isTrue(removed.removed)
+      assert.deepStrictEqual(yield* list, [['notes', 0]], 'its threads are kept, the list forgets the folder')
+      assert.isFalse((yield* kernel.invoke(projectsRemove, { path: maocode })).removed, 'removing twice changes nothing')
+      yield* kernel.invoke(projectsAdd, { path: maocode })
+      assert.deepStrictEqual(
+        (yield* list).map(([name]) => name),
+        ['maocode', 'notes'],
+        'adding it again brings it back on top',
+      )
+      const notAFolder = yield* Effect.flip(kernel.invoke(projectsAdd, { path: path.join(home, 'dev', 'README.md') }))
+      assert.strictEqual(notAFolder._tag, 'ProjectUnavailable')
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a remote caller browses and adds only inside the known projects', () =>
+    Effect.gen(function* () {
+      const { home, path } = yield* scratchHome
+      const kernel = yield* makeKernel([threadsPlugin])
+      const remote = Effect.provideService(CallerGrant, new Set(['projects.browse', 'projects.add']))
+      const asAlice = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(withInvocation(alice), remote)
+      const refused = yield* Effect.flip(kernel.invoke(projectsBrowse, { path: '~/' }).pipe(Effect.provide(withHome(home)), asAlice))
+      assert.strictEqual(refused._tag, 'ProjectBrowseRefused')
+      assert.include(refused.hint, 'Add project')
+      assert.strictEqual((yield* Effect.flip(kernel.invoke(projectsAdd, { path: home }).pipe(asAlice)))._tag, 'ProjectBrowseRefused')
+      yield* kernel.invoke(projectsAdd, { path: path.join(home, 'dev') })
+      const inside = yield* kernel.invoke(projectsBrowse, { path: path.join(home, 'dev') + '/' }).pipe(asAlice)
+      assert.deepStrictEqual(
+        inside.folders.map(folder => folder.name),
+        ['maocode', 'notes'],
+      )
+      const outside = yield* Effect.flip(createThread(kernel, { title: 'Elsewhere', project: home }).pipe(remote))
+      assert.strictEqual(outside._tag, 'ThreadProjectUnavailable', 'a remote caller cannot start a thread outside the known projects')
+      const started = yield* createThread(kernel, { title: 'In dev', project: path.join(home, 'dev', 'notes') }).pipe(remote)
+      assert.strictEqual(started.project, path.join(home, 'dev', 'notes'))
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+
+  it.live('a portable runtime keeps paths as labels: nothing to browse, and it says what to do', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([makePortableThreadsPlugin()])
+      const failure = yield* Effect.flip(kernel.invoke(projectsBrowse, {}))
+      assert.strictEqual(failure._tag, 'ProjectUnavailable')
+      assert.include(failure.hint, 'mao serve')
+    }).pipe(Effect.provide(database), Effect.provide(NodeServices.layer)),
+  )
+})

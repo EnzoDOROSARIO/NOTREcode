@@ -1,0 +1,265 @@
+import { CallerGrant, CallerOwner, contribute, CurrentInvocation, type Participant } from '@maocode/kernel'
+import { Clock, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { SqlClient } from 'effect/sql'
+import type { Migration } from '@maocode/storage'
+import { ThreadProjectUnavailable, ThreadsStorageFailure } from './contracts.ts'
+import {
+  type BrowsedFolder,
+  type KnownProject,
+  ProjectBrowseRefused,
+  ProjectUnavailable,
+  projectsAdd,
+  projectsBrowse,
+  projectsList,
+  projectsRemove,
+} from './projects-contracts.ts'
+
+/** `projects.list` and `projects.browse` read at most this many rows, so one huge folder never stalls a picker. */
+const maxFolders = 60
+const maxScanned = 2000
+
+export const projectsMigration: Migration = {
+  // A person's projects (`projects.add`) and the ones they removed from the list (`removed_at`): a removed folder a
+  // thread still names stays hidden until a thread there is updated again.
+  id: '009-projects',
+  run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
+    Effect.asVoid(sql`CREATE TABLE projects (path TEXT PRIMARY KEY, added_at INTEGER, removed_at INTEGER)`),
+  ),
+}
+
+const ProjectRow = Schema.Struct({ path: Schema.String, added_at: Schema.NullOr(Schema.Number), removed_at: Schema.NullOr(Schema.Number) })
+const UsageRow = Schema.Struct({ path: Schema.String, last_used: Schema.Number, open: Schema.Number })
+const decodeProjectRows = Schema.decodeUnknownEffect(Schema.Array(ProjectRow))
+const decodeUsageRows = Schema.decodeUnknownEffect(Schema.Array(UsageRow))
+
+const storageFailure = (cause: { readonly message: string }) =>
+  new ThreadsStorageFailure({ message: cause.message, hint: 'Check the server can write its database, then retry.' })
+
+const nameOf = (path: string): string =>
+  path
+    .split('/')
+    .filter(segment => segment !== '')
+    .at(-1) ?? path
+
+/** Every known project, newest use first: the added ones and the folders threads name, minus the removed ones. */
+const listProjects = (sql: SqlClient.SqlClient) =>
+  Effect.gen(function* () {
+    const rows = yield* sql`SELECT path, added_at, removed_at FROM projects`.pipe(Effect.flatMap(decodeProjectRows))
+    const usage = yield* sql`SELECT project AS path, max(updated_at) AS last_used, sum(CASE WHEN archived_at IS NULL THEN 1 ELSE 0 END) AS open
+      FROM threads WHERE project LIKE '/%' GROUP BY project`.pipe(Effect.flatMap(decodeUsageRows))
+    const used = new Map(usage.map(row => [row.path, row]))
+    const marked = new Map(rows.map(row => [row.path, row]))
+    const projects: Array<KnownProject> = []
+    for (const path of new Set([...marked.keys(), ...used.keys()])) {
+      const row = marked.get(path)
+      const use = used.get(path)
+      const lastUsedAt = Math.max(use?.last_used ?? 0, row?.added_at ?? 0)
+      const removedAt = row?.removed_at ?? null
+      if (removedAt !== null && lastUsedAt <= removedAt) continue
+      projects.push({ path, name: nameOf(path), addedAt: row?.added_at ?? null, lastUsedAt, threads: use?.open ?? 0 })
+    }
+    return projects.sort((left, right) => right.lastUsedAt - left.lastUsedAt || left.path.localeCompare(right.path))
+  }).pipe(Effect.mapError(storageFailure))
+
+/** What every `projects.*` call needs: the database, whether this runtime has folders, and who the installation is. */
+export interface ProjectsContext {
+  readonly sql: SqlClient.SqlClient
+  readonly localFolders: boolean
+  /** The installation's own participant: like artifacts' `path` sources, its calls are local whatever door they came through. */
+  readonly installation: Participant
+}
+
+/**
+ * A remote caller (a paired device, an MCP session, another token: anyone the server let in with a grant, except the
+ * owner's session and the installation's own participant) stays inside the known projects; a local process, the owner
+ * and the installation's own identity browse and add any folder.
+ */
+const remoteCaller = Effect.fn('projects remote caller')(function* (installation: Participant) {
+  if (yield* CallerOwner) return false
+  const caller = (yield* CurrentInvocation).participant
+  if (caller.id === installation.id && caller.kind === installation.kind) return false
+  return (yield* CallerGrant) !== undefined
+})
+
+const homeOf = Config.option(Config.String('HOME')).pipe(
+  Effect.map(home => Option.getOrElse(home, () => '/')),
+  Effect.orElseSucceed(() => '/'),
+)
+
+interface Files {
+  readonly fs: FileSystem.FileSystem
+  readonly path: Path.Path
+  readonly home: string
+}
+
+/** A portable runtime (a Durable Object, a worker) has no folders of its own: paths there are labels. */
+const filesOf = Effect.fn('projects files')(function* (localFolders: boolean) {
+  if (!localFolders) return Option.none<Files>()
+  const fs = yield* Effect.serviceOption(FileSystem.FileSystem)
+  const path = yield* Effect.serviceOption(Path.Path)
+  if (Option.isNone(fs) || Option.isNone(path)) return Option.none<Files>()
+  return Option.some<Files>({ fs: fs.value, path: path.value, home: yield* homeOf })
+})
+
+const noFiles = (path: string) =>
+  new ProjectUnavailable({
+    path,
+    message: 'this server has no file system to browse',
+    hint: 'Start threads in a folder from a server running on a machine (`mao serve`), or pass a project label.',
+  })
+
+const expand = (files: Files, typed: string): string => {
+  if (typed === '~') return files.home
+  if (typed.startsWith('~/')) return files.path.join(files.home, typed.slice(2))
+  return typed
+}
+
+const isInside = (files: Files, root: string, candidate: string) => {
+  const relative = files.path.relative(root, candidate)
+  return relative === '' || (!relative.startsWith('..') && !files.path.isAbsolute(relative))
+}
+
+const refuseOutsideProjects = Effect.fn('projects refuse outside')(function* (context: ProjectsContext, files: Files, directory: string) {
+  if (!(yield* remoteCaller(context.installation))) return
+  const known = yield* listProjects(context.sql)
+  if (known.some(project => isInside(files, project.path, directory))) return
+  const invocation = yield* CurrentInvocation
+  return yield* new ProjectBrowseRefused({
+    path: directory,
+    message: `remote ${invocation.participant.kind} caller ${invocation.participant.id} may only use folders inside the known projects`,
+    hint: 'Ask the person at this installation to add the folder as a project (`mao projects add <dir>` or Add project in the thread list).',
+  })
+})
+
+/** The directory a typed path names, checked to exist; its real path decides containment, the named one is kept. */
+const directoryAt = Effect.fn('projects directory')(function* (files: Files, typed: string) {
+  const named = files.path.normalize(expand(files, typed.trim()))
+  if (!files.path.isAbsolute(named))
+    return yield* new ProjectUnavailable({
+      path: typed,
+      message: `${typed} is not an absolute path`,
+      hint: 'Type a path starting with / or ~/ (for example ~/dev/my-app).',
+    })
+  const real = yield* files.fs.realPath(named).pipe(Effect.option)
+  const info = Option.isNone(real) ? Option.none() : yield* files.fs.stat(real.value).pipe(Effect.option)
+  if (Option.isNone(info) || info.value.type !== 'Directory')
+    return yield* new ProjectUnavailable({
+      path: named,
+      message: Option.isNone(info) ? `${named} does not exist on the server` : `${named} is not a folder`,
+      hint: 'Pick an existing folder on the server: browse from ~ or type its full path.',
+    })
+  const trimmed = named.length > 1 && named.endsWith('/') ? named.slice(0, -1) : named
+  return { named: trimmed, real: Option.getOrElse(real, () => trimmed) }
+})
+
+/** `~/dev/` → list `~/dev`; `~/dev/mao` → list `~/dev` filtered by `mao`; `mao` → the home folder filtered by `mao`. */
+const splitTyped = (files: Files, typed: string) => {
+  const trimmed = typed.trim()
+  if (trimmed === '' || trimmed === '~') return { directory: files.home, filter: '' }
+  if (!trimmed.startsWith('/') && !trimmed.startsWith('~/')) return { directory: files.home, filter: trimmed }
+  if (trimmed.endsWith('/')) return { directory: trimmed, filter: '' }
+  const cut = trimmed.lastIndexOf('/')
+  return { directory: cut === 0 ? '/' : trimmed.slice(0, cut), filter: trimmed.slice(cut + 1) }
+}
+
+const rank = (name: string, filter: string) => {
+  if (filter === '') return 0
+  return name.toLowerCase().startsWith(filter.toLowerCase()) ? 0 : 1
+}
+
+const browse = Effect.fn('projects browse')(function* (context: ProjectsContext, typed: string) {
+  const files = yield* filesOf(context.localFolders)
+  if (Option.isNone(files)) return yield* noFiles(typed)
+  const split = splitTyped(files.value, typed)
+  const directory = yield* directoryAt(files.value, split.directory)
+  yield* refuseOutsideProjects(context, files.value, directory.real)
+  const entries = yield* files.value.fs.readDirectoryEntries(directory.real).pipe(
+    Effect.mapError(
+      error =>
+        new ProjectUnavailable({
+          path: directory.named,
+          message: `${directory.named} could not be read: ${error.message}`,
+          hint: 'Pick a folder the server can read.',
+        }),
+    ),
+  )
+  const needle = split.filter.toLowerCase()
+  const showHidden = needle.startsWith('.')
+  const candidates = entries
+    .slice(0, maxScanned)
+    .filter(entry => entry.type === 'Directory' || entry.type === 'SymbolicLink')
+    .filter(entry => showHidden || !entry.name.startsWith('.'))
+    .filter(entry => entry.name.toLowerCase().includes(needle))
+    .sort((left, right) => rank(left.name, needle) - rank(right.name, needle) || left.name.localeCompare(right.name))
+  const fs = files.value.fs
+  const exists = (path: string) => fs.exists(path).pipe(Effect.orElseSucceed(() => false))
+  // One folder's row: a link that does not lead to a folder is dropped; `.git` or `.jj` inside marks a repository.
+  const inspect = (entry: FileSystem.DirectoryEntry) =>
+    Effect.gen(function* () {
+      const full = files.value.path.join(directory.named, entry.name)
+      if (entry.type === 'SymbolicLink') {
+        const target = yield* fs.stat(full).pipe(Effect.option)
+        if (Option.isNone(target) || target.value.type !== 'Directory') return Option.none<BrowsedFolder>()
+      }
+      const repository = (yield* exists(files.value.path.join(full, '.git'))) || (yield* exists(files.value.path.join(full, '.jj')))
+      return Option.some<BrowsedFolder>({ name: entry.name, path: full, repository })
+    })
+  const listed = (yield* Effect.forEach(candidates.slice(0, maxFolders), inspect, { concurrency: 8 })).flatMap(row => (Option.isSome(row) ? [row.value] : []))
+  const parent = files.value.path.dirname(directory.named)
+  return {
+    directory: directory.named,
+    parent: parent === directory.named ? null : parent,
+    home: files.value.home,
+    filter: split.filter,
+    folders: listed,
+    truncated: candidates.length > maxFolders,
+  }
+})
+
+const add = Effect.fn('projects add')(function* (context: ProjectsContext, typed: string) {
+  const files = yield* filesOf(context.localFolders)
+  if (Option.isNone(files)) return yield* noFiles(typed)
+  const directory = yield* directoryAt(files.value, typed)
+  yield* refuseOutsideProjects(context, files.value, directory.real)
+  const at = yield* Clock.currentTimeMillis
+  yield* context.sql`INSERT INTO projects (path, added_at, removed_at) VALUES (${directory.named}, ${at}, NULL)
+      ON CONFLICT (path) DO UPDATE SET added_at = ${at}, removed_at = NULL`.pipe(Effect.mapError(storageFailure))
+  const known = yield* listProjects(context.sql)
+  const project = known.find(each => each.path === directory.named)
+  return project ?? { path: directory.named, name: nameOf(directory.named), addedAt: at, lastUsedAt: at, threads: 0 }
+})
+
+const remove = Effect.fn('projects remove')(function* (context: ProjectsContext, typed: string) {
+  const files = yield* filesOf(context.localFolders)
+  const path = Option.match(files, { onNone: () => typed.trim(), onSome: each => each.path.normalize(expand(each, typed.trim())) })
+  const known = yield* listProjects(context.sql)
+  if (!known.some(project => project.path === path)) return { path, removed: false }
+  const at = yield* Clock.currentTimeMillis
+  yield* context.sql`INSERT INTO projects (path, added_at, removed_at) VALUES (${path}, NULL, ${at})
+      ON CONFLICT (path) DO UPDATE SET added_at = NULL, removed_at = ${at}`.pipe(Effect.mapError(storageFailure))
+  return { path, removed: true }
+})
+
+/**
+ * A thread's absolute project becomes its tools' workspace root, so a remote caller may only start one in a known
+ * project; a local caller, an agent of this installation and the owner start one anywhere `threads.create` accepts.
+ */
+export const checkRemoteProject = Effect.fn('projects check remote')(function* (context: ProjectsContext, project: string | undefined) {
+  const files = yield* filesOf(context.localFolders)
+  if (project === undefined || Option.isNone(files) || !files.value.path.isAbsolute(project)) return
+  if (!(yield* remoteCaller(context.installation))) return
+  const real = yield* files.value.fs.realPath(project).pipe(Effect.orElseSucceed(() => project))
+  yield* refuseOutsideProjects(context, files.value, real).pipe(
+    Effect.mapError(error =>
+      error._tag === 'ProjectBrowseRefused' ? new ThreadProjectUnavailable({ project: error.path, message: error.message, hint: error.hint }) : error,
+    ),
+  )
+})
+
+/** `projects.*` over the threads database: the list lives next to the threads it is derived from. */
+export const projectContributions = (context: ProjectsContext) => [
+  contribute(projectsList).impl({ name: 'sqlite', strength: 'default', run: () => Effect.map(listProjects(context.sql), projects => ({ projects })) }),
+  contribute(projectsAdd).impl({ name: 'sqlite', strength: 'default', run: input => add(context, input.path) }),
+  contribute(projectsRemove).impl({ name: 'sqlite', strength: 'default', run: input => remove(context, input.path) }),
+  contribute(projectsBrowse).impl({ name: 'file-system', strength: 'default', run: input => browse(context, input.path ?? '~') }),
+]

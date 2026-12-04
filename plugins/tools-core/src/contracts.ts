@@ -110,7 +110,7 @@ export const workspaceRoot = defineOperation({
   id: 'workspace.root',
   kind: 'query',
   description:
-    'The workspace root of the calling thread. Every file and shell tool resolves paths against it and refuses paths outside it. A workspace plugin (per-thread JJ workspaces) replaces the default.',
+    'The workspace root of the calling thread: the folder the thread was started in when it names one, else the installation root. Every file and shell tool resolves paths against it and refuses paths outside it. A workspace plugin (per-thread JJ workspaces) replaces the default.',
   input: Schema.Struct({}),
   output: Schema.Struct({ root: Schema.String }),
 })
