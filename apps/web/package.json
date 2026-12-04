@@ -75,6 +75,7 @@
     "@maocode/skills": "workspace:*",
     "@maocode/spaces": "workspace:*",
     "@maocode/team": "workspace:*",
+    "@maocode/terminal": "workspace:*",
     "@maocode/thread-notify": "workspace:*",
     "@maocode/threads": "workspace:*",
     "@maocode/timestamps": "workspace:*",

@@ -23,6 +23,7 @@
     "@maocode/processes": "workspace:*",
     "@maocode/runtime": "workspace:*",
     "@maocode/sessions": "workspace:*",
+    "@maocode/terminal": "workspace:*",
     "@maocode/tools-core": "workspace:*",
     "@maocode/watchtower": "workspace:*",
     "@maocode/workspace-jj": "workspace:*",

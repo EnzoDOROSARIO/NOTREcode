@@ -175,6 +175,9 @@ const pageDependencies = [
   '@maocode/whiteboard > @excalidraw/excalidraw',
   '@maocode/whiteboard > react',
   '@maocode/whiteboard > react-dom/client',
+  // The terminal panel's emulator (`plugins/terminal`).
+  '@maocode/terminal > @xterm/addon-fit',
+  '@maocode/terminal > @xterm/xterm',
   'yjs',
   'yumcss/css',
   'yumcss/preset',

@@ -1,0 +1,31 @@
+{
+  "name": "@maocode/terminal",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts",
+    "./ui/terminal": "./src/ui/terminal.ts"
+  },
+  "dependencies": {
+    "@effect/ui": "catalog:",
+    "@maocode/annotations": "workspace:*",
+    "@maocode/design": "workspace:*",
+    "@maocode/kernel": "workspace:*",
+    "@maocode/processes": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
+    "@maocode/tools-core": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:"
+  },
+  "maocode": {
+    "id": "terminal"
+  }
+}

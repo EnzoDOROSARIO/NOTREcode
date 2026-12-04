@@ -90,6 +90,7 @@
     "@maocode/storage-sqlite",
     "@maocode/task-collab",
     "@maocode/team",
+    "@maocode/terminal",
     "@maocode/thread-notify",
     "@maocode/threads",
     "@maocode/timestamps",

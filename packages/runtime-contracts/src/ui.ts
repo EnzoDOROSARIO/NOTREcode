@@ -124,9 +124,9 @@ export const PanelParam = Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9
 /**
  * Where a panel opens when the palette or `page.panel.open` opens it: `main`, a tab in the focused main group (the
  * default); `left` / `right`, the first tab of that side area; `beside`, a split to the right of the focused thread's
- * group, so the thread stays in view.
+ * group, so the thread stays in view; `bottom`, a tab of the area under the stage (VS Code's Panel: a terminal, logs).
  */
-export const PanelPlacement = Schema.Literals(['main', 'left', 'right', 'beside'])
+export const PanelPlacement = Schema.Literals(['main', 'left', 'right', 'beside', 'bottom'])
 export type PanelPlacement = typeof PanelPlacement.Type
 
 const JsonObject = Schema.Record(Schema.String, Schema.Json)

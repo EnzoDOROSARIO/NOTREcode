@@ -476,6 +476,16 @@ export const adminOperations: ReadonlyArray<string> = [
   // Stopping every process and the supervisor they run under is the widest form of the stop above: one call ends all the
   // work this installation was doing, so it is the owner's.
   'processes.shutdown',
+  // Typing into a process's terminal is running commands in it; its size only redraws it. Both are the owner's, like start.
+  'processes.input',
+  'processes.resize',
+  // A terminal panel's shell is the whole machine: the plugin refuses anyone but the owner, and only an owner's page asks.
+  'terminal.open',
+  'terminal.list',
+  'terminal.input',
+  'terminal.resize',
+  'terminal.follow',
+  'terminal.close',
   'plugins.permissions',
   // Running the project's declared checks executes its commands in the thread's workspace: the same decision as
   // starting a process, above. The Results card's "Run again" is the owner's action.

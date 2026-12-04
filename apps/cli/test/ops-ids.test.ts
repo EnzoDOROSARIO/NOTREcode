@@ -365,6 +365,12 @@ spaces.scopeOf
 spaces.search
 spaces.unpin
 spaces.watch
+terminal.close
+terminal.follow
+terminal.input
+terminal.list
+terminal.open
+terminal.resize
 tests.plan
 tests.run
 thread.pullRequest.list

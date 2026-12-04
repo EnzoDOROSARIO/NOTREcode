@@ -84,6 +84,7 @@ describe.concurrent('W1 wiring', () => {
           'checkpoints',
           'processes',
           'processes-supervisor',
+          'terminal',
           'code-intel',
           'agent-loop',
           'watchtower',

@@ -1,0 +1,114 @@
+import { defineOperation } from '@maocode/kernel'
+import { ProcessesError, processStatuses, TerminalSize } from '@maocode/processes/contracts'
+import { Schema } from 'effect'
+
+const mutates = 'Runs only when the person at this installation asked for it.'
+
+/** A terminal's process name: `terminal:<thread or here>:<id>`, so `mao processes list` shows whose it is. */
+// The pattern check comes first so the description lands on the field, not inside its `allOf` (`mao terminal input --help`).
+const TerminalName = Schema.Trimmed.check(Schema.isPattern(/^terminal:/u), Schema.isNonEmpty(), Schema.isMaxLength(200)).annotate({
+  description: 'The terminal, as `terminal.list` names it.',
+})
+
+/** One shell on a pseudo-terminal the processes supervisor owns: it outlives the page and the server that opened it. */
+export const Terminal = Schema.Struct({
+  name: Schema.String,
+  /** The thread it belongs to (its workspace is its directory); `null` for one opened outside a thread. */
+  thread: Schema.NullOr(Schema.String),
+  cwd: Schema.String,
+  status: Schema.Literals(processStatuses),
+  pid: Schema.NullOr(Schema.Int),
+  startedAt: Schema.Int,
+})
+export type Terminal = typeof Terminal.Type
+
+/** Only the installation's owner opens, reads and types into a terminal: a shell is the whole machine. */
+export class TerminalRefused extends Schema.TaggedError<TerminalRefused>()('TerminalRefused', {
+  message: Schema.String,
+  hint: Schema.String,
+}) {}
+
+export const TerminalError = Schema.Union([TerminalRefused, ProcessesError])
+export type TerminalError = typeof TerminalError.Type
+
+export const terminalOpen = defineOperation({
+  id: 'terminal.open',
+  kind: 'mutation',
+  description: `Opens a login shell on a terminal of \`size\` in the thread's workspace (or \`cwd\`), owned by the processes supervisor so it survives page reloads and server restarts. Owner only. ${mutates}`,
+  input: Schema.Struct({
+    thread: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))).annotate({
+      description: 'The thread the terminal belongs to: it starts in that thread’s workspace and lists under it.',
+    }),
+    cwd: Schema.optionalKey(Schema.String).annotate({ description: 'Start here instead of the thread’s workspace.' }),
+    key: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[\w-]{1,64}$/u))).annotate({
+      description: 'Names this terminal within its thread (a panel passes its own id): opening the same key again returns the running shell.',
+    }),
+    size: TerminalSize,
+  }),
+  output: Terminal,
+  error: TerminalError,
+})
+
+export const terminalList = defineOperation({
+  id: 'terminal.list',
+  kind: 'query',
+  description: 'The terminals this installation runs or ran, newest first; `thread` keeps that thread’s. Owner only. Read-only.',
+  input: Schema.Struct({ thread: Schema.optionalKey(Schema.String).annotate({ description: 'Only this thread’s terminals.' }) }),
+  output: Schema.Array(Terminal),
+  error: TerminalError,
+})
+
+export const terminalInput = defineOperation({
+  id: 'terminal.input',
+  kind: 'mutation',
+  description: `Types into a terminal: \`data\` is what a keyboard sends (\`\\r\` is Enter, \`\\u0003\` is Ctrl+C). Owner only. ${mutates}`,
+  input: Schema.Struct({
+    name: TerminalName,
+    data: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(65_536)).annotate({ description: 'The keys, as a terminal sends them.' }),
+  }),
+  output: Schema.Struct({}),
+  error: TerminalError,
+})
+
+export const terminalResize = defineOperation({
+  id: 'terminal.resize',
+  kind: 'mutation',
+  description: `Sets a terminal's size in cells, as its panel does when it changes size. Owner only. ${mutates}`,
+  input: Schema.Struct({ name: TerminalName, size: TerminalSize }),
+  output: Schema.Struct({}),
+  error: TerminalError,
+})
+
+export const TerminalEvent = Schema.Union([
+  /** What the terminal printed: the replayed tail first, then each new chunk. `cursor` continues a later follow. */
+  Schema.TaggedStruct('Output', { text: Schema.String, cursor: Schema.Int }),
+  /** The shell is gone (exited, or stopped); nothing follows. */
+  Schema.TaggedStruct('Ended', { status: Schema.Literals(processStatuses), exitCode: Schema.NullOr(Schema.Int) }),
+])
+export type TerminalEvent = typeof TerminalEvent.Type
+
+export const terminalFollow = defineOperation({
+  id: 'terminal.follow',
+  kind: 'subscription',
+  description:
+    'Follows a terminal’s output byte for byte, escapes included: the recent screen first (or from `from`), then each new chunk, then `Ended` once the shell is gone. Owner only.',
+  input: Schema.Struct({
+    name: TerminalName,
+    from: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
+      description: 'Continue after this `cursor` instead of replaying.',
+    }),
+  }),
+  output: TerminalEvent,
+  error: TerminalError,
+})
+
+export const terminalClose = defineOperation({
+  id: 'terminal.close',
+  kind: 'mutation',
+  description: `Closes a terminal: hangs up its shell and ends what it started. Its output stays readable with \`processes.logs\`. Owner only. ${mutates}`,
+  input: Schema.Struct({ name: TerminalName }),
+  output: Terminal,
+  error: TerminalError,
+})
+
+export const terminalOperations = [terminalOpen, terminalList, terminalInput, terminalResize, terminalFollow, terminalClose] as const

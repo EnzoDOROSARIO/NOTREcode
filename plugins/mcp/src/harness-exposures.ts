@@ -1588,6 +1588,35 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'processes.shutdown', destructive: true },
   {
     _tag: 'Tool',
+    operation: 'processes.input',
+    cli: { capabilities: ['tools', 'processes'], positional: ['name', 'data'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'processes.resize',
+    cli: { capabilities: ['tools', 'processes'], positional: ['name'] },
+  },
+  // A terminal panel's shell: owner only (the plugin refuses anyone else).
+  {
+    _tag: 'Tool',
+    operation: 'terminal.list',
+    render: {
+      _tag: 'Text',
+      lines: [
+        {
+          each: '',
+          lines: ['{name}\t{status}\t{pid|default:-}\t{cwd}'],
+          empty: 'no terminals yet; open one from the palette (Terminal) or `mao terminal open`.',
+        },
+      ],
+    },
+  },
+  { _tag: 'Tool', operation: 'terminal.open', render: { _tag: 'Text', lines: ['{name}\t{status}\t{pid|default:-}\t{cwd}'] } },
+  { _tag: 'Tool', operation: 'terminal.input', cli: { positional: ['name', 'data'] } },
+  { _tag: 'Tool', operation: 'terminal.resize', cli: { positional: ['name'] } },
+  { _tag: 'Tool', operation: 'terminal.close', cli: { positional: ['name'] }, render: { _tag: 'Text', lines: ['{name}\t{status}'] } },
+  {
+    _tag: 'Tool',
     operation: 'code.diagnostics',
     cli: { capabilities: ['tools', 'code-intel'], flags: { paths: 'file' }, positional: ['paths'] },
     render: {
@@ -2072,6 +2101,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     operation: 'agent.stopCheck',
     reason: 'seam: the agent loop asks it before a turn stops; Stop hooks and policies answer it with a finalize',
   },
+  { _tag: 'Internal', operation: 'terminal.follow', reason: 'subscription: the terminal panel streams its screen; processes.logs is the exposed read' },
   { _tag: 'Internal', operation: 'processes.follow', reason: 'subscription: `mao processes logs --follow` streams it; processes.logs is the exposed read' },
   { _tag: 'Internal', operation: 'config.changes', reason: 'subscription: live views and live-applying plugins follow it; config.diff is the exposed read' },
   { _tag: 'Internal', operation: 'triggers.run', reason: 'subscription: the trigger supervisor `mao serve` holds; triggers.history is the exposed read' },

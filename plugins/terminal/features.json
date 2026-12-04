@@ -1,0 +1,29 @@
+{
+  "plugin": "terminal",
+  "features": [
+    {
+      "id": "terminal-panel",
+      "title": "A terminal for the thread that survives reloads and restarts",
+      "summary": "Opening Terminal from the palette opens a login shell in the thread's workspace in the bottom panel. The processes supervisor owns the shell, so reloading the page or restarting the server reopens the same shell with its screen replayed; it lists and stops like any process. Only the installation owner can open, read or type into one. Selecting output and pressing Add to chat (⌘⇧E) quotes it into the thread's next message.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["terminal.open", "terminal.list", "terminal.input", "terminal.resize", "terminal.follow", "terminal.close"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/terminal/test/terminal.test.ts",
+          "test": "refuses every terminal call from a caller that is not the installation owner, before any shell starts"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/terminal/test/terminal.test.ts",
+          "test": "names a selection by its 1-based lines, drops the row a drag ends on at column 0, and bounds a long one"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/terminal/test/terminal.system.test.ts",
+          "test": "opens a shell for a panel key, types into it, follows its screen, finds it again by key and closes it"
+        }
+      ]
+    }
+  ]
+}

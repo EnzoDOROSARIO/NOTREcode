@@ -73,6 +73,7 @@ export const pluginIslands = {
   '@maocode/skills/ui/skills': () => import('@maocode/skills/ui/skills'),
   '@maocode/spaces/ui/spaces': () => import('@maocode/spaces/ui/spaces'),
   '@maocode/team/ui/team': () => import('@maocode/team/ui/team'),
+  '@maocode/terminal/ui/terminal': () => import('@maocode/terminal/ui/terminal'),
   '@maocode/thread-notify/ui/subscriptions': () => import('@maocode/thread-notify/ui/subscriptions'),
   '@maocode/threads/ui/thread-list': () => import('@maocode/threads/ui/thread-list'),
   '@maocode/threads/ui/thread-list-landing': () => import('@maocode/threads/ui/thread-list-landing'),

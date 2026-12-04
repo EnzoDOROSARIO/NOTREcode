@@ -160,6 +160,14 @@ const designRows = {
     raw: 'protocol',
     why: 'A pseudo-terminal’s new size, sent as the window changes: an acknowledgement a terminal client reads, never a report.',
   },
+  'terminal.input': {
+    raw: 'protocol',
+    why: 'Keystrokes for an open terminal panel’s shell: the answer only acknowledges the write; the panel draws the output.',
+  },
+  'terminal.resize': {
+    raw: 'protocol',
+    why: 'The terminal panel’s new rows and columns, sent as it resizes: an acknowledgement the panel reads, never a report.',
+  },
   'threads.export': {
     raw: 'document',
     why: 'The versioned JSON document `mao threads import` accepts; a table would break the round trip the command exists for.',

@@ -294,9 +294,13 @@ interface PanelOpening {
 /** A kind that shows one thread: it opens on the focused thread, so its palette row waits for one. */
 const showsThread = (kind: Pick<PanelOpening, 'params'>): boolean => kind.params?.includes('threadId') === true
 
-/** Where a kind opens (`PanelKind.opensIn`): the focused main group, a side area's first tab, or a split beside the focused thread. */
+/** Where a kind opens (`PanelKind.opensIn`): the focused main group, a side area's first tab, the bottom area's last tab, or a split beside the focused thread. */
 const placement = (opensIn: PanelPlacement | undefined, model: ShellModel): DropTarget | undefined => {
   if (opensIn === 'left' || opensIn === 'right') return { _tag: 'Dock', side: opensIn, index: 0 }
+  if (opensIn === 'bottom') {
+    const bottom = Layouts.bottomOf(model.panels.layout).group
+    return { _tag: 'Bottom', index: bottom === null ? 0 : (model.panels.layout.groups[bottom]?.panels.length ?? 0) }
+  }
   if (opensIn !== 'beside') return undefined
   const group = Object.values(model.panels.layout.groups).find(candidate => candidate.panels.includes(model.currentPanel))
   return group === undefined ? undefined : { _tag: 'Edge', group: group.id, edge: 'right' }

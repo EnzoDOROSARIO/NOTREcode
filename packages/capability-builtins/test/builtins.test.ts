@@ -28,6 +28,7 @@ const declarationOrder = [
   'checkpoints',
   'processes',
   'processes-supervisor',
+  'terminal',
   'code-intel',
   'agent-loop',
   'codemode',

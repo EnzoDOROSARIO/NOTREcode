@@ -560,6 +560,9 @@ importers:
       '@maocode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@maocode/terminal':
+        specifier: workspace:*
+        version: link:../../plugins/terminal
       '@maocode/threads':
         specifier: workspace:*
         version: link:../../plugins/threads
@@ -1055,6 +1058,9 @@ importers:
       '@maocode/team':
         specifier: workspace:*
         version: link:../../plugins/team
+      '@maocode/terminal':
+        specifier: workspace:*
+        version: link:../../plugins/terminal
       '@maocode/thread-notify':
         specifier: workspace:*
         version: link:../../plugins/thread-notify
@@ -1349,6 +1355,9 @@ importers:
       '@maocode/sessions':
         specifier: workspace:*
         version: link:../../plugins/sessions
+      '@maocode/terminal':
+        specifier: workspace:*
+        version: link:../../plugins/terminal
       '@maocode/tools-core':
         specifier: workspace:*
         version: link:../../plugins/tools-core
@@ -6965,6 +6974,46 @@ importers:
         specifier: 'catalog:'
         version: 21.0.4
 
+  plugins/terminal:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
+      '@maocode/annotations':
+        specifier: workspace:*
+        version: link:../annotations
+      '@maocode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/processes':
+        specifier: workspace:*
+        version: link:../processes
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@maocode/tools-core':
+        specifier: workspace:*
+        version: link:../tools-core
+      '@maocode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      '@xterm/addon-fit':
+        specifier: 0.11.0
+        version: 0.11.0
+      '@xterm/xterm':
+        specifier: 6.0.0
+        version: 6.0.0
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+
   plugins/thread-notify:
     dependencies:
       '@effect/ui':
@@ -10618,11 +10667,17 @@ packages:
   '@w3c/webmcp-polyfill@0.1.0':
     resolution: {integrity: sha512-FNzmob4B72T9cHDVODskyFjNi0JaZgcD1U0eFmuc2J4o3Lr5k1xabZ5rjw1AuvzgvdxRfvNr9FHUP9yG1s/StA==}
 
+  '@xterm/addon-fit@0.11.0':
+    resolution: {integrity: sha512-jYcgT6xtVYhnhgxh3QgYDnnNMYTcf8ElbxxFzX0IZo+vabQqSPAjC3c1wJrKB5E19VwQei89QCiZZP86DCPF7g==}
+
   '@xterm/addon-unicode11@0.9.0':
     resolution: {integrity: sha512-FxDnYcyuXhNl+XSqGZL/t0U9eiNb/q3EWT5rYkQT/zuig8Gz/VagnQANKHdDWFM2lTMk9ly0EFQxxxtZUoRetw==}
 
   '@xterm/headless@6.0.0':
     resolution: {integrity: sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==}
+
+  '@xterm/xterm@6.0.0':
+    resolution: {integrity: sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg==}
 
   abort-controller@3.0.0:
     resolution: {integrity: sha512-h8lQ8tacZYnR3vNQTgibj+tODHI5/+l06Au2Pcriv/Gmet0eaj4TwWH41sO9wnHDiQsEj19q0drzdWdeAHtweg==}
@@ -14984,9 +15039,13 @@ snapshots:
     dependencies:
       webmcp-types: 0.1.10
 
+  '@xterm/addon-fit@0.11.0': {}
+
   '@xterm/addon-unicode11@0.9.0': {}
 
   '@xterm/headless@6.0.0': {}
+
+  '@xterm/xterm@6.0.0': {}
 
   abort-controller@3.0.0:
     dependencies:
