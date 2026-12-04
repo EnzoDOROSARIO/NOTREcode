@@ -341,7 +341,9 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
           at: 0,
         })
   }
-  if (input.busy) shown.push({ _tag: 'Working', key: 'working', since: lastHumanAt, thought: lastLine(input.live.reasoning ?? '') })
+  // A turn parked on a person does no work: the approval card is the one signal, not a "Working" clock beside it.
+  if (input.busy && !TimelineRead.parked(input.toolStatus))
+    shown.push({ _tag: 'Working', key: 'working', since: lastHumanAt, thought: lastLine(input.live.reasoning ?? '') })
   const pinned = input.pinned ?? (() => false)
   return groupCalls({ items: foldWork({ items: shown, runOfItem, runSpan, running, expanded, pinned, foldsOpen: input.foldsOpen ?? false }), expanded, pinned })
 }
@@ -472,6 +474,14 @@ export const windowItems = (options: { readonly items: ReadonlyArray<Item>; read
 }
 
 /** The rows of consecutive tool calls (`Calls`): how one is keyed and found again. */
+export class TimelineRead {
+  /** The turn waits on a person and on nothing else: a call is parked on an approval and none runs. */
+  static readonly parked = (toolStatus: TimelineInput['toolStatus']): boolean => {
+    const statuses = Object.values(toolStatus)
+    return statuses.includes('approval') && !statuses.includes('running')
+  }
+}
+
 export class CallGroups {
   /** The `expanded` entry that keeps the group led by the row `rowKey` open. */
   static readonly key = (rowKey: string) => `calls:${rowKey}`

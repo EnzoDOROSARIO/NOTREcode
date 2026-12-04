@@ -5,7 +5,7 @@ import { fill, openSession, platform, press, seeText, type Viewport } from './de
 /**
  * DSH's composer row (owner round 5, r5-img7/8): a ⋯ beside the model lists the thread's plugins' actions (Ask a side
  * question, plan mode, Saved prompts…, Rewind…) and the page's Reuse your last message; while a tool runs, its name and
- * clock sit beside the model.
+ * clock sit beside the model, and while it only waits for an approval, nothing there counts.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -19,7 +19,7 @@ const placed = () => {
 describe("web: the composer's more actions and running tool", () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'offers the plugins’ actions and Reuse, and shows the running tool with its clock',
+      'offers the plugins’ actions and Reuse, and shows no working clock while a call waits for approval',
       () =>
         Effect.gen(function* () {
           const { open, paths, pageErrors } = yield* openSession(
@@ -43,20 +43,16 @@ describe("web: the composer's more actions and running tool", () => {
             }),
           )
 
-          // A tool call waits on its approval: the row names it and counts its time.
+          // A tool call waits on its approval: the card is the one signal, so no clock beside the model, no Working row
+          // and no "Working for" line count time nothing spends (dogfood 2026-12-04 #6).
           yield* fill(page, '#message-draft', 'Write a note')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#approval', 'Demo write')
-          const chip = page.locator('[data-running-tool]')
-          yield* Effect.promise(() => chip.waitFor({ timeout: 10_000 }))
-          yield* Effect.promise(() =>
-            page.waitForFunction(() => /^\d+s$/u.test(document.querySelector('[data-running-tool] [data-part="running-time"]')?.textContent ?? ''), undefined, {
-              timeout: 10_000,
-            }),
-          )
-          yield* paths.shoot(page, 'web-thread-ux/composer-running-tool-desktop.png')
+          const working = page.locator('[data-running-tool], [data-part="live-work"] [data-part="working"], #thread-working')
+          assert.strictEqual(yield* Effect.promise(() => working.count()), 0)
+          yield* paths.shoot(page, 'dogfood-fixes/06-approval-one-signal-desktop.png')
           yield* Effect.promise(() => page.getByRole('button', { name: 'Approve', exact: true }).click())
-          yield* Effect.promise(() => chip.waitFor({ state: 'detached', timeout: 15_000 }))
+          yield* seeText(page, '#messages', 'Writing.')
           assert.deepStrictEqual(pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process, Chromium and two scripted turns.

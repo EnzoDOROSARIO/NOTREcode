@@ -7,6 +7,7 @@ import { classes, phoneTargets, srOnly, truncate } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import { iconMasks } from '../../icons.ts'
 import { scopedId } from '../../id-scope.ts'
+import { TimelineRead } from '../../timeline.ts'
 import { KernelClient } from '../../kernel-client.ts'
 import { describeError } from '../../errors.ts'
 import { QueueChange } from '../../views/queue-change.ts'
@@ -251,6 +252,19 @@ const onThreadViewOut = (model: ThreadPanelModel, out: ThreadViewOut): ThreadPan
   }
 }
 
+/**
+ * An approval answered sets the run going again before the call's own result arrives: the parked call is running from
+ * then, so the Working signals come back while it runs instead of after.
+ */
+const answeredApproval = (view: ThreadPanelModel['threadView'], before: RunControlModel, after: RunControlModel): ThreadPanelModel['threadView'] => {
+  const resumed = before.state === 'waitingApproval' && after.state === 'running' && after.pendingApproval === null
+  if (!resumed || !Object.values(view.toolStatus).includes('approval')) return view
+  return {
+    ...view,
+    toolStatus: Object.fromEntries(Object.entries(view.toolStatus).map(([callId, status]) => [callId, status === 'approval' ? 'running' : status])),
+  }
+}
+
 const threadViewStepped = (model: ThreadPanelModel, step: ThreadViewStep): ThreadPanelStep => {
   const next = { ...model, threadView: step.model }
   return { model: step.out === undefined ? next : onThreadViewOut(next, step.out), commands: wrapped(step.commands, fromThreadView) }
@@ -264,7 +278,7 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
       return { model: { ...model, runControl: RunControlPart.init(message.ask.runId) }, commands: [] }
     case 'GotRunControlMessage': {
       const step = RunControlPart.update(model.runControl, message.message)
-      const next = { ...model, runControl: step.model }
+      const next = { ...model, runControl: step.model, threadView: answeredApproval(model.threadView, model.runControl, step.model) }
       if (message.message._tag !== 'Retried') return { model: next, commands: wrapped(step.commands, fromRunControl) }
       // The retried run is the thread's turn again: the composer offers Stop and the working line comes back.
       const resumed = threadViewStepped(next, ThreadViewPart.update(next.threadView, ThreadViewMessage.Retried({ runId: message.message.runId })))
@@ -707,7 +721,8 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                     : h.div.key(`live:${inputs.panel}:${model.threadView.threadId}`).children(
                         LiveWork(h, {
                           key: `live:${inputs.panel}:${model.threadView.threadId}`,
-                          props: { threadId: model.threadView.threadId, runId: model.threadView.runId, busy: model.threadView.busy },
+                          // A turn parked on a person shows its approval card, not a Working row (dogfood 2026-12-04 #6).
+                          props: { threadId: model.threadView.threadId, runId: model.threadView.runId, busy: working(model.threadView) },
                           onEmit: event => inputs.wrap(ThreadPanelMessage.OpenedPanel({ kind: event.kind, params: event.params })),
                         }),
                       ),
@@ -858,7 +873,8 @@ const decodeCommand = Schema.decodeUnknownOption(Schema.Struct({ command: Schema
  */
 const runningCall = (model: ThreadPanelModel) => {
   const view = model.threadView
-  const call = view.live.calls.findLast(each => view.toolStatus[each.callId] === 'running' || view.toolStatus[each.callId] === 'approval')
+  // A call parked on an approval is not running: the approval card says it waits, so no clock counts beside the model.
+  const call = view.live.calls.findLast(each => view.toolStatus[each.callId] === 'running')
   if (call === undefined || !view.busy) return null
   const command = Option.match(decodeCommand(call.input), { onNone: () => '', onSome: found => found.command })
   const first = command.trim().split(/\s+/u)[0] ?? ''
@@ -868,6 +884,9 @@ const runningCall = (model: ThreadPanelModel) => {
     detail: command === '' ? call.operationId : command,
   }
 }
+
+/** The turn works: it is busy and not only waiting on a person's approval. */
+const working = (view: ThreadPanelModel['threadView']) => view.busy && !TimelineRead.parked(view.toolStatus)
 
 const runningView = <M>(h: Html.H<M>, model: ThreadPanelModel) => {
   const call = runningCall(model)

@@ -99,3 +99,23 @@ describe('Retry runs the failed turn again through runs.retry', () => {
     assert.strictEqual(retried.threadView.runId, 'run-1')
   })
 })
+
+describe('one working signal while a call waits for approval (dogfood 2026-12-04 #6)', () => {
+  it('an approval answered turns the parked call back into a running one, so the Working signals return while it runs', () => {
+    const panel = ThreadPanelPart.init().model
+    const parkedPanel = {
+      ...panel,
+      runControl: { ...RunControlPart.init('run-1'), state: 'waitingApproval' },
+      threadView: { ...panel.threadView, threadId: 't1', runId: 'run-1', busy: true, toolStatus: { c1: 'approval' as const } },
+    }
+    const lifecycle = (state: 'running' | 'waitingApproval') =>
+      ThreadPanelMessage.GotRunControlMessage({
+        message: PartMessage.ReceivedRunEvent({
+          event: { cursor: 1, runId: 'run-1', at: 1, event: { _tag: 'Lifecycle', state, reason: null, pendingApproval: null } },
+        }),
+      })
+    assert.deepStrictEqual(ThreadPanelPart.update(parkedPanel, lifecycle('running')).model.threadView.toolStatus, { c1: 'running' })
+    const fresh = { ...parkedPanel, runControl: { ...parkedPanel.runControl, state: 'running' } }
+    assert.deepStrictEqual(ThreadPanelPart.update(fresh, lifecycle('running')).model.threadView.toolStatus, { c1: 'approval' }, 'only the answer moves it')
+  })
+})

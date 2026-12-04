@@ -73,6 +73,15 @@ describe('timeline', () => {
     assert.deepStrictEqual(tags(true), ['User', 'Prose', 'User', 'Prose', 'Working'], 'no footer while the run goes on, and the working line')
   })
 
+  it('a turn parked on an approval draws no Working line beside the card; a running call does (dogfood 2026-12-04 #6)', () => {
+    const asked = message(1, me, [{ _tag: 'Text', text: 'Write a note' }])
+    const live = { runId: 'r1', step: 1, text: '', calls: [{ callId: 'c1', operationId: 'demo.write', input: {} }] }
+    const tags = (toolStatus: TimelineInput['toolStatus']) => rows(input({ messages: [asked], live, busy: true, toolStatus })).map(item => item._tag)
+    assert.notInclude(tags({ c1: 'approval' }), 'Working')
+    assert.include(tags({ c1: 'running' }), 'Working')
+    assert.include(tags({ c0: 'running', c1: 'approval' }), 'Working', 'another call still runs')
+  })
+
   it('draws the streamed step until its posted message arrives, then only the message', () => {
     const live = { runId: 'r1', step: 1, text: 'Hello', calls: [] }
     const asked = message(1, me, [{ _tag: 'Text', text: 'Say hi' }])
@@ -446,12 +455,12 @@ describe('timeline model changes', () => {
     it('keeps a call still running or waiting on a person out of the group, which it ends', () => {
       const messages = [asked, step(2, [{ callId: 'a' }, { callId: 'b' }, { callId: 'c', pending: true }]), step(3, [{ callId: 'd' }, { callId: 'e' }])]
       assert.deepStrictEqual(shape(rows(input({ messages, busy: true, live }))), ['User', 'calls(shut):a,b', 'tool:c', 'calls(shut):d,e', 'Working'])
+      // Parked on the person, the turn draws no Working line: the approval card is the signal.
       assert.deepStrictEqual(shape(rows(input({ messages, busy: true, live, toolStatus: { c: 'approval' } }))), [
         'User',
         'calls(shut):a,b',
         'tool:c',
         'calls(shut):d,e',
-        'Working',
       ])
     })
 
