@@ -1,10 +1,6 @@
 {
   "keys": [
     {
-      "name": "emi-wsl",
-      "publicKey": "QSG59njcAtTTNQ4HfDe/odEOFu1BjQLJjlQUKITL9oc="
-    },
-    {
       "name": "mac-1",
       "publicKey": "CWCkQaY5SnwZdVBB40TqPtBZtN62blb45wTv8eI/v0g="
     },

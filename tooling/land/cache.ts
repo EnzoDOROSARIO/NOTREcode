@@ -124,7 +124,7 @@ const readTrusted = Effect.gen(function* () {
     )
   if (Option.isNone(decoded)) {
     yield* Console.error(
-      `land: result cache off: ${file} does not decode, so no pass could be trusted; every gate runs. Make one with \`node tooling/cache/main.ts keygen --write\` then \`node tooling/cache/main.ts enroll --write\`.`,
+      `land: result cache off: ${file} does not decode, so no pass could be trusted; every gate runs. Make one with \`node tooling/cache/main.ts keygen\` then \`node tooling/cache/main.ts enroll --write\`.`,
     )
   }
   return decoded

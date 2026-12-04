@@ -78,7 +78,7 @@ all run cold.
    `git fetch`ed and `git checkout`ed to exactly that SHA. Never a branch, a tag or a moving remote.
 3. **A frozen install at that SHA** (`pnpm install --frozen-lockfile`): the key hashes `node_modules/.pnpm/lock.yaml`,
    so a warm cache is only reusable by a machine whose dependency tree is the reviewed one.
-4. **Its own signing key**, generated as that account (`node tooling/cache/main.ts keygen --write`), kept `0600` and
+4. **Its own signing key**, generated as that account (`node tooling/cache/main.ts keygen`), kept `0600` and
    outside the tree (`MAOCODE_CACHE_SIGNER_FILE`), its public half enrolled by a commit to `trusted-keys.json` that is
    reviewed like code. The seed never enters argv, a task payload or a log.
 5. **A scoped token** for the existing coordinator or R2 API (`MAOCODE_CACHE_URL`, `MAOCODE_CACHE_TOKEN`): a cache write

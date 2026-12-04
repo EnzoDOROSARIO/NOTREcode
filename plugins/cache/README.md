@@ -47,7 +47,7 @@ mao config set cache.writeToken 'secret:CACHE_WRITE_TOKEN'  # point the cache at
 ## Trust does not change
 
 The cache stores signed entries; it never decides a verdict. A writer signs with its own Ed25519 key
-(`node tooling/cache/main.ts keygen --write`), the public half is enrolled by a commit to `tooling/cache/trusted-keys.json`,
+(`node tooling/cache/main.ts keygen`), the public half is enrolled by a commit to `tooling/cache/trusted-keys.json`,
 and a reader in `--trust signed` mode accepts an entry only when a listed key signed exactly these bytes. A leaked write
 token can fill the cache with garbage, but it cannot plant a green.
 
@@ -102,7 +102,7 @@ gates so a missing secret fails as itself instead of storing results no gate can
 
 **The one manual step**, done once by the owner:
 
-1. Generate the CI key on a machine that keeps it: `node tooling/cache/main.ts keygen --name ci-runner --write` — it
+1. Generate the CI key on a machine that keeps it: `node tooling/cache/main.ts keygen --name ci-runner` — it
    prints only the public half, and keeps the seed 0600 beside the local store.
 2. Put the seed in the CI provider's secret named `MAOCODE_CACHE_SIGNING_KEY` (and the name in `MAOCODE_CACHE_SIGNER`).
    That is the only place the seed is ever written outside the store of the machine that generated it.

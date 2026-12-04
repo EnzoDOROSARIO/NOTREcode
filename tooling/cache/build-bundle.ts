@@ -41,7 +41,7 @@ const flag = (args: ReadonlyArray<string>, name: string) => {
 }
 
 /**
- * This machine's signing key: the file `keygen --write` wrote, else the environment (CI signs with
+ * This machine's signing key: the file `keygen` wrote, else the environment (CI signs with
  * `MAOCODE_CACHE_SIGNER` + `MAOCODE_CACHE_SIGNING_KEY`). Without either nothing is signed and nothing is uploaded, and
  * the build still lands where it was asked to.
  */

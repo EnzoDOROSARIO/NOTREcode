@@ -116,7 +116,7 @@ const problemsOf = (receipts: ReadonlyArray<Receipt>, expected: Expected): Reado
   const signers = receipts.map(receipt => `${receipt.worker.signer.name} ${receipt.worker.signer.publicKey}`)
   if (new Set(signers).size !== signers.length) {
     problems.push(
-      'the receipts share one signer, so one key signed both workers: a reader that trusts its own key proves nothing about the other machine. Give each worker its own 0600 signer file (`node tooling/cache/main.ts keygen --write`) and enrol both public keys in tooling/cache/trusted-keys.json.',
+      'the receipts share one signer, so one key signed both workers: a reader that trusts its own key proves nothing about the other machine. Give each worker its own 0600 signer file (`node tooling/cache/main.ts keygen`) and enrol both public keys in tooling/cache/trusted-keys.json.',
     )
   }
 

@@ -33,9 +33,10 @@ const usage = `node tooling/cache/main.ts <command>
                                 each task whose fresh verdict disagrees with the stored one (exit 1); --drop also
                                 deletes those entries from every store
   key <task>                    print a task's key and input count
-  keygen [--name <machine>] [--write]
-                                make this machine an Ed25519 key; --write keeps it 0600 under the local store and prints
-                                only the public half to enrol in tooling/cache/trusted-keys.json
+  keygen [--name <machine>] [--print-seed]
+                                make this machine an Ed25519 key, kept 0600 under the local store; prints only the public
+                                half to enrol in tooling/cache/trusted-keys.json (--print-seed: print the seed instead, for
+                                a CI runner's secret store, and write nothing)
   enroll [--name <machine>] [--write]
                                 add this machine's public key to trusted-keys.json (--write edits the file, then commit it)
 
@@ -70,7 +71,7 @@ const machineName = (args: ReadonlyArray<string>, fallback: { readonly platform:
   flag(args, '--name') ?? defaultSignerName(fallback)
 
 /**
- * This machine's signing key, from the key file `keygen --write` wrote, else from the environment (CI signs with
+ * This machine's signing key, from the key file `keygen` wrote, else from the environment (CI signs with
  * `MAOCODE_CACHE_SIGNER` + `MAOCODE_CACHE_SIGNING_KEY`, so no file is needed). Without either, nothing is signed and
  * nothing is uploaded: an unsigned local pass still serves the inner loop under `--trust any`.
  */
@@ -162,12 +163,12 @@ const enroll = (args: ReadonlyArray<string>) =>
         () =>
           new CacheUsage({
             message: `no machine key at ${files.signer}`,
-            hint: 'Make one first: `node tooling/cache/main.ts keygen --write`, then enrol it.',
+            hint: 'Make one first: `node tooling/cache/main.ts keygen`, then enrol it.',
           }),
       ),
     )
     const stored = yield* Effect.fromNullishOr(existing).pipe(
-      Effect.mapError(() => new CacheUsage({ message: `no machine key at ${files.signer}`, hint: 'Run `node tooling/cache/main.ts keygen --write` first.' })),
+      Effect.mapError(() => new CacheUsage({ message: `no machine key at ${files.signer}`, hint: 'Run `node tooling/cache/main.ts keygen` first.' })),
     )
     const name = flag(args, '--name') ?? stored.value.name
     const trusted = yield* fs.readFileString(files.trusted).pipe(
@@ -187,6 +188,11 @@ const program = Effect.gen(function* () {
   const host = yield* Host
   const args = (yield* (yield* Stdio.Stdio).args).filter(arg => arg !== '--')
   const [command, ...rest] = args
+  // Help never runs a command: `keygen --help` once generated a key and printed its private seed.
+  if (command === undefined || command === 'help' || args.includes('--help') || args.includes('-h')) {
+    yield* Console.log(usage)
+    return
+  }
   switch (command) {
     case 'run': {
       const context = yield* contextOf(rest)
@@ -237,14 +243,14 @@ const program = Effect.gen(function* () {
       const name = machineName(rest, host)
       const generated = yield* generateMachineKey({ name })
       const files = yield* filesOf()
-      if (rest.includes('--write')) {
-        yield* writeSignerFile({ file: files.signer, signer: generated })
-        // Only the public half reaches stdout: the seed stays in the 0600 file this wrote.
-        yield* report({ name: generated.name, publicKey: generated.publicKey, file: files.signer })
+      // Only `--print-seed` (a CI runner that keeps the seed in its own secret store) puts the private half on stdout.
+      if (rest.includes('--print-seed')) {
+        yield* Console.log(JSON.stringify(generated))
         return
       }
-      // Without --write the seed is printed once, for a machine that stores it in its own secret manager.
-      yield* Console.log(JSON.stringify(generated))
+      // By default the seed stays in the 0600 file this writes; stdout gets the public half and the path.
+      yield* writeSignerFile({ file: files.signer, signer: generated })
+      yield* report({ name: generated.name, publicKey: generated.publicKey, file: files.signer })
       return
     }
     case 'enroll':

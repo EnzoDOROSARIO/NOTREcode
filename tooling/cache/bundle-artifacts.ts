@@ -752,7 +752,7 @@ export const buildBundle = Effect.fn('cache bundle build')(function* (input: Bun
     const unhashed = yield* unhashedInputs(input.cwd)
     if (unhashed.length > 0)
       notes.push(`not published: ${unhashed.join(', ')} would change the build and no key hashes ${unhashed.length === 1 ? 'it' : 'them'}`)
-    if (input.signer === undefined) notes.push('not published: no signing key on this machine (run node tooling/cache/main.ts keygen --write)')
+    if (input.signer === undefined) notes.push('not published: no signing key on this machine (run node tooling/cache/main.ts keygen)')
     const manifest: BundleManifest | undefined = collected.ok
       ? { version: 1, epoch: artifactEpoch, lane: input.lane, key: before.key, source: before.source, stamp, files: collected.files }
       : undefined
