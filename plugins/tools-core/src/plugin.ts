@@ -95,10 +95,9 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
         ...(Option.isSome(sessions) ? [sharedServerEnvironment(sessions.value)] : []),
         ...(changed?.contributions ?? []),
         // How the timeline draws these tools' rows: this plugin's own, as any plugin contributes its tools'.
-        contributeUi({ plugin: 'tools-core', entries: [...toolViews, ...toolBodies, folderAsk, approvalModePanel, filesMentionSource, filesPaletteScope] }),
         contributeUi({
           plugin: 'tools-core',
-          entries: [...toolViews, ...toolBodies, approvalModePanel, filesMentionSource, filesPaletteScope, revealPageCommand],
+          entries: [...toolViews, ...toolBodies, folderAsk, approvalModePanel, filesMentionSource, filesPaletteScope, revealPageCommand],
         }),
       ]
     }),

@@ -1,0 +1,29 @@
+import { assert, describe, it } from '@effect/vitest'
+import { contribute, definePlugin } from '@maocode/kernel'
+import { uiContributions } from '@maocode/runtime-contracts/ui'
+import { Effect } from 'effect'
+import { workspace } from './harness.ts'
+
+/** The base answer a host gives (`docklayout`'s, on the page): no entry of its own, each plugin adds its own. */
+const uiBase = definePlugin({
+  id: 'ui-base',
+  version: '1.0.0',
+  operations: [uiContributions],
+  setup: Effect.succeed([contribute(uiContributions).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) })]),
+})
+
+describe('tools-core’s UI entries', () => {
+  it.effect('reach ui.contributions once each: the palette’s Files tab, the @ files source, Show in Finder and the folder ask', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* workspace({ plugins: [uiBase] })
+      const entries = yield* kernel.invoke(uiContributions, {})
+      const ids = entries.filter(entry => entry.plugin === 'tools-core').map(entry => `${entry._tag}:${'id' in entry ? entry.id : ''}`)
+      for (const expected of ['PaletteScope:tools-core.files', 'MentionSource:tools-core.files']) assert.include(ids, expected)
+      assert.isTrue(
+        entries.some(entry => entry.plugin === 'tools-core' && entry._tag === 'PageCommand'),
+        'Show in Finder is a page command',
+      )
+      assert.strictEqual(new Set(ids).size, ids.length, `no entry twice: ${ids.join(', ')}`)
+    }).pipe(Effect.scoped),
+  )
+})
