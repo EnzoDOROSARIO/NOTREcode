@@ -971,6 +971,8 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
 
     /** A tab's own menu (`tab:<panel>`): the host draws it against the tab (`wb-tab-<panel>`), from `model.menu`. */
     const tabMenu = (panel: Panel) => wrap(LayoutMessage.ToggledMenu({ menu: `tab:${panel.id}` }))
+    /** Whether the tab's own menu is open (`tab:<panel>`, or `tab:<panel>|<anchor>` when the host anchors it elsewhere). */
+    const tabMenuOpen = (panel: Panel) => model.menu === `tab:${panel.id}` || (model.menu?.startsWith(`tab:${panel.id}|`) ?? false)
     /** Shift+F10 or the Menu key: the keyboard's right click. */
     const keyedMenu = (panel: Panel, key: { readonly key: string; readonly shift: boolean }) =>
       (key.shift && key.key === 'F10') || key.key === 'ContextMenu' ? tabMenu(panel) : undefined
@@ -1009,6 +1011,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .attr('title', title)
           .attr('data-wb-pinned', panel.pinned === true ? '' : undefined)
           .attr('aria-haspopup', 'menu')
+          .attr('aria-expanded', String(tabMenuOpen(panel)))
           .on('pointerdown', pointer =>
             wrap(LayoutMessage.PressedTab({ panel: panel.id, x: pointer.x, y: pointer.y, button: pointer.pointerType === 'mouse' ? pointer.button : 0 })),
           )
@@ -1414,6 +1417,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         )
         .on('click', wrap(LayoutMessage.ClickedRail({ panel: panel.id })))
         .attr('aria-haspopup', 'menu')
+        .attr('aria-expanded', String(tabMenuOpen(panel)))
         .on('contextmenu', () => tabMenu(panel), { preventDefault: true })
         .on(
           'keydown',

@@ -148,9 +148,10 @@ const paragraph = (text: string, className: string) => {
 }
 
 /** One row's button: what it draws, the kind it offers and whether the list is on it. */
-const rowButton = (input: { readonly row: MentionRow; readonly active: boolean; readonly pick: () => void }) => {
+const rowButton = (input: { readonly id: string; readonly row: MentionRow; readonly active: boolean; readonly pick: () => void }) => {
   const button = document.createElement('button')
   button.type = 'button'
+  button.id = input.id
   button.className = styles.row
   button.dataset.mention = input.row.kind
   button.dataset.active = input.active ? 'true' : 'false'
@@ -184,8 +185,27 @@ const rowButton = (input: { readonly row: MentionRow; readonly active: boolean; 
   return button
 }
 
+/** A row's id, which the field names as its `aria-activedescendant` while the keys are on it. */
+const rowId = (listId: string, index: number) => `${listId}-row-${index}`
+
+/**
+ * The field is the list's combobox (WAI-ARIA's editable combobox with list autocomplete, as GitHub's and Slack's mention
+ * fields): it says whether the list shows, which list, and the row the arrows are on, so a screen reader follows them.
+ */
+const announce = (field: Element, list: { readonly id: string; readonly active: number } | null) => {
+  field.setAttribute('aria-expanded', String(list !== null))
+  if (list === null) {
+    field.removeAttribute('aria-controls')
+    field.removeAttribute('aria-activedescendant')
+    return
+  }
+  field.setAttribute('aria-controls', list.id)
+  if (list.active < 0) field.removeAttribute('aria-activedescendant')
+  else field.setAttribute('aria-activedescendant', rowId(list.id, list.active))
+}
+
 /** What the list draws for a state: one group head per kind, a row per offer, and the notes a read left behind. */
-const drawn = (state: MentionList, pick: (key: string) => void): ReadonlyArray<Node> => {
+const drawn = (state: MentionList, pick: (key: string) => void, listId: string): ReadonlyArray<Node> => {
   const built: Array<Node> = []
   let group = ''
   for (const [index, row] of state.rows.entries()) {
@@ -194,7 +214,7 @@ const drawn = (state: MentionList, pick: (key: string) => void): ReadonlyArray<N
       built.push(paragraph(row.group, styles.group))
       if (row.group === 'Threads and files' && Mentions.typedKind(state.query) === null) built.push(paragraph(narrowHint, styles.hint))
     }
-    built.push(rowButton({ row, active: index === state.active, pick: () => pick(row.key) }))
+    built.push(rowButton({ id: rowId(listId, index), row, active: index === state.active, pick: () => pick(row.key) }))
   }
   if (state.rows.length === 0 && state.error === '') built.push(paragraph('No match', styles.empty))
   if (state.error !== '') {
@@ -314,10 +334,12 @@ export const compose = (host: Host) =>
         busy = false
         if (next === null) {
           menu.remove()
+          announce(field, null)
           return
         }
         menu.setAttribute('aria-busy', 'false')
-        menu.replaceChildren(...drawn(next, pick(rowsGeneration)))
+        menu.replaceChildren(...drawn(next, pick(rowsGeneration), menu.id))
+        announce(field, { id: menu.id, active: next.rows.length === 0 ? -1 : next.active })
         if (!menu.isConnected) {
           globalThis.document.body.append(menu)
           follow()

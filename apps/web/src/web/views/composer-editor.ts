@@ -93,8 +93,12 @@ export class ComposerEditor extends HTMLElement {
       this.value = String(early.value ?? '')
     }
     if (this.contentEditable !== 'false' || !this.hasAttribute('contenteditable')) this.#editable(true)
-    this.setAttribute('role', 'textbox')
+    // A textbox that offers mentions and commands as you type: the composer's list says when it shows (`mention-composer.ts`).
+    this.setAttribute('role', 'combobox')
     this.setAttribute('aria-multiline', 'true')
+    this.setAttribute('aria-autocomplete', 'list')
+    this.setAttribute('aria-haspopup', 'listbox')
+    if (!this.hasAttribute('aria-expanded')) this.setAttribute('aria-expanded', 'false')
     this.spellcheck = true
     this.addEventListener('beforeinput', this.#onBeforeInput)
     this.addEventListener('input', this.#onInput)

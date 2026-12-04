@@ -329,6 +329,7 @@ const footControls = (h: FootH, model: ShellModel, options: { readonly compact: 
     commandButton(h, { id: 'open-settings', title: 'Settings', icon: iconMasks.settings, command: { command: 'page.settings.open', input: noInput } }, options)
       // Where it opens (`web.settingsOpensIn`): a dialog over the page is a popup, a tab is not.
       .attr('aria-haspopup', model.settingsOpensIn === 'overlay' ? 'dialog' : undefined)
+      .attr('aria-expanded', model.settingsOpensIn === 'overlay' ? String(model.settings.isOpen) : undefined)
       .attr('data-opens-in', model.settingsOpensIn),
   // The dot is the readiness hook (`#connection[data-status]`) and a glance, not an announcement: the status strip
   // under the panel header is the one place that says it in words (WW6).
