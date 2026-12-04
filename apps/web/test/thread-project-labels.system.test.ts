@@ -96,8 +96,12 @@ const door = (page: Page) =>
 
 const ready = (page: Page) => Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
 
-/** A group's header button, found by the key it carries: the raw path, which this change leaves alone. */
-const headerOf = (page: Page, project: string) => page.locator(`#threads [data-project="${project}"] > button`)
+/**
+ * A group's header button, found by the key it carries: the raw path, which this change leaves alone. It shares its row
+ * with the header's New thread and Remove actions (75aae6941), so it is the row's fold toggle.
+ */
+const headerSelector = (project: string) => `#threads [data-project="${project}"] > div > button[aria-controls]`
+const headerOf = (page: Page, project: string) => page.locator(headerSelector(project))
 
 /** The folder name a header draws: the chevron is the first span, the label the second, the count the third. */
 const labelOf = (page: Page, project: string) => Effect.promise(() => headerOf(page, project).locator('span').nth(1).innerText())
@@ -173,7 +177,7 @@ describe('two project folders with the same name in the thread list', () => {
           // One collapsed group hides only its own rows: what keeps the two distinct is also what keeps them apart.
           yield* Effect.promise(() => headerOf(page, alpha).focus())
           yield* Effect.promise(() => page.keyboard.press('Enter'))
-          yield* seeAttached(page, `#threads [data-project="${alpha}"] > button[aria-expanded="false"]`)
+          yield* seeAttached(page, `${headerSelector(alpha)}[aria-expanded="false"]`)
           assert.strictEqual(yield* expanded(page, beta), 'true', 'the other group stays open')
           yield* Effect.promise(() => page.locator(`#threads [data-project="${alpha}"] [data-thread]`).waitFor({ state: 'detached', timeout: 5_000 }))
           yield* seeAttached(page, `#threads [data-project="${beta}"] [data-thread]`)
