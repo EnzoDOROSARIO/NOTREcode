@@ -22,8 +22,29 @@ export const EvalTask = Schema.Struct({
 })
 export type EvalTask = typeof EvalTask.Type
 
+/**
+ * One subscription account a run signs in with: the official CLI's own credential file, copied into each run's private
+ * profile and removed with it. The copy is the CLI's file as is (never read for a token); when the CLI rotated it during
+ * the run, it is written back, so a refreshed login does not leave the original holding a revoked token.
+ */
+export const EvalAccount = Schema.Struct({
+  id: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,47}$/)).annotate({
+    description: 'The account id inside each run, as routes name it (`codex-alex2`).',
+  }),
+  kind: Schema.Literals(['codex', 'opencode', 'claude']),
+  credentials: Schema.NonEmptyString.check(Schema.isStartingWith('/')).annotate({
+    description:
+      'Absolute path of the CLI’s credential file: Codex `<CODEX_HOME>/auth.json`, OpenCode `<XDG_DATA_HOME>/opencode/auth.json`, Claude `<CLAUDE_CONFIG_DIR>/.credentials.json`.',
+  }),
+})
+export type EvalAccount = typeof EvalAccount.Type
+
 /** `plugins.builtin.evals.config`. */
 export const EvalsOptions = Schema.Struct({
+  /** Subscription accounts every real run signs in with, each from a per-run copy of its credential file. */
+  accounts: Schema.optionalKey(Schema.Array(EvalAccount)).annotate({
+    description: 'The accounts every real eval run signs in with: each run gets its own copy of the credentials, never the original.',
+  }),
   /** Replaces the built-in task set whole. */
   tasks: Schema.optionalKey(Schema.Array(EvalTask)),
   /** How a run starts maocode in its scratch home: `mao` on PATH by default. */

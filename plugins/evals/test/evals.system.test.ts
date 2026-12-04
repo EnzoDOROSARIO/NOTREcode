@@ -101,6 +101,48 @@ describe('evals', () => {
   )
 
   it.live(
+    'gives each run its own copy of an account’s credential file, signed in under the same id, and keeps a rotated one',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const source = path.join(path.dirname(dirs.runs), 'codex-source')
+        yield* fs.makeDirectory(source, { recursive: true })
+        const credentials = path.join(source, 'auth.json')
+        yield* fs.writeFileString(credentials, '{"original":true}\n')
+        // The run reads its copy (the profile sits beside the run's home), then rotates it as a CLI refreshing a token would.
+        const copy = '"$MAOCODE_HOME/../profiles/codex-eval/auth.json"'
+        const rotates: EvalTask = {
+          id: 'rotates',
+          title: 'Reads and rotates the account copy',
+          prompt: 'Copy the credential file.',
+          files: {},
+          expect: { 'seen.json': '{"original":true}\n' },
+          tokenGuess: { input: 1000, output: 100 },
+          script: [
+            { toolCalls: [{ id: 'c1', name: 'shell_run', params: { command: `cat ${copy} > seen.json && printf '{"rotated":true}\\n' > ${copy}` } }] },
+            { text: ['Done.'] },
+          ],
+        }
+        yield* session(
+          { home: dirs.home, evals: { scratchRoot: dirs.runs, tasks: [rotates], accounts: [{ id: 'codex-eval', kind: 'codex', credentials }] } },
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const ran = yield* kernel.invoke(evalsRun, { configs: [{ label: 'plain' }], dry: true, budgetMicros: 1, acceptTotalMicros: 0 })
+            assert.deepStrictEqual(
+              ran.results.map(row => [row.task, row.pass, row.detail]),
+              [['rotates', true, '']],
+            )
+            assert.strictEqual(yield* fs.readFileString(credentials), '{"rotated":true}\n', 'a credential the CLI rotated is written back')
+            assert.deepStrictEqual(yield* dirs.left, [], 'the copy goes with the scratch home')
+          }),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    timeout,
+  )
+
+  it.live(
     'scores a run whose files differ as failed, and refuses a plan above the accepted total or an unpriced real run',
     () =>
       Effect.gen(function* () {

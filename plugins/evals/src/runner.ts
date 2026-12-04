@@ -1,9 +1,9 @@
 import { Kernel } from '@maocode/kernel'
 import { modelsList } from '@maocode/models/contracts'
-import { Clock, Effect, FileSystem, Option, Path, Random, Schema, Stream } from 'effect'
+import { Clock, Data, Effect, FileSystem, Option, Path, Random, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type EvalConfig, EvalFailure, EvalRefused, type EvalResult, type evalsEstimate, type evalsRun } from './contracts.ts'
-import type { EvalsOptions, EvalTask } from './options.ts'
+import type { EvalAccount, EvalsOptions, EvalTask } from './options.ts'
 import type { makeStore } from './store.ts'
 import { builtinTasks } from './tasks.ts'
 
@@ -24,6 +24,17 @@ const firstLine = (stderr: string) =>
     onNone: () => stderr.trim().split('\n').at(-1) ?? '',
     onSome: envelope => envelope.error.message,
   })
+
+/** Where each CLI reads its login inside a maocode profile (the ai-accounts drivers' environment for that kind). */
+const credentialPaths = {
+  codex: 'auth.json',
+  opencode: 'data/opencode/auth.json',
+  claude: '.credentials.json',
+} satisfies Record<EvalAccount['kind'], string>
+
+const sameBytes = (left: Uint8Array, right: Uint8Array) => left.length === right.length && left.every((byte, index) => byte === right[index])
+
+class SetupRefused extends Data.TaggedError('SetupRefused')<{ readonly message: string }> {}
 
 interface RunCell {
   readonly task: EvalTask
@@ -133,6 +144,33 @@ export const makeRunner = (services: RunnerServices) => {
       Effect.withSpan('eval mao run', { attributes: { command: args[0] ?? '' } }),
     )
 
+  /**
+   * Gives one run its own copy of an account: the CLI's credential file copied into a private profile, registered under
+   * the same id. When the CLI rotated the copy during the run (a refreshed OAuth token), the copy is written back before
+   * the profile is removed, so the original never keeps a token its provider already revoked.
+   */
+  const signIn = (account: EvalAccount, profile: string, place: Parameters<typeof mao>[1]) =>
+    Effect.gen(function* () {
+      const copy = path.join(profile, credentialPaths[account.kind])
+      const original = yield* fs.readFile(account.credentials)
+      yield* fs.makeDirectory(path.dirname(copy), { recursive: true, mode: 0o700 })
+      yield* fs.chmod(profile, 0o700)
+      yield* fs.writeFile(copy, original, { mode: 0o600 })
+      yield* Effect.addFinalizer(() =>
+        fs.readFile(copy).pipe(
+          Effect.flatMap(after => (sameBytes(after, original) ? Effect.void : fs.writeFile(account.credentials, after, { mode: 0o600 }))),
+          Effect.ignore,
+        ),
+      )
+      yield* setup(['accounts', 'add', '--id', account.id, '--kind', account.kind, '--profile-dir', profile, '--json'], place)
+    })
+
+  /** One setup command of a run: a refusal stops the run with the command's own message rather than scoring a turn. */
+  const setup = (args: ReadonlyArray<string>, place: Parameters<typeof mao>[1]) =>
+    Effect.flatMap(mao(args, place), result =>
+      result.exitCode === 0 ? Effect.void : Effect.fail(new SetupRefused({ message: `mao ${args.slice(0, 2).join(' ')} failed: ${firstLine(result.stderr)}` })),
+    )
+
   /** The files that differ from the task's expectation, by name: empty when the run passed. */
   const differences = (workspace: string, expect: EvalTask['expect']) =>
     Effect.gen(function* () {
@@ -162,27 +200,32 @@ export const makeRunner = (services: RunnerServices) => {
         const script = input.dry ? path.join(root, 'script.json') : undefined
         if (script !== undefined) yield* fs.writeFileString(script, JSON.stringify(cell.task.script))
         const place = { cwd: workspace, home, script }
-        // The hard budget lives in the run's own home: the budgets plugin refuses a model call past it.
-        yield* mao(
-          [
-            'budgets',
-            'set',
-            'eval-run',
-            '--scope',
-            'installation',
-            '--metric',
-            'costMicros',
-            '--window',
-            'total',
-            '--limit',
-            String(input.budgetMicros),
-            '--json',
-          ],
-          place,
-        )
-        if (cell.config.preset !== undefined) yield* mao(['presets', 'set', cell.config.preset, '--json'], place)
+        const refused = yield* Effect.gen(function* () {
+          for (const account of options.accounts ?? []) yield* signIn(account, path.join(root, 'profiles', account.id), place)
+          // The hard budget lives in the run's own home: the budgets plugin refuses a model call past it.
+          yield* setup(
+            [
+              'budgets',
+              'set',
+              'eval-run',
+              '--scope',
+              'installation',
+              '--metric',
+              'costMicros',
+              '--window',
+              'total',
+              '--limit',
+              String(input.budgetMicros),
+              '--json',
+            ],
+            place,
+          )
+          if (cell.config.preset !== undefined) yield* setup(['presets', 'set', cell.config.preset, '--json'], place)
+          return null
+        }).pipe(Effect.catchTag('SetupRefused', error => Effect.succeed(error.message)))
         const model = input.dry || cell.config.model === undefined ? [] : ['--model', cell.config.model]
-        const turn = yield* mao(['chat', cell.task.prompt, '--yes', '--json', ...model], place)
+        const turn =
+          refused === null ? yield* mao(['chat', cell.task.prompt, '--yes', '--json', ...model], place) : { stdout: '', stderr: refused, exitCode: 1 }
         const summary = yield* decodeSummary(turn.stdout).pipe(Effect.option)
         const usage = Option.isNone(summary)
           ? { costMicros: 0, inputTokens: 0, outputTokens: 0 }

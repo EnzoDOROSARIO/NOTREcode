@@ -22,7 +22,14 @@ passes as often as Terra at a fifth of the cost" is a row in a table with a comm
    run's own home holds a `budgets` limit at that amount, so the budgets plugin refuses a model call past it.
 3. **Accepted total** (`acceptTotalMicros`, required): `evals.estimate` shows the total first; a plan estimated above
    what you accepted is refused. A model with no known price cannot be gated, so its real runs are refused.
-4. **Dry runs** (`dry: true`) replay each task's scripted transcript instead of a model: the whole pipeline (scratch home,
+4. **Accounts by copy** (`accounts`): a real run signs in to a subscription with a copy of the official CLI's own
+   credential file, put in a private profile of the run and registered under the same id (`mao accounts add
+   --profile-dir`), then removed with the run. The file is copied as is, never read for a token (golden rule 7); when the
+   CLI rotated it during the run (a refreshed OAuth token), the copy is written back so the original stays valid. Only
+   the credential file is copied, so the CLI's own instructions, memory and sessions (`~/.codex/AGENTS.md`,
+   `~/.claude/CLAUDE.md`) never reach an eval. Claude Code on macOS keeps its login in the Keychain, not a file: its runs
+   cannot sign in this way.
+5. **Dry runs** (`dry: true`) replay each task's scripted transcript instead of a model: the whole pipeline (scratch home,
    budget, preset, turn, file check, usage, table) at zero tokens.
 
 A run starts `mao` in its scratch home three or four times: `budgets set`, `presets set` when the configuration names a
@@ -40,11 +47,12 @@ A run passes when its turn completed and every expected file has exactly the exp
 
 ## Configuration (`plugins.builtin.evals.config`)
 
-| Key           | Default                   | Meaning                                       |
-| ------------- | ------------------------- | --------------------------------------------- |
-| `tasks`       | the three above           | Replaces the task set whole.                  |
-| `cli`         | `{ command: "mao" }`      | How a run starts maocode in its scratch home. |
-| `scratchRoot` | the system temp directory | Where runs make their scratch directories.    |
+| Key           | Default                   | Meaning                                                                                                                                               |
+| ------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tasks`       | the three above           | Replaces the task set whole.                                                                                                                          |
+| `accounts`    | none                      | `{ id, kind, credentials }` per subscription account a run signs in with (`codex`, `opencode`, `claude`; `credentials` is the CLI's credential file). |
+| `cli`         | `{ command: "mao" }`      | How a run starts maocode in its scratch home.                                                                                                         |
+| `scratchRoot` | the system temp directory | Where runs make their scratch directories.                                                                                                            |
 
 ## Reuse
 
@@ -56,5 +64,5 @@ attempt), read from the same operations.
 
 `pnpm exec vitest run plugins/evals/test/evals.system.test.ts` (system: it starts this checkout's `mao`): the three tasks
 run dry under the `executor` preset at 0 µ$, every scratch directory is gone afterwards, and `evals.results` reads the
-rows back; a transcript that never writes its file fails with the file named; an unpriced real run and a plan above the
+rows back; a run reads its own copy of an account's credential file and a copy it rotated is written back; a transcript that never writes its file fails with the file named; an unpriced real run and a plan above the
 accepted total are refused before a scratch directory exists.
