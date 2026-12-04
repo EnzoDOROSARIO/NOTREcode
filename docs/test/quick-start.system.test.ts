@@ -5,8 +5,11 @@ import { runCliIn, scratch, type Scratch } from '../../apps/cli/test/harness.ts'
 
 /**
  * The Start pages whose runnable blocks run here, in this order. A block is runnable when the line above its fence is
- * `<!-- doc-run -->`; `<!-- doc-skip: <reason> -->` says why one is not (it downloads a release, starts a server, needs a
- * relay). Every fence must carry one of the two, so a new block cannot quietly go untested.
+ * `<!-- doc-run -->`, which expects exit 0, or `<!-- doc-run: exit N -->`, for a run the page documents as ending
+ * non-zero (a piped `mao setup` on a home with no model prints the blocking step and exits 1, which is the behavior the
+ * page promises an installer). `<!-- doc-skip: <reason> -->` says why a fence does not run (it downloads a release,
+ * starts a server, needs a relay). Every fence must carry one of the three, so a new block cannot quietly go untested,
+ * and the expected exit code is asserted exactly.
  */
 const pages = ['docs/start/quick-start.md', 'docs/start/concepts.md'] as const
 
@@ -15,15 +18,14 @@ const transcript = 'docs/start/quick-start.transcript.txt'
 /** An output longer than this is cut with `…`: the point is that the command ran, not to copy a 400-row table. */
 const maxLines = 40
 
-/** The offline model answers every turn here, so no account, token or network is involved. */
-const offlineHome = JSON.stringify({ plugins: { builtin: { 'agent-loop': { config: { defaultModel: 'offline/default' } } } }, approvals: { mode: 'ask' } })
-
 interface Block {
   readonly page: string
   /** The line of the opening fence: what a failure names. */
   readonly line: number
   readonly tag: 'run' | 'skip' | 'none'
   readonly reason: string | undefined
+  /** The exit code the page documents for this block: 0 unless its tag names another. */
+  readonly exit: number
   readonly commands: ReadonlyArray<string>
 }
 
@@ -31,7 +33,7 @@ interface Block {
 export const blocks = (page: string, markdown: string): ReadonlyArray<Block> => {
   const lines = markdown.split('\n')
   const found: Array<Block> = []
-  let open: { readonly line: number; readonly tag: Block['tag']; readonly reason: string | undefined } | undefined
+  let open: { readonly line: number; readonly tag: Block['tag']; readonly reason: string | undefined; readonly exit: number } | undefined
   for (const [index, line] of lines.entries()) {
     if (/^\s*```/u.test(line)) {
       if (open === undefined) {
@@ -40,9 +42,14 @@ export const blocks = (page: string, markdown: string): ReadonlyArray<Block> => 
             .slice(0, index)
             .reverse()
             .find(candidate => candidate.trim().length > 0) ?? ''
-        const run = /^\s*<!--\s*doc-run\s*-->\s*$/u.test(above)
+        const run = /^\s*<!--\s*doc-run(?::\s*exit\s+(\d+))?\s*-->\s*$/u.exec(above)
         const skip = /^\s*<!--\s*doc-skip:\s*(\S.*?)\s*-->\s*$/u.exec(above)
-        open = { line: index + 1, tag: run ? 'run' : skip === null ? 'none' : 'skip', reason: skip?.[1] }
+        open = {
+          line: index + 1,
+          tag: run === null ? (skip === null ? 'none' : 'skip') : 'run',
+          reason: skip?.[1],
+          exit: run?.[1] === undefined ? 0 : Number(run[1]),
+        }
         continue
       }
       found.push({ page, ...open, commands: commandsOf(lines.slice(open.line, index)) })
@@ -114,22 +121,22 @@ const cut = (output: string): ReadonlyArray<string> => {
 
 const header = [
   '# Executed doc commands: every `<!-- doc-run -->` block of the two Start pages, in page order.',
-  '# One scratch installation (MAOCODE_HOME + project), HOME pinned to it, the offline model as the default: no',
-  '# account, no token, no network. Regenerate with MAOCODE_SCREENSHOTS=1.',
+  '# One scratch installation (MAOCODE_HOME + project), HOME pinned to it, nothing configured and no account on the',
+  '# machine: no token, no network, no model. Regenerate with MAOCODE_SCREENSHOTS=1.',
+  '# A block the page documents as ending non-zero prints its code, `error:` and `hint:`; every other block exits 0.',
   `# Placeholders: <home>, <project>, <id> (a thread, run or message id), <time>, <ms>; \`…\` cuts an output past ${String(maxLines)} lines.`,
 ]
 
 describe('the Start pages run', () => {
   // One in-process `mao` boot per runnable block: seconds when idle, tens of seconds on a loaded machine.
   it.live(
-    'every shell block is tagged, every <!-- doc-run --> block exits 0, and the committed transcript matches',
+    'every shell block is tagged, every <!-- doc-run --> block exits as the page documents, and the committed transcript matches',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const repo = path.resolve(import.meta.dirname, '..', '..')
         const dirs = yield* scratch
-        yield* fs.writeFileString(path.join(dirs.home, 'config.json'), offlineHome)
 
         const recorded: Array<string> = [...header]
         for (const page of pages) {
@@ -139,7 +146,7 @@ describe('the Start pages run', () => {
             assert.notStrictEqual(
               block.tag,
               'none',
-              `${page}:${String(block.line)}: a shell block needs \`<!-- doc-run -->\` or \`<!-- doc-skip: <reason> -->\` above it`,
+              `${page}:${String(block.line)}: a shell block needs \`<!-- doc-run -->\`, \`<!-- doc-run: exit 1 -->\` or \`<!-- doc-skip: <reason> -->\` above it`,
             )
             if (block.tag === 'skip') {
               assert.isDefined(block.reason, `${page}:${String(block.line)}: a doc-skip block says why it is skipped`)
@@ -150,13 +157,23 @@ describe('the Start pages run', () => {
                 home: dirs.home,
                 project: dirs.project,
                 args: argsOf(command),
-                env: { MAOCODE_OPEN: '0', MAOCODE_OFFLINE_MODEL: '1' },
+                env: { MAOCODE_OPEN: '0' },
               })
-              assert.isTrue(
-                result.success,
-                `${page}:${String(block.line)}: \`${command}\` failed (exit ${String(result.exitCode)}):\n${normalize(result.output, dirs)}`,
+              assert.strictEqual(
+                result.exitCode,
+                block.exit,
+                `${page}:${String(block.line)}: \`${command}\` exited ${String(result.exitCode)}, the page documents ${String(block.exit)}:\n${normalize(result.output, dirs)}`,
               )
-              recorded.push(`$ ${command}`, ...cut(normalize(result.output, dirs)))
+              recorded.push(`$ ${command}`)
+              // A command that printed nothing records no blank line: the exit code and hint below are its whole output.
+              const printed = normalize(result.output, dirs)
+              if (printed.trim().length > 0) recorded.push(...cut(printed))
+              // A run the page documents as ending non-zero records the code and the recovery path the binary prints,
+              // so a reader never takes the block for a clean one and the hint it promises is on the evidence too.
+              if (block.exit !== 0) {
+                assert.isDefined(result.failure, `${page}:${String(block.line)}: \`${command}\` exits ${String(block.exit)} with a failure`)
+                recorded.push(`# exit ${String(block.exit)}`, `error: ${result.failure.message}`, `hint: ${result.failure.hint}`)
+              }
             }
           }
         }

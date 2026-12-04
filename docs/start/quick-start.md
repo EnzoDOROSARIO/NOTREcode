@@ -1,7 +1,8 @@
 # Quick start
 
 From nothing to a first answer in five minutes: install `mao`, run the guided setup, ask a question, open the UI, invite
-someone. No account is needed to finish: with no model connected a message says how to connect one.
+someone. No account is needed to look around: until a model is connected, every command that would answer a turn says
+how to connect one instead.
 
 ## 1. Install
 
@@ -59,9 +60,10 @@ alias mao="node $PWD/apps/cli/src/main.ts"
 key), pick the default model, choose what agents may do unasked. Each step can be skipped, the run resumes where it
 stopped, and its last line says what is still missing, if anything. Piped, it prints the one step that blocks and its
 action (`mao --json setup` prints every step as data), and both exit non-zero while anything required is left, so an
-installer can tell.
+installer can tell: on a machine with no login yet, that is `harness/model-source` and `next: mao accounts adopt`, and
+the exit code is 1 until a model answers.
 
-<!-- doc-run -->
+<!-- doc-run: exit 1 -->
 
 ```sh
 mao setup
@@ -77,7 +79,7 @@ none; `--page builder|app` says which). `mao doctor` reports what is configured 
 `mao` on a terminal opens the REPL: type a message, press Enter, read the answer as it streams. `mao -p` runs one turn,
 prints the answer and exits, which is what a script wants.
 
-<!-- doc-run -->
+<!-- doc-run: exit 1 -->
 
 ```sh
 mao -p "What does this project do?"
@@ -89,8 +91,11 @@ mao -p "What does this project do?"
 mao threads list
 ```
 
-The turn is a durable run: `mao runs list` shows it, and a turn that parks on an approval resumes with `mao runs approve`
-from any terminal. With no model account the offline demo answers instead of failing.
+Nothing answers a turn until a model is connected, and the failure says so instead of looking like a bug: the `error:`
+line names the agent the turn needed a model for, and the `hint:` line names the two ways to give it one — `mao setup`
+to connect an account, or `mao config set agent-loop.defaultModel <provider/model>` — then ask again. The turn is a
+durable run once a model answers: `mao runs list` shows it, and a turn that parks on an approval resumes with
+`mao runs approve` from any terminal.
 
 ## 4. Open the web UI
 

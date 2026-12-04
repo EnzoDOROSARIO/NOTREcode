@@ -1,20 +1,27 @@
 # Executed doc commands: every `<!-- doc-run -->` block of the two Start pages, in page order.
-# One scratch installation (MAOCODE_HOME + project), HOME pinned to it, the offline model as the default: no
-# account, no token, no network. Regenerate with MAOCODE_SCREENSHOTS=1.
+# One scratch installation (MAOCODE_HOME + project), HOME pinned to it, nothing configured and no account on the
+# machine: no token, no network, no model. Regenerate with MAOCODE_SCREENSHOTS=1.
+# A block the page documents as ending non-zero prints its code, `error:` and `hint:`; every other block exits 0.
 # Placeholders: <home>, <project>, <id> (a thread, run or message id), <time>, <ms>; `…` cuts an output past 40 lines.
 
 # docs/start/quick-start.md
 $ mao setup
-setup: nothing blocking, 9 recommended, 6 ready
-recommended ai-accounts/adopt-logins	Use the CLI logins already on this machine
+setup: 2 blocking, 9 recommended, 4 ready
+blocking    harness/model-source	Connect a model
   next: mao accounts adopt
+blocking    harness/approvals	Choose what agents may do unasked
+  next: mao config set approvals.mode ask
+# exit 1
+error: setup is not complete: 2 required steps left
+hint: Do the next one: mao accounts adopt. Run `mao setup` on a terminal to be walked through them in order, or `mao --json setup` for the whole list.
 $ mao -p "What does this project do?"
-No model account is set up yet, so this is the offline fallback answering. Run `mao setup` to adopt a login or add an API key, then `mao models recommend` to see what can answer, and ask again.
-run <id>: completed
+# exit 1
+error: AgentModelMissing (agent default)
+hint: Run `mao setup` to connect a model, or `mao config set agent-loop.defaultModel <provider/model>` (`mao models list` shows the ids); a call may also pass model.
 $ mao threads list
 <id>	<time>	What does this project do?
 $ mao guide start
-Getting started, five minutes, no account needed: with no model connected the offline demo answers.
+Getting started, five minutes, no account needed to look around: a first message names how to connect a model.
 
   mao setup                          trust, a login or API key, the default model, approvals (--yes unattended)
   mao                                the REPL: type a message, press Enter
@@ -115,8 +122,8 @@ $ mao plugins list
 $ mao threads list
 <id>	<time>	What does this project do?
 $ mao runs list
-RUN       STATE      KIND        THREAD    UPDATED
-<id>  completed  agent.turn  <id>  <time>
+no run matches here
+next: mao runs start --kind <kind> — `mao runs kinds` names the kinds this home registers
 $ mao accounts list
 no accounts; `mao setup` adopts the CLI logins it finds, or add one with `mao accounts add --kind <kind>`.
 $ mao workspaces list
@@ -132,7 +139,7 @@ next: mao profiles show <name> — every setting it changes
 $ mao trust
 trusted	nothing-to-load	<project>	already trusted
 $ mao status
-! needs an account — the offline demo answers; run mao accounts adopt to add one, or mao setup to pick another
+! needs an account — nothing answers yet: run mao accounts adopt, or mao setup to add one
 
 Installation
   mode      local
@@ -140,16 +147,14 @@ Installation
   project   <project>
   who       local (human)
   plugins   off: no plugin files load
-  builtins  54 (--verbose lists them)
+  builtins  55 (--verbose lists them)
   trust     trusted
 
 Model & approvals
-  model     offline/default — the offline demo answers
+  model     none — nothing answers yet
   approvals ask: a change waits for you
 
-Activity
-  inbox     1 unread · 0 need you · mao inbox
-  leftovers 1 · mao leftovers
+· nothing runs here · elsewhere not checked (mao servers list, mao harness peers)
 $ mao serve --help
 DESCRIPTION
   Serve the transport (WebSocket + HTTP) and print its URL and the web login link. With no server.tokens, a loopback or tailnet bind mints the owner token itself; a public bind refuses with the one-line fix.

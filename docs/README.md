@@ -30,7 +30,7 @@ empty environment) and read files.
 | Page                                 | Source of truth                                                                                                                                                                                                                                                                                                                                                                      |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Overview                             | `README.md`                                                                                                                                                                                                                                                                                                                                                                          |
-| Quick start, Concepts                | [start/quick-start.md](start/quick-start.md), [start/concepts.md](start/concepts.md): hand-written, one command per step or concept; every `<!-- doc-run -->` block is executed by [test/quick-start.system.test.ts](test/quick-start.system.test.ts) on a scratch home with the offline model                                                                                       |
+| Quick start, Concepts                | [start/quick-start.md](start/quick-start.md), [start/concepts.md](start/concepts.md): hand-written, one command per step or concept; every `<!-- doc-run -->` block is executed by [test/quick-start.system.test.ts](test/quick-start.system.test.ts) on a scratch home with nothing configured and no account                                                                       |
 | Principles                           | `PRINCIPLES.md`                                                                                                                                                                                                                                                                                                                                                                      |
 | Golden rules                         | the `## Golden rules` section of `AGENTS.md`                                                                                                                                                                                                                                                                                                                                         |
 | What you can do                      | [guide/what-you-can-do.md](guide/what-you-can-do.md): one task per section, its command, and where the details live                                                                                                                                                                                                                                                                  |
@@ -129,10 +129,12 @@ empty environment) and read files.
     description that names a group instead of a command is fixed at the source (`packages/runtime/src/*-builtin.ts`)
     and the generated reference refreshed.
 11. `quick-start.system.test.ts`: every `<!-- doc-run -->` block of the two Start pages runs on one scratch installation
-    with the offline model as its default (no account, token or network), exits 0, and prints what
+    with nothing configured and no account on the machine (no token, network or model), exits with the code its tag
+    documents (`<!-- doc-run -->` is 0, `<!-- doc-run: exit 1 -->` a run the page promises ends non-zero, with its
+    `error:` and `hint:` recorded), and prints what
     [quick-start.transcript.txt](start/quick-start.transcript.txt) holds; regenerate that file with
-    `MAOCODE_SCREENSHOTS=1`. Every shell block must carry `<!-- doc-run -->` or `<!-- doc-skip: <reason> -->`, so a new
-    block cannot go untested.
+    `MAOCODE_SCREENSHOTS=1`. Every shell block must carry `<!-- doc-run -->`, `<!-- doc-run: exit N -->` or
+    `<!-- doc-skip: <reason> -->`, so a new block cannot go untested.
 
 Screenshots (`MAOCODE_SCREENSHOTS=1`): [artifacts/](artifacts/) `{desktop,phone}-catalog-*`, `-builder-*`, `-setup-*`.
 
