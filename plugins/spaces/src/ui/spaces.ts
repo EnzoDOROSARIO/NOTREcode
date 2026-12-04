@@ -1,5 +1,7 @@
 import { Command, Component, UiSchema } from '@effect/ui'
-import { Html, HtmlFiles, Markdown, MarkdownParser } from '@effect/ui/html'
+import { Html, HtmlFiles } from '@effect/ui/html'
+import * as Markdown from '@effect/ui/html/Markdown'
+import * as MarkdownParser from '@effect/ui/html/MarkdownParser'
 import { Button } from '@effect/ui-kit'
 import { css } from '@maocode/design/css'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'

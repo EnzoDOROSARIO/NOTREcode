@@ -155,6 +155,15 @@ describe('web bundle budget', () => {
           measured.chunks.some(chunk => chunk.isDynamicEntry && chunk.fileName.includes('/mention-composer-')),
           'the @ completion must be a dynamic entry of its own',
         )
+        // Effect UI's barrels named their router, query cache, hydration, server renderer and Markdown renderer into the
+        // page (`narrowEffectUiBarrels`, vite-config.ts); none of them draws the shell.
+        assert.deepStrictEqual(
+          initialModules.filter(id =>
+            /\/@effect\/ui\/dist\/(?:Router|Query|MessageLog|html\/HtmlHydrate|html\/HtmlServer|html\/Markdown|html\/Canvas)\.js$/u.test(id),
+          ),
+          [],
+          'an Effect UI module the shell never runs loads with the page: import it by its own path from the lazy view that needs it',
+        )
         const sizes = `entry ${measured.entryGzipBytes} B gz, initial ${measured.initialGzipBytes} B gz (run \`node apps/web/src/bundle-size.ts\` for the largest modules)`
         assert.isAtMost(measured.entryGzipBytes, webBudgets.entryGzipBytes, `entry chunk over its budget: ${sizes}`)
         assert.isAtMost(measured.initialGzipBytes, webBudgets.initialGzipBytes, `initial chunks over their budget: ${sizes}`)

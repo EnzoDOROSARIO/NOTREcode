@@ -1,6 +1,6 @@
 import 'yumcss:css'
 import './base.css'
-import { BrowserSocket } from '@effect/platform-browser'
+import * as BrowserSocket from '@effect/platform-browser/BrowserSocket'
 import { BrowserHost } from '@effect/ui/html'
 import type { LayoutStore } from '@maocode/docklayout'
 import { type Context, Effect, Layer, Option, type Scope, Stream } from 'effect'

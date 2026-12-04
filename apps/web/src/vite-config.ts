@@ -91,6 +91,41 @@ const stylesheetContentHash = (): Plugin => ({
   },
 })
 
+/**
+ * The namespaces the app takes from Effect UI's two barrels, each re-exported from its own module. Rolldown keeps every
+ * module an `export * as` barrel names, used or not, so `import { Html } from '@effect/ui/html'` put the Markdown
+ * renderer, hydration, `Canvas` and the server renderer in the page, and `@effect/ui` its `Router`, `Query` and
+ * `MessageLog`. Measured with `node apps/web/src/bundle-size.ts` on an M-series Mac, 2026-12-04: initial 361 655 →
+ * 312 885 B gz; the same module naming every barrel export measured 362 450, so the list is the fix. A name missing
+ * here fails the build with `MISSING_EXPORT` on `maocode:narrow/…`: add it, or import that module by its own path
+ * (`@effect/ui/html/Markdown`) when only a lazy view needs it.
+ */
+const narrowedBarrels = new Map([
+  ['@effect/ui', ['Command', 'Component', 'Head', 'Mount', 'Subscription', 'UiSchema', 'View']],
+  ['@effect/ui/html', ['BrowserHost', 'Html', 'HtmlCommand', 'HtmlFiles', 'HtmlSubscription']],
+])
+
+const narrowedPrefix = '\0maocode:narrow/'
+
+/**
+ * Build only: the dev server prebundles the barrels (`optimizeDeps`), and a deep import beside a prebundled copy would
+ * load Effect UI twice. Imports from `node_modules` (ui-kit's own) keep the real barrel.
+ */
+const narrowEffectUiBarrels = (): Plugin => ({
+  name: 'maocode:narrow-effect-ui-barrels',
+  apply: 'build',
+  enforce: 'pre',
+  resolveId(source, importer) {
+    if (importer === undefined || importer.includes('/node_modules/') || !narrowedBarrels.has(source)) return null
+    return `${narrowedPrefix}${source}`
+  },
+  load(id) {
+    if (!id.startsWith(narrowedPrefix)) return null
+    const barrel = id.slice(narrowedPrefix.length)
+    return (narrowedBarrels.get(barrel) ?? []).map(name => `export * as ${name} from '${barrel}/${name}'`).join('\n')
+  },
+})
+
 /** Libraries only a lazy chunk uses stay out of `vendor` (a group takes every match): Effect's crypto (the relay
  * handshake), the opt-in WebMCP polyfill (`@mcp-b/*` with its MCP SDK and zod, plugins/webmcp) and Yjs with lib0 (the shared-draft editor,
  * `draft-sync.ts`). */
@@ -170,7 +205,7 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
     root: options.root,
     configFile: false,
     logLevel: 'warn',
-    plugins: [cssExtractor(), stylesheetContentHash(), ...(devtools === undefined ? [] : [devtools])],
+    plugins: [narrowEffectUiBarrels(), cssExtractor(), stylesheetContentHash(), ...(devtools === undefined ? [] : [devtools])],
     // The dev server prebundles what the transport client uses: without these the page fetches hundreds of raw Effect
     // modules on every load instead of prebundled chunks.
     optimizeDeps: { include: ['effect', 'effect/http', 'effect/socket', '@effect/ui', '@effect/ui/html', '@effect/ui-kit'] },

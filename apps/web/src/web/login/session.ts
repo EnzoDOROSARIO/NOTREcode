@@ -1,4 +1,4 @@
-import { BrowserSocket } from '@effect/platform-browser'
+import * as BrowserSocket from '@effect/platform-browser/BrowserSocket'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { connect } from '@maocode/transport/client'
 import { LoginStore, type StoredSession } from '@maocode/web-auth/login-store'

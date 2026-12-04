@@ -489,7 +489,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
 /*
  * Initial 363 280 → 363 300 on 2026-12-04 for the same press fix (docklayout's budget names it): 363 174 → 363 205 B gz.
  */
-export const webBudgets = { entryGzipBytes: 57_200, initialGzipBytes: 363_300 } as const
+/*
+ * Initial lowered 362 200 → 314 000 on 2026-12-04 (plans/work/web-load-and-fetch.md, L1), measured with
+ * `node apps/web/src/bundle-size.ts` on this Mac: 362 109 → 312 180 B gz (entry 58 067 → 58 051, all 1 579 800 →
+ * 1 525 701). Effect UI's barrels kept their router, query cache, hydration, server and Markdown renderers in the page;
+ * the build now resolves the app's `@effect/ui` and `@effect/ui/html` imports to the namespaces it uses
+ * (`narrowEffectUiBarrels`, vite-config.ts), and `BrowserSocket` is imported by its own path.
+ */
+export const webBudgets = { entryGzipBytes: 57_200, initialGzipBytes: 314_000 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
