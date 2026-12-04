@@ -381,10 +381,14 @@ const filterTitles = { since: 'Since', level: 'Level', kinds: 'Kinds', all: 'Fil
 const triggerValue = (model: ActivityModel, menu: FilterMenu): string =>
   menu === 'since' ? labelOf(sinceWindows, model.since) : menu === 'level' ? labelOf(levels, model.level) : kindsLabel(model.kindsFilter)
 
-/** Consecutive entries that say the same thing (one kind, one level, one title): one row with their count. */
+/**
+ * Consecutive entries that say the same thing (one kind, one level, one title): one row with their count, and every
+ * entry's id, newest first. The ids are what makes a link to one entry of the fold resolve: an entry folded into a row
+ * keeps naming it, even once newer ones arrive in front.
+ */
 interface ActivityRun {
   readonly row: ActivityRow
-  readonly count: number
+  readonly ids: ReadonlyArray<string>
 }
 
 const runs = (entries: ReadonlyArray<ActivityRow>): ReadonlyArray<ActivityRun> =>
@@ -397,10 +401,10 @@ const runs = (entries: ReadonlyArray<ActivityRow>): ReadonlyArray<ActivityRun> =
       last.row.title === row.title &&
       dayOf(last.row.at) === dayOf(row.at)
     ) {
-      grouped[grouped.length - 1] = { row: last.row, count: last.count + 1 }
+      grouped[grouped.length - 1] = { row: last.row, ids: [...last.ids, row.id] }
       return grouped
     }
-    grouped.push({ row, count: 1 })
+    grouped.push({ row, ids: [row.id] })
     return grouped
   }, [])
 
@@ -414,17 +418,24 @@ const byDay = (entries: ReadonlyArray<ActivityRow>): ReadonlyArray<{ readonly da
     return days
   }, [])
 
-/** One row: the time, the kind and the title, and how many times in a row it happened; a tap opens the newest one's detail. */
+/**
+ * One row: the time, the kind and the title, and how many times in a row it happened; a tap opens the newest one's
+ * detail. A folded row answers to the entry the address bar names when it is one of them, so reloading a link that names
+ * an older entry of the fold opens the row that holds it instead of nothing.
+ */
 const entryRow = ActivityDef.fragment((h, model: ActivityModel, run: ActivityRun) => {
   const row = run.row
+  const named = run.ids.includes(model.expanded) ? model.expanded : ''
+  const names = named === '' ? row.id : named
+  const open = named !== ''
   return h.li
-    .key(row.id)
+    .key(names)
     .attr('data-activity', row.id)
     .attr('data-activity-level', row.level)
     .children(
-      Button(h, { props: { type: 'button' }, onPress: ActivityMessage.ClickedEntry({ id: model.expanded === row.id ? '' : row.id }) })
-        .attr('data-activity-toggle', row.id)
-        .attr('aria-expanded', String(model.expanded === row.id))
+      Button(h, { props: { type: 'button' }, onPress: ActivityMessage.ClickedEntry({ id: open ? '' : row.id }) })
+        .attr('data-activity-toggle', names)
+        .attr('aria-expanded', String(open))
         .class(styles.rowButton)
         .children(
           h.span
@@ -443,14 +454,14 @@ const entryRow = ActivityDef.fragment((h, model: ActivityModel, run: ActivityRun
             .class(styles.badge, row.level === 'error' ? panelClasses.chipDanger : row.level === 'warn' ? panelClasses.chipWarning : panelClasses.chip)
             .children(row.kind),
           h.span.attr('data-activity-title', '').class(styles.title).children(row.title),
-          run.count === 1 ? null : h.span.attr('data-activity-repeat', String(run.count)).class(panelClasses.chip).children(`×${run.count}`),
+          run.ids.length === 1 ? null : h.span.attr('data-activity-repeat', String(run.ids.length)).class(panelClasses.chip).children(`×${run.ids.length}`),
         ),
-      ...(model.expanded !== row.id
-        ? []
-        : [
+      ...(open
+        ? [
             ...(row.detail === null ? [] : [h.p.attr('data-activity-detail', '').class(styles.detail).children(row.detail)]),
             ...(row.inspect === null ? [] : [h.code.attr('data-activity-inspect', '').class(styles.inspect).children(row.inspect)]),
-          ]),
+          ]
+        : []),
     )
 })
 

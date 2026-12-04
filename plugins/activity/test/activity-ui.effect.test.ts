@@ -349,4 +349,25 @@ describe('Activity on Effect UI', () => {
         .toExist()
     }),
   )
+
+  it.effect('scene: a link naming an entry folded into a row opens that row, not nothing', () =>
+    Effect.gen(function* () {
+      // The address bar names the second of two identical sessions: the fold draws them as one row, and that row is
+      // the one the link opens — a newer entry arriving in front of it must not lose the entry a reload names.
+      const s = yield* HtmlScene.make(ActivityNoDeps, {})
+      const session = (at: number) => run(at, { id: `session:s${at}`, kind: 'session', title: 'local connected via websocket', inspect: null })
+      s.resolve(activityUrl.reading, { ...activityUrl.defaults, entry: 'session:s4' })
+        .expectExact(LoadActivity.make({ since: '', level: '', kinds: [] }))
+        .resolve(LoadActivity, loaded([session(5), session(4), run(2), session(1)], [runReport]))
+        .expect(Locator.attr('data-activity-repeat', '2'))
+        .toExist()
+        .expect(chip('data-activity-toggle', 'session:s4'))
+        .toHaveAttribute('aria-expanded', 'true')
+        // The row it folded into is still one row, and pressing it closes what the link opened.
+        .click(chip('data-activity-toggle', 'session:s4'))
+        .resolve(activityUrl.writing, undefined)
+        .expect(chip('data-activity-toggle', 'session:s5'))
+        .toHaveAttribute('aria-expanded', 'false')
+    }),
+  )
 })
