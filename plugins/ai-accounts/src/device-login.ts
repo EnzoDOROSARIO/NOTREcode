@@ -20,8 +20,11 @@ import { drivers, profileEnvironment, type CliOutput, type ProfileEnvironment } 
  * eight: eight characters, one optional hyphen. Nothing longer is a device code, so nothing longer is accepted.
  */
 const codeGrammar = /^(?:[A-Z0-9]{4}-[A-Z0-9]{4}|[A-Z0-9]{8})$/u
-/** The same grammar, found inside a line. */
-const codeRun = /(?<![A-Z0-9])(?:[A-Z0-9]{4}-[A-Z0-9]{4}|[A-Z0-9]{8})(?![A-Z0-9])/gu
+/**
+ * The same grammar, found inside a line as a word of its own: a run glued to other word characters (`gho_SENTINELmust…`,
+ * a token on another stream) is a fragment, not a code.
+ */
+const codeRun = /(?<![\w-])(?:[A-Z0-9]{4}-[A-Z0-9]{4}|[A-Z0-9]{8})(?![\w-])/gu
 /** A URL in a line, without the punctuation a sentence puts after it. */
 const urlRun = /https?:\/\/[^\s"'<>()\]]+/gu
 /** The lines that announce a challenge, in the words the supported releases use. */
