@@ -202,6 +202,7 @@ const control = <Msg>(context: FieldContext<Msg>, shape: Shape, path: ReadonlyAr
     }
     case 'list': {
       const items = listEntries(value)
+      if (shape.item.kind === 'string' && !shape.item.secret) return tokenList(context, path, label, items)
       const itemLabel = (index: number) => `${label} item ${index + 1}`
       return h.div
         .class(styles.nullable)
@@ -278,6 +279,55 @@ const control = <Msg>(context: FieldContext<Msg>, shape: Shape, path: ReadonlyAr
         .on('input', ({ value: text }) => context.events.edited(path, text))
         .on('change', ({ value: text }) => context.events.committed(path, text))
   }
+}
+
+/**
+ * A list of words as GitHub's topics and Linear's labels edit one: each word a token with its ×, and one field after them
+ * where Enter (or leaving it) adds what was typed; an empty or repeated word adds nothing.
+ */
+const tokenList = <Msg>(context: FieldContext<Msg>, path: ReadonlyArray<string>, label: string, items: ReadonlyArray<Schema.Json>): Control<Msg> => {
+  const h = context.h
+  const words = items.flatMap(item => (typeof item === 'string' ? [item] : []))
+  const entryPath = [...path, '$new']
+  return h.div
+    .class(styles.tokens)
+    .attr('data-setting-list', context.key)
+    .children(
+      words.map((word, index) =>
+        h.span
+          .key(`${index}:${word}`)
+          .class(styles.token)
+          .attr('data-setting-token', word)
+          .children(
+            word,
+            h.button
+              .attr('type', 'button')
+              .class(styles.tokenRemove)
+              .attr('aria-label', `Remove ${word}`)
+              .on('click', () =>
+                context.events.set(
+                  path,
+                  words.filter((_, at) => at !== index),
+                ),
+              )
+              .children('×'),
+          ),
+      ),
+      h.input
+        .attr('type', 'text')
+        .class(styles.tokenEntry)
+        .attr('id', context.idOf(entryPath))
+        .attr('aria-label', `Add to ${label}`)
+        .attr('placeholder', 'Add…')
+        .attr('autocomplete', 'off')
+        .attr('spellcheck', 'false')
+        .value(context.draftOf(entryPath) ?? '')
+        .on('input', ({ value: text }) => context.events.edited(entryPath, text))
+        .on('change', ({ value: text }) => {
+          const word = text.trim()
+          return word === '' || words.includes(word) ? context.events.edited(entryPath, '') : context.events.set(path, [...words, word])
+        }),
+    )
 }
 
 /** A struct's fields, each with its name, its description and its own control; `omit` leaves out the field a union uses as its tag. */

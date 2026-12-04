@@ -392,6 +392,28 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: a list of words is a token list: Enter adds one, × removes it (r14-img5)', () =>
+    Effect.gen(function* () {
+      const clients = info({ key: 'x.clients', jsonSchema: jsonOf(Schema.Array(Schema.String)) })
+      const entry = Locator.attr('id', fieldId('x.clients', ['$new']))
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      s.resolve(LoadConfig, loaded({ infos: [clients], values: [setting({ key: 'x.clients', value: ['claude-code'] })] }))
+        .click(Locator.attr('id', 'config-group-x'))
+        .expect(Locator.attr('data-setting-token', 'claude-code'))
+        .toHaveText('claude-code×')
+        // No empty row to fill in: the entry field is where a new word goes.
+        .expect(Locator.inside(row('x.clients'), HtmlLocator.role('button', { name: 'Add' })))
+        .toBeAbsent()
+        .type(entry, ' maocode ')
+        .change(entry, ' maocode ')
+        .expectExact(SetConfigValue.make({ key: 'x.clients', value: ['claude-code', 'maocode'] }))
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.clients', message: 'scene' }))
+        .click(HtmlLocator.role('button', { name: 'Remove claude-code' }))
+        .expectExact(SetConfigValue.make({ key: 'x.clients', value: ['maocode'] }))
+        .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.clients', message: 'scene' }))
+    }),
+  )
+
   it.effect('scene: a deprecated setting says since when, what replaces it and why', () =>
     Effect.gen(function* () {
       const deprecated = info({
