@@ -1,17 +1,22 @@
 import type { Participant } from '@maocode/kernel'
 import type { Authenticated } from '@maocode/transport'
-import { Effect } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { HttpServerResponse, type HttpServerRequest } from 'effect/http'
 import { invalidConfig, type MaocodeConfig } from './config.ts'
 import { OwnerTokens } from './owner-token.ts'
 
 /**
- * A loopback server with the `web-auth` built-in off (PP7): the person at this machine opens the page and is in, the way
- * Jupyter, Vite and Docker Desktop's dashboards behave on localhost. The page fetches one credential from
- * `GET /web/local`, minted per server process and never written anywhere, that speaks for the installation's
- * participant. Two guards keep that door on this machine: the server binds loopback only (`refuseRemoteBind`), and every
- * request must name a loopback host and come from a loopback origin (`foreignRequest`), so a page that rebinds its own
- * DNS name to 127.0.0.1 is refused before it reaches any route.
+ * The page at this machine needs no sign-in (PP7, owner 2026-12-04: "no sign-in friction when local"): the person at
+ * this machine opens the page and is in, the way Jupyter, Vite and Docker Desktop's dashboards behave on localhost. The
+ * page fetches one credential from `GET /web/local`, minted per server process and never written anywhere, that speaks
+ * for the installation's participant. Two modes (`LocalSignIn.mode`):
+ *
+ * 1. `no-sign-in` (`web-auth` off): the server binds loopback only (`refuseRemoteBind`), and every request must name a
+ *    loopback host and come from a loopback origin (`foreignRequest`), so a page that rebinds its own DNS name to
+ *    127.0.0.1 is refused before it reaches any route.
+ * 2. `local-page` (`web-auth` on, loopback bind): only `/web/local` checks where the request came from. A loopback Host
+ *    with no proxy header gets the credential, a foreign Origin is refused, and every other request (a tailnet proxy, a
+ *    rebinding page, an invitation) signs in as before.
  */
 export interface LocalCredential {
   readonly token: string
@@ -26,6 +31,16 @@ const splitHost = (host: string): { readonly name: string; readonly port: string
   const colon = host.indexOf(':', close + 1)
   return colon === -1 ? { name: host, port: '' } : { name: host.slice(0, colon), port: host.slice(colon + 1) }
 }
+
+/** Headers a reverse proxy adds: the browser behind it sits on another machine, whatever Host the proxy sends. */
+const proxyHeaders = ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-real-ip'] as const
+
+const WebAuthLocal = Schema.Struct({ localSignIn: Schema.optionalKey(Schema.Boolean), publicUrl: Schema.optionalKey(Schema.String) })
+
+type BuiltinEntries = Readonly<Record<string, { readonly enabled?: boolean | undefined; readonly config?: Schema.Json | undefined } | undefined>>
+
+/** Who the page's own credential is handed to. */
+export type LocalMode = 'no-sign-in' | 'local-page' | 'sign-in'
 
 const loopbackOrigin = (origin: string): boolean => {
   if (!URL.canParse(origin)) return false
@@ -47,9 +62,25 @@ const remoteBindRefusal = (host: string): { readonly problem: string; readonly h
 
 export class LocalSignIn {
   /** Sign-in is off when the owner switched `web-auth` off and the page is served (with web-app off there is no page). */
-  static readonly off = (config: {
-    readonly plugins: { readonly builtin: Readonly<Record<string, { readonly enabled?: boolean | undefined } | undefined>> }
-  }): boolean => config.plugins.builtin['web-auth']?.enabled === false && config.plugins.builtin['web-app']?.enabled !== false
+  static readonly off = (config: { readonly plugins: { readonly builtin: BuiltinEntries } }): boolean =>
+    config.plugins.builtin['web-auth']?.enabled === false && config.plugins.builtin['web-app']?.enabled !== false
+
+  /**
+   * `local-page` while `web-auth` is on, the page is served and the server binds loopback, unless the owner asked for
+   * sign-in here too (`web-auth.localSignIn`) or named the origin browsers reach it at (`web-auth.publicUrl`: a proxy
+   * forwards other machines to this loopback bind).
+   */
+  static readonly mode = (config: { readonly plugins: { readonly builtin: BuiltinEntries }; readonly server: { readonly host: string } }): LocalMode => {
+    if (LocalSignIn.off(config)) return 'no-sign-in'
+    if (config.plugins.builtin['web-app']?.enabled === false || !OwnerTokens.isLoopbackHost(config.server.host)) return 'sign-in'
+    const settings = Schema.decodeUnknownOption(WebAuthLocal)(config.plugins.builtin['web-auth']?.config ?? {})
+    if (Option.isNone(settings)) return 'sign-in'
+    return settings.value.localSignIn === true || settings.value.publicUrl !== undefined ? 'sign-in' : 'local-page'
+  }
+
+  /** A request a browser on this machine made at a loopback name, not one a proxy forwarded from elsewhere. */
+  static readonly fromThisMachine = (request: HttpServerRequest.HttpServerRequest): boolean =>
+    OwnerTokens.isLoopbackHost(splitHost(request.headers['host'] ?? '').name) && proxyHeaders.every(name => request.headers[name] === undefined)
 
   /** `mao serve` says it before booting, and the server again on a live rebind. */
   static readonly remoteBindRefusal = remoteBindRefusal
@@ -59,6 +90,13 @@ export class LocalSignIn {
     return refusal === undefined ? Effect.void : Effect.fail(invalidConfig({ file, ...refusal }))
   }
 
+  /**
+   * Who the page speaks for: the participant of the owner credential `mao serve` minted, so the owner's own authority
+   * applies to it; the installation's participant when there is none.
+   */
+  static readonly participantOf = (config: MaocodeConfig): Participant =>
+    config.server.tokens.find(token => token.token === OwnerTokens.reference)?.participant ?? config.participant
+
   /** The credential's transport identity: the installation's participant, so the owner's own authority applies to it. */
   static readonly authenticated = (local: LocalCredential): Authenticated => ({ participant: local.participant, scope: {} })
 
@@ -66,17 +104,27 @@ export class LocalSignIn {
    * The DNS-rebinding guard: a request whose `Host` is not a loopback name, or whose `Origin` is another site, was not
    * made by a page this machine opened at its own address. `undefined` lets the request through.
    */
-  static readonly foreignRequest = (request: HttpServerRequest.HttpServerRequest, fallbackPort: number): HttpServerResponse.HttpServerResponse | undefined => {
-    const host = splitHost(request.headers['host'] ?? '')
-    const origin = request.headers['origin']
+  static readonly foreignRequest = (options: {
+    readonly request: HttpServerRequest.HttpServerRequest
+    readonly fallbackPort: number
+    readonly mode: Exclude<LocalMode, 'sign-in'>
+  }): HttpServerResponse.HttpServerResponse | undefined => {
+    const host = splitHost(options.request.headers['host'] ?? '')
+    const origin = options.request.headers['origin']
     if (OwnerTokens.isLoopbackHost(host.name) && (origin === undefined || loopbackOrigin(origin))) return undefined
     // The port the browser reached is this server's, whatever name it used to get here.
-    const port = host.port === '' ? String(fallbackPort) : host.port
+    const port = host.port === '' ? String(options.fallbackPort) : host.port
+    const open = `Open http://127.0.0.1:${port} or http://localhost:${port} on this machine`
     return HttpServerResponse.jsonUnsafe(
-      {
-        error: 'this server signs nobody in, so it only answers pages opened at its own loopback address',
-        hint: `Open http://127.0.0.1:${port} or http://localhost:${port} on this machine, or turn sign-in on with \`mao plugins enable web-auth\`.`,
-      },
+      options.mode === 'no-sign-in'
+        ? {
+            error: 'this server signs nobody in, so it only answers pages opened at its own loopback address',
+            hint: `${open}, or turn sign-in on with \`mao plugins enable web-auth\`.`,
+          }
+        : {
+            error: 'only a page opened at this server’s own loopback address gets its credential without signing in',
+            hint: `${open}, or sign this browser in with a link from \`mao web login\`.`,
+          },
       { status: 403, headers: noStore },
     )
   }

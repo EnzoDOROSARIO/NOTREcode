@@ -45,6 +45,16 @@ timer and Signed-in browsers, Pair a phone and Access requests.
 `web.redeem` is never exposed: only the `/web/login` route calls it, as a service, and it is rate limited to 20 failed
 redeems a minute per address.
 
+## No sign-in at this machine
+
+Even with web-auth on, a server bound to loopback lets the page at this machine in without signing in (owner,
+2026-12-04: "no sign-in friction when local"). `GET /web/local` hands the page the same per-process owner credential as
+below, but only for a request at a loopback `Host` with no proxy header (`Forwarded`, `X-Forwarded-For`,
+`X-Forwarded-Host`, `X-Real-IP`); a loopback request from another site's `Origin` is refused with 403. Everyone else
+(a tailnet proxy, a rebinding page, an invitation, a pairing link, a remote client) signs in exactly as before, and a
+login or invitation link opened here still signs that browser in as the link says. `localSignIn: true` asks for
+sign-in here too, and setting `publicUrl` (a proxy forwards other machines to this bind) does the same.
+
 ## Sign-in off
 
 `mao plugins disable web-auth` makes maocode usable with no sign-in at all, on this machine only, the way Jupyter, Vite
@@ -68,6 +78,7 @@ and Docker Desktop's dashboards behave on localhost:
 
 | Field                    | Default | Meaning                                                                                                  |
 | ------------------------ | ------- | -------------------------------------------------------------------------------------------------------- |
+| `localSignIn`            | `false` | Ask for sign-in on this machine too; by default a loopback bind lets this machine's page straight in.    |
 | `publicUrl`              | —       | The origin a browser reaches, when the bound address is not it (a VPS, a reverse proxy, a tailnet name). |
 | `loginTtlSeconds`        | `600`   | How long a login link stays redeemable (30–3600).                                                        |
 | `sessionDays`            | `7`     | How long a browser session lives (1–365), capped by `sessionMaxDays`.                                    |

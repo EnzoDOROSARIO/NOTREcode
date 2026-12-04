@@ -304,6 +304,36 @@
         },
         { "kind": "cli", "recording": "apps/cli/artifacts/serve-sign-in-off.txt" }
       ]
+    },
+    {
+      "id": "local-page",
+      "title": "Open the page at this machine without signing in",
+      "summary": "With web-auth on and a loopback bind, the page at this machine opens straight into the app on the per-process owner credential; `/web/local` answers only a loopback Host with no proxy header and refuses a foreign Origin with 403, while every other request (a tailnet proxy, a rebinding page, an invitation, a login link) signs in as before. `web-auth.localSignIn` (or a `publicUrl`) asks for sign-in here too.",
+      "surfaces": ["web", "server"],
+      "operations": [],
+      "settings": ["plugins.builtin.web-auth.config.localSignIn"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "packages/runtime/test/web-sign-in.test.ts",
+          "test": "with web-auth on (the default) the loopback page is the owner without signing in, and any other name still signs in"
+        },
+        {
+          "kind": "unit",
+          "file": "packages/runtime/test/web-sign-in.test.ts",
+          "test": "with web-auth on another site’s script asking the loopback server for its credential is refused"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/sign-in-off.system.test.ts",
+          "test": "with web-auth on (the default) the loopback page still opens straight into the app, at 1280 and 390 px"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/polish/pp7/desktop-03-local-page.png",
+          "phone": "apps/web/artifacts/polish/pp7/phone-03-local-page.png"
+        }
+      ]
     }
   ]
 }

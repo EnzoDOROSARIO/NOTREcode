@@ -11,8 +11,8 @@ is the one that needs `@ui`.
 
 ## Use cases
 
-1. **Use the web UI on the machine that runs the agent**: start `mao serve` in a terminal; it prints a fresh login link and
-   its QR code. Open the link on the laptop, or scan it with a phone on the tailnet.
+1. **Use the web UI on the machine that runs the agent**: start `mao serve` on loopback and open its address: the page at
+   this machine needs no sign-in. Other machines sign in with the login link and QR code it prints.
 2. **Come back later**: the browser keeps a revocable session (7 days and 8 idle hours by default); mint another link with `mao web login`
    when it expires, and end one early with `mao web revoke <id> --yes` — its very next call is refused.
 3. **Ask the owner instead of copying a link**: on the sign-in page, Request access (optionally with a name) shows a
@@ -25,9 +25,10 @@ is the one that needs `@ui`.
 
 1. `web-auth.publicUrl`: the origin a browser reaches when the bound address is not it (a VPS, a reverse proxy, a tailnet
    name); `web.login` falls back to the address the server bound.
-2. `web-auth.loginTtlSeconds` (default 600), `web-auth.sessionDays` (default 7) and `web-auth.sessionIdleHours` (default 8): how long a link stays redeemable, how
+2. `web-auth.localSignIn` (default false): ask for sign-in on this machine too.
+3. `web-auth.loginTtlSeconds` (default 600), `web-auth.sessionDays` (default 7) and `web-auth.sessionIdleHours` (default 8): how long a link stays redeemable, how
    long the session it trades for lives, and how many hours it may stay idle.
-3. `web-auth.requestTtlSeconds` (default 300), `web-auth.requestLimitPerAddress` (default 5) and `web-auth.requestLimit`
+4. `web-auth.requestTtlSeconds` (default 300), `web-auth.requestLimitPerAddress` (default 5) and `web-auth.requestLimit`
    (default 20): how long a sign-in request waits and how many may pend per address and overall.
-4. `web-auth.allowInsecureOrigins`: hosts whose plain-HTTP origin may mint links; loopback and tailnet origins need no
+5. `web-auth.allowInsecureOrigins`: hosts whose plain-HTTP origin may mint links; loopback and tailnet origins need no
    entry, any other origin needs https unless named here.

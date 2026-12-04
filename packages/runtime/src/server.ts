@@ -14,7 +14,7 @@ import { artifactsRoute } from './artifacts-mount.ts'
 import { cacheRoute } from './cache-mount.ts'
 import type { CacheTokens } from './cache-tokens.ts'
 import { invalidConfig, type MaocodeConfig } from './config.ts'
-import { type LocalCredential, LocalSignIn } from './local-sign-in.ts'
+import { type LocalCredential, type LocalMode, LocalSignIn } from './local-sign-in.ts'
 import { adminOperations, exposureOf, toolsExposure } from './exposure.ts'
 import { mcpEndpoint } from './mcp-endpoint.ts'
 import { ownerAuthorityOf, type OwnerAuthority } from './owner-token.ts'
@@ -132,8 +132,10 @@ interface Live {
   owner: OwnerAuthority | undefined
   routes: ReadonlyArray<MountedRoute>
   web: WebAppMountShape | undefined
-  /** The page's own credential while `web-auth` is off on loopback; `undefined` while browsers sign in. */
+  /** The page's own credential on a loopback bind (`LocalSignIn.mode`); `undefined` while every browser signs in. */
   local: LocalCredential | undefined
+  /** `no-sign-in` guards every request; `local-page` guards `/web/local` only, and other requests sign in. */
+  localMode: LocalMode
 }
 
 /** A host no browser can open as an origin (`0.0.0.0` accepts every interface, but names none). */
@@ -187,6 +189,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     routes: [],
     web: undefined,
     local: undefined,
+    localMode: 'sign-in',
   }
   // One per process: two tabs share it, and a restart hands the page a new one on its next load.
   const localToken = LocalSignIn.mintToken()
@@ -245,11 +248,21 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
   const app: MountedApp = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest
     const path = request.url.split('?')[0] ?? ''
-    if (live.local !== undefined) {
-      const refused = LocalSignIn.foreignRequest(request, options.config.server.port)
+    const fallbackPort = options.config.server.port
+    if (live.localMode === 'no-sign-in') {
+      const refused = LocalSignIn.foreignRequest({ request, fallbackPort, mode: live.localMode })
       if (refused !== undefined) return refused
     }
-    if (path === '/web/local' && request.method === 'GET') return live.local === undefined ? LocalSignIn.none() : LocalSignIn.session(live.local)
+    if (path === '/web/local' && request.method === 'GET') {
+      if (live.local === undefined) return LocalSignIn.none()
+      if (live.localMode === 'local-page') {
+        // Another machine (a tailnet proxy, a rebinding page) signs in; another site's script here is refused.
+        if (!LocalSignIn.fromThisMachine(request)) return LocalSignIn.none()
+        const refused = LocalSignIn.foreignRequest({ request, fallbackPort, mode: live.localMode })
+        if (refused !== undefined) return refused
+      }
+      return LocalSignIn.session(live.local)
+    }
     const mounted = live.routes.find(route => path.startsWith(route.prefix))
     if (mounted !== undefined) return yield* mounted.app
     if (live.web !== undefined && signsIn(request, path)) {
@@ -293,9 +306,9 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
 
   const prepare = (settings: ServerSettings) =>
     Effect.gen(function* () {
-      const off = LocalSignIn.off(settings.config)
-      if (off) yield* LocalSignIn.refuseRemoteBind(settings.config, (yield* Path.Path).join(settings.config.home, 'config.json'))
-      const local = off ? { token: localToken, participant: settings.config.participant } : undefined
+      const localMode = LocalSignIn.mode(settings.config)
+      if (localMode === 'no-sign-in') yield* LocalSignIn.refuseRemoteBind(settings.config, (yield* Path.Path).join(settings.config.home, 'config.json'))
+      const local = localMode === 'sign-in' ? undefined : { token: localToken, participant: LocalSignIn.participantOf(settings.config) }
       const configured = yield* tokenTable(settings.config)
       const tokens = local === undefined ? configured : new Map([...configured, [local.token, LocalSignIn.authenticated(local)]])
       const mcp = settings.mcpPath === undefined ? [] : [yield* mcpRoute(settings.mcpPath, settings.config.participant)]
@@ -312,6 +325,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
         routes: [...(settings.mounts ?? []), ...mcp],
         web: settings.web,
         local,
+        localMode,
       }
     })
 

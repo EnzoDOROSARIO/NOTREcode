@@ -11,8 +11,8 @@ import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**
  * How a browser signs in to the served web UI (PP7): login links, owner-approved requests, browser sessions and their
- * sign-out timer, all one built-in. On by default; switched off, `mao serve` binds loopback only and the page needs no
- * sign-in there. The sign-in endpoints and the session resolver go to the server profile through the mount, so one
+ * sign-out timer, all one built-in. On by default, and still the page at this machine needs no sign-in on a loopback bind
+ * (`LocalSignIn.mode`); switched off, `mao serve` binds loopback only and no browser signs in. The sign-in endpoints and the session resolver go to the server profile through the mount, so one
  * generation owns the sessions and the operations that mint them.
  */
 export const webAuthBuiltin = (): BuiltinPlugin =>

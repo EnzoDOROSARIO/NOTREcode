@@ -10,6 +10,13 @@ export const WebAuthOptions = Schema.Struct({
   publicUrl: Schema.optionalKey(WebUrl).annotate({
     description: 'The origin a browser reaches this server at, when the bound address is not it (a VPS, a reverse proxy, a tailnet name).',
   }),
+  /**
+   * Sign in on this machine too. Default false: on a loopback bind the page at this machine opens straight into the app,
+   * and only other machines (a tailnet name, a proxy, an invitation) sign in. The server reads it.
+   */
+  localSignIn: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Ask for sign-in on this machine too. Default false: on a loopback bind the page at this machine opens straight into the app.',
+  }),
   /** How long a login link stays redeemable. Default 600. */
   loginTtlSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 30, maximum: 3_600 }))).annotate({
     description: 'How long a login link stays redeemable. Default 600.',

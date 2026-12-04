@@ -5,6 +5,7 @@ import { connect } from '@maocode/transport/client'
 import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { Runtime, server } from '../src/index.ts'
+import { LocalSignIn } from '../src/local-sign-in.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 const ownerToken = 'owner-token-5e09'
@@ -50,24 +51,94 @@ describe('browser sign-in on a loopback server', () => {
   // Node's own HTTP client, not fetch: fetch drops a Host header, and the Host is what a rebinding attack changes.
   it.layer(Layer.mergeAll(NodeSocket.layerWebSocketConstructor, NodeHttpClient.layerNodeHttp, platform), { excludeTestServices: true })(it => {
     it.effect(
-      'with sign-in on (the default) a browser holds no credential until it signs in, and any Host is answered',
+      'with web-auth on (the default) the loopback page is the owner without signing in, and any other name still signs in',
       () =>
         withOwnerHome(
           ownerConfig(),
           Effect.gen(function* () {
             const running = Option.getOrThrow((yield* Runtime).server)
-            const local = yield* request({ method: 'GET', url: `${running.url}/web/local` })
-            assert.notInclude(local.body, '"token"', 'no route hands a browser a credential without a sign-in')
-            assert.strictEqual(local.status, 204, 'the page’s probe gets “nothing here”, not a failed request in its console')
+            const port = new URL(running.url).port
+            const local = yield* request({ method: 'GET', url: `${running.url}/web/local`, headers: { origin: running.url } })
+            assert.strictEqual(local.status, 200, local.body)
+            const session = Schema.decodeUnknownSync(Schema.fromJsonString(LocalSession))(local.body)
+            assert.deepStrictEqual(session.participant, { id: 'owner', kind: 'human' }, 'the page at this machine is the owner')
+            const reached = yield* request({
+              method: 'POST',
+              url: `${running.url}/invoke/ui.contributions`,
+              headers: { authorization: `Bearer ${session.token}` },
+            })
+            assert.strictEqual(reached.status, 200, 'the owner’s page reaches @ui')
+            const tailnet = yield* request({ method: 'GET', url: `${running.url}/web/local`, headers: { host: `studio.tailnet.ts.net:${port}` } })
+            assert.strictEqual(tailnet.status, 204, 'a page reached through another name (a tailnet proxy, a rebinding page) signs in')
+            assert.notInclude(tailnet.body, '"token"')
+            const proxied = yield* request({ method: 'GET', url: `${running.url}/web/local`, headers: { 'x-forwarded-for': '100.101.102.103' } })
+            assert.strictEqual(proxied.status, 204, 'a request a proxy forwarded came from another machine')
             assert.strictEqual((yield* request({ method: 'POST', url: `${running.url}/invoke/threads.list` })).status, 401, 'a call without a token is refused')
             const refused = yield* Effect.flip(Effect.scoped(connect(running.wsUrl, { token: 'not-a-session' })))
             assert.strictEqual(refused._tag, 'Unauthenticated', 'a WebSocket with an unknown token is refused')
-            const foreign = yield* request({ method: 'GET', url: `${running.url}/`, headers: { host: 'rebound.example:80' } })
-            assert.notStrictEqual(foreign.status, 403, 'sign-in is the guard, so a foreign Host still reaches the sign-in page')
+            const remotePage = yield* request({ method: 'GET', url: `${running.url}/`, headers: { host: `studio.tailnet.ts.net:${port}` } })
+            assert.notStrictEqual(remotePage.status, 403, 'sign-in is the guard for other names, so they still reach the sign-in page')
+            const signIn = yield* request({ method: 'POST', url: `${running.url}/web/login`, headers: { origin: running.url } })
+            assert.notStrictEqual(signIn.status, 404, 'the sign-in endpoints still answer for invites and links')
           }),
         ),
       timeout,
     )
+
+    it.effect(
+      'the loopback page speaks for the owner credential’s participant, also when the installation names another',
+      () =>
+        withOwnerHome(
+          { server: { host: '127.0.0.1', port: 0, tokens: [{ token: 'secret:SERVER_OWNER', participant: { id: 'owner', kind: 'human' } }] } },
+          Effect.gen(function* () {
+            const running = Option.getOrThrow((yield* Runtime).server)
+            const local = yield* request({ method: 'GET', url: `${running.url}/web/local` })
+            const session = Schema.decodeUnknownSync(Schema.fromJsonString(LocalSession))(local.body)
+            assert.strictEqual(session.participant.id, 'owner', 'the owner credential’s participant')
+            const admin = yield* request({
+              method: 'POST',
+              url: `${running.url}/invoke/ui.contributions`,
+              headers: { authorization: `Bearer ${session.token}` },
+            })
+            assert.strictEqual(admin.status, 200, admin.body)
+          }),
+        ),
+      timeout,
+    )
+
+    it.effect(
+      'with web-auth on another site’s script asking the loopback server for its credential is refused',
+      () =>
+        withOwnerHome(
+          ownerConfig(),
+          Effect.gen(function* () {
+            const running = Option.getOrThrow((yield* Runtime).server)
+            const crossSite = yield* request({ method: 'GET', url: `${running.url}/web/local`, headers: { origin: 'https://evil.example' } })
+            assert.strictEqual(crossSite.status, 403, crossSite.body)
+            assert.notInclude(crossSite.body, '"token"')
+          }),
+        ),
+      timeout,
+    )
+
+    for (const [setting, webAuth] of [
+      ['web-auth.localSignIn', { localSignIn: true }],
+      ['web-auth.publicUrl', { publicUrl: 'https://studio.example.com' }],
+    ] as const)
+      it.effect(
+        `${setting} keeps sign-in on this machine too: the loopback page holds no credential until it signs in`,
+        () =>
+          withOwnerHome(
+            ownerConfig({ plugins: { builtin: { 'web-auth': { config: webAuth } } } }),
+            Effect.gen(function* () {
+              const running = Option.getOrThrow((yield* Runtime).server)
+              const local = yield* request({ method: 'GET', url: `${running.url}/web/local`, headers: { origin: running.url } })
+              assert.strictEqual(local.status, 204, 'the page’s probe gets “nothing here”, not a failed request in its console')
+              assert.notInclude(local.body, '"token"')
+            }),
+          ),
+        timeout,
+      )
 
     it.effect(
       'with web-auth off the loopback page needs no sign-in: /web/local hands it a credential that acts as the owner',
@@ -151,5 +222,18 @@ describe('browser sign-in on a loopback server', () => {
         }).pipe(Effect.scoped),
       timeout,
     )
+  })
+})
+
+describe('who the page’s own credential is handed to', () => {
+  const mode = (host: string, builtin: Parameters<typeof LocalSignIn.mode>[0]['plugins']['builtin'] = {}) =>
+    LocalSignIn.mode({ server: { host }, plugins: { builtin } })
+  it('a loopback bind hands it to this machine’s page; any other bind signs everyone in', () => {
+    assert.strictEqual(mode('127.0.0.1'), 'local-page')
+    assert.strictEqual(mode('::1'), 'local-page')
+    for (const host of ['0.0.0.0', '192.168.1.44', '100.101.102.103', 'studio.tailnet.ts.net']) assert.strictEqual(mode(host), 'sign-in', host)
+    assert.strictEqual(mode('127.0.0.1', { 'web-auth': { config: { localSignIn: true } } }), 'sign-in')
+    assert.strictEqual(mode('127.0.0.1', { 'web-app': { enabled: false } }), 'sign-in', 'no page, no page credential')
+    assert.strictEqual(mode('127.0.0.1', { 'web-auth': { enabled: false } }), 'no-sign-in')
   })
 })
