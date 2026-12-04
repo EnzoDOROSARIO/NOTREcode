@@ -828,6 +828,8 @@ export interface LayoutViewInputs<M, RV = never> {
     readonly key?: string
     /** Draw only this item (a settings section shown as its own tab); default every item in order. */
     readonly item?: string
+    /** The line an item draws while its code loads (a Settings section); default nothing, so a chip never stretches its bar. */
+    readonly loading?: string
   }
 }
 
@@ -887,7 +889,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
      * A body's view, a "loading" line that asks for its code once drawn, or what to do when it failed. A body whose
      * next version is loading, or failed to, stays drawn (make-before-break); the failure is said under it.
      */
-    const hostedBody = (options: { readonly key: string; readonly instance: string; readonly input: Params }): Out => {
+    const hostedBody = (options: { readonly key: string; readonly instance: string; readonly input: Params; readonly loading?: string | undefined }): Out => {
       const body = model.loaded.includes(options.key) ? registry.loaded(options.key) : undefined
       const failure = model.failed[options.key]
       if (body === undefined && failure !== undefined)
@@ -896,14 +898,15 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .attr('role', 'alert')
           .children(`This view could not load (${failure}). Reload the page; if it keeps failing, disable the plugin that provides it.`)
       // A slot item (a chip in a bar) draws nothing while its code loads: a "Loading…" line would stretch its one-line bar.
-      if (body === undefined && options.key.startsWith('slot:'))
+      if (body === undefined && options.key.startsWith('slot:') && options.loading === undefined)
         return h.span.attr('data-wb-body-loading', options.key).onMount(ShowBody({ key: options.key }).pipe(Mount.map(wrap)))
       if (body === undefined)
         return h.p
           .class(styles.placeholder)
           .attr('data-wb-body-loading', options.key)
+          .attr('aria-busy', 'true')
           .onMount(ShowBody({ key: options.key }).pipe(Mount.map(wrap)))
-          .children('Loading…')
+          .children(options.loading ?? 'Loading…')
       const encode = Schema.encodeUnknownOption(body.events)
       return h.div.class(styles.contents).children(
         componentOf(body, options.input)(h, {
@@ -1992,7 +1995,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .key(item.id)
           .class(styles.slot)
           .attr('data-wb-slot-item', item.id)
-          .children(hostedBody({ key, instance: `${key}#${slot.key ?? 'default'}`, input: slot.input }))
+          .children(hostedBody({ key, instance: `${key}#${slot.key ?? 'default'}`, input: slot.input, loading: slot.loading }))
       }
       if (shown.length === items.length) return h.div.class(styles.slot).attr('data-wb-slot', slot.name).children(shown.map(draw))
       // The menu's open state is a `slot:` key in the Model; closing it (Escape) focuses its button again.

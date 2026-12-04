@@ -112,8 +112,11 @@ export const makeShellView = (options: ShellViewOptions) => {
 
   /** A slot's items, drawn by the layout (`contributeUi`); a slot nothing fills draws nothing. */
   const filled = (name: string) => registry.slotItems(name).length > 0
-  const slot = (h: H, model: ShellModel, input: { readonly name: string; readonly input: Panel['params']; readonly key?: string; readonly item?: string }) =>
-    layoutView(h, model.panels, { wrap: toPanels, slot: input })
+  const slot = (
+    h: H,
+    model: ShellModel,
+    input: { readonly name: string; readonly input: Panel['params']; readonly key?: string; readonly item?: string; readonly loading?: string },
+  ) => layoutView(h, model.panels, { wrap: toPanels, slot: input })
 
   /** The kind a `page.panel.open` command item opens, if it names one the page knows. */
   const openedKind = (item: CommandItem) => {
@@ -391,7 +394,7 @@ export const makeShellView = (options: ShellViewOptions) => {
       .key(value)
       .class(settingsPanel)
       .attr('data-settings-section', id)
-      .children(slot(h, model, { name: shellSlots.settings, input: {}, key: 'settings', item: id }))
+      .children(slot(h, model, { name: shellSlots.settings, input: {}, key: 'settings', item: id, loading: 'Loading…' }))
   }
 
   /** Settings' sections: the same in the dialog and in the Settings panel (only one of them is ever drawn). */

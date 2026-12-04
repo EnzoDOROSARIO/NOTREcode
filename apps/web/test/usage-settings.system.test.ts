@@ -4,46 +4,41 @@ import { Effect } from 'effect'
 import { openSession, openSettings, platform, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
- * The Usage and Traces views are drawn in two places: their layout panel and their Settings tab. Opening Settings
- * while a Usage tab is open crashed the page (Foldkit: duplicate `h.submodel` slotId "Usage@usage", user feedback
- * 2026-11-25 item 1); each placement now has its own slot.
+ * The usage plugin's view is drawn in two places: its panel kind and its Settings section. Opening Settings while a
+ * Usage tab is open crashed the page (Foldkit: duplicate `h.submodel` slotId "Usage@usage", user feedback 2026-11-25
+ * item 1); each placement keeps its own instance (the panel's id, the section's slot key).
  */
 const desktop: Viewport = { name: 'desktop-light', width: 1280, height: 800, colorScheme: 'light' }
 
 const ready = (page: Page) => Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
-const openKind = (page: Page, kind: string) =>
+/** The usage plugin's kind asks for the rail (`rail: true`), so its tab is there on a fresh device: showing it draws the panel. */
+const openUsage = (page: Page) =>
   Effect.promise(async () => {
-    await page.locator('[data-wb-group]:has([data-thread-panel]) [data-wb-menu]').first().click()
-    await page.locator(`[data-wb-open-kind="${kind}"]`).first().click()
-    await page
-      .locator(`[data-wb-tab][data-wb-kind="${kind}"], [data-wb-tab]:has-text("${kind === 'usage' ? 'Usage' : 'Traces'}")`)
-      .first()
-      .waitFor()
+    const item = page.locator('[data-wb-rail="left"] [data-wb-rail-item][title="Usage"]')
+    await item.waitFor({ timeout: 30_000 })
+    await item.click()
   })
 
-describe('usage and traces in a tab and in Settings', () => {
+describe('usage in a tab and in Settings', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'opens Settings and its Usage and Traces tabs while their panels are open',
+      'opens Settings › Usage while a Usage panel is open',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([]))
           const page = yield* open(desktop)
           yield* ready(page)
-          // One group draws its active tab only: Usage opens last so its panel is drawn behind the dialog.
-          yield* openKind(page, 'traces')
-          yield* openKind(page, 'usage')
+          yield* openUsage(page)
           yield* Effect.promise(() => page.locator('#open-settings').click())
           yield* Effect.promise(() => page.getByRole('dialog').getByRole('tab', { name: 'Usage', exact: true }).click())
           // Nothing was recorded in this session, so the chart names the first step and draws no bar.
           yield* Effect.promise(() => page.getByRole('dialog').getByText('No model call recorded per provider in this window yet.').waitFor({ timeout: 0 }))
-          yield* Effect.promise(() => page.getByRole('dialog').getByRole('tab', { name: 'Traces', exact: true }).click())
           yield* paths.shoot(page, 'desktop-usage-settings-01-both.png')
           // The panel behind the dialog still draws its own Usage view.
           // It mounts on its own schedule: wait for it instead of counting at once (counting raced it, 2 runs in 6).
           yield* Effect.promise(() =>
             page
-              .locator('[data-wb-body] #usage-island')
+              .locator('[data-wb-body] #usage')
               .getByText('No model call recorded per provider in this window yet.')
               .waitFor({ state: 'attached', timeout: 0 }),
           )
@@ -58,8 +53,9 @@ describe('usage and traces in a tab and in Settings', () => {
 
 /**
  * The island's chunk is what a first open waits for: the shell drew an empty div until it arrived, so Settings › Usage
- * was a blank box for about a second (QA 2026-11-28 item 3). The placeholder now carries the panel's shape and one busy
- * line; the request is held here so the window is the test's to observe, on the desktop and on a phone.
+ * was a blank box for about a second (QA 2026-11-28 item 3). A plugin's Settings section draws one busy line meanwhile
+ * (the layout's slot `loading`); the request is held here so the window is the test's to observe, on the desktop and on
+ * a phone.
  */
 describe('Settings › Usage while its island chunk loads', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
@@ -78,7 +74,7 @@ describe('Settings › Usage while its island chunk loads', () => {
                 release = resolve
               })
               return page
-                .route('**/usage-component*', async route => {
+                .route('**/ui/usage*', async route => {
                   await waiting
                   await route.continue()
                 })
@@ -87,10 +83,10 @@ describe('Settings › Usage while its island chunk loads', () => {
             yield* openSettings(page, viewport)
             yield* settingsTab(page, 'Usage')
             // Held: the section is drawn, its busy line says the read has not run, and it claims nothing about usage.
-            yield* Effect.promise(() => page.getByRole('dialog').locator('#usage [aria-busy="true"]').waitFor({ state: 'visible', timeout: 10_000 }))
+            const busy = page.getByRole('dialog').locator('[data-settings-section="usage"] [aria-busy="true"]')
+            yield* Effect.promise(() => busy.waitFor({ state: 'visible', timeout: 10_000 }))
             yield* Effect.promise(async () => {
-              const busy = await page.getByRole('dialog').locator('#usage').innerText()
-              assert.strictEqual(busy, 'Reading usage…', 'the loading panel says what it is doing')
+              assert.strictEqual(await busy.innerText(), 'Loading…', 'the section says it is loading, not a blank box')
             })
             yield* paths.shoot(page, `usage-loading-${viewport.name}.png`)
             held()
