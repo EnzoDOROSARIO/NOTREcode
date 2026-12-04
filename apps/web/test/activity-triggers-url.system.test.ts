@@ -118,7 +118,7 @@ describe('the activity and trigger choices live in the address bar', () => {
             yield* openFromPalette(page, 'Activity')
             yield* seeFirst(page, '#activity-panel')
             // The run the thread just made is one row: the open-row check needs a row to open.
-            yield* seeFirst(page, '#activity-list [data-activity-toggle]', 30_000)
+            yield* seeFirst(page, '#activity-list [data-activity-toggle^="run:"]', 30_000)
 
             // The severity filter lands in the address bar, and a reload boots on it.
             yield* Effect.promise(() => page.locator('[data-filter-level="warn"]').click())
@@ -135,8 +135,9 @@ describe('the activity and trigger choices live in the address bar', () => {
             yield* seeAttribute(page, '[data-filter-level=""]', 'aria-pressed', 'true')
             assert.isNull(yield* param(page, 'p.activity.level'), `every level means no parameter (${viewport.name})`)
             const row = yield* Effect.promise(async () => {
-              // Click the row by the id just read: a row that arrives meanwhile moves `first()` to another one.
-              const id = await page.locator('#activity-list [data-activity-toggle]').first().getAttribute('data-activity-toggle')
+              // Click the row by the id just read: a row that arrives meanwhile moves `first()` to another one. The thread's run,
+              // not a session row: a page's own session is a new one after the reload, so its row would not come back.
+              const id = await page.locator('#activity-list [data-activity-toggle^="run:"]').first().getAttribute('data-activity-toggle')
               await page.locator(`#activity-list [data-activity-toggle="${id}"]`).click()
               return id
             })
