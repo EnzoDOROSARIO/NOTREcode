@@ -39,6 +39,8 @@ const smallTargets = (page: Page) =>
         const box = element.getBoundingClientRect()
         const style = getComputedStyle(element)
         if (box.width === 0 || box.height === 0 || style.visibility === 'hidden') return []
+        // A skip link is clipped out of sight until the keyboard reaches it; focused, it is a full-size target.
+        if (style.clipPath === 'inset(50%)' && element.matches(':not(:focus)')) return []
         // A checkbox or radio sits inside a 44 px label row; the row is the target.
         if (element instanceof HTMLInputElement && (element.type === 'checkbox' || element.type === 'radio') && element.closest('label') !== null) return []
         if (box.width >= 43.5 && box.height >= 43.5) return []
