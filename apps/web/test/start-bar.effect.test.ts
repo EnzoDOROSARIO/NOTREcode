@@ -1,5 +1,6 @@
 import { HtmlCommand } from '@effect/ui/html'
-import { Story } from '@effect/ui/testing'
+import { HtmlScene } from '@effect/ui/html/testing'
+import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { LoadHosts, LoadOptions, Remember, StartBarEvents, StartBarMessage, StartBarNoDeps } from '../src/web/views/start-bar-component.ts'
@@ -10,15 +11,26 @@ import { LoadHosts, LoadOptions, Remember, StartBarEvents, StartBarMessage, Star
  * server is in `new-thread-start.system.test.ts`.
  */
 
-const ref = (name: string) => ({ base: name, name, remote: null, date: 1_700_000_000_000, author: 'Ada', description: `${name} tip` })
+const now = 1_700_000_000_000
+const hour = 3_600_000
+const ref = (name: string) => ({ base: name, name, remote: null, date: now - 3 * hour, author: 'Ada', description: `${name} tip` })
 const options = { project: '/srv/app', vcs: 'git' as const, bases: [ref('main'), ref('release')], workspaces: [], base: 'main', mode: 'folder' as const }
+const rich = {
+  ...options,
+  bases: [
+    ...options.bases,
+    { base: 'origin/main', name: 'main', remote: 'origin', date: now - 50 * hour, author: 'Grace', description: 'merge the login fix' },
+  ],
+  workspaces: [{ name: 'fix', path: '/srv/app-trees/fix', date: now - 2 * 24 * hour, author: 'Ada', description: 'fix the login cookie' }],
+}
+const option = (value: string) => Locator.attr('data-where-option', value)
 
 describe('the new-thread start bar', () => {
   it.effect('reads the folder’s options and the paired servers, then hands the page the remembered pick', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(StartBarNoDeps, { id: 'thread-start', project: '/srv/app', host: '', mode: 'folder', base: '' })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: ['worker-b'] }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: { ...options, mode: 'workspace' } })).emitted(
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: { ...options, mode: 'workspace' }, now })).emitted(
         StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'workspace' }),
       )
       assert.deepStrictEqual(s.model.hosts, ['worker-b'])
@@ -29,9 +41,10 @@ describe('the new-thread start bar', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(StartBarNoDeps, { id: 'thread-start', project: '/srv/notes', host: '', mode: 'folder', base: '' })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: { project: '/srv/notes', vcs: null, bases: [], workspaces: [], base: '', mode: 'workspace' } })).emitted(
-        StartBarEvents.Loaded({ project: '/srv/notes', host: '', vcs: null, base: '', mode: 'folder' }),
-      )
+      s.resolve(
+        LoadOptions,
+        StartBarMessage.LoadedOptions({ options: { project: '/srv/notes', vcs: null, bases: [], workspaces: [], base: '', mode: 'workspace' }, now }),
+      ).emitted(StartBarEvents.Loaded({ project: '/srv/notes', host: '', vcs: null, base: '', mode: 'folder' }))
     }),
   )
 
@@ -39,7 +52,7 @@ describe('the new-thread start bar', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(StartBarNoDeps, { id: 'thread-start', project: '/srv/app', host: 'worker-b', mode: 'folder', base: '' })
       s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: ['worker-b'] }))
-      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options })).emitted(
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options, now })).emitted(
         StartBarEvents.Loaded({ project: '/srv/app', host: 'worker-b', vcs: 'git', base: 'main', mode: 'folder' }),
       )
       s.send(StartBarMessage.ToggledWhere({ open: true }))
@@ -54,6 +67,52 @@ describe('the new-thread start bar', () => {
       s.send(StartBarMessage.Picked({ value: 'host:' })).emitted(StartBarEvents.ChoseHost({ host: '' }))
       assert.isFalse(s.model.hostOpen)
       s.resolve(HtmlCommand.Focus, { found: true })
+    }),
+  )
+
+  it.effect('groups the folder, its existing worktrees and the branches to start from, each with its last revision', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(StartBarNoDeps, { id: 'thread-start', project: '/srv/app', host: '', mode: 'workspace', base: 'release' })
+      s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: rich, now })).emitted(
+        StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'folder' }),
+      )
+      s.expect(Locator.attr('data-where-group')).toHaveCount(3)
+      s.expect(Locator.attr('data-where-group', 'folder')).toHaveText(/In the folder.*app/u)
+      s.expect(Locator.attr('data-where-group', 'workspaces')).toHaveText(/Existing worktrees/u)
+      s.expect(Locator.attr('data-where-group', 'bases')).toHaveText(/New worktree from/u)
+      s.expect(option('workspace:/srv/app-trees/fix')).toHaveText(/fix.*2d.*Ada · fix the login cookie/u)
+      s.expect(option('base:release')).toHaveText(/release.*3h.*Ada · release tip/u)
+      s.expect(option('base:release')).toHaveAttribute('aria-selected', 'true')
+      s.expect(option('base:origin/main')).toBeAbsent()
+    }),
+  )
+
+  it.effect('the Remote filter swaps the local branches for the remote ones', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(StartBarNoDeps, { id: 'thread-start', project: '/srv/app', host: '', mode: 'folder', base: '' })
+      s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: rich, now })).emitted(
+        StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'folder' }),
+      )
+      s.expect(Locator.attr('data-where-refs', 'local')).toHaveAttribute('aria-pressed', 'true')
+      s.click(Locator.attr('data-where-refs', 'remote'))
+      s.expect(Locator.attr('data-where-refs', 'remote')).toHaveAttribute('aria-pressed', 'true')
+      s.expect(option('base:origin/main')).toHaveText(/origin\/main.*2d.*Grace · merge the login fix/u)
+      s.expect(option('base:release')).toBeAbsent()
+    }),
+  )
+
+  it.effect('an existing worktree starts the thread in its folder', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(StartBarNoDeps, { id: 'thread-start', project: '/srv/app', host: '', mode: 'folder', base: '' })
+      s.resolve(LoadHosts, StartBarMessage.LoadedHosts({ hosts: [] }))
+      s.resolve(LoadOptions, StartBarMessage.LoadedOptions({ options: rich, now })).emitted(
+        StartBarEvents.Loaded({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'folder' }),
+      )
+      s.send(StartBarMessage.ToggledWhere({ open: true }))
+      s.send(StartBarMessage.Picked({ value: 'workspace:/srv/app-trees/fix' })).emitted(StartBarEvents.ChoseFolder({ project: '/srv/app-trees/fix' }))
+      assert.isFalse(s.model.whereOpen)
     }),
   )
 })

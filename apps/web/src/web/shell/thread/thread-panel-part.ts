@@ -1010,6 +1010,8 @@ const startBar = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThr
               return toThreadView(ThreadViewMessage.LoadedStart(event))
             case 'ChoseWhere':
               return toThreadView(ThreadViewMessage.ChoseWhere({ mode: event.mode, base: event.base }))
+            case 'ChoseFolder':
+              return toThreadView(ThreadViewMessage.ChoseFolder({ project: event.project }))
             case 'ChoseHost':
               return toThreadView(ThreadViewMessage.ChoseHost({ host: event.host }))
           }

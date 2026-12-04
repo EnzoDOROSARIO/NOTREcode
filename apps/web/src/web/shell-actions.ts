@@ -817,7 +817,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     webmcpLocal: true,
     title: 'Choose where the new thread works',
     description:
-      "Sets where the new thread on the focused new-thread page works, as its start bar does: `folder` edits the chosen folder itself, `workspace` gives the thread its own new jj workspace or git worktree from `base` (a bookmark or branch workspaces.startOptions lists; omitted keeps the project's default). The pick is remembered for the folder. A thread that exists never moves.",
+      "Sets where the new thread on the focused new-thread page works, as its start bar does: `folder` edits the chosen folder itself, `workspace` gives the thread its own new jj workspace or git worktree from `base` (a local or remote bookmark or branch workspaces.startOptions lists; omitted keeps the project's default). The pick is remembered for the folder. An existing workspace or worktree it lists is a folder: start there with page.composer.folder { project: <its path> }. A thread that exists never moves.",
     input: Schema.Struct({
       mode: Schema.Literals(['folder', 'workspace']),
       base: Schema.optionalKey(Schema.String.annotate({ description: 'The bookmark or branch the workspace starts from.' })),

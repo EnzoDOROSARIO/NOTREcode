@@ -10,7 +10,7 @@ import { fill, maoCli, openSession, platform, press, seeAttached, seeText, seeVi
  * a branch) and the machine it runs on. Picking a git folder and New worktree, then sending, starts the thread in a
  * fresh worktree of that repository; the pick is remembered for the folder.
  *
- * Screenshots under `apps/web/artifacts/new-thread-r13/` (desktop and phone) with `MAOCODE_SCREENSHOTS=1`.
+ * Screenshots under `apps/web/artifacts/new-thread-r13/` and `new-thread-r17/` (desktop and phone) with `MAOCODE_SCREENSHOTS=1`.
  */
 
 const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
@@ -28,7 +28,10 @@ const git = (cwd: string, args: ReadonlyArray<string>) =>
     run.exitCode === 0 ? Effect.succeed(run.stdout.trim()) : Effect.die(new Error(`git ${args.join(' ')} failed in ${cwd}: ${run.stderr}`)),
   )
 
-/** A git repository `app` with `main` and a `release` branch, beside the server's own folder (no repository). */
+/**
+ * A git repository `app` with `main`, a `release` branch, a remote-tracking `origin/main` and a `fix` worktree beside it,
+ * next to the server's own folder (no repository).
+ */
 const makeFolders = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -40,11 +43,14 @@ const makeFolders = Effect.gen(function* () {
   yield* git(project, ['add', '-A'])
   yield* git(project, ['commit', '--no-verify', '-m', 'docs: the readme'])
   yield* git(project, ['branch', 'release'])
+  yield* git(project, ['update-ref', 'refs/remotes/origin/main', 'HEAD'])
+  const tree = path.join(parent, 'app-trees', 'fix')
+  yield* git(project, ['worktree', 'add', '-b', 'fix', tree])
   const server = path.join(parent, 'server-root')
   yield* fs.makeDirectory(server, { recursive: true })
   // A thread's worktree goes beside its project: remove it with the folders even when the test fails first.
   yield* Effect.addFinalizer(() => fs.remove(`${project}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
-  return { project, server }
+  return { project, server, tree }
 })
 
 const Workspaces = Schema.Array(Schema.Struct({ thread: Schema.String, project: Schema.String, path: Schema.String, base: Schema.String, vcs: Schema.String }))
@@ -88,13 +94,12 @@ describe('web: where a new thread works', () => {
           yield* Effect.promise(() => page.locator(`[data-folder-option="pick:${project}"]`).click())
           yield* seeVisible(page, `${row} [data-project-chip="${project}"]`, 10_000)
 
-          // Where: its menu offers New worktree and the branches; the release branch is picked.
+          // Where: its menu offers New worktree from the branches; the release branch is picked.
           const where = `${row} button[data-start-where]`
           yield* seeVisible(page, where, 10_000)
           yield* Effect.promise(() => page.locator(where).click())
           yield* Effect.promise(() => page.waitForFunction(placed, 'thread-start-where-popup', { timeout: 10_000 }))
-          yield* seeVisible(page, '[data-where-option="mode:workspace"]', 10_000)
-          yield* seeText(page, '#thread-start-where-popup', 'New worktree')
+          yield* seeText(page, '#thread-start-where-popup', 'New worktree from')
           yield* seeVisible(page, '[data-where-option="base:release"]', 10_000)
           yield* session.paths.shoot(page, 'new-thread-r13/desktop-02-where-menu.png')
           yield* Effect.promise(() => page.locator('[data-where-option="base:release"]').click())
@@ -173,6 +178,87 @@ describe('web: where a new thread works', () => {
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process, Chromium, two scripted turns with tool calls and three CLI calls.
+      120_000,
+    )
+
+    it.effect(
+      'the where menu searches, groups and filters the branches, and an existing worktree starts the thread there',
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const { project, server, tree } = yield* makeFolders
+          const session = yield* openSession(JSON.stringify([{ text: ['Working in the fix worktree.'] }]), {
+            devArgs: ['--project', server, '--core-tools'],
+            lastFolder: '',
+          })
+          if (globalThis.process?.env.MAOCODE_SCREENSHOTS === '1')
+            yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r17'), { recursive: true })
+          yield* maoCli(session.home, ['projects', 'add', project])
+          const page = yield* session.openAt(desktop, '/?view=threads')
+          yield* seeAttached(page, '#connection[data-status="connected"]')
+          const row = '[data-part="start-bar-row"]'
+          yield* seeVisible(page, `${row} [data-project-chip]`, 15_000)
+          yield* Effect.promise(() => page.locator(`${row} [data-project-chip]`).click())
+          yield* Effect.promise(() => page.locator(`[data-folder-option="pick:${project}"]`).click())
+          yield* seeVisible(page, `${row} [data-project-chip="${project}"]`, 10_000)
+
+          // Opening puts the caret in the search (Raycast, Linear): three groups, each branch with its last commit.
+          const where = `${row} button[data-start-where]`
+          yield* Effect.promise(() => page.locator(where).click())
+          yield* Effect.promise(() => page.waitForFunction(placed, 'thread-start-where-popup', { timeout: 10_000 }))
+          yield* Effect.promise(() => page.waitForFunction(() => document.activeElement?.id === 'thread-start-where-search', undefined, { timeout: 10_000 }))
+          yield* seeText(page, '[data-where-group="folder"]', 'In the folder')
+          yield* seeText(page, '[data-where-group="workspaces"]', 'Existing worktrees')
+          yield* seeText(page, `[data-where-option="workspace:${tree}"]`, 'Maocode Test · docs: the readme')
+          yield* seeText(page, '[data-where-group="bases"]', 'New worktree from')
+          yield* seeText(page, '[data-where-option="base:release"]', 'Maocode Test · docs: the readme')
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-where-option="base:origin/main"]').count()), 0, 'Local hides the remote branches')
+          yield* session.paths.shoot(page, 'new-thread-r17/desktop-01-where-combobox.png')
+
+          // Remote swaps the local branches for origin's, and the caret stays in the search.
+          yield* Effect.promise(() => page.locator('[data-where-refs="remote"]').click())
+          yield* seeVisible(page, '[data-where-option="base:origin/main"]', 10_000)
+          assert.strictEqual(yield* Effect.promise(() => page.locator('[data-where-option="base:release"]').count()), 0)
+          assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => document.activeElement?.id)), 'thread-start-where-search')
+          yield* session.paths.shoot(page, 'new-thread-r17/desktop-02-remote.png')
+          yield* Effect.promise(() => page.locator('[data-where-refs="local"]').click())
+
+          // Keyboard only: typing narrows the list, Enter picks the first match, the existing worktree.
+          yield* Effect.promise(() => page.keyboard.type('fix'))
+          yield* seeVisible(page, `[data-where-option="workspace:${tree}"][data-highlighted]`, 10_000)
+          yield* session.paths.shoot(page, 'new-thread-r17/desktop-03-search.png')
+          yield* Effect.promise(() => page.keyboard.press('Enter'))
+          yield* seeVisible(page, `${row} [data-project-chip="${tree}"]`, 10_000)
+          yield* seeText(page, where, 'In the folder')
+
+          yield* fill(page, '#message-draft', 'Finish the fix')
+          yield* press(page, '#message-draft', 'Enter')
+          yield* seeText(page, '#messages', 'Working in the fix worktree.')
+          const threads = Schema.decodeUnknownSync(Threads)(JSON.parse(yield* maoCli(session.home, ['threads', 'list', '--json'])))
+          assert.deepStrictEqual(
+            threads.threads.map(entry => entry.project),
+            [tree],
+            'the thread works in the existing worktree',
+          )
+          const workspaces = Schema.decodeUnknownSync(Workspaces)(JSON.parse(yield* maoCli(session.home, ['workspaces', 'list', '--json'])))
+          assert.deepStrictEqual(workspaces, [], 'no new worktree was made')
+
+          // The phone's sheet: the same groups, 44 px rows and scope buttons a thumb can hit.
+          const phonePage = yield* session.open(phone)
+          yield* seeVisible(phonePage, `${row} [data-project-chip]`, 15_000)
+          yield* Effect.promise(() => phonePage.locator(`${row} [data-project-chip]`).tap())
+          yield* Effect.promise(() => phonePage.locator(`[data-folder-option="pick:${project}"]`).tap())
+          yield* Effect.promise(() => phonePage.locator(`${row} button[data-start-where]`).tap())
+          yield* seeVisible(phonePage, `[data-where-option="workspace:${tree}"]`, 10_000)
+          const scope = yield* Effect.promise(() => phonePage.locator('[data-where-refs="remote"]').boundingBox())
+          assert.isAtLeast(scope?.height ?? 0, 40, 'the scope switch is thumb-sized')
+          const entry = yield* Effect.promise(() => phonePage.locator('[data-where-option="base:release"]').boundingBox())
+          assert.isAtLeast(entry?.height ?? 0, 44, 'a row is a 44 px target')
+          yield* session.paths.shoot(phonePage, 'new-thread-r17/phone-01-where-sheet.png')
+          assert.deepStrictEqual(session.pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: one dev process, Chromium at two sizes, a scripted turn and four CLI calls.
       120_000,
     )
 

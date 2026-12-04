@@ -2,7 +2,7 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Combobox, Menu } from '@effect/ui-kit'
 import { iconMasks } from '@maocode/web-plugin/icons'
-import { Effect, Schema } from 'effect'
+import { Clock, Effect, Schema } from 'effect'
 import { classes, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
@@ -12,7 +12,8 @@ import { HostCall } from '@maocode/web-plugin/host-call'
 /**
  * Where a new thread works, beside its folder chip on the new-thread page: t3code's run context ("Current checkout" /
  * "New worktree" and its branch, "Run on" a machine) and DSH's own workspace. The choices are the owner plugins'
- * operations: `workspaces.startOptions` says what the project can start from and what was chosen last,
+ * operations: `workspaces.startOptions` says what the project can start from (its bookmarks or branches, local and
+ * remote, and its other workspaces or worktrees, each with its last revision) and what was chosen last,
  * `workspaces.startDefault` remembers a pick per project, and `web.servers` lists the paired servers a thread can start
  * on. The page keeps the picks (`page.composer.where`, `page.composer.host`); this view only draws and emits them.
  */
@@ -49,15 +50,23 @@ export const StartBarEvents = UiSchema.TaggedEnum({
   /** What the project can start from, and the remembered pick the page starts with. */
   Loaded: { project: Schema.String, host: Schema.String, vcs: StartVcs, base: Schema.String, mode: StartMode },
   ChoseWhere: { mode: StartMode, base: Schema.String },
+  /** An existing workspace or worktree: the thread works in that checkout, as if it were the chosen folder. */
+  ChoseFolder: { project: Schema.String },
   ChoseHost: { host: Schema.String },
 })
 
+/** Which bookmarks or branches the menu offers to start from: the local ones, or the remotes' (GitHub's branch picker). */
+const RefScope = Schema.Literals(['local', 'remote'])
+type RefScope = typeof RefScope.Type
+
 export const StartBarMessage = UiSchema.TaggedEnum({
-  LoadedOptions: { options: Schema.NullOr(StartOptions) },
+  /** `now` dates each row's last revision ("3h", "2d") without the view reading a clock. */
+  LoadedOptions: { options: Schema.NullOr(StartOptions), now: Schema.Number },
   LoadedHosts: { hosts: Schema.Array(Schema.String) },
   ToggledWhere: { open: Schema.Boolean },
   ToggledHost: { open: Schema.Boolean },
   Typed: { value: Schema.String },
+  FilteredRefs: { refs: RefScope },
   Picked: { value: Schema.String },
   Remembered: { error: Schema.String },
   Focused: {},
@@ -73,14 +82,16 @@ export class LoadOptions extends Command.Service<LoadOptions>()('start-bar/Optio
     Effect.gen(function* () {
       const client = yield* KernelClient
       return ({ project, host }) =>
-        // No folder is a plain chat: nothing to start a workspace from, and never the server's own folder.
-        project === ''
-          ? Effect.succeed(StartBarMessage.LoadedOptions({ options: null }))
-          : HostCall.call(client, { host, operation: 'workspaces.startOptions', input: { project } }).pipe(
-              Effect.flatMap(decodeOptions),
-              Effect.map(options => StartBarMessage.LoadedOptions({ options })),
-              Effect.orElseSucceed(() => StartBarMessage.LoadedOptions({ options: null })),
-            )
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          // No folder is a plain chat: nothing to start a workspace from, and never the server's own folder.
+          if (project === '') return StartBarMessage.LoadedOptions({ options: null, now })
+          return yield* HostCall.call(client, { host, operation: 'workspaces.startOptions', input: { project } }).pipe(
+            Effect.flatMap(decodeOptions),
+            Effect.map(options => StartBarMessage.LoadedOptions({ options, now })),
+            Effect.orElseSucceed(() => StartBarMessage.LoadedOptions({ options: null, now })),
+          )
+        })
     }),
   )
 }
@@ -178,12 +189,14 @@ const styles = {
       paddingBottom: 1.5,
     },
   }),
+  wide: css.class({ width: '380px' }),
+  searchRow: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, flex: 'none', marginBottom: 0.5 }),
   search: css.class({
     boxSizing: 'border-box',
-    flex: 'none',
+    flex: 1,
+    minWidth: 0,
     width: '100%',
     height: '32px',
-    marginBottom: 0.5,
     paddingInline: 1.25,
     borderWidth: '1px',
     borderStyle: 'solid',
@@ -199,6 +212,40 @@ const styles = {
     phone: { height: '44px', fontSize: 'lg' },
   }),
   list: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', minHeight: 0, overflowY: 'auto' }),
+  // Linear's and GitHub's two-way scope switch: one quiet segmented control beside the search.
+  scopes: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    padding: 0.25,
+    gap: 0.25,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+  }),
+  scope: css.class({
+    height: '26px',
+    paddingInline: 1,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    font: 'inherit',
+    fontSize: 'xs',
+    cursor: 'pointer',
+    _hover: { color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus' },
+    '&[aria-pressed="true"]': { backgroundColor: 'bg-hover', color: 'fg' },
+    phone: { height: '40px', paddingInline: 1.5 },
+  }),
+  group: css.class({ display: 'flex', flexDirection: 'column', gap: 'px' }),
+  // VS Code's "Checkout to…" row: the name and its age on the first line, who and what on the second.
+  rich: css.class({ alignItems: 'flex-start', paddingBlock: 0.75 }),
+  lines: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, flex: 1, minWidth: 0 }),
+  title: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }),
+  name: css.class({ flex: 1, minWidth: 0 }),
+  age: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
+  meta: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
   heading: css.class({ paddingInline: 1.25, paddingTop: 0.75, paddingBottom: 0.25, color: 'fg-subtle', fontSize: 'xs', fontWeight: 'medium' }),
   entry: css.class({
     display: 'flex',
@@ -217,12 +264,15 @@ const styles = {
   label: css.class({ flex: 1, minWidth: 0 }),
   check: css.class({ flex: 'none', color: 'fg-muted' }),
   spacer: css.class({ flex: 'none', width: '16px' }),
+  lead: css.class({ marginTop: 0.25 }),
   note: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.75, color: 'fg-subtle', fontSize: 'xs' }),
   error: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.75, color: 'danger-ink', fontSize: 'sm' }),
 }
 
 const StartBarModel = Schema.Struct({
   options: Schema.NullOr(StartOptions),
+  now: Schema.Number,
+  refs: RefScope,
   hosts: Schema.Array(Schema.String),
   whereOpen: Schema.Boolean,
   hostOpen: Schema.Boolean,
@@ -243,22 +293,61 @@ interface Row {
   readonly label: string
   readonly section: string
   readonly selected: boolean
+  /** Who wrote the last revision and what it says, under the name; `''` for a one-line row. */
+  readonly meta?: string
+  /** When that revision was committed, epoch milliseconds. */
+  readonly date?: number | null
 }
+
+/** Linear's compact age: `now`, `12m`, `3h`, `2d`, `5w`, `4mo`, `2y`. */
+const age = (date: number | null | undefined, now: number) => {
+  if (date === null || date === undefined) return ''
+  const minutes = Math.max(0, Math.floor((now - date) / 60_000))
+  if (minutes < 1) return 'now'
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h`
+  const days = Math.floor(hours / 24)
+  if (days < 14) return `${days}d`
+  if (days < 60) return `${Math.floor(days / 7)}w`
+  if (days < 365) return `${Math.floor(days / 30)}mo`
+  return `${Math.floor(days / 365)}y`
+}
+
+const metaOf = (entry: { readonly author: string; readonly description: string }) =>
+  [entry.author, entry.description === '' ? '(no description)' : entry.description].filter(part => part !== '').join(' · ')
+
+const folderName = (project: string) => project.split('/').findLast(part => part !== '') ?? project
 
 const whereRows = (model: StartBarModel, props: typeof StartBarProps.Type): ReadonlyArray<Row> => {
   const options = model.options
-  const inFolder = { value: 'mode:folder', label: 'In the folder', section: 'Works', selected: props.mode === 'folder' }
+  const project = options?.project ?? props.project
+  const inFolder: Row = { value: 'mode:folder', label: folderName(project), section: 'folder', selected: props.mode === 'folder', meta: project }
   if (options === null || options.vcs === null) return [inFolder]
   const needle = model.query.trim().toLowerCase()
+  const matches = (...texts: ReadonlyArray<string>) => needle === '' || texts.some(text => text.toLowerCase().includes(needle))
   const chosenBase = props.base === '' ? options.base : props.base
+  const workspaces = options.workspaces
+    .filter(entry => matches(entry.name, entry.path, entry.author, entry.description))
+    .map(entry => ({
+      value: `workspace:${entry.path}`,
+      label: entry.name,
+      section: 'workspaces',
+      selected: false,
+      meta: entry.description === '' && entry.author === '' ? entry.path : metaOf(entry),
+      date: entry.date,
+    }))
   const bases = options.bases
-    .filter(entry => entry.remote === null)
-    .map(entry => entry.base)
-    .filter(name => name.toLowerCase().includes(needle))
-    .map(name => ({ value: `base:${name}`, label: name, section: 'Start from', selected: props.mode === 'workspace' && name === chosenBase }))
-  const modes =
-    needle === '' ? [inFolder, { value: 'mode:workspace', label: workspaceLabel(options.vcs), section: 'Works', selected: props.mode === 'workspace' }] : []
-  return [...modes, ...bases]
+    .filter(entry => (entry.remote === null) === (model.refs === 'local') && matches(entry.base, entry.author, entry.description))
+    .map(entry => ({
+      value: `base:${entry.base}`,
+      label: entry.base,
+      section: 'bases',
+      selected: props.mode === 'workspace' && entry.base === chosenBase,
+      meta: metaOf(entry),
+      date: entry.date,
+    }))
+  return [...(matches(inFolder.label, project) ? [inFolder] : []), ...workspaces, ...bases]
 }
 
 const hostRows = (model: StartBarModel, props: typeof StartBarProps.Type): ReadonlyArray<Row> => [
@@ -266,23 +355,22 @@ const hostRows = (model: StartBarModel, props: typeof StartBarProps.Type): Reado
   ...model.hosts.map(name => ({ value: `host:${name}`, label: name, section: 'Runs on', selected: props.host === name })),
 ]
 
-/** What a Works row picks: in the folder, a new workspace from the current base, or one from the row's base. */
-const whereChoice = (input: { readonly value: string; readonly base: string; readonly defaultBase: string }) => {
+/** What a Works row picks: in the folder, or a new workspace from the row's base. */
+const whereChoice = (input: { readonly value: string; readonly base: string }) => {
   if (input.value === 'mode:folder') return { mode: 'folder' as const, base: input.base }
-  if (input.value === 'mode:workspace') return { mode: 'workspace' as const, base: input.base === '' ? input.defaultBase : input.base }
   if (input.value.startsWith('base:')) return { mode: 'workspace' as const, base: input.value.slice('base:'.length) }
   return undefined
 }
 
 export const StartBarNoDeps = StartBarDef.make({
   init: $ =>
-    $.set({ options: null, hosts: [], whereOpen: false, hostOpen: false, query: '', error: '' }).run(
+    $.set({ options: null, now: 0, refs: 'local', hosts: [], whereOpen: false, hostOpen: false, query: '', error: '' }).run(
       LoadOptions.make({ project: $.props.project, host: $.props.host }),
       LoadHosts.make(),
     ),
   update: {
-    LoadedOptions: ($, { options }) => {
-      const next = $.evolve({ options })
+    LoadedOptions: ($, { options, now }) => {
+      const next = $.evolve({ options, now })
       return next.emit(
         StartBarEvents.Loaded({
           project: $.props.project,
@@ -299,14 +387,17 @@ export const StartBarNoDeps = StartBarDef.make({
     ToggledHost: ($, { open }) =>
       open ? $.evolve({ hostOpen: true }) : $.evolve({ hostOpen: false }).run(HtmlCommand.focus(HostChip, () => StartBarMessage.Focused())),
     Typed: ($, { value }) => $.evolve({ query: value }),
+    FilteredRefs: ($, { refs }) => $.evolve({ refs }),
     Picked: ($, { value }) => {
       if (value.startsWith('host:'))
         return $.evolve({ hostOpen: false })
           .run(HtmlCommand.focus(HostChip, () => StartBarMessage.Focused()))
           .emit(StartBarEvents.ChoseHost({ host: value.slice('host:'.length) }))
+      if (value.startsWith('workspace:'))
+        return $.evolve({ whereOpen: false, query: '' }).emit(StartBarEvents.ChoseFolder({ project: value.slice('workspace:'.length) }))
       const options = $.model.options
       const project = options?.project ?? ''
-      const choice = whereChoice({ value, base: $.props.base, defaultBase: options?.base ?? '' })
+      const choice = whereChoice({ value, base: $.props.base })
       if (choice === undefined) return $
       const closed = $.evolve({ whereOpen: false, query: '' }).emit(StartBarEvents.ChoseWhere(choice))
       return project === '' ? closed : closed.run(Remember.make({ project, host: $.props.host, mode: choice.mode, base: choice.base }))
@@ -321,19 +412,58 @@ export const StartBarNoDeps = StartBarDef.make({
     const whereLabel =
       props.mode === 'workspace' && vcs !== null ? `${workspaceLabel(vcs)} · ${props.base === '' ? (options?.base ?? '') : props.base}` : 'In the folder'
     const hostLabel = props.host === '' ? 'This machine' : props.host
-    const rowView = (combobox: Component.Headless.Parts<typeof Combobox>, rows: ReadonlyArray<Row>, attribute: string) =>
-      rows.flatMap((row, index) => [
-        ...(row.section !== rows[index - 1]?.section ? [h.div.class(styles.heading).attr('aria-hidden', 'true').children(row.section)] : []),
-        combobox
-          .item({ element: h.div, value: row.value })
-          .class(styles.entry)
-          .attr(attribute, row.value)
-          .attr('aria-selected', row.selected ? 'true' : 'false')
-          .children(
-            row.selected ? h.span.class(classes(iconMasks.check, styles.check)).attr('aria-hidden', 'true') : h.span.class(styles.spacer),
-            h.span.class(classes(styles.label, truncate)).children(row.label),
-          ),
-      ])
+    const rows = whereRows(model, props)
+    const groupLabel = (key: string) => {
+      if (key === 'folder') return 'In the folder'
+      if (key === 'workspaces') return vcs === 'git' ? 'Existing worktrees' : 'Existing workspaces'
+      return `${workspaceLabel(vcs)} from`
+    }
+    const richRow = (combobox: Component.Headless.Parts<typeof Combobox>, row: Row) => {
+      const when = age(row.date, model.now)
+      return combobox
+        .item({ element: h.div, value: row.value })
+        .class(classes(styles.entry, styles.rich))
+        .attr('data-where-option', row.value)
+        .attr('aria-selected', row.selected ? 'true' : 'false')
+        .children(
+          row.selected
+            ? h.span.class(classes(iconMasks.check, styles.check, styles.lead)).attr('aria-hidden', 'true')
+            : h.span.class(classes(styles.spacer, styles.lead)),
+          h.span
+            .class(styles.lines)
+            .children(
+              h.span
+                .class(styles.title)
+                .children(h.span.class(classes(styles.name, truncate)).children(row.label), when === '' ? null : h.span.class(styles.age).children(when)),
+              row.meta === undefined || row.meta === '' ? null : h.span.class(classes(styles.meta, truncate)).children(row.meta),
+            ),
+        )
+    }
+    const groupsView = (combobox: Component.Headless.Parts<typeof Combobox>) =>
+      ['folder', 'workspaces', 'bases'].flatMap(key => {
+        const inGroup = rows.filter(row => row.section === key)
+        if (inGroup.length === 0) return []
+        return [
+          combobox
+            .group({ element: h.div, group: key })
+            .class(styles.group)
+            .attr('data-where-group', key)
+            .children(
+              combobox.groupLabel({ element: h.div, group: key }).class(styles.heading).children(groupLabel(key)),
+              ...inGroup.map(row => richRow(combobox, row)),
+            ),
+        ]
+      })
+    const scopeButton = (scope: RefScope, label: string) =>
+      h.button
+        .attr('type', 'button')
+        .attr('data-where-refs', scope)
+        .attr('aria-pressed', model.refs === scope ? 'true' : 'false')
+        .class(styles.scope)
+        // A press switches on mousedown and keeps the caret in the search, as the items do; a key press is the click.
+        .on('mousedown', StartBarMessage.FilteredRefs({ refs: scope }), { preventDefault: true })
+        .on('click', StartBarMessage.FilteredRefs({ refs: scope }))
+        .children(label)
     const where =
       vcs === null
         ? h.span
@@ -348,8 +478,8 @@ export const StartBarNoDeps = StartBarDef.make({
             props: {
               open: model.whereOpen,
               inputValue: model.query,
-              items: whereRows(model, props).map(row => ({ value: row.value, label: row.label })),
-              filteredItems: whereRows(model, props).map(row => ({ value: row.value, label: row.label })),
+              items: rows.map(row => ({ value: row.value, label: row.label, group: row.section })),
+              filteredItems: rows.map(row => ({ value: row.value, label: row.label, group: row.section })),
               multiple: true,
               value: [],
               inputInPopup: true,
@@ -387,18 +517,26 @@ export const StartBarNoDeps = StartBarDef.make({
                   ),
                 combobox.positioner(h.div.class(styles.positioner)).children(
                   combobox
-                    .popup(h.div.class(styles.popup))
+                    .popup(h.div.class(classes(styles.popup, styles.wide)))
                     .attr('id', `${props.id}-where-popup`)
                     .children(
-                      combobox
-                        .input(h.input)
-                        .attr('id', `${props.id}-where-search`)
-                        .attr('aria-label', vcs === 'git' ? 'Search branches' : 'Search bookmarks')
-                        .attr('placeholder', vcs === 'git' ? 'Search branches…' : 'Search bookmarks…')
-                        .attr('autocomplete', 'off')
-                        .attr('spellcheck', 'false')
-                        .class(styles.search),
-                      combobox.list(h.div.class(styles.list)).children(...rowView(combobox, whereRows(model, props), 'data-where-option')),
+                      h.div.class(styles.searchRow).children(
+                        combobox
+                          .input(h.input)
+                          .attr('id', `${props.id}-where-search`)
+                          .attr('aria-label', vcs === 'git' ? 'Search worktrees and branches' : 'Search workspaces and bookmarks')
+                          .attr('placeholder', 'Search…')
+                          .attr('autocomplete', 'off')
+                          .attr('spellcheck', 'false')
+                          .class(styles.search),
+                        h.div
+                          .attr('role', 'group')
+                          .attr('aria-label', vcs === 'git' ? 'Branches' : 'Bookmarks')
+                          .class(styles.scopes)
+                          .children(scopeButton('local', 'Local'), scopeButton('remote', 'Remote')),
+                      ),
+                      combobox.list(h.div.class(styles.list)).children(...groupsView(combobox)),
+                      combobox.empty(h.div.class(styles.note)).children('Nothing matches'),
                       model.error === '' ? null : h.p.class(styles.error).attr('role', 'alert').children(model.error),
                     ),
                 ),
