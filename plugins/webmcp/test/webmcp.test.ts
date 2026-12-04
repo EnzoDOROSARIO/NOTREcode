@@ -326,6 +326,40 @@ describe('current WebMCP authority', () => {
       assert.include(JSON.stringify(expired), 'revoked, expired or from an earlier kernel generation')
     }).pipe(Effect.scoped),
   )
+
+  it.effect('lasts while the paired tab keeps polling, and expires only once nobody polls it', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([makeWebMcpPlugin()])
+      const browser = credential(() => authority(), { pairedAt: 0 })
+      const caller = credential(() => authority())
+      const tab = (input: typeof webmcpTab.input.Type) =>
+        kernel
+          .invoke(webmcpTab, input)
+          .pipe(Effect.provideService(CallerSession, browser), Effect.provideService(CurrentInvocation, human(owner.id, { correlationId: 'test' })))
+      const opened = yield* tab({ _tag: 'Open', origin: 'http://127.0.0.1' })
+      if (opened._tag !== 'Opened') return yield* Effect.die('fixture failed to pair')
+      assert.notProperty(opened, 'expiresAt', 'no end time to count down to')
+      const pairing = opened.pairing
+      /** One idle poll, as the open tab sends it: it waits up to 12 s for a request. */
+      const idlePoll = Effect.gen(function* () {
+        const polling = yield* tab({ _tag: 'Poll', pairing }).pipe(Effect.forkScoped)
+        yield* TestClock.adjust('12 seconds')
+        yield* Fiber.join(polling)
+      })
+      // Twenty minutes, four past the old five-minute lease: each poll renews it.
+      for (let minute = 0; minute < 20; minute += 4) {
+        yield* TestClock.adjust('4 minutes')
+        yield* idlePoll
+      }
+      yield* withSession(caller, kernel.invoke(pageCallOp, { pairing, tool: 'page.state' })).pipe(Effect.forkScoped)
+      const offered = yield* tab({ _tag: 'Poll', pairing })
+      assert.strictEqual(offered._tag, 'Offered', 'the pairing still carries calls after twenty minutes of polling')
+      // The tab closed: nobody polls, and the server lets the abandoned pairing go.
+      yield* TestClock.adjust('5 minutes')
+      const abandoned = yield* Effect.flip(withSession(caller, kernel.invoke(pageCallOp, { pairing, tool: 'page.state' })))
+      assert.include(JSON.stringify(abandoned), 'revoked, expired or from an earlier kernel generation')
+    }).pipe(Effect.scoped),
+  )
 })
 
 describe('page reads', () => {

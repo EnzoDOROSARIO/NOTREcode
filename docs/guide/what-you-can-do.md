@@ -80,8 +80,8 @@ with its switches, operations and settings; [Commands](../reference/commands.md)
 
 ## Drive the open web UI
 
-1. A person pairs the tab: in the maocode page you mean, click **Pair WebMCP**. The strip shows a random pairing id that
-   lasts five minutes, dies with the tab, and is revoked from the same strip. Nothing pairs a tab without that click.
+1. A person pairs the tab: in the maocode page you mean, click **Pair WebMCP**. The strip copies a random pairing id that
+   lasts while the tab is open, dies with the tab, and is revoked from the same strip. Nothing pairs a tab without that click.
 2. `mao page tools --remote --pairing <id>` lists what that tab registered — its page actions (`page.layout.open`,
    `page.palette.open`, `page.state`, …) and the exposed operations.
 3. `mao page call page.state --remote --pairing <id>` reads that page,

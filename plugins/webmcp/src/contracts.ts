@@ -233,7 +233,7 @@ export const webmcpTab = defineOperation({
   id: 'webmcp.tab',
   kind: 'mutation',
   description:
-    'Manages a short-lived WebMCP pairing on the authenticated browser connection. Only that exact connection can listen, claim, finish or revoke its pairing. Runs only when the user pairs a browser tab.',
+    'Manages a WebMCP pairing on the authenticated browser connection; it lasts while the paired tab keeps polling and ends when revoked or abandoned. Only that exact connection can listen, claim, finish or revoke its pairing. Runs only when the user pairs a browser tab.',
   input: Schema.Union([
     Schema.TaggedStruct('Open', { origin: Schema.String.check(Schema.isMaxLength(512)) }),
     Schema.TaggedStruct('Close', { pairing: PairingId }),
@@ -242,7 +242,7 @@ export const webmcpTab = defineOperation({
     Schema.TaggedStruct('Finish', { pairing: PairingId, ticket: TicketId, result: TabResult }),
   ]),
   output: Schema.Union([
-    Schema.TaggedStruct('Opened', { pairing: PairingId, expiresAt: Schema.Number, participant: Schema.String }),
+    Schema.TaggedStruct('Opened', { pairing: PairingId, participant: Schema.String }),
     Schema.TaggedStruct('Offered', { ticket: TicketId }),
     Schema.TaggedStruct('Claimed', { dispatch: Dispatch }),
     Schema.TaggedStruct('Idle', {}),

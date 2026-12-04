@@ -3,7 +3,12 @@ import { toolsList } from '@maocode/mcp/contracts'
 import { Clock, Deferred, Effect, Schema } from 'effect'
 import { PageUnavailable, pageCallOp, pageReadTools, pageToolsOp, type TabDispatch, type TabResult, webmcpPage, webmcpTab, type Writable } from './contracts.ts'
 
-const ttlMillis = 5 * 60_000
+/**
+ * A paired tab polls at least every 12 s while it is open, and each poll renews its pairing (owner round 13): the
+ * pairing lasts as long as the tab, with no countdown. One nobody polled for this long was abandoned (the tab closed,
+ * the machine slept) and expires on the server.
+ */
+const abandonedMillis = 5 * 60_000
 const maxTabs = 32
 const unavailable = (message: string) =>
   new PageUnavailable({
@@ -77,7 +82,8 @@ interface Tab {
   readonly id: string
   readonly origin: string
   readonly generation: number
-  readonly expiresAt: number
+  /** Renewed by every request of the tab's own connection; past it the pairing was abandoned. */
+  expiresAt: number
   readonly session: CallerSessionShape
   readonly authority: Authority
   signal: Deferred.Deferred<void>
@@ -168,22 +174,22 @@ export const makePageChannel = () => {
         if (tabs.size >= maxTabs) return yield* unavailable('Too many paired tabs. Revoke one of the existing tab pairings or wait for it to expire.')
         const signal = yield* Deferred.make<void>()
         const id = crypto.randomUUID()
-        const expiresAt = now + ttlMillis
         tabs.set(id, {
           id,
           origin: input.origin,
-          expiresAt,
+          expiresAt: now + abandonedMillis,
           generation: generation.id,
           session: caller.session,
           authority: caller.authority,
           signal,
           pending: undefined,
         })
-        return { _tag: 'Opened', pairing: id, expiresAt, participant: caller.authority.participant.id }
+        return { _tag: 'Opened', pairing: id, participant: caller.authority.participant.id }
       }
       const tab = yield* lookup(input.pairing)
       if (tab.session.connection !== caller.session.connection || !sameAuthority(tab.authority, caller.authority))
         return yield* unavailable('That pairing belongs to a different browser connection or its credential changed.')
+      tab.expiresAt = (yield* Clock.currentTimeMillis) + abandonedMillis
       if (input._tag === 'Close') {
         tabs.delete(tab.id)
         yield* Deferred.succeed(tab.signal, undefined)

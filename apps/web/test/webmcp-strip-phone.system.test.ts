@@ -4,8 +4,9 @@ import { click, openSession, platform, seeAttached, seeVisible, webmcpBrowser, t
 import { pairedTools } from './paired-page.ts'
 
 /**
- * The paired strip as Chrome's "being controlled" bar, designed (owner round 11, r11-img9): a glyph, one sentence, who
- * paired, a countdown, Revoke as a quiet button and × to hide, and no raw pairing id on screen.
+ * The paired strip as Chrome's "being controlled" bar (owner rounds 11 and 13, r11-img9, r13-img5): one quiet line, "An
+ * agent can drive this page · who paired", Revoke as a quiet button and × to hide, no countdown (the pairing lasts while
+ * the tab is open) and no raw pairing id on screen.
  *
  * QA 2026-11-30 row 7 still holds on a phone: the strip is one row, the id is one copy away, and Hide folds the strip
  * into a chip that leaves the tab paired, with Revoke one press further behind it.
@@ -17,7 +18,7 @@ const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/u
 describe('webmcp: the paired strip', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'says an agent can drive the page, counts down, hides the id behind a copy, and revokes from a quiet button',
+      'says an agent can drive the page and who paired, with no countdown, hides the id behind a copy, and revokes from a quiet button',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Noted.'] }]), { browserArgs: webmcpBrowser })
@@ -26,15 +27,11 @@ describe('webmcp: the paired strip', () => {
           const bar = wide.locator('[data-webmcp-pairing]')
           yield* seeVisible(wide, '[data-webmcp-pairing] [data-webmcp-participant]')
           const words = yield* Effect.promise(() => bar.innerText())
-          assert.include(words, 'An agent can drive this page')
+          assert.match(words, /An agent can drive this page\s*· \S+/u, 'one line: the sentence, then who paired')
           const idBox = yield* Effect.promise(() => wide.locator('#webmcp-pairing-id').boundingBox())
           assert.isAtMost(idBox?.width ?? 0, 1, 'the pairing id is kept for screen readers and copies, not printed on the bar')
           assert.notMatch(words.replace(yield* Effect.promise(() => wide.locator('#webmcp-pairing-id').innerText()), ''), uuid)
-          yield* Effect.promise(() =>
-            wide.waitForFunction(() => /^\d:\d\d$/u.test(document.querySelector('[data-webmcp-countdown]')?.textContent ?? ''), undefined, { timeout: 5_000 }),
-          )
-          const left = yield* Effect.promise(() => wide.locator('[data-webmcp-countdown]').innerText())
-          assert.match(left, /^[0-5]:\d\d$/u, `the countdown reads the minutes left (${left})`)
+          assert.notMatch(words, /\d:\d\d/u, 'no countdown: the pairing lasts while this tab is open')
           const barHeight = (yield* Effect.promise(() => bar.boundingBox()))?.height ?? 0
           assert.isAtMost(barHeight, 40, `the bar is one quiet row on a desk (${barHeight}px)`)
           yield* paths.shoot(wide, 'chrome/webmcp-01-paired-desktop.png')

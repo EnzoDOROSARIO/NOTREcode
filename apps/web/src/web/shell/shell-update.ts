@@ -533,11 +533,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'WebMcpPairRequested':
         return step({ ...model, webmcpRequested: true, webmcpError: '', webmcpHidden: false, webmcpMenuOpen: false })
       case 'WebMcpPaired':
-        return step(
-          model.webmcpRequested
-            ? { ...model, webmcpPairing: { id: message.id, origin: message.origin, participant: message.participant, expiresAt: message.expiresAt } }
-            : model,
-        )
+        return step(model.webmcpRequested ? { ...model, webmcpPairing: { id: message.id, origin: message.origin, participant: message.participant } } : model)
       case 'WebMcpPairEnded':
         return step({ ...model, webmcpRequested: false, webmcpPairing: null, webmcpError: message.error, webmcpHidden: false, webmcpMenuOpen: false })
       case 'WebMcpHid':

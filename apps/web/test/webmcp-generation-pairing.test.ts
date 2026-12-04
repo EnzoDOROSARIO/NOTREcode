@@ -18,7 +18,7 @@ describe('a WebMCP pairing across a plugin generation', () => {
     ShellLayout.registerKinds(registry)
     return makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed(() => [])), dialogs: makeDialogHost() })
   }
-  const pairing = { id: 'first', origin: 'http://localhost', participant: 'person', expiresAt: 1 }
+  const pairing = { id: 'first', origin: 'http://localhost', participant: 'person' }
 
   it('ends when the plugins load again, so the next press pairs anew', () => {
     const update = shell()

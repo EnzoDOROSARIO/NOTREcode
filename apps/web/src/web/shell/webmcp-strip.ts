@@ -1,6 +1,6 @@
-import { Command, Subscription, UiSchema } from '@effect/ui'
+import { Command, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Clock, Effect, Schema, Stream } from 'effect'
+import { Effect, Schema } from 'effect'
 import { copyText } from '@maocode/web-plugin/clipboard'
 import { srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
@@ -11,13 +11,14 @@ import { buttonClasses } from '../ui/button-classes.ts'
  * The WebMCP pairing strip: a tab's binding, drawn above the layout and never as an overlay, so it cannot cover the
  * controls it protects. Its Message, Model and view live here (`webmcp-strip.ts`), a child of the shell root.
  *
- * Chrome's "is being controlled by automated test software" bar, designed (owner round 11, r11-img9): a glyph, one
- * sentence, who paired, a countdown to the pairing's end, Revoke as a quiet button and × to hide. The pairing id is no
- * longer printed: a copy control writes it, and a refused copy reveals it. Hidden, the strip folds into a chip that keeps
- * the countdown and holds Revoke behind one more press, so a mis-tap on a phone cannot end the pairing.
+ * Chrome's "is being controlled by automated test software" bar (owner rounds 11 and 13, r11-img9, r13-img5): one quiet
+ * line, "An agent can drive this page · who paired", Revoke as a quiet button and × to hide. No countdown: the pairing
+ * lasts while this tab is open (its polls renew it on the server). The pairing id is not printed: a copy control writes
+ * it, and a refused copy reveals it. Hidden, the strip folds into a chip that holds Revoke behind one more press, so a
+ * mis-tap on a phone cannot end the pairing.
  */
 
-const Pairing = Schema.Struct({ id: Schema.String, origin: Schema.String, participant: Schema.String, expiresAt: Schema.Number })
+const Pairing = Schema.Struct({ id: Schema.String, origin: Schema.String, participant: Schema.String })
 
 const WebMcpStripProps = Schema.Struct({
   /** The tab asked for a pairing, or holds one: the strip stays until it ends. */
@@ -37,8 +38,6 @@ const WebMcpStripModel = Schema.Struct({
   copied: Schema.Boolean,
   /** A copy the browser refused: the row prints the id instead of keeping a control that cannot work. */
   revealId: Schema.Boolean,
-  /** The clock the countdown reads, moved once a second while a pairing is shown. */
-  now: Schema.Number,
 })
 
 export const WebMcpStripMessage = UiSchema.TaggedEnum({
@@ -48,7 +47,6 @@ export const WebMcpStripMessage = UiSchema.TaggedEnum({
   CopyPressed: {},
   Copied: { copied: Schema.Boolean },
   EndPressed: {},
-  Ticked: { now: Schema.Number },
 })
 export type WebMcpStripMessage = typeof WebMcpStripMessage.Type
 
@@ -68,15 +66,6 @@ export type WebMcpStripEvents = typeof WebMcpStripEvents.Type
 const CopyId = Command.make('WebMcpStrip/CopyPairingId', { args: { id: Schema.String } }, ({ id }) =>
   copyText(id).pipe(Effect.map(copied => WebMcpStripMessage.Copied({ copied }))),
 )
-
-const ticks = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => WebMcpStripMessage.Ticked({ now }))))
-
-/** The time left as `m:ss`; the first frame, before the clock ticked, reads nothing rather than a wrong number. */
-const countdown = (pairing: typeof Pairing.Type, now: number) => {
-  if (now === 0) return ''
-  const seconds = Math.max(0, Math.ceil((pairing.expiresAt - now) / 1000))
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-}
 
 /** Lucide's bot (ISC): an agent driving the page. Here rather than in `icons.ts`, so the entry chunk does not carry it. */
 const botMask = css.class({
@@ -102,27 +91,14 @@ const styles = {
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: 'border',
-    backgroundColor: 'accent-subtle',
-    color: 'accent-ink',
+    backgroundColor: 'bg-raised',
+    color: 'fg-muted',
     fontSize: 'sm',
     phone: { minHeight: '44px', paddingInline: 1, gap: 0.5 },
   }),
   glyph: css.class({ display: 'inline-flex', flex: 'none' }),
-  sentence: css.class({ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 'medium' }),
-  who: css.class({ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg-muted' }),
-  /** The time left, in a quiet chip that keeps its width as the seconds change. */
-  timer: css.class({
-    flex: 'none',
-    paddingInline: 0.75,
-    paddingBlock: 0.25,
-    borderRadius: 'xs',
-    backgroundColor: 'bg-raised',
-    color: 'fg-muted',
-    fontFamily: 'mono',
-    fontSize: 'xs',
-    fontVariantNumeric: 'tabular-nums',
-    '&[data-ending="true"]': { color: 'warning-ink' },
-  }),
+  sentence: css.class({ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg' }),
+  who: css.class({ flex: '0 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   spacer: css.class({ flex: '1 1 auto' }),
   id: css.class({ fontFamily: 'mono', fontSize: 'xs', overflowWrap: 'anywhere', color: 'fg' }),
   menu: css.class({
@@ -167,19 +143,8 @@ const iconButton = (h: StripH, options: { readonly label: string; readonly icon:
 const textButton = (h: StripH, options: { readonly label: string; readonly name?: string; readonly onClick: WebMcpStripMessage }) =>
   h.button.attr('type', 'button').attr('aria-label', options.name).class(buttonClasses.ghostSm).on('click', options.onClick).children(options.label)
 
-const timerChip = (h: StripH, pairing: typeof Pairing.Type, now: number) => {
-  const left = countdown(pairing, now)
-  return h.span
-    .class(styles.timer)
-    .attr('data-webmcp-countdown', '')
-    .attr('data-ending', String(now !== 0 && pairing.expiresAt - now < 60_000))
-    .attr('data-tip', 'Time left before the pairing ends')
-    .attr('aria-label', left === '' ? 'Pairing time left' : `Pairing ends in ${left}`)
-    .children(left === '' ? '–:––' : left)
-}
-
 export const WebMcpStrip = WebMcpStripDef.make({
-  init: () => ({ copied: false, revealId: false, now: 0 }),
+  init: () => ({ copied: false, revealId: false }),
   update: {
     HidePressed: $ => $.emit(WebMcpStripEvents.Hid()),
     ChipPressed: $ => $.emit(WebMcpStripEvents.MenuToggled()),
@@ -187,9 +152,7 @@ export const WebMcpStrip = WebMcpStripDef.make({
     CopyPressed: $ => ($.props.pairing === null ? $ : $.run(CopyId.make({ id: $.props.pairing.id }))),
     Copied: ($, { copied }) => (copied ? $.evolve({ copied: true }) : $.evolve({ copied: false, revealId: true })),
     EndPressed: $ => $.emit(WebMcpStripEvents.Ended({ error: '' })),
-    Ticked: ($, { now }) => $.evolve({ now }),
   },
-  subscriptions: ({ props }) => [props.pairing === null ? false : Subscription.make('countdown', ticks)],
   view: (h, model) => {
     const props = h.props
     const pairing = props.pairing
@@ -209,7 +172,7 @@ export const WebMcpStrip = WebMcpStripDef.make({
               : { label: 'Dismiss', onClick: WebMcpStripMessage.EndPressed() },
           ),
         )
-    // Hidden: the chip keeps saying the tab is paired and counting down; its menu is where Revoke went.
+    // Hidden: the chip keeps saying the tab is paired; its menu is where Revoke went.
     if (props.hidden)
       return h.div
         .class(styles.stack)
@@ -217,17 +180,19 @@ export const WebMcpStrip = WebMcpStripDef.make({
         .attr('data-webmcp-hidden', 'true')
         .attr('aria-live', 'polite')
         .children(
-          h.div.class(styles.strip).children(
-            h.button
-              .attr('type', 'button')
-              .attr('aria-label', 'WebMCP paired')
-              .attr('aria-expanded', String(props.menuOpen))
-              .attr('data-webmcp-chip', '')
-              .attr('data-tip', 'An agent can drive this page')
-              .class(buttonClasses.ghostSm)
-              .on('click', WebMcpStripMessage.ChipPressed())
-              .children(glyph(h, 'bot'), timerChip(h, pairing, model.now)),
-          ),
+          h.div
+            .class(styles.strip)
+            .children(
+              h.button
+                .attr('type', 'button')
+                .attr('aria-label', 'WebMCP paired')
+                .attr('aria-expanded', String(props.menuOpen))
+                .attr('data-webmcp-chip', '')
+                .attr('data-tip', 'An agent can drive this page')
+                .class(buttonClasses.ghostSm)
+                .on('click', WebMcpStripMessage.ChipPressed())
+                .children(glyph(h, 'bot')),
+            ),
           props.menuOpen
             ? h.div
                 .class(styles.menu)
@@ -246,12 +211,11 @@ export const WebMcpStrip = WebMcpStripDef.make({
       .children(
         h.span.attr('data-tip', pairing.origin).class(styles.glyph).children(glyph(h, 'bot')),
         h.span.class(styles.sentence).children(model.revealId ? 'Copy the pairing id:' : props.phone ? 'Agent paired' : 'An agent can drive this page'),
-        props.phone || model.revealId ? null : h.span.class(styles.who).attr('data-webmcp-participant', '').children(`Paired for ${pairing.participant}`),
+        props.phone || model.revealId ? null : h.span.class(styles.who).attr('data-webmcp-participant', '').children(`· ${pairing.participant}`),
         h.code
           .attr('id', 'webmcp-pairing-id')
           .class(model.revealId ? styles.id : srOnly)
           .children(pairing.id),
-        timerChip(h, pairing, model.now),
         h.span.class(styles.spacer),
         iconButton(h, {
           label: model.copied ? 'Pairing id copied' : 'Copy pairing id',

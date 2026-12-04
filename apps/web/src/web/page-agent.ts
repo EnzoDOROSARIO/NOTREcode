@@ -2,7 +2,7 @@ import { toolsSurface } from '@maocode/mcp/contracts'
 import { type PageCall, WebMcpBridge } from '@maocode/webmcp/bridge'
 import { PageReads } from '@maocode/webmcp/reads'
 import { type PageTool, polyfillKey, type TabDispatch, type TabResult, webmcpPage, webmcpTab } from '@maocode/webmcp/contracts'
-import { Clock, Deferred, Duration, Effect, Queue, Schema, Stream } from 'effect'
+import { Deferred, Duration, Effect, Queue, Schema, Stream } from 'effect'
 import { KernelClient } from './kernel-client.ts'
 import type { ShellRegistry } from './shell/shell-layout.ts'
 import type { ShellMessage, ShellMessages, ShellModel } from './shell/shell-model.ts'
@@ -210,8 +210,7 @@ export const pageAgent = (options: {
         Effect.gen(function* () {
           if (!current()) return refusal('The browser session changed or the user revoked pairing.')
           const access = yield* client.invoke(webmcpPage, { origin })
-          if (!current() || !access.allowed || (yield* Clock.currentTimeMillis) >= opened.expiresAt)
-            return refusal('Pairing is no longer authorized. Pair the tab again.')
+          if (!current() || !access.allowed) return refusal('Pairing is no longer authorized. Pair the tab again.')
           if (dispatch._tag === 'Check') return access.operations ? { _tag: 'Checked' } : refusal('Kernel operations are off for this tab.')
           if (dispatch._tag === 'List') {
             const view = [...new Set(Object.values(options.model().panels.layout.panels).map(panel => panel.kind))]
@@ -248,13 +247,13 @@ export const pageAgent = (options: {
         const result = yield* run(claim.dispatch)
         yield* client.invoke(webmcpTab, { _tag: 'Finish', pairing, ticket: offer.ticket, result })
       })
-      const remaining = Math.max(0, opened.expiresAt - (yield* Clock.currentTimeMillis))
-      const untilExpired = poll.pipe(Effect.forever, Effect.timeout(Duration.millis(remaining)))
-      const work = Stream.fromEffect(untilExpired).pipe(Stream.drain)
+      // The polls are the pairing's heartbeat: each renews it on the server, so it lasts while this tab is open and ends
+      // when it is revoked, or the server drops it as abandoned (the poll then fails and the strip says so).
+      const work = Stream.fromEffect(Effect.forever(poll)).pipe(Stream.drain)
       /** The render clock: a Model change bumps the render revision whether a page action, a server push or a reply caused it. */
-      const watchRenders = Effect.forever(nextFrame().pipe(Effect.andThen(note), Effect.ignore)).pipe(Effect.timeout(Duration.millis(remaining)))
+      const watchRenders = Effect.forever(nextFrame().pipe(Effect.andThen(note), Effect.ignore))
       return Stream.concat(
-        Stream.make(options.messages.WebMcpPaired({ id: pairing, origin, participant: opened.participant, expiresAt: opened.expiresAt })),
+        Stream.make(options.messages.WebMcpPaired({ id: pairing, origin, participant: opened.participant })),
         Stream.merge(Stream.fromQueue(dispatched), Stream.merge(Stream.fromEffect(watchRenders).pipe(Stream.drain), work)),
       )
     }).pipe(
