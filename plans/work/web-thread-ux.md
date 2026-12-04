@@ -503,3 +503,7 @@ Answers: DECIDED the VCS graph resolves the repository from each thread's folder
 
 Resume here: integrate R13-A/B/C as they report; then start R13-D, R13-E and R13-G (briefs in `owner-ux-2026-12-02/briefs/`); R13-F last.
 
+## Owner round 14 (2026-12-04 ~15:20; `r14-brief.md`, r14-img1..9)
+
+DECIDED (owner): a real polish phase, planned in `web-polish-phase.md` so other models can execute it; Claude quota is nearly out, so executors may be DeepSeek 4.1 flash following the plan. Slices PP1-PP9 live there.
+
