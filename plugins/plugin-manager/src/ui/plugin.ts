@@ -698,8 +698,14 @@ export const PluginPanelNoDeps = PluginPanelDef.make({
 /** What the panel tells the shell: its tab's title, and the Settings section to open. */
 export const PluginPanelEvents = IslandEvents
 
+/**
+ * Built per panel (`local`): `LoadPlugin` reads the panel's `IslandParams`, and a provide shared per Env built it once, so
+ * a second plugin panel loaded the first one's plugin.
+ */
 export const PluginPanel = PluginPanelNoDeps.pipe(
-  Component.provide([LoadPlugin.layer, LoadShot.layer, LoadVersions.layer, RevertVersion.layer, AskRevertVersion.layer.pipe(Layer.provide(PageDialog.layer))]),
+  Component.provide([LoadPlugin.layer, LoadShot.layer, LoadVersions.layer, RevertVersion.layer, AskRevertVersion.layer.pipe(Layer.provide(PageDialog.layer))], {
+    local: true,
+  }),
 )
 
 export default { component: PluginPanel, events: PluginPanelEvents } satisfies IslandModule

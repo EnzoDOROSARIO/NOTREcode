@@ -217,6 +217,20 @@ describe('Settings > Plugins and the first-run screen', () => {
             yield* seeAttached(page, '#plugin-anatomy iframe[data-anatomy-mermaid]')
             yield* Effect.promise(() => page.frameLocator('#plugin-anatomy iframe').locator('svg').waitFor({ timeout: 0 }))
             yield* shoot('08-anatomy-diagram')
+            // A second plugin opens a second panel beside the first (two VS Code extension editors), from Settings again.
+            const panelOf = () => new URL(page.url()).searchParams.get('panel')
+            const first = panelOf()
+            yield* pressKey(page, 'g')
+            yield* pressKey(page, 's')
+            yield* Effect.promise(() => page.getByRole('dialog').waitFor())
+            yield* settingsTab(page, 'Plugins')
+            // Settings kept its place on the inbox sheet: back to the list first.
+            yield* click(page, 'button', 'Back to plugins')
+            yield* Effect.promise(() => page.locator('#plugin-list li[data-plugin="members"] button[aria-label$=" details"]').click())
+            yield* Effect.promise(() => page.locator('#plugin-open-panel').click())
+            yield* Effect.promise(() => page.keyboard.press('Escape'))
+            yield* seeAttached(page, '#plugin-panel[data-plugin="members"]')
+            assert.notStrictEqual(panelOf(), first, 'a panel of its own, not the inbox one retargeted')
 
             yield* Effect.promise(() => page.close())
           }
