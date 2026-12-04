@@ -80,8 +80,9 @@ describe('Settings › Config on Effect UI', () => {
       s.resolve(LoadConfig, loaded({ infos: [poll], values: [pollValue] }))
         // A group starts closed: its head is what a person presses first.
         .click(Locator.attr('id', 'config-group-x'))
+        // General names no count once read (DSH's General, owner round 13); the search results do.
         .expect(Locator.attr('id', 'config-count'))
-        .toHaveText('1 of 1 settings')
+        .toHaveAttribute('hidden', '')
         // Dogfood 2026-12-04 #4: a one-setting group read `1 settings`.
         .expect(Locator.attr('id', 'config-group-x-count'))
         .toHaveText('1 setting')
@@ -187,9 +188,6 @@ describe('Settings › Config on Effect UI', () => {
       const rows = Locator.inside(Locator.attr('id', 'config'), Locator.tag('li'))
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
       s.resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values }))
-        .expect(Locator.attr('id', 'config-count'))
-        // The count still says what the groups hold, closed or not.
-        .toHaveText('30 of 30 settings')
         // Closed, a group is its head: no row, so no control, nothing to paint.
         .expect(rows)
         .toHaveCount(0)
@@ -208,6 +206,8 @@ describe('Settings › Config on Effect UI', () => {
         .resolve(LoadConfig, ConfigMessage.Loaded({ plugins, settings: values }))
         .expect(rows)
         .toHaveCount(3)
+        .expect(Locator.attr('id', 'config-count'))
+        .toHaveText('3 of 30 settings')
     }),
   )
 

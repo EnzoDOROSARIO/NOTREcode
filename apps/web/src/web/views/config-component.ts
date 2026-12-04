@@ -15,7 +15,8 @@ import {
   SettingInfo,
 } from '@maocode/config/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
-import { inlineError, settingsNote, settingsPanel } from '../design/common.ts'
+import { iconMasks } from '@maocode/web-plugin/icons'
+import { classes, inlineError, settingsNote, settingsPanel } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
@@ -288,20 +289,6 @@ const styles = {
   groupHead: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, margin: 0 }),
   // The title and its count on one line; the description and the id below, as before.
   groupHeadRow: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 1 }),
-  groupToggle: css.class({
-    paddingBlock: 0.25,
-    paddingInline: 0,
-    borderWidth: 0,
-    backgroundColor: 'transparent',
-    color: 'fg',
-    font: 'inherit',
-    textAlign: 'left',
-    cursor: 'pointer',
-    minHeight: '32px',
-    _hover: { color: 'accent' },
-    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
-    phone: { minHeight: '44px' },
-  }),
   groupCount: css.class({ color: 'fg-muted', fontSize: 'sm' }),
   groupTitle: css.class({ margin: 0, fontSize: 'md', fontWeight: 'semibold' }),
   groupDescription: css.class({ margin: 0, color: 'fg-muted', fontSize: 'sm' }),
@@ -331,7 +318,102 @@ const styles = {
   deprecated: css.class({ color: 'warning-ink', fontSize: 'xs' }),
   portable: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   changes: css.class({ margin: 0, paddingLeft: 3, fontFamily: 'mono', fontSize: 'xs' }),
+  // DSH's General: a topic heading over its rows, the rows always shown.
+  topic: css.class({ display: 'flex', flexDirection: 'column', margin: 0 }),
+  topicTitle: css.class({ margin: 0, paddingTop: 2, paddingBottom: 0.5, fontSize: 'lg', fontWeight: 'semibold' }),
+  // DSH's Appearance: three cards, the chosen one with a strong border and a check.
+  modes: css.class({ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1.5, paddingBlock: 1.5, maxWidth: '520px' }),
+  mode: css.class({
+    position: 'relative',
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: '44px',
+    paddingBlock: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+    // The chosen card: a strong border doubled by an outline, so the cards never shift (DSH's selected appearance).
+    '&[aria-checked="true"]': { borderColor: 'fg', outlineWidth: '1px', outlineStyle: 'solid', outlineColor: 'fg' },
+  }),
+  modeIcon: css.class({ width: '20px', height: '20px', color: 'fg-muted' }),
+  modeCheck: css.class({ position: 'absolute', top: '6px', right: '6px', width: '14px', height: '14px', color: 'fg' }),
+  // A collapsible group: the whole head is the button, its chevron turning as it opens.
+  groupButton: css.class({
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: 1,
+    width: '100%',
+    minHeight: '44px',
+    paddingBlock: 1,
+    paddingInline: 1,
+    marginInline: -1,
+    borderWidth: 0,
+    borderRadius: 'md',
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    textAlign: 'left',
+    cursor: 'pointer',
+    boxSizing: 'content-box',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'accent' },
+  }),
+  groupChevron: css.class({
+    flex: 'none',
+    width: '16px',
+    height: '16px',
+    marginTop: 0.25,
+    color: 'fg-muted',
+    transitionProperty: 'transform',
+    transitionDuration: 'fast',
+    '[aria-expanded="true"] > &': { transform: 'rotate(90deg)' },
+  }),
+  groupText: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
 }
+
+/**
+ * Settings › General as DSH's General draws it: the web UI's own settings under topic headings, always open, each with
+ * a name a person reads. A `web.*` setting no topic names lands under More, so a new one is never dropped.
+ */
+const generalTopics: ReadonlyArray<{ readonly title: string; readonly keys: ReadonlyArray<{ readonly key: string; readonly label: string }> }> = [
+  {
+    title: 'Basics',
+    keys: [
+      { key: 'web.settingsOpensIn', label: 'Open Settings in' },
+      { key: 'web.busyEnter', label: 'Enter while a turn runs' },
+    ],
+  },
+  { title: 'Appearance', keys: [{ key: 'web.theme', label: 'Appearance' }] },
+  { title: 'Transcript', keys: [{ key: 'web.toolCalls', label: 'Finished turns' }] },
+  {
+    title: 'Layout',
+    keys: [
+      { key: 'web.regions', label: 'Page regions' },
+      { key: 'web.statusChips', label: 'Status bar chips' },
+    ],
+  },
+]
+const generalPlugin = 'web'
+
+const themeModes = [
+  { mode: 'light', label: 'Light', icon: iconMasks.sun },
+  { mode: 'dark', label: 'Dark', icon: iconMasks.moon },
+  { mode: 'system', label: 'System', icon: iconMasks.monitor },
+] as const
+
+const ThemeValue = Schema.Struct({ mode: Schema.String })
+const themeModeOf = (value: Schema.Json): string =>
+  Option.match(Schema.decodeUnknownOption(ThemeValue)(value), { onNone: () => 'system', onSome: theme => theme.mode })
 
 const show = (value: Schema.Json) => (typeof value === 'string' ? value : JSON.stringify(value))
 
@@ -378,7 +460,7 @@ const deprecationText = (deprecation: { readonly since: string; readonly removeA
 
 const ConfigDef = Html.component({ name: 'Config', props: ConfigProps, model: ConfigModel, message: ConfigMessage })
 
-const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, setting: EffectiveSetting) => {
+const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, setting: EffectiveSetting, label?: string) => {
   const shape = shapeFor(info)
   return h.li
     .key(info.key)
@@ -391,7 +473,11 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
     .children(
       h.div.class(styles.text).children(
         // A person reads the setting's name; its key stays in the tooltip and in the search.
-        h.label.class(styles.label).attr('for', fieldId(info.key)).attr('title', info.key).children(SettingsGroups.labelOf(info.key)),
+        h.label
+          .class(styles.label)
+          .attr('for', fieldId(info.key))
+          .attr('title', info.key)
+          .children(label ?? SettingsGroups.labelOf(info.key)),
         info.description === '' ? [] : h.span.class(styles.description).children(info.description),
         info.deprecated === undefined
           ? []
@@ -499,6 +585,106 @@ const portableView = ConfigDef.fragment((h, model: ConfigModel) =>
   ),
 )
 
+/** General's Appearance: Light, Dark and System as cards (a radio group), then the built-in theme as a row. */
+const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, setting: EffectiveSetting) => {
+  const root = model.pending[info.key] ?? setting.value
+  const chosen = themeModeOf(root)
+  const shape = shapeFor(info)
+  const nameShape = shape.kind === 'object' ? shape.fields.find(field => field.name === 'name')?.shape : undefined
+  return h.li
+    .key(info.key)
+    .class(styles.topic)
+    .attr('data-key', info.key)
+    .attr('data-modified', String(setting.modified))
+    .children(
+      h.div
+        .class(styles.modes)
+        .attr('role', 'radiogroup')
+        .attr('aria-label', 'Appearance')
+        .attr('id', fieldId(info.key, ['mode']))
+        .children(
+          themeModes.map(entry =>
+            h.button
+              .key(entry.mode)
+              .attr('type', 'button')
+              .attr('role', 'radio')
+              .attr('aria-checked', String(chosen === entry.mode))
+              .attr('data-theme-mode', entry.mode)
+              .class(styles.mode)
+              .on('click', () => ConfigMessage.SetAt({ key: info.key, path: ['mode'], value: entry.mode }))
+              .children(
+                h.span.class(classes(entry.icon, styles.modeIcon)).attr('aria-hidden', 'true'),
+                entry.label,
+                chosen === entry.mode ? h.span.class(classes(iconMasks.check, styles.modeCheck)).attr('aria-hidden', 'true') : [],
+              ),
+          ),
+        ),
+      nameShape === undefined
+        ? []
+        : h.div.class(styles.row).children(
+            h.div.class(styles.text).children(
+              h.label
+                .class(styles.label)
+                .attr('for', fieldId(info.key, ['name']))
+                .children('Theme'),
+            ),
+            h.div.class(styles.control).children(
+              shapeControl({
+                h,
+                shape: nameShape,
+                root,
+                path: ['name'],
+                key: info.key,
+                label: `${info.key} name`,
+                invalid: model.errors[info.key] !== undefined,
+                idOf: path => fieldId(info.key, path),
+                draftOf: path => model.drafts[draftKey(info.key, path)],
+                events: {
+                  edited: (path, text) => ConfigMessage.EditedAt({ key: info.key, path, text }),
+                  committed: (path, text) => ConfigMessage.CommittedAt({ key: info.key, path, text }),
+                  set: (path, value) => ConfigMessage.SetAt({ key: info.key, path, value }),
+                  unset: path => ConfigMessage.UnsetAt({ key: info.key, path }),
+                },
+              }),
+            ),
+          ),
+      model.errors[info.key] === undefined
+        ? []
+        : h.span
+            .class(inlineError)
+            .attr('role', 'alert')
+            .children(model.errors[info.key] ?? ''),
+    )
+})
+
+/** General's topics: the web UI's settings under DSH's headings, every row shown. */
+const generalView = ConfigDef.fragment((h, model: ConfigModel, byKey: ReadonlyMap<string, SettingInfo>) => {
+  const settingOf = new Map(model.settings.map(setting => [setting.key, setting] as const))
+  const named = new Set(generalTopics.flatMap(topic => topic.keys.map(entry => entry.key)))
+  const more = model.settings
+    .filter(setting => setting.plugin === generalPlugin && !named.has(setting.key))
+    .map(setting => ({ key: setting.key, label: SettingsGroups.labelOf(setting.key) }))
+  const topics = more.length === 0 ? generalTopics : [...generalTopics, { title: 'More', keys: more }]
+  return topics.flatMap(topic => {
+    const rows = topic.keys.flatMap(entry => {
+      const info = byKey.get(entry.key)
+      const setting = settingOf.get(entry.key)
+      if (info === undefined || setting === undefined) return []
+      return [entry.key === 'web.theme' ? appearanceView(h, model, info, setting) : rowView(h, model, info, setting, entry.label)]
+    })
+    if (rows.length === 0) return []
+    const id = `general-${topic.title.toLowerCase()}`
+    return [
+      h.section
+        .key(id)
+        .class(styles.topic)
+        .attr('data-general-topic', topic.title)
+        .attr('aria-labelledby', id)
+        .children(h.h3.class(styles.topicTitle).attr('id', id).children(topic.title), h.ul.class(styles.list).children(rows)),
+    ]
+  })
+})
+
 export const ConfigNoDeps = ConfigDef.make({
   init: $ =>
     $.set({
@@ -595,6 +781,8 @@ export const ConfigNoDeps = ConfigDef.make({
           model.error === '' ? [] : h.p.attr('id', 'config-error').class(inlineError).attr('role', 'alert').children(model.error),
         )
     const searching = props.query !== '' || props.modifiedOnly
+    // General opens on the web UI's own settings; every plugin's follow under one heading, each group folded.
+    const grouped = searching ? groups : groups.filter(group => group.plugin.id !== generalPlugin)
     return h.section
       .attr('id', 'config')
       .class(settingsPanel)
@@ -604,40 +792,49 @@ export const ConfigNoDeps = ConfigDef.make({
           .class(settingsNote)
           .attr('aria-live', 'polite')
           .attr('aria-busy', String(model.settings.length === 0 && model.error === ''))
-          .children(model.settings.length === 0 ? 'Reading settings…' : `${visible.length} of ${model.settings.length} settings`),
+          // General names no count once read (DSH's General); the search results say how many matched.
+          .attr('hidden', model.settings.length > 0 && !searching ? '' : undefined)
+          .children(model.settings.length === 0 ? 'Reading settings…' : searching ? `${visible.length} of ${model.settings.length} settings` : ''),
+        searching ? [] : generalView(h, model, byKey),
+        searching || grouped.length === 0 ? [] : h.h3.class(styles.topicTitle).attr('id', 'config-every').children('Plugins and runtime'),
         model.notice === ''
           ? h.p.attr('id', 'config-notice')
           : h.p.attr('id', 'config-notice').class(settingsNote).attr('role', 'status').children(model.notice),
-        groups.map(group => {
+        grouped.map(group => {
           // A group draws its rows once somebody opens it, or while a search or the Modified switch asks for what matches.
           const open = searching || model.expanded.includes(group.plugin.id)
+          const head = h.div.class(styles.groupText).children(
+            h.div.class(styles.groupHeadRow).children(
+              h.span
+                .class(styles.groupTitle)
+                .attr('id', `config-group-${group.plugin.id}-title`)
+                .children(group.plugin.title ?? group.plugin.id),
+              h.span
+                .class(styles.groupCount)
+                .attr('id', `config-group-${group.plugin.id}-count`)
+                .children(`${group.rows.length} ${group.rows.length === 1 ? 'setting' : 'settings'}`),
+            ),
+            group.plugin.description === '' ? [] : h.span.class(styles.groupDescription).children(group.plugin.description),
+          )
           return h.section
+            .key(group.plugin.id)
             .class(styles.group)
             .attr('data-plugin', group.plugin.id)
             .children(
-              h.div.class(styles.groupHead).children(
-                h.div.class(styles.groupHeadRow).children(
-                  h.h3
-                    .class(styles.groupTitle)
-                    .attr('id', `config-group-${group.plugin.id}-title`)
-                    .children(
-                      h.button
-                        .attr('type', 'button')
-                        .attr('id', `config-group-${group.plugin.id}`)
-                        .attr('aria-expanded', String(open))
-                        // The press shows the rows, so the count beside the title is part of what it is called.
-                        .attr('aria-labelledby', `config-group-${group.plugin.id}-title config-group-${group.plugin.id}-count`)
-                        .class(styles.groupToggle)
-                        .on('click', () => ConfigMessage.ToggledGroup({ plugin: group.plugin.id }))
-                        .children(group.plugin.title ?? group.plugin.id),
-                    ),
-                  h.span
-                    .class(styles.groupCount)
-                    .attr('id', `config-group-${group.plugin.id}-count`)
-                    .children(`${group.rows.length} ${group.rows.length === 1 ? 'setting' : 'settings'}`),
-                ),
-                group.plugin.description === '' ? [] : h.p.class(styles.groupDescription).children(group.plugin.description),
-              ),
+              // A search shows every match open, so there is nothing to fold; otherwise the whole head is the toggle.
+              searching
+                ? h.h3.class(styles.groupHead).children(head)
+                : h.h3.class(styles.groupHead).children(
+                    h.button
+                      .attr('type', 'button')
+                      .attr('id', `config-group-${group.plugin.id}`)
+                      .attr('aria-expanded', String(open))
+                      // The press shows the rows, so the count beside the title is part of what it is called.
+                      .attr('aria-labelledby', `config-group-${group.plugin.id}-title config-group-${group.plugin.id}-count`)
+                      .class(styles.groupButton)
+                      .on('click', () => ConfigMessage.ToggledGroup({ plugin: group.plugin.id }))
+                      .children(h.span.class(classes(iconMasks.chevron, styles.groupChevron)).attr('aria-hidden', 'true'), head),
+                  ),
               open ? rows(group) : [],
             )
         }),
@@ -647,6 +844,7 @@ export const ConfigNoDeps = ConfigDef.make({
               .class(settingsNote)
               .children(props.modifiedOnly && props.query.trim() === '' ? 'Nothing differs from the defaults.' : 'No setting matches.')
           : [],
+        searching ? [] : h.h3.class(styles.topicTitle).children('Export and import'),
         searching ? [] : portableView(h, model),
         model.error === '' ? h.p.attr('id', 'config-error') : h.p.attr('id', 'config-error').class(inlineError).attr('role', 'alert').children(model.error),
       )

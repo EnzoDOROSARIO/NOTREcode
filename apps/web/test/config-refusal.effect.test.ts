@@ -103,10 +103,8 @@ describe('Settings › General: plugin titles and a refusal in the field', () =>
       assert.strictEqual(runs?.title, 'Runs')
 
       const s = yield* HtmlScene.make(ConfigNoDeps, { plugin: '', query: '', modifiedOnly: false })
-      s.resolve(LoadConfig, loaded(data))
-        .expect(Locator.inside(Locator.attr('data-plugin', 'runs'), Locator.tag('h3')))
-        .toHaveText('Runs')
-      const heading = Locator.textOf(s.get(Locator.inside(Locator.attr('data-plugin', 'runs'), Locator.tag('h3'))))
+      s.resolve(LoadConfig, loaded(data)).expect(Locator.attr('id', 'config-group-runs-title')).toHaveText('Runs')
+      const heading = Locator.textOf(s.get(Locator.attr('id', 'config-group-runs-title')))
       assert.notStrictEqual(heading, 'runs', 'a heading is not the raw plugin id')
       assert.include(Locator.textOf(s.get(Locator.attr('data-plugin', 'runs'))), runs?.description ?? '<no description>')
     }),
