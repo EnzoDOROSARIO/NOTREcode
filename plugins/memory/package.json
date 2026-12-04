@@ -9,17 +9,23 @@
     "./contracts": "./src/contracts.ts",
     "./redaction": "./src/redaction.ts",
     "./cli/memory": "./src/cli/memory.ts",
-    "./tui/memory": "./src/tui/memory.ts"
+    "./tui/memory": "./src/tui/memory.ts",
+    "./ui/memory": "./src/ui/memory.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@maocode/kernel-test": "workspace:*"
+    "@maocode/kernel-test": "workspace:*",
+    "happy-dom": "catalog:"
   },
   "maocode": {
     "id": "memory",

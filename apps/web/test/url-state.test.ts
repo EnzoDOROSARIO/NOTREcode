@@ -73,11 +73,6 @@ describe('the typed URL state', () => {
         q: 'release notes',
       },
     )
-    assert.deepStrictEqual(PageUrl.decode('?sessionQ=pnpm&session=claude%3Aabc'), {
-      ...PageUrl.initial,
-      sessionQ: 'pnpm',
-      session: 'claude:abc',
-    })
     assert.deepStrictEqual(PageUrl.decode('?sort=oldest&filter=archived&usageBy=account&usageRange=30d'), {
       ...PageUrl.initial,
       sort: 'oldest',

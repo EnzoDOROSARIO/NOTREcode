@@ -164,17 +164,6 @@ describe('command palette rows', () => {
         'action:settings.tab',
         'action:island.health',
         'action:island.backup',
-        'action:island.members',
-        'action:island.skills',
-        'action:island.memory',
-        'action:island.session',
-        'action:island.instructions',
-        'action:island.models',
-        'action:island.mcp-servers',
-        'action:island.sessions',
-        'action:island.past-sessions',
-        'action:island.triggers',
-        'action:island.improve',
         // Its description names a place panels open, so the query's subsequence match reaches it too.
         'action:island.side-chat',
       ],
@@ -189,6 +178,27 @@ describe('command palette rows', () => {
       ['action:island.memory'],
     )
     assert.deepStrictEqual(rowsOf({ query: 'dark', hits: [], context }).map(row => row.key)[0], 'action:theme.choose:dark')
+  })
+
+  it('finds a plugin’s own Settings section by name while its plugin is on, never at rest', () => {
+    const remove = pageRegistry.registerSettingsSection({ plugin: 'members', id: 'members', title: 'Members', group: 'harness', keywords: 'roles invite' })
+    try {
+      assert.deepStrictEqual(
+        rowsOf({ query: 'members', hits: [], context }).map(row => [row.key, row.label, row.action]),
+        [['action:settings.section:plugin:members', 'Settings: Members', { _tag: 'Page', name: 'settings.section', input: { section: 'plugin:members' } }]],
+      )
+      assert.notInclude(
+        rowsOf({ query: '', hits: [], context }).map(row => row.key),
+        'action:settings.section:plugin:members',
+      )
+      const off = { ...context, pluginsLoaded: true, enabledPlugins: ['threads'] }
+      assert.deepStrictEqual(
+        rowsOf({ query: 'members', hits: [], context: off }).map(row => row.key),
+        [],
+      )
+    } finally {
+      remove()
+    }
   })
 
   it('lists threads from threads.search only while there is a query', () => {

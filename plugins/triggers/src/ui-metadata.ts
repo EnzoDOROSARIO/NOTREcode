@@ -26,3 +26,18 @@ export const remindCommand = {
     { label: 'Remind me tomorrow', keywords: 'wake reminder timer later day', input: { after: '1d' }, onQuery: true },
   ],
 } satisfies UiContribution
+
+/** Settings › Triggers: every trigger this installation has, not one thread's, with each one's history. Listed while triggers is on. */
+export const triggersSettingsSection = {
+  _tag: 'SettingsSection',
+  plugin: 'triggers',
+  id: 'triggers',
+  title: 'Triggers',
+  group: 'harness',
+  category: 'advanced',
+  icon: 'clock',
+  keywords: 'triggers schedules cron events wake history',
+  description: 'Schedules and events that start work.',
+  rank: 11,
+  source: { _tag: 'Island', module: '@maocode/triggers/ui/triggers' },
+} satisfies UiContribution

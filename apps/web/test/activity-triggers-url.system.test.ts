@@ -193,25 +193,25 @@ describe('the activity and trigger choices live in the address bar', () => {
             yield* seeFirst(page, '#triggers-panel', 30_000)
             yield* Effect.promise(() => page.locator(`[data-trigger-history="${created.id}"]`).click())
             yield* seeFirst(page, `[data-history="${created.id}"]`)
-            assert.strictEqual(yield* param(page, 'trigger'), created.id, `the open trigger is in the address bar (${viewport.name})`)
+            assert.strictEqual(yield* param(page, 'p.triggers.trigger'), created.id, `the open trigger is in the address bar (${viewport.name})`)
 
             // A reload boots on the trigger the address bar names, and reads its history again. A wide screen keeps the
             // section drawn, so its rows are there at once; a phone's Settings comes back to its list with that section
             // selected, and the history is what the next tap opens — the same rows either way, from the URL.
             yield* Effect.promise(() => page.reload())
             yield* seeAttached(page, '#connection[data-status="connected"]')
-            yield* seeAttribute(page, '[data-settings-section][aria-selected="true"]', 'data-settings-section', 'island:triggers')
+            yield* seeAttribute(page, '[data-settings-section][aria-selected="true"]', 'data-settings-section', 'plugin:triggers')
             if (viewport.width >= 768) yield* seeFirst(page, `[data-history="${created.id}"] [data-fire-list]`, 30_000)
             yield* settingsTab(page, 'Triggers')
             yield* seeFirst(page, `[data-history="${created.id}"] [data-fire-list]`, 30_000)
 
             // Back and Forward are the address bar's trigger: Forward names none, and the history closes.
-            yield* pushSearch(page, { trigger: null })
+            yield* pushSearch(page, { 'p.triggers.trigger': null })
             yield* Effect.promise(() => page.goBack())
             yield* seeAttached(page, `[data-history="${created.id}"]`)
             yield* Effect.promise(() => page.goForward())
             yield* seeGone(page, `[data-history="${created.id}"]`)
-            assert.isNull(yield* param(page, 'trigger'), `Forward names no trigger (${viewport.name})`)
+            assert.isNull(yield* param(page, 'p.triggers.trigger'), `Forward names no trigger (${viewport.name})`)
           }
           assert.deepStrictEqual(pageErrors, [], 'the page reported no error')
         }),

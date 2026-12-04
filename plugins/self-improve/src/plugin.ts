@@ -1,3 +1,5 @@
+import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { improveSettingsSection } from './ui-metadata.ts'
 import {
   type ApprovalRequired,
   contribute,
@@ -809,6 +811,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
       return [
         whenLoaded(exposures),
         ...collectorContributions,
+        contributeUi({ plugin: 'self-improve', entries: [improveSettingsSection] }),
         contribute(improveRecord).impl({
           name: 'sqlite',
           strength: 'default',

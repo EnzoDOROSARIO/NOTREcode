@@ -22,20 +22,8 @@ const loaders = {
   'approval-mode': () => import('../views/islands/approval-mode-component.ts'),
   review: () => import('../views/islands/review-component.ts'),
   portals: () => import('../views/islands/portals-component.ts').then(module => ({ component: module.Portals, events: module.PortalsEvents })),
-  members: () => import('../views/islands/members-component.ts').then(module => ({ component: module.Members, events: module.MembersEvents })),
   team: () => import('../views/islands/team-component.ts').then(module => ({ component: module.Team, events: module.TeamEvents })),
-  skills: () => import('../views/islands/skills-component.ts').then(module => ({ component: module.Skills, events: module.SkillsEvents })),
-  memory: () => import('../views/islands/memory-component.ts').then(module => ({ component: module.Memory, events: module.MemoryEvents })),
-  instructions: () =>
-    import('../views/islands/instructions-component.ts').then(module => ({ component: module.Instructions, events: module.InstructionsEvents })),
-  'past-sessions': () =>
-    import('../views/islands/past-sessions-component.ts').then(module => ({ component: module.PastSessions, events: module.PastSessionsEvents })),
-  models: () => import('../views/islands/models-component.ts'),
-  'mcp-servers': () => import('../views/islands/mcp-servers-component.ts'),
-  triggers: () => import('../views/islands/triggers-component.ts').then(module => ({ component: module.Triggers, events: module.TriggersEvents })),
-  improve: () => import('../views/islands/improve-component.ts').then(module => ({ component: module.Improve, events: module.ImproveEvents })),
   discover: () => import('../views/discover-component.ts'),
-  session: () => import('../views/islands/session.ts'),
 } as const satisfies Readonly<Record<string, IslandLoad>>
 
 /** The island ids this table can load: the registry's `id` values (`effect-ui/islands.ts`). */

@@ -118,20 +118,11 @@ describe('islands registry', () => {
     checkpoints: 'checkpoints',
     review: 'reviews',
     portals: 'portals',
-    members: 'members',
     team: 'team',
-    skills: 'skills',
-    memory: 'memory',
-    instructions: 'instructions',
-    models: 'models',
-    'mcp-servers': 'mcp',
-    'past-sessions': 'sessions',
-    triggers: 'triggers',
-    improve: 'self-improve',
   } satisfies Record<string, string>
 
   /** The views the core answers whatever is installed: their row and their action never wait on a plugin's switch. */
-  const coreViews: ReadonlyArray<string> = ['health', 'backup', 'approval-mode', 'session', 'sessions', 'discover']
+  const coreViews: ReadonlyArray<string> = ['health', 'backup', 'approval-mode', 'discover']
 
   it('names the plugin behind each view, and none for a view the core always answers', () => {
     assert.deepStrictEqual(

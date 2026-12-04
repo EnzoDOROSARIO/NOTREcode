@@ -1,6 +1,8 @@
 import { contribute, CurrentInvocation, definePlugin, Kernel, KernelHandle, type KernelShape, withInvocation } from '@maocode/kernel'
 import { redactText } from '@maocode/memory/redaction'
 import { migrate } from '@maocode/storage'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { pastSessionsSettingsSection } from './ui-metadata.ts'
 import {
   type Message,
   messagesList,
@@ -478,6 +480,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
         }).pipe(Effect.withSpan('sessions import recent', { attributes: { limit: input.limit ?? 3 } }))
 
       return [
+        contributeUi({ plugin: 'sessions', entries: [pastSessionsSettingsSection] }),
         contribute(sessionsSources).impl({
           name: 'sqlite',
           strength: 'default',

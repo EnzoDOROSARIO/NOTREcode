@@ -170,7 +170,21 @@ const copyDebtOf = (files: ReadonlyArray<{ readonly path: string; readonly text:
  * added by the next batch is counted from its first label with no edit here — and a module that is renamed or deleted
  * leaves a baseline row that no longer names a surface, which fails.
  */
-const copyRoots: ReadonlyArray<string> = ['src/web/views', 'src/web/shell']
+const copyRoots: ReadonlyArray<string> = [
+  'src/web/views',
+  'src/web/shell',
+  // The page's own views, moved into the plugins they show (`plans/work/web-ui-ownership-audit.md` B1): still panes.
+  '../../plugins/instructions/src/ui',
+  '../../plugins/mcp/src/ui',
+  '../../plugins/members/src/ui',
+  '../../plugins/memory/src/ui',
+  '../../plugins/models/src/ui',
+  '../../plugins/self-improve/src/ui',
+  '../../plugins/sessions/src/ui',
+  '../../plugins/skills/src/ui',
+  '../../plugins/triggers/src/ui',
+  '../../plugins/web-app/src/ui',
+]
 
 /** A generated module is not written by a person, so it carries no copy to fix. */
 const generated = '.gen.ts'
@@ -186,7 +200,7 @@ const copyBaseline = {
   'src/web/views/setting-controls.ts': { ...noDebt(), 'all-caps': 1 },
   'src/web/views/islands/portals-component.ts': { ...noDebt(), 'raw-error': 4 },
   // `Extend by ${String(days)} days` is a count in the button's words, not a caught error: the guard reads the `String(` tell.
-  'src/web/views/islands/session.ts': { ...noDebt(), 'raw-error': 1 },
+  '../../plugins/web-app/src/ui/sign-out-timer.ts': { ...noDebt(), 'raw-error': 1 },
   'src/web/views/thread-holds-component.ts': { ...noDebt(), 'raw-error': 1 },
 } satisfies Record<string, ReturnType<typeof noDebt>>
 

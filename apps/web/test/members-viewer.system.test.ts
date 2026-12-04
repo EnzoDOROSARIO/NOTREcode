@@ -9,7 +9,7 @@ import { servedBundle } from './served-app.ts'
 /**
  * Two proofs on the real app (plans/17 MB1 and NF3).
  *
- * MB1: the Members section is a Settings island (`views/islands/members-component.ts`). With membership off it draws the
+ * MB1: the Members section is the members plugin’s Settings section (`plugins/members/src/ui/members.ts`). With membership off it draws the
  * empty state that creates the first organization; then one participant is added, their role changed, an invitation
  * minted and the member removed, at 1280 and 390 px with the phone's controls measured at the 44 px touch target.
  * `MAOCODE_SCREENSHOTS=1` writes `apps/web/artifacts/members-{desktop,phone}-0{1-empty,2-roster,3-invited}.png`.

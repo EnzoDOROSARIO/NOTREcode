@@ -1,4 +1,5 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { mcpServersSettingsSection } from './ui-metadata.ts'
 import { type AnyOperation, contribute, type Contribution, contributeEach, CurrentInvocation, Kernel, type Plugin, Verdict } from '@maocode/kernel'
 import { ApprovalMode, ApprovalModes } from '@maocode/runtime-contracts/approvals'
 import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
@@ -377,11 +378,12 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
             description: 'View and control configured MCP servers.',
             icon: 'plug',
             section: 'mcp',
-            run: { _tag: 'Page', command: 'page.panel.open', input: { kind: 'mcp-servers' } },
+            run: { _tag: 'Page', command: 'page.settings.section', input: { section: `plugin:${mcpServersSettingsSection.id}` } },
           },
+          mcpServersSettingsSection,
         ],
       })
-      // DSH's `/mcp-servers` in the composer's menus opens the servers' panel.
+      // DSH's `/mcp-servers` in the composer's menus opens the servers' Settings section.
       return options.callerWrites === 'guards' ? [...contributions, serversCommand] : [...contributions, callerWritesAsk(standing), serversCommand]
     }),
   }

@@ -3,8 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { Story } from '@effect/ui/testing'
 import type { SkillDetail, SkillSummary } from '@maocode/skills/contracts'
 import { Effect } from 'effect'
-import { LoadNotes, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '../src/web/views/islands/memory-component.ts'
-import { LoadDetail, LoadSkills, SkillsMessage, SkillsNoDeps } from '../src/web/views/islands/skills-component.ts'
+import { LoadNotes, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '@maocode/memory/ui/memory'
+import { LoadDetail, LoadSkills, SkillsMessage, SkillsNoDeps } from '@maocode/skills/ui/skills'
 
 /**
  * The Memory and Skills sections keep nothing shareable to themselves: the search over the notes and the skill whose
@@ -40,7 +40,7 @@ const detail = (name: string): SkillDetail => ({
 describe('Memory and Skills keep their search and their open item in the address bar', () => {
   it.effect('the memory search a reload opens, the write a keystroke makes, and Back over it', () =>
     Effect.gen(function* () {
-      at('?memoryQ=release+notes')
+      at('?p.memory.q=release+notes')
       const panel = yield* Story.make(MemoryNoDeps, {})
       panel
         .resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
@@ -51,7 +51,7 @@ describe('Memory and Skills keep their search and their open item in the address
 
       // Typing is the address bar's: it carries the letters a reload opens, before the search runs.
       panel.send(MemoryMessage.TypedQuery({ value: 'build notes' }))
-      assert.include(search(), 'memoryQ=build+notes')
+      assert.include(search(), 'p.memory.q=build+notes')
 
       // Back: the address bar names no search again, and the island draws the newest notes.
       at('')
@@ -63,7 +63,7 @@ describe('Memory and Skills keep their search and their open item in the address
 
   it.effect('the skill whose instructions a reload opens', () =>
     Effect.gen(function* () {
-      at('?skill=tdd')
+      at('?p.skills.skill=tdd')
       const panel = yield* Story.make(SkillsNoDeps, {})
       panel
         .resolve(LoadSkills, SkillsMessage.Loaded({ skills: [skill('tdd'), skill('repo-map', 'project')] }))
@@ -81,7 +81,7 @@ describe('Memory and Skills keep their search and their open item in the address
       panel.resolve(LoadSkills, SkillsMessage.Loaded({ skills: [skill('tdd')] }))
       panel.send(SkillsMessage.ClickedShow({ name: 'tdd' })).expectExact(LoadDetail.make({ name: 'tdd' }))
       panel.resolve(LoadDetail, SkillsMessage.LoadedDetail({ detail: detail('tdd') }))
-      assert.include(search(), 'skill=tdd', 'Show puts the open skill in the address bar')
+      assert.include(search(), 'p.skills.skill=tdd', 'Show puts the open skill in the address bar')
       assert.strictEqual(panel.model.detail?.name, 'tdd')
 
       // Back: the address bar names no skill, and the instructions go with it.
@@ -90,7 +90,7 @@ describe('Memory and Skills keep their search and their open item in the address
       assert.strictEqual(panel.model.detail, null)
 
       // Forward: the skill again, read again from `skills.get`.
-      at('?skill=tdd')
+      at('?p.skills.skill=tdd')
       panel.send(SkillsMessage.OpenedByUrl({ query: '', name: 'tdd' })).expectExact(LoadDetail.make({ name: 'tdd' }))
       panel.resolve(LoadDetail, SkillsMessage.LoadedDetail({ detail: detail('tdd') }))
       assert.strictEqual(panel.model.detail?.name, 'tdd')
@@ -99,7 +99,7 @@ describe('Memory and Skills keep their search and their open item in the address
 
   it.effect('a second panel keeps its own search, its own answer and its own drafts', () =>
     Effect.gen(function* () {
-      at('?memoryQ=release+notes')
+      at('?p.memory.q=release+notes')
       const first = yield* Story.make(MemoryNoDeps, {})
       first.resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] })).resolve(SearchNotes, MemoryMessage.Searched({ query: 'release notes', hits: [] }))
       const second = yield* Story.make(MemoryNoDeps, {})
@@ -107,7 +107,7 @@ describe('Memory and Skills keep their search and their open item in the address
       assert.strictEqual(second.model.query, 'release notes', 'both panels open on the search the link names')
 
       second.send(MemoryMessage.TypedQuery({ value: 'build notes' }))
-      assert.include(search(), 'memoryQ=build+notes')
+      assert.include(search(), 'p.memory.q=build+notes')
       assert.strictEqual(first.model.query, 'release notes', "one panel's keystroke never rewrites the other's search")
 
       // The drafts are each panel's: the note one is writing is not the note the other is writing.

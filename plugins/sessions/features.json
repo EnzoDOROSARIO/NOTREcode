@@ -36,12 +36,12 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/past-sessions.effect.test.ts",
+          "file": "plugins/sessions/test/past-sessions-ui.effect.test.ts",
           "test": "scene: a search lists the sessions it matched, with their source, title and snippet"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/past-sessions.effect.test.ts",
+          "file": "plugins/sessions/test/past-sessions-ui.effect.test.ts",
           "test": "scene: opening a session shows its messages, and only that session"
         },
         { "kind": "cli", "recording": "apps/cli/artifacts/sessions-sources.txt" },
@@ -78,7 +78,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/past-sessions.effect.test.ts",
+          "file": "plugins/sessions/test/past-sessions-ui.effect.test.ts",
           "test": "scene: importing one session asks first, then names the thread it made"
         },
         { "kind": "cli", "recording": "apps/cli/artifacts/sessions-import.txt" },

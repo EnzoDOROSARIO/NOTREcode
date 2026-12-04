@@ -248,7 +248,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/session.effect.test.ts",
+          "file": "plugins/web-app/test/sign-out-timer-ui.effect.test.ts",
           "test": "scene: the section says when this browser signs out, and a button extends it by a day"
         },
         {
@@ -281,7 +281,7 @@
         },
         {
           "kind": "scene",
-          "file": "apps/web/test/triggers.effect.test.ts",
+          "file": "plugins/triggers/test/triggers-ui.effect.test.ts",
           "test": "scene: a row opens that trigger’s history, and a fire names its outcome and why it fired"
         },
         {

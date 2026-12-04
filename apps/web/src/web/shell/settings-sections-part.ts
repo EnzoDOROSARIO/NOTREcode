@@ -176,20 +176,8 @@ const shellSections: ReadonlyArray<SettingsSection> = [
 
 /** Where each built-in Settings island sits and its one line; one not named here is Advanced, so it is never dropped. */
 const islandSections = new Map<string, { readonly category: SettingsCategory; readonly description: string }>([
-  ['session', { category: 'general', description: 'How long a browser stays signed in while idle.' }],
-  ['sessions', { category: 'general', description: 'The browsers signed in to this installation.' }],
-  ['skills', { category: 'models', description: 'The skills agents can load, and their instructions.' }],
-  ['memory', { category: 'models', description: 'What agents remember across threads.' }],
-  ['instructions', { category: 'models', description: 'The instruction files every agent reads.' }],
-  ['models', { category: 'models', description: 'The models each account offers, and the defaults.' }],
-  // An MCP server gives the agent tools, so it is configured where its tools are chosen.
-  ['mcp-servers', { category: 'models', description: 'MCP servers that give agents tools.' }],
   ['backup', { category: 'data', description: 'Back up and restore this installation.' }],
-  ['past-sessions', { category: 'data', description: 'Sessions imported from other harnesses.' }],
   ['health', { category: 'advanced', description: 'What works, what does not, and how to fix it.' }],
-  ['members', { category: 'advanced', description: 'Who can use this installation.' }],
-  ['triggers', { category: 'advanced', description: 'Schedules and events that start work.' }],
-  ['improve', { category: 'advanced', description: 'Friction maocode recorded, and what to change.' }],
 ])
 
 /** Off is known only once `plugins.list` answered: until then every section is listed. */

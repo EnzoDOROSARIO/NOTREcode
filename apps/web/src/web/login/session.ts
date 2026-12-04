@@ -1,6 +1,7 @@
 import { BrowserSocket } from '@effect/platform-browser'
 import { uiContributions } from '@maocode/runtime-contracts/ui'
 import { connect } from '@maocode/transport/client'
+import { LoginStore, type StoredSession } from '@maocode/web-app/login-store'
 import { Effect, Option, Schema } from 'effect'
 
 /**
@@ -9,15 +10,12 @@ import { Effect, Option, Schema } from 'effect'
  * page state: nothing else writes it, and the service worker never caches it.
  *
  * The session's own id and expiry ride along (`{ token, sessionId, participant, expiresAt }`, the `web.redeem`
- * contract), so Settings › Sign-out timer can say when this browser signs out and let the person extend it: past the server's
- * ceiling that extension asks a person first. Both are optional, because a session stored by an older build has them
- * neither, and the page then names the sign-in it needs instead of guessing.
+ * contract), kept by web-app's `LoginStore`, so Settings › Sign-out timer can say when this browser signs out and let the
+ * person extend it.
  *
  * The route's answer is the boundary: its JSON is decoded once here, so a page from an older build never trusts a shape
  * it cannot read.
  */
-const storageKey = 'maocode.session'
-
 const LoginParticipant = Schema.Struct({ id: Schema.String, kind: Schema.String })
 
 const Redeemed = Schema.Struct({
@@ -27,33 +25,10 @@ const Redeemed = Schema.Struct({
   expiresAt: Schema.Int,
 })
 
-/**
- * What this origin keeps: the token, who it acts as, the id of the session row it minted (which Settings › Signed-in browsers hands
- * to `web.revoke` so a device ends itself and nothing else) and when that session ends, which Settings › Sign-out timer extends
- * through `web.extend`. Both are optional because a page signed in by an older server, or by a build before these fields,
- * still holds a working token, and the sections say what they do not know instead of guessing.
- */
-const StoredSession = Schema.Struct({
-  token: Schema.String,
-  sessionId: Schema.optionalKey(Schema.String),
-  participant: LoginParticipant,
-  /** When this session ends, in milliseconds. Absent on a session an older build stored. */
-  expiresAt: Schema.optionalKey(Schema.Int),
-})
-type StoredSession = typeof StoredSession.Type
-
 /** Why a sign-in failed. The server's own words and recovery path, or the one an unreachable server earns. */
 class LoginFailed extends Schema.TaggedError<LoginFailed>()('LoginFailed', { message: Schema.String, hint: Schema.String }) {}
 
-const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(StoredSession))
-const encodeStored = Schema.encodeSync(Schema.fromJsonString(StoredSession))
-
-/** What this origin keeps, when it holds a session the schema still reads. */
-const stored = (): Option.Option<StoredSession> => decodeStored(globalThis.localStorage?.getItem(storageKey) ?? '')
-
-const save = (session: StoredSession): void => globalThis.localStorage?.setItem(storageKey, encodeStored(session))
-
-const clear = (): void => globalThis.localStorage?.removeItem(storageKey)
+const save = LoginStore.save
 
 const Refusal = Schema.Struct({ error: Schema.String, hint: Schema.optionalKey(Schema.String) })
 
@@ -199,16 +174,6 @@ const adopt = (session: {
       : { token: session.token, sessionId: session.sessionId, participant: session.participant, expiresAt: session.expiresAt },
   )
 
-/**
- * Records the expiry an extension answered with, so Settings › Sign-out timer draws the new date at once. A stored session that
- * is gone (another tab signed out meanwhile) changes nothing.
- */
-const touch = (expiresAt: number): void => {
-  const kept = stored()
-  if (Option.isNone(kept)) return
-  save({ ...kept.value, expiresAt })
-}
-
 const freshLinkHint = 'Run `mao web login` for a fresh link: a link works once, for ten minutes.'
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : 'the server did not answer')
@@ -281,17 +246,10 @@ const probe = (token: string): Effect.Effect<SessionProblem> =>
     }),
   )
 
-/**
- * The id of the session this page signed in with, when the server answered one: Settings › Signed-in browsers passes it to
- * `web.revoke`, so a sign-out ends this browser only.
- */
-const ownSessionId = (): Option.Option<string> => Option.flatMap(stored(), session => Option.fromUndefinedOr(session.sessionId))
-
 /** The login session this origin keeps, as one boundary: read, write, forget, trade a code for one, prove a kept one. */
 export class LoginSession {
-  static readonly stored = stored
-  static readonly ownSessionId = ownSessionId
-  static readonly clear = clear
+  static readonly stored = LoginStore.stored
+  static readonly clear = LoginStore.clear
   static readonly signIn = signIn
   static readonly probe = probe
   static readonly request = requestAccess
@@ -300,5 +258,4 @@ export class LoginSession {
   static readonly rememberRequest = rememberRequest
   static readonly forgetRequest = forgetRequest
   static readonly adopt = adopt
-  static readonly touch = touch
 }

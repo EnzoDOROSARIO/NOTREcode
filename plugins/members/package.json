@@ -8,10 +8,14 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./config": "./src/config.ts",
-    "./tui/members": "./src/tui/members.ts"
+    "./tui/members": "./src/tui/members.ts",
+    "./ui/members": "./src/ui/members.ts"
   },
   "dependencies": {
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/events-bus": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/mcp": "workspace:*",
@@ -19,6 +23,7 @@
     "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage": "workspace:*",
     "@maocode/threads": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

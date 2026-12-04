@@ -1,5 +1,7 @@
 import { slashSkills } from './slash.ts'
 import { contribute, definePlugin } from '@maocode/kernel'
+import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { skillsSettingsSection } from './ui-metadata.ts'
 import { exposeTools } from '@maocode/mcp/contracts'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import {
@@ -291,6 +293,7 @@ export const skillsPlugin = (options: SkillsOptions) =>
     setup: Effect.gen(function* () {
       const skills = yield* makeSkills(options)
       const contributions = [
+        contributeUi({ plugin: 'skills', entries: [skillsSettingsSection] }),
         contribute(skillsList).impl({ name: 'folders', run: skills.list }),
         // The span names the skill it loaded, so `analytics.skills` totals loads without reading any payload: only on a
         // successful lookup (a failed one names no skill) and only the name.

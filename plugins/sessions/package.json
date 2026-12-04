@@ -9,16 +9,22 @@
     "./contracts": "./src/contracts.ts",
     "./settings-contracts": "./src/settings-contracts.ts",
     "./cli/sessions": "./src/cli/sessions.ts",
-    "./tui/sessions": "./src/tui/sessions.ts"
+    "./tui/sessions": "./src/tui/sessions.ts",
+    "./ui/past-sessions": "./src/ui/past-sessions.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
+    "@effect/ui-kit": "catalog:",
     "@maocode/cli-plugin": "workspace:*",
+    "@maocode/design": "workspace:*",
     "@maocode/kernel": "workspace:*",
     "@maocode/memory": "workspace:*",
+    "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/threads": "workspace:*",
+    "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "smol-toml": "1.9.1"
   },
@@ -27,7 +33,8 @@
     "@maocode/kernel-test": "workspace:*",
     "@maocode/mcp": "workspace:*",
     "@maocode/policies": "workspace:*",
-    "@maocode/runtime": "workspace:*"
+    "@maocode/runtime": "workspace:*",
+    "happy-dom": "catalog:"
   },
   "maocode": {
     "id": "sessions",

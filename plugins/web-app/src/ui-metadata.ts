@@ -76,3 +76,36 @@ export const copyUrlLauncher = {
   rank: 540,
   source: { _tag: 'Command', command: 'page.webapp.copyurl', input: {} },
 } satisfies UiContribution
+
+/**
+ * Settings › Sign-out timer: when this browser signs out, and the two ways to push it out (`web.extend`). Configured on
+ * the server, so a Settings section; listed while web-app is on, which is whenever a page is served.
+ */
+export const signOutTimerSettingsSection = {
+  _tag: 'SettingsSection',
+  plugin: 'web-app',
+  id: 'session',
+  title: 'Sign-out timer',
+  group: 'harness',
+  category: 'general',
+  icon: 'clock',
+  keywords: 'session sign out expiry idle extend timer',
+  description: 'How long a browser stays signed in while idle.',
+  rank: 10,
+  source: { _tag: 'Island', module: '@maocode/web-app/ui/sign-out-timer' },
+} satisfies UiContribution
+
+/** Settings › Signed-in browsers: the browsers signed in to this installation, and this device's own sign-out. */
+export const browsersSettingsSection = {
+  _tag: 'SettingsSection',
+  plugin: 'web-app',
+  id: 'sessions',
+  title: 'Signed-in browsers',
+  group: 'harness',
+  category: 'general',
+  icon: 'users',
+  keywords: 'sessions browsers devices sign out revoke',
+  description: 'The browsers signed in to this installation.',
+  rank: 11,
+  source: { _tag: 'Island', module: '@maocode/web-app/ui/browsers' },
+} satisfies UiContribution

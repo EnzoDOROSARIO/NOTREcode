@@ -13,9 +13,12 @@
     "./assets-source": "./src/assets-source.ts",
     "./embedded-assets": "./src/embedded-assets.ts",
     "./tui/browsers": "./src/tui/browsers.ts",
+    "./cli/servers": "./src/cli/servers.ts",
+    "./login-store": "./src/login-store.ts",
     "./ui/access-requests": "./src/ui/access-requests.ts",
+    "./ui/browsers": "./src/ui/browsers.ts",
     "./ui/pair-phone": "./src/ui/pair-phone.ts",
-    "./cli/servers": "./src/cli/servers.ts"
+    "./ui/sign-out-timer": "./src/ui/sign-out-timer.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",

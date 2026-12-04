@@ -12,9 +12,9 @@ import { LoadPlugins, PluginManagerMessage, PluginManagerNoDeps } from '../src/w
 import { DiscoverMessage, DiscoverNoDeps, LoadCatalog, LoadSteps, LoadPlugins as DiscoverLoadPlugins } from '../src/web/views/discover-component.ts'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/web/views/traces-component.ts'
 import { LoadTeam, TeamMessage, TeamNoDeps } from '../src/web/views/islands/team-component.ts'
-import { LoadNotes, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '../src/web/views/islands/memory-component.ts'
+import { LoadNotes, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '@maocode/memory/ui/memory'
 import { ActivityMessage, ActivityNoDeps, LoadActivity } from '../src/web/views/islands/activity-component.ts'
-import { LoadSkills, SkillsMessage, SkillsNoDeps } from '../src/web/views/islands/skills-component.ts'
+import { LoadSkills, SkillsMessage, SkillsNoDeps } from '@maocode/skills/ui/skills'
 
 /**
  * Golden rule 8 of "writing plugins": a shareable filter, sort or search is the URL's, so a link carries it and a reload,
@@ -326,21 +326,21 @@ const memory = (): Surface => {
   let chosen = () => ''
   return {
     surface: 'Settings › Memory',
-    key: 'memoryQ',
+    key: 'p.memory.q',
     pick: 'release notes',
-    placement: { _tag: 'section', value: 'island:memory' },
+    placement: { _tag: 'section', value: 'plugin:memory' },
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(MemoryNoDeps, {})
         panel = panel.resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
-        if (PageUrl.read().memoryQ !== '') panel = panel.resolve(SearchNotes, MemoryMessage.Searched({ query: PageUrl.read().memoryQ.trim(), hits: [] }))
+        if (parameter('p.memory.q') !== '') panel = panel.resolve(SearchNotes, MemoryMessage.Searched({ query: parameter('p.memory.q').trim(), hits: [] }))
         // Typing is debounced: the address bar takes the search now, and `Search` asks once the person stops.
         choose = () => {
           panel = panel.send(MemoryMessage.TypedQuery({ value: 'release notes' }))
         }
         readUrl = () => {
-          panel = panel.send(MemoryMessage.SearchedByUrl({ value: PageUrl.read().memoryQ }))
-          if (PageUrl.read().memoryQ !== '') panel = panel.resolve(SearchNotes, MemoryMessage.Searched({ query: PageUrl.read().memoryQ.trim(), hits: [] }))
+          panel = panel.send(MemoryMessage.SearchedByUrl({ value: parameter('p.memory.q') }))
+          if (parameter('p.memory.q') !== '') panel = panel.resolve(SearchNotes, MemoryMessage.Searched({ query: parameter('p.memory.q').trim(), hits: [] }))
         }
         chosen = () => panel.model.query
       }),
@@ -366,9 +366,9 @@ const skills = (): Surface => {
   }
   return {
     surface: 'Settings › Skills',
-    key: 'skillsQ',
+    key: 'p.skills.q',
     pick: 'alpha',
-    placement: { _tag: 'section', value: 'island:skills' },
+    placement: { _tag: 'section', value: 'plugin:skills' },
     open: () =>
       Effect.gen(function* () {
         let panel = yield* Story.make(SkillsNoDeps, {})
@@ -377,7 +377,7 @@ const skills = (): Surface => {
           panel = panel.send(SkillsMessage.TypedSearch({ value: 'alpha' }))
         }
         readUrl = () => {
-          panel = panel.send(SkillsMessage.OpenedByUrl({ query: PageUrl.read().skillsQ, name: PageUrl.read().skill }))
+          panel = panel.send(SkillsMessage.OpenedByUrl({ query: parameter('p.skills.q'), name: parameter('p.skills.skill') }))
         }
         chosen = () => panel.model.query
       }),

@@ -13,11 +13,7 @@ import { LoadPluginDetail, LoadPlugins, PluginManagerMessage, PluginManagerNoDep
 import { PageUrl } from '../src/web/url-state.ts'
 import { LoadTraces, OpenTrace, TracesMessage, TracesNoDeps } from '../src/web/views/traces-component.ts'
 import { LoadTeam, TeamMessage, TeamNoDeps } from '../src/web/views/islands/team-component.ts'
-import { LoadNotes, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '../src/web/views/islands/memory-component.ts'
 import { ActivityMessage, ActivityNoDeps, LoadActivity } from '../src/web/views/islands/activity-component.ts'
-import { LoadHistory, LoadTriggers, TriggersMessage, TriggersNoDeps } from '../src/web/views/islands/triggers-component.ts'
-import { PastSessionsMessage, PastSessionsNoDeps, SearchSessions, ShowSession } from '../src/web/views/islands/past-sessions-component.ts'
-import type { SessionSummary } from '@maocode/sessions/contracts'
 
 /**
  * Every view that owns a shareable choice writes it to the address bar, through `PageUrl`: this drives each view's own
@@ -27,18 +23,6 @@ import type { SessionSummary } from '@maocode/sessions/contracts'
 
 /** The page's search, as the address bar holds it after the view answered. */
 const search = () => globalThis.location.search
-
-/** One archived session, as `sessions.show` answers it: the id is what the URL carries. */
-const pastSession = (): SessionSummary => ({
-  id: 'claude:abc',
-  source: 'claude',
-  title: 'Fix the flaky checkout test',
-  cwd: '/home/me/project',
-  startedAt: 1_700_000_000_000,
-  updatedAt: 1_700_000_900_000,
-  messages: 12,
-  path: '/home/me/.claude/projects/project/abc.jsonl',
-})
 
 /** Runs the Commands a shell part returned, as the root does: the URL writes are theirs. */
 const ran = <M, Step extends { readonly commands: ReadonlyArray<Command.Command<M | Component.Noop>> }>(step: Step): Step => {
@@ -251,31 +235,6 @@ describe('a view writes the choice it owns to the URL', () => {
     }),
   )
 
-  it.effect('the memory search, and Back clearing its hits', () =>
-    Effect.gen(function* () {
-      const memory = yield* Story.make(MemoryNoDeps, {})
-      memory.resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
-      memory.send(MemoryMessage.TypedQuery({ value: 'release notes' }))
-      assert.include(search(), 'memoryQ=release+notes')
-
-      // Back: the address bar names no search, and the list is shown again.
-      globalThis.history.replaceState(null, '', '/')
-      memory.send(MemoryMessage.SearchedByUrl({ value: '' }))
-      assert.strictEqual(memory.model.query, '')
-      assert.isNull(memory.model.hits)
-
-      // A reload boots on the search the URL names: its answers load with the notes.
-      globalThis.history.replaceState(null, '', '/?memoryQ=release+notes')
-      const reloaded = yield* Story.make(MemoryNoDeps, {})
-      reloaded
-        .resolve(LoadNotes, MemoryMessage.Loaded({ notes: [] }))
-        .expectExact(SearchNotes.make({ query: 'release notes' }))
-        .resolve(SearchNotes, MemoryMessage.Searched({ query: 'release notes', hits: [] }))
-      assert.strictEqual(reloaded.model.query, 'release notes')
-      assert.isFalse(reloaded.model.busy)
-    }),
-  )
-
   it.effect('the activity chips and the open entry, and Back restoring the ones before', () =>
     Effect.gen(function* () {
       const panel = yield* Story.make(ActivityNoDeps, {})
@@ -308,65 +267,6 @@ describe('a view writes the choice it owns to the URL', () => {
       assert.strictEqual(reloaded.model.level, 'warn')
       assert.deepStrictEqual(reloaded.model.kindsFilter, ['run', 'health'])
       assert.strictEqual(reloaded.model.expanded, 'run:r1')
-    }),
-  )
-
-  it.effect('the trigger whose history is open, and Back closing it', () =>
-    Effect.gen(function* () {
-      const panel = yield* Story.make(TriggersNoDeps, {})
-      panel.resolve(LoadTriggers, TriggersMessage.Loaded({ triggers: [] }))
-      panel.send(TriggersMessage.ClickedHistory({ id: 't-wait' })).expectExact(LoadHistory.make({ id: 't-wait' }))
-      assert.include(search(), 'trigger=t-wait')
-      panel.resolve(LoadHistory, TriggersMessage.LoadedHistory({ id: 't-wait', fires: [] }))
-      // The same row again closes it, and the address bar names no trigger.
-      panel.send(TriggersMessage.ClickedHistory({ id: 't-wait' }))
-      assert.isFalse(search().includes('trigger='))
-
-      // Back: the address bar names the trigger it named before, and that history is read again.
-      panel.send(TriggersMessage.OpenedByUrl({ id: 't-nightly' })).expectExact(LoadHistory.make({ id: 't-nightly' }))
-      panel.resolve(LoadHistory, TriggersMessage.LoadedHistory({ id: 't-nightly', fires: [] }))
-      panel.send(TriggersMessage.OpenedByUrl({ id: '' }))
-      assert.strictEqual(panel.model.open, '')
-
-      // A reload boots on the trigger the URL names, and reads its history with the list.
-      globalThis.history.replaceState(null, '', '/?trigger=t-wait')
-      const reloaded = yield* Story.make(TriggersNoDeps, {})
-      reloaded.resolve(LoadTriggers, TriggersMessage.Loaded({ triggers: [] })).expectExact(LoadHistory.make({ id: 't-wait' }))
-      reloaded.resolve(LoadHistory, TriggersMessage.LoadedHistory({ id: 't-wait', fires: [] }))
-      assert.strictEqual(reloaded.model.open, 't-wait')
-    }),
-  )
-
-  it.effect('the past session a search opened, and Back on it', () =>
-    Effect.gen(function* () {
-      const panel = yield* Story.make(PastSessionsNoDeps, {})
-      panel.send(PastSessionsMessage.TypedQuery({ value: 'pnpm' }))
-      assert.include(search(), 'sessionQ=pnpm')
-      panel.send(PastSessionsMessage.ClickedOpen({ id: 'claude:abc' })).expectExact(ShowSession.make({ id: 'claude:abc', offset: 0 }))
-      assert.include(search(), 'session=claude%3Aabc')
-      panel.resolve(ShowSession, PastSessionsMessage.Loaded({ session: pastSession(), messages: [], next: null, append: false }))
-      // The same row again closes it, and the address bar names no session.
-      panel.send(PastSessionsMessage.ClickedOpen({ id: 'claude:abc' }))
-      assert.isFalse(search().includes('session='))
-      assert.strictEqual(panel.model.open, '')
-
-      // Back: the address bar names the session it named before, and that session is read again.
-      panel
-        .send(PastSessionsMessage.OpenedByUrl({ query: 'pnpm', id: 'codex:xyz' }))
-        .expectExact(SearchSessions.make({ query: 'pnpm' }), ShowSession.make({ id: 'codex:xyz', offset: 0 }))
-      panel
-        .resolve(SearchSessions, PastSessionsMessage.Searched({ hits: [], indexing: false }))
-        .resolve(ShowSession, PastSessionsMessage.Loaded({ session: pastSession(), messages: [], next: null, append: false }))
-      assert.strictEqual(panel.model.open, 'codex:xyz')
-
-      // A reload boots on the query and the session the URL names, and reads both.
-      globalThis.history.replaceState(null, '', '/?sessionQ=pnpm&session=claude%3Aabc')
-      const reloaded = yield* Story.make(PastSessionsNoDeps, {})
-      assert.strictEqual(reloaded.model.query, 'pnpm')
-      assert.strictEqual(reloaded.model.open, 'claude:abc')
-      reloaded
-        .resolve(SearchSessions, PastSessionsMessage.Searched({ hits: [], indexing: false }))
-        .resolve(ShowSession, PastSessionsMessage.Loaded({ session: pastSession(), messages: [], next: null, append: false }))
     }),
   )
 

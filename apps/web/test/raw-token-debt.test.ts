@@ -171,7 +171,20 @@ const rawTokenDiff = (pinned: ReadonlyArray<RawEscape>, found: ReadonlyArray<Raw
  * drawn by this page and escapes the same preset, so it pays in the same ratchet; only the UI folders a plugin exposes
  * are read, never the plugin's process-side modules.
  */
-const sourceDirectories: ReadonlyArray<string> = ['src', '../../plugins/agent-browser/src/ui']
+const sourceDirectories: ReadonlyArray<string> = [
+  'src',
+  '../../plugins/agent-browser/src/ui',
+  // The page's own views, moved into the plugins they show (`plans/work/web-ui-ownership-audit.md` B1).
+  '../../plugins/instructions/src/ui',
+  '../../plugins/mcp/src/ui',
+  '../../plugins/members/src/ui',
+  '../../plugins/memory/src/ui',
+  '../../plugins/models/src/ui',
+  '../../plugins/self-improve/src/ui',
+  '../../plugins/sessions/src/ui',
+  '../../plugins/skills/src/ui',
+  '../../plugins/triggers/src/ui',
+]
 
 /** A walk of `sourceDirectories`: the modules it read, and the escapes those modules write. */
 interface CollectedSources {
@@ -191,6 +204,8 @@ const collectRawEscapes = (
     const escapes: Array<Omit<RawEscape, 'count'>> = []
     for (const directory of directories) {
       const sources = path.join(root, directory)
+      // A fixture tree carries only the folders its case writes.
+      if (!(yield* fs.exists(sources))) continue
       const found = (yield* fs.readDirectory(sources, { recursive: true }))
         .filter(file => file.endsWith('.ts') || file.endsWith('.tsx'))
         .map(file => path.join(sources, file))
@@ -275,12 +290,12 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
   // A QR code is a bit grid: 6 px modules, off the type scale on purpose.
   { file: 'src/web/views/invite-component.ts', recipe: 'styles.qr', property: 'fontSize', value: '6px', count: 1 },
   // The pill recipes ported from the design: a 7 px side pad between the 4 px and 8 px steps.
-  { file: 'src/web/views/islands/improve-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
-  { file: 'src/web/views/islands/instructions-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
-  { file: 'src/web/views/islands/memory-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
-  { file: 'src/web/views/islands/models-component.ts', recipe: 'styles.badge', property: 'paddingInline', value: '7px', count: 1 },
-  { file: 'src/web/views/islands/past-sessions-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
-  { file: 'src/web/views/islands/skills-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
+  { file: '../../plugins/self-improve/src/ui/improve.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
+  { file: '../../plugins/instructions/src/ui/instructions.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
+  { file: '../../plugins/memory/src/ui/memory.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
+  { file: '../../plugins/models/src/ui/models.ts', recipe: 'styles.badge', property: 'paddingInline', value: '7px', count: 1 },
+  { file: '../../plugins/sessions/src/ui/past-sessions.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
+  { file: '../../plugins/skills/src/ui/skills.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
   { file: 'src/web/views/palette-component.ts', recipe: 'styles.row', property: 'padding', value: '7px 10px', count: 1 },
   { file: 'src/web/views/plugin-manager-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },
   { file: 'src/web/views/plugins-component.ts', recipe: 'pillBase', property: 'paddingInline', value: '7px', count: 1 },

@@ -12,6 +12,7 @@
     "@maocode/runtime-contracts": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/transport": "workspace:*",
-    "@maocode/web-app": "workspace:*"
+    "@maocode/web-app": "workspace:*",
+    "happy-dom": "catalog:"
   }
 }

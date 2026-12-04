@@ -1,3 +1,5 @@
+import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { instructionsSettingsSection } from './ui-metadata.ts'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
 import { Config, Effect, Option, Schema } from 'effect'
 import { type InstructionDocument, InstructionsError, instructionsList, instructionsResolve, type ResolveInput } from './contracts.ts'
@@ -65,6 +67,7 @@ export const instructionsPlugin = (options: InstructionsOptions = {}) =>
       const run = (input: ResolveInput): Effect.Effect<DiscoveryView, InstructionsError, Kernel> =>
         settings.externalImports === 'trusted' ? Effect.flatMap(projectTrust(), trust => discover(input, trust)) : discover(input)
       return [
+        contributeUi({ plugin: 'instructions', entries: [instructionsSettingsSection] }),
         contribute(instructionsResolve).impl({
           name: 'files',
           run: input =>

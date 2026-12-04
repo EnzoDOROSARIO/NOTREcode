@@ -67,8 +67,6 @@ export interface PageUrlState {
   readonly discover: string
   readonly pluginsQ: string
   readonly plugin: string
-  /** Settings › Skills: the search over the list; the skill whose instructions are open is `skill`. */
-  readonly skillsQ: string
   /** Settings' search, over section titles and every setting's key and description. */
   readonly configQ: string
   /** Settings' Modified filter: only what differs from the defaults. */
@@ -77,19 +75,11 @@ export interface PageUrlState {
   /** Settings › Traces' list, narrowed to what a person picked: a status, and the operation a trace started from. */
   readonly traceStatus: TraceStatus
   readonly traceOp: string
-  readonly memoryQ: string
   /** Settings › Activity: the window its chips name, the level, the kinds it asks for, and the entry it has open. */
   readonly activitySince: string
   readonly activityLevel: string
   readonly activityKinds: ReadonlyArray<string>
   readonly activityEntry: string
-  /** Settings › Triggers: the trigger whose history is open. */
-  readonly trigger: string
-  /** Settings › Past sessions: the search over the archive, and the session it opened. */
-  readonly sessionQ: string
-  readonly session: string
-  /** Settings › Skills: the skill whose instructions the panel shows, by name (`skills.get`). */
-  readonly skill: string
   readonly q: string
   readonly sort: ThreadSort
   readonly filter: ThreadFilter
@@ -110,21 +100,15 @@ const initial: PageUrlState = {
   discover: '',
   pluginsQ: '',
   plugin: '',
-  skillsQ: '',
   configQ: '',
   configOnly: false,
   trace: '',
   traceStatus: 'all',
   traceOp: '',
-  memoryQ: '',
   activitySince: '',
   activityLevel: '',
   activityKinds: [],
   activityEntry: '',
-  trigger: '',
-  sessionQ: '',
-  session: '',
-  skill: '',
   q: '',
   sort: 'recent',
   filter: 'all',
@@ -163,21 +147,15 @@ export class PageUrl {
       discover: raw(params, 'discover'),
       pluginsQ: raw(params, 'pluginsQ'),
       plugin: raw(params, 'plugin'),
-      skillsQ: raw(params, 'skillsQ'),
       configQ: raw(params, 'configQ'),
       configOnly: params.get('configOnly') === '1',
       trace: raw(params, 'trace'),
       traceStatus: decoded(TraceStatus, raw(params, 'traceStatus'), initial.traceStatus),
       traceOp: raw(params, 'traceOp'),
-      memoryQ: raw(params, 'memoryQ'),
       activitySince: raw(params, 'activitySince'),
       activityLevel: raw(params, 'activityLevel'),
       activityKinds: raw(params, 'activityKinds') === '' ? [] : raw(params, 'activityKinds').split(','),
       activityEntry: raw(params, 'activityEntry'),
-      trigger: raw(params, 'trigger'),
-      sessionQ: raw(params, 'sessionQ'),
-      session: raw(params, 'session'),
-      skill: raw(params, 'skill'),
       q: raw(params, 'q'),
       sort: decoded(ThreadSort, raw(params, 'sort'), initial.sort),
       filter: decoded(ThreadFilter, raw(params, 'filter'), initial.filter),

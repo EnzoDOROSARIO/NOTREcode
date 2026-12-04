@@ -117,7 +117,7 @@ const drawn = {
   skills: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('../src/web/views/islands/skills-component.ts'))
+        const module = yield* loading(() => import('@maocode/skills/ui/skills'))
         yield* mountIsland({ component: module.Skills, events: module.SkillsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },

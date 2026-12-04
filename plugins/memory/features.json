@@ -10,17 +10,17 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "apps/web/test/memory.effect.test.ts",
+          "file": "plugins/memory/test/memory-ui.effect.test.ts",
           "test": "scene: with no note it says so, and the form adds the first one with its scope and kind"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/memory.effect.test.ts",
+          "file": "plugins/memory/test/memory-ui.effect.test.ts",
           "test": "scene: a failed read shows why as an alert, and no empty state claims there is nothing"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/memory.effect.test.ts",
+          "file": "plugins/memory/test/memory-ui.effect.test.ts",
           "test": "story: the form keeps typing local until Add note, and the list is read again once it is saved"
         },
         {
@@ -44,7 +44,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/memory.effect.test.ts",
+          "file": "plugins/memory/test/memory-ui.effect.test.ts",
           "test": "scene: a note names its kind, its scope, its text and its moment, and Forget asks before deleting it"
         },
         {
@@ -97,7 +97,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/memory.effect.test.ts",
+          "file": "plugins/memory/test/memory-ui.effect.test.ts",
           "test": "scene: a note names its kind, its scope, its text and its moment, and Forget asks before deleting it"
         },
         {

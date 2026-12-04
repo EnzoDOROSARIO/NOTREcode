@@ -141,14 +141,6 @@ export const islands: ReadonlyArray<IslandEntry> = [
     load: islandLoader('portals'),
   },
   {
-    id: 'members',
-    plugin: 'members',
-    label: 'Members',
-    icon: iconMasks.users,
-    place: 'settings',
-    load: islandLoader('members'),
-  },
-  {
     id: 'team',
     plugin: 'team',
     label: 'Team',
@@ -156,90 +148,6 @@ export const islands: ReadonlyArray<IslandEntry> = [
     place: 'panel',
     // One roster and one feed for the installation: the panel needs no param, and two panels keep their own owner filter.
     load: islandLoader('team'),
-  },
-  {
-    id: 'skills',
-    plugin: 'skills',
-    label: 'Skills',
-    icon: iconMasks.check,
-    place: 'settings',
-    load: islandLoader('skills'),
-  },
-  {
-    id: 'memory',
-    plugin: 'memory',
-    label: 'Memory',
-    icon: iconMasks.chat,
-    place: 'settings',
-    load: islandLoader('memory'),
-  },
-  {
-    id: 'session',
-    label: 'Sign-out timer',
-    icon: iconMasks.clock,
-    // When this browser signs out and the two ways to push it out (`web.extend`): configured on the server, so Settings.
-    place: 'settings',
-    load: islandLoader('session'),
-  },
-  {
-    id: 'instructions',
-    plugin: 'instructions',
-    label: 'Instructions',
-    icon: iconMasks.plan,
-    place: 'settings',
-    load: islandLoader('instructions'),
-  },
-  {
-    id: 'models',
-    plugin: 'models',
-    label: 'Models',
-    icon: iconMasks.model,
-    // The model catalog and what a turn would run on: reads only, so a Settings tab and no panel of its own.
-    place: 'settings',
-    load: islandLoader('models'),
-  },
-  {
-    id: 'mcp-servers',
-    plugin: 'mcp',
-    label: 'MCP servers',
-    icon: iconMasks.settings,
-    place: 'settings',
-    load: islandLoader('mcp-servers'),
-  },
-  {
-    id: 'sessions',
-    label: 'Signed-in browsers',
-    icon: iconMasks.users,
-    // This device's own browser session, ended behind a confirmation: a thing you configure, so a Settings tab.
-    place: 'settings',
-    load: () => import('../views/islands/sessions-component.ts').then(module => ({ component: module.Sessions, events: module.SessionsEvents })),
-  },
-  {
-    id: 'past-sessions',
-    plugin: 'sessions',
-    label: 'Past sessions',
-    icon: iconMasks.search,
-    // The sessions other harnesses recorded, read and imported: a thing you configure, so a Settings tab.
-    place: 'settings',
-    load: islandLoader('past-sessions'),
-  },
-  {
-    id: 'triggers',
-    plugin: 'triggers',
-    label: 'Triggers',
-    icon: iconMasks.clock,
-    // Every trigger this installation has, not one thread's.
-    place: 'settings',
-    load: islandLoader('triggers'),
-  },
-  {
-    id: 'improve',
-    plugin: 'self-improve',
-    label: 'Improve',
-    icon: iconMasks.plan,
-    // The installation's own friction and proposals, not one thread's: a thing you review, so a Settings tab.
-    place: 'settings',
-    load: islandLoader('improve'),
   },
   {
     id: 'discover',

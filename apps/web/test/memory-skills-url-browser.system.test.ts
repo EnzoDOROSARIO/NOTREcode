@@ -107,7 +107,7 @@ describe('the Memory and Skills islands put their search and their open item in 
           yield* fill(page, '#memory-search', 'release')
           yield* click(page, '[data-memory-search] [data-action="search"]')
           yield* seeAttached(page, '[data-search-hit]')
-          assert.strictEqual(yield* param(page, 'memoryQ'), 'release', 'the Memory search is in the address bar')
+          assert.strictEqual(yield* param(page, 'p.memory.q'), 'release', 'the Memory search is in the address bar')
 
           // A note being typed is a draft: it stays out of the URL, and a reload starts the form empty.
           yield* fill(page, '#memory-text', 'a draft that must not come back from a link')
@@ -121,9 +121,9 @@ describe('the Memory and Skills islands put their search and their open item in 
 
           // Back is the place before the section opened; Forward returns to it with the search it names.
           yield* Effect.promise(() => page.goBack())
-          assert.isNull(yield* param(page, 'memoryQ'), 'Back moved the address bar off the Memory search')
+          assert.isNull(yield* param(page, 'p.memory.q'), 'Back moved the address bar off the Memory search')
           yield* Effect.promise(() => page.goForward())
-          assert.strictEqual(yield* param(page, 'memoryQ'), 'release', 'Forward returned to the URL that names the search')
+          assert.strictEqual(yield* param(page, 'p.memory.q'), 'release', 'Forward returned to the URL that names the search')
           // The section a popstate reopens is the shell's business; the boot that reads the URL is what lands here.
           yield* reload(page)
           yield* reopened(page, 'Memory', '#memory-panel')
@@ -138,8 +138,8 @@ describe('the Memory and Skills islands put their search and their open item in 
           yield* drawnAs(page, '[data-skill]', 2)
           assert.strictEqual(yield* drawn(page, '[data-skill]'), 2, 'both installed skill folders are listed')
           yield* fill(page, '#skills-search', 'alpha')
-          yield* wrote(page, 'skillsQ', 'alpha')
-          assert.strictEqual(yield* param(page, 'skillsQ'), 'alpha', 'the Skills search is in the address bar')
+          yield* wrote(page, 'p.skills.q', 'alpha')
+          assert.strictEqual(yield* param(page, 'p.skills.q'), 'alpha', 'the Skills search is in the address bar')
           yield* drawnAs(page, '[data-skill="beta-reader"]', 0)
           assert.strictEqual(yield* drawn(page, '[data-skill="beta-reader"]'), 0, 'a search hides the rows it does not match')
           assert.strictEqual(yield* drawn(page, '[data-skill="alpha-writer"]'), 1, 'a search keeps the row it matches')
@@ -156,7 +156,7 @@ describe('the Memory and Skills islands put their search and their open item in 
           // An open skill is a place too: Show puts it in the address bar, and the reload draws its instructions again.
           yield* click(page, '[data-skill="alpha-writer"] [data-skill-action="show"]')
           yield* seeAttached(page, '[data-skill-detail="alpha-writer"]')
-          assert.strictEqual(yield* param(page, 'skill'), 'alpha-writer', 'the open skill is in the address bar')
+          assert.strictEqual(yield* param(page, 'p.skills.skill'), 'alpha-writer', 'the open skill is in the address bar')
           yield* reload(page)
           yield* reopened(page, 'Skills', '#skills-panel')
           yield* seeAttached(page, '[data-skill-detail="alpha-writer"]')
@@ -168,10 +168,10 @@ describe('the Memory and Skills islands put their search and their open item in 
 
           // Back closes the open skill and keeps the search; Forward opens it again.
           yield* Effect.promise(() => page.goBack())
-          assert.isNull(yield* param(page, 'skill'), 'Back moved the address bar off the open skill')
+          assert.isNull(yield* param(page, 'p.skills.skill'), 'Back moved the address bar off the open skill')
           yield* drawnAs(page, '[data-skill-detail]', 0)
           assert.strictEqual(yield* drawn(page, '[data-skill-detail]'), 0, 'Back closed the skill it named')
-          assert.strictEqual(yield* param(page, 'skillsQ'), 'alpha', 'Back kept the search')
+          assert.strictEqual(yield* param(page, 'p.skills.q'), 'alpha', 'Back kept the search')
           yield* Effect.promise(() => page.goForward())
           yield* seeAttached(page, '[data-skill-detail="alpha-writer"]')
 

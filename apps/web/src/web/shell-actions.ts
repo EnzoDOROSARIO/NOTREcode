@@ -1039,6 +1039,22 @@ export const shellActions: ReadonlyArray<ShellAction> = [
       call.m.OpenedSettings(),
       call.m.GotSettingsSectionsMessage({ message: SettingsSectionsMessage.Opened({ value: call.input.section, push: call.model.panels.phone }) }),
     ],
+    // A plugin's own Settings section (`SettingsSection`) is found by name, as a built-in Settings island is, while its
+    // plugin is on; never listed at rest, so the strip keeps its tabs.
+    palette: query =>
+      registry.settingsSections().flatMap(section =>
+        pluginOff(section, query)
+          ? []
+          : [
+              {
+                key: `plugin:${section.id}`,
+                label: `Settings: ${section.title}`,
+                keywords: `${section.id} ${section.keywords ?? ''} settings preferences`,
+                input: { section: `plugin:${section.id}` },
+                onQuery: true,
+              },
+            ],
+      ),
   }),
   action({
     name: 'settings.tab',

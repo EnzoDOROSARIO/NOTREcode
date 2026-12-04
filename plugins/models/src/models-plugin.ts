@@ -1,3 +1,5 @@
+import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { modelsSettingsSection } from './ui-metadata.ts'
 import { contribute, definePlugin, invoke, type InvokeError, Kernel } from '@maocode/kernel'
 import { usageRecord } from '@maocode/runtime-contracts/usage'
 import { reportHealth } from '@maocode/observability/health'
@@ -316,6 +318,7 @@ export const modelsPlugin = (options: { readonly usage?: boolean } = {}) =>
       })
 
       return [
+        contributeUi({ plugin: 'models', entries: [modelsSettingsSection] }),
         contribute(modelsList).impl({ name: 'catalog', strength: 'default', run: () => Effect.succeed([]) }),
         contribute(modelsRecommend).impl({
           name: 'cheapest',

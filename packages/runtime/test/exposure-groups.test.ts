@@ -145,7 +145,18 @@ describe('exposure groups the web UI depends on', () => {
 const movedIslands: ReadonlyArray<string> = [
   'plugins/backlog/src/ui/board.ts',
   'plugins/inbox/src/ui/notifications.ts',
+  'plugins/instructions/src/ui/instructions.ts',
+  'plugins/mcp/src/ui/servers.ts',
+  'plugins/members/src/ui/members.ts',
+  'plugins/memory/src/ui/memory.ts',
+  'plugins/models/src/ui/models.ts',
+  'plugins/self-improve/src/ui/improve.ts',
+  'plugins/sessions/src/ui/past-sessions.ts',
+  'plugins/skills/src/ui/skills.ts',
+  'plugins/triggers/src/ui/triggers.ts',
   'plugins/web-app/src/ui/access-requests.ts',
+  'plugins/web-app/src/ui/browsers.ts',
+  'plugins/web-app/src/ui/sign-out-timer.ts',
 ]
 
 /** The source files the page runs: the shell under `apps/web/src`, every plugin's `ui/` module and the moved islands. */
