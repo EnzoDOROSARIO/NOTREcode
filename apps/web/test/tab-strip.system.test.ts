@@ -55,8 +55,8 @@ describe('tab strip', () => {
           const page = yield* open(desktop)
           yield* Effect.promise(() => page.locator('#thread-view [data-wb-root]:not([data-wb-loading])').waitFor({ timeout: 0 }))
           // A thread with a first message (an empty one folds into Empty drafts).
-          yield* Effect.promise(() => page.locator('[data-wb-center] textarea').first().fill('Start the strip thread'))
-          yield* Effect.promise(() => page.locator('[data-wb-center] textarea').first().press('Enter'))
+          yield* Effect.promise(() => page.locator('[data-wb-center] #message-draft').fill('Start the strip thread'))
+          yield* Effect.promise(() => page.locator('[data-wb-center] #message-draft').press('Enter'))
           yield* Effect.promise(() => page.getByText('The strip answer.').first().waitFor({ timeout: 0 }))
           const [thread = ''] = yield* tabIds(page)
           assert.notStrictEqual(thread, '', 'the thread has a tab')
