@@ -327,9 +327,9 @@
     {
       "id": "anatomy-and-impact",
       "title": "See what a plugin is made of and what turning it off does",
-      "summary": "plugins.anatomy lists the operations a plugin serves, its contributions to other plugins' operations by phase, the UI it adds, its CLI commands, TUI screens and settings, what it requires and who depends on it. plugins.impact previews turning it off: the plugins that go off with it, the ones that lose a feature and the UI that disappears. The web opens each plugin as a panel whose tabs (Overview, Settings, Contributions, Dependencies, Permissions) are generated from the same two reads.",
+      "summary": "plugins.anatomy lists the operations a plugin serves, its contributions to other plugins' operations by phase, the UI it adds, its CLI commands, TUI screens and settings, what it requires and who depends on it. plugins.impact previews turning it off: the plugins that go off with it, the ones that lose a feature and the UI that disappears. The web opens each plugin as a panel whose tabs (Overview, Settings, Contributions, Dependencies, Permissions) are generated from the same two reads. Turning off a plugin others need asks first and, on yes, turns them off together (withDependents), shows other plugins' follow-ups and offers Undo for exactly that set.",
       "surfaces": ["web", "cli", "agent", "mcp"],
-      "operations": ["plugins.anatomy", "plugins.impact"],
+      "operations": ["plugins.anatomy", "plugins.disable", "plugins.impact"],
       "settings": [],
       "proof": [
         {
@@ -365,6 +365,20 @@
           "kind": "screenshot",
           "desktop": "apps/web/artifacts/plugins-desktop-08-anatomy-diagram.png",
           "phone": "apps/web/artifacts/plugins-phone-08-anatomy-diagram.png"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/plugin-manager/test/anatomy.test.ts",
+          "test": "withDependents turns the plugins that need it off in one change, names them in enabling order, and they come back in that order"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/plugins-disable-with-dependents.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/plugins-desktop-10-turn-off-dialog.png",
+          "phone": "apps/web/artifacts/plugins-phone-10-turn-off-dialog.png"
         }
       ]
     }

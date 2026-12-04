@@ -6,7 +6,10 @@ import type { PackSummary, PluginDetail, PluginSummary } from '@maocode/plugin-m
 import { PluginOperationFailed } from '@maocode/plugin-manager/contracts'
 import { Effect, Schema } from 'effect'
 import {
+  AskDisable,
   AskRemovePack,
+  EnablePlugins,
+  LoadImpact,
   AskRemovePlugin,
   ConfigurePlugin,
   failureText,
@@ -100,7 +103,9 @@ describe('Settings › Plugins on Effect UI', () => {
         .expect(Locator.attr('data-plugin', 'inbox'))
         .toHaveAttribute('data-status', 'enabled')
         .click(Locator.attr('id', 'plugin-toggle-inbox'))
-        .expectExact(SetPluginEnabled.make({ id: 'inbox', enabled: false, open: '' }))
+        .expectExact(LoadImpact.make({ id: 'inbox' }))
+        .resolve(LoadImpact, PluginManagerMessage.ReceivedImpact({ impact: { id: 'inbox', core: false, turnsOff: [], degrades: [], ui: [] } }))
+        .expectExact(SetPluginEnabled.make({ id: 'inbox', enabled: false, open: '', withDependents: false }))
         .resolve(SetPluginEnabled, PluginManagerMessage.Changed({ notice: 'Disabled inbox', open: '' }))
         .resolve(LoadPlugins, loaded([summary({ id: 'inbox', status: 'disabled' }), summary({ id: 'tracing', status: 'disabled' })]))
         .expect(Locator.attr('data-plugin', 'inbox'))
@@ -371,6 +376,49 @@ describe('Settings › Plugins on Effect UI', () => {
         .resolve(LoadPluginDetail, PluginManagerMessage.ReceivedDetail({ detail: { ...detail(greeterSchema, null), id: 'inbox', name: 'inbox' } }))
         .click(Locator.attr('id', 'plugin-open-panel'))
         .emitted(PluginManagerEvents.OpenPanel({ kind: 'plugin', params: { plugin: 'inbox' } }))
+    }),
+  )
+
+  it.effect('scene: turning off a plugin others need asks first, turns them off together, shows the follow-ups and undoes exactly that set', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
+      const impact = {
+        id: 'members',
+        core: false,
+        turnsOff: ['invites'],
+        degrades: ['drop'],
+        ui: [{ plugin: 'invites', kind: 'panel', id: 'invites', title: 'Invites', slot: null }],
+      }
+      s.resolve(LoadPlugins, loaded([summary({ id: 'members' }), summary({ id: 'invites' })]))
+        .click(Locator.attr('id', 'plugin-toggle-members'))
+        .expectExact(LoadImpact.make({ id: 'members' }))
+        .resolve(LoadImpact, PluginManagerMessage.ReceivedImpact({ impact }))
+        .expectExact(AskDisable.make({ id: 'members', turnsOff: ['invites'], degrades: ['drop'], ui: 1 }))
+        .resolve(AskDisable, PluginManagerMessage.DeclinedConfirm())
+        .expectNone()
+        .click(Locator.attr('id', 'plugin-toggle-members'))
+        .expectExact(LoadImpact.make({ id: 'members' }))
+        .resolve(LoadImpact, PluginManagerMessage.ReceivedImpact({ impact }))
+        .resolve(AskDisable, PluginManagerMessage.ConfirmedDisable({ id: 'members' }))
+        .expectExact(SetPluginEnabled.make({ id: 'members', enabled: false, open: '', withDependents: true }))
+        .resolve(
+          SetPluginEnabled,
+          PluginManagerMessage.Disabled({
+            notice: 'Disabled members',
+            open: '',
+            undo: ['members', 'invites'],
+            followUps: [{ plugin: 'processes', message: 'invites keeps a link server running', next: 'mao processes stop invites' }],
+          }),
+        )
+        .resolve(LoadPlugins, loaded([summary({ id: 'members', status: 'disabled' }), summary({ id: 'invites', status: 'disabled' })]))
+        .expect(Locator.attr('data-follow-up', 'processes'))
+        .toHaveText('invites keeps a link server runningmao processes stop invites')
+        .click(Locator.attr('id', 'plugin-undo'))
+        .expectExact(EnablePlugins.make({ ids: ['members', 'invites'] }))
+        .resolve(EnablePlugins, PluginManagerMessage.Changed({ notice: 'Turned back on members, invites', open: '' }))
+        .resolve(LoadPlugins, loaded([summary({ id: 'members' }), summary({ id: 'invites' })]))
+        .expect(Locator.attr('id', 'plugin-undo'))
+        .toBeAbsent()
     }),
   )
 })

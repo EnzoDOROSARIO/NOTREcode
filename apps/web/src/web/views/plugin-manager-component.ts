@@ -17,10 +17,12 @@ import {
   pluginsConfigure,
   pluginsDisable,
   pluginsEnable,
+  pluginsImpact,
   pluginsInfo,
   pluginsInstall,
   pluginsList,
   pluginsRemove,
+  PluginImpact,
 } from '@maocode/plugin-manager/contracts'
 import { Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
@@ -44,6 +46,9 @@ import { type Shape, SettingShape } from './setting-shape.ts'
  * Plugins panel's install request, and the island tells the page when that install form closed (the shell reloads plugin
  * UI on the new generation itself) (`plans/30-effect-ui.md`, phase 1).
  */
+/** What a change leaves for the person to do, from the plugin that knows (`ChangeResult.followUps`). */
+const FollowUp = Schema.Struct({ plugin: Schema.String, message: Schema.String, next: Schema.String })
+
 export const PluginManagerMessage = UiSchema.TaggedEnum({
   Loaded: { plugins: Schema.Array(PluginSummary), packs: Schema.Array(PackSummary) },
   Typed: { value: Schema.String },
@@ -94,6 +99,14 @@ export const PluginManagerMessage = UiSchema.TaggedEnum({
   ApplyPack: {},
   RemovePack: { name: Schema.String },
   Changed: { notice: Schema.String, open: Schema.String },
+  /** What turning one plugin off would do, read before the switch acts (`plugins.impact`). */
+  ReceivedImpact: { impact: PluginImpact },
+  /** A person said yes to turning a plugin off with the plugins that need it. */
+  ConfirmedDisable: { id: Schema.String },
+  /** A disable finished: what it wrote, what other plugins say is left to do, and the set Undo turns back on. */
+  Disabled: { notice: Schema.String, open: Schema.String, followUps: Schema.Array(FollowUp), undo: Schema.Array(Schema.String) },
+  /** Undo the last disable: turn exactly its set back on. */
+  Undo: {},
   /** Another client changed plugins: the list and the packs are read again. */
   Reload: {},
   Failed: { message: Schema.String },
@@ -224,20 +237,61 @@ export class RevertPluginVersion extends Command.Service<RevertPluginVersion>()(
 }
 
 export class SetPluginEnabled extends Command.Service<SetPluginEnabled>()('plugin-manager-island/SetPluginEnabled', {
-  args: { id: Schema.String, enabled: Schema.Boolean, open: Schema.String },
+  args: { id: Schema.String, enabled: Schema.Boolean, open: Schema.String, withDependents: Schema.Boolean },
   success: PluginManagerMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return (args: { readonly id: string; readonly enabled: boolean; readonly open: string }) =>
-        client.invoke(args.enabled ? pluginsEnable : pluginsDisable, { id: args.id }).pipe(
-          Effect.map(result =>
-            PluginManagerMessage.Changed({
-              notice: changeNotice(`${args.enabled ? 'Enabled' : 'Disabled'} ${result.id}`, result.files, result.generation),
-              open: args.open,
-            }),
-          ),
+      return (args: { readonly id: string; readonly enabled: boolean; readonly open: string; readonly withDependents: boolean }) =>
+        (args.enabled
+          ? client.invoke(pluginsEnable, { id: args.id })
+          : client.invoke(pluginsDisable, args.withDependents ? { id: args.id, withDependents: true } : { id: args.id })
+        ).pipe(
+          Effect.map(result => {
+            const notice = changeNotice(
+              `${args.enabled ? 'Enabled' : 'Disabled'} ${(result.turnedOff ?? [result.id]).join(', ')}`,
+              result.files,
+              result.generation,
+            )
+            return args.enabled
+              ? PluginManagerMessage.Changed({ notice, open: args.open })
+              : PluginManagerMessage.Disabled({ notice, open: args.open, followUps: result.followUps ?? [], undo: result.turnedOff ?? [result.id] })
+          }),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+/** `plugins.impact`: what a switch would turn off with the plugin, before it acts. */
+export class LoadImpact extends Command.Service<LoadImpact>()('plugin-manager-island/LoadImpact', {
+  args: { id: Schema.String },
+  success: PluginManagerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ id }: { readonly id: string }) =>
+        client.invoke(pluginsImpact, { id }).pipe(
+          Effect.map(impact => PluginManagerMessage.ReceivedImpact({ impact })),
+          Effect.catch(failed),
+        )
+    }),
+  )
+}
+
+/** Undo: turns the set back on one by one, requirements first, as the disable named them. */
+export class EnablePlugins extends Command.Service<EnablePlugins>()('plugin-manager-island/EnablePlugins', {
+  args: { ids: Schema.Array(Schema.String) },
+  success: PluginManagerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ ids }: { readonly ids: ReadonlyArray<string> }) =>
+        Effect.forEach(ids, id => client.invoke(pluginsEnable, { id }), { concurrency: 1, discard: true }).pipe(
+          Effect.map(() => PluginManagerMessage.Changed({ notice: `Turned back on ${ids.join(', ')}`, open: '' })),
           Effect.catch(failed),
         )
     }),
@@ -410,6 +464,36 @@ const askFirst = (
     busy: message => PluginManagerMessage.Failed({ message }),
   })
 
+/**
+ * Turning off a plugin others need (JetBrains' "disable dependents" dialog): what goes off with it, what loses a feature
+ * and how much UI disappears, and the one button that turns them all off. No is the default.
+ */
+export class AskDisable extends Command.Service<AskDisable>()('plugin-manager-island/AskDisable', {
+  args: { id: Schema.String, turnsOff: Schema.Array(Schema.String), degrades: Schema.Array(Schema.String), ui: Schema.Number },
+  success: PluginManagerMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const dialogs = yield* PageDialog
+      return (args: { readonly id: string; readonly turnsOff: ReadonlyArray<string>; readonly degrades: ReadonlyArray<string>; readonly ui: number }) =>
+        askFirst(dialogs, {
+          title: `Turn off ${args.id}?`,
+          body: [
+            `${args.turnsOff.join(', ')} ${args.turnsOff.length === 1 ? 'needs' : 'need'} it and will turn off too.`,
+            args.degrades.length === 0 ? '' : `${args.degrades.join(', ')} will lose what ${args.degrades.length === 1 ? 'it calls' : 'they call'} on it.`,
+            args.ui === 0 ? '' : `${args.ui} piece${args.ui === 1 ? '' : 's'} of UI will disappear.`,
+            'Undo turns them all back on.',
+          ]
+            .filter(line => line !== '')
+            .join(' '),
+          confirmLabel: `Turn off ${args.id} and ${args.turnsOff.length} plugin${args.turnsOff.length === 1 ? '' : 's'}`,
+          tone: 'danger',
+          yes: PluginManagerMessage.ConfirmedDisable({ id: args.id }),
+        })
+    }),
+  )
+}
+
 export class AskRemovePack extends Command.Service<AskRemovePack>()('plugin-manager-island/AskRemovePack', {
   args: { name: Schema.String },
   success: PluginManagerMessage,
@@ -470,6 +554,9 @@ export class AskRemovePlugin extends Command.Service<AskRemovePlugin>()('plugin-
 
 /** The Commands the panel runs, and the services their layers provide at mount. */
 type ManagerService =
+  | LoadImpact
+  | AskDisable
+  | EnablePlugins
   | LoadPlugins
   | LoadPluginDetail
   | LoadPluginVersions
@@ -515,6 +602,10 @@ const PluginManagerModel = Schema.Struct({
   busy: Schema.Boolean,
   /** What the last change wrote and loaded. */
   notice: Schema.String,
+  /** What the last disable left for the person to do, from the plugins that know. */
+  followUps: Schema.Array(FollowUp),
+  /** The set the last disable turned off, for Undo; empty when there is nothing to undo. */
+  undo: Schema.Array(Schema.String),
   error: Schema.String,
 })
 type PluginManagerModel = typeof PluginManagerModel.Type
@@ -1185,6 +1276,38 @@ const filtersView = PluginManagerDef.fragment((h, model: PluginManagerModel) => 
   )
 })
 
+/**
+ * What the last disable left to do (other plugins' follow-ups, each with its command) and its Undo, at the top of the
+ * list where the switch was pressed, never under the last of a hundred rows.
+ */
+const followUpsView = PluginManagerDef.fragment((h, model: PluginManagerModel) =>
+  model.followUps.length === 0 && model.undo.length === 0
+    ? h.div.attr('id', 'plugin-follow-ups').attr('hidden', '')
+    : h.div
+        .attr('id', 'plugin-follow-ups')
+        .class(styles.installPanel)
+        .attr('role', 'status')
+        .children(
+          h.p.class(classes(settingsNote, styles.mono)).children(model.notice),
+          h.ul
+            .class(styles.steps)
+            .children(
+              model.followUps.map(followUp =>
+                h.li
+                  .key(`${followUp.plugin}:${followUp.next}`)
+                  .attr('data-follow-up', followUp.plugin)
+                  .children(followUp.message, h.code.class(styles.mono).children(followUp.next)),
+              ),
+            ),
+          model.undo.length === 0
+            ? h.span.attr('hidden', '')
+            : Button(h, { props: { type: 'button', disabled: model.busy }, onPress: PluginManagerMessage.Undo() })
+                .attr('id', 'plugin-undo')
+                .class(buttonClasses.secondarySm)
+                .children(`Undo · turn ${model.undo.join(', ')} back on`),
+        ),
+)
+
 const listView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
   const visible = PluginGroups.visible(model.plugins, model)
   const on = model.plugins.filter(PluginGroups.isOn).length
@@ -1205,6 +1328,7 @@ const listView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
         .children(h.span.class(iconMasks.plus), 'Install'),
     ),
     installView(h, model),
+    followUpsView(h, model),
     filtersView(h, model),
     h.p
       .attr('id', 'plugin-count')
@@ -1462,6 +1586,8 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       packSource: '',
       busy: true,
       notice: '',
+      followUps: [],
+      undo: [],
       error: '',
     }).run(LoadPlugins.make(), ...(opened === '' ? [] : [LoadPluginDetail.make({ id: opened })]))
   },
@@ -1484,7 +1610,23 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       PageUrl.write({ pluginsStatus: status === 'all' ? null : status })
       return $.evolve({ status })
     },
-    Toggled: ($, { id, enabled }) => $.evolve({ busy: true, error: '' }).run(SetPluginEnabled.make({ id, enabled, open: $.model.selected })),
+    // Turning on acts at once; turning off reads what goes with it first (D5), so the switch never fails silently.
+    Toggled: ($, { id, enabled }) =>
+      $.evolve({ busy: true, error: '' }).run(
+        enabled ? SetPluginEnabled.make({ id, enabled, open: $.model.selected, withDependents: false }) : LoadImpact.make({ id }),
+      ),
+    ReceivedImpact: ($, { impact }) =>
+      impact.turnsOff.length === 0
+        ? $.run(SetPluginEnabled.make({ id: impact.id, enabled: false, open: $.model.selected, withDependents: false }))
+        : $.evolve({ busy: false }).run(AskDisable.make({ id: impact.id, turnsOff: impact.turnsOff, degrades: impact.degrades, ui: impact.ui.length })),
+    ConfirmedDisable: ($, { id }) =>
+      $.evolve({ busy: true, error: '' }).run(SetPluginEnabled.make({ id, enabled: false, open: $.model.selected, withDependents: true })),
+    Disabled: ($, { notice, open, followUps, undo }) =>
+      $.evolve({ busy: false, notice, followUps, undo, error: '', selected: open !== '' && $.model.selected !== '' ? open : $.model.selected }).run(
+        LoadPlugins.make(),
+        ...(open !== '' && $.model.selected !== '' ? [LoadPluginDetail.make({ id: open })] : []),
+      ),
+    Undo: $ => ($.model.undo.length === 0 ? $ : $.evolve({ busy: true, error: '' }).run(EnablePlugins.make({ ids: $.model.undo }))),
     Opened: ($, { id }) => {
       PageUrl.write({ plugin: id === '' ? null : id }, 'push')
       return $.evolve({ selected: id, detail: null, pending: null, drafts: {}, fieldErrors: {}, error: '' }).run(LoadPluginDetail.make({ id }))
@@ -1564,6 +1706,8 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
         model: {
           ...$.model,
           notice,
+          followUps: [],
+          undo: [],
           error: '',
           pending: null,
           drafts: {},
@@ -1624,6 +1768,9 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
 /** Settings › Plugins on Effect UI: its Commands read and write through the page's connection, provided by the island at mount. */
 export const PluginManager = PluginManagerNoDeps.pipe(
   Component.provide([
+    LoadImpact.layer,
+    EnablePlugins.layer,
+    AskDisable.layer.pipe(Layer.provide(PageDialog.layer)),
     LoadPlugins.layer,
     LoadPluginDetail.layer,
     LoadPluginVersions.layer,

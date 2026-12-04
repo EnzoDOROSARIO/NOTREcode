@@ -211,6 +211,8 @@ export const ChangeResult = Schema.Struct({
   generation: GenerationChange,
   /** Added by other plugins' `finalize` on the change, e.g. the processes that keep running once `processes` is disabled. */
   followUps: Schema.optionalKey(Schema.Array(ChangeFollowUp)),
+  /** A disable `withDependents`: every plugin it turned off, in the order that turns them back on (requirements first). */
+  turnedOff: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 
 export const ConfigIssue = Schema.Struct({ path: Schema.String, message: Schema.String })
@@ -353,8 +355,15 @@ export const pluginsEnable = defineOperation({
 export const pluginsDisable = defineOperation({
   id: 'plugins.disable',
   kind: 'mutation',
-  description: 'Disable a plugin in the installation (default) or project config and unload it live. Runs only when the user asked.',
-  input: Schema.Struct({ id: Schema.String, ...Scope }),
+  description:
+    'Disable a plugin in the installation (default) or project config and unload it live. A plugin other plugins require is refused unless `withDependents: true` turns them off with it (`plugins.impact` lists them first); the result names every plugin turned off. Runs only when the user asked.',
+  input: Schema.Struct({
+    id: Schema.String,
+    ...Scope,
+    withDependents: Schema.optionalKey(Schema.Boolean).annotate({
+      description: 'Also turn off the plugins that require it (`plugins.impact` lists them). No default: without it such a disable is refused.',
+    }),
+  }),
   output: ChangeResult,
   error: PluginManagerError,
 })

@@ -472,6 +472,7 @@ const toggle = (options: {
   readonly enabled: boolean
   readonly grant: ReadonlyArray<string>
   readonly yes: boolean
+  readonly withDependents?: boolean
 }) =>
   changed(
     Effect.gen(function* () {
@@ -480,13 +481,16 @@ const toggle = (options: {
       const input = { id: options.id, ...(options.project ? { scope: 'project' as const } : {}) }
       const result = options.enabled
         ? yield* withGrant(options, grant => caller.invokeTyped(pluginsEnable, { ...input, ...(grant.length === 0 ? {} : { grant }) }))
-        : yield* caller.invoke(pluginsDisable, input)
+        : yield* caller.invoke(pluginsDisable, options.withDependents === true ? { ...input, withDependents: true } : input)
       yield* render(
         result,
         Effect.gen(function* () {
-          yield* out.line(`${options.enabled ? 'enabled' : 'disabled'} ${result.id}${options.project ? ' for this project' : ''}`)
+          yield* out.line(
+            `${options.enabled ? 'enabled' : 'disabled'} ${(result.turnedOff ?? [result.id]).join(', ')}${options.project ? ' for this project' : ''}`,
+          )
           yield* describeChanges(result.files, result.generation)
           for (const followUp of result.followUps ?? []) yield* out.line(`${followUp.message} Next: ${followUp.next}`)
+          if ((result.turnedOff ?? []).length > 1) yield* out.line(`Undo: ${(result.turnedOff ?? []).map(id => `mao plugins enable ${id}`).join(' && ')}`)
           if (options.project) yield* projectTrustHint(caller.remote)
         }),
       )
@@ -508,9 +512,15 @@ export const enable = defineCliCommand({
 
 export const disable = defineCliCommand({
   args: Schema.Struct({ id: pluginIdArgument }),
-  flags: Schema.Struct({ project: projectScopeFlag }),
+  flags: Schema.Struct({
+    project: projectScopeFlag,
+    'with-dependents': Schema.optionalKey(
+      Schema.Boolean.annotate({ description: 'Also turn off the plugins that require it (`mao plugins impact <id>` lists them).' }),
+    ),
+  }),
   prepare: bootedProfile,
-  run: ({ args, flags }) => toggle({ id: args.id, project: flags.project === true, enabled: false, grant: [], yes: false }),
+  run: ({ args, flags }) =>
+    toggle({ id: args.id, project: flags.project === true, enabled: false, grant: [], yes: false, withDependents: flags['with-dependents'] === true }),
 })
 
 export const configure = defineCliCommand({

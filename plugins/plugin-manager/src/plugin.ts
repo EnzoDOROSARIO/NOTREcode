@@ -101,7 +101,10 @@ const exposures = exposeTools({
         _tag: 'Text' as const,
         lines: [
           { when: '{core|yes:x}', lines: ['{id} is a core plugin: it cannot be turned off'] },
-          { when: '{turnsOff|join:, }', lines: ['turns off with it: {turnsOff|join:, }'] },
+          {
+            when: '{turnsOff|join:, }',
+            lines: ['turns off with it: {turnsOff|join:, }', '`mao plugins disable {id} --with-dependents` turns them off together'],
+          },
           { when: '{degrades|join:, }', lines: ['loses a feature: {degrades|join:, }'] },
           { each: 'ui', empty: 'no UI disappears', lines: ['  ui {plugin}: {kind} {title}[[ in {slot}]]'] },
         ],

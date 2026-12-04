@@ -180,7 +180,7 @@ describe('Settings > Plugins and the first-run screen', () => {
     )
 
     it.effect(
-      'a plugin opens as a panel: generated tabs, the anatomy card and its diagram',
+      'turning off a plugin others need asks first and undoes; a plugin opens as a panel with generated tabs, its anatomy and diagram',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession('[]')
@@ -189,6 +189,18 @@ describe('Settings > Plugins and the first-run screen', () => {
             const shoot = (name: string) => paths.shoot(page, `plugins-${viewport.name}-${name}.png`)
             yield* openSettings(page, viewport)
             yield* settingsTab(page, 'Plugins')
+            // Turning off a plugin others need asks first (JetBrains' dependents dialog), then Undo turns that set back on.
+            yield* Effect.promise(() => page.locator('#plugin-toggle-members').click())
+            yield* seeText(page, '#page-dialog-confirm', 'Turn off members and 1 plugin')
+            yield* shoot('10-turn-off-dialog')
+            yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
+            yield* seeAttached(page, '#plugin-list li[data-plugin="invites"][data-status="disabled"]')
+            yield* seeAttached(page, '#plugin-undo')
+            yield* Effect.promise(() => page.locator('#plugin-follow-ups').scrollIntoViewIfNeeded())
+            yield* shoot('11-turned-off')
+            yield* Effect.promise(() => page.locator('#plugin-undo').click())
+            yield* seeAttached(page, '#plugin-list li[data-plugin="invites"][data-status="enabled"]')
+            yield* seeAttached(page, '#plugin-list li[data-plugin="members"][data-status="enabled"]')
             // A plugin opens as a dock panel of its own (VS Code's extension editor), its tabs generated from its anatomy.
             yield* Effect.promise(() => page.locator('#plugin-list li[data-plugin="inbox"] button[aria-label="inbox details"]').click())
             yield* Effect.promise(() => page.locator('#plugin-open-panel').click())

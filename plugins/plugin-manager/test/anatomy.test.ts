@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@maocode/kernel'
 import { Effect } from 'effect'
-import { pluginsAnatomy, pluginsDisable, pluginsImpact, pluginsList } from '../src/contracts.ts'
+import { pluginsAnatomy, pluginsDisable, pluginsEnable, pluginsImpact, pluginsList } from '../src/contracts.ts'
 import { scratch, session } from './harness.ts'
 
 // Each test boots a runtime with the default built-ins: seconds, not milliseconds.
@@ -64,6 +64,31 @@ describe('plugins.anatomy and plugins.impact', () => {
             assert.isTrue(row?.core)
             const refused = yield* Effect.flip(kernel.invoke(pluginsDisable, { id: 'threads' }))
             assert.include(refused.hint, 'mao plugins impact threads')
+            assert.include(refused.hint, '--with-dependents')
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
+    'withDependents turns the plugins that need it off in one change, names them in enabling order, and they come back in that order',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            const impact = yield* kernel.invoke(pluginsImpact, { id: 'members' })
+            assert.include(impact.turnsOff, 'invites')
+            const result = yield* kernel.invoke(pluginsDisable, { id: 'members', withDependents: true })
+            assert.deepStrictEqual(result.turnedOff, ['members', ...impact.turnsOff])
+            const statuses = new Map((yield* kernel.invoke(pluginsList, {})).map(each => [each.id, each.status]))
+            for (const id of result.turnedOff ?? []) assert.strictEqual(statuses.get(id), 'disabled', `${id} is off`)
+            for (const id of result.turnedOff ?? []) yield* kernel.invoke(pluginsEnable, { id })
+            const back = new Map((yield* kernel.invoke(pluginsList, {})).map(each => [each.id, each.status]))
+            for (const id of result.turnedOff ?? []) assert.notStrictEqual(back.get(id), 'disabled', `${id} is back on`)
           }),
         })
       }).pipe(Effect.provide(NodeServices.layer)),

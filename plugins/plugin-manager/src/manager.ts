@@ -750,6 +750,7 @@ export const makeManager = (options: ManagerOptions) =>
       readonly scope?: ConfigScope | undefined
       readonly enabled: boolean
       readonly grant?: ReadonlyArray<string> | undefined
+      readonly withDependents?: boolean | undefined
     }) =>
       Effect.gen(function* () {
         const collected = yield* collect
@@ -772,13 +773,14 @@ export const makeManager = (options: ManagerOptions) =>
           const dependents = collected.known.filter(
             other => other.configured && other.id !== known.id && requiredPlugins(other.manifest).some(each => each.id === known.id),
           )
-          if (dependents.length > 0)
+          if (dependents.length > 0 && input.withDependents !== true)
             return yield* new PluginRequirementsMissing({
               id: known.id,
               missing: dependents.map(other => ({ kind: 'plugin', id: other.id, fix: `disable it first: mao plugins disable ${other.id}` })),
               message: `${dependents.map(other => other.id).join(', ')} require ${known.id}`,
-              hint: `\`mao plugins impact ${known.id}\` lists what goes off with it; ${dependents.map(other => `mao plugins disable ${other.id}`).join('; ')}`,
+              hint: `\`mao plugins disable ${known.id} --with-dependents\` turns them off together (\`mao plugins impact ${known.id}\` lists them), or turn each off first: ${dependents.map(other => `mao plugins disable ${other.id}`).join('; ')}`,
             })
+          if (dependents.length > 0) return yield* disableWithDependents(collected, known, input.scope)
         }
         if (input.enabled) {
           // A plugin whose defaults are not a valid config (budgets needs its budgets) is configured first.
@@ -801,6 +803,32 @@ export const makeManager = (options: ManagerOptions) =>
         const result = yield* transact({ edits: [settingEdit({ file, known, key: 'enabled', value: input.enabled })], extra })
         const grantFiles = regrant ? [Store.describeChange(lockFile, `${known.id}: grant ${granted.join(', ') || '(none)'}`)] : []
         return { id: known.id, files: [...grantFiles, ...result.files], generation: changeOf(result.info) }
+      })
+
+    /**
+     * Turns `known` off with every turned-on plugin that requires it, directly or transitively, as one generation: one
+     * config edit per plugin, applied together, so nothing is ever left on without what it needs.
+     */
+    const disableWithDependents = (collected: Collected, known: Known, scope: ConfigScope | undefined) =>
+      Effect.gen(function* () {
+        const registry = yield* registryOf(collected.kernel)
+        const reach = reachOf(collected, known, registry.byPlugin)
+        const going = [known, ...reach.dependents.turnsOff.flatMap(id => collected.known.filter(each => each.id === id))]
+        yield* Effect.forEach(going, toggleable, { discard: true })
+        const file = yield* scopeFile(scope)
+        const result = yield* transact({ edits: going.map(each => settingEdit({ file, known: each, key: 'enabled', value: false })) })
+        const nodes = collected.known.map(each => ({
+          id: each.id,
+          configured: each.configured,
+          requires: requiredPlugins(each.manifest).map(required => required.id),
+          calls: [],
+        }))
+        return {
+          id: known.id,
+          files: result.files,
+          generation: changeOf(result.info),
+          turnedOff: Anatomy.enablingOrder({ ids: going.map(each => each.id), nodes }),
+        }
       })
 
     /** The issues `config` has against the plugin's Schema; `undefined` when the plugin takes no configuration. */
@@ -1355,7 +1383,8 @@ export const makeManager = (options: ManagerOptions) =>
       permissions,
       enable: (input: { readonly id: string; readonly scope?: ConfigScope | undefined; readonly grant?: ReadonlyArray<string> | undefined }) =>
         setEnabled({ ...input, enabled: true }),
-      disable: (input: { readonly id: string; readonly scope?: ConfigScope | undefined }) => setEnabled({ ...input, enabled: false }),
+      disable: (input: { readonly id: string; readonly scope?: ConfigScope | undefined; readonly withDependents?: boolean | undefined }) =>
+        setEnabled({ ...input, enabled: false }),
       configure,
       ...packs,
       presetsList: presets.list,

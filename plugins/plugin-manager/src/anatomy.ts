@@ -75,7 +75,24 @@ const dependentsOf = (options: { readonly id: string; readonly served: ReadonlyA
   return { turnsOff, degrades }
 }
 
+/**
+ * `ids` in an order that turns them back on: a plugin after every plugin of the set it requires. A requirement outside
+ * the set is the caller's (it stayed on); a cycle keeps the remaining ids in their given order.
+ */
+const enablingOrder = (options: { readonly ids: ReadonlyArray<string>; readonly nodes: ReadonlyArray<Node> }): ReadonlyArray<string> => {
+  const placed: Array<string> = []
+  const remaining = [...options.ids]
+  const requiresOf = (id: string) => options.nodes.find(node => node.id === id)?.requires ?? []
+  while (remaining.length > 0) {
+    const ready = remaining.findIndex(id => requiresOf(id).every(required => !remaining.includes(required) || required === id))
+    const [next] = remaining.splice(ready === -1 ? 0 : ready, 1)
+    if (next !== undefined) placed.push(next)
+  }
+  return placed
+}
+
 export class Anatomy {
+  static readonly enablingOrder = enablingOrder
   static readonly matchesOperation = matchesOperation
   static readonly uiReachOf = uiReachOf
   static readonly dependentsOf = dependentsOf
