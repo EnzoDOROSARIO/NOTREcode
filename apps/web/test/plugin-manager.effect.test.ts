@@ -95,7 +95,7 @@ describe('Settings › Plugins on Effect UI', () => {
       const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
       s.resolve(LoadPlugins, loaded([summary({ id: 'inbox' }), summary({ id: 'tracing', status: 'disabled' })]))
         .expect(Locator.attr('id', 'plugin-count'))
-        .toHaveText('1 of 2 enabled')
+        .toHaveText('1 of 2 on')
         .expect(Locator.attr('data-plugin', 'inbox'))
         .toHaveAttribute('data-status', 'enabled')
         .click(Locator.attr('id', 'plugin-toggle-inbox'))
@@ -306,6 +306,52 @@ describe('Settings › Plugins on Effect UI', () => {
         .send(PluginManagerMessage.SavedConfig())
         .expectExact(ConfigurePlugin.make({ id: 'greeter', config: {} }))
         .resolve(ConfigurePlugin, PluginManagerMessage.Failed({ message: 'scene' }))
+    }),
+  )
+
+  it.effect('scene: grouped by area with on/total, the status segment filters and lands in the URL, Settings opens a configurable plugin', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
+      s.resolve(
+        LoadPlugins,
+        loaded([
+          summary({ id: 'threads', area: 'general', configurable: false }),
+          summary({ id: 'inbox', area: 'general', status: 'disabled' }),
+          summary({ id: 'usage', area: 'data' }),
+          summary({ id: 'plugin-manager', area: 'plugins', core: true }),
+        ]),
+      )
+        .expect(Locator.attr('id', 'plugin-area-general'))
+        .toHaveText('General 1/2')
+        .expect(Locator.attr('id', 'plugin-area-data'))
+        .toHaveText('Data 1/1')
+        .expect(Locator.attr('id', 'plugin-settings-threads'))
+        .toBeAbsent()
+        .expect(Locator.attr('id', 'plugin-toggle-plugin-manager'))
+        .toHaveAttribute('disabled', '')
+        .click(Locator.attr('id', 'plugin-status-off'))
+        .expect(Locator.attr('data-plugin', 'threads'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-plugin', 'inbox'))
+        .toExist()
+        .click(Locator.attr('id', 'plugin-settings-inbox'))
+        .expectExact(LoadPluginDetail.make({ id: 'inbox' }))
+        .resolve(LoadPluginDetail, PluginManagerMessage.Failed({ message: 'scene' }))
+      assert.include(globalThis.location.search, 'pluginsStatus=off')
+    }),
+  )
+
+  it.effect('scene: the origin and status a link carries are the filters the list opens with', () =>
+    Effect.gen(function* () {
+      globalThis.history.replaceState(null, '', '/?pluginsFrom=installed')
+      const s = yield* HtmlScene.make(PluginManagerNoDeps, {})
+      s.resolve(LoadPlugins, loaded([summary({ id: 'threads' }), summary({ id: 'greeter', kind: 'installed' })]))
+        .expect(Locator.attr('id', 'plugin-from-installed'))
+        .toHaveAttribute('aria-pressed', 'true')
+        .expect(Locator.attr('data-plugin', 'threads'))
+        .toBeAbsent()
+        .expect(Locator.attr('data-plugin', 'greeter'))
+        .toExist()
     }),
   )
 })

@@ -96,7 +96,15 @@ describe('Settings > Plugins and the first-run screen', () => {
             // `web` holds settings only: a neutral state with a label, never a red Failed dot.
             yield* seeAttached(page, '#plugin-list li[data-plugin="web"][data-status="settings-only"]')
             yield* seeText(page, '#plugin-list li[data-plugin="web"]', 'Settings only')
+            // Grouped under the Settings headings with on/total (dshfiles' plugins page), two segments over the list.
+            yield* seeText(page, '#plugin-area-general', 'General')
+            yield* seeAttached(page, '#plugin-list section[data-area="data"] li[data-plugin="tracing"]')
             yield* shoot('02-plugins')
+            yield* Effect.promise(() => page.locator('#plugin-status-off').click())
+            yield* seeAttached(page, '#plugin-status-off[aria-pressed="true"]')
+            yield* Effect.promise(() => page.locator('#plugin-list li[data-plugin="threads"]').waitFor({ state: 'detached', timeout: 0 }))
+            yield* shoot('02-plugins-off')
+            yield* Effect.promise(() => page.locator('#plugin-status-all').click())
 
             // Search, then a switch: disabling inbox applies live and says what it wrote.
             // Every word must match: "attention inbox" names the inbox plugin only (health's description mentions the inbox too).

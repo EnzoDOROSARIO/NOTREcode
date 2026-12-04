@@ -28,6 +28,14 @@ const SettingsSection = Schema.String.check(
 export const SettingsOrigin = Schema.Literals(['all', 'harness', 'plugins'])
 export type SettingsOrigin = typeof SettingsOrigin.Type
 
+/** Where a plugin comes from, as Settings › Plugins filters it: shipped with maocode, or installed (a package or a file). */
+export const PluginOrigin = Schema.Literals(['all', 'builtin', 'installed'])
+export type PluginOrigin = typeof PluginOrigin.Type
+
+/** Settings › Plugins' status filter; `attention`: failed, missing a requirement, or with setup left to do. */
+export const PluginStatusFilter = Schema.Literals(['all', 'on', 'off', 'attention'])
+export type PluginStatusFilter = typeof PluginStatusFilter.Type
+
 /** The page's URL state with every default filled in: what a view reads, and what a link is written from. */
 export interface PageUrlState {
   readonly thread: string
@@ -39,6 +47,10 @@ export interface PageUrlState {
   readonly settingsIn: SettingsOrigin
   readonly discover: string
   readonly pluginsQ: string
+  /** Settings › Plugins' origin segment: every plugin, the built-in ones or the installed ones. */
+  readonly pluginsFrom: PluginOrigin
+  /** Settings › Plugins' status segment: every plugin, the ones on, off, or needing attention. */
+  readonly pluginsStatus: PluginStatusFilter
   readonly plugin: string
   /** Settings' search, over section titles and every setting's key and description. */
   readonly configQ: string
@@ -55,6 +67,8 @@ const initial: PageUrlState = {
   settingsIn: 'all',
   discover: '',
   pluginsQ: '',
+  pluginsFrom: 'all',
+  pluginsStatus: 'all',
   plugin: '',
   configQ: '',
   configOnly: false,
@@ -88,6 +102,8 @@ export class PageUrl {
       settingsIn: decoded(SettingsOrigin, raw(params, 'settingsIn'), initial.settingsIn),
       discover: raw(params, 'discover'),
       pluginsQ: raw(params, 'pluginsQ'),
+      pluginsFrom: decoded(PluginOrigin, raw(params, 'pluginsFrom'), initial.pluginsFrom),
+      pluginsStatus: decoded(PluginStatusFilter, raw(params, 'pluginsStatus'), initial.pluginsStatus),
       plugin: raw(params, 'plugin'),
       configQ: raw(params, 'configQ'),
       configOnly: params.get('configOnly') === '1',

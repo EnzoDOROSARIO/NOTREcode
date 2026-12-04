@@ -31,7 +31,9 @@ import { KernelClient } from '../kernel-client.ts'
 import { askPerson } from '@maocode/web-plugin/ask-person'
 import { PageDialog } from '@maocode/web-plugin/dialog'
 import { buttonClasses } from '../ui/button-classes.ts'
-import { PageUrl } from '../url-state.ts'
+import { segmented } from '../design/segmented.ts'
+import { PluginGroups } from '../plugin-groups.ts'
+import { PageUrl, PluginOrigin, PluginStatusFilter } from '../url-state.ts'
 import { shapeControl } from './setting-controls.ts'
 import { type Shape, SettingShape } from './setting-shape.ts'
 
@@ -48,7 +50,11 @@ export const PluginManagerMessage = UiSchema.TaggedEnum({
   Toggled: { id: Schema.String, enabled: Schema.Boolean },
   Opened: { id: Schema.String },
   /** The address bar moved (Back or Forward): this search and this open sheet are the ones it names now. */
-  OpenedByUrl: { query: Schema.String, id: Schema.String },
+  OpenedByUrl: { query: Schema.String, id: Schema.String, origin: PluginOrigin, status: PluginStatusFilter },
+  /** The origin segment: every plugin, the built-in ones or the installed ones. */
+  ChoseOrigin: { origin: PluginOrigin },
+  /** The status segment: every plugin, the ones on, off, or needing attention. */
+  ChoseStatus: { status: PluginStatusFilter },
   ReceivedDetail: { detail: PluginDetail },
   /** Every plugin version this installation tried; the open sheet shows the ones of its plugin file. */
   LoadedVersions: { entries: Schema.Array(HistoryEntry) },
@@ -474,6 +480,8 @@ const PluginManagerModel = Schema.Struct({
   plugins: Schema.Array(PluginSummary),
   packs: Schema.Array(PackSummary),
   query: Schema.String,
+  origin: PluginOrigin,
+  status: PluginStatusFilter,
   /** The plugin whose info sheet is open; `''` shows the list. */
   selected: Schema.String,
   detail: Schema.NullOr(PluginDetail),
@@ -674,6 +682,13 @@ const styles = {
     justifyContent: 'center',
     phone: { minWidth: '44px', minHeight: '44px' },
   }),
+  // The phone's 44 px thumb target around the 32 px square (DESIGN.md, Phone 2).
+  rowAction: css.class({ flex: 'none', phone: { minWidth: '44px', minHeight: '44px' } }),
+  filters: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1, '& > *': { flex: '1 1 240px' } }),
+  groups: css.class({ display: 'flex', flexDirection: 'column', gap: 2 }),
+  group: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, margin: 0 }),
+  groupTitle: css.class({ display: 'flex', alignItems: 'baseline', gap: 0.75, margin: 0, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
+  groupCount: css.class({ fontVariantNumeric: 'tabular-nums', fontWeight: 'normal' }),
   sheet: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5 }),
   sheetHead: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
   sheetTitle: css.class({ margin: 0, fontSize: 'lg', fontWeight: 'semibold' }),
@@ -728,17 +743,16 @@ const statusWords = {
   pending: 'Pending',
 } satisfies Readonly<Record<PluginSummary['status'], string>>
 
-/** Hot plugins are files, and the manager cannot turn itself off: their switch is read-only. */
-const canToggle = (plugin: PluginSummary) => plugin.kind !== 'hot' && plugin.id !== 'plugin-manager'
+/** Hot plugins are files, and a core plugin cannot be turned off: their switch is read-only. */
+const canToggle = (plugin: PluginSummary) => plugin.kind !== 'hot' && !plugin.core
 
-const matches = (model: PluginManagerModel, plugin: PluginSummary) => {
-  const haystack = `${plugin.id} ${plugin.name} ${plugin.description} ${plugin.kind}`.toLowerCase()
-  return model.query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(word => word !== '')
-    .every(word => haystack.includes(word))
-}
+/** Why a switch is read-only, said on hover instead of a refusal after the click (JetBrains' disabled checkbox). */
+const lockedReason = (plugin: PluginSummary) =>
+  plugin.core
+    ? `${plugin.name} is part of maocode's core and stays on`
+    : plugin.kind === 'hot'
+      ? 'A plugin file: move it out of the plugin directory to unload it'
+      : ''
 
 /** `3 plugins · 1 agent · 2 skills`: what a pack holds, by kind. */
 const contentsLine = (pack: PackSummary) =>
@@ -861,6 +875,7 @@ const switchView = PluginManagerDef.fragment((h, model: PluginManagerModel, plug
       .class(styles.switch)
       .checked(plugin.status !== 'disabled')
       .disabled(model.busy || !canToggle(plugin))
+      .attr('data-tip', lockedReason(plugin))
       .on('click', () => PluginManagerMessage.Toggled({ id: plugin.id, enabled: plugin.status === 'disabled' })),
   ),
 )
@@ -887,7 +902,7 @@ const rowView = PluginManagerDef.fragment((h, model: PluginManagerModel, plugin:
                 .class(classes(styles.meta, truncate))
                 .children(
                   [
-                    plugin.kind,
+                    plugin.kind === 'builtin' ? '' : plugin.kind,
                     plugin.version ?? '',
                     statusWords[plugin.status],
                     plugin.missing.length > 0 ? `needs ${plugin.missing.map(each => each.id).join(', ')}` : '',
@@ -900,6 +915,14 @@ const rowView = PluginManagerDef.fragment((h, model: PluginManagerModel, plugin:
                 ),
             ),
         ),
+      plugin.configurable
+        ? Button(h, { props: { type: 'button' }, onPress: PluginManagerMessage.Opened({ id: plugin.id }) })
+            .attr('id', `plugin-settings-${plugin.id}`)
+            .attr('aria-label', `${plugin.name} settings`)
+            .attr('data-tip', 'Settings')
+            .class(classes(buttonClasses.icon, styles.rowAction))
+            .children(h.span.class(iconMasks.settings))
+        : [],
       switchView(h, model, plugin),
     ),
 )
@@ -1104,8 +1127,59 @@ const packsView = PluginManagerDef.fragment((h, model: PluginManagerModel) =>
     ),
 )
 
+const filtersView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
+  const counts = PluginGroups.counts(model.plugins, model)
+  const builtins = model.plugins.filter(plugin => plugin.kind === 'builtin').length
+  const segment = <A extends string>(group: string, value: A, label: string, count: number, pressed: boolean, message: PluginManagerMessage) =>
+    h.button
+      .key(value)
+      .attr('type', 'button')
+      .attr('id', `plugin-${group}-${value}`)
+      .attr('aria-pressed', String(pressed))
+      .class(segmented.segment)
+      .on('click', () => message)
+      .children(label, h.span.class(segmented.count).children(String(count)))
+  return h.div.class(styles.filters).children(
+    h.div
+      .class(segmented.track)
+      .attr('role', 'group')
+      .attr('aria-label', 'Where plugins come from')
+      .children(
+        segment('from', 'all', 'All', model.plugins.length, model.origin === 'all', PluginManagerMessage.ChoseOrigin({ origin: 'all' })),
+        segment('from', 'builtin', 'Built-in', builtins, model.origin === 'builtin', PluginManagerMessage.ChoseOrigin({ origin: 'builtin' })),
+        segment(
+          'from',
+          'installed',
+          'Installed',
+          model.plugins.length - builtins,
+          model.origin === 'installed',
+          PluginManagerMessage.ChoseOrigin({ origin: 'installed' }),
+        ),
+      ),
+    h.div
+      .class(segmented.track)
+      .attr('role', 'group')
+      .attr('aria-label', 'Plugin status')
+      .children(
+        segment('status', 'all', 'All', counts.all, model.status === 'all', PluginManagerMessage.ChoseStatus({ status: 'all' })),
+        segment('status', 'on', 'On', counts.on, model.status === 'on', PluginManagerMessage.ChoseStatus({ status: 'on' })),
+        segment('status', 'off', 'Off', counts.off, model.status === 'off', PluginManagerMessage.ChoseStatus({ status: 'off' })),
+        segment(
+          'status',
+          'attention',
+          'Needs attention',
+          counts.attention,
+          model.status === 'attention',
+          PluginManagerMessage.ChoseStatus({ status: 'attention' }),
+        ),
+      ),
+  )
+})
+
 const listView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
-  const visible = model.plugins.filter(plugin => matches(model, plugin))
+  const visible = PluginGroups.visible(model.plugins, model)
+  const on = model.plugins.filter(PluginGroups.isOn).length
+  const failed = model.plugins.filter(plugin => plugin.status === 'failed').length
   return [
     h.div.class(styles.toolbar).children(
       h.input
@@ -1122,19 +1196,35 @@ const listView = PluginManagerDef.fragment((h, model: PluginManagerModel) => {
         .children(h.span.class(iconMasks.plus), 'Install'),
     ),
     installView(h, model),
+    filtersView(h, model),
     h.p
       .attr('id', 'plugin-count')
       .class(settingsNote)
       .attr('aria-live', 'polite')
       .children(
-        `${model.plugins.filter(plugin => plugin.status !== 'disabled').length} of ${model.plugins.length} enabled${model.plugins.some(plugin => plugin.status === 'failed') ? ` · ${model.plugins.filter(plugin => plugin.status === 'failed').length} not serving` : ''}${visible.length === model.plugins.length ? '' : ` · ${visible.length} shown`}`,
+        `${on} of ${model.plugins.length} on${failed > 0 ? ` · ${failed} not serving` : ''}${visible.length === model.plugins.length ? '' : ` · ${visible.length} shown`}`,
       ),
     visible.length === 0 && model.plugins.length > 0
       ? h.p.attr('id', 'plugin-empty').class(settingsNote).children('No plugin matches.')
-      : h.ul
+      : h.div
           .attr('id', 'plugin-list')
-          .class(styles.list)
-          .children(visible.map(plugin => rowView(h, model, plugin))),
+          .class(styles.groups)
+          .children(
+            PluginGroups.group(visible).map(group =>
+              h.section
+                .key(group.area)
+                .class(styles.group)
+                .attr('data-area', group.area)
+                .attr('aria-labelledby', `plugin-area-${group.area}`)
+                .children(
+                  h.h3
+                    .attr('id', `plugin-area-${group.area}`)
+                    .class(styles.groupTitle)
+                    .children(group.title, ' ', h.span.class(styles.groupCount).children(`${group.on}/${group.total}`)),
+                  h.ul.class(styles.list).children(group.plugins.map(plugin => rowView(h, model, plugin))),
+                ),
+            ),
+          ),
     packsView(h, model),
   ]
 })
@@ -1340,6 +1430,8 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       plugins: [],
       packs: [],
       query: PageUrl.read().pluginsQ,
+      origin: PageUrl.read().pluginsFrom,
+      status: PageUrl.read().pluginsStatus,
       selected: opened,
       detail: null,
       versions: [],
@@ -1365,9 +1457,17 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
       return $.evolve({ query: value })
     },
     /** The address bar moved (Back or Forward): the search and the open sheet are the ones it names now. */
-    OpenedByUrl: ($, { query, id }) => {
-      const next = $.evolve({ query, selected: id, detail: null, pending: null, drafts: {}, fieldErrors: {}, error: '' })
+    OpenedByUrl: ($, { query, id, origin, status }) => {
+      const next = $.evolve({ query, origin, status, selected: id, detail: null, pending: null, drafts: {}, fieldErrors: {}, error: '' })
       return id === '' ? next : next.run(LoadPluginDetail.make({ id }))
+    },
+    ChoseOrigin: ($, { origin }) => {
+      PageUrl.write({ pluginsFrom: origin === 'all' ? null : origin })
+      return $.evolve({ origin })
+    },
+    ChoseStatus: ($, { status }) => {
+      PageUrl.write({ pluginsStatus: status === 'all' ? null : status })
+      return $.evolve({ status })
     },
     Toggled: ($, { id, enabled }) => $.evolve({ busy: true, error: '' }).run(SetPluginEnabled.make({ id, enabled, open: $.model.selected })),
     Opened: ($, { id }) => {
@@ -1473,7 +1573,12 @@ export const PluginManagerNoDeps = PluginManagerDef.make({
     // The search and the open plugin's sheet are what a link carries, so Back and Forward are the same two choices.
     Subscription.make(
       'pluginUrl',
-      PageUrl.changes.pipe(Stream.map(() => PluginManagerMessage.OpenedByUrl({ query: PageUrl.read().pluginsQ, id: PageUrl.read().plugin }))),
+      PageUrl.changes.pipe(
+        Stream.map(() => {
+          const url = PageUrl.read()
+          return PluginManagerMessage.OpenedByUrl({ query: url.pluginsQ, id: url.plugin, origin: url.pluginsFrom, status: url.pluginsStatus })
+        }),
+      ),
     ),
     // Another client (the CLI, an agent, a file edit picked up by the host) changing plugins is a new generation.
     Subscription.make(

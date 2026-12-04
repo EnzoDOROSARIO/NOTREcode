@@ -4,6 +4,7 @@ import { Menu, MenuTrigger } from '@effect/ui-kit'
 import { Schema, Stream } from 'effect'
 import { classes, popupHeight } from '../design/common.ts'
 import { css } from '../design/css.ts'
+import { segmented } from '../design/segmented.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
 import { type SettingsOrigin as Origin, SettingsOrigin } from '../url-state.ts'
@@ -88,37 +89,6 @@ const styles = {
     overflow: 'hidden',
   }),
   scroll: css.class({ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', phone: { paddingBottom: 2 } }),
-  // DSH's All 47 / DSH 9 / Plugins 38: a segmented switch, the pressed segment raised on the track.
-  origins: css.class({
-    display: 'flex',
-    flex: 'none',
-    gap: 0.25,
-    padding: 0.25,
-    borderRadius: 'md',
-    backgroundColor: 'bg-active',
-  }),
-  origin: css.class({
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: '1 1 auto',
-    gap: 0.75,
-    minWidth: 0,
-    height: '30px',
-    paddingInline: 1,
-    borderWidth: 0,
-    borderRadius: 'sm',
-    backgroundColor: 'transparent',
-    color: 'fg-muted',
-    font: 'inherit',
-    fontSize: 'sm',
-    cursor: 'pointer',
-    _hover: { color: 'fg' },
-    '&[aria-pressed="true"]': { backgroundColor: 'bg-raised', color: 'fg', fontWeight: 'semibold' },
-    phone: { height: '40px' },
-  }),
-  // `fg-muted`: the subtle tone reads 4.2:1 on the pressed segment's fill, under the 4.5:1 the redesign test holds.
-  originCount: css.class({ color: 'fg-muted', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
   empty: css.class({ margin: 0, paddingInline: 1.5, color: 'fg-subtle', fontSize: 'sm' }),
   // DSH's settings column: 16 px above each heading, 2 px between its rows.
   tablist: css.class({ display: 'flex', flexDirection: 'column', gap: 2 }),
@@ -412,14 +382,14 @@ export const SettingsSections = SettingsSectionsDef.make({
         .attr('type', 'button')
         .attr('id', `settings-origin-${origin}`)
         .attr('aria-pressed', String(facts.origin === origin))
-        .class(styles.origin)
+        .class(segmented.segment)
         .on('click', () => SettingsSectionsMessage.ChoseOrigin({ origin }))
-        .children(label, h.span.class(styles.originCount).children(String(count)))
+        .children(label, h.span.class(segmented.count).children(String(count)))
     return h.div.class(styles.nav).children(
       h.div
         .attr('role', 'group')
         .attr('aria-label', 'Which sections')
-        .class(styles.origins)
+        .class(segmented.track)
         .children(
           originButton('all', 'All', facts.counts.all),
           originButton('harness', 'maocode', facts.counts.harness),
