@@ -72,7 +72,7 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@agentclientprotocol/sdk": "2.12.0",
+    "@agentclientprotocol/sdk": "2.12.1",
     "@maocode/events-bus": "workspace:*",
     "@maocode/kernel-test": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*",

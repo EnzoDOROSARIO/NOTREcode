@@ -57,7 +57,7 @@
     "@playwright/test": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",
-    "knip": "6.48.0",
+    "knip": "6.51.0",
     "oxc-parser": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
