@@ -59,6 +59,13 @@ const BudgetFields = Schema.Struct({
   /** Who gets the alert and pause notifications. Omitted: the person behind the call, else `local`. */
   notify: Schema.optionalKey(Schema.NonEmptyString),
   enabled: Schema.optionalKey(Schema.Boolean),
+  /**
+   * When the rule starts holding, in epoch milliseconds. Omitted: from now on. With `until`, dated rules combine into a
+   * schedule (keep 10 % of the weekly window until Monday, then nothing), every rule in its period applying at once.
+   */
+  from: Schema.optionalKey(Count),
+  /** When the rule stops holding, in epoch milliseconds (exclusive). Omitted: it never ends. */
+  until: Schema.optionalKey(Count),
 })
 
 /** Rejects the combinations that cannot mean anything, with what to change. */
@@ -72,6 +79,7 @@ const coherent = (budget: typeof BudgetFields.Type): true | string => {
   if (budget.metric !== 'quotaPercent' && (budget.account !== undefined || budget.quotaWindow !== undefined))
     return 'account and quotaWindow only apply to metric "quotaPercent"'
   if (budget.scope === 'installation' && budget.subject !== undefined) return 'an installation budget has no subject'
+  if (budget.from !== undefined && budget.until !== undefined && budget.from >= budget.until) return 'from must come before until'
   return true
 }
 

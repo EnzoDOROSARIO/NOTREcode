@@ -181,6 +181,23 @@ const heldLines = (statuses: ReadonlyArray<BudgetStatus>, width: number) => {
 }
 
 /** The block a person reads for one budget: what it counts, when it stops, and where the definition came from. */
+/** `from 2026-12-07 09:00 until 2026-12-08 09:00` in UTC, the way the calendar windows read. */
+const periodCell = (budget: Budget) => {
+  const at = (millis: number) => new Date(millis).toISOString().slice(0, 16).replace('T', ' ')
+  return [budget.from === undefined ? null : `from ${at(budget.from)}`, budget.until === undefined ? null : `until ${at(budget.until)}`]
+    .filter(part => part !== null)
+    .join(' ')
+}
+
+/** An ISO date or time a person types (`2026-12-07`, `2026-12-07T09:00Z`) as epoch milliseconds. */
+const parseMoment = (flag: string, value: string | undefined) => {
+  if (value === undefined) return Effect.succeed(undefined)
+  const millis = Date.parse(value)
+  return Number.isNaN(millis)
+    ? Effect.fail(failure(`--${flag} ${value} is not a date`, `Give an ISO date or time, e.g. --${flag} 2026-12-07T09:00Z.`, 'invalid_value'))
+    : Effect.succeed(millis)
+}
+
 const definitionLines = (entry: BudgetEntry, width: number, options: { readonly indent: string; readonly id: boolean }) =>
   presentation.keyValues(
     [
@@ -191,6 +208,7 @@ const definitionLines = (entry: BudgetEntry, width: number, options: { readonly 
       { key: 'window', value: windowCell(entry.budget) },
       { key: 'limit', value: amount(entry.budget.metric, entry.budget.limit) },
       { key: 'thresholds', value: thresholdsCell(entry.budget) },
+      ...(entry.budget.from === undefined && entry.budget.until === undefined ? [] : [{ key: 'period', value: periodCell(entry.budget) }]),
       { key: 'source', value: entry.source },
     ],
     { indent: options.indent, width },
@@ -345,6 +363,8 @@ interface SetFlags {
   readonly quotaWindow: string | undefined
   readonly notify: string | undefined
   readonly enabled: boolean | undefined
+  readonly from: string | undefined
+  readonly until: string | undefined
   readonly resume: boolean
 }
 
@@ -398,6 +418,8 @@ const save = (flags: SetFlags) =>
         quotaWindow: flags.quotaWindow,
         notify: flags.notify,
         enabled: flags.enabled,
+        from: yield* parseMoment('from', flags.from),
+        until: yield* parseMoment('until', flags.until),
       }).filter(([, value]) => value !== undefined),
     )
     const budget = { ...Option.getOrElse(current, () => ({})), ...given, id: flags.id }
@@ -531,6 +553,8 @@ export const set = defineCliCommand({
     account: text('quotaPercent: the ai-accounts account whose quota counts.'),
     quotaWindow: text('quotaPercent: a window id (five_hour) or kind (session, weekly).'),
     notify: text('Who gets alerts (default: the person behind the call).'),
+    from: text('When the rule starts holding: an ISO date or time (2026-12-07T09:00Z); omitted, now.'),
+    until: text('When the rule stops holding: an ISO date or time; omitted, never. Dated rules combine into a schedule.'),
     disable: toggle('Keep the budget but stop enforcing it.'),
     enable: toggle('Enforce a disabled budget again.'),
     noResume: toggle('Do not resume the runs the budget held.'),
@@ -551,6 +575,8 @@ export const set = defineCliCommand({
       quotaWindow: flags.quotaWindow,
       notify: flags.notify,
       enabled: flags.disable ? false : flags.enable ? true : undefined,
+      from: flags.from,
+      until: flags.until,
       resume: !flags.noResume,
     }),
 })

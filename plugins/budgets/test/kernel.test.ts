@@ -65,6 +65,7 @@ describe('budget definitions', () => {
       [{ ...base, metric: 'quotaPercent' }, 'quotaPercent needs the account'],
       [{ ...base, scope: 'installation', subject: 'x' }, 'an installation budget has no subject'],
       [{ ...base, id: 'Has Spaces' }, 'a budget id is lowercase'],
+      [{ ...base, from: 2_000, until: 1_000 }, 'from must come before until'],
     ] as const
     for (const [input, message] of problems) {
       const result = decode(input)
@@ -135,6 +136,54 @@ describe('budget definitions', () => {
         const refused = yield* Effect.flip(kernel.invoke(echo, { text: 'over' }))
         assert.strictEqual(refused._tag, 'OperationDenied')
         assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', 'budget claude-plan (installation): 92% of 90% spent')
+      }).pipe(Effect.scoped),
+    5_000,
+  )
+
+  it.live(
+    'a dated rule holds a subscription reserve only between from and until, so several dated rules combine into a schedule',
+    () =>
+      Effect.gen(function* () {
+        // Fixed dates around any run of this test: 1970 is over, 2100 has not come.
+        const past = 1_000_000
+        const future = 4_102_444_800_000
+        // Keep 10 % of the weekly window until a date to come, then use it all; an expired rule and a rule that has not
+        // started hold nothing.
+        const kernel = yield* kernelWith([
+          {
+            id: 'reserve',
+            scope: 'installation',
+            metric: 'quotaPercent',
+            window: 'total',
+            account: 'cc-a',
+            quotaWindow: 'weekly',
+            limit: 90,
+            until: future,
+          },
+          {
+            id: 'expired',
+            scope: 'installation',
+            metric: 'quotaPercent',
+            window: 'total',
+            account: 'cc-a',
+            quotaWindow: 'weekly',
+            limit: 10,
+            until: past,
+          },
+          { id: 'later', scope: 'installation', metric: 'quotaPercent', window: 'total', account: 'cc-a', quotaWindow: 'weekly', limit: 10, from: future },
+        ])
+        yield* kernel.invoke(accountsAdd, { id: 'cc-a', kind: 'claude' })
+        yield* kernel.invoke(accountsObserveRateLimits, { account: 'cc-a', windows: [{ id: 'seven_day', usedPercent: 50, resetsAt: null, status: 'allowed' }] })
+        assert.strictEqual(yield* kernel.invoke(echo, { text: 'under the reserve' }), 'under the reserve', 'expired and later rules hold nothing')
+        assert.deepStrictEqual(
+          (yield* kernel.invoke(budgetsStatus, {})).map(status => status.id),
+          ['reserve'],
+          'only the rule in its period is enforced',
+        )
+        yield* kernel.invoke(accountsObserveRateLimits, { account: 'cc-a', windows: [{ id: 'seven_day', usedPercent: 92, resetsAt: null, status: 'warning' }] })
+        const refused = yield* Effect.flip(kernel.invoke(echo, { text: 'into the reserve' }))
+        assert.strictEqual(refused._tag, 'OperationDenied')
+        assert.include(refused._tag === 'OperationDenied' ? refused.reason : '', 'budget reserve (installation)')
       }).pipe(Effect.scoped),
     5_000,
   )

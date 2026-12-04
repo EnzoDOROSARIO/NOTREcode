@@ -138,7 +138,14 @@ export const makeEngine = (options: EngineOptions) => {
     yield* invalidateDefinitions
     return true
   })
-  const active = Effect.map(entries, all => all.filter(entry => entry.budget.enabled !== false).map(entry => entry.budget))
+  /** The rules that hold now: enabled, and inside their `from`/`until` period when they name one. */
+  const active = Effect.gen(function* () {
+    const all = yield* entries
+    const now = yield* Clock.currentTimeMillis
+    return all
+      .map(entry => entry.budget)
+      .filter(budget => budget.enabled !== false && (budget.from === undefined || now >= budget.from) && (budget.until === undefined || now < budget.until))
+  })
 
   /** A run's place in its tree, or `null` when the id is not a run (a CLI call's correlation id). Cached. */
   const linkOf = (id: string): Effect.Effect<RunLink | null, never, Kernel> =>
