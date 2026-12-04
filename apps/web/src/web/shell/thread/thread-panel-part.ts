@@ -855,10 +855,11 @@ const columnStyle = (model: ThreadPanelModel) => (model.columnWidth === null ? {
 /** DSH's width handle (`views/column-handle-component.ts`, lazy): a narrow pane has no room to resize, so it draws none. */
 const columnHandle = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
   const width = model.columnWidth ?? defaultColumn
+  // Never left of the pane: a column as wide as the pane would put the handle under the sidebar (owner round 13).
   return h.div
     .key(`column-handle:${inputs.panel}`)
     .class(styles.columnHandle)
-    .style({ left: `calc(50% - min(${width}px, 100%) / 2 - 24px)` })
+    .style({ left: `max(0px, calc(50% - min(${width}px, 100%) / 2 - 24px))` })
     .children(
       ColumnHandle(h, {
         key: `column-handle:${inputs.panel}`,
