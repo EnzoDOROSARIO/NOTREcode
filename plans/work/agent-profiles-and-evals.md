@@ -1,0 +1,144 @@
+> Status (2026-12-04): **Proposed, waiting for the lead's validation**. Research only: nothing here is built. Owner
+> round 17 item 11.
+
+# Plan: agent templates mapped to routes, and an eval plugin to prove them
+
+## 1. What the owner asked
+
+Recommend agent profiles by model strength (designer on Claude, executor on DeepSeek 4.1 Flash or Terra, planner on
+Sol, Opus or Terra, cheap executor on GPT Luna…) with restricted tool presets; say whether they are a plugin of their
+own or part of `agents`. Then a benchmark plugin: the same task with and without a profile, on another model, at
+another effort, and combinations, isolated (no memories unless memory is what is measured). Research, validate with
+the maocode lead, build only if it is worth it.
+
+## 2. What exists (main@origin + this branch)
+
+1. **Agents** (`plugins/agents`, `agent-loop.agents`): handle, brief, model, reasoning effort, tool preset, on/off. On
+   this branch an agent also has an account and ordered fallbacks, each switchable (`ModelRequest.fallbacks`).
+2. **Presets** (`plugins/agent-presets`): role prompt, model, tool policy (`allow`/`deny` patterns), approvals,
+   `maxSteps`; built-ins `reviewer` and `planner` (read-only tools). A preset only narrows tools, never adds.
+3. **Runtimes** (`plugins/agent-runtimes`): Claude Code, Codex, OpenCode, Copilot, Vibe CLIs as external agents, one
+   profile per account (golden rule 7). The native loop calls API-key providers (`opencode-go/deepseek-v4.1-flash`).
+4. **Best-of-N** (`plans/work/best-of-n.md`): one task, N candidates in their own workspaces from one pinned base, each
+   with its own agent and model, evidence per candidate (diffstat, checks, cost, tokens), a person picks.
+5. **Usage and traces**: every model call records tokens and cost (`usage.record`), every turn has spans, route
+   attempts are recorded per step (`step:<n>:routes`).
+
+## 3. How others do it
+
+| Tool | Profile = | Tools | Model | Taken |
+| ---- | --------- | ----- | ----- | ----- |
+| Claude Code subagents ([docs](https://code.claude.com/docs/en/sub-agents)) | Markdown file + frontmatter: description, tools / disallowedTools, model, permissionMode, maxTurns, skills | allow or deny list; omitted = inherit | per agent, `inherit` allowed | description drives auto-delegation; deny-list form |
+| opencode agents ([docs](https://opencode.ai/docs/agents/)) | `mode: primary / subagent / all`, model, temperature, tools map, permission | `{ write: false }` toggles | per agent | primary vs subagent split; built-in `build` / `plan` / `general` |
+| Codex profiles ([guide](https://aicoding-guide.com/en/posts/codex-config-toml/)) | `[profiles.x]` in config.toml: model, reasoning effort, approval policy, sandbox | sandbox mode, not a tool list | per profile | effort + sandbox per profile |
+| Cursor custom modes ([changelog](https://cursor.com/changelog/0-48-x)) | name, icon, shortcut, model, tool toggles, instructions | checkbox per tool | per mode | compact editor, model per mode |
+| Inspect AI ([docs](https://inspect.aisi.org.uk/)) | task = dataset + solver + scorer, sandbox per sample | sandboxed `bash()` | `--model` per run | task / solver / scorer split, sandbox per sample, logs |
+
+maocode already has every piece of a "profile": agent = identity + routes + effort + preset, preset = tools + role.
+So templates are **agents created from a template**, not a third concept.
+
+## 4. Recommended templates
+
+Route names are as the owner gave them; exact ids come from `mao models list` and `mao agents list` on the owner's
+install (open question 1). "Routes" = the agent's ordered model list (this branch): first runs, next take over on a
+rate limit or outage.
+
+| Template | Job | Routes (first → fallbacks) | Effort | Preset (tools) | Why this model |
+| -------- | --- | -------------------------- | ------ | -------------- | -------------- |
+| `designer` | UI, copy, visual polish from screenshots | Claude Opus (Claude Code profile) → GPT-6.1 Terra | high | `designer`: read + edit web files, browser screenshots, no `jj` history edits, no installs | strongest taste and vision; Terra as a second eye |
+| `planner` | read-only plan: goal, chunks, failing-first tests | Sol → Opus → Terra | high | built-in `planner` (read-only, 30 steps) | long-context reasoning; never edits |
+| `executor` | carry out a written plan chunk | DeepSeek 4.1 Flash → Terra | high | `executor`: fs, shell (scoped), tests, `jj` describe/new, no push, no config writes | cheap, 1M context, good at mechanical plans |
+| `cheap-executor` | one small mechanical chunk, a rename, a regen | GPT-6 Luna → DeepSeek 4.1 Flash | medium | `executor` + `maxSteps: 40` | cheapest route that follows a precise plan |
+| `reviewer` | rank findings in a diff | Opus → Terra | high | built-in `reviewer` (read-only, `approvals: ask`) | finds what the executor missed; read-only |
+| `researcher` | compare references, read docs, write a note | Terra → DeepSeek 4.1 Flash | medium | `researcher`: read, web fetch/search, `memory.search`, writes only under `plans/` | cheap broad reading |
+
+Presets to add next to the two built-ins: `designer`, `executor`, `researcher` (tool policies above). Keep them as
+**built-in presets with no model**, and the templates as **agents** that name a preset and routes, because a route is
+an account the user has and a preset is not.
+
+### Where they live
+
+1. Presets: `plugins/agent-presets/src/builtin-presets.ts` (three entries; pinned-list tests update).
+2. Templates: a `templates` list in `plugins/agents` and one operation `agents.templates` (query: the templates with the
+   routes this install can actually call, from `models.list` + `accounts.list`) plus `agents.save { from: <template> }`.
+   The Agents panel's New agent becomes a split button: blank, or one of the templates (DSH's agent start dialog,
+   Raycast's "Create from template"). No separate plugin: a template is an agent draft, so `agents` owns it.
+3. Off by default nothing: a template creates nothing until the person picks it.
+
+Not built now: the routes are account-specific and the preset tool lists need the lead's yes (they decide what an
+executor may do). Building both is about one revision each (presets ~60 lines + pinned lists; templates op + panel
+split button ~200 lines + tests).
+
+## 5. Eval plugin design (`plugins/evals`, waits for the lead)
+
+### Goal
+
+Measure, not guess, whether a profile pays: the same task × (profile on / off) × model × effort, with the cost and the
+time each took, on isolated homes, so "Flash executor with preset X is as good as Terra at a fifth of the cost" is a
+number with a command behind it (AGENTS.md "Performance: measure first", writing-plugins rule 1).
+
+### Shape (Inspect's task / solver / scorer split, on maocode operations)
+
+1. **Suite** (data, `.maocode/evals/<suite>.json` or a plugin's config): cases, each = `{ id, task (prompt), fixture
+   (a repo snapshot: a jj revision or a tarball artifact), checks (commands that must pass), rubric (optional) }`.
+2. **Matrix**: `{ agents | templates, models, efforts, presets: [on, off], memory: off | seeded, repeats }`. The cross
+   product is capped (`maxRuns`, default 24) and the call states its estimated cost before it starts.
+3. **Run** (`evals.run`, mutation, durable workflow so a crash resumes without repeating finished cells, golden rule 14):
+   each cell gets a **scratch home** (`MAOCODE_HOME` under the run's directory, the verify-maocode scratch pattern), a
+   **workspace** from the fixture (`workspaces.create`, like best-of-N), memory **off** unless the matrix says
+   `seeded` (then the seed notes are loaded and nothing else), no access to the user's home or other threads. The
+   cell runs `agent.run` and waits for the turn to settle, with a wall-clock and a step budget.
+4. **Score** (contributions, so a plugin adds a scorer): `checks` (each command's exit code, the default), `diff`
+   (diffstat, files outside the allowed paths), `rubric` (a reviewer agent grades against the rubric: opt-in, it
+   spends tokens), `trace` (steps, tool errors, route failovers from `step:<n>:routes`). Cost and time come from
+   `usage.report` and the run's spans, never from wall-clock assertions.
+5. **Report** (`evals.report`, query; `mao evals report`, web panel): a table per case of cells × (pass, score, cost,
+   tokens, time, steps), the Pareto front (best score per cost), and the diff between two runs of the same suite.
+6. **Cleanup** (golden rule 13): every scratch home and workspace names the eval run as owner and is removed when the
+   run is archived; a failed cell keeps its workspace until the person looks.
+
+### Isolation rules
+
+1. One scratch home per cell; no shared memory, presets, skills or agents beyond what the cell names.
+2. The fixture is pinned by content hash; the result records it.
+3. External CLIs run on their own per-account profile copies (never the user's live profile), or the cell is skipped
+   with the reason.
+4. Model calls go through the normal routes, so cost lands in `usage` under the eval run's correlation id.
+
+### Cost control
+
+Off by default (spends tokens). A run states its estimate (`models.list` prices × a per-case token guess) and needs
+`confirm: true` above a threshold (`evals.maxCostMicros`). `repeats` defaults to 1; variance needs 3.
+
+### Reuse
+
+Best-of-N already creates N workspaces from one base with one agent each and gathers evidence: an eval run is a
+best-of-N batch per case with the matrix as its candidate list, plus isolated homes and scorers. Build `evals` on
+`bestof.*` once that lands rather than a second fan-out.
+
+## 6. Steps if the lead says yes
+
+1. Presets `designer`, `executor`, `researcher` (failing-first: `agentPresets.list` lists them; a `designer` turn
+   cannot call `jj.push`).
+2. `agents.templates` + `agents.save { from }` + the panel's New agent split button (failing-first: a template's
+   routes drop the ones this install cannot call).
+3. `plugins/evals`: suite schema and `evals.run` over one case, one cell, `checks` scorer (failing-first: a fixture whose
+   check fails scores 0).
+4. Matrix, isolation (scratch home per cell), cost estimate and confirm.
+5. Report panel and CLI; Pareto front; run-to-run diff.
+6. First suite: five maocode chunks from past plans with known-good diffs (the executor briefs), run on Flash, Terra,
+   Luna × preset on/off × effort medium/high.
+
+## 7. Decisions to record once validated
+
+1. Templates are agent drafts owned by `agents`, not a new plugin (`PREFERRED`).
+2. Presets stay model-free; routes live on agents (`PREFERRED`).
+3. `evals` is a plugin on top of best-of-N, off by default, cost-gated (`CANDIDATE`).
+
+## 8. Open questions
+
+1. The exact route ids for Opus, Sol, Terra, Luna and DeepSeek 4.1 Flash on the owner's install, and which account
+   pays each (`mao models list`, `mao agents list`).
+2. What an `executor` may do without asking: shell commands, `jj new/describe/squash`, installs? (proposed: no push,
+   no config writes, no installs.)
+3. Should the eval's rubric grader be a fixed model (Opus) so scores compare across runs?
