@@ -73,6 +73,7 @@
     "maocode/no-unscoped-timer": "error",
     "maocode/no-wall-clock-in-tests": "warn",
     "maocode/no-gen-inside-fn": "error",
+    "maocode/no-inline-schema-decode": "warn",
     "maocode/no-effect-gen-arrow": "warn",
     "maocode/no-repeat-over-uncaught-effect": "error",
     "maocode/no-void-then": "error",
