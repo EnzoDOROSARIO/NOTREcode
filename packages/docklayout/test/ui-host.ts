@@ -1,7 +1,7 @@
-import { UiSchema } from '@effect/ui'
+import { Command, Component, UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
-import { IslandEvents, IslandParams } from '@maocode/web-plugin'
-import { Effect, Layer, Schema } from 'effect'
+import { IslandEvents, IslandInstance, IslandParams } from '@maocode/web-plugin'
+import { Effect, Layer, Option, Schema } from 'effect'
 import { documentVersion, emptyLayout, type LayoutDocument } from '../src/layout/index.ts'
 import { LayoutStore } from '../src/store.ts'
 import type { Body, Registry } from '../src/ui/body.ts'
@@ -104,6 +104,29 @@ export const labelBody = (text: string): Body<IslandParams> => ({
   }),
   events: IslandEvents,
 })
+
+const InstanceMessage = UiSchema.TaggedEnum({ Read: { id: Schema.String } })
+
+class ReadInstance extends Command.Service<ReadInstance>()('test/ReadInstance', { args: {}, success: InstanceMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Effect.serviceOption(IslandInstance),
+      instance => () => Effect.succeed(InstanceMessage.Read({ id: Option.match(instance, { onNone: () => '(none)', onSome: found => found.id }) })),
+    ),
+  )
+}
+
+/** A body that draws which instance the layout says it is (`IslandInstance`). */
+export const instanceBody: Body<IslandParams> = {
+  component: Html.component({ name: 'InstanceBody', model: Schema.String, message: InstanceMessage, events: IslandEvents })
+    .make({
+      init: $ => $.set('').run(ReadInstance.make()),
+      update: { Read: ($, { id }) => $.set(id) },
+      view: (h, id) => h.p.attr('data-instance', id).children(id),
+    })
+    .pipe(Component.provide([ReadInstance.layer], { local: true })),
+  events: IslandEvents,
+}
 
 /** Registers the kinds the Foldkit tests used: Notes (hosted), Counter (hosted, single), Thread (shell-drawn, keyed). */
 export const registerDemoKinds = (registry: Registry<IslandParams>) => {

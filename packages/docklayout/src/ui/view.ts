@@ -1,7 +1,7 @@
 import { Component, Mount, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { css } from '@maocode/design'
-import { IslandParams } from '@maocode/web-plugin'
+import { IslandInstance, IslandParams } from '@maocode/web-plugin'
 import { CountBadge } from '@maocode/web-plugin/count-badge'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { Layouts } from '../layout/ops.ts'
@@ -759,6 +759,9 @@ const menuGlyph = css.class(maskBase)
 
 type MenuGlyph = keyof typeof menuGlyphs
 
+/** What a hosted body still needs once the layout provided its params and its instance. */
+type Hosted<R> = Exclude<R, IslandParams | IslandInstance>
+
 /** A panel's params as an island reads them (`IslandParams`): ids and names, so a stored JSON value becomes its text. */
 const paramsText = (params: Params): Readonly<Record<string, string>> =>
   Object.fromEntries(Object.entries(params).map(([key, value]) => [key, typeof value === 'string' ? value : JSON.stringify(value)]))
@@ -845,29 +848,31 @@ export interface LayoutViewInputs<M, RV = never> {
 /**
  * The layout part's view (`plans/work/effect-ui-phase4.md` §6), translated from the Foldkit `view.ts`: every id, role,
  * aria and `data-wb-*` attribute is kept. A kind's body is drawn as a child component with its params as
- * `IslandParams`, keyed by the panel, and its events come back as `BodyEmitted`.
+ * `IslandParams` and its panel id as `IslandInstance`, keyed by the panel, and its events come back as `BodyEmitted`.
  */
 export const makeLayoutView = <R>(registry: Registry<R>) => {
   /**
-   * One provided component per body code and params: a new one each draw would mount the body again. Keyed by the
-   * component, not the body: a plugin reload loads a new body around the same bundled island, which must stay mounted.
+   * One provided component per body code, instance and params: a new one each draw would mount the body again. Keyed by
+   * the component, not the body: a plugin reload loads a new body around the same bundled island, which must stay mounted.
    */
-  const provided = new WeakMap<Body<R>['component'], Map<string, Component.Mountable<{}, unknown, Exclude<R, IslandParams>, never>>>()
-  const componentOf = (body: Body<R>, params: Params) => {
+  const provided = new WeakMap<Body<R>['component'], Map<string, Component.Mountable<{}, unknown, Hosted<R>, never>>>()
+  const componentOf = (body: Body<R>, instance: string, params: Params) => {
     const text = paramsText(params)
-    const cacheKey = JSON.stringify(text)
-    const known = provided.get(body.component) ?? new Map<string, Component.Mountable<{}, unknown, Exclude<R, IslandParams>, never>>()
+    const cacheKey = JSON.stringify([instance, text])
+    const known = provided.get(body.component) ?? new Map<string, Component.Mountable<{}, unknown, Hosted<R>, never>>()
     provided.set(body.component, known)
     const cached = known.get(cacheKey)
     if (cached !== undefined) return cached
-    const made = body.component.pipe(Component.provide([Layer.succeed(IslandParams, IslandParams.of(text))]))
+    const made = body.component.pipe(
+      Component.provide([Layer.succeed(IslandParams, IslandParams.of(text)), Layer.succeed(IslandInstance, IslandInstance.of({ id: instance }))]),
+    )
     known.set(cacheKey, made)
     return made
   }
 
   return <M, RV = never>(h: Html.H<M>, model: LayoutModel, inputs: LayoutViewInputs<M, RV>) => {
     const wrap = inputs.wrap
-    type Out = LayoutChild<M, Exclude<R, IslandParams> | RV>
+    type Out = LayoutChild<M, Hosted<R> | RV>
 
     const titleOf = (panel: Panel) => inputs.panelTitle?.(panel) ?? panel.title ?? registry.kind(panel.kind)?.title ?? panel.kind
 
@@ -918,7 +923,11 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
           .children(options.loading ?? 'Loading…')
       const encode = Schema.encodeUnknownOption(body.events)
       return h.div.class(styles.contents).children(
-        componentOf(body, options.input)(h, {
+        componentOf(
+          body,
+          options.instance,
+          options.input,
+        )(h, {
           key: options.instance,
           props: {},
           onEmit: event =>
@@ -1469,7 +1478,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
       readonly data: readonly [string, string]
       readonly anchor: string
       readonly open: boolean
-      readonly contents: (inputs: RailPopoverInputs<M, Exclude<R, IslandParams> | RV>, popovers: RailPopoversModule) => ReadonlyArray<Out>
+      readonly contents: (inputs: RailPopoverInputs<M, Hosted<R> | RV>, popovers: RailPopoversModule) => ReadonlyArray<Out>
     }): Out => {
       const popovers = loadedPopovers(model)
       const contents: ReadonlyArray<Out> = !options.open
@@ -1488,7 +1497,7 @@ export const makeLayoutView = <R>(registry: Registry<R>) => {
         .children(contents)
     }
 
-    const popoverInputs: RailPopoverInputs<M, Exclude<R, IslandParams> | RV> = {
+    const popoverInputs: RailPopoverInputs<M, Hosted<R> | RV> = {
       h,
       model,
       wrap,

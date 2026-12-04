@@ -23,6 +23,8 @@
     "./ask-person": "./src/ask-person.ts",
     "./select-field": "./src/select-field.ts",
     "./page-panels": "./src/page-panels.ts",
+    "./focused-thread": "./src/focused-thread.ts",
+    "./page-focus": "./src/page-focus.ts",
     "./count-badge": "./src/count-badge.ts",
     "./clipboard": "./src/clipboard.ts",
     "./panel": "./src/panel.ts",

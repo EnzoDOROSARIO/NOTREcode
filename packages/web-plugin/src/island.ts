@@ -6,6 +6,13 @@ import type { KernelClient } from './client.ts'
 export class IslandParams extends Context.Service<IslandParams, Readonly<Record<string, string>>>()('maocode/web/IslandParams') {}
 
 /**
+ * Which drawn instance this is: the layout's panel id (`p12`), stable across a reload and a phone redraw, so state an
+ * island keeps per instance outside its Model (a URL parameter) finds its own. A host that draws no panel provides none:
+ * read it with `Effect.serviceOption`.
+ */
+export class IslandInstance extends Context.Service<IslandInstance, { readonly id: string }>()('maocode/web/IslandInstance') {}
+
+/**
  * What an island asks of the page that hosts it: open a panel (`OpenPanel`), or name its own tab (`TitleChanged`: the
  * panel's title, kept with the layout and shown on its tab and its rail entry; `''` gives the kind's title back).
  */

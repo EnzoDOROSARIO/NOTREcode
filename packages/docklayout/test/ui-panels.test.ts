@@ -8,7 +8,7 @@ import { documentVersion, emptyLayout, type Layout, layoutProblem, type LayoutDo
 import { createRegistry, slotItemKey } from '../src/ui/body.ts'
 import { LayoutMessage, type LayoutModel } from '../src/ui/model.ts'
 import { ApplyPreset, FocusSelector, type LayoutStep, LoadLayout, LoadPresets, makeLayoutPart, SaveLayout, SavePreset } from '../src/ui/update.ts'
-import { appeared, emptyDocument, labelBody, layoutHost, mounted, registerDemoKinds } from './ui-host.ts'
+import { appeared, emptyDocument, instanceBody, labelBody, layoutHost, mounted, registerDemoKinds } from './ui-host.ts'
 
 /**
  * `panels.test.ts` on the Effect UI layout part (`src/ui/`): the same Messages through `layoutUpdate`, the same
@@ -682,6 +682,17 @@ describe('two panels of one kind on the page', () => {
       field.dispatchEvent(new Event('input', { bubbles: true }))
       yield* appeared(element, '[data-wb-body="p0"] [data-notes-text]', 'alpha')
       assert.strictEqual(element.querySelector('[data-wb-body="p2"] [data-notes-text]')?.textContent, '')
+    }),
+  )
+
+  it.effect('each body is told its own panel id (`IslandInstance`), so state it keeps outside its Model finds its own', () =>
+    Effect.gen(function* () {
+      const registry = createRegistry<IslandParams>()
+      registry.registerKind({ id: 'instance', title: 'Instance', body: () => Promise.resolve(instanceBody) })
+      const layout = Layouts.openPanel(Layouts.openPanel(emptyLayout, { kind: 'instance' }), { kind: 'instance', to: { _tag: 'Root', edge: 'right' } })
+      const element = yield* mounted({ registry, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) })
+      yield* appeared(element, '[data-wb-body="p0"] [data-instance="p0"]')
+      yield* appeared(element, '[data-wb-body="p2"] [data-instance="p2"]')
     }),
   )
 })

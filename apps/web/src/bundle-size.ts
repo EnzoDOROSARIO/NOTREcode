@@ -427,8 +427,15 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * the lander reads about 100 more.
  *
  * Entry 57 550 → 57 650 for the palette's query rows declaration (R13-G): 57 506 B gz on this Mac, 57 552 on the lander.
+ *
+ * Entry 57 650 → 57 700 and initial 359 400 → 359 500 for R13-H (the VCS graph follows the focused thread): +93 B gz
+ * entry (57 480 → 57 573 before R13-G, 57 602 on top of it) and initial 359 419 B gz, measured with `node
+ * apps/web/src/bundle-size.ts` on this Mac (Node 24). What has to be at boot: the shell writing the thread its chrome
+ * acts on to `<html data-focused-thread>` on each update, and the layout handing each body its panel id
+ * (`IslandInstance`). Tried first, measured: a publisher module with listeners (+127), the same on an `EventTarget`
+ * (+124), a write only on change (+108); the reader (`FocusedThread`) loads with the views that follow it.
  */
-export const webBudgets = { entryGzipBytes: 57_650, initialGzipBytes: 359_400 } as const
+export const webBudgets = { entryGzipBytes: 57_700, initialGzipBytes: 359_500 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

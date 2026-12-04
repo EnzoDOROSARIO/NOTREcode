@@ -6,6 +6,7 @@ import { LayoutMessage } from '@maocode/docklayout/ui/model'
 import { modelsList } from '@maocode/models/contracts'
 import { threadsList, threadsWatch } from '@maocode/threads/contracts'
 import { loadChunk } from '@maocode/web-plugin/chunk-load'
+import { focusedThreadAttribute } from '@maocode/web-plugin/page-focus'
 import { Clock, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { installEvents } from '../install.ts'
@@ -256,6 +257,8 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
     overlays.palette = model.palette.open
     overlays.picker = model.picker.open
     overlays.sidebar = model.sidebarOpen
+    // The thread the chrome acts on, for the views that follow it (`FocusedThread`): focusing another kind keeps it.
+    document.documentElement.setAttribute(focusedThreadAttribute, ShellRead.currentThreadId(model))
     const connected = model.status === 'connected'
     const place = ShellRead.placeOf(model)
     const pageAgentOn = model.enabledPlugins.includes('webmcp') && connected && model.webmcpRequested
