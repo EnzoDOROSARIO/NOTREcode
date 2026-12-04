@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Picker } from '../src/web/views/picker.ts'
+import { Picker, pickerClosed, pickerInitial, pickerOpened } from '../src/web/views/picker.ts'
 
 const agent = (id: string, model: string | null = 'scripted/default') => ({
   id,
@@ -92,6 +92,21 @@ describe('model picker rows', () => {
     assert.deepStrictEqual(
       Picker.rows({ ...withCli, query: 'claude-code opus' }).map(row => row.key),
       ['choice:claude-code:claude-opus-4-1'],
+    )
+  })
+})
+
+describe('model picker open and close', () => {
+  it('a reopened picker lists the last catalog at once while it reads the catalog again', () => {
+    const read = { ...pickerOpened(pickerInitial), ...catalog, loading: false, query: 'alt', active: 'model:scripted/alt' }
+    const closed = pickerClosed(read)
+    assert.deepInclude(closed, { open: false, query: '', active: '', loading: false })
+    const reopened = pickerOpened(closed)
+    assert.deepInclude(reopened, { open: true, loading: true, query: '' })
+    assert.deepStrictEqual(
+      Picker.rows({ ...reopened, query: '' }).map(row => row.key),
+      Picker.rows({ ...catalog, query: '' }).map(row => row.key),
+      'the rows the last read listed, not an empty Loading list',
     )
   })
 })

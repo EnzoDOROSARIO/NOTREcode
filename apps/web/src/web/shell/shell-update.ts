@@ -13,7 +13,7 @@ import { type PaletteCommand, pageCommandId } from '../ui-control/palette-comman
 import type * as PageCommands from '../ui-control/run-command.ts'
 import { PageUrl, type PageUrlState, SettingsOrigin } from '../url-state.ts'
 import { Palette, paletteInitial } from '../views/palette.ts'
-import { Picker, pickerInitial } from '../views/picker.ts'
+import { Picker, pickerClosed, pickerInitial, pickerOpened } from '../views/picker.ts'
 import { ChromeParts, type IslandHostMessage, SettingsDialogMessage, type ThreadListMessage } from './chrome-parts.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from './rail-offers.ts'
 import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sections-part.ts'
@@ -618,10 +618,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return step(model)
       case 'ToggledPicker':
         return model.picker.open
-          ? step({ ...model, picker: pickerInitial }, [focusChip(model)])
-          : step({ ...model, picker: { ...pickerInitial, open: true, loading: true } })
+          ? step({ ...model, picker: pickerClosed(model.picker) }, [focusChip(model)])
+          : step({ ...model, picker: pickerOpened(model.picker) })
       case 'ClosedPicker':
-        return step({ ...model, picker: pickerInitial }, [focusChip(model)])
+        return step({ ...model, picker: pickerClosed(model.picker) }, [focusChip(model)])
       case 'PickerTyped':
         return step({ ...model, picker: { ...model.picker, query: message.value, active: '' } })
       case 'PickerMoved':
@@ -642,7 +642,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           item === undefined
             ? model.threads
             : { ...model.threads, [model.currentPanel]: { ...item, threadView: { ...item.threadView, agent: { id: choice.id, model: choice.model } } } }
-        return step({ ...model, picker: pickerInitial, threads, agentChoices: { ...model.agentChoices, [choiceKey]: choice } }, [focusChip(model)])
+        return step({ ...model, picker: pickerClosed(model.picker), threads, agentChoices: { ...model.agentChoices, [choiceKey]: choice } }, [focusChip(model)])
       }
       // The effort row keeps the picker open: the model is the next thing a person often changes.
       case 'PickerEffort': {
@@ -667,7 +667,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return pressedKey(model, message.keys, message.from)
       case 'DismissedOverlays':
         if (model.palette.open) return closePalette(model)
-        return model.picker.open ? step({ ...model, picker: pickerInitial }, [focusChip(model)]) : step(model)
+        return model.picker.open ? step({ ...model, picker: pickerClosed(model.picker) }, [focusChip(model)]) : step(model)
       // A command typed into the palette (`page.palette.open`): the body mounts again with the query as its seed.
       case 'PaletteTyped':
         return step({ ...model, palette: Palette.seeded(model.palette, { query: message.value }) })
@@ -689,7 +689,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       // A palette row names the command it runs; the palette makes way for what it asked for. The revision carries on, so a
       // command that reopens it (a second tool's form) mounts a fresh body instead of keeping the one keyed like it.
       case 'PaletteCommandRan': {
-        const ran = runCommand({ ...model, palette: { ...paletteInitial, revision: model.palette.revision }, picker: pickerInitial }, message.command)
+        const ran = runCommand(
+          { ...model, palette: { ...paletteInitial, revision: model.palette.revision }, picker: pickerClosed(model.picker) },
+          message.command,
+        )
         return ran.model.palette.open ? ran : step(ran.model, [...ran.commands, focusComposer(model)])
       }
       // A control's press keeps the focus where it was (a dialog it opens gives it back there); the phone's menu holding the
@@ -851,7 +854,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       // A command opening a tool's form (`page.palette.tool`): the body mounts on it and runs it itself.
       case 'OpenTool':
       case 'RunTool':
-        return step({ ...model, picker: pickerInitial, palette: Palette.seeded(model.palette, { tool: action.operation }) })
+        return step({ ...model, picker: pickerClosed(model.picker), palette: Palette.seeded(model.palette, { tool: action.operation }) })
       case 'Page':
         return step({ ...model, palette: paletteInitial, pageRun: { id: pageCommandId(action.name), input: action.input } }, [focusComposer(model)])
       case 'Approve':
@@ -870,9 +873,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       case 'SwitchThread':
         return step(openThreadFrom(model, action.threadId, action.title), [focusComposer(model)])
       case 'ChangeModel':
-        return step({ ...model, palette: paletteInitial, picker: { ...pickerInitial, open: true, loading: true } }, [
-          MoveFocus.make({ selector: '#picker-search' }),
-        ])
+        return step({ ...model, palette: paletteInitial, picker: pickerOpened(model.picker) }, [MoveFocus.make({ selector: '#picker-search' })])
     }
   }
 

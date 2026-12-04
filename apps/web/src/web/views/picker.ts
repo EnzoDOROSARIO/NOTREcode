@@ -17,6 +17,15 @@ export type PickerState = typeof PickerState.Type
 
 export const pickerInitial: PickerState = { open: false, query: '', active: '', agents: [], models: [], loading: false, error: '' }
 
+/**
+ * The picker opened or closed, keeping the last catalog it read: every open reads the catalog again (`agents.list
+ * { includeModels }` asks each stale CLI profile, up to its 5 s timeout), and until it answers the rows from the last
+ * open show at once instead of an empty "Loading…" list that reads as a frozen page (owner round 13, r13-img4).
+ */
+export const pickerOpened = (state: PickerState): PickerState => ({ ...pickerInitial, open: true, loading: true, agents: state.agents, models: state.models })
+
+export const pickerClosed = (state: PickerState): PickerState => ({ ...pickerInitial, agents: state.agents, models: state.models })
+
 export interface PickerRow {
   readonly key: string
   readonly kind: 'agent' | 'model'
