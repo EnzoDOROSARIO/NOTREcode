@@ -18,7 +18,7 @@ Tracing (a local trace store and an OTLP/HTTP exporter), a run inspector, usage 
 | `makeOtlpExporter`, `makeTraceStore`                                                                            | `SpanExporter`s                          | The OTLP/HTTP JSON batcher and the SQLite store behind the plugin, usable on their own with `tracerLayer`.                                                                                                                                                                            |
 | `healthPlugin({ notifyAfter?, participant?, maxEntries? })`                                                     | plugin (needs `SqlClient`)               | `health.report`, `health.list`, `health.dismiss`; the `notifyAfter`-th failure of a streak sends one `notifications.send`.                                                                                                                                                            |
 | `reportHealth` (`@maocode/observability/health`)                                                                | helper                                   | What a plugin calls where it used to only log a swallowed failure; never fails.                                                                                                                                                                                                       |
-| `makeDecisionsPlugin({ allowed? })`                                                                             | plugin (needs `DecisionRing`)            | `decisions.recent`, plus sampled `Allow` verdicts while `allowed: { sampleRate }` is set.                                                                                                                                                                                             |
+| `makeDecisionsPlugin({ allowed? })`                                                                             | plugin (needs `DecisionRing`)            | `decisions.recent`, plus sampled `Allow` verdicts while `allowed: { sampleRate }` is set (config: `plugins.builtin.decisions.config.allowed.samplePercent`).                                                                                                                          |
 | `UsageRecordInput`, `UsageEntry`, `UsageQuery`, `UsageGroup`, `UsageReport`, `DecisionEntry`, `UsageStoreError` | schemas                                  | Contract types for callers and other stores.                                                                                                                                                                                                                                          |
 
 ### Operations
@@ -77,7 +77,7 @@ All of them are exposed on every channel (`plugins/mcp/src/harness-exposures.ts`
         },
       },
       // Allowed verdicts next to denials: off unless set, sampled per call.
-      "decisions": { "config": { "allowed": { "sampleRate": 0.1 } } },
+      "decisions": { "config": { "allowed": { "samplePercent": 10 } } },
       // On by default; costs nothing until something fails.
       "health": { "config": { "notifyAfter": 3, "maxEntries": 500 } },
     },

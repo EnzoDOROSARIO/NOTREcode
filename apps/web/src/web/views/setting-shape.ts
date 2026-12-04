@@ -14,7 +14,14 @@ export type Shape =
       /** A literal's annotation title, by its displayed value. */
       readonly titles?: { readonly [value: string]: string }
     }
-  | { readonly kind: 'number'; readonly integer: boolean; readonly minimum?: number; readonly maximum?: number }
+  | {
+      readonly kind: 'number'
+      readonly integer: boolean
+      readonly minimum?: number
+      readonly maximum?: number
+      /** What the number counts (`%`, `ms`), from the Schema's `x-unit` annotation: drawn inside the field's end. */
+      readonly unit?: string
+    }
   | { readonly kind: 'string'; readonly secret: boolean }
   | { readonly kind: 'list'; readonly item: Shape }
   | { readonly kind: 'record'; readonly value: Shape }
@@ -30,6 +37,8 @@ interface ObjectField {
   readonly description: string
   /** The field's annotation title; empty when it has none, and the form names it from its key. */
   readonly title: string
+  /** The value the plugin uses while the field is unset, from the Schema's `default` annotation. */
+  readonly default?: Schema.Json
 }
 
 /** One kind a union may take, named by its tag literal (`brave`) or, without a tag, by its kind (`Text`). */
@@ -72,7 +81,9 @@ const numberShape = (schema: JsonObject, integer: boolean): Shape => {
   const step = integer ? 1 : 0
   const minimum = picked(asNumber(schema['minimum']) ?? (exclusiveMinimum === undefined ? undefined : exclusiveMinimum + step))
   const maximum = picked(asNumber(schema['maximum']) ?? (exclusiveMaximum === undefined ? undefined : exclusiveMaximum - step))
-  return { kind: 'number', integer, ...(minimum === undefined ? {} : { minimum }), ...(maximum === undefined ? {} : { maximum }) }
+  const unit = schema['x-unit']
+  const shape = { kind: 'number', integer, ...(minimum === undefined ? {} : { minimum }), ...(maximum === undefined ? {} : { maximum }) } satisfies Shape
+  return typeof unit === 'string' && unit !== '' ? { ...shape, unit } : shape
 }
 
 const kindWord = (shape: Shape): string => {
@@ -165,9 +176,24 @@ const innerUnionShape = (withoutNull: ReadonlyArray<JsonObject>, shapes: Readonl
 const isReference = (schema: JsonObject): boolean =>
   schema['format'] === secretReferenceFormat || asArray(schema['allOf']).some(part => asObject(part)?.['format'] === secretReferenceFormat)
 
+/**
+ * Effect moves a checked value's constraints into `allOf` once its annotations carry a key JSON Schema does not know
+ * (`x-unit`): one object with the members' keywords, so bounds, a default and a unit read the same either way.
+ */
+const withAllOf = (object: JsonObject): JsonObject => {
+  const members = asArray(object['allOf']).flatMap(member => {
+    const decoded = asObject(member)
+    return decoded === undefined ? [] : [decoded]
+  })
+  if (members.length === 0) return object
+  const { allOf: _members, ...rest } = object
+  return Object.assign({}, rest, ...members)
+}
+
 const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { secret: false }): Shape => {
-  const object = asObject(schema)
-  if (object === undefined) return { kind: 'json' }
+  const read = asObject(schema)
+  if (read === undefined) return { kind: 'json' }
+  const object = withAllOf(read)
   const union = object['anyOf'] ?? object['oneOf']
   if (Array.isArray(union))
     return unionShape(
@@ -200,12 +226,21 @@ const shapeOf = (schema: Schema.Json, options: { readonly secret: boolean } = { 
     return {
       kind: 'object',
       fields: Object.entries(properties).map(([name, field]) => {
-        const annotations = asObject(field)
+        const read = asObject(field)
+        const annotations = read === undefined ? undefined : withAllOf(read)
         const text = (annotation: string) => {
           const value = annotations?.[annotation]
           return typeof value === 'string' ? value : ''
         }
-        return { name, shape: shapeOf(field), required: required.has(name), description: text('description'), title: text('title') }
+        const fallback = annotations?.['default']
+        const entry = {
+          name,
+          shape: shapeOf(field),
+          required: required.has(name),
+          description: text('description'),
+          title: text('title'),
+        } satisfies ObjectField
+        return fallback === undefined ? entry : { ...entry, default: fallback }
       }),
     }
   }

@@ -410,6 +410,37 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
+  it.effect('scene: an unset nested number shows its default and its unit, never an empty box (r18-img2)', () =>
+    Effect.gen(function* () {
+      const allowed = info({
+        key: 'x.allowed',
+        jsonSchema: Schema.decodeUnknownSync(Schema.Json)(
+          JSON.parse(
+            JSON.stringify(
+              Schema.toJsonSchemaDocument(
+                Schema.Struct({
+                  samplePercent: Schema.optionalKey(
+                    Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 100 })).annotate({ description: 'Kept.', default: 100, 'x-unit': '%' }),
+                  ),
+                }),
+                { includeAnnotationKey: key => key === 'x-unit' },
+              ).schema,
+            ),
+          ),
+        ),
+      })
+      const s = yield* HtmlScene.make(ConfigNoDeps, every)
+      s.resolve(LoadConfig, loaded({ infos: [allowed], values: [setting({ key: 'x.allowed', value: {} })] }))
+        .click(Locator.attr('id', 'config-group-x'))
+        .expect(Locator.attr('id', fieldId('x.allowed', ['samplePercent'])))
+        .toHaveAttribute('placeholder', '100')
+        .expect(Locator.attr('data-setting-unit', 'x.allowed'))
+        .toHaveText('%')
+        .expect(Locator.attr('data-setting-bounds', 'x.allowed'))
+        .toHaveText('0–100')
+    }),
+  )
+
   it.effect('scene: a description draws its `code` as code, never as backticks (r14-img5)', () =>
     Effect.gen(function* () {
       const writes = info({

@@ -22,4 +22,4 @@ export const PluginPlacement = Schema.Literals(['local', 'worker', 'remote'])
 export type PluginPlacement = typeof PluginPlacement.Type
 
 export { SettingApply } from './settings.ts'
-export { deprecatedSetting, SettingDeprecation, settingDeprecationKey } from './settings.ts'
+export { deprecatedSetting, SettingDeprecation, settingDeprecationKey, settingUnitKey } from './settings.ts'

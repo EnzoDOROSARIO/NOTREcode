@@ -7,7 +7,9 @@ const { applyAt, defaultFor, getIn, isWide, issueOf, parseText, problemOf, remov
 
 /** The JSON Schema `config.schema` sends for an Effect Schema (the registry uses `toJsonSchemaDocument(...).schema`). */
 const jsonOf = (schema: Schema.Top): Schema.Json =>
-  Schema.decodeUnknownSync(Schema.Json)(JSON.parse(JSON.stringify(Schema.toJsonSchemaDocument(schema).schema)))
+  Schema.decodeUnknownSync(Schema.Json)(
+    JSON.parse(JSON.stringify(Schema.toJsonSchemaDocument(schema, { includeAnnotationKey: key => key === 'x-unit' }).schema)),
+  )
 
 describe('setting shapes from Effect JSON Schemas', () => {
   it('marks only the fields that are secret references, not every string of a secret setting (owner r18-img4)', () => {
@@ -143,5 +145,32 @@ describe('editing a setting value', () => {
     expect(problemOf({ kind: 'string', secret: true }, 'sk-live-123')).toContain('secret:ALIAS')
     expect(problemOf({ kind: 'string', secret: true }, 'secret:OPENAI')).toBeUndefined()
     expect(problemOf({ kind: 'record', value: { kind: 'number', integer: true } }, { '': 1 })).toContain('without a name')
+  })
+
+  /**
+   * Owner round 18 (img2): Settings › Decisions drew Sample rate as an empty box with no bounds, default or unit. A nested
+   * number field carries its default (drawn as the empty field's placeholder) and the unit its Schema names (`x-unit`).
+   */
+  it('reads the default and the unit of a nested number field', () => {
+    const schema = jsonOf(
+      Schema.Struct({
+        samplePercent: Schema.optionalKey(
+          Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 100 })).annotate({ description: 'Share kept.', default: 100, 'x-unit': '%' }),
+        ),
+      }),
+    )
+    expect(shapeOf(schema)).toEqual({
+      kind: 'object',
+      fields: [
+        {
+          name: 'samplePercent',
+          shape: { kind: 'number', integer: false, minimum: 0, maximum: 100, unit: '%' },
+          required: false,
+          description: 'Share kept.',
+          title: '',
+          default: 100,
+        },
+      ],
+    })
   })
 })

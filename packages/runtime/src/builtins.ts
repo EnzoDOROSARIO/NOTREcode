@@ -128,6 +128,7 @@ export interface BuiltinPlugin {
 
 export { builtin } from './builtin.ts'
 import { builtin } from './builtin.ts'
+import { settingUnitKey } from './settings.ts'
 import { pluginBuiltinEntries } from './builtin-entries.gen.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
@@ -252,10 +253,14 @@ const DecisionsConfig = Schema.Struct({
   /** Also record `Allow` verdicts next to denials. Off by default: every guarded call would write a row. */
   allowed: Schema.optionalKey(
     Schema.Struct({
-      /** Share of calls whose admissions are kept, 0 to 1 (decided per call). Default 1. */
-      sampleRate: Schema.optionalKey(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))).annotate({
-        description: 'Share of calls whose admissions are kept, 0 to 1 (decided per call). Default 1.',
-      }),
+      /** Percent of calls whose admissions are kept, decided per call. Default 100. */
+      samplePercent: Schema.optionalKey(
+        Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 100 })).annotate({
+          description: 'Percent of guarded calls whose admissions are kept, decided per call.',
+          default: 100,
+          [settingUnitKey]: '%',
+        }),
+      ),
     }),
   ).annotate({ description: 'Also record `Allow` verdicts next to denials. Off by default: every guarded call would write a row.' }),
 })
@@ -675,7 +680,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     config: DecisionsConfig,
     load: async config => {
       const { makeDecisionsPlugin } = await loadPlugin('@maocode/observability')
-      return [makeDecisionsPlugin(config.allowed === undefined ? {} : { allowed: { sampleRate: config.allowed.sampleRate ?? 1 } })]
+      return [makeDecisionsPlugin(config.allowed === undefined ? {} : { allowed: { sampleRate: (config.allowed.samplePercent ?? 100) / 100 } })]
     },
   }),
   // `plugin-manager` boots runtimes itself, so hosts append `@maocode/plugin-manager/builtin` (like `@maocode/config`).

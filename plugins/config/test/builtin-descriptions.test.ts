@@ -4,6 +4,7 @@ import { builtinPlugins } from '@maocode/runtime'
 import { capabilityBuiltins } from '../../../packages/capability-builtins/src/builtins.ts'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { SettingsCatalog } from '../src/index.ts'
+import { Option, Schema } from 'effect'
 
 /**
  * The capability entries are a profile's (`apps/cli/src/profile.ts` composes them): the agent runtimes' own config
@@ -50,5 +51,16 @@ describe('built-in config field descriptions', () => {
       onByDefault.filter(info => info.default !== true).map(info => info.key),
       [],
     )
+  })
+
+  /** Owner round 18 (img2): Decisions › Allowed › Sample rate reached the form with no bounds, description, default or unit. */
+  it('gives the decision log sample share its bounds, default and unit', () => {
+    const allowed = registry.byKey.get('decisions.allowed')?.info
+    assert.isDefined(allowed)
+    const field = Schema.decodeUnknownOption(Schema.Struct({ properties: Schema.Struct({ samplePercent: Schema.Json }) }))(allowed?.jsonSchema)
+    // Effect nests the checked keywords in `allOf` once an `x-` annotation rides along; the form reads both forms alike.
+    assert.isTrue(Option.isSome(field))
+    const keywords = JSON.stringify(Option.getOrNull(field))
+    for (const keyword of ['"minimum":0', '"maximum":100', '"default":100', '"x-unit":"%"']) assert.include(keywords, keyword)
   })
 })

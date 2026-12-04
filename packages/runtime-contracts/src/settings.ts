@@ -159,6 +159,13 @@ export const settingDeprecationKey = 'maocode/deprecated'
 /** `Schema.Int.annotate(deprecatedSetting({ since: '2026-11-01', replacement: 'runs.leaseMillis', reason: '…' }))` */
 export const deprecatedSetting = (deprecation: SettingDeprecation) => ({ [settingDeprecationKey]: deprecation })
 
+/**
+ * The annotation key a number setting names its unit with (`%`, `ms`, `px`): the settings form draws it inside the
+ * field's end. JSON Schema has no unit keyword, so the registry keeps this one `x-` key when it generates a setting's
+ * schema (`Schema.toJsonSchemaDocument`'s `includeAnnotationKey`).
+ */
+export const settingUnitKey = 'x-unit'
+
 /** The runtime key a path in the effective config belongs to: `server.port` for `['server', 'port']`, `secrets` for `['secrets', 'X']`. */
 export const runtimeSettingOf = (path: ReadonlyArray<string>): string | undefined => {
   for (let length = path.length; length > 0; length--) {

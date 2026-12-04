@@ -1,5 +1,5 @@
 import { type BuiltinPlugin, InstallationConfigFile, runtimeSettings } from '@maocode/runtime'
-import { SettingDeprecation, settingDeprecationKey } from '@maocode/runtime/schemas'
+import { SettingDeprecation, settingDeprecationKey, settingUnitKey } from '@maocode/runtime/schemas'
 import { Option, Schema, SchemaAST } from 'effect'
 import type { ConfigScope, PluginSettings, SettingInfo } from './contracts.ts'
 
@@ -39,7 +39,8 @@ const installationOnly: ReadonlyArray<ConfigScope> = ['installation']
 const JsonSchemaRecord = Schema.Record(Schema.String, Schema.Json)
 
 /** `Schema.toJsonSchemaDocument` output as plain JSON, so it can travel in an operation's output. */
-const jsonSchemaOf = (schema: Schema.Top): JsonSchema => Schema.decodeUnknownSync(JsonSchemaRecord)(Schema.toJsonSchemaDocument(schema).schema)
+const jsonSchemaOf = (schema: Schema.Top): JsonSchema =>
+  Schema.decodeUnknownSync(JsonSchemaRecord)(Schema.toJsonSchemaDocument(schema, { includeAnnotationKey: key => key === settingUnitKey }).schema)
 
 const isObject = (value: Schema.Json | undefined): value is JsonSchema => typeof value === 'object' && value !== null && !Array.isArray(value)
 

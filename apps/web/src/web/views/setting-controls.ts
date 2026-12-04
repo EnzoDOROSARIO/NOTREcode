@@ -102,7 +102,18 @@ const textField = <Msg>(context: FieldContext<Msg>, path: ReadonlyArray<string>,
     .on('change', ({ value: text }) => context.events.committed(path, text))
 }
 
-const control = <Msg>(context: FieldContext<Msg>, shape: Shape, path: ReadonlyArray<string>, label: string, optional = false): Control<Msg> => {
+/**
+ * `fallback`: the value the plugin uses while a nested field is unset (its Schema's `default`), drawn as the empty
+ * field's placeholder the way VS Code's settings editor shows a default, so an unset field never reads as nothing.
+ */
+const control = <Msg>(
+  context: FieldContext<Msg>,
+  shape: Shape,
+  path: ReadonlyArray<string>,
+  label: string,
+  optional = false,
+  fallback?: Schema.Json,
+): Control<Msg> => {
   const h = context.h
   const value = getIn(context.root, path)
   switch (shape.kind) {
@@ -131,21 +142,21 @@ const control = <Msg>(context: FieldContext<Msg>, shape: Shape, path: ReadonlyAr
     case 'number': {
       const range = boundsText(shape)
       const unitId = `${context.idOf(path)}-unit`
+      const unit = shape.unit ?? context.unit
       const field = textField(context, path, value === null ? '' : display(value), label)
         .attr('type', 'number')
-        .class(context.unit === undefined ? styles.number : styles.numberWithUnit)
+        .attr('placeholder', fallback === undefined || value !== null ? undefined : display(fallback))
+        .class(unit === undefined ? styles.number : styles.numberWithUnit)
         .attr('inputmode', shape.integer ? 'numeric' : 'decimal')
         .attr('min', shape.minimum === undefined ? undefined : String(shape.minimum))
         .attr('max', shape.maximum === undefined ? undefined : String(shape.maximum))
         .attr('step', shape.integer ? '1' : 'any')
-        .attr('aria-describedby', context.unit === undefined ? undefined : unitId)
+        .attr('aria-describedby', unit === undefined ? undefined : unitId)
       return h.div.class(styles.numberRow).children(
         // DSH's UnitInput: the unit a muted suffix inside the field, which a screen reader hears with it.
-        context.unit === undefined
+        unit === undefined
           ? field
-          : h.span
-              .class(styles.unitBox)
-              .children(field, h.span.attr('id', unitId).class(styles.unit).attr('data-setting-unit', context.key).children(context.unit)),
+          : h.span.class(styles.unitBox).children(field, h.span.attr('id', unitId).class(styles.unit).attr('data-setting-unit', context.key).children(unit)),
         range === '' ? [] : h.span.class(styles.hint).attr('data-setting-bounds', context.key).children(range),
       )
     }
@@ -170,6 +181,7 @@ const control = <Msg>(context: FieldContext<Msg>, shape: Shape, path: ReadonlyAr
       }
       return textField(context, path, typeof value === 'string' ? value : '', label)
         .attr('type', 'text')
+        .attr('placeholder', typeof fallback === 'string' && value === null ? fallback : undefined)
         .class(styles.field)
     case 'nullable': {
       const on = value !== null
@@ -383,7 +395,7 @@ const objectView = <Msg>(
                         .attr('data-setting-description', `${context.key}/${[...path, field.name].join('/')}`)
                         .children(...descriptionNodes(h, field.description)),
                 ),
-              control(context, field.shape, [...path, field.name], `${label} ${field.name}`, !field.required),
+              control(context, field.shape, [...path, field.name], `${label} ${field.name}`, !field.required, field.default),
             ),
         ]
       }),
