@@ -356,6 +356,10 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 100. ○ The version control view works on a plain git repository and is named for what it shows, not for jj. missing: all of it.
 101. ○ A new thread can start in any project folder, picked like t3code does. missing: all of it.
 102. ○ A working thread shows a spinner on its tab, and losing the server shows one calm bar. missing: all of it.
+103. ○ Every panel looks right wherever it is docked: sidebar, right dock, stacked half or centre. missing: all of it.
+104. ○ Typing in any field never reloads the page or loses the caret. missing: a test over every field.
+105. ○ The version control graph finds the repository from the thread's own folder, a worktree, a workspace or the root. missing: all of it.
+106. ○ A WebMCP pairing lasts while its tab is open, with no countdown. missing: all of it.
 
 ## 11. Distribution: federation, fleet, relay and pools
 

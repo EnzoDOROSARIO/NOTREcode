@@ -477,3 +477,19 @@ Answers (from the maocode lead, as the owner asked): DECIDED the phone switcher 
 
 Resume here: integrate G6, G1, L2 as they report; then M3+M6, M4+M7, M5, M8 (two or three helpers at a time); M9 last.
 
+## Owner round 13 (2026-12-04 10:45; screenshots r13-img1..19, text in `r13-brief.md`)
+
+Answers: DECIDED the VCS graph resolves the repository from each thread's folder (a git worktree / jj workspace or the root), no `--project` needed; DECIDED a thread's tools run in its absolute project folder (project trust still applies per folder); DECIDED no redirects for old `?settings=island:` links (pre-release); DECIDED Copilot is verified server-side through its official CLI's own state; DECIDED `@` chips draw only for kinds a plugin declares; DECIDED Traces joins the rail only while tracing is on; DECIDED (maocode lead) page commands get query-driven palette rows, budgets' per-budget Resume row first (R13-G).
+
+| Slice | State | Branch | Notes |
+| ----- | ----- | ------ | ----- |
+| R13-A | ◐     | | Settings: the search input that refreshes the page on a keystroke (root cause, plus a test typing in every input of every panel), DSH's General home with settings expanded, DSH's nav (spacing, coloured group icons, per-item ⋯ menu, ↗), columns scrolling under fixed headers (helper r13a-settings). |
+| R13-B | ◐     | | Chrome: every panel renders in every dock (test over every launcher view in left, right, stacked, centre), theme switch without layout shift, the row under the composer stays painted while scrolling, rail tooltips, the width hairline clamped to the thread pane (helper r13b-chrome). |
+| R13-C | ◐     | | AI accounts Check again (pending state, no shift, status follows the result), Copilot verified server-side, the model picker freeze, the WebMCP bar without its 5-minute countdown (pairing lasts while the tab is open) (helper r13c-accounts). |
+| R13-D | ○     | | `@` references drawn like DSH's (inline coloured text with icon, per-kind hover and click through `MentionSource`), declared kinds only. |
+| R13-E | ○     | | VCS graph per thread folder (worktree / workspace / root), \"Jujutsu\" gone from stored titles, the head row redesigned. |
+| R13-G | ○     | | Query-driven palette rows for page commands (modelled on `MentionSource`, lazy), budgets' \"Resume runs held by <id>\" first. |
+| R13-F | ○     | | Land everything across the fleet that has not landed, so main@origin is clean and complete. Last. |
+
+Resume here: integrate R13-A/B/C as they report; then start R13-D, R13-E and R13-G (briefs in `owner-ux-2026-12-02/briefs/`); R13-F last.
+
