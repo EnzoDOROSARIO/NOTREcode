@@ -16,6 +16,23 @@ export const threadListPanel = {
   source: { _tag: 'Island', module: '@maocode/threads/ui/thread-list' },
 } satisfies UiContribution
 
+/**
+ * A thread row (`data-thread`, the list's rows and a thread's message box): Mod+. lists the exposed operations that take
+ * a thread, Archive on Enter and Fork on Mod+Enter (Raycast's action panel). Two field names, because `threads.archive`
+ * names it `thread` and `threads.fork` `threadId`.
+ */
+export const threadRowKind = {
+  _tag: 'RowKind',
+  plugin: 'threads',
+  id: 'threads.thread',
+  kind: 'thread',
+  title: 'Thread',
+  attribute: 'data-thread',
+  labelPart: 'row-title',
+  fields: ['threadId', 'thread'],
+  primary: ['threads.archive', 'threads.fork'],
+} satisfies UiContribution
+
 /** A phone's new-thread page opens on the threads to resume, above its composer (plans/09-decisions.md, Phone landing). */
 export const phoneLandingThreads = {
   _tag: 'SlotItem',

@@ -31,7 +31,7 @@ const context: PaletteContext = {
   pluginsLoaded: false,
 }
 
-const props: PaletteProps = { query: '', tool: '', error: '', context }
+const props: PaletteProps = { query: '', tool: '', error: '', context, object: null, objectOnly: false }
 
 describe('keys where the action lives', () => {
   it('formats a binding once, for the sheet, the tips and aria-keyshortcuts', () => {

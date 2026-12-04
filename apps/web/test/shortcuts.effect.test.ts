@@ -24,7 +24,8 @@ const search = () => Locator.attr('id', 'shortcuts-search')
 
 /** The handler literals the sheet's rows rest on: a changed key in any of them fails the drift case below. */
 const handlers: ReadonlyArray<{ readonly file: string; readonly binding: string; readonly source: string }> = [
-  { file: 'shell/shell-subscriptions.ts', binding: 'Mod+K', source: "isMod(event) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k'" },
+  { file: 'shell/shell-subscriptions.ts', binding: 'Mod+K', source: "plainMod && (event.key.toLowerCase() === 'k'" },
+  { file: 'shell/shell-subscriptions.ts', binding: 'Mod+.', source: "event.key === '.' && !open.palette" },
   { file: 'shell/shell-subscriptions.ts', binding: 'Escape', source: "event.key === 'Escape'" },
   { file: 'shell/chrome-parts.ts', binding: '?', source: "event.key === '?'" },
   { file: 'shell/shell-subscriptions.ts', binding: '/', source: "event.key === '/' && !isMod(event) && !event.altKey && !editable(event.target)" },

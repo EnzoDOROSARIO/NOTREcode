@@ -1,5 +1,6 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
+import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { overlayStyles } from '../views/overlay-styles.ts'
 import type { PaletteCommand } from '../ui-control/palette-command.ts'
@@ -31,6 +32,8 @@ const styles = {
     transform: 'translateX(-50%)',
     phone: { top: '8px', right: '8px', left: '8px', width: 'auto', maxHeight: '82dvh', transform: 'none' },
   }),
+  /** A row's actions on a phone: a sheet from the bottom edge, under the thumb that long-pressed the row (iOS's menus). */
+  sheet: css.class({ phone: { top: 'auto', bottom: '8px' } }),
   /** The body's host passes the panel's column on, so the rows scroll inside the dialog. */
   host: css.class({ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }),
 }
@@ -55,9 +58,10 @@ export const paletteFrame = <M, R>(h: Html.H<M>, inputs: PaletteFrameInputs<M, R
       h.div.class(overlayStyles.dimmedBackdrop).attr('aria-hidden', 'true').on('click', inputs.onClose),
       h.div
         .attr('id', 'palette')
-        .class(styles.panel)
+        .class(classes(styles.panel, inputs.palette.objectOnly && styles.sheet))
         .attr('role', 'dialog')
-        .attr('aria-label', 'Commands')
+        .attr('aria-label', inputs.palette.objectOnly ? 'Row actions' : 'Commands')
+        .attr('data-object', inputs.palette.object === null ? undefined : inputs.palette.object.kind)
         .children(
           h.div
             .attr('id', 'palette-island')
@@ -65,7 +69,14 @@ export const paletteFrame = <M, R>(h: Html.H<M>, inputs: PaletteFrameInputs<M, R
             .children(
               PaletteChild(h, {
                 key,
-                props: { query: inputs.palette.query, tool: inputs.palette.tool, error: inputs.palette.error, context: inputs.context },
+                props: {
+                  query: inputs.palette.query,
+                  tool: inputs.palette.tool,
+                  error: inputs.palette.error,
+                  context: inputs.context,
+                  object: inputs.palette.object,
+                  objectOnly: inputs.palette.objectOnly,
+                },
                 onEmit: event => (event._tag === 'Closed' ? inputs.onClose : inputs.onRan(event.command)),
               }),
             ),

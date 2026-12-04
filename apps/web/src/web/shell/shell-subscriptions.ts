@@ -96,20 +96,42 @@ const ownsAltArrows = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement &&
   (target.isContentEditable || target instanceof HTMLTextAreaElement || target.closest('[aria-keyshortcuts*="Alt+ArrowUp"]') !== null)
 
+/** The row lookup and the long press (`row-press.ts`), fetched as the page subscribes; a key before then names no row. */
+let rowPress: typeof import('./row-press.ts') | undefined
+
+const rowLookup = (registry: ShellRegistry) => ({ kinds: registry.rowKinds, editable })
+
+/** A phone's long press on such a row is Mod+. on it: the same command, opened as a sheet. */
+const longPress = (registry: ShellRegistry): Stream.Stream<ShellMessage> =>
+  Stream.unwrap(
+    Effect.promise(() => import('./row-press.ts')).pipe(
+      Effect.tap(chunk => Effect.sync(() => (rowPress = chunk))),
+      Effect.map(chunk => chunk.longPress(rowLookup(registry)).pipe(Stream.map(pressed => ShellMessage.PressedShortcut({ keys: 'Mod+.', ...pressed })))),
+    ),
+  )
+
 /**
- * ⌘K / Ctrl-K anywhere, and Escape while an overlay or the phone drawer is open: the two keys the page answers outside
- * a field's own. The drawer's Escape is here too: the focus may still be on the button that opened it. `/` outside a
- * field goes to the thread search (Linear's), and Alt+↑/↓ to the previous or next thread (Slack's, VS Code's).
+ * ⌘K / Ctrl-K anywhere, Mod+. on a list row a plugin's `RowKind` names, and Escape while an overlay or the phone drawer
+ * is open: the keys the page answers outside a field's own. The drawer's Escape is here too: the focus may still be on
+ * the button that opened it. `/` outside a field goes to the thread search (Linear's), and Alt+↑/↓ to the previous or
+ * next thread (Slack's, VS Code's).
  */
-const keys = (open: { readonly palette: boolean; readonly picker: boolean; readonly sidebar: boolean }) =>
+const keys = (open: { readonly palette: boolean; readonly picker: boolean; readonly sidebar: boolean }, registry: ShellRegistry) =>
   Stream.fromEventListener<KeyboardEvent>(document, 'keydown').pipe(
     Stream.flatMap((event): Stream.Stream<ShellMessage> => {
-      if (isMod(event) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+      const plainMod = isMod(event) && !event.altKey && !event.shiftKey
+      if (plainMod && (event.key.toLowerCase() === 'k' || (event.key === '.' && !open.palette))) {
         event.preventDefault()
-        // What had the focus when the palette opened: closing it gives the caret back there, not to the composer.
-        return Stream.make(ShellMessage.PressedShortcut({ keys: 'Mod+K', from: event.target instanceof HTMLElement ? event.target.id : '' }))
+        // What had the focus when the palette opened: closing it gives the caret back there, not to the composer. A
+        // focused list row a plugin's `RowKind` names (never a text field) opens the palette on its actions.
+        const row = rowPress?.rowAt(rowLookup(registry), event.target)
+        const keys = event.key === '.' ? 'Mod+.' : 'Mod+K'
+        const from = event.target instanceof HTMLElement ? event.target.id : ''
+        return Stream.make(row === undefined ? ShellMessage.PressedShortcut({ keys, from }) : ShellMessage.PressedShortcut({ keys, from, row }))
       }
-      if (event.key === 'Escape' && (open.palette || open.picker || open.sidebar)) {
+      // The palette's body answers its own Escape (back one level from a row's actions or their form, then closed): it
+      // has already redrawn by now, so the press it answered is known by its cancelled default, not by where it landed.
+      if (event.key === 'Escape' && !event.defaultPrevented && (open.palette || open.picker || open.sidebar)) {
         event.preventDefault()
         return Stream.make(ShellMessage.PressedShortcut({ keys: 'Escape', from: '' }))
       }
@@ -381,12 +403,13 @@ export const makeShellSubscriptions = (options: ShellSubscriptionOptions) => {
         [connected && ShellRead.settingsShowing(model), model.settingsSections.modified, model.settingsSections.query !== ''],
         ([on]) => (on ? settingsIndex : Stream.empty),
       ),
-      Subscription.make('keys', keys(overlays)),
+      Subscription.make('keys', keys(overlays, options.registry)),
       // The kinds' counts restart with the kinds declaring one: a plugin turned on adds its pill, one turned off drops it.
       Subscription.make('panel-badges', JSON.stringify(badgeSources), () =>
         PanelBadgeCounts.counts(badgeSources).pipe(Stream.map(count => ShellMessage.ReceivedBadge(count))),
       ),
       Subscription.make('key-sequences', sequences),
+      Subscription.make('long-press', longPress(options.registry)),
       // Plugin UI registers once connected, after a reconnect and with every generation (a plugin turned on or off).
       Subscription.make('plugin-ui', connected, on =>
         on

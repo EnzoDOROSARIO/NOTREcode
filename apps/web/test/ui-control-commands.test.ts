@@ -154,6 +154,8 @@ describe('the web command catalog', () => {
       'history.forward',
       'menu.toggle',
       'overlays.dismiss',
+      // A row's actions (Mod+.): it opens the palette on them; each one's form still runs it.
+      'palette.forobject',
       'palette.open',
       'panel.open',
       'picker.open',

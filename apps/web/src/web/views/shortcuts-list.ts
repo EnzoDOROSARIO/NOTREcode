@@ -88,6 +88,8 @@ export const shortcutGroups: ReadonlyArray<ShortcutGroup> = [
       { keys: ['H'], action: 'Snooze the thread for an hour', commands: [] },
       { keys: ['U'], action: 'Mark the thread unread', commands: [] },
       { keys: ['Escape'], action: 'Clear the search or close the row menu', commands: [] },
+      // Raycast's action panel: the focused row's own operations, from the row kinds plugins declare (`RowKind`).
+      { keys: ['Mod', '.'], action: 'Show the actions of the focused row', commands: ['page.palette.forobject'] },
     ],
   },
 ]

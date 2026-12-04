@@ -522,6 +522,27 @@ export const UiContribution = Schema.Union([
     ),
   ),
   PaletteScope,
+  /**
+   * One kind of object a list row stands for (a thread, a run, a backlog item), as Raycast's action panel knows the
+   * selected item: with such a row focused, Mod+. (or ⌘K's first group) lists the exposed operations whose input takes
+   * one of `fields` as a required text, with the row's id filled in. The row carries its id in `attribute` (after
+   * `prefix`, when the attribute holds more), so no view writes code for it. `operations` keeps the matches to some
+   * operation ids (`plugins.*`) when a field name is generic (`id`); `primary` lists operations first, in that order: the
+   * first runs on Enter, the second on Mod+Enter.
+   */
+  Schema.TaggedStruct('RowKind', {
+    plugin: Schema.NonEmptyString,
+    id: Schema.NonEmptyString,
+    kind: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,23}$/)),
+    title: Schema.NonEmptyString,
+    attribute: Schema.String.check(Schema.isPattern(/^(id|data-[a-z][a-z0-9-]*)$/)),
+    prefix: Schema.optionalKey(Schema.String),
+    /** The `data-part` inside the row that names it for the palette's heading (`row-title`); default: its first line. */
+    labelPart: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*$/))),
+    fields: Schema.NonEmptyArray(Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]{0,39}$/))),
+    operations: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+    primary: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  }),
   Schema.TaggedStruct('PageCommand', {
     plugin: Schema.NonEmptyString,
     id: Schema.String.check(Schema.isPattern(/^page(\.[a-z][a-z0-9]*){2,}$/)),
@@ -551,6 +572,7 @@ export type ComposerCommand = Extract<UiContribution, { readonly _tag: 'Composer
 export type PageCommand = Extract<UiContribution, { readonly _tag: 'PageCommand' }>
 export type SettingsSection = Extract<UiContribution, { readonly _tag: 'SettingsSection' }>
 export type MentionSource = Extract<UiContribution, { readonly _tag: 'MentionSource' }>
+export type RowKind = Extract<UiContribution, { readonly _tag: 'RowKind' }>
 export type PaletteScope = typeof PaletteScope.Type
 export type MentionChip = typeof MentionChip.Type
 
@@ -558,7 +580,7 @@ export const uiContributions = defineOperation({
   id: 'ui.contributions',
   kind: 'query',
   description:
-    "The UI plugins contribute: panel kinds (dockable views, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands, its `@` mention sources and typed page commands (`page.<plugin>.<name>`). Plugins add entries with `contributeUi`. Read-only.",
+    "The UI plugins contribute: panel kinds (dockable views, with the params they open on and where they open), slot items (named places such as thread.header.actions or statusbar.items) with their order constraints and where their code loads from, tool row views, Settings pages, the composer's `/` commands, its `@` mention sources, the row kinds a list's focused row stands for and typed page commands (`page.<plugin>.<name>`). Plugins add entries with `contributeUi`. Read-only.",
   input: Schema.Struct({ slot: Schema.optionalKey(SlotName) }),
   output: Schema.Array(UiContribution),
 })

@@ -1,4 +1,4 @@
-import type { PaletteScope } from '@maocode/runtime-contracts/ui'
+import type { PaletteScope, RowKind } from '@maocode/runtime-contracts/ui'
 import type { Schema } from 'effect'
 import { fuzzyRank } from '../fuzzy.ts'
 import type { PaletteEntry, PaletteQuery, ShellAction } from '../shell-actions.ts'
@@ -6,6 +6,8 @@ import type { PaletteContext, PaletteRow } from './palette.ts'
 import { PaletteScopes, type ScopeRow } from './palette-scopes.ts'
 import { ToolCatalog } from './palette-tool-catalog.ts'
 import type { PaletteTool } from './palette-tools.ts'
+import type { RowObject } from './row-object.ts'
+import { rowActions } from './row-actions.ts'
 
 /**
  * What the palette lists and in which keyboard order, in the palette's own chunk: the page's entry carries none of it.
@@ -133,6 +135,41 @@ const prefixRows = (scopes: ReadonlyArray<PaletteScope>): ReadonlyArray<PaletteR
     fills: entry.prefix,
   }))
 
+/** The nested page of one row's actions (Mod+., or ⌘K's All actions row): a page, so the tabs, Backspace and Esc treat it as one. */
+export const objectPage = 'page:object'
+
+/** How many of a row's actions lead Everything when ⌘K opens on the row. */
+const objectLeading = 2
+
+/** The keys a row's first two actions answer, Raycast's: Enter the primary, Mod+Enter the secondary. */
+const objectKeys: ReadonlyArray<ReadonlyArray<string>> = [['Enter'], ['Mod', 'Enter']]
+
+/** One row's heading: its kind and its first line (`Thread: Fix the login`). */
+const objectHeading = (kind: RowKind, object: RowObject) => (object.label === '' ? `${kind.title} ${object.id}` : `${kind.title}: ${object.label}`)
+
+/**
+ * A focused row's actions as palette rows (`row-actions.ts`): each opens its operation's form, where the shell's reseed
+ * keeps the row so the form fills its id. The first two carry the keys that run them from the list.
+ */
+const objectRows = (input: { readonly kind: RowKind; readonly object: RowObject; readonly tools: ReadonlyArray<PaletteTool> }): ReadonlyArray<PaletteRow> => {
+  const byOperation = new Map(input.tools.map(tool => [tool.operation, tool]))
+  return rowActions({ kind: input.kind, tools: input.tools }).flatMap((action, index) => {
+    const tool = byOperation.get(action.operation)
+    if (tool === undefined) return []
+    return [
+      {
+        key: `object:${action.operation}`,
+        label: ToolCatalog.title(tool),
+        description: toolDescription(tool),
+        keywords: readableWords(action.operation),
+        action: { _tag: 'OpenTool', operation: action.operation },
+        group: objectHeading(input.kind, input.object),
+        keys: objectKeys[index] ?? [],
+      } satisfies PaletteRow,
+    ]
+  })
+}
+
 /** What the scopes' last read answered: the scopes on offer and their rows by scope id. */
 export interface ScopedRows {
   readonly scopes: ReadonlyArray<PaletteScope>
@@ -164,6 +201,8 @@ export class PaletteRows {
     readonly scoped?: ScopedRows
     /** The tab: `everything`, `commandsOnly` or a scope's id. */
     readonly scope?: string
+    /** The focused row's actions (`objectRows`), when the palette opened on one. */
+    readonly object?: ReadonlyArray<PaletteRow>
   }): ReadonlyArray<PaletteRow> => {
     const query = input.query.trim()
     const tab = input.scope ?? everything
@@ -181,7 +220,30 @@ export class PaletteRows {
         query,
         row => `${row.label} ${row.keywords}`,
       )
+    const object = input.object ?? []
+    if (tab === objectPage) return fuzzyRank(object, query, row => `${row.label} ${row.keywords}`)
     if (tab.startsWith('page:')) return actionsOf(tab)
+    // ⌘K on a row: its first actions lead, then one row into all of them (Linear's nested page), as This thread leads.
+    const all = object[0]
+    const leading =
+      all === undefined || query !== ''
+        ? []
+        : [
+            ...object.slice(0, objectLeading),
+            ...(object.length > objectLeading
+              ? [
+                  {
+                    key: 'object:all',
+                    label: `All ${object.length} actions`,
+                    description: '',
+                    keywords: '',
+                    action: all.action,
+                    group: all.group,
+                    opens: objectPage,
+                  },
+                ]
+              : []),
+          ]
     const actions = actionsOf()
     // Linear's contextual commands first: what the focused thread can do now leads, whatever the query ranks.
     const ordered = [...actions.filter(row => row.group === groups.context), ...actions.filter(row => row.group !== groups.context)]
@@ -192,8 +254,12 @@ export class PaletteRows {
     const scopes = scoped.scopes.flatMap(scope => listed(scope, everythingPerScope))
     if (query !== '') return [...ordered, ...tools, ...scopes]
     const context = ordered.filter(row => row.group === groups.context)
-    return [...context, ...scopes, ...ordered.filter(row => row.group !== groups.context)]
+    return [...leading, ...context, ...scopes, ...ordered.filter(row => row.group !== groups.context)]
   }
+
+  static readonly objectRows = objectRows
+
+  static readonly objectHeading = objectHeading
 
   /** The key the next arrow press lands on, wrapping; empty when nothing is listed. */
   static readonly nextKey = (rows: ReadonlyArray<PaletteRow>, active: string, delta: number): string => {

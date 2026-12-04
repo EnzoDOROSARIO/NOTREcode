@@ -11,8 +11,10 @@ import { KernelClient } from '../kernel-client.ts'
 import { pageRegistry } from '../shell/page-registry.ts'
 import { overlayStyles } from './overlay-styles.ts'
 import { loadedShellActions, loadShellActions, PaletteContext } from './palette.ts'
-import { commandsOnly, everything, PaletteRows } from './palette-rows.ts'
+import { commandsOnly, everything, objectPage, PaletteRows } from './palette-rows.ts'
 import { PaletteScopes, ScopesRead } from './palette-scopes.ts'
+import { RowObject } from './row-object.ts'
+import { rowActions } from './row-actions.ts'
 import { bindingOf, isApple, keyLabel, shortcutFor, type Shortcut } from './shortcuts-list.ts'
 import { type BoundPaletteRow, WebCommands } from '../ui-control/commands.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
@@ -36,6 +38,10 @@ export const PaletteProps = Schema.Struct({
   /** Why the shell's last palette request was refused: shown until the person types. */
   error: Schema.String,
   context: PaletteContext,
+  /** The focused row it opened on (`page.palette.forobject`, ⌘K on a row), or null. */
+  object: Schema.NullOr(RowObject),
+  /** Its actions are the whole list (Mod+.): the body opens on their page. */
+  objectOnly: Schema.Boolean,
 })
 export type PaletteProps = typeof PaletteProps.Type
 
@@ -199,6 +205,17 @@ export class RunTool extends Command.Service<RunTool>()('palette/RunTool', {
 }
 
 const PaletteInput = Html.ref('PaletteInput', 'input')
+/** The form's Run: disabled while it runs, which drops the focus, so the answer hands it back (Escape stays the palette's). */
+const ToolRun = Html.ref('ToolRun', 'button')
+
+/** A form a row filled completely: Run takes the focus, so the Enter after the pick runs it. */
+const FocusRun = Mount.make('PaletteFocusRun', { args: {} }, (element: Element) =>
+  Effect.sync(() => {
+    // Mounted on the step's fields: Run sits in the form's action bar beside them.
+    const target = (element.closest('form') ?? element).querySelector('#tool-run')
+    if (target instanceof HTMLElement) target.focus()
+  }),
+)
 
 /**
  * A form takes the focus on its first field as it appears, and a step-by-step form on each new step's: the row that
@@ -449,6 +466,8 @@ const PaletteModel = Schema.Struct({
   /** The tab: Everything (`''`), the commands alone (`>`) or a scope's id. */
   scope: Schema.String,
   /** The scopes' last read: the tabs on offer and their rows for `scopedQuery`. */
+  /** The form opened from a row with every required field filled: its Run button takes the focus, one Enter runs it. */
+  prefilled: Schema.Boolean,
   scoped: ScopesRead,
   scopedQuery: Schema.String,
   /** The open nested page's title, while `scope` is one (`page:<action>`). */
@@ -485,7 +504,25 @@ const PaletteDef = Html.component({
  * (`PaletteRows.rows`). The context is the live prop, never a copy taken at open: a plugin panel that registers while the
  * palette is open (the plugins' UI loads after boot) gets its row without the query changing.
  */
-export const paletteRows = (model: PaletteModel, context: PaletteContext): ReadonlyArray<BoundPaletteRow> =>
+/** The row kind a plugin declares for the row the palette opened on, while that plugin is on. */
+const kindOf = (object: RowObject | null) => (object === null ? undefined : pageRegistry.rowKinds().find(kind => kind.kind === object.kind))
+
+/** The focused row's actions, from the exposed operations this open read. */
+const objectRowsOf = (model: PaletteModel, object: RowObject | null) => {
+  const kind = kindOf(object)
+  return kind === undefined || object === null ? [] : PaletteRows.objectRows({ kind, object, tools: model.tools })
+}
+
+/** A form opened from a row gets the row's id in the field its operation names that kind by. */
+const filledFromRow = (form: ToolForm, tools: ReadonlyArray<PaletteTool>, object: RowObject | null) => {
+  const kind = kindOf(object)
+  const tool = tools.find(each => each.operation === form.operation)
+  const action = kind === undefined || tool === undefined ? undefined : rowActions({ kind, tools: [tool] })[0]
+  if (action === undefined || object === null || Object.keys(form.value).length > 0) return { form, prefilled: false }
+  return { form: { ...form, value: { [action.field]: object.id } }, prefilled: action.complete }
+}
+
+export const paletteRows = (model: PaletteModel, context: PaletteContext, object: RowObject | null = null): ReadonlyArray<BoundPaletteRow> =>
   WebCommands.rows(
     PaletteRows.rows({
       query: model.query,
@@ -496,6 +533,7 @@ export const paletteRows = (model: PaletteModel, context: PaletteContext): Reado
       // A read for an older query lists nothing: its rows would run for words no longer typed.
       scoped: model.scopedQuery === model.query.trim() ? model.scoped : { scopes: model.scoped.scopes, rows: {} },
       scope: model.scope,
+      object: objectRowsOf(model, object),
     }),
   )
 
@@ -526,13 +564,16 @@ const fieldId = (path: ReadonlyArray<string>) => `tool-field-${path.join('-').re
 export const PaletteNoDeps = PaletteDef.make({
   init: $ => {
     const query = $.props.query
+    const kind = kindOf($.props.object)
+    const heading = kind === undefined || $.props.object === null ? '' : PaletteRows.objectHeading(kind, $.props.object)
+    const onObject = $.props.objectOnly && heading !== ''
     const seeded = $.set({
       query,
       active: '',
-      scope: everything,
+      scope: onObject ? objectPage : everything,
       scoped: { scopes: PaletteScopes.known($.props.context.threadId), rows: {}, error: '' },
       scopedQuery: '',
-      pageTitle: '',
+      pageTitle: onObject ? heading : '',
       loading: query.trim() !== '',
       error: $.props.error,
       tools: [],
@@ -540,6 +581,7 @@ export const PaletteNoDeps = PaletteDef.make({
       asked: [],
       queried: {},
       form: $.props.tool === '' ? null : ToolCatalog.formFor($.props.tool),
+      prefilled: false,
       picks: {},
       result: null,
       running: false,
@@ -604,12 +646,14 @@ export const PaletteNoDeps = PaletteDef.make({
       })
     },
     ToolsLoaded: ($, { tools }) => {
-      const loaded = $.evolve({ tools })
-      const form = $.model.form
+      const filled = $.model.form === null ? undefined : filledFromRow($.model.form, tools, $.props.object)
+      const loaded = filled === undefined ? $.evolve({ tools }) : $.evolve({ tools, form: filled.form, prefilled: filled.prefilled })
+      const form = loaded.model.form
       const tool = form === null ? undefined : tools.find(each => each.operation === form.operation)
       const body = loadedPaletteTools()
       if (form === null || tool === undefined || body === undefined) return loaded
-      const pickers = body.formOf(tool).fields.flatMap(field => (field.picker === undefined ? [] : [{ field: field.name, ...field.picker }]))
+      const shape = body.formOf(tool)
+      const pickers = shape.fields.flatMap(field => (field.picker === undefined ? [] : [{ field: field.name, ...field.picker }]))
       // Linear's contextual default: a thread picker starts on the thread the palette was opened from.
       const focused = $.props.context.threadId
       const value = pickers.reduce(
@@ -617,7 +661,9 @@ export const PaletteNoDeps = PaletteDef.make({
           picker.list === 'threads.list' && focused !== '' && seeded[picker.field] === undefined ? { ...seeded, [picker.field]: focused } : seeded,
         form.value,
       )
-      return loaded.evolve({ form: { ...form, value } }).run(...pickers.map(picker => ReadPicks.make(picker)))
+      // A form a row filled completely opens on its last step (Raycast's ↵ on an action whose arguments are known): Enter runs it.
+      const step = loaded.model.prefilled && shape.stepped ? Math.max(shape.fields.length - 1, 0) : form.step
+      return loaded.evolve({ form: { ...form, value, step } }).run(...pickers.map(picker => ReadPicks.make(picker)))
     },
     PicksRead: ($, { field, options }) => $.evolve({ picks: { ...$.model.picks, [field]: options } }),
     ActionsLoaded: $ => {
@@ -685,19 +731,23 @@ export const PaletteNoDeps = PaletteDef.make({
     ToolEscaped: $ => {
       const form = $.model.form
       if (form === null) return $
-      if (form.step > 0) return $.evolve({ form: { ...form, step: form.step - 1, error: '' } })
-      return $.evolve({ form: null, picks: {}, result: null, error: '' }).run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()))
+      // A form a row filled opened on its last step: Escape goes back to the row's actions, one level, as Raycast's does.
+      if (form.step > 0 && !$.model.prefilled) return $.evolve({ form: { ...form, step: form.step - 1, error: '' } })
+      return $.evolve({ form: null, prefilled: false, picks: {}, result: null, error: '' }).run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused()))
     },
-    ToolBack: $ => $.evolve({ form: null, picks: {}, result: null, error: '' }).run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused())),
+    ToolBack: $ =>
+      $.evolve({ form: null, prefilled: false, picks: {}, result: null, error: '' }).run(HtmlCommand.focus(PaletteInput, () => PaletteMessage.Focused())),
     // The form stays open with its result: the same action can run again with other values.
-    ToolAnswered: ($, { result }) => $.evolve({ running: false, result }),
+    ToolAnswered: ($, { result }) => $.evolve({ running: false, result }).run(HtmlCommand.focus(ToolRun, () => PaletteMessage.Focused())),
     ToolFailed: ($, { message }) =>
-      $.model.form === null ? $.evolve({ running: false, error: message }) : $.evolve({ running: false, form: { ...$.model.form, error: message } }),
+      ($.model.form === null ? $.evolve({ running: false, error: message }) : $.evolve({ running: false, form: { ...$.model.form, error: message } })).run(
+        HtmlCommand.focus(ToolRun, () => PaletteMessage.Focused()),
+      ),
     Focused: $ => $,
   },
   subscriptions: () => [Subscription.make('commands', commandChanges)],
   view: (h, model) => {
-    const rows = paletteRows(model, h.props.context)
+    const rows = paletteRows(model, h.props.context, h.props.object)
     const active = activeKey(model, rows)
     const move = (delta: number) => {
       const key = PaletteRows.nextKey(rows, active, delta)
@@ -714,6 +764,12 @@ export const PaletteNoDeps = PaletteDef.make({
       const row = rows.find(candidate => candidate.key === key)
       return row === undefined ? undefined : chose(row)
     }
+    /** Mod+Enter: the row's secondary action, wherever the highlight is (Raycast's ⌘↵). */
+    const secondary = () => {
+      const row = rows.find(candidate => candidate.keys?.[0] === 'Mod')
+      return row === undefined ? undefined : chose(row)
+    }
+    const onObject = model.scope === objectPage
 
     const apple = isApple()
     const typed = model.query.trim()
@@ -756,7 +812,8 @@ export const PaletteNoDeps = PaletteDef.make({
           ]
 
     const rowView = (row: BoundPaletteRow) => {
-      const shortcut = shortcutFor(row.command.id)
+      // A row's own keys (a focused row's primary and secondary action) before the page-wide key of its command.
+      const shortcut = row.keys === undefined || row.keys.length === 0 ? shortcutFor(row.command.id) : { keys: row.keys, action: row.label, commands: [] }
       return h.button
         .key(row.key)
         .attr('type', 'button')
@@ -874,9 +931,12 @@ export const PaletteNoDeps = PaletteDef.make({
         .attr('aria-hidden', 'true')
         .children(
           h.span.class(styles.hint).children(h.kbd.class(styles.key).children('↑'), h.kbd.class(styles.key).children('↓'), 'Navigate'),
-          h.span.class(styles.hint).children(h.kbd.class(styles.key).children('Enter'), 'Open'),
-          ...(model.scope === everything ? [] : [h.span.class(styles.hint).children(h.kbd.class(styles.key).children('⌫'), 'Everything')]),
-          h.span.class(styles.hint).children(h.kbd.class(styles.key).children('Esc'), 'Close'),
+          h.span.class(styles.hint).children(h.kbd.class(styles.key).children('Enter'), onObject ? 'Run' : 'Open'),
+          ...(onObject
+            ? [h.span.class(styles.hint).children(h.kbd.class(styles.key).children(keyLabel('Mod', apple)), h.kbd.class(styles.key).children('↵'), 'Secondary')]
+            : []),
+          ...(model.scope === everything || onObject ? [] : [h.span.class(styles.hint).children(h.kbd.class(styles.key).children('⌫'), 'Everything')]),
+          h.span.class(styles.hint).children(h.kbd.class(styles.key).children('Esc'), onObject ? 'Back' : 'Close'),
         )
 
     type FormFields = ReturnType<NonNullable<ReturnType<typeof loadedPaletteTools>>['formOf']>['fields']
@@ -998,7 +1058,7 @@ export const PaletteNoDeps = PaletteDef.make({
           h.div
             .key(`step-${shape.stepped ? step : 'all'}`)
             .class(styles.fields)
-            .onMount(FocusFirstField({}).pipe(Mount.map(() => Component.noop)))
+            .onMount((model.prefilled ? FocusRun({}) : FocusFirstField({})).pipe(Mount.map(() => Component.noop)))
             .children(...asked.map(fieldView)),
           ...(last && body !== undefined && body.isDestructive(tool)
             ? [
@@ -1017,9 +1077,10 @@ export const PaletteNoDeps = PaletteDef.make({
               .attr('id', 'tool-back')
               .class(styles.action)
               .attr('type', 'button')
-              .on('click', step > 0 && shape.stepped ? PaletteMessage.ToolEscaped() : PaletteMessage.ToolBack())
+              .on('click', step > 0 && shape.stepped && !model.prefilled ? PaletteMessage.ToolEscaped() : PaletteMessage.ToolBack())
               .children(h.kbd.class(classes(styles.key, styles.hideOnPhone)).children('Esc'), 'Back'),
             h.button
+              .ref(ToolRun)
               .attr('id', 'tool-run')
               .class(classes(styles.action, styles.primaryAction))
               .attr('type', 'submit')
@@ -1031,56 +1092,69 @@ export const PaletteNoDeps = PaletteDef.make({
     }
 
     const chosen = model.form === null ? undefined : model.tools.find(tool => tool.operation === model.form?.operation)
-    return h.div
-      .attr('id', 'palette-body')
-      .class(styles.body)
-      .children(
-        h.div.class(styles.searchRow).children(
-          h.span.class(iconMasks.search).attr('aria-hidden', 'true'),
-          h.input
-            .ref(PaletteInput)
-            .attr('id', 'palette-input')
-            .class(styles.input)
-            .attr('type', 'text')
-            .attr('aria-label', chosenScope === undefined ? 'Search commands and threads' : `Search ${chosenScope.title.toLowerCase()}`)
-            .attr('role', 'combobox')
-            .attr('aria-expanded', 'true')
-            .attr('aria-controls', 'palette-list')
-            .attr('aria-activedescendant', active === '' ? '' : `palette-row-${active}`)
-            .attr('placeholder', chosenScope === undefined ? 'Search threads, messages and commands…' : `Search ${chosenScope.title.toLowerCase()}…`)
-            .value(model.query)
-            .on('input', ({ value }) => PaletteMessage.Typed({ value }))
-            .on(
-              'keydown',
-              ({ key }) => {
-                if (key === 'ArrowDown') return move(1)
-                if (key === 'ArrowUp') return move(-1)
-                if (key === 'Enter') return ranOf(active)
-                if (key === 'Escape') return PaletteMessage.Closed()
-                // An empty field leaves Tab to the page: the focus moves on, to Ask the agent first.
-                if (key === 'Tab' && typed !== '') return ask
-                // Backspace in an empty field leaves the tab for Everything, as Raycast and Linear leave a nested page.
-                if (key === 'Backspace' && model.query === '' && model.scope !== everything) return PaletteMessage.ScopeChosen({ scope: everything })
-                return undefined
-              },
-              { preventDefault: true },
-            ),
-          h.button
-            .attr('type', 'button')
-            .attr('id', 'palette-ask')
-            .class(styles.ask)
-            .on('click', ask)
-            .children(h.span.children('Ask the agent'), h.kbd.class(classes(styles.key, styles.hideOnPhone)).children('Tab')),
-        ),
-        ...(model.form !== null && chosen !== undefined
-          ? [formView(model.form, chosen)]
-          : [tabsView(), listView(), ...(model.query === '' && model.scope === everything ? [prefixHintView()] : [])]),
-        model.error === ''
-          ? h.p.attr('id', 'palette-error').children('')
-          : h.p.attr('id', 'palette-error').class(inlineError).attr('role', 'alert').children(model.error),
-        // A form names its own keys in its action bar.
-        ...(model.form !== null && chosen !== undefined ? [] : [footerView()]),
-      )
+    return (
+      h.div
+        .attr('id', 'palette-body')
+        .class(styles.body)
+        // Escape anywhere but a form (which steps back itself): a row's actions go back to Everything, Everything closes.
+        .on(
+          'keydown',
+          ({ key }) => {
+            if (key !== 'Escape' || model.form !== null) return undefined
+            return onObject ? PaletteMessage.ScopeChosen({ scope: everything }) : PaletteMessage.Closed()
+          },
+          { preventDefault: true },
+        )
+        .children(
+          h.div.class(styles.searchRow).children(
+            h.span.class(iconMasks.search).attr('aria-hidden', 'true'),
+            h.input
+              .ref(PaletteInput)
+              .attr('id', 'palette-input')
+              .class(styles.input)
+              .attr('type', 'text')
+              .attr('aria-label', chosenScope === undefined ? 'Search commands and threads' : `Search ${chosenScope.title.toLowerCase()}`)
+              .attr('role', 'combobox')
+              .attr('aria-expanded', 'true')
+              .attr('aria-controls', 'palette-list')
+              .attr('aria-activedescendant', active === '' ? '' : `palette-row-${active}`)
+              .attr('placeholder', chosenScope === undefined ? 'Search threads, messages and commands…' : `Search ${chosenScope.title.toLowerCase()}…`)
+              .value(model.query)
+              .on('input', ({ value }) => PaletteMessage.Typed({ value }))
+              .on(
+                'keydown',
+                ({ key, meta, ctrl }) => {
+                  if (key === 'ArrowDown') return move(1)
+                  if (key === 'ArrowUp') return move(-1)
+                  if (key === 'Enter' && (meta || ctrl)) return secondary()
+                  if (key === 'Enter') return ranOf(active)
+                  // A row's actions are one level under Everything: Escape goes back to it before it closes.
+                  if (key === 'Escape') return onObject ? PaletteMessage.ScopeChosen({ scope: everything }) : PaletteMessage.Closed()
+                  // An empty field leaves Tab to the page: the focus moves on, to Ask the agent first.
+                  if (key === 'Tab' && typed !== '') return ask
+                  // Backspace in an empty field leaves the tab for Everything, as Raycast and Linear leave a nested page.
+                  if (key === 'Backspace' && model.query === '' && model.scope !== everything) return PaletteMessage.ScopeChosen({ scope: everything })
+                  return undefined
+                },
+                { preventDefault: true },
+              ),
+            h.button
+              .attr('type', 'button')
+              .attr('id', 'palette-ask')
+              .class(styles.ask)
+              .on('click', ask)
+              .children(h.span.children('Ask the agent'), h.kbd.class(classes(styles.key, styles.hideOnPhone)).children('Tab')),
+          ),
+          ...(model.form !== null && chosen !== undefined
+            ? [formView(model.form, chosen)]
+            : [tabsView(), listView(), ...(model.query === '' && model.scope === everything ? [prefixHintView()] : [])]),
+          model.error === ''
+            ? h.p.attr('id', 'palette-error').children('')
+            : h.p.attr('id', 'palette-error').class(inlineError).attr('role', 'alert').children(model.error),
+          // A form names its own keys in its action bar.
+          ...(model.form !== null && chosen !== undefined ? [] : [footerView()]),
+        )
+    )
   },
 })
 

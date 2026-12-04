@@ -8,6 +8,7 @@ import { ThreadPanelRequest } from '../empty-actions.ts'
 import { PaletteCommand } from '../ui-control/palette-command.ts'
 import { PaletteAction, PaletteState } from '../views/palette.ts'
 import { PickerState } from '../views/picker.ts'
+import { RowObject } from '../views/row-object.ts'
 import {
   ConfigMessage,
   EmptyModel,
@@ -231,11 +232,14 @@ export const ShellMessage = UiSchema.TaggedEnum({
   PickerFailed: { message: Schema.String },
   /** `from` is the control that opened it (`''` when a command did): where Cancel puts the focus back. */
   OpenedPalette: { from: Schema.String },
+  /** `page.palette.forobject`: the palette on one row's actions alone. */
+  OpenedObjectPalette: { object: RowObject },
   /** Back (-1) or Forward (1) through the page's own history: the threads and views it showed (DSH's ← →). */
   SteppedHistory: { delta: Schema.Number },
   ClosedPalette: {},
   /** ⌘K or Escape (`keys`): `from` is the focused control, so a palette ⌘K opened returns the focus to it on close. */
-  PressedShortcut: { keys: Schema.String, from: Schema.String },
+  /** `row`: the list row the focus was on, when a plugin's `RowKind` names it (⌘K and Mod+. open on its actions). */
+  PressedShortcut: { keys: Schema.String, from: Schema.String, row: Schema.optionalKey(RowObject) },
   DismissedOverlays: {},
   PaletteTyped: { value: Schema.String },
   PaletteRan: { action: PaletteAction },

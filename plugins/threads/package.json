@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./portable": "./src/portable.ts",
+    "./ui-metadata": "./src/ui-metadata.ts",
     "./cli/message-text": "./src/cli/message-text.ts",
     "./cli/messages": "./src/cli/messages.ts",
     "./cli/threads": "./src/cli/threads.ts",

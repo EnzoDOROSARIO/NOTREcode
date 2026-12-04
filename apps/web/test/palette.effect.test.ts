@@ -42,7 +42,7 @@ const context: PaletteContext = {
   pluginsLoaded: false,
 }
 
-const props = (seed: Partial<PaletteProps> = {}): PaletteProps => ({ query: '', tool: '', error: '', context, ...seed })
+const props = (seed: Partial<PaletteProps> = {}): PaletteProps => ({ query: '', tool: '', error: '', context, object: null, objectOnly: false, ...seed })
 
 const notesAdd: PaletteTool = {
   operation: 'notes.add',
@@ -94,6 +94,7 @@ const input = Locator.attr('id', 'palette-input')
 const restingRows = () =>
   paletteRows(
     {
+      prefilled: false,
       query: '',
       active: '',
       scope: '',
@@ -338,6 +339,7 @@ describe("the palette's prefixes, from the scopes plugins contribute", () => {
           asked: [],
           queried: {},
           form: null,
+          prefilled: false,
           picks: {},
           result: null,
           running: false,
@@ -380,6 +382,8 @@ describe("the palette's generated forms", () => {
       s.expectExact(RunTool.make({ operation: 'notes.add', input: { text: 'hello' } }))
       s.expect(Locator.attr('id', 'tool-run')).toBeDisabled()
       s.resolve(RunTool, PaletteMessage.ToolAnswered({ result: { operation: 'notes.add', lines: [{ status: false, text: 'n1' }], columns: [], rows: [] } }))
+      // The answer hands the focus back to Run, which was disabled while it ran.
+      s.resolve(HtmlCommand.Focus, { found: true })
       s.expect(Locator.attr('id', 'tool-result')).toHaveText('n1')
       s.click(Locator.attr('id', 'tool-back'))
       s.resolve(HtmlCommand.Focus, { found: true })
@@ -398,6 +402,8 @@ describe("the palette's generated forms", () => {
       const { failureOf } = yield* loadPaletteTools
       const refusal = failureOf(new OperationDenied({ operationId: 'notes.add', by: 'transport', reason: 'not exposed' }))
       s.resolve(RunTool, PaletteMessage.ToolFailed({ message: refusal }))
+      // The answer hands the focus back to Run, which was disabled while it ran.
+      s.resolve(HtmlCommand.Focus, { found: true })
       s.expect(HtmlLocator.role('alert')).toHaveText(
         "notes.add — this browser session may not run it. Run `mao tool notes.add '<json>'` on the host, supplying the tool input.",
       )
@@ -466,6 +472,7 @@ describe("the palette's generated forms", () => {
         RunTool,
         PaletteMessage.ToolAnswered({ result: { operation: 'goals.complete', lines: [{ status: false, text: 'goal done' }], columns: [], rows: [] } }),
       )
+      s.resolve(HtmlCommand.Focus, { found: true })
       s.expect(Locator.attr('id', 'tool-result')).toHaveText('goal done')
     }),
   )

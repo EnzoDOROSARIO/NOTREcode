@@ -1,6 +1,6 @@
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { Option, Schema } from 'effect'
-import type { PageCommand, SlotCommand, UiContribution, ToolView } from '@maocode/runtime-contracts/ui'
+import type { PageCommand, RowKind, SlotCommand, UiContribution, ToolView } from '@maocode/runtime-contracts/ui'
 import { Params, slotItemKey } from './params.ts'
 
 /**
@@ -111,6 +111,9 @@ export interface Registry<R = never> {
   /** A plugin's typed page command (`PageCommand`): data the shell's palette and page tools list beside its own. */
   readonly registerPageCommand: (command: PageCommand) => () => void
   readonly pageCommands: () => ReadonlyArray<PageCommand>
+  /** A plugin's row kind (`RowKind`): what a focused list row stands for, so Mod+. lists its actions. */
+  readonly registerRowKind: (kind: RowKind) => () => void
+  readonly rowKinds: () => ReadonlyArray<RowKind>
   /**
    * A plugin's Settings page (`SettingsSection`): its list entry as data, while its body loads as the `settings.sections`
    * slot item of the same id.
@@ -140,6 +143,7 @@ export const createRegistry = <R = never>(): Registry<R> => {
   const items = new Map<string, SlotItem<R>>()
   const toolViews = new Map<string, ToolView>()
   const pageCommands = new Map<string, PageCommand>()
+  const rowKinds = new Map<string, RowKind>()
   const settingsSections = new Map<string, SettingsSectionEntry>()
   const bodies = new Map<string, Body<R>>()
   const stale = new Set<string>()
@@ -206,6 +210,8 @@ export const createRegistry = <R = never>(): Registry<R> => {
     // A command has no body either: the shell builds its action from the data each time it lists the page's commands.
     registerPageCommand: command => register(pageCommands, command.id, command),
     pageCommands: () => [...pageCommands.values()],
+    registerRowKind: kind => register(rowKinds, `${kind.plugin}:${kind.id}`, kind),
+    rowKinds: () => [...rowKinds.values()],
     registerSettingsSection: section => register(settingsSections, section.id, section),
     settingsSections: () => [...settingsSections.values()],
     load,

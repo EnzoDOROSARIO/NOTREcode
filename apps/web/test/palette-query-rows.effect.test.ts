@@ -31,7 +31,7 @@ const context: PaletteContext = {
   pluginsLoaded: false,
 }
 
-const props = (seed: Partial<PaletteProps> = {}): PaletteProps => ({ query: '', tool: '', error: '', context, ...seed })
+const props = (seed: Partial<PaletteProps> = {}): PaletteProps => ({ query: '', tool: '', error: '', context, object: null, objectOnly: false, ...seed })
 
 const decodeContribution = Schema.decodeUnknownSync(UiContribution)
 

@@ -69,3 +69,19 @@ export const updateChip = {
   title: 'Update maocode',
   source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/update-chip' },
 } satisfies UiContribution
+
+/**
+ * A plugin row (`data-plugin`, Settings › Plugins and Discover): Mod+. lists the plugin manager's exposed operations that
+ * take the plugin's `id`, Info on Enter and Disable on Mod+Enter.
+ */
+export const pluginRowKind = {
+  _tag: 'RowKind',
+  plugin: 'plugin-manager',
+  id: 'plugins.plugin',
+  kind: 'plugin',
+  title: 'Plugin',
+  attribute: 'data-plugin',
+  fields: ['id'],
+  operations: ['plugins.*'],
+  primary: ['plugins.info', 'plugins.disable'],
+} satisfies UiContribution

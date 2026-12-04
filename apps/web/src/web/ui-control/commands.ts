@@ -150,6 +150,7 @@ const specs = {
   'threads.search.focus': { affects: ['layout.panels'] },
   'history.forward': { affects: [Place, Tabs] },
   'palette.tool': { affects: [Overlays] },
+  'palette.forobject': { affects: [Overlays] },
   'overlays.dismiss': { affects: [Overlays], when: snapshot => snapshot.overlays.length > 0 },
   'menu.toggle': { affects: [Overlays] },
   'shortcuts.open': { affects: [Overlays] },

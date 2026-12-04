@@ -1,5 +1,5 @@
 import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { messagesPaletteScope, phoneLandingThreads, threadListPanel, threadsPaletteScope } from './ui-metadata.ts'
+import { messagesPaletteScope, phoneLandingThreads, threadListPanel, threadRowKind, threadsPaletteScope } from './ui-metadata.ts'
 import {
   contribute,
   contributeEach,
@@ -199,6 +199,7 @@ export const makePortableThreadsPlugin = (
           plugin: 'threads',
           entries: [
             threadListPanel,
+            threadRowKind,
             phoneLandingThreads,
             threadsPaletteScope,
             messagesPaletteScope,

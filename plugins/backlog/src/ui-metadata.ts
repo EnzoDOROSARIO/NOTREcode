@@ -81,6 +81,23 @@ export const backlogMentionSource = {
   },
 } satisfies UiContribution
 
+/**
+ * A board card (`#backlog-card-<id>`): Mod+. lists the backlog's exposed operations that take the item's `id`, Get on
+ * Enter and Claim on Mod+Enter. `operations` keeps the generic `id` to this plugin's own.
+ */
+export const backlogItemRowKind = {
+  _tag: 'RowKind',
+  plugin: 'backlog',
+  id: 'backlog.item',
+  kind: 'backlog-item',
+  title: 'Backlog item',
+  attribute: 'id',
+  prefix: 'backlog-card-',
+  fields: ['id'],
+  operations: ['backlog.*'],
+  primary: ['backlog.get', 'backlog.claim'],
+} satisfies UiContribution
+
 /** The palette's Backlog tab (`b:`): board items by title, their column beside them; a pick opens the board on that item. */
 export const backlogPaletteScope = {
   _tag: 'PaletteScope',

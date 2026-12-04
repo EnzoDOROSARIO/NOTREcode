@@ -1,5 +1,6 @@
 import { Effect, Schema } from 'effect'
 import type { PageActions, ShellAction } from '../shell-actions.ts'
+import { RowObject } from './row-object.ts'
 
 let loadedActions: PageActions | undefined
 
@@ -59,10 +60,14 @@ export const PaletteState = Schema.Struct({
   tool: Schema.String,
   error: Schema.String,
   revision: Schema.Int,
+  /** The focused row it opened on (`page.palette.forobject`, or ⌘K on a row): its actions lead the list. */
+  object: Schema.NullOr(RowObject),
+  /** The object's actions are the whole list (Mod+.), rather than Everything's first group (⌘K on its row). */
+  objectOnly: Schema.Boolean,
 })
 export type PaletteState = typeof PaletteState.Type
 
-export const paletteInitial: PaletteState = { open: false, query: '', tool: '', error: '', revision: 0 }
+export const paletteInitial: PaletteState = { open: false, query: '', tool: '', error: '', revision: 0, object: null, objectOnly: false }
 
 /** What the shell reads for the palette's rows: the thread it acts on and what that thread can do now. */
 export const PaletteContext = Schema.Struct({
@@ -102,12 +107,26 @@ export interface PaletteRow {
   readonly opens?: string
   /** What a pick types into the field instead of running: a prefix row's `t:`, as VS Code's `?` list fills its prefix. */
   readonly fills?: string
+  /** The keys that run this row from anywhere in the list (a row's primary and secondary action), in the shell's grammar. */
+  readonly keys?: ReadonlyArray<string>
 }
 
 /** The palette's seed: opening it, or reseeding the open one. Its rows are `palette-rows.ts`, in the palette's own chunk. */
 export class Palette {
   /** Opens the palette, or reseeds the open one: a new revision is a fresh body with this seed. */
-  static seeded(state: PaletteState, seed: { readonly query?: string; readonly tool?: string; readonly error?: string }): PaletteState {
-    return { open: true, query: seed.query ?? '', tool: seed.tool ?? '', error: seed.error ?? '', revision: state.revision + 1 }
+  static seeded(
+    state: PaletteState,
+    seed: { readonly query?: string; readonly tool?: string; readonly error?: string; readonly object?: RowObject | null; readonly objectOnly?: boolean },
+  ): PaletteState {
+    // A reseed (a typed query, a form, a refusal) keeps the row it opened on, so the form's Back returns to its actions.
+    return {
+      open: true,
+      query: seed.query ?? '',
+      tool: seed.tool ?? '',
+      error: seed.error ?? '',
+      revision: state.revision + 1,
+      object: seed.object === undefined ? state.object : seed.object,
+      objectOnly: seed.objectOnly ?? state.objectOnly,
+    }
   }
 }

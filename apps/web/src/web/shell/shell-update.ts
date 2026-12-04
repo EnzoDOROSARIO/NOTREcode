@@ -14,6 +14,7 @@ import type * as PageCommands from '../ui-control/run-command.ts'
 import { PageUrl, type PageUrlState, SettingsOrigin } from '../url-state.ts'
 import { Palette, paletteInitial } from '../views/palette.ts'
 import { Picker, pickerClosed, pickerInitial, pickerOpened } from '../views/picker.ts'
+import type { RowObject } from '../views/row-object.ts'
 import { ChromeParts, type IslandHostMessage, SettingsDialogMessage } from './chrome-parts.ts'
 import { readLastThreadPanel, RememberLastThreadPanel } from './last-thread.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from './rail-offers.ts'
@@ -484,14 +485,24 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
    * ⌘K and Escape run the command `WebCommands.keys` binds them to on this frame, as a WebMCP driver would. `from` is the
    * control that had the focus: a palette the key opened gives it back on close, as before the key was a command.
    */
-  const pressedKey = (model: ShellModel, keys: string, from: string): ShellStep => {
+  const pressedKey = (model: ShellModel, keys: string, from: string, row: RowObject | undefined): ShellStep => {
+    // Mod+. on a focused row is `page.palette.forobject` with that row: Raycast's action panel for the selected item.
+    if (keys === 'Mod+.')
+      return row === undefined ? step(model) : opened(model, runCommand(model, { id: pageCommandId('palette.forobject'), input: row }), from)
     const loaded = options.shellActions.loaded()
     if (loaded === undefined) return pressedEarly(model, keys, from)
     const command = loaded.commands.keyCommand({ model, keys })
     if (command === undefined) return step(model)
-    const ran = ranCommand(model, command, loaded)
-    return ran.model.palette.open && !model.palette.open ? step({ ...ran.model, paletteFocus: from }, ran.commands) : ran
+    const ran = opened(model, ranCommand(model, command, loaded), from)
+    // ⌘K on a focused row opens the palette as ever, with that row's first actions leading Everything.
+    return row === undefined || !ran.model.palette.open || model.palette.open
+      ? ran
+      : step({ ...ran.model, palette: { ...ran.model.palette, object: row, objectOnly: false } }, ran.commands)
   }
+
+  /** A palette a key opened gives the focus back on close to the control that had it. */
+  const opened = (model: ShellModel, ran: ShellStep, from: string): ShellStep =>
+    ran.model.palette.open && !model.palette.open ? step({ ...ran.model, paletteFocus: from }, ran.commands) : ran
 
   /** The pairing ended without the person: an automatic one is checked again, so it pairs anew. */
   const unpaired = (model: ShellModel) =>
@@ -685,12 +696,14 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       }
       case 'OpenedPalette':
         return step(model.palette.open ? model : openPalette(model, message.from))
+      case 'OpenedObjectPalette':
+        return step({ ...model, picker: pickerInitial, palette: Palette.seeded(model.palette, { object: message.object, objectOnly: true }) })
       case 'SteppedHistory':
         return step(model, [StepHistory.make({ delta: message.delta })])
       case 'ClosedPalette':
         return closePalette(model)
       case 'PressedShortcut':
-        return pressedKey(model, message.keys, message.from)
+        return pressedKey(model, message.keys, message.from, message.row)
       case 'DismissedOverlays':
         if (model.palette.open) return closePalette(model)
         return model.picker.open ? step({ ...model, picker: pickerClosed(model.picker) }, [focusChip(model)]) : step(model)
@@ -726,10 +739,17 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       // command that reopens it (a second tool's form) mounts a fresh body instead of keeping the one keyed like it.
       case 'PaletteCommandRan': {
         const ran = runCommand(
-          { ...model, palette: { ...paletteInitial, revision: model.palette.revision }, picker: pickerClosed(model.picker) },
+          // The row the palette opened on stays with a form its action opens, so the form fills the row's id.
+          {
+            ...model,
+            palette: { ...paletteInitial, revision: model.palette.revision, object: model.palette.object, objectOnly: model.palette.objectOnly },
+            picker: pickerClosed(model.picker),
+          },
           message.command,
         )
-        return ran.model.palette.open ? ran : step(ran.model, [...ran.commands, focusComposer(model)])
+        return ran.model.palette.open
+          ? ran
+          : step({ ...ran.model, palette: { ...ran.model.palette, object: null, objectOnly: false } }, [...ran.commands, focusComposer(model)])
       }
       // A control's press keeps the focus where it was (a dialog it opens gives it back there); the phone's menu holding the
       // control makes way for what it opened.
@@ -903,7 +923,11 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       // A command opening a tool's form (`page.palette.tool`): the body mounts on it and runs it itself.
       case 'OpenTool':
       case 'RunTool':
-        return step({ ...model, picker: pickerClosed(model.picker), palette: Palette.seeded(model.palette, { tool: action.operation }) })
+        return step({
+          ...model,
+          picker: pickerClosed(model.picker),
+          palette: Palette.seeded(model.palette, { tool: action.operation, objectOnly: model.palette.object !== null }),
+        })
       case 'Page':
         return step({ ...model, palette: paletteInitial, pageRun: { id: pageCommandId(action.name), input: action.input } }, [focusComposer(model)])
       case 'Approve':

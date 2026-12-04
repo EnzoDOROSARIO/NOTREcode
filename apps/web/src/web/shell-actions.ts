@@ -1637,6 +1637,22 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     run: call => [call.m.OpenedPalette({ from: '' }), ...(call.input.query === undefined ? [] : [call.m.PaletteTyped({ value: call.input.query })])],
   }),
   action({
+    name: 'palette.forobject',
+    webmcpLocal: true,
+    title: 'Open the actions of one row',
+    description:
+      'Opens the command palette on one object a list row stands for (Raycast’s action panel, Mod+. on the focused row): `kind` is a row kind a plugin declares (`thread`, `run`, `backlog-item`, `plugin`), `id` its id. The palette lists the exposed operations whose input takes that kind, with the id filled in; a pick opens the operation’s form, so a write still goes through its own form and confirmation.',
+    input: Schema.Struct({ kind: Schema.String, id: Schema.String.check(Schema.isNonEmpty()), label: Schema.optionalKey(Schema.String) }),
+    run: call => {
+      const kinds = registry.rowKinds()
+      if (!kinds.some(kind => kind.kind === call.input.kind))
+        return kinds.length === 0
+          ? `No plugin declares row kinds now: turn on Threads, Runs, Backlog or the plugin manager in Settings › Plugins.`
+          : `No plugin declares the row kind ${call.input.kind}: use one of ${kinds.map(kind => kind.kind).join(', ')}, or turn on the plugin that owns it in Settings › Plugins.`
+      return [call.m.OpenedObjectPalette({ object: { kind: call.input.kind, id: call.input.id, label: call.input.label ?? '' } })]
+    },
+  }),
+  action({
     name: 'palette.tool',
     title: "Open an operation's form in the palette",
     description:
@@ -1772,6 +1788,7 @@ export const paletteless = {
   'dialog.answer': 'a question in the page dialog holds the focus: its own buttons answer it, and the palette cannot open over it',
   'dialog.choose': 'the agent’s way to answer the page dialog (WebMCP); a person answers with the dialog’s own buttons',
   'palette.tool': 'the palette lists each exposed operation as its own row',
+  'palette.forobject': 'it needs a row: Mod+. on a focused thread, run, backlog card or plugin row runs it, and ⌘K there lists its first actions',
   'overlays.dismiss': 'Escape closes the palette',
   'menu.toggle': 'the app menu is a phone drawer the palette sits over',
   'composer.type': 'the palette has no text of its own; the message box is where typing happens',

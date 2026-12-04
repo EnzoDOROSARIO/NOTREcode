@@ -468,6 +468,7 @@ const registerContributions = <R>(options: {
           }),
         ),
       ]
+    if (entry._tag === 'RowKind') return [options.registry.registerRowKind(entry)]
     if (entry._tag === 'SettingsSection') {
       const { _tag, source, ...section } = entry
       // A row that only opens a panel draws nothing in Settings.

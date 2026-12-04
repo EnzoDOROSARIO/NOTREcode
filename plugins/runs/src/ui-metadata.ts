@@ -21,6 +21,21 @@ export interface RunsPanelKind {
   readonly source: { readonly _tag: 'Island'; readonly module: string }
 }
 
+/**
+ * A run row (`data-run`, the Runs list, the timeline's turns, a budget's held runs): Mod+. lists the exposed operations
+ * that take a `runId`, Cancel on Enter and Retry on Mod+Enter. Plain data for the same reason as the panels above.
+ */
+export const runRowKind = {
+  _tag: 'RowKind',
+  plugin: 'runs',
+  id: 'runs.run',
+  kind: 'run',
+  title: 'Run',
+  attribute: 'data-run',
+  fields: ['runId'],
+  primary: ['runs.cancel', 'runs.retry'],
+} as const
+
 /** The runs list panel: its own `./ui/runs` export, loaded when a panel first draws it. */
 export const runsPanel = {
   _tag: 'PanelKind',
