@@ -24,7 +24,8 @@ describe('server clients web surface', () => {
         entry._tag === 'ComposerCommand' ||
         entry._tag === 'PageCommand' ||
         entry._tag === 'SettingsSection' ||
-        entry._tag === 'MentionSource'
+        entry._tag === 'MentionSource' ||
+        entry._tag === 'PaletteScope'
           ? []
           : entry._tag === 'SlotItem'
             ? { _tag: entry._tag, plugin: entry.plugin, slot: entry.slot, id: entry.id }
