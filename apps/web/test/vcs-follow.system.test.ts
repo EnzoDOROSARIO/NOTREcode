@@ -185,5 +185,28 @@ describe('the VCS graph follows the focused thread unless a repository is picked
       // Justified: one dev process, Chromium, two scripted turns, three CLI writes, a reload and the lazy panel chunk.
       300_000,
     )
+
+    // R13-L (the maocode lead's decision): a server started with an explicit `--project` is read when no thread is
+    // focused, named "Server project" in the picker, which stays one click away.
+    it.effect(
+      'with no thread focused, a server started with --project reads that repository and labels it Server project',
+      () =>
+        Effect.gen(function* () {
+          const { gamma } = yield* makeRepositories
+          const session = yield* openSession(JSON.stringify([]), { devArgs: ['--project', gamma] })
+          const page = yield* session.openAt(desktop, '/')
+          yield* seeAttached(page, '#connection[data-status="connected"]')
+          const selector = yield* paletteWith(page, { query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
+          yield* Effect.promise(() => page.locator(selector).first().click())
+          yield* seeRoot(page, gamma)
+          const picker = page.locator(`${graph} [data-select-field="vcs-history-root"]`).first()
+          assert.include(yield* Effect.promise(() => picker.innerText()), 'Server project · gamma')
+          assert.isFalse(yield* Effect.promise(() => picker.isDisabled()), 'the picker stays one click away')
+          yield* session.paths.shoot(page, 'vcs-r13/desktop-08-server-project.png')
+          assert.deepStrictEqual(session.pageErrors, [])
+        }).pipe(Effect.scoped),
+      // Justified: one dev process, Chromium and the lazy panel chunk.
+      180_000,
+    )
   })
 })

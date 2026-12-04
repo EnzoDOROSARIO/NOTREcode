@@ -144,7 +144,7 @@ const opened = (vcs: VcsKind = 'jj') =>
     return s
       .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf(vcs), now }))
       .emitted(IslandEvents.TitleChanged({ title: '' }))
-      .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [{ root: '/work/app-threads/thread-1', label: 'thread-1' }] }))
+      .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [{ root: '/work/app-threads/thread-1', label: 'thread-1' }], serverProject: null }))
   })
 
 const row = (changeId: string) => Locator.attr('data-vcs-revision', changeId)
@@ -225,7 +225,7 @@ describe('VCS graph on Effect UI', () => {
       s.resolve(ReadOpening, opening())
         .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
         .emitted(IslandEvents.TitleChanged({ title: '' }))
-        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null }))
       s.send(VcsHistoryMessage.ToggledTarget({ open: true }))
       assert.isTrue(s.model.targetOpen)
       s.send(VcsHistoryMessage.PickedLandmark({ id: 'trunk-remote' }))
@@ -341,7 +341,7 @@ describe('VCS graph on Effect UI', () => {
       s.resolve(ReadOpening, opening())
         .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: { ...logOf('jj'), truncated: true }, now }))
         .emitted(IslandEvents.TitleChanged({ title: '' }))
-        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null }))
       s.send(VcsHistoryMessage.ReachedEnd()).expectHas(LoadLog.make({ ...follows, revset: '', hideEmpty: true, limit: 400 }))
       assert.isTrue(s.model.loading, 'a second sighting waits for this page')
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
@@ -356,7 +356,7 @@ describe('VCS graph on Effect UI', () => {
       s.resolve(ReadOpening, opening())
         .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
         .emitted(IslandEvents.TitleChanged({ title: '' }))
-        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null }))
       s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'mmmmmmmm', x: 200, y: 120 }))
       assert.deepStrictEqual(s.model.rowMenu, { changeId: 'mmmmmmmm', x: 200, y: 120 })
       s.send(VcsHistoryMessage.PickedRowAction({ action: 'describe' }))
@@ -385,7 +385,7 @@ describe('VCS graph on Effect UI', () => {
       s.resolve(ReadOpening, opening())
         .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
         .emitted(IslandEvents.TitleChanged({ title: '' }))
-        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null }))
       s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'aaaaaaaa', x: 0, y: 0 })).send(VcsHistoryMessage.PickedRowAction({ action: 'rebase' }))
       assert.strictEqual(s.model.picking, 'aaaaaaaa')
       s.send(VcsHistoryMessage.ClickedRow({ changeId: 'bbbbbbbb' }))
@@ -412,7 +412,7 @@ describe('VCS graph on Effect UI', () => {
       s.resolve(ReadOpening, opening())
         .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
         .emitted(IslandEvents.TitleChanged({ title: '' }))
-        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null }))
       s.send(VcsHistoryMessage.DragEntered({ changeId: 'kkkkkkkk' }))
       assert.strictEqual(s.model.dropOver, 'kkkkkkkk')
       // `main` already names the trunk: dropping it there changes nothing.
@@ -529,7 +529,7 @@ describe('VCS graph on Effect UI', () => {
       s.resolve(ReadOpening, opening())
         .resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('git'), now }))
         .emitted(IslandEvents.TitleChanged({ title: '' }))
-        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+        .resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null }))
       s.send(VcsHistoryMessage.OpenedRowMenu({ changeId: 'bbbbbbbb', x: 0, y: 0 })).send(VcsHistoryMessage.PickedRowAction({ action: 'bookmark' }))
       s.send(VcsHistoryMessage.SubmittedDraft())
       assert.strictEqual(s.model.notice, 'Name the branch first.')
@@ -564,7 +564,7 @@ describe('VCS graph on Effect UI', () => {
   it.effect('scene: a failed read shows its message and the one next step, and Refresh reads again', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(VcsHistoryNoDeps, {})
-      s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+      s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null }))
       s.resolve(ReadOpening, opening())
       s.resolve(
         LoadLog,
@@ -628,7 +628,7 @@ describe('VCS graph on Effect UI', () => {
       const s = yield* HtmlScene.make(VcsHistoryNoDeps, {})
       // The revision comes with the opening, before the log: the row is selected once the log holds it.
       s.resolve(ReadOpening, opening({ revision: 'aaaa' }))
-      s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+      s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null }))
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now })).emitted(IslandEvents.TitleChanged({ title: '' }))
       s.expectHas(ShowRevision.make({ root, changeId: 'aaaaaaaa' }))
       s.resolve(HtmlCommand.ScrollIntoView, { found: true })
@@ -641,7 +641,7 @@ describe('VCS graph on Effect UI', () => {
   it.effect('scene: a revision the view leaves out reads the revisions around it, and one still missing says so', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(VcsHistoryNoDeps, {})
-      s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+      s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null }))
       s.resolve(ReadOpening, opening({ revision: 'zzzz' }))
       s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now })).emitted(IslandEvents.TitleChanged({ title: '' }))
       const around = 'ancestors(zzzz, 8) | descendants(zzzz, 8)'
@@ -665,7 +665,7 @@ describe('which repository the VCS graph reads', () => {
   const story = (fields: Parameters<typeof opening>[0], load: ReturnType<typeof LoadLog.make> | null) =>
     Effect.gen(function* () {
       const s = yield* Story.make(VcsHistoryNoDeps, {})
-      s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] })).resolve(ReadOpening, opening(fields))
+      s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null })).resolve(ReadOpening, opening(fields))
       if (load === null) return s.expectNone()
       s.expectExact(load)
       return s
@@ -691,11 +691,38 @@ describe('which repository the VCS graph reads', () => {
   it.effect('scene: with no focused thread it reads nothing and says so quietly', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(VcsHistoryNoDeps, {})
-      s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [] }))
+      s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: null }))
       s.resolve(ReadOpening, opening({ focused: '' }))
       s.expectNone()
       s.expect(Locator.attr('data-vcs-empty', 'no-thread')).toHaveText(/No thread focused/)
       s.expect(Locator.attr('data-vcs-rows')).toBeAbsent()
+    }),
+  )
+
+  // R13-L (the maocode lead's decision): a server started with an explicit `--project` is the last fallback, after the
+  // pick, the panel's thread and the focused thread; the picker still names it and stays one click away.
+  it.effect('scene: with no thread to follow it reads the server’s own project and the picker names that source', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(VcsHistoryNoDeps, {})
+      s.resolve(ReadOpening, opening({ focused: '' }))
+      s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [{ root, label: 'app' }], serverProject: root }))
+      s.expectExact(LoadLog.make({ root, thread: '', revset: '', hideEmpty: true, limit: 200 }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now })).emitted(IslandEvents.TitleChanged({ title: '' }))
+      s.expect(Locator.attr('data-vcs-source', 'server-project')).toExist()
+      s.expect(Locator.attr('data-vcs-empty', 'no-thread')).toBeAbsent()
+    }),
+  )
+
+  it.effect('story: a focused thread takes over from the server’s project, and the server’s project returns when focus leaves', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(VcsHistoryNoDeps, {})
+      s.resolve(LoadRoots, VcsHistoryMessage.RootsLoaded({ roots: [], serverProject: root })).resolve(ReadOpening, opening({ focused: '' }))
+      s.expectExact(LoadLog.make({ root, thread: '', revset: '', hideEmpty: true, limit: 200 }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now })).emitted(IslandEvents.TitleChanged({ title: '' }))
+      s.send(VcsHistoryMessage.FollowedThread({ threadId: thread })).expectExact(LoadLog.make({ ...follows, revset: '', hideEmpty: true, limit: 200 }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
+      s.send(VcsHistoryMessage.FollowedThread({ threadId: '' })).expectExact(LoadLog.make({ root, thread: '', revset: '', hideEmpty: true, limit: 200 }))
+      s.resolve(LoadLog, VcsHistoryMessage.Loaded({ log: logOf('jj'), now }))
     }),
   )
 

@@ -53,7 +53,8 @@ import { Rewrite, RewriteConfirm, type RewritePreview } from './rewrite-confirm.
  *
  * Which repository (owner 2026-12-04): the one picked in the picker, which sticks until "Follow focused thread" clears
  * it; else the panel's own thread (`threadId`); else the page's focused thread (`FocusedThread`), followed as it
- * changes; with none, nothing, never a guess. The pick is the panel's URL parameter (`p.vcs-history.root`, one
+ * changes; else the project the server was started with (`runtime.info`'s `project`, set only by an explicit
+ * `--project`), labelled "Server project"; with none, nothing, never a guess. The pick is the panel's URL parameter (`p.vcs-history.root`, one
  * `<panel>:<root>` line per panel), so a reload, a phone redraw and Back keep it and two panels keep their own.
  */
 
@@ -122,7 +123,7 @@ type Write = typeof Write.Type
 export const VcsHistoryMessage = UiSchema.TaggedEnum({
   Loaded: { log: Log, now: Schema.Number },
   LoadFailed: { problem: Problem },
-  RootsLoaded: { roots: Schema.Array(RootOption) },
+  RootsLoaded: { roots: Schema.Array(RootOption), serverProject: Schema.NullOr(Schema.String) },
   ClickedRefresh: {},
   /** A pick in the repository picker: a root, or `follow` to follow the thread again. */
   PickedRoot: { root: Schema.String },
@@ -277,14 +278,26 @@ export class LoadRoots extends Command.Service<LoadRoots>()('vcs-history/LoadRoo
         Effect.map(answer => [{ root: answer.root, label: answer.root.split('/').at(-1) ?? answer.root }]),
         Effect.orElseSucceed(() => []),
       )
+      // Read by id: the runtime's contract module is not a page's to load for one field.
+      const serverProject = client.invokeById('runtime.info', {}).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(ServerInfo)),
+        Effect.map(info => info.project),
+        Effect.orElseSucceed(() => null),
+      )
       return () =>
-        Effect.map(Effect.all([installation, projects, workspaces]), lists => {
-          const roots = lists.flat()
-          return VcsHistoryMessage.RootsLoaded({ roots: roots.filter((option, index) => roots.findIndex(each => each.root === option.root) === index) })
+        Effect.map(Effect.all([installation, projects, workspaces, serverProject]), ([own, used, recorded, project]) => {
+          const roots = [...own, ...used, ...recorded]
+          return VcsHistoryMessage.RootsLoaded({
+            roots: roots.filter((option, index) => roots.findIndex(each => each.root === option.root) === index),
+            serverProject: project,
+          })
         })
     }),
   )
 }
+
+/** The one field of `runtime.info` the panel reads: the project the server was started with, `null` for none. */
+const ServerInfo = Schema.Struct({ project: Schema.NullOr(Schema.String) })
 
 /** One revision's whole description and files. */
 export class ShowRevision extends Command.Service<ShowRevision>()('vcs-history/ShowRevision', {
@@ -744,6 +757,8 @@ const VcsHistoryModel = Schema.Struct({
   ownThread: Schema.String,
   /** The page's focused thread, `''` for none. */
   followed: Schema.String,
+  /** The project the server was started with (an explicit `--project`): read when no thread names a repository. */
+  serverProject: Schema.NullOr(Schema.String),
   /** `Opened` came: nothing is read before the panel knows its pick and its thread. */
   opened: Schema.Boolean,
   log: Schema.NullOr(Log),
@@ -1229,7 +1244,10 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
   const pickedLabel = (pick: string) =>
     pick === root ? rootLabel : (model.roots.find(option => option.root === pick)?.label ?? pick.split('/').at(-1) ?? pick)
   const options = [
-    { value: followValue, label: picked === null && root !== '' ? `${follow} · ${rootLabel}` : `Follow ${follow.toLowerCase()}` },
+    {
+      value: followValue,
+      label: picked === null && root !== '' ? `${onServerProject(model) ? 'Server project' : follow} · ${rootLabel}` : `Follow ${follow.toLowerCase()}`,
+    },
     ...(picked === null ? [] : [{ value: picked, label: pickedLabel(picked) }]),
     ...model.roots.filter(option => option.root !== picked).map(option => ({ value: option.root, label: option.label })),
   ]
@@ -1243,21 +1261,24 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
       .class(buttonClasses.secondarySm)
       .children(writeLabel[write])
   return h.div.class(styles.toolbar).children(
-    h.span.class(styles.picker).children(
-      SelectField(h, {
-        key: 'root',
-        props: {
-          id: 'vcs-history-root',
-          label: 'Repository',
-          value: picked ?? followValue,
-          wide: true,
-          disabled: options.length < 2,
-          placeholder: model.loading ? 'Reading…' : 'No repository',
-          options,
-        },
-        onEmit: ({ value }) => VcsHistoryMessage.PickedRoot({ root: value }),
-      }),
-    ),
+    h.span
+      .class(styles.picker)
+      .attr('data-vcs-source', picked !== null ? 'pick' : onServerProject(model) ? 'server-project' : 'thread')
+      .children(
+        SelectField(h, {
+          key: 'root',
+          props: {
+            id: 'vcs-history-root',
+            label: 'Repository',
+            value: picked ?? followValue,
+            wide: true,
+            disabled: options.length < 2,
+            placeholder: model.loading ? 'Reading…' : 'No repository',
+            options,
+          },
+          onEmit: ({ value }) => VcsHistoryMessage.PickedRoot({ root: value }),
+        }),
+      ),
     log === null
       ? null
       : h.span
@@ -1423,8 +1444,12 @@ type Step = Component.Step<VcsHistoryModel, typeof VcsHistoryMessage.Type, Islan
 const targetOf = (model: VcsHistoryModel): { readonly root: string; readonly thread: string } | null => {
   if (model.root !== null) return { root: model.root, thread: '' }
   const thread = model.ownThread === '' ? model.followed : model.ownThread
-  return thread === '' ? null : { root: '', thread }
+  if (thread !== '') return { root: '', thread }
+  return model.serverProject === null ? null : { root: model.serverProject, thread: '' }
 }
+
+/** Following, with no thread to follow: the panel reads the server's own project. */
+const onServerProject = (model: VcsHistoryModel) => model.root === null && model.ownThread === '' && model.followed === '' && model.serverProject !== null
 
 /** Reads the log the Model names (its repository, revset, empties and page size); with no repository, shows none. */
 const reading = (step: Step): Step => {
@@ -1536,6 +1561,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       root: null,
       ownThread: '',
       followed: '',
+      serverProject: null,
       opened: false,
       log: null,
       now: 0,
@@ -1585,7 +1611,11 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       return reading(next.evolve(moved))
     },
     LoadFailed: ($, { problem }) => $.evolve({ loading: false, problem }),
-    RootsLoaded: ($, { roots }) => $.evolve({ roots }),
+    RootsLoaded: ($, { roots, serverProject }) => {
+      const next = $.evolve({ roots, serverProject })
+      // The server's project is the last fallback: it changes what the panel reads only when nothing else named one.
+      return $.model.opened && targetOf($.model) === null && serverProject !== null ? reading(next) : next
+    },
     ClickedRefresh: $ => reading($.evolve({})),
     PickedRoot: ($, { root }) => {
       const picked = root === followValue ? null : root
