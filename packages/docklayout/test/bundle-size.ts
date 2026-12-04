@@ -108,7 +108,12 @@ const pureCalls = [
  * lazily; the copy-key reading lives in the lazy `dom.ts`, the outside-press test and the phone sheet's rail sections in
  * the lazy `rail-popovers.ts` (that move took it from 30 011). The budget is the measurement plus ~0.1 %.
  */
-export const layoutBudgets = { eagerGzipBytes: 29_950 } as const
+/*
+ * 2026-12-04: Linux measures this chunk higher than this Mac, and CircleCI's unit job runs on Linux: cachyos (Node 24.21)
+ * measured 29 988 B for 7e790d648 (this Mac 29 940), so the 29 950 set from this Mac failed there. The budget is the Linux
+ * measurement plus ~0.2 %.
+ */
+export const layoutBudgets = { eagerGzipBytes: 30_050 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
