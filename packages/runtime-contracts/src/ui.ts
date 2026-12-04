@@ -185,6 +185,8 @@ export const UiContribution = Schema.Union([
     opensIn: Schema.optionalKey(PanelPlacement),
     /** The palette row's words, when they are not `Open <title>`. */
     paletteLabel: Schema.optionalKey(Schema.NonEmptyString),
+    /** Other words a person may search for it by (`jj git commits` for a VCS graph): the palette and the launcher match them. */
+    keywords: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(160))),
     /** `true`: a tab strip's `+` opens this view in the strip's group (a launcher of views); without one, `+` is New thread. */
     newTab: Schema.optionalKey(Schema.Boolean),
     /** How many things wait in this view, drawn as a pill on its rail item, its tab and its launcher row. */

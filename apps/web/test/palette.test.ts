@@ -72,6 +72,16 @@ describe('command palette rows', () => {
     assert.notInclude(labels(), 'Open Processes')
   })
 
+  it('finds a panel by the words its kind declares, not only its title (dogfood 2026-12-04 #10)', () => {
+    const keys = (query: string) => Palette.rows({ query, hits: [], context, actions: pageActions() }).map(row => row.key)
+    const remove = pageRegistry.registerKind({ id: 'test.graph', title: 'VCS graph', plugin: 'test', keywords: 'jj git revisions commits' })
+    try {
+      for (const query of ['graph', 'revisions', 'commits', 'git']) assert.include(keys(query), 'action:panel.open:test.graph', query)
+    } finally {
+      remove()
+    }
+  })
+
   it('leaves out a plugin’s Settings section while plugins.list reports its plugin off, and lists it before plugins.list answers', () => {
     const labels = (query: string, over: Partial<PaletteContext>) => rowsOf({ query, hits: [], context: { ...context, ...over } }).map(row => row.label)
     const remove = pageRegistry.registerSettingsSection({ plugin: 'memory', id: 'memory', title: 'Memory', group: 'harness' })

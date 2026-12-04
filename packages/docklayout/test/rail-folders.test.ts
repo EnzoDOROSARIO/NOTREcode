@@ -22,7 +22,7 @@ const host = (counts: Readonly<Record<string, BadgeCount>>) => {
   const registry = createRegistry<IslandParams>()
   registerDemoKinds(registry)
   // A view the shell draws itself (no body to load), as Usage is.
-  registry.registerKind({ id: 'usage', title: 'Usage', multiple: false })
+  registry.registerKind({ id: 'usage', title: 'Usage', multiple: false, keywords: 'tokens cost' })
   const part = makeLayoutPart({ registry, defaultDocument: emptyDocument })
   const view = makeLayoutView(registry)
   return Html.component({ name: 'RailFolderHost', model: LayoutModel, message: LayoutMessage }).make({
@@ -147,6 +147,21 @@ describe('rail folders', () => {
         // An empty folder is named "Folder" until a view is dropped in or it is renamed.
         .expect(Locator.inside(Locator.attr('data-wb-rail-folder', 'f8'), Locator.attr('data-wb-folder-label')))
         .toHaveText('Folder')
+    }),
+  )
+
+  it.effect('the rail + search matches the words a kind declares, not only its title (dogfood 2026-12-04 #10)', () =>
+    Effect.gen(function* () {
+      yield* Effect.promise(RailPopoversChunk.fetch)
+      const s = yield* HtmlScene.make(host({}), {})
+      s.resolve(LoadLayout, restore(folded().layout))
+        .click(Locator.attr('data-wb-rail-add', 'left'))
+        .mounted(RailPopoversChunk.mount, LayoutMessage.LoadedBody({ key: RailPopoversChunk.key }))
+        .type(Locator.attr('data-wb-rail-add-search', 'left'), 'cost')
+        .expect(Locator.attr('data-wb-rail-add-kind'))
+        .toHaveCount(1)
+        .expect(Locator.attr('data-wb-rail-add-kind', 'usage'))
+        .toExist()
     }),
   )
 })

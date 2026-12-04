@@ -115,6 +115,8 @@ const railShown = <M, R>(inputs: RailPopoverInputs<M, R>, side: 'left' | 'right'
 interface ListedKind {
   readonly id: string
   readonly title: string
+  /** More words the rail's search matches (`PanelKind.keywords`). */
+  readonly keywords?: string
   readonly newTab?: boolean
   readonly instanceKey?: string
   readonly params?: ReadonlyArray<string>
@@ -303,7 +305,7 @@ const addContents = <M, R>(
   const onRail = rail.length > 0
   const query = model.menuText.trim().toLowerCase()
   const kinds = addableKinds(inputs, options.onRail).filter(
-    kind => query === '' || kind.title.toLowerCase().includes(query) || kind.id.toLowerCase().includes(query),
+    kind => query === '' || [kind.title, kind.id, kind.keywords ?? ''].some(words => words.toLowerCase().includes(query)),
   )
   // A view open elsewhere (one instance) moves onto the rail: the + adds to the sidebar, it does not only show.
   const openKind = (kind: string) =>

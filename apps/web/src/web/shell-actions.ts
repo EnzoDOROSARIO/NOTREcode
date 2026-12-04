@@ -360,7 +360,7 @@ export const panelOpenAction = action({
             {
               key: kind.id,
               label: kind.paletteLabel ?? `Open ${kind.title}`,
-              keywords: `${kind.id} ${kind.plugin ?? ''} panel view`,
+              keywords: `${kind.id} ${kind.plugin ?? ''} ${kind.keywords ?? ''} panel view`,
               input: { kind: kind.id },
             },
           ],

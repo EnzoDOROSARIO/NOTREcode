@@ -79,6 +79,8 @@ export const vcsHistoryPanel = {
   id: 'vcs-history',
   title: 'VCS graph',
   description: 'Version control graph: the commits, branches and tags of the project.',
+  // The words a person searches by are the tools' and their nouns, not the panel's name (dogfood 2026-12-04 #10).
+  keywords: 'jj jujutsu git revisions commits changes history log branches bookmarks',
   icon: 'branch',
   multiple: true,
   rail: true,
