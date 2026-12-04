@@ -5,55 +5,91 @@
 // operation requires.
 export default api => effectUi(api)
 
-const rowStyle = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '2px',
-  minHeight: '44px',
-  justifyContent: 'center',
-  padding: '4px 0',
-  borderTop: '1px solid var(--mao-color-border)',
+const control = {
+  minHeight: '32px',
+  padding: '0 10px',
+  border: '1px solid var(--mao-color-border)',
+  borderRadius: '6px',
+  background: 'var(--mao-color-bg-raised, transparent)',
+  color: 'inherit',
+  font: 'inherit',
+  fontSize: '0.875em',
+  cursor: 'pointer',
 }
 
+const field = {
+  minHeight: '32px',
+  minWidth: '0',
+  boxSizing: 'border-box',
+  padding: '0 10px',
+  border: '1px solid var(--mao-color-border)',
+  borderRadius: '6px',
+  background: 'var(--mao-color-bg-raised, transparent)',
+  color: 'inherit',
+  font: 'inherit',
+}
+
+const mono = { fontFamily: 'var(--mao-font-mono, ui-monospace, monospace)' }
+
 const styles = {
-  section: { display: 'flex', flexDirection: 'column', gap: '2px', color: 'var(--mao-color-fg)' },
+  section: { display: 'flex', flexDirection: 'column', gap: '8px', color: 'var(--mao-color-fg)' },
   header: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
-  button: {
-    minHeight: '44px',
-    padding: '0 12px',
+  filter: { ...field, flex: '1 1 140px' },
+  button: control,
+  primary: {
+    ...control,
+    borderColor: 'var(--mao-color-accent, var(--mao-color-border))',
+    background: 'var(--mao-color-accent, transparent)',
+    color: 'var(--mao-color-accent-fg, var(--mao-color-fg))',
+  },
+  danger: { ...control, color: 'var(--mao-color-danger, var(--mao-color-fg))' },
+  table: {
+    listStyle: 'none',
+    margin: '0',
+    padding: '0',
     border: '1px solid var(--mao-color-border)',
     borderRadius: '6px',
-    background: 'transparent',
-    color: 'inherit',
-    font: 'inherit',
-    cursor: 'pointer',
+    overflow: 'hidden',
   },
-  row: rowStyle,
-  first: { ...rowStyle, borderTop: 'none' },
-  name: { display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap' },
-  muted: { color: 'var(--mao-color-fg-muted)' },
-  small: { color: 'var(--mao-color-fg-muted)', fontSize: '0.875em' },
-  alert: { margin: '4px 0', color: 'var(--mao-color-danger, var(--mao-color-fg))' },
+  row: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: '4px 12px',
+    padding: '8px 12px',
+    borderTop: '1px solid var(--mao-color-border)',
+  },
+  first: { borderTop: 'none' },
+  main: { display: 'flex', flexDirection: 'column', gap: '2px', flex: '1 1 260px', minWidth: '0' },
+  title: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', minWidth: '0' },
+  alias: { ...mono, fontWeight: '600', overflowWrap: 'anywhere' },
+  meta: { color: 'var(--mao-color-fg-muted)', fontSize: '0.8125em', overflowWrap: 'anywhere' },
+  status: { display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.8125em' },
+  dot: tone => ({ width: '6px', height: '6px', borderRadius: '3px', background: tone, flex: 'none' }),
+  source: {
+    ...mono,
+    padding: '0 6px',
+    borderRadius: '4px',
+    background: 'var(--mao-color-bg-muted, transparent)',
+    color: 'var(--mao-color-fg-muted)',
+    fontSize: '0.75em',
+  },
+  actions: { display: 'flex', gap: '6px', flex: 'none' },
+  form: { display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', flex: '1 1 100%' },
+  name: { ...field, ...mono, flex: '0 1 200px', textTransform: 'uppercase' },
+  value: { ...field, ...mono, flex: '1 1 220px' },
+  question: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', flex: '1 1 100%' },
+  questionText: { margin: '0', flex: '1 1 240px', fontSize: '0.875em' },
+  empty: { margin: '0', padding: '12px', color: 'var(--mao-color-fg-muted)', fontSize: '0.875em' },
+  alert: { margin: '0', color: 'var(--mao-color-danger, var(--mao-color-fg))', fontSize: '0.875em' },
   tone: {
     set: 'var(--mao-color-success, var(--mao-color-fg))',
     missing: 'var(--mao-color-warning, var(--mao-color-fg))',
   },
-  list: { listStyle: 'none', margin: '0', padding: '0' },
-  danger: {
-    minHeight: '44px',
-    padding: '0 12px',
-    alignSelf: 'flex-start',
-    border: '1px solid var(--mao-color-danger, var(--mao-color-border))',
-    borderRadius: '6px',
-    background: 'transparent',
-    color: 'var(--mao-color-danger, var(--mao-color-fg))',
-    font: 'inherit',
-    cursor: 'pointer',
-  },
-  question: { display: 'flex', flexDirection: 'column', gap: '6px', padding: '6px 0', minHeight: '44px', justifyContent: 'center' },
-  questionText: { margin: '0' },
-  answers: { display: 'flex', gap: '8px', flexWrap: 'wrap' },
 }
+
+/** What `secrets.set` takes as an alias: letters, digits and underscores, not starting with a digit. */
+const aliasPattern = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 /** The answer's shapes, the two calls, and what each message does: `{ state, run }`, `run` the calls to start. */
 const secrets = api => {
@@ -76,6 +112,15 @@ const secrets = api => {
     /** The alias whose removal is being asked about: nothing is deleted until a person confirms it. */
     pending: Schema.NullOr(Schema.String),
     error: Schema.NullOr(Schema.String),
+    /** The filter typed above the list; matches the alias, its variable and where it is used. */
+    query: Schema.String,
+    /**
+     * The value being typed: a new alias (`adding`) or a row's. The value lives here only until it is sent, and the
+     * form closes on the answer, so it is never drawn again.
+     */
+    form: Schema.NullOr(
+      Schema.Struct({ alias: Schema.String, value: Schema.String, adding: Schema.Boolean, replace: Schema.Boolean, error: Schema.NullOr(Schema.String) }),
+    ),
   })
 
   /** The read: `{ entries, problems }`, or the error the section carries as its text. */
@@ -96,7 +141,21 @@ const secrets = api => {
       onFailure: error => ({ error: `${error?.message ?? 'The key could not be removed'}. ${error?.hint ?? 'Retry in a moment.'}` }),
     })
 
-  const started = () => ({ entries: null, problems: [], busy: true, pending: null, error: null })
+  /** The store: `{ alias }`, or the error that says why the value was not kept. */
+  const store = form =>
+    Effect.match(api.invoke('secrets.set', form.replace ? { alias: form.alias, value: form.value, replace: true } : { alias: form.alias, value: form.value }), {
+      onSuccess: () => ({ alias: form.alias }),
+      onFailure: error => ({ error: `${error?.message ?? 'The value could not be stored'}. ${error?.hint ?? 'Retry in a moment.'}` }),
+    })
+
+  const started = () => ({ entries: null, problems: [], busy: true, pending: null, error: null, query: '', form: null })
+
+  const formProblem = form =>
+    !aliasPattern.test(form.alias)
+      ? 'A name is letters, digits and underscores, not starting with a digit.'
+      : form.value === ''
+        ? 'Paste the value to store.'
+        : null
 
   const transition = (state, message) => {
     switch (message._tag) {
@@ -116,10 +175,36 @@ const secrets = api => {
         return { state: { ...state, busy: true, error: null }, run: [{ _tag: 'Read' }] }
       case 'Denied':
         return { state: { ...state, busy: false, error: message.error }, run: [] }
+      case 'Filtered':
+        return { state: { ...state, query: message.query }, run: [] }
+      case 'Opened':
+        return {
+          state: { ...state, pending: null, form: { alias: message.alias, value: '', adding: message.alias === '', replace: message.replace, error: null } },
+          run: [],
+        }
+      case 'Named':
+        return state.form === null
+          ? { state, run: [] }
+          : { state: { ...state, form: { ...state.form, alias: message.alias.toUpperCase(), error: null } }, run: [] }
+      case 'Typed':
+        return state.form === null ? { state, run: [] } : { state: { ...state, form: { ...state.form, value: message.value, error: null } }, run: [] }
+      case 'Closed':
+        return { state: { ...state, form: null }, run: [] }
+      case 'Submitted': {
+        const form = state.form
+        if (form === null) return { state, run: [] }
+        const problem = formProblem(form)
+        if (problem !== null) return { state: { ...state, form: { ...form, error: problem } }, run: [] }
+        return { state: { ...state, busy: true, error: null }, run: [{ _tag: 'Store', form }] }
+      }
+      case 'Stored':
+        return { state: { ...state, form: null, busy: true, error: null }, run: [{ _tag: 'Read' }] }
+      case 'Refused':
+        return { state: { ...state, busy: false, form: state.form === null ? null : { ...state.form, error: message.error } }, run: [] }
     }
   }
 
-  return { Entry, Problem, State, list, forget, started, transition }
+  return { Entry, Problem, State, list, forget, store, started, transition }
 }
 
 const messageFields = (Schema, Entry, Problem) => ({
@@ -132,18 +217,56 @@ const messageFields = (Schema, Entry, Problem) => ({
   Confirmed: { alias: Schema.String },
   Removed: {},
   Denied: { error: Schema.String },
+  Filtered: { query: Schema.String },
+  /** A form opened: `alias` empty adds a new secret, else it sets (or, `replace`, replaces) that row's value. */
+  Opened: { alias: Schema.String, replace: Schema.Boolean },
+  Named: { alias: Schema.String },
+  Typed: { value: Schema.String },
+  Closed: {},
+  Submitted: {},
+  Stored: {},
+  Refused: { error: Schema.String },
 })
 
-const stateText = (entry, busy) => (busy && entry === null ? 'Refreshing…' : 'Refresh')
+const placeText = place => `${place.source}: ${place.where}`
+
+/** A config path as the setting a person knows: `plugins.builtin.decide.config.jev.credential` is `decide.jev.credential`. */
+const settingText = where => where.replace(/^plugins\.[^.]+\.([^.]+)\.config\./u, '$1.')
+
+/** Where an alias is used, in one line: the first place, and how many more the tooltip names. */
+const usedText = entry =>
+  entry.uses.length === 0
+    ? 'Used through the secrets mapping'
+    : entry.uses.length === 1
+      ? `Used by ${settingText(entry.uses[0].where)}`
+      : `Used by ${settingText(entry.uses[0].where)} and ${entry.uses.length - 1} more`
+
+const matches = (entry, query) => {
+  const needle = query.trim().toLowerCase()
+  return (
+    needle === '' ||
+    entry.alias.toLowerCase().includes(needle) ||
+    entry.variable.toLowerCase().includes(needle) ||
+    entry.uses.some(place => placeText(place).toLowerCase().includes(needle))
+  )
+}
 
 const effectUi = api => {
   const { Schema, Effect } = api
-  const { Entry, Problem, State, list, forget, started, transition } = secrets(api)
+  const { Entry, Problem, State, list, forget, store, started, transition } = secrets(api)
   const Message = api.ui.UiSchema.TaggedEnum(messageFields(Schema, Entry, Problem))
   const Events = api.ui.UiSchema.TaggedEnum({})
+  const Form = Schema.Struct({
+    alias: Schema.String,
+    value: Schema.String,
+    adding: Schema.Boolean,
+    replace: Schema.Boolean,
+    error: Schema.NullOr(Schema.String),
+  })
 
   class Read extends api.ui.Command.Service()('secrets/Read', { args: {}, success: Message }) {}
   class Forget extends api.ui.Command.Service()('secrets/Forget', { args: { alias: Schema.String }, success: Message }) {}
+  class Store extends api.ui.Command.Service()('secrets/Store', { args: { form: Form }, success: Message }) {}
   const services = [
     Read.toLayer(
       Effect.succeed(() =>
@@ -155,21 +278,59 @@ const effectUi = api => {
     Forget.toLayer(
       Effect.succeed(({ alias }) => Effect.map(forget(alias), answer => ('error' in answer ? Message.Denied({ error: answer.error }) : Message.Removed()))),
     ),
+    Store.toLayer(
+      Effect.succeed(({ form }) => Effect.map(store(form), answer => ('error' in answer ? Message.Refused({ error: answer.error }) : Message.Stored()))),
+    ),
   ]
-  const commandOf = run => (run._tag === 'Read' ? Read.make({}) : Forget.make({ alias: run.alias }))
+  const commandOf = run => (run._tag === 'Read' ? Read.make({}) : run._tag === 'Store' ? Store.make({ form: run.form }) : Forget.make({ alias: run.alias }))
   const step = ($, message) => {
     const next = transition($.model, message)
     return $.set(next.state).run(...next.run.map(commandOf))
   }
 
-  const removeButton = (h, entry) =>
-    h.button
-      .attr('type', 'button')
-      .attr('data-secret-remove', entry.alias)
-      .attr('aria-label', `Remove secret:${entry.alias} from ${entry.store}`)
-      .style(styles.danger)
-      .on('click', Message.Asked({ alias: entry.alias }))
-      .children('Remove')
+  const button = (h, style, attrs, label, message) =>
+    Object.entries(attrs)
+      .reduce((element, [name, text]) => element.attr(name, text), h.button.attr('type', 'button'))
+      .style(style)
+      .on('click', message)
+      .children(label)
+
+  /** Vercel's and GitHub's secret forms: a name (when adding), the value as a password field, Save and Cancel. */
+  const formView = (h, form) =>
+    h.form
+      .attr('data-secret-form', form.adding ? '' : form.alias)
+      .style(styles.form)
+      .on('submit', Message.Submitted())
+      .children(
+        form.adding
+          ? h.input
+              .attr('data-secret-name', '')
+              .attr('aria-label', 'Name')
+              .attr('placeholder', 'NAME')
+              .attr('autocomplete', 'off')
+              .attr('spellcheck', 'false')
+              .style(styles.name)
+              .value(form.alias)
+              .on('input', ({ value }) => Message.Named({ alias: value }))
+          : [],
+        h.input
+          .attr('type', 'password')
+          .attr('data-secret-value', '')
+          .attr('aria-label', `Value of ${form.adding ? 'the new secret' : `secret:${form.alias}`}`)
+          .attr('placeholder', 'Value')
+          .attr('autocomplete', 'new-password')
+          .style(styles.value)
+          .value(form.value)
+          .on('input', ({ value }) => Message.Typed({ value })),
+        button(h, styles.primary, { 'data-secret-save': form.alias }, 'Save', Message.Submitted()),
+        button(h, styles.button, { 'data-secret-cancel': form.alias }, 'Cancel', Message.Closed()),
+        form.error === null
+          ? []
+          : h.p
+              .attr('role', 'alert')
+              .style({ ...styles.alert, flex: '1 1 100%' })
+              .children(form.error),
+      )
 
   const question = (h, entry) =>
     h.div
@@ -179,81 +340,123 @@ const effectUi = api => {
         h.p
           .style(styles.questionText)
           .children(`Remove the stored key for secret:${entry.alias} from ${entry.store}? A config that writes it will read it as missing.`),
-        h.div.style(styles.answers).children(
-          h.button
-            .attr('type', 'button')
-            .attr('data-secret-remove-confirmed', entry.alias)
-            .attr('aria-label', `Confirm removing secret:${entry.alias}`)
-            .style(styles.danger)
-            .on('click', Message.Confirmed({ alias: entry.alias }))
-            .children('Remove it'),
-          h.button
-            .attr('type', 'button')
-            .attr('data-secret-keep', entry.alias)
-            .attr('aria-label', `Keep secret:${entry.alias}`)
-            .style(styles.button)
-            .on('click', Message.Kept())
-            .children('Keep'),
+        button(
+          h,
+          styles.danger,
+          { 'data-secret-remove-confirmed': entry.alias, 'aria-label': `Confirm removing secret:${entry.alias}` },
+          'Remove it',
+          Message.Confirmed({ alias: entry.alias }),
         ),
+        button(h, styles.button, { 'data-secret-keep': entry.alias, 'aria-label': `Keep secret:${entry.alias}` }, 'Keep', Message.Kept()),
       )
 
-  const row = (h, entry, index, pending) =>
-    h.li
+  const actions = (h, entry) =>
+    h.div
+      .style(styles.actions)
+      .children(
+        entry.state === 'missing'
+          ? button(
+              h,
+              styles.primary,
+              { 'data-secret-set': entry.alias, 'aria-label': `Set secret:${entry.alias}` },
+              'Set value',
+              Message.Opened({ alias: entry.alias, replace: false }),
+            )
+          : button(
+              h,
+              styles.button,
+              { 'data-secret-replace': entry.alias, 'aria-label': `Replace secret:${entry.alias}` },
+              'Replace',
+              Message.Opened({ alias: entry.alias, replace: true }),
+            ),
+        entry.store === null
+          ? []
+          : button(
+              h,
+              styles.danger,
+              { 'data-secret-remove': entry.alias, 'aria-label': `Remove secret:${entry.alias} from ${entry.store}` },
+              'Remove',
+              Message.Asked({ alias: entry.alias }),
+            ),
+      )
+
+  const row = (h, entry, index, state) => {
+    const editing = state.form !== null && !state.form.adding && state.form.alias === entry.alias
+    return h.li
       .key(entry.alias)
       .attr('data-secret-alias', entry.alias)
       .attr('data-secret-store', entry.store === null ? '' : entry.store)
-      .style(index === 0 ? styles.first : styles.row)
+      .attr('data-secret-state', entry.state)
+      .style(index === 0 ? { ...styles.row, ...styles.first } : styles.row)
       .children(
-        h.div
-          .style(styles.name)
-          .children(
-            h.strong.children(entry.alias),
-            h.span.style(styles.muted).children(entry.variable),
-            h.span.style({ color: styles.tone[entry.state] }).children(entry.state === 'set' ? 'Set' : 'Missing'),
-            entry.store === null ? [] : h.span.style(styles.small).children(`in ${entry.store}`),
-          ),
-        entry.state === 'missing' ? h.p.style(styles.small).children(`Export ${entry.variable} in the server's environment, then Refresh.`) : [],
-        entry.uses.length === 0
-          ? h.p.style(styles.small).children('Referenced through the "secrets" mapping; no document writes secret:ALIAS.')
-          : h.ul.style(styles.list).children(...entry.uses.map(place => h.li.style(styles.small).children(`${place.source}: ${place.where}`))),
-        entry.store === null ? [] : pending === entry.alias ? question(h, entry) : removeButton(h, entry),
+        h.div.style(styles.main).children(
+          h.div
+            .style(styles.title)
+            .children(
+              h.span.style(styles.alias).children(entry.alias),
+              h.span
+                .style(styles.status)
+                .children(h.span.attr('aria-hidden', 'true').style(styles.dot(styles.tone[entry.state])), entry.state === 'set' ? 'Set' : 'Missing'),
+              entry.store === null ? [] : h.span.attr('title', `Resolved from ${entry.store}`).style(styles.source).children(entry.store),
+            ),
+          h.span
+            .attr('title', entry.uses.map(placeText).join('\n'))
+            .style(styles.meta)
+            .children(`${entry.variable} · ${usedText(entry)}`),
+        ),
+        state.pending === entry.alias ? question(h, entry) : editing ? [] : actions(h, entry),
+        editing ? formView(h, state.form) : [],
       )
+  }
 
   const Section = api.html.Html.component({ name: 'Secrets', model: State, message: Message, events: Events }).make({
     init: $ => $.set(started()).run(Read.make({})),
-    update: { Loaded: step, Failed: step, Refreshed: step, Asked: step, Kept: step, Confirmed: step, Removed: step, Denied: step },
+    update: Object.fromEntries(Object.keys(messageFields(Schema, Entry, Problem)).map(tag => [tag, step])),
     view: (h, state) => {
       const entries = state.entries
-      return h.section
-        .attr('data-secrets-settings', entries === null ? 'loading' : 'loaded')
-        .attr('aria-label', 'Secrets')
-        .style(styles.section)
-        .children(
-          h.div
-            .style(styles.header)
-            .children(
-              h.p.style({ ...styles.muted, flex: '1', margin: '0' }).children('Values never leave the server.'),
-              h.button
-                .attr('type', 'button')
-                .attr('aria-label', 'Refresh')
-                .style(styles.button)
-                .on('click', Message.Refreshed())
-                .children(stateText(entries, state.busy)),
+      const shown = entries === null ? [] : entries.filter(entry => matches(entry, state.query))
+      const adding = state.form !== null && state.form.adding
+      return (
+        h.section
+          .attr('data-secrets-settings', entries === null ? 'loading' : 'loaded')
+          .attr('aria-label', 'Secrets')
+          // Inline styles have no media query: the page grows these controls to 44 px under a finger.
+          .attr('data-touch-targets', '')
+          .style(styles.section)
+          .children(
+            h.div.style(styles.header).children(
+              h.input
+                .attr('type', 'search')
+                .attr('data-secrets-filter', '')
+                .attr('aria-label', 'Filter secrets')
+                .attr('placeholder', 'Filter secrets')
+                .style(styles.filter)
+                .value(state.query)
+                .on('input', ({ value }) => Message.Filtered({ query: value })),
+              button(h, styles.primary, { 'data-secrets-add': '' }, 'Add secret', Message.Opened({ alias: '', replace: false })),
+              button(h, styles.button, { 'aria-label': 'Refresh' }, state.busy && entries === null ? 'Refreshing…' : 'Refresh', Message.Refreshed()),
             ),
-          state.error === null ? [] : h.p.attr('role', 'alert').style(styles.alert).children(state.error),
-          ...state.problems.map(problem =>
-            h.p
-              .attr('role', 'alert')
-              .attr('data-secret-problem', problem.source)
-              .style(styles.alert)
-              .children(`${problem.source} could not be read: ${problem.problem}. ${problem.hint}`),
-          ),
-          entries === null
-            ? []
-            : entries.length === 0 && state.problems.length === 0
-              ? h.p.style(styles.small).children('No secret references yet: nothing in this installation writes secret:ALIAS.')
-              : h.ul.style(styles.list).children(...entries.map((entry, index) => row(h, entry, index, state.pending))),
-        )
+            adding ? h.div.style({ ...styles.table, padding: '8px 12px' }).children(formView(h, state.form)) : [],
+            state.error === null ? [] : h.p.attr('role', 'alert').style(styles.alert).children(state.error),
+            ...state.problems.map(problem =>
+              h.p
+                .attr('role', 'alert')
+                .attr('data-secret-problem', problem.source)
+                .style(styles.alert)
+                .children(`${problem.source} could not be read: ${problem.problem}. ${problem.hint}`),
+            ),
+            entries === null
+              ? []
+              : entries.length === 0 && state.problems.length === 0
+                ? h.p.style({ ...styles.table, ...styles.empty }).children('No secret yet. Add one, then use secret:NAME wherever a setting asks for a key.')
+                : shown.length === 0
+                  ? h.p.style({ ...styles.table, ...styles.empty }).children(`No secret matches “${state.query.trim()}”.`)
+                  : h.ul
+                      .attr('aria-label', 'Secrets')
+                      .style(styles.table)
+                      .children(...shown.map((entry, index) => row(h, entry, index, state))),
+          )
+      )
     },
   })
   return { component: Section.pipe(api.ui.Component.provide(services)), events: Events }

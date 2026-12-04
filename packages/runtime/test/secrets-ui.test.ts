@@ -47,6 +47,17 @@ const vapid: Row = {
 /** What `secrets.remove` takes: the alias, and the explicit confirmation a destructive call needs. */
 const RemoveInput = Schema.Struct({ alias: Schema.String, confirm: Schema.Literal(true) })
 
+/** What `secrets.set` takes from the page: the alias and the pasted value, and `replace` only over a stored key. */
+const SetInput = Schema.Struct({ alias: Schema.String, value: Schema.String, replace: Schema.optionalKey(Schema.Literal(true)) })
+
+/** A reference nothing stores yet: the config writes it, the environment does not hold it. */
+const brave: Row = {
+  alias: 'BRAVE',
+  variable: 'MAOCODE_SECRET_BRAVE',
+  store: null,
+  uses: [{ source: 'installation', where: 'plugins.builtin.web-tools.config.search.apiKey' }],
+}
+
 /**
  * The two calls this section makes, answered from a list of rows: a removal empties the row's backend (the alias stays
  * referenced by the config that wrote it) and names the store it came from.
@@ -68,6 +79,15 @@ const server = (initial: ReadonlyArray<Row>) => {
           })),
           problems: [],
         }
+      if (operation === 'secrets.set') {
+        const asked = Option.getOrThrow(Schema.decodeUnknownOption(SetInput)(input))
+        const index = rows.findIndex(row => row.alias === asked.alias)
+        const stored = rows[index]
+        if (stored !== undefined && stored.store !== null && asked.replace !== true) throw new Error(`${asked.alias} is stored already`)
+        if (stored === undefined) rows.push({ alias: asked.alias, variable: `MAOCODE_SECRET_${asked.alias}`, store: 'keychain', uses: [] })
+        else rows[index] = { ...stored, store: 'keychain' }
+        return { alias: asked.alias, reference: `secret:${asked.alias}`, store: 'keychain', location: 'the login keychain' }
+      }
       if (operation === 'secrets.remove') {
         const asked = Option.getOrThrow(Schema.decodeUnknownOption(RemoveInput)(input))
         const index = rows.findIndex(row => row.alias === asked.alias)
@@ -247,6 +267,76 @@ describe('Settings › Secrets on the plugin UI API', () => {
           assert.isUndefined(one(root, Locator.attr('data-secret-remove', 'ANTHROPIC_API_KEY')))
           // The environment's alias was never touched, and can still be removed.
           assert.isDefined(one(root, Locator.attr('data-secret-remove', 'VAPID')))
+        }).pipe(Effect.provide(TestHost.layer())),
+      )
+    }),
+  )
+
+  it.effect('draws one row per alias with its status, its source and where it is used, and filters them by name', () =>
+    Effect.gen(function* () {
+      const api = server([anthropic, vapid, brave])
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* section(api.invoke)
+          yield* TestHost.settle
+          assert.strictEqual(rowOf(root, 'BRAVE')['data-secret-state'], 'missing')
+          assert.strictEqual(rowOf(root, 'VAPID')['data-secret-state'], 'set')
+          // Raw config never sits on the page: no textarea, no JSON.
+          assert.isUndefined(one(root, Locator.tag('textarea')))
+          const field = root.get(Locator.attr('data-secrets-filter'))
+          Locator.fire(field, 'input', { value: 'bra' })
+          yield* TestHost.settle
+          assert.strictEqual(Locator.all(root.container, Locator.attr('data-secret-alias')).length, 1)
+          assert.isDefined(one(root, Locator.attr('data-secret-alias', 'BRAVE')))
+        }).pipe(Effect.provide(TestHost.layer())),
+      )
+    }),
+  )
+
+  it.effect('sets a missing value from its row, sends it once and never draws it again', () =>
+    Effect.gen(function* () {
+      const api = server([brave])
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* section(api.invoke)
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secret-set', 'BRAVE')), 'click')
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secret-value')), 'input', { value })
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secret-save')), 'click')
+          yield* TestHost.settle
+          assert.deepStrictEqual(
+            api.calls.map(call => call.operation),
+            ['secrets.list', 'secrets.set', 'secrets.list'],
+          )
+          assert.deepStrictEqual(api.calls[1]?.input, { alias: 'BRAVE', value })
+          assert.strictEqual(rowOf(root, 'BRAVE')['data-secret-state'], 'set')
+          assert.isFalse(
+            strings(root.container).some(text => text.includes(value)),
+            'the pasted value leaves the page once saved',
+          )
+        }).pipe(Effect.provide(TestHost.layer())),
+      )
+    }),
+  )
+
+  it.effect('adds a new secret by name and value', () =>
+    Effect.gen(function* () {
+      const api = server([vapid])
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* section(api.invoke)
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secrets-add')), 'click')
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secret-name')), 'input', { value: 'GITHUB' })
+          Locator.fire(root.get(Locator.attr('data-secret-value')), 'input', { value })
+          yield* TestHost.settle
+          Locator.fire(root.get(Locator.attr('data-secret-save')), 'click')
+          yield* TestHost.settle
+          assert.deepStrictEqual(api.calls[1], { operation: 'secrets.set', input: { alias: 'GITHUB', value } })
+          assert.strictEqual(rowOf(root, 'GITHUB')['data-secret-state'], 'set')
         }).pipe(Effect.provide(TestHost.layer())),
       )
     }),

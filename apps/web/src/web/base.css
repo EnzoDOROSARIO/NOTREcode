@@ -26,6 +26,7 @@
  * tabs, split and group buttons, a sidebar's actions, the composer's model chip and context meter, the rail's foot
  * and the onboarding rows. A pointer that cannot hover is a finger: every one of them grows
  * to the 44 px target the design asks for (QA 2026-11-28 item 8), and a hovering pointer keeps the dense layout.
+ * A plugin module styled inline (no media query of its own) opts in with `data-touch-targets` on its root.
  */
 @media (hover: none) {
   [data-wb-close],
@@ -37,7 +38,9 @@
   #sidebar button,
   #model-chip,
   #context-meter,
-  #onboarding button {
+  #onboarding button,
+  [data-touch-targets] button,
+  [data-touch-targets] input {
     min-width: 44px;
     min-height: 44px;
   }
