@@ -409,8 +409,11 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * rail's Undo toast: 59 234 and 361 182 B gz measured with the bundle-budget test on this Mac (Node 24). The toast's view
  * loads with the first hide (`Component.lazy`, which took the entry from 59 322); the hidden view, its Undo message and
  * the timer that ends it stay in the shell's Model and update, because the × that hides draws on the first frame.
+ *
+ * Lowered after round 12's ownership moves (N3: @ sources, budget chip and slot overflow left the app): entry 59 400 →
+ * 57 550 and initial 361 500 → 358 500, against 57 352 and 358 298 B gz measured on this Mac (the lander reads ~100 more).
  */
-export const webBudgets = { entryGzipBytes: 59_400, initialGzipBytes: 361_500 } as const
+export const webBudgets = { entryGzipBytes: 57_550, initialGzipBytes: 358_500 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>
