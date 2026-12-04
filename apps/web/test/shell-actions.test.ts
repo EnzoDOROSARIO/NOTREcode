@@ -97,11 +97,13 @@ describe('shell actions: one list for the palette and WebMCP', () => {
   })
 
   it('every shell action is a palette row, or says why the palette leaves it out', () => {
-    const listed = new Set(
-      ['', 'theme', 'profile', 'tab', 'attach'].flatMap(query =>
+    const listed = new Set([
+      ...['', 'theme', 'profile', 'tab', 'attach'].flatMap(query =>
         shellActions.filter(action => action.palette({ ...everything, query }).length > 0).map(action => action.name),
       ),
-    )
+      // The new-thread page's own rows (where it works) show only there.
+      ...shellActions.filter(action => action.palette({ ...everything, threadId: '', busy: false, runId: '' }).length > 0).map(action => action.name),
+    ])
     const names = shellActions.map(action => action.name)
     assert.deepStrictEqual(new Set(names).size, names.length, 'names are unique')
     for (const name of names) assert.isTrue(listed.has(name) !== name in paletteless, `${name}: list it in the palette or say why not in paletteless`)

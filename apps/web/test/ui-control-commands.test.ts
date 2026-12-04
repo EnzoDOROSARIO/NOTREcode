@@ -133,10 +133,13 @@ describe('the web command catalog', () => {
     const shellTools = [
       // The new-thread page's folder: where a thread will run, chosen before anything is sent.
       'composer.folder',
+      // Where it works (in the folder or a new workspace) and the machine it runs on: also chosen before anything is sent.
+      'composer.host',
       'composer.removeattachment',
       'composer.reuse',
       'composer.starter',
       'composer.type',
+      'composer.where',
       // The reconnect bar's Retry now: it dials again or reloads, and sends nothing.
       'connection.retry',
       // An agent answers the page dialog only where the question lets anyone answer; page.dialog.answer stays a person's.

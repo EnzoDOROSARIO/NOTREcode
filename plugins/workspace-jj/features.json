@@ -372,6 +372,49 @@
           "phone": "apps/web/artifacts/vcs-graph/phone-01-rows.png"
         }
       ]
+    },
+    {
+      "id": "start-where",
+      "title": "Where a new thread works: in the folder or a new workspace",
+      "summary": "The new-thread page's start bar asks where the thread works (t3code's run context, DSH's own workspace): in the folder, or a new jj workspace or git worktree from a bookmark or branch. The pick is remembered per folder, and sending creates the thread together with its workspace. Try `mao workspaces start-options --project <path>`, `mao workspaces start \"<title>\" --project <path> --base main`, or the start bar under the composer.",
+      "surfaces": ["web", "cli", "agent"],
+      "operations": ["workspaces.startOptions", "workspaces.startDefault", "workspaces.startThread"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/workspace-jj/test/start.system.test.ts",
+          "test": "a jj project offers its bookmarks, defaults to the folder and remembers a new workspace"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace-jj/test/start.system.test.ts",
+          "test": "starts a thread in a fresh workspace of the project, from the picked base"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/workspace-jj/test/start.system.test.ts",
+          "test": "a folder no workspace can come from archives the thread it created and says why"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/start-bar.effect.test.ts",
+          "test": "a base picks a new workspace from it and remembers it for the folder, on the chosen machine"
+        },
+        {
+          "kind": "system",
+          "file": "apps/web/test/new-thread-start.system.test.ts",
+          "test": "picks a git folder and New worktree from a branch: the thread runs in a fresh worktree of that repository"
+        },
+        {
+          "kind": "cli",
+          "recording": "apps/cli/artifacts/workspaces-start.txt"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/new-thread-r13/desktop-02-where-menu.png",
+          "phone": "apps/web/artifacts/new-thread-r13/phone-02-where-sheet.png"
+        }
+      ]
     }
   ]
 }

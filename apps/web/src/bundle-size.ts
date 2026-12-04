@@ -440,8 +440,14 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * folder seat (the thread view and panel, first frame). Measured with `node apps/web/src/bundle-size.ts` on this Mac
  * (Node 24): main 57 602 / 359 419, with R13-K 57 735 / 359 766 B gz. Tried first: the short name as one regex (−4 B);
  * the chip, the fold and the follower draw on the first frame, so none of them can load lazily.
+ *
+ * Initial 359 850 → 360 700 for R13-I's new-thread start bar (where the thread works, the machine it runs on): 360 644 B
+ * gz, entry 57 746, measured with `node apps/web/src/bundle-size.ts` on this Mac (Node 24). Tried first: the start bar
+ * itself is a lazy component, and the workspace and paired-server starts moved into `thread-start.ts`, loaded on first
+ * use (initial 359 997 → 359 979 before R13-D); what stays is the thread view's start state, its messages and the start
+ * region in the thread panel, which draw on the first frame of the new-thread page.
  */
-export const webBudgets = { entryGzipBytes: 57_850, initialGzipBytes: 359_850 } as const
+export const webBudgets = { entryGzipBytes: 57_850, initialGzipBytes: 360_700 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

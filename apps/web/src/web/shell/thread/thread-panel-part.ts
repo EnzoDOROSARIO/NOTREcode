@@ -28,6 +28,7 @@ const RunningTool = Component.lazy('RunningTool', () => import('../../views/runn
 const ColumnHandle = Component.lazy('ColumnHandle', () => import('../../views/column-handle-component.ts').then(module => module.ColumnHandle))
 const MeterLine = Component.lazy('MeterLine', () => import('../../views/meter-line-component.ts').then(module => module.MeterLine))
 const ProjectPicker = Component.lazy('ProjectPicker', () => import('../../views/project-picker-component.ts').then(module => module.ProjectPicker))
+const StartBar = Component.lazy('StartBar', () => import('../../views/start-bar-component.ts').then(module => module.StartBar))
 const TurnRail = Component.lazy('TurnRail', () => import('../../views/turn-rail-component.ts').then(module => module.TurnRail))
 const ThreadContext = Component.lazy('ThreadContext', () => import('../../views/thread-context-component.ts').then(module => module.ThreadContext))
 
@@ -517,6 +518,18 @@ const styles = {
    * bringing its own top inset, so an empty row takes no height.
    */
   attachments: css.class({ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 1, minWidth: 0, paddingInline: 1.5 }),
+  /** t3code's toolbar under the composer: the folder, where it works, the machine; aligned with the card's controls. */
+  // A narrow pane (a phone) keeps it one row that scrolls sideways, as the card's start group does.
+  startBar: css.class({
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 0.5,
+    minWidth: 0,
+    paddingTop: 0.5,
+    paddingInline: 1,
+    '@container (inline-size < 30rem)': { flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none', paddingInline: 0 },
+  }),
   bar: css.class({
     display: 'flex',
     alignItems: 'center',
@@ -822,23 +835,9 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                         inputs.region(ThreadRegions.composerStart, {
                           'core:attach': () => contextView(h, { panel: inputs.panel, part: 'plus', wrap: inputs.wrap }),
                           'core:plan': () => contextView(h, { panel: inputs.panel, part: 'plan', wrap: inputs.wrap }),
+                          // A tight pane folds the open thread's chip into ⋯ (`folderSeat`); a new thread picks it in the start bar.
                           'core:folder': () =>
-                            h.span
-                              .key(`folder:${inputs.panel}:${model.threadView.threadId}`)
-                              .class(styles.folderSeat)
-                              .children(
-                                ProjectPicker(h, {
-                                  key: `folder:${inputs.panel}:${model.threadView.threadId}`,
-                                  props: {
-                                    id: scopedId('thread-folder'),
-                                    mode: 'choose',
-                                    project: model.threadView.project,
-                                    threadId: model.threadView.threadId,
-                                  },
-                                  onEmit: event =>
-                                    event._tag === 'Chose' ? toThreadView(ThreadViewMessage.ChoseFolder({ project: event.project })) : undefined,
-                                }),
-                              ),
+                            model.threadView.threadId === '' ? null : folderChip(h, model, { panel: inputs.panel, seat: styles.folderSeat, toThreadView }),
                         }),
                       ),
                       h.div.class(classes(styles.barEnd, phoneTargets)).children(
@@ -858,6 +857,18 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                     ),
                 ),
           }),
+          model.threadView.threadId === ''
+            ? h.div
+                .class(styles.startBar)
+                .attr('data-part', 'start-bar-row')
+                .children(
+                  inputs.region(ThreadRegions.start, {
+                    // A tight pane folds it into the composer's ⋯, as it folds an open thread's chip.
+                    'core:project': () => folderChip(h, model, { panel: inputs.panel, seat: styles.folderSeat, toThreadView }),
+                    'core:where': () => startBar(h, model, inputs.panel, toThreadView),
+                  }),
+                )
+            : null,
           inputs.region(ThreadRegions.composerMeter, {
             'core:meter': () =>
               model.threadView.threadId === ''
@@ -867,6 +878,57 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                     .children(MeterLine(h, { key: `meter:${inputs.panel}:${model.threadView.threadId}`, props: { threadId: model.threadView.threadId } })),
           }),
         ),
+    )
+}
+
+/**
+ * The folder chip: on the new-thread page the start bar's lead, browsing the chosen host's folders; on an open thread a
+ * quiet chip naming where it runs.
+ */
+const folderChip = <M>(
+  h: Html.H<M>,
+  model: ThreadPanelModel,
+  { panel, seat, toThreadView }: { readonly panel: string; readonly seat: string; readonly toThreadView: (message: ThreadViewMessage) => M },
+) =>
+  h.span
+    .key(`folder:${panel}:${model.threadView.threadId}:${model.threadView.start.host}`)
+    .class(seat)
+    .children(
+      ProjectPicker(h, {
+        key: `folder:${panel}:${model.threadView.threadId}:${model.threadView.start.host}`,
+        props: {
+          id: scopedId('thread-folder'),
+          mode: 'choose',
+          project: model.threadView.project,
+          threadId: model.threadView.threadId,
+          host: model.threadView.start.host,
+        },
+        onEmit: event => (event._tag === 'Chose' ? toThreadView(ThreadViewMessage.ChoseFolder({ project: event.project })) : undefined),
+      }),
+    )
+
+/** Where the new thread works and the machine it runs on, read again for every folder and host (`start-bar-component.ts`). */
+const startBar = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThreadView: (message: ThreadViewMessage) => M) => {
+  const start = model.threadView.start
+  const key = `start:${panel}:${start.host}:${model.threadView.project}`
+  return h.span
+    .key(key)
+    .class(styles.host)
+    .children(
+      StartBar(h, {
+        key,
+        props: { id: scopedId('thread-start'), project: model.threadView.project, host: start.host, mode: start.mode, base: start.base },
+        onEmit: event => {
+          switch (event._tag) {
+            case 'Loaded':
+              return toThreadView(ThreadViewMessage.LoadedStart(event))
+            case 'ChoseWhere':
+              return toThreadView(ThreadViewMessage.ChoseWhere({ mode: event.mode, base: event.base }))
+            case 'ChoseHost':
+              return toThreadView(ThreadViewMessage.ChoseHost({ host: event.host }))
+          }
+        },
+      }),
     )
 }
 

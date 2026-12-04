@@ -149,7 +149,47 @@ describe('thread view messages', () => {
     const model = { ...threadViewInitial('', ''), draft: 'New topic' }
     const next = send(model, { _tag: 'Submitted' })
     assert.strictEqual(next.commands[0]?.name, 'CreateThread')
-    assert.deepStrictEqual(argsOf(next.commands[0]), { text: 'New topic', title: 'New topic', project: '', correlationId: '' })
+    assert.deepStrictEqual(argsOf(next.commands[0]), {
+      text: 'New topic',
+      title: 'New topic',
+      project: '',
+      start: { mode: 'folder', base: '', host: '', vcs: null },
+      correlationId: '',
+    })
+  })
+
+  it('the start bar picks where the new thread works and the machine it runs on; a thread that exists never moves', () => {
+    const fresh = { ...threadViewInitial('', ''), draft: 'Fix it', project: '/srv/app' }
+    // The folder's options name its repository and the pick remembered for it.
+    const loaded = send(fresh, ThreadViewMessage.LoadedStart({ project: '/srv/app', host: '', vcs: 'git', base: 'main', mode: 'workspace' })).model
+    assert.deepStrictEqual(loaded.start, { mode: 'workspace', base: 'main', host: '', vcs: 'git' })
+    // An answer for a folder the page left since is dropped.
+    assert.deepStrictEqual(
+      send(fresh, ThreadViewMessage.LoadedStart({ project: '/srv/other', host: '', vcs: 'git', base: 'main', mode: 'workspace' })).model.start,
+      fresh.start,
+    )
+    const picked = send(loaded, ThreadViewMessage.ChoseWhere({ mode: 'workspace', base: 'release' })).model
+    assert.deepInclude(argsOf(send(picked, { _tag: 'Submitted' }).commands[0]), {
+      project: '/srv/app',
+      start: { mode: 'workspace', base: 'release', host: '', vcs: 'git' },
+    })
+    // Another machine starts again from its own folder.
+    const elsewhere = send(picked, ThreadViewMessage.ChoseHost({ host: 'worker-b' })).model
+    assert.deepStrictEqual(
+      { project: elsewhere.project, start: elsewhere.start },
+      { project: '', start: { mode: 'folder', base: '', host: 'worker-b', vcs: null } },
+    )
+    const started = send(
+      { ...elsewhere, busy: true },
+      ThreadViewMessage.StartedElsewhere({ host: 'worker-b', threadId: 'th_9', link: 'http://b/?thread=th_9#login=x' }),
+    ).model
+    assert.deepStrictEqual(
+      { busy: started.busy, elsewhere: started.elsewhere },
+      { busy: false, elsewhere: { host: 'worker-b', threadId: 'th_9', link: 'http://b/?thread=th_9#login=x' } },
+    )
+    const existing = threadViewInitial('t1', 'Fix login')
+    assert.deepStrictEqual(send(existing, ThreadViewMessage.ChoseWhere({ mode: 'workspace', base: 'main' })).model.start, existing.start)
+    assert.deepStrictEqual(send(existing, ThreadViewMessage.ChoseHost({ host: 'worker-b' })).model.start, existing.start)
   })
 
   it('a new thread is created in the folder its chip chose; a thread that exists never moves', () => {
@@ -250,7 +290,13 @@ describe('thread view attachments', () => {
   it('a first message of only files names the thread after the first file and sends them once it exists', () => {
     const model = { ...threadViewInitial('', ''), pending: [dot] }
     const created = send(model, { _tag: 'Submitted' })
-    assert.deepStrictEqual(argsOf(created.commands[0]), { text: '', title: 'dot.png', project: '', correlationId: '' })
+    assert.deepStrictEqual(argsOf(created.commands[0]), {
+      text: '',
+      title: 'dot.png',
+      project: '',
+      start: { mode: 'folder', base: '', host: '', vcs: null },
+      correlationId: '',
+    })
     const sent = send(created.model, { _tag: 'CreatedThread', threadId: 't9', title: 'dot.png', text: '', correlationId: '' })
     assert.deepInclude(argsOf(sent.commands[0]), { threadId: 't9', text: '', files: [dot] })
     assert.deepStrictEqual(sent.model.pending, [])

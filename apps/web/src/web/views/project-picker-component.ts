@@ -11,6 +11,7 @@ import { folderMask } from './folder-mask.ts'
 import { describeError } from '../errors.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
+import { HostCall } from './host-call.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 
 /**
@@ -33,7 +34,14 @@ const Browse = Schema.Struct({
 })
 type Browse = typeof Browse.Type
 
-const PickerProps = Schema.Struct({ id: Schema.String, mode: PickerMode, project: Schema.String, threadId: Schema.String })
+/** `host`: the paired server whose folders the chip lists (`web.serverInvoke`); `''` is this server. */
+const PickerProps = Schema.Struct({
+  id: Schema.String,
+  mode: PickerMode,
+  project: Schema.String,
+  threadId: Schema.String,
+  host: Schema.optionalKey(Schema.String),
+})
 
 export const ProjectPickerEvents = UiSchema.TaggedEnum({
   Chose: { project: Schema.String },
@@ -89,17 +97,21 @@ const nameOf = (path: string) =>
     .at(-1) ?? path
 
 /** The recent projects, the server's own folder and the home folder, read when the popup opens. */
-export class LoadProjects extends Command.Service<LoadProjects>()('project-picker/Load', { args: {}, success: PickerMessage, mode: 'switch' }) {
+export class LoadProjects extends Command.Service<LoadProjects>()('project-picker/Load', {
+  args: { host: Schema.String },
+  success: PickerMessage,
+  mode: 'switch',
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
       const decodeInfo = Schema.decodeUnknownOption(Schema.Struct({ project: Schema.NullOr(Schema.String) }))
-      return () =>
+      return ({ host }) =>
         Effect.gen(function* () {
-          const listed = yield* client.invoke(projectsList, {}).pipe(Effect.orElseSucceed(() => ({ projects: [] })))
-          const info = yield* client.invokeById('runtime.info', {}).pipe(Effect.option)
+          const listed = yield* HostCall.typed(client, host, projectsList, {}).pipe(Effect.orElseSucceed(() => ({ projects: [] })))
+          const info = yield* HostCall.call(client, { host, operation: 'runtime.info', input: {} }).pipe(Effect.option)
           const server = info._tag === 'Some' ? decodeInfo(info.value) : undefined
-          const home = yield* client.invoke(projectsBrowse, { path: '~' }).pipe(
+          const home = yield* HostCall.typed(client, host, projectsBrowse, { path: '~' }).pipe(
             Effect.map(result => result.home),
             Effect.orElseSucceed(() => ''),
           )
@@ -128,15 +140,15 @@ class LoadThread extends Command.Service<LoadThread>()('project-picker/Thread', 
 
 /** The folders under the typed path; a newer keystroke cancels the read before it (`switch`). */
 export class BrowseFolders extends Command.Service<BrowseFolders>()('project-picker/Browse', {
-  args: { query: Schema.String },
+  args: { query: Schema.String, host: Schema.String },
   success: PickerMessage,
   mode: 'switch',
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ query }) =>
-        client.invoke(projectsBrowse, { path: query }).pipe(
+      return ({ query, host }) =>
+        HostCall.typed(client, host, projectsBrowse, { path: query }).pipe(
           Effect.map(result => PickerMessage.Browsed({ query, result, error: '' })),
           Effect.catch(error => Effect.succeed(PickerMessage.Browsed({ query, result: null, error: describeError(error) }))),
         )
@@ -145,12 +157,15 @@ export class BrowseFolders extends Command.Service<BrowseFolders>()('project-pic
 }
 
 /** A folder picked from the browser joins the known projects, so it is a recent project next time. */
-export class AddProject extends Command.Service<AddProject>()('project-picker/Add', { args: { path: Schema.String }, success: PickerMessage }) {
+export class AddProject extends Command.Service<AddProject>()('project-picker/Add', {
+  args: { path: Schema.String, host: Schema.String },
+  success: PickerMessage,
+}) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ path }) =>
-        client.invoke(projectsAdd, { path }).pipe(
+      return ({ path, host }) =>
+        HostCall.typed(client, host, projectsAdd, { path }).pipe(
           Effect.map(project => PickerMessage.Added({ path: project.path, error: '' })),
           Effect.catch(error => Effect.succeed(PickerMessage.Added({ path, error: describeError(error) }))),
         )
@@ -356,7 +371,7 @@ export const ProjectPickerNoDeps = PickerDef.make({
     })
     if ($.props.threadId !== '') return base.run(LoadThread.make({ threadId: $.props.threadId }))
     // The chip names the server's own folder before it is ever opened.
-    return $.props.mode === 'choose' ? base.run(LoadProjects.make()) : base
+    return $.props.mode === 'choose' ? base.run(LoadProjects.make({ host: $.props.host ?? '' })) : base
   },
   // ⋯'s folded folder entry (a tight pane) opens this picker where its hidden chip sits.
   subscriptions: $ => [
@@ -372,14 +387,14 @@ export const ProjectPickerNoDeps = PickerDef.make({
   update: {
     Toggled: ($, { open }) => {
       if (!open) return $.evolve({ open })
-      return $.model.open ? $ : $.evolve({ open, query: '', error: '' }).run(LoadProjects.make())
+      return $.model.open ? $ : $.evolve({ open, query: '', error: '' }).run(LoadProjects.make({ host: $.props.host ?? '' }))
     },
     Loaded: ($, { projects, server, home }) => $.evolve({ projects, server, home }),
     LoadedThread: ($, { project }) => $.evolve({ threadProject: project }),
     Typed: ($, { value }) => {
       const next = $.evolve({ query: value, error: '' })
       const request = browseRequest(value.trim())
-      return request === '' || request === $.model.browsed ? next : next.run(BrowseFolders.make({ query: request }))
+      return request === '' || request === $.model.browsed ? next : next.run(BrowseFolders.make({ query: request, host: $.props.host ?? '' }))
     },
     Browsed: ($, { query, result, error }) => (query === browseRequest($.model.query.trim()) ? $.evolve({ browse: result, browsed: query, error }) : $),
     Picked: ($, { value }) => {
@@ -389,14 +404,14 @@ export const ProjectPickerNoDeps = PickerDef.make({
       if (value.startsWith('open:') && !opensOpenFolder) {
         const path = tilde(value.slice('open:'.length), $.model.home)
         const query = path.endsWith('/') ? path : `${path}/`
-        return $.evolve({ query, error: '' }).run(BrowseFolders.make({ query }))
+        return $.evolve({ query, error: '' }).run(BrowseFolders.make({ query, host: $.props.host ?? '' }))
       }
       if (value === serverValue) return $.evolve({ open: false }).emit(ProjectPickerEvents.Chose({ project: '' }))
       if (!value.startsWith('pick:') && !opensOpenFolder) return $
       const path = value.slice(value.indexOf(':') + 1)
       const known = $.model.projects.some(project => project.path === path)
       if ($.props.mode === 'choose' && known) return $.evolve({ open: false }).emit(ProjectPickerEvents.Chose({ project: path }))
-      return $.run(AddProject.make({ path }))
+      return $.run(AddProject.make({ path, host: $.props.host ?? '' }))
     },
     Closing: $ => $.evolve({ open: false }),
     Added: ($, { path, error }) => {

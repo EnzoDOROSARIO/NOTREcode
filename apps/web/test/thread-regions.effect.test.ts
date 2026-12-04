@@ -31,6 +31,7 @@ const regions = {
   'thread.composer.attachments': ['core:files'],
   'thread.composer.dock': ['core:live', 'core:reminders', 'core:queue'],
   'thread.composer.meter': ['core:meter'],
+  'thread.start': ['core:project', 'core:where'],
   'thread.rail': ['core:rail'],
 } as const
 
@@ -142,7 +143,9 @@ describe('the thread panel’s regions as slots', () => {
       for (const threadId of ['', 't2']) {
         yield* appeared(page.element, `[data-thread-panel="${threadId}"] [data-ui-region="thread.header"] [data-ui-item="demo"] [data-demo]`, 'count 0')
         assert.deepStrictEqual(itemsOf(page.element, threadId, 'thread.header'), ordered)
-        for (const name of untouched) assert.deepStrictEqual(itemsOf(page.element, threadId, name), regions[name])
+        // A thread that exists draws no start bar: it never moves.
+        for (const name of untouched.filter(region => threadId === '' || region !== 'thread.start'))
+          assert.deepStrictEqual(itemsOf(page.element, threadId, name), regions[name])
       }
 
       yield* appeared(page.element, '[data-thread-panel="t2"] [data-ui-item="core:send"] button')

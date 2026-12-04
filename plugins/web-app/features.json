@@ -421,6 +421,35 @@
           "phone": "apps/web/artifacts/ai-accounts-add/picker-phone-01-sheet.png"
         }
       ]
+    },
+    {
+      "id": "server-start",
+      "title": "Start a new thread on a paired server",
+      "summary": "The new-thread page's Runs on chip lists the paired servers (`mao servers add`); on one, the folder chip browses that server's folders and sending starts the thread there (in its own workspace when asked), runs it, and offers the signed-in link that opens it. The token stays on this server. Try `mao web start <server> \"<title>\" --text \"…\"`.",
+      "surfaces": ["web"],
+      "operations": ["web.serverInvoke", "web.serverStart"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/web-app/test/server-start.system.test.ts",
+          "test": "asks the paired server what a folder there can start from, with the kept token"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/web-app/test/server-start.system.test.ts",
+          "test": "starts a thread in a new workspace there, runs it and links to it signed in"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/web/test/thread-view-part.test.ts",
+          "test": "the start bar picks where the new thread works and the machine it runs on; a thread that exists never moves"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/new-thread-r13/desktop-01-empty-page.png",
+          "phone": "apps/web/artifacts/new-thread-r13/phone-01-empty-page.png"
+        }
+      ]
     }
   ]
 }

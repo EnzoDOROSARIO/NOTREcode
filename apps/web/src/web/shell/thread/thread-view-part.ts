@@ -46,6 +46,9 @@ const ImageMenu = Component.lazy('ImageMenu', () => import('../../views/image-me
  * snapshot read this Model; the timeline and the composer are `timeline-component.ts` and `composer-component.ts`.
  */
 
+/** A thread started in its own workspace or on another machine (`thread-start.ts`): its own chunk, on first use. */
+const startChunk = loadChunk(() => import('./thread-start.ts'))
+
 /** File reading and thumbnails load with their own chunk on first use. */
 const attachmentIo = loadChunk(() => import('./attachment-io.ts'))
 
@@ -101,6 +104,18 @@ const ResolvedProfiles = Schema.Struct({ profiles: Schema.Array(Schema.Struct({ 
 const decodeProfiles = Schema.decodeUnknownOption(ResolvedProfiles)
 
 const Starter = Schema.Struct({ id: Schema.String, title: Schema.String, prompt: Schema.String })
+
+const StartMode = Schema.Literals(['folder', 'workspace'])
+const StartVcs = Schema.NullOr(Schema.Literals(['jj', 'git', 'multi']))
+
+/**
+ * Where the new thread works (the start bar beside the folder chip): in the folder or a new workspace from `base`, on
+ * this machine (`host: ''`) or a paired server. `vcs` is what the folder's options said; `null` runs in the folder only.
+ */
+const Start = Schema.Struct({ mode: StartMode, base: Schema.String, host: Schema.String, vcs: StartVcs })
+
+/** A thread that started on a paired server: the link that opens it there, signed in. */
+const Elsewhere = Schema.Struct({ host: Schema.String, threadId: Schema.String, link: Schema.String })
 
 export const ThreadViewModel = Schema.Struct({
   threadId: Schema.String,
@@ -181,6 +196,9 @@ export const ThreadViewModel = Schema.Struct({
   replay: Schema.Boolean,
   /** The folder the new thread will run in (the composer's folder chip, `threads.create`'s `project`); `''` is the server's own. */
   project: Schema.String,
+  start: Start,
+  /** The last thread this page started on a paired server, until the next send; `null` otherwise. */
+  elsewhere: Schema.NullOr(Elsewhere),
 })
 export type ThreadViewModel = typeof ThreadViewModel.Type
 
@@ -190,6 +208,14 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   UpdatedDraft: { value: Schema.String },
   /** The folder chip picked where the new thread runs (`page.composer.folder`); `''` is the server's own folder. */
   ChoseFolder: { project: Schema.String },
+  /** The start bar's Works pick (`page.composer.where`): in the folder, or a new workspace from `base`. */
+  ChoseWhere: { mode: StartMode, base: Schema.String },
+  /** The start bar's Runs on pick (`page.composer.host`): `''` is this machine, else a paired server's name. */
+  ChoseHost: { host: Schema.String },
+  /** What the chosen folder can start from on the chosen host, with the pick remembered for it. */
+  LoadedStart: { project: Schema.String, host: Schema.String, vcs: StartVcs, base: Schema.String, mode: StartMode },
+  /** The thread started on a paired server: the page offers the link that opens it there. */
+  StartedElsewhere: { host: Schema.String, threadId: Schema.String, link: Schema.String },
   ReceivedStarters: { tasks: Schema.Array(Starter) },
   SelectedStarter: { id: Schema.String },
   /** "Show earlier messages" under a long thread: draw the rows the page already holds, or read the page before it. */
@@ -427,19 +453,33 @@ class RevealImage extends Command.Service<RevealImage>()('RevealImage', { args: 
 
 /** The first message of a new thread names it; the thread is created before the message is sent. */
 class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
-  args: { text: Schema.String, title: Schema.String, project: Schema.String, correlationId: Schema.String },
+  args: { text: Schema.String, title: Schema.String, project: Schema.String, start: Start, correlationId: Schema.String },
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ text, title, project, correlationId }) =>
-        client
-          .invoke(threadsCreate, project === '' ? { title: Format.titleFrom(title) } : { title: Format.titleFrom(title), project }, correlated(correlationId))
-          .pipe(
+      return ({ text, title, project, start, correlationId }) => {
+        const named = Format.titleFrom(title)
+        const isolated = start.mode === 'workspace' && start.vcs !== null
+        if (start.host === '' && !isolated)
+          return client.invoke(threadsCreate, project === '' ? { title: named } : { title: named, project }, correlated(correlationId)).pipe(
             Effect.map(thread => ThreadViewMessage.CreatedThread({ threadId: thread.id, title: thread.title, text, correlationId })),
             Effect.catch(failed),
           )
+        // Its own workspace, or another machine: the owner plugins' operations, in a chunk of their own.
+        return startChunk.pipe(
+          Effect.flatMap(chunk =>
+            chunk.startThread(client, { title: named, text, project, host: start.host, workspace: isolated ? { base: start.base } : null, correlationId }),
+          ),
+          Effect.map(started =>
+            started._tag === 'here'
+              ? ThreadViewMessage.CreatedThread({ threadId: started.threadId, title: started.title, text, correlationId })
+              : ThreadViewMessage.StartedElsewhere({ host: start.host, threadId: started.threadId, link: started.link }),
+          ),
+          Effect.catch(failed),
+        )
+      }
     }),
   )
 }
@@ -694,8 +734,10 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
   // A new thread keeps its files pending until it exists; `CreatedThread` sends them.
   if (model.threadId === '')
     return {
-      model: { ...model, draft: '', busy: true, error: '' },
-      commands: [CreateThread.make({ text, title: text === '' ? (model.pending[0]?.name ?? 'Files') : text, project: model.project, correlationId })],
+      model: { ...model, draft: '', busy: true, error: '', elsewhere: null },
+      commands: [
+        CreateThread.make({ text, title: text === '' ? (model.pending[0]?.name ?? 'Files') : text, project: model.project, start: model.start, correlationId }),
+      ],
     }
   return {
     model: { ...model, draft: '', busy: true, error: '', pending: [] },
@@ -753,7 +795,25 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return only({ ...model, draft: message.value })
     // Only a thread that does not exist yet picks where it runs: a thread never moves.
     case 'ChoseFolder':
-      return only(model.threadId === '' ? { ...model, project: message.project } : model)
+      return only(model.threadId === '' ? { ...model, project: message.project, start: { ...model.start, vcs: null } } : model)
+    case 'ChoseWhere':
+      return only(model.threadId === '' ? { ...model, start: { ...model.start, mode: message.mode, base: message.base } } : model)
+    // A folder is a path on one machine: another host starts again from its own folder.
+    case 'ChoseHost':
+      return only(
+        model.threadId === '' && message.host !== model.start.host
+          ? { ...model, project: '', start: { mode: 'folder', base: '', host: message.host, vcs: null } }
+          : model,
+      )
+    // An answer for a folder or host the page has left since is dropped.
+    case 'LoadedStart':
+      return only(
+        model.threadId === '' && message.project === model.project && message.host === model.start.host
+          ? { ...model, start: { ...model.start, vcs: message.vcs, mode: message.vcs === null ? 'folder' : message.mode, base: message.base } }
+          : model,
+      )
+    case 'StartedElsewhere':
+      return only({ ...model, busy: false, pending: [], elsewhere: { host: message.host, threadId: message.threadId, link: message.link } })
     case 'ReceivedStarters':
       return only({ ...model, starters: message.tasks })
     case 'SelectedStarter':
@@ -1161,6 +1221,8 @@ const emptyModel: ThreadViewModel = {
   earlier: null,
   replay: false,
   project: '',
+  start: { mode: 'folder', base: '', host: '', vcs: null },
+  elsewhere: null,
 }
 
 /** A fresh view with the New thread page's kept draft, and its open-time read of who this page is and the default agent. */
@@ -1412,6 +1474,7 @@ const fromTray = (event: typeof ComposerTrayEvents.Type): ThreadViewMessage => {
 const noticeStyles = {
   starters: css.class({ marginBottom: 1 }),
   error: css.class({ marginBottom: 1 }),
+  elsewhere: css.class({ marginTop: 0, marginBottom: 1, color: 'fg-muted', fontSize: 'sm' }),
   /** No box of its own: the tray is the attachment row's item, beside a plugin's chip. */
   files: css.class({ display: 'contents' }),
 }
@@ -1461,6 +1524,18 @@ const noticesView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadView
         ]
       : []),
     ...(model.error === '' ? [] : [h.p.attr('id', errorId).class(classes(inlineError, noticeStyles.error)).attr('role', 'alert').children(model.error)]),
+    ...(model.elsewhere === null || model.threadId !== ''
+      ? []
+      : [
+          h.p
+            .attr('id', scopedId('thread-elsewhere'))
+            .attr('role', 'status')
+            .class(noticeStyles.elsewhere)
+            .children(
+              `Started on ${model.elsewhere.host}. `,
+              h.a.attr('href', model.elsewhere.link).attr('target', '_blank').attr('rel', 'noopener').children(`Open it on ${model.elsewhere.host}`),
+            ),
+        ]),
   )
 }
 

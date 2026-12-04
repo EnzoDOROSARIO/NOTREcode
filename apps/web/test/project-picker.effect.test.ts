@@ -25,10 +25,10 @@ describe('the folder picker', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(ProjectPickerNoDeps, { id: 'add-project', mode: 'add', project: '', threadId: '' })
       s.send(PickerMessage.Toggled({ open: true }))
-        .expectExact(LoadProjects.make())
+        .expectExact(LoadProjects.make({ host: '' }))
         .resolve(LoadProjects, PickerMessage.Loaded({ projects: [], server: '', home }))
       s.send(PickerMessage.Typed({ value: '~/dev/' }))
-        .expectExact(BrowseFolders.make({ query: '~/dev/' }))
+        .expectExact(BrowseFolders.make({ query: '~/dev/', host: '' }))
         .resolve(
           BrowseFolders,
           PickerMessage.Browsed({ query: '~/dev/', result: listing(`${home}/dev`, [folder('acme-app', true), folder('notes')]), error: '' }),
@@ -36,10 +36,10 @@ describe('the folder picker', () => {
       // The name typed inside the same folder filters what was read: no second read, no stale pick.
       s.send(PickerMessage.Typed({ value: '~/dev/acme' })).expectNone()
       assert.strictEqual(s.model.browse?.directory, `${home}/dev`)
-      s.send(PickerMessage.Picked({ value: `open:${home}/dev/acme-app` })).expectExact(BrowseFolders.make({ query: '~/dev/acme-app/' }))
+      s.send(PickerMessage.Picked({ value: `open:${home}/dev/acme-app` })).expectExact(BrowseFolders.make({ query: '~/dev/acme-app/', host: '' }))
       assert.strictEqual(s.model.query, '~/dev/acme-app/', 'the home folder reads as ~')
       s.resolve(BrowseFolders, PickerMessage.Browsed({ query: '~/dev/acme-app/', result: listing(`${home}/dev/acme-app`, []), error: '' }))
-      s.send(PickerMessage.Picked({ value: `open:${home}/dev/acme-app` })).expectExact(AddProject.make({ path: `${home}/dev/acme-app` }))
+      s.send(PickerMessage.Picked({ value: `open:${home}/dev/acme-app` })).expectExact(AddProject.make({ path: `${home}/dev/acme-app`, host: '' }))
       s.resolve(AddProject, PickerMessage.Added({ path: `${home}/dev/acme-app`, error: '' })).emitted(
         ProjectPickerEvents.Added({ path: `${home}/dev/acme-app` }),
       )
@@ -53,17 +53,17 @@ describe('the folder picker', () => {
       const known = { path: `${home}/dev/acme-app`, name: 'acme-app', addedAt: 1, lastUsedAt: 1, threads: 0 }
       s.resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: `${home}/srv`, home }))
       s.send(PickerMessage.Toggled({ open: true }))
-        .expectExact(LoadProjects.make())
+        .expectExact(LoadProjects.make({ host: '' }))
         .resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: `${home}/srv`, home }))
       s.send(PickerMessage.Picked({ value: `pick:${known.path}` })).emitted(ProjectPickerEvents.Chose({ project: known.path }))
       s.send(PickerMessage.Toggled({ open: true }))
-        .expectExact(LoadProjects.make())
+        .expectExact(LoadProjects.make({ host: '' }))
         .resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: `${home}/srv`, home }))
       s.send(PickerMessage.Picked({ value: 'server' })).emitted(ProjectPickerEvents.Chose({ project: '' }))
       s.send(PickerMessage.Toggled({ open: true }))
-        .expectExact(LoadProjects.make())
+        .expectExact(LoadProjects.make({ host: '' }))
         .resolve(LoadProjects, PickerMessage.Loaded({ projects: [known], server: `${home}/srv`, home }))
-      s.send(PickerMessage.Picked({ value: `pick:${home}/elsewhere` })).expectExact(AddProject.make({ path: `${home}/elsewhere` }))
+      s.send(PickerMessage.Picked({ value: `pick:${home}/elsewhere` })).expectExact(AddProject.make({ path: `${home}/elsewhere`, host: '' }))
       s.resolve(AddProject, PickerMessage.Added({ path: `${home}/elsewhere`, error: 'ProjectUnavailable: /h/elsewhere does not exist on the server' }))
       assert.isTrue(s.model.open)
       assert.include(s.model.error, 'does not exist')

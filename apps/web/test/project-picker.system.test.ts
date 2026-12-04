@@ -61,11 +61,11 @@ describe('web: start a thread in any folder', () => {
           assert.include(yield* maoCli(session.home, ['projects', 'list']), project)
 
           yield* Effect.promise(() => page.locator(`[data-project-new="${project}"]`).click())
-          yield* seeVisible(page, `#composer-card [data-project-chip="${project}"]`, 10_000)
+          yield* seeVisible(page, `[data-part="start-bar-row"] [data-project-chip="${project}"]`, 10_000)
           yield* session.paths.shoot(page, 'project-picker/new-thread-in-project-desktop.png')
 
           // The chip lists the recent projects and the server's own folder.
-          yield* Effect.promise(() => page.locator(`#composer-card [data-project-chip="${project}"]`).click())
+          yield* Effect.promise(() => page.locator(`[data-part="start-bar-row"] [data-project-chip="${project}"]`).click())
           yield* Effect.promise(() => page.waitForFunction(placed, 'choose', { timeout: 10_000 }))
           yield* seeVisible(page, `[data-folder-option="pick:${project}"]`, 10_000)
           yield* seeVisible(page, '[data-folder-option="server"]', 10_000)
@@ -99,7 +99,7 @@ describe('web: start a thread in any folder', () => {
           const session = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { env: { HOME: home } })
           yield* maoCli(session.home, ['projects', 'add', project])
           const page = yield* session.open(phone)
-          const chip = page.locator('#composer-card [data-project-chip]')
+          const chip = page.locator('[data-part="start-bar-row"] [data-project-chip]')
           yield* Effect.promise(() => chip.waitFor({ state: 'visible', timeout: 10_000 }))
           yield* Effect.promise(() => chip.tap())
           yield* seeVisible(page, `[data-folder-option="pick:${project}"]`, 10_000)
@@ -108,7 +108,7 @@ describe('web: start a thread in any folder', () => {
           assert.strictEqual(Math.round((box?.x ?? -1) + (box?.width ?? 0)), phone.width, 'the sheet spans the phone’s width')
           yield* session.paths.shoot(page, 'project-picker/folder-chip-phone.png')
           yield* Effect.promise(() => page.locator(`[data-folder-option="pick:${project}"]`).tap())
-          yield* seeVisible(page, `#composer-card [data-project-chip="${project}"]`, 10_000)
+          yield* seeVisible(page, `[data-part="start-bar-row"] [data-project-chip="${project}"]`, 10_000)
           assert.deepStrictEqual(session.pageErrors, [])
         }).pipe(Effect.scoped),
       // Justified: one dev process, Chromium and one CLI write.

@@ -76,6 +76,9 @@ const specs = {
   'picker.effort': { affects: [`items.${WebItems.effort}`], when: focused },
   // The new-thread page's folder chip: its `folder` row.
   'composer.folder': { affects: [`items.${WebItems.folder}`] },
+  // The new-thread page's start bar: its `where` and `host` rows.
+  'composer.where': { affects: [`items.${WebItems.where}`] },
+  'composer.host': { affects: [`items.${WebItems.host}`, `items.${WebItems.folder}`] },
   'settings.open': { affects: [Overlays] },
   // The rail foot's launchers (`shell.rail-foot`): the browser's install prompt, the WebMCP strip.
   'app.install': { affects: ['install'] },

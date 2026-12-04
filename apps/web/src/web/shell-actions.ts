@@ -748,6 +748,51 @@ export const shellActions: ReadonlyArray<ShellAction> = [
     },
   }),
   action({
+    name: 'composer.where',
+    webmcpLocal: true,
+    title: 'Choose where the new thread works',
+    description:
+      "Sets where the new thread on the focused new-thread page works, as its start bar does: `folder` edits the chosen folder itself, `workspace` gives the thread its own new jj workspace or git worktree from `base` (a bookmark or branch workspaces.startOptions lists; omitted keeps the project's default). The pick is remembered for the folder. A thread that exists never moves.",
+    input: Schema.Struct({
+      mode: Schema.Literals(['folder', 'workspace']),
+      base: Schema.optionalKey(Schema.String.annotate({ description: 'The bookmark or branch the workspace starts from.' })),
+    }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (thread.threadView.threadId !== '') return 'This thread already works where it started: run page.thread.new to start one elsewhere.'
+      if (call.input.mode === 'workspace' && thread.threadView.start.vcs === null)
+        return 'This folder is no jj or git repository, so the thread can only work in it: choose a repository with page.composer.folder first.'
+      return toThreadView(call, [ThreadViewMessage.ChoseWhere({ mode: call.input.mode, base: call.input.base ?? thread.threadView.start.base })])
+    },
+    palette: query =>
+      query.threadId === ''
+        ? [
+            { label: 'Work in the folder', keywords: 'checkout local in place where new thread', input: { mode: 'folder' as const }, onQuery: true },
+            {
+              label: 'Work in a new workspace',
+              keywords: 'worktree workspace isolated where new thread',
+              input: { mode: 'workspace' as const },
+              onQuery: true,
+            },
+          ]
+        : [],
+  }),
+  action({
+    name: 'composer.host',
+    webmcpLocal: true,
+    title: 'Choose the machine the new thread runs on',
+    description:
+      "Sets the machine the new thread on the focused new-thread page runs on, as its start bar does: `''` is this server, else a paired server's name (web.servers, `mao servers add`). The folder starts again from that machine's own folder. A thread that exists never moves.",
+    input: Schema.Struct({ host: Schema.String }),
+    run: call => {
+      const thread = currentThread(call.model)
+      if (typeof thread === 'string') return thread
+      if (thread.threadView.threadId !== '') return 'This thread already runs where it started: run page.thread.new to start one elsewhere.'
+      return toThreadView(call, [ThreadViewMessage.ChoseHost({ host: call.input.host })])
+    },
+  }),
+  action({
     name: 'composer.starter',
     webmcpLocal: true,
     title: 'Choose a starter task',
@@ -1522,6 +1567,7 @@ export const paletteless = {
   'tab.new': "A strip's + names its group; the palette opens the launcher as Open New tab, and New thread as its own row.",
   'thread.open': 'the palette lists threads.search hits, each running page.thread.open',
   'composer.folder': "it needs a folder: the new-thread page's folder chip lists the projects and browses the server's folders",
+  'composer.host': "it needs a server name: the new-thread page's Runs on chip lists the paired servers",
   'tab.menu': 'the menu is the tab’s own: a right click, Shift+F10 or the Menu key on the tab opens it',
   'tab.layout': 'the layout’s own commands (split, move, maximize) are its keys and its group menu',
   'rail.add': "the rail's own + opens it; the palette lists Organize rail… and New sidebar folder",

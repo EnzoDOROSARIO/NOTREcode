@@ -53,7 +53,9 @@ const folderEntry = 'page:folder'
  */
 const ReadFolder = Command.make('composer-more/ReadFolder', { args: { menuId: Schema.String } }, ({ menuId }) =>
   Effect.sync(() => {
-    const chip = document.getElementById(menuId)?.closest('[data-part="composer-card"]')?.querySelector<HTMLElement>('[data-project-chip]')
+    // The new-thread page seats its chip in the start bar under the card, an open thread in the card: the panel holds one.
+    const menu = document.getElementById(menuId)
+    const chip = (menu?.closest('[data-thread-panel]') ?? menu?.closest('[data-part="composer-card"]'))?.querySelector<HTMLElement>('[data-project-chip]')
     if (chip === null || chip === undefined || chip.checkVisibility({ visibilityProperty: true })) return MoreMessage.Folded({ folder: null })
     return MoreMessage.Folded({ folder: { name: chip.textContent.trim(), choosable: chip.tagName === 'BUTTON' } })
   }),

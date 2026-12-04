@@ -1,0 +1,23 @@
+$ mao projects add /private/var/folders/_p/mx79mqqn6ss8755q205k8_340000gn/T/maocode-verify-rJKAvq/app
+added <scratch>/app; next: mao threads new --project <scratch>/app
+[exit 0]
+
+$ mao workspaces start-options --project /private/var/folders/_p/mx79mqqn6ss8755q205k8_340000gn/T/maocode-verify-rJKAvq/app
+<scratch>/app	git	new threads: folder	default base main
+bases: main, release
+[exit 0]
+
+$ mao workspaces start-default workspace --project /private/var/folders/_p/mx79mqqn6ss8755q205k8_340000gn/T/maocode-verify-rJKAvq/app --base release
+new threads in <scratch>/app: workspace from release.
+[exit 0]
+
+$ mao workspaces start 'Fix the release' --project /private/var/folders/_p/mx79mqqn6ss8755q205k8_340000gn/T/maocode-verify-rJKAvq/app --base release
+<id>	Fix the release
+workspace <scratch>/app-threads/thread-<id> · base release
+[exit 0]
+
+$ mao workspaces start-options --project /private/var/folders/_p/mx79mqqn6ss8755q205k8_340000gn/T/maocode-verify-rJKAvq/app
+<scratch>/app	git	new threads: workspace	default base release
+bases: release, main
+[exit 0]
+

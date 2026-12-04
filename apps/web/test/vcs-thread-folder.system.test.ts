@@ -101,12 +101,12 @@ describe('VCS graph of a thread folder', () => {
           const page = yield* session.openAt(desktop, '/')
           yield* seeAttached(page, '#connection[data-status="connected"]')
 
-          // The composer's folder chip starts the thread in the git folder.
-          const chip = page.locator('#composer-card [data-project-chip]')
+          // The start bar's folder chip starts the thread in the git folder.
+          const chip = page.locator('[data-part="start-bar-row"] [data-project-chip]')
           yield* Effect.promise(() => chip.waitFor({ state: 'visible', timeout: 15_000 }))
           yield* Effect.promise(() => chip.click())
           yield* Effect.promise(() => page.locator(`[data-folder-option="pick:${project}"]`).click())
-          yield* seeVisible(page, `#composer-card [data-project-chip="${project}"]`, 10_000)
+          yield* seeVisible(page, `[data-part="start-bar-row"] [data-project-chip="${project}"]`, 10_000)
           yield* fill(page, '#message-draft', 'Hello from the app folder')
           yield* press(page, '#message-draft', 'Enter')
           yield* seeText(page, '#messages', 'Hi.')

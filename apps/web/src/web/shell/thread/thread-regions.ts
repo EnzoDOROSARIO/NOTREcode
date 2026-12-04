@@ -32,6 +32,11 @@ export const ThreadRegions = {
   composerDock: 'thread.composer.dock',
   /** DSH's meter line under the composer card: where the thread runs and what it has cost so far. */
   composerMeter: 'thread.composer.meter',
+  /**
+   * The new-thread page's start bar under the composer card (t3code's run context, DSH's own workspace): the folder, where
+   * the thread works in it, and the machine it runs on. A thread that exists draws none: it never moves.
+   */
+  start: 'thread.start',
   /** The turn rail on the panel's right edge (DSH's minimap): one mark per message a person sent. */
   rail: 'thread.rail',
 } as const
@@ -78,7 +83,7 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.composerAttachments, 'core:files', 100),
   coreItem(ThreadRegions.composerStart, 'core:attach', 100),
   coreItem(ThreadRegions.composerStart, 'core:plan', 200),
-  // t3code's folder chip: where a new thread will run, and where an open one does.
+  // t3code's folder chip, quiet: where an open thread runs (a new thread picks it in the start bar).
   coreItem(ThreadRegions.composerStart, 'core:folder', 300),
   // DSH's order (owner round 5): more actions, the model, the tool running now, the context ring, the send seat.
   coreItem(ThreadRegions.composerEnd, 'core:more', 100),
@@ -90,5 +95,8 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   coreItem(ThreadRegions.composerDock, 'core:reminders', 300),
   coreItem(ThreadRegions.composerDock, 'core:queue', 400),
   coreItem(ThreadRegions.composerMeter, 'core:meter', 100),
+  coreItem(ThreadRegions.start, 'core:project', 100),
+  // Where it works (in the folder or a new workspace from a base) and the machine it runs on.
+  coreItem(ThreadRegions.start, 'core:where', 200),
   coreItem(ThreadRegions.rail, 'core:rail', 100),
 ]
