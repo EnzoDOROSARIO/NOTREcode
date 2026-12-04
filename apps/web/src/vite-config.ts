@@ -1,6 +1,7 @@
 import { DevToolsVite } from '@effect/ui-devtools/node'
 import type { InlineConfig, Plugin } from 'vite'
 import { yumcssExtractVite } from 'yumcss/vite'
+import { UiSourceStamp } from './vite-ui-source.ts'
 import { css } from './web/design/css.ts'
 
 /**
@@ -217,6 +218,9 @@ const effectUiDevtools = (env: Readonly<Record<string, string | undefined>>): De
  */
 const cacheDirEnv = 'MAOCODE_WEB_VITE_CACHE_DIR'
 
+/** Set to `0` to keep the dev server from stamping elements with their source (`vite-ui-source.ts`); on otherwise. */
+const uiSourcesEnv = 'MAOCODE_UI_SOURCES'
+
 /**
  * `env` is the dev server's environment: only `vite dev` can turn the islands' devtools on (`effectUiDevtools`), and
  * `buildWeb` passes none, so the production build never carries them.
@@ -229,7 +233,13 @@ export const webViteConfig = (options: { readonly root: string; readonly env?: R
     root: options.root,
     configFile: false,
     logLevel: 'warn',
-    plugins: [narrowEffectUiBarrels(), cssExtractor(), stylesheetContentHash(), ...(devtools === undefined ? [] : [devtools])],
+    plugins: [
+      narrowEffectUiBarrels(),
+      ...(env[uiSourcesEnv] === '0' ? [] : [UiSourceStamp.plugin({ root: repositoryRoot })]),
+      cssExtractor(),
+      stylesheetContentHash(),
+      ...(devtools === undefined ? [] : [devtools]),
+    ],
     // Every dependency the page imports, its lazy chunks included, prebundled once at startup and never discovered later:
     // a dependency found after the first load re-optimizes the prebundle, and the page's requests for the old one
     // answer `504 Outdated Optimize Dep`. `test/vite-optimize-deps.test.ts` asks Vite's scanner for the list.
