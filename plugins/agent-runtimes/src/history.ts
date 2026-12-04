@@ -18,8 +18,20 @@ const SessionData = Schema.Struct({
 })
 const decodeSession = Schema.decodeUnknownOption(SessionData)
 
+const sizeLabel = (size: number) => (size < 1024 ? `${size} B` : size < 1024 * 1024 ? `${Math.round(size / 1024)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`)
+
+/**
+ * A message as the CLI reads it. Its text, and one line per attachment: the CLI receives text only, so a file is named
+ * with what to do instead of vanishing, and a message of screenshots alone is still input the CLI answers.
+ */
 const promptLine = (message: Message) =>
   message.parts.flatMap(part => {
+    if (part._tag === 'AttachmentRef') {
+      const size = part.size === undefined ? '' : `, ${sizeLabel(part.size)}`
+      return [
+        `[attachment ${part.name ?? part.uri} (${part.mediaType}${size}), ${part.uri}: this runtime reads text only, so the file is not passed to this runtime; ask the person to describe it or to switch the thread to a maocode model that reads files]`,
+      ]
+    }
     if (part._tag !== 'Text') return []
     if (message.author.kind === 'agent') return [`[${message.author.id}] ${part.text}`]
     return [part.text]
@@ -96,10 +108,11 @@ export class ExternalThreadHistory {
 
   /** The user input this turn sends: messages after `after` and up to `through`, never the agent's own writing. */
   static readonly prompt = (input: { readonly threadId: string; readonly after: number; readonly through: number; readonly agent: string }) =>
-    Effect.map(ExternalThreadHistory.messages(input.threadId), messages =>
-      messages
-        .filter(message => message.seq > input.after && message.seq <= input.through && message.author.id !== participantIdOf(input.agent))
-        .flatMap(promptLine)
-        .join('\n\n'),
-    )
+    Effect.map(ExternalThreadHistory.messages(input.threadId), messages => ExternalThreadHistory.promptOf(messages, input))
+
+  static readonly promptOf = (messages: ReadonlyArray<Message>, input: { readonly after: number; readonly through: number; readonly agent: string }) =>
+    messages
+      .filter(message => message.seq > input.after && message.seq <= input.through && message.author.id !== participantIdOf(input.agent))
+      .flatMap(promptLine)
+      .join('\n\n')
 }
