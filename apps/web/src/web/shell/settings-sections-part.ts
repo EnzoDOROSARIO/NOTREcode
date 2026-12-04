@@ -358,7 +358,9 @@ interface SettingsSectionsInputs<M, R> {
 
 /** The search and Modified (DSH: under the section's title; on a phone's list, above the sections). */
 const tools = <M>(h: Html.H<M>, model: SettingsSectionsModel, wrap: (message: SettingsSectionsMessage) => M) =>
-  h.div.class(styles.tools).children(
+  // Keyed: the description above it comes and goes with the search, and an unkeyed row would be redrawn, dropping the
+  // caret from the field being typed into (owner round 13 item 12).
+  h.div.key('settings-tools').class(styles.tools).children(
     h.div.class(styles.searchBox).children(
       h.span.class(classes(iconMasks.search, styles.searchIcon)).attr('aria-hidden', 'true'),
       h.input

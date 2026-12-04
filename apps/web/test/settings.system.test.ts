@@ -73,6 +73,14 @@ describe('Settings as a tab', () => {
           yield* Effect.promise(() => page.locator('#config-modified').click())
           yield* seeAttached(page, '#config-modified[aria-pressed="true"]')
           yield* Effect.promise(() => page.mouse.move(0, 0))
+          // The same button stays across the press (owner round 13 item 12), so its fill eases in: wait for it to settle.
+          yield* Effect.promise(() =>
+            page.waitForFunction(
+              color => getComputedStyle(document.querySelector('#config-modified') ?? document.body).backgroundColor !== color,
+              resting.modified,
+              { timeout: 5_000 },
+            ),
+          )
           assert.notStrictEqual((yield* fills()).modified, resting.modified, 'pressed Modified fills differently from the search row')
           yield* seeVisible(page, `${row('web.toolCalls')}[data-modified="true"]`, 20_000)
           // The list keeps the sections holding a changed setting: General holds the web UI's.
