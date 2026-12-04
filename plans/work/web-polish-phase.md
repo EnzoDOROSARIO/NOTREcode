@@ -31,6 +31,7 @@ phase". Written so any model can pick a slice and execute it without this conver
 | PP7 | Auth as plugins: maocode works with no sign-in (`web-auth`) | ○ | — |
 | PP8 | Threads UI owned by the threads plugin, staged (a) list + new-thread page, (b) `thread-ui` | ○ | (b) after (a) |
 | PP9 | Narrow-dock quality pass for every panel | ○ | PP5 |
+| PP10 | Browser tests red on main | ○ | — |
 
 ### PP1 — drag from anywhere (r14-img1, img2, img3)
 
@@ -114,3 +115,11 @@ a scratch plugin overrides `thread` by id and the page draws it. Write (b)'s fil
 Extend `apps/web/test/dock-fit.system.test.ts` with visual checks beyond overflow (filters wrapping into more than two
 rows, controls below 28 px, text columns under 20 ch), and fix each panel it flags, borrowing each panel's narrow layout
 from a reference app.
+
+### PP10 — browser tests red on main (found 2026-12-04 by R13-N)
+
+Each fails on main@origin; reproduce on cachyos (`briefs/remote-test.sh`), find whether the test or the product is wrong,
+fix the cause, keep the test's intent: `shell-docks.system` and `touch-dock.system` expect 3 rail items (main draws 4:
+find the fourth and decide); `thread-header.system` on phone (title 194 px, wants ≥ 200); `dock-tab-reveal.system`'s
+phone close step (focus after closing a tab).
+
