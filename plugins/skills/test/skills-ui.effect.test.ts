@@ -3,7 +3,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { ImportableSkill, SkillDetail, SkillSummary } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { AskRemoveSkill, ImportSkill, LoadDetail, LoadImportable, LoadSkills, RemoveSkill, SkillsMessage, SkillsNoDeps } from '../src/ui/skills.ts'
+import { AskRemoveSkill, ImportSkill, LoadDetail, LoadImportable, LoadSkills, RemoveSkill, SkillsMessage, SkillsNoDeps, FocusDrawer } from '../src/ui/skills.ts'
 import Island, { Skills } from '../src/ui/skills.ts'
 import { skillsSettingsSection } from '../src/ui-metadata.ts'
 
@@ -71,36 +71,56 @@ describe('Skills on Effect UI', () => {
     }),
   )
 
-  it.effect('scene: a row names its origin, Show loads its instructions, and Remove asks before deleting an installed skill', () =>
+  it.effect('scene: a compact row names its source, opens a drawer with its instructions, and Remove asks there (owner r17-img13)', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SkillsNoDeps, {})
+      const drawer = Locator.attr('data-skill-drawer', 'tdd')
       s.resolve(LoadSkills, loaded([skill('tdd', 'installed', { pack: 'import:claude' }), skill('repo-map', 'project')]))
-        .expect(inRow('tdd', Locator.text('installed')))
-        .toExist()
-        .expect(inRow('tdd', Locator.text('pack import:claude')))
-        .toExist()
-        .expect(inRow('repo-map', Locator.text('project')))
-        .toExist()
-        // A project skill is a file in the project: it has no Remove, because `skills.remove` refuses it.
-        .expect(inRow('repo-map', button('Remove')))
+        .expect(inRow('tdd', Locator.attr('data-origin', 'installed')))
+        .toHaveText('import:claude')
+        .expect(inRow('repo-map', Locator.attr('data-origin', 'project')))
+        .toHaveText('project')
+        // The list is one line per skill: no folder path, file count or action button inline.
+        .expect(inRow('tdd', Locator.text('/home/me/.maocode/skills/tdd')))
         .toBeAbsent()
-        .click(inRow('tdd', button('Show')))
+        .expect(inRow('tdd', button('Remove')))
+        .toBeAbsent()
+        .click(Locator.attr('data-skill-open', 'tdd'))
         .expectExact(LoadDetail.make({ name: 'tdd' }))
+        .expectMount(FocusDrawer({}))
         .resolve(LoadDetail, SkillsMessage.LoadedDetail({ detail: detail('tdd') }))
-        .expect(Locator.attr('data-skill-detail', 'tdd'))
+        .expect(drawer)
+        .toHaveAttribute('role', 'dialog')
+        .expect(Locator.inside(drawer, Locator.text('/home/me/.maocode/skills/tdd')))
         .toExist()
-        .expect(Locator.text('Run the failing test first, then make it pass.'))
+        .expect(Locator.inside(drawer, Locator.text('Run the failing test first, then make it pass.')))
         .toExist()
-        .click(inRow('tdd', button('Remove')))
+        .click(Locator.inside(drawer, button('Remove')))
         .expectExact(AskRemoveSkill.make({ name: 'tdd' }))
         .resolve(AskRemoveSkill, SkillsMessage.Confirmed({ name: 'tdd' }))
         .expectExact(RemoveSkill.make({ name: 'tdd' }))
         .resolve(RemoveSkill, SkillsMessage.Removed({ name: 'tdd', removed: true }))
         .expect(Locator.text('Removed tdd.'))
         .toExist()
+        .expect(drawer)
+        .toBeAbsent()
         .expectExact(LoadSkills)
         .resolve(LoadSkills, loaded([]))
-        .expect(inRow('tdd', Locator.text('installed')))
+    }),
+  )
+
+  it.effect('scene: a project skill has no Remove in its drawer, and Close puts the drawer away', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(SkillsNoDeps, {})
+      const drawer = Locator.attr('data-skill-drawer', 'repo-map')
+      s.resolve(LoadSkills, loaded([skill('repo-map', 'project')]))
+        .click(Locator.attr('data-skill-open', 'repo-map'))
+        .expectMount(FocusDrawer({}))
+        .resolve(LoadDetail, SkillsMessage.LoadedDetail({ detail: { ...detail('repo-map'), origin: 'project' } }))
+        .expect(Locator.inside(drawer, button('Remove')))
+        .toBeAbsent()
+        .click(Locator.inside(drawer, button('Close')))
+        .expect(drawer)
         .toBeAbsent()
     }),
   )

@@ -153,8 +153,8 @@ describe('the Memory and Skills islands put their search and their open item in 
           assert.strictEqual(yield* drawn(page, '[data-skill="alpha-writer"]'), 1, 'the reload kept the row the search matches')
           assert.strictEqual(yield* drawn(page, '[data-skill="beta-reader"]'), 0, 'the reload kept the list narrowed')
 
-          // An open skill is a place too: Show puts it in the address bar, and the reload draws its instructions again.
-          yield* click(page, '[data-skill="alpha-writer"] [data-skill-action="show"]')
+          // An open skill is a place too: opening its row puts it in the address bar, and the reload draws its instructions again.
+          yield* click(page, '[data-skill-open="alpha-writer"]')
           yield* seeAttached(page, '[data-skill-detail="alpha-writer"]')
           assert.strictEqual(yield* param(page, 'p.skills.skill'), 'alpha-writer', 'the open skill is in the address bar')
           yield* reload(page)

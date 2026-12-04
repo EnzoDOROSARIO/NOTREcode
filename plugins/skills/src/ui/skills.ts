@@ -1,4 +1,4 @@
-import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import {
@@ -53,6 +53,8 @@ export const SkillsMessage = UiSchema.TaggedEnum({
   TypedSearch: { value: Schema.String },
   /** The address bar moved (Back or Forward): this search and this skill's instructions are what it names now. */
   OpenedByUrl: { query: Schema.String, name: Schema.String },
+  /** The drawer closed (its Close, or Escape): no skill is open, and the address bar stops naming one. */
+  ClosedDetail: {},
   ClickedFindImportable: {},
   ClickedImport: { source: HarnessSkillSource, name: Schema.String, replace: Schema.Boolean },
   Cancelled: {},
@@ -230,6 +232,64 @@ const styles = {
     flexWrap: 'wrap',
     '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' },
   }),
+  // Raycast's and VS Code's extension lists: one line per skill, the whole row the target that opens it.
+  skillRow: css.class({ '& + &': { borderTopWidth: '1px', borderTopStyle: 'solid', borderTopColor: 'border' } }),
+  open: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1.5,
+    width: '100%',
+    minHeight: '36px',
+    paddingBlock: 0.75,
+    paddingInline: 1.5,
+    border: 0,
+    backgroundColor: 'transparent',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'md',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+    '&[aria-expanded="true"]': { backgroundColor: 'bg-muted' },
+    phone: { minHeight: '44px', flexWrap: 'wrap', rowGap: 0.25 },
+  }),
+  name: css.class({ flex: 'none', fontWeight: 'medium', whiteSpace: 'nowrap' }),
+  summary: css.class({
+    flex: '1 1 0',
+    minWidth: 0,
+    color: 'fg-muted',
+    fontSize: 'sm',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    phone: { flexBasis: '100%', order: 3 },
+  }),
+  // Linear's issue peek: a sheet over the right edge with the skill's facts and instructions, Escape or Close puts it away.
+  drawer: css.class({
+    position: 'fixed',
+    zIndex: '30',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1.5,
+    boxSizing: 'border-box',
+    width: 'min(480px, 100vw)',
+    padding: 2,
+    borderLeftWidth: '1px',
+    borderLeftStyle: 'solid',
+    borderLeftColor: 'border',
+    backgroundColor: 'bg-raised',
+    boxShadow: 'popover',
+    overflowY: 'auto',
+  }),
+  drawerHead: css.class({ display: 'flex', alignItems: 'center', gap: 1, fontSize: 'lg', fontWeight: 'semibold' }),
+  drawerTitle: css.class({ flex: '1 1 auto', minWidth: 0, margin: 0, fontSize: 'lg', overflowWrap: 'anywhere' }),
+  facts2: css.class({ display: 'grid', gridTemplateColumns: 'max-content minmax(0, 1fr)', columnGap: 1.5, rowGap: 0.5, margin: 0, fontSize: 'sm' }),
+  factName: css.class({ color: 'fg-muted' }),
+  factValue: css.class({ margin: 0, fontFamily: 'mono', fontSize: 'xs', overflowWrap: 'anywhere' }),
   rowText: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, fontSize: 'md' }),
   head: css.class({ display: 'inline-flex', alignItems: 'center', gap: 1, fontWeight: 'medium', overflowWrap: 'anywhere' }),
   description: css.class({ color: 'fg-muted', fontSize: 'sm' }),
@@ -283,7 +343,7 @@ type SkillDetailValue = typeof SkillDetail.Type
 const SkillsDef = Html.component({ name: 'Skills', model: SkillsModel, message: SkillsMessage, events: IslandEvents })
 
 /** Where a skill came from, in the words the row shows: an installed folder, or a folder in the project. */
-const originText = (skill: SkillRow): string => (skill.origin === 'installed' ? 'installed' : 'project')
+const originText = (skill: SkillRow): string => (skill.origin === 'project' ? 'project' : (skill.pack ?? 'installed'))
 
 /** What an importable row would do, named before the button that does it. */
 const statusText = (row: ImportableRow): string => {
@@ -302,32 +362,23 @@ const matches = (query: string, skill: SkillRow): boolean => {
 const skillRowView = SkillsDef.fragment((h, model: SkillsModel, skill: SkillRow) =>
   h.li
     .attr('data-skill', skill.name)
-    .class(styles.row)
+    .class(styles.skillRow)
     .children(
-      h.div.class(styles.rowText).children(
-        h.span.class(styles.head).children(
-          skill.name,
+      h.button
+        .attr('type', 'button')
+        .attr('data-skill-open', skill.name)
+        .attr('aria-expanded', String(model.requested === skill.name))
+        .attr('title', skill.description)
+        .class(styles.open)
+        .on('click', () => SkillsMessage.ClickedShow({ name: skill.name }))
+        .children(
+          h.span.class(styles.name).children(skill.name),
           h.span
             .class(skill.origin === 'installed' ? pills.installed : pills.project)
             .attr('data-origin', skill.origin)
             .children(originText(skill)),
+          h.span.class(styles.summary).children(skill.description),
         ),
-        h.span.class(styles.description).children(skill.description),
-        h.span.class(styles.facts).children(`${skill.files.length} file(s)${skill.pack === null ? '' : ` · pack ${skill.pack}`} · ${skill.path}`),
-      ),
-      h.div.class(styles.actions).children(
-        Button(h, { props: { type: 'button' }, onPress: SkillsMessage.ClickedShow({ name: skill.name }) })
-          .attr('data-skill-action', 'show')
-          .class(buttonClasses.secondarySm)
-          .children('Show'),
-        // A project skill is a file in the project: `skills.remove` leaves it, so the row offers no Remove.
-        skill.origin === 'installed'
-          ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SkillsMessage.ClickedRemove({ name: skill.name }) })
-              .attr('data-skill-action', 'remove')
-              .class(buttonClasses.danger)
-              .children('Remove')
-          : [],
-      ),
     ),
 )
 
@@ -363,16 +414,61 @@ const importRowView = SkillsDef.fragment((h, model: SkillsModel, row: Importable
     ),
 )
 
-/** One skill's instructions, as `skills.get` returned the SKILL.md body. */
-const detailView = SkillsDef.fragment((h, detail: SkillDetailValue) =>
-  h.div
-    .attr('data-skill-detail', detail.name)
-    .class(styles.detail)
-    .children(
-      h.p.class(styles.facts).children(`${detail.path} · ${detail.files.length} file(s)`),
-      h.pre.class(styles.instructions).children(detail.instructions === '' ? 'Its SKILL.md has no instructions.' : detail.instructions),
-    ),
+/** The drawer takes the focus as it opens, so Escape and Tab work from the keyboard that opened it (ARIA dialog). */
+export const FocusDrawer = Mount.make('SkillsFocusDrawer', { args: {} }, (element: Element) =>
+  Effect.sync(() => {
+    const close = element.querySelector('[data-skill-close]')
+    if (close instanceof HTMLElement) close.focus()
+  }),
 )
+
+/** One skill's drawer: what it is, where it lives, its files and the SKILL.md body, and Remove for an installed one. */
+const drawerView = SkillsDef.fragment((h, model: SkillsModel, name: string, detail: SkillDetailValue | null) => {
+  const row = model.skills.find(skill => skill.name === name)
+  const installed = (detail?.origin ?? row?.origin) === 'installed'
+  return h.aside
+    .attr('data-skill-drawer', name)
+    .attr('data-skill-detail', name)
+    .attr('role', 'dialog')
+    .attr('aria-label', name)
+    .class(styles.drawer)
+    .on('keydown', ({ key }) => (key === 'Escape' ? SkillsMessage.ClosedDetail() : undefined))
+    .onMount(FocusDrawer({}).pipe(Mount.map(() => Component.noop)))
+    .children(
+      h.div.class(styles.drawerHead).children(
+        h.h3.class(styles.drawerTitle).children(name),
+        row === undefined ? [] : h.span.class(row.origin === 'installed' ? pills.installed : pills.project).children(originText(row)),
+        Button(h, { props: { type: 'button' }, onPress: SkillsMessage.ClosedDetail() })
+          .attr('data-skill-close', name)
+          .attr('aria-label', 'Close')
+          .class(buttonClasses.secondarySm)
+          .children('Close'),
+      ),
+      detail === null
+        ? h.p.attr('data-skill-loading', name).attr('role', 'status').class(settingsNote).children(`Reading ${name}…`)
+        : [
+            h.p.class(styles.description).children(detail.description),
+            h.dl
+              .class(styles.facts2)
+              .children(
+                h.dt.class(styles.factName).children('Folder'),
+                h.dd.class(styles.factValue).children(detail.path),
+                h.dt.class(styles.factName).children('Files'),
+                h.dd.class(styles.factValue).children(detail.files.join(', ')),
+              ),
+            h.pre.class(styles.instructions).children(detail.instructions === '' ? 'Its SKILL.md has no instructions.' : detail.instructions),
+          ],
+      // A project skill is a file in the project: `skills.remove` leaves it, so its drawer offers no Remove.
+      installed
+        ? h.div.class(styles.actions).children(
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SkillsMessage.ClickedRemove({ name }) })
+              .attr('data-skill-action', 'remove')
+              .class(buttonClasses.danger)
+              .children('Remove'),
+          )
+        : [],
+    )
+})
 
 export const SkillsNoDeps = SkillsDef.make({
   init: $ => {
@@ -431,6 +527,10 @@ export const SkillsNoDeps = SkillsDef.make({
       const next = $.evolve({ query, requested: name === '' ? null : name, detail: null, error: '' })
       return name === '' ? next : next.run(LoadDetail.make({ name }))
     },
+    ClosedDetail: $ => {
+      PluginUrlState.write({ plugin: 'skills', values: { skill: '' } })
+      return $.evolve({ requested: null, detail: null })
+    },
     ClickedRemove: ($, { name }) => $.evolve({ notice: '' }).run(AskRemoveSkill.make({ name })),
     ClickedFindImportable: $ => $.evolve({ busy: true, notice: '', error: '' }).run(LoadImportable.make()),
     ClickedImport: ($, { source, name, replace }) => $.evolve({ busy: true, notice: '', error: '' }).run(ImportSkill.make({ source, name, replace })),
@@ -449,25 +549,6 @@ export const SkillsNoDeps = SkillsDef.make({
         model.error === '' ? h.p.attr('id', 'skills-error') : h.p.attrs({ id: 'skills-error', role: 'alert' }).class(inlineError).children(model.error),
         model.notice === '' ? [] : h.p.attr('id', 'skills-notice').attr('role', 'status').class(settingsNote).children(model.notice),
         h.div
-          .attr('data-skills-import', '')
-          .class(styles.detail)
-          .children(
-            h.div.class(styles.actions).children(
-              Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SkillsMessage.ClickedFindImportable() })
-                .attr('data-action', 'find-importable')
-                .class(buttonClasses.secondarySm)
-                .children('Find skills to import'),
-            ),
-            model.importable === null
-              ? []
-              : model.importable.length === 0
-                ? h.p.attr('data-importable-empty', '').class(settingsNote).children('No skill found in Claude Code, Codex, opencode or pi.')
-                : h.ul
-                    .attr('data-importable-list', '')
-                    .class(styles.list)
-                    .children(...model.importable.map(row => importRowView(h, model, row))),
-          ),
-        h.div
           .attr('data-skills-search', '')
           .class(styles.search)
           .children(
@@ -479,7 +560,25 @@ export const SkillsNoDeps = SkillsDef.make({
               .class(styles.searchField)
               .value(model.query)
               .on('input', ({ value }) => SkillsMessage.TypedSearch({ value })),
+            Button(h, { props: { type: 'button', disabled: model.busy }, onPress: SkillsMessage.ClickedFindImportable() })
+              .attr('data-action', 'find-importable')
+              .class(buttonClasses.secondarySm)
+              .children('Find skills to import'),
           ),
+        // The other harnesses' skills show only once asked for, above the list they would join.
+        model.importable === null
+          ? []
+          : h.div
+              .attr('data-skills-import', '')
+              .class(styles.detail)
+              .children(
+                model.importable.length === 0
+                  ? h.p.attr('data-importable-empty', '').class(settingsNote).children('No skill found in Claude Code, Codex, opencode or pi.')
+                  : h.ul
+                      .attr('data-importable-list', '')
+                      .class(styles.list)
+                      .children(...model.importable.map(row => importRowView(h, model, row))),
+              ),
         model.skills.length === 0
           ? model.error === ''
             ? h.p.attr('data-skills-empty', '').class(settingsNote).children('No skill installed or in the project.')
@@ -490,11 +589,8 @@ export const SkillsNoDeps = SkillsDef.make({
                 .attr('data-skill-list', '')
                 .class(styles.list)
                 .children(...listed.map(skill => skillRowView(h, model, skill))),
-        // The row names the skill being read, so the section never shows the previous skill's instructions meanwhile.
-        model.requested === null || model.detail !== null
-          ? []
-          : h.p.attr('data-skill-loading', model.requested).attr('role', 'status').class(settingsNote).children(`Reading ${model.requested}…`),
-        model.detail === null ? [] : detailView(h, model.detail),
+        // The drawer names the skill being read, so it never shows the previous skill's instructions meanwhile.
+        model.requested === null ? [] : drawerView(h, model, model.requested, model.detail?.name === model.requested ? model.detail : null),
       )
   },
   subscriptions: () => [

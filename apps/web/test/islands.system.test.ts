@@ -526,7 +526,7 @@ const sectionTab = (page: Page, label: string) =>
   })
 
 /** The actions the Skills section draws, measured at 44 px on a phone. */
-const skillsActions = ['[data-action="find-importable"]', '[data-skill="tdd"] [data-skill-action="show"]', '[data-skill="tdd"] [data-skill-action="remove"]']
+const skillsActions = ['[data-action="find-importable"]', '[data-skill-open="tdd"]', '[data-skill-drawer="tdd"] [data-skill-action="remove"]']
 
 /** The Memory section's controls, measured at 44 px on a phone: the search field, the note field and its two actions. */
 const memoryActions = ['#memory-search', '#memory-text', '[data-memory-form] [data-choice="project"]', '[data-memory-form] [data-action="add"]']
@@ -584,12 +584,13 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
             yield* read(page, '[data-skill="tdd"]', 'installed')
             yield* shoot('skills-01-list')
 
-            // Show: `skills.get` returns the SKILL.md body, which the section draws as the instructions.
-            yield* clickSelector(page, '[data-skill="tdd"] [data-skill-action="show"]')
+            // The row opens the drawer: `skills.get` returns the SKILL.md body, which it draws as the instructions.
+            yield* clickSelector(page, '[data-skill-open="tdd"]')
             yield* attach(page, '[data-skill-detail="tdd"]')
             yield* read(page, '[data-skill-detail="tdd"]', 'Run the failing test first, then make it pass.')
             yield* shoot('skills-02-detail')
             if (phone(viewport)) yield* Effect.forEach(skillsActions, selector => seeTouchTarget(page, selector), { discard: true })
+            yield* clickSelector(page, '[data-skill-close="tdd"]')
 
             if (viewport.name === 'desktop') {
               // Import: the other harness's folder is `new`, the copy lands in <home>/skills and both rows read again.
@@ -598,11 +599,13 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
               yield* read(page, '[data-import="claude:imported"]', 'new')
               yield* shoot('skills-03-import')
               yield* clickSelector(page, '[data-import="claude:imported"] [data-import-action="import"]')
-              yield* read(page, '[data-skill="imported"]', 'installed')
+              // An imported skill's badge names the pack its import made (`import:claude`).
+              yield* read(page, '[data-skill="imported"] [data-origin="installed"]', 'import:claude')
               yield* read(page, '[data-import="claude:imported"]', 'installed')
 
-              // Remove: asks first, then the folder is gone from the list.
-              yield* clickSelector(page, '[data-skill="imported"] [data-skill-action="remove"]')
+              // Remove lives in the drawer: it asks first, then the folder is gone from the list.
+              yield* clickSelector(page, '[data-skill-open="imported"]')
+              yield* clickSelector(page, '[data-skill-drawer="imported"] [data-skill-action="remove"]')
               yield* attach(page, '#page-dialog')
               yield* read(page, '#page-dialog', 'Remove this skill?')
               yield* shoot('skills-04-confirm')

@@ -8,7 +8,7 @@ import scenes from '../ui/scenes.ts'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '@maocode/web-plugin/client'
-import { AskRemoveSkill, ImportSkill, LoadDetail, LoadImportable, LoadSkills, RemoveSkill, SkillsMessage, SkillsNoDeps } from '../src/ui/skills.ts'
+import { AskRemoveSkill, ImportSkill, LoadDetail, LoadImportable, LoadSkills, RemoveSkill, SkillsMessage, SkillsNoDeps, FocusDrawer } from '../src/ui/skills.ts'
 
 /**
  * The Skills section from its scenes (`plugins/skills/ui/scenes.ts`, plans/sandbox.md chunk A): the rows the island draws,
@@ -96,7 +96,7 @@ describe('the Skills section from its scenes', () => {
     )
   })
 
-  it.effect('the populated scene mounts the section, and Remove is a button on the installed rows alone', () =>
+  it.effect('the populated scene mounts the section as one line per skill, its source a badge and no action inline', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(skillsOn(kernelFor('skills-populated')), {})
       s.resolve(LoadSkills, loaded('skills-populated'))
@@ -106,35 +106,30 @@ describe('the Skills section from its scenes', () => {
         .toHaveText('installed')
         .expect(inRow('release-notes', Locator.attr('data-origin', 'project')))
         .toHaveText('project')
-        // Two installed rows offer Remove: the folder under the installation's skills is what `skills.remove` deletes.
+        // A pack's skill names its pack as its source.
+        .expect(inRow('unslop', Locator.attr('data-origin', 'installed')))
+        .toHaveText('ui-pack')
+        // Remove lives in the drawer, never on the row.
         .expect(Locator.attr('data-skill-action', 'remove'))
-        .toHaveCount(2)
-        .expect(inRow('conventional-commits', Locator.attr('data-skill-action', 'remove')))
-        .toHaveText('Remove')
-        .expect(inRow('unslop', Locator.attr('data-skill-action', 'remove')))
-        .toHaveText('Remove')
-        // The project skill is a file in the project, so its row offers Show alone.
-        .expect(inRow('release-notes', Locator.attr('data-skill-action', 'remove')))
-        .toBeAbsent()
-        .expect(inRow('release-notes', Locator.attr('data-skill-action', 'show')))
-        .toHaveText('Show')
+        .toHaveCount(0)
     }),
   )
 
-  it.effect('one row’s Show is the same read, mounted: its instructions reach the section, and Remove asks first', () =>
+  it.effect('one row opens the same read in its drawer: instructions there, and Remove asks first', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(skillsOn(kernelFor('skills-populated')), {})
       s.resolve(LoadSkills, loaded('skills-populated'))
-        .click(inRow('conventional-commits', Locator.attr('data-skill-action', 'show')))
+        .click(Locator.attr('data-skill-open', 'conventional-commits'))
         .expectExact(LoadDetail.make(getInput))
+        .expectMount(FocusDrawer({}))
         .resolve(LoadDetail, loadedDetail('skills-populated'))
-        .expect(Locator.attr('data-skill-detail', 'conventional-commits'))
+        .expect(Locator.attr('data-skill-drawer', 'conventional-commits'))
         .toExist()
         .expect(Locator.text('Conventional Commit titles', { exact: false }))
         .toExist()
-        // Remove deletes a folder, so the row's button asks the page dialog before it does, naming the skill.
-        .click(inRow('unslop', Locator.attr('data-skill-action', 'remove')))
-        .expectHas(AskRemoveSkill.make({ name: 'unslop' }))
+        // Remove deletes a folder, so the drawer's button asks the page dialog before it does, naming the skill.
+        .click(Locator.inside(Locator.attr('data-skill-drawer', 'conventional-commits'), Locator.attr('data-skill-action', 'remove')))
+        .expectHas(AskRemoveSkill.make({ name: 'conventional-commits' }))
         .resolve(AskRemoveSkill, SkillsMessage.Cancelled())
     }),
   )

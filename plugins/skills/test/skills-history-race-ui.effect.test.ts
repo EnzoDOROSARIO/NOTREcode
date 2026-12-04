@@ -4,7 +4,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { SkillDetail, SkillSummary } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import { LoadDetail, LoadSkills, SkillsMessage, SkillsNoDeps } from '../src/ui/skills.ts'
+import { LoadDetail, LoadSkills, SkillsMessage, SkillsNoDeps, FocusDrawer } from '../src/ui/skills.ts'
 
 /**
  * Settings › Skills reads one skill's instructions at a time (`skills.get`), and that answer can land after the person
@@ -37,8 +37,6 @@ const detail = (name: string): SkillDetail => ({
 })
 
 const loaded = (skills: ReadonlyArray<SkillSummary>) => SkillsMessage.Loaded({ skills: [...skills] })
-const button = (name: string) => HtmlLocator.role('button', { name })
-const inRow = (name: string, locator: Locator.Locator) => Locator.inside(Locator.attr('data-skill', name), locator)
 
 describe('Settings › Skills follows the skill the person asked for last', () => {
   it.effect('Back before the answer lands: its instructions and its failure never reach the section', () =>
@@ -93,13 +91,14 @@ describe('Settings › Skills follows the skill the person asked for last', () =
       at('')
       const s = yield* HtmlScene.make(SkillsNoDeps, {})
       s.resolve(LoadSkills, loaded([skill('alpha'), skill('beta')]))
-        .click(inRow('alpha', button('Show')))
+        .click(Locator.attr('data-skill-open', 'alpha'))
         .expectExact(LoadDetail.make({ name: 'alpha' }))
+        .expectMount(FocusDrawer({}))
         .resolve(LoadDetail, SkillsMessage.LoadedDetail({ detail: detail('alpha') }))
         .expect(Locator.text('Write the alpha notes first.'))
         .toExist()
         // The next Show names the row it reads and drops the instructions it replaces: no stale instructions while it waits.
-        .click(inRow('beta', button('Show')))
+        .click(Locator.attr('data-skill-open', 'beta'))
         .expectHas(LoadDetail.make({ name: 'beta' }))
         .expect(Locator.attr('data-skill-loading', 'beta'))
         .toExist()
@@ -120,8 +119,9 @@ describe('Settings › Skills follows the skill the person asked for last', () =
       at('')
       const s = yield* HtmlScene.make(SkillsNoDeps, {})
       s.resolve(LoadSkills, loaded([skill('alpha')]))
-        .click(inRow('alpha', button('Show')))
+        .click(Locator.attr('data-skill-open', 'alpha'))
         .expectExact(LoadDetail.make({ name: 'alpha' }))
+        .expectMount(FocusDrawer({}))
         .keepPending(LoadDetail)
       // Back: the address bar names no skill, and the section's popstate subscription is what tells it.
       at('')
