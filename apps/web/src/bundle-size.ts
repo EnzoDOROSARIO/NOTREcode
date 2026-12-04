@@ -463,8 +463,16 @@ import { type BuiltChunk, buildWeb } from './build.ts'
  * frame carries; the button row, its decode and the platform's words are what grew.
  *
  * With R13-I below R13-L, the two together: initial 361 703 B gz measured on this Mac (budget 361 900).
+ *
+ * Entry 57 850 → 58 000 and initial 361 900 → 362 100 for R13-N (owner polish, 2026-12-04): main (R13-I and R13-L)
+ * 57 735 / 361 703 B gz, with R13-N 57 922 / 361 902, measured with `node apps/web/src/bundle-size.ts` on this Mac (Node
+ * 24). Per revision on an earlier main: the last thread tab remembered per device +91, the toolkit's narrow rows +21, the
+ * phone switcher +10, the composer before the timeline and the folded first-run card +29, the rest ±3. The lander reads
+ * about 50 (entry) and 100 (initial) more. Tried first: one device-storage command shared with the rail offers (no
+ * change in gz), a `toSorted` switcher order (+11); each is the shell's or the thread panel's first frame, so none loads
+ * lazily.
  */
-export const webBudgets = { entryGzipBytes: 57_850, initialGzipBytes: 361_900 } as const
+export const webBudgets = { entryGzipBytes: 58_000, initialGzipBytes: 362_100 } as const
 
 /** The gzip size a server sends, with the platform's `CompressionStream` (browsers and Node alike). */
 const gzipBytes = (text: string) =>

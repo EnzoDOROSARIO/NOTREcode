@@ -126,7 +126,14 @@ const pureCalls = [
  * 30 203 B on Linux by the +48 B above. The view is the first frame, so it cannot load lazily; a bare `section` was tried
  * first (no class, no attribute). The budget is the Linux estimate plus ~0.15 %.
  */
-export const layoutBudgets = { eagerGzipBytes: 30_250 } as const
+/*
+ * 2026-12-04: a crowded phone switcher shows whole tabs only (R13-N item 3): the strip wraps a tab that does not fit
+ * out of view, is drawn from the shown panel round (CSS order, so the document and the focus never move) and leaves one
+ * icon tab of room: 30 155 → 30 206 B (+51 B) on top of R13-L on this Mac (Node 24, bundle-budget test), so about
+ * 30 254 B on Linux by the +48 B measured there. The switcher is the phone's first frame, so it cannot load lazily; tried first, a reordered
+ * list measured about the same and moved the focused node on a close. The budget is the Linux estimate plus ~0.15 %.
+ */
+export const layoutBudgets = { eagerGzipBytes: 30_300 } as const
 
 const gzipBytes = (text: string) =>
   Effect.promise(() => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()).pipe(
