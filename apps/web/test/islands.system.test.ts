@@ -195,8 +195,8 @@ describe('web: plugin islands', () => {
             })
             yield* pressKey(page, `${modKey}+k`)
             yield* fill(page, '#palette-input', 'Open Processes')
-            // The plugin's own row, named by its contribution metadata (chunk B also lists a generic panel row).
-            const row = page.locator('#palette-list [role="option"][data-value="action:island.processes"]')
+            // The plugin's own panel kind, listed by the generic opener since 5a86f6aee dropped the curated `island.processes` row.
+            const row = page.locator('#palette-list [role="option"][data-value="action:panel.open:processes"]')
             yield* Effect.promise(() => row.waitFor({ timeout: 15_000 }))
             assert.isEmpty(islandRequests, 'the palette must not fetch the component')
             yield* Effect.promise(() => row.click())
@@ -208,9 +208,9 @@ describe('web: plugin islands', () => {
               yield* read(page, '[role="alert"]', 'No plugin provides "processes" panels any more')
               yield* pressKey(page, `${modKey}+k`)
               yield* fill(page, '#palette-input', 'Open Processes')
-              // A panel-kind row (chunk B) may still offer the kind; this plugin's own row must be gone.
+              // The plugin's kind left the registry with it, so its row is gone.
               yield* Effect.promise(() =>
-                page.locator('#palette-list [role="option"][data-value="action:island.processes"]').waitFor({ state: 'detached', timeout: 15_000 }),
+                page.locator('#palette-list [role="option"][data-value="action:panel.open:processes"]').waitFor({ state: 'detached', timeout: 15_000 }),
               )
             }
           }
