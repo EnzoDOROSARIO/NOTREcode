@@ -102,6 +102,7 @@
     "@maocode/web-auth",
     "@maocode/web-tools",
     "@maocode/webmcp",
+    "@maocode/whiteboard",
     "@maocode/workflows",
     "@maocode/workspace-jj"
   ],
@@ -160,6 +161,7 @@
           "task-collab": {},
           "skills": {},
           "prompt-stash": {},
+          "whiteboard": {},
           "launcher": {},
           "web-tools": {},
           "artifacts": {},

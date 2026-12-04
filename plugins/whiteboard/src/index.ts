@@ -1,0 +1,21 @@
+export {
+  Board,
+  BoardDeleted,
+  BoardExportUnavailable,
+  BoardInputInvalid,
+  BoardNotFound,
+  BoardStorageFailure,
+  BoardSummary,
+  Scene,
+  Shape,
+  StaleBoardRevision,
+  whiteboardCreate,
+  whiteboardDraw,
+  whiteboardExport,
+  whiteboardList,
+  whiteboardRead,
+  whiteboardRemove,
+  whiteboardRestore,
+  whiteboardUpdate,
+} from './contracts.ts'
+export { whiteboardPlugin, WhiteboardOptions } from './plugin.ts'

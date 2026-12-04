@@ -23,6 +23,13 @@ const PromptStashConfig = Schema.Struct({
   }),
 })
 
+/** Mirrors `WhiteboardOptions` in `@maocode/whiteboard`, so reading the built-in list never loads the plugin. */
+const WhiteboardConfig = Schema.Struct({
+  maxSceneBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 64 * 1024, maximum: 64 * 1024 * 1024 }))).annotate({
+    description: 'Largest serialized scene (elements, images, background) one board stores, in bytes. Default 921 600 (900 KiB).',
+  }),
+})
+
 /**
  * Content packs install besides plugins: skills (`skills.*`, on by default; nothing is read until a call) and the
  * prompt library (`prompts.*`, off by default: its setup migrates a SQLite table, so a pack with prompts enables it).
@@ -73,6 +80,15 @@ const contentBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     config: PromptStashConfig,
     manifest: { area: 'general', name: 'Prompt library', capabilities: { operations: ['prompts.*'] } },
     load: async config => [(await loadPlugin('@maocode/prompt-stash')).promptStashPlugin(config)],
+  }),
+  // Off by default: its eight verbs join every agent's tool list once it is on.
+  builtin({
+    id: 'whiteboard',
+    description: 'Excalidraw whiteboards per thread and project: agents draw shapes, text and arrows, read boards back and export PNG/SVG (whiteboard.*).',
+    enabledByDefault: false,
+    config: WhiteboardConfig,
+    manifest: { area: 'general', name: 'Whiteboard', capabilities: { operations: ['whiteboard.*'] } },
+    load: async config => [(await loadPlugin('@maocode/whiteboard')).whiteboardPlugin(config)],
   }),
 ]
 

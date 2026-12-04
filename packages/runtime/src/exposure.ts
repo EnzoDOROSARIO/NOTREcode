@@ -220,6 +220,15 @@ export const clientOperations: ReadonlyArray<string> = [
   // The thread's shared composer draft and its carets: opening it creates it once, and a cursor is bus-only, never stored.
   'drafts.open',
   'drafts.cursor',
+  // Whiteboards (whiteboard built-in, off by default): the panel lists, opens, draws and autosaves boards; moving one to
+  // Recently deleted stays @admin.
+  'whiteboard.list',
+  'whiteboard.read',
+  'whiteboard.create',
+  'whiteboard.update',
+  'whiteboard.draw',
+  'whiteboard.export',
+  'whiteboard.restore',
   // Spaces (spaces built-in, opt-in): the tree and its pages, edited live by people and agents. Deleting a space or a
   // page removes its draft and its media, so those two stay @admin; `spaces.scopeOf` is the members guard seam and is in
   // no group at all. A guest reaches none of them: a space is not part of a guest's invitation (v1).
@@ -595,6 +604,8 @@ export const adminOperations: ReadonlyArray<string> = [
   // like every destructive family; the page and space reads and edits stay @default.
   'spaces.remove',
   'spaces.page.remove',
+  // A whiteboard moved to Recently deleted (its scene is kept; `whiteboard.restore` is @default).
+  'whiteboard.remove',
   // Participant profiles: `setFor` edits another identity's name, color or avatar, and `list` names every participant
   // this installation stores, including what peers announced (rule 11). `announce` is in no group: only the
   // federation allowlist reaches it.

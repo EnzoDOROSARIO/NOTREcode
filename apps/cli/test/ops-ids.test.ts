@@ -441,6 +441,14 @@ watchtower.scan
 watchtower.sources
 webmcp.page
 webmcp.tab
+whiteboard.create
+whiteboard.draw
+whiteboard.export
+whiteboard.list
+whiteboard.read
+whiteboard.remove
+whiteboard.restore
+whiteboard.update
 workspace.root
 workspaces.create
 workspaces.diff

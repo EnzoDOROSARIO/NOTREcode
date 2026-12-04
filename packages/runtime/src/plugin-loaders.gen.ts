@@ -79,6 +79,7 @@ type PluginModules = {
   '@maocode/web-app': typeof import('@maocode/web-app')
   '@maocode/web-auth': typeof import('@maocode/web-auth')
   '@maocode/web-tools': typeof import('@maocode/web-tools')
+  '@maocode/whiteboard': typeof import('@maocode/whiteboard')
   '@maocode/workflows': typeof import('@maocode/workflows')
 }
 
@@ -162,6 +163,7 @@ export const pluginLoaders: PluginLoaders = {
   '@maocode/web-app': () => import('@maocode/web-app'),
   '@maocode/web-auth': () => import('@maocode/web-auth'),
   '@maocode/web-tools': () => import('@maocode/web-tools'),
+  '@maocode/whiteboard': () => import('@maocode/whiteboard'),
   '@maocode/workflows': () => import('@maocode/workflows'),
 }
 

@@ -129,5 +129,9 @@ webmcp.origins                     (plugin default)       default
   matches any port). Replaces the defaults: loopback, and the origins this
   installation serves (server.host:server.port, a wildcard bind’s LAN addresses,
   federation.publicUrl). Add a hosted or foreign origin here.
-37 settings found
+whiteboard.enabled                 false                  default
+  Load the whiteboard plugin. Excalidraw whiteboards per thread and project:
+  agents draw shapes, text and arrows, read boards back and export PNG/SVG
+  (whiteboard.*).
+38 settings found
 

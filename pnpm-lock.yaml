@@ -587,6 +587,9 @@ importers:
       '@maocode/webmcp':
         specifier: workspace:*
         version: link:../../plugins/webmcp
+      '@maocode/whiteboard':
+        specifier: workspace:*
+        version: link:../../plugins/whiteboard
       '@maocode/workspace-jj':
         specifier: workspace:*
         version: link:../../plugins/workspace-jj
@@ -1932,6 +1935,9 @@ importers:
       '@maocode/webmcp':
         specifier: workspace:*
         version: link:../../plugins/webmcp
+      '@maocode/whiteboard':
+        specifier: workspace:*
+        version: link:../../plugins/whiteboard
       '@maocode/workflows':
         specifier: workspace:*
         version: link:../../plugins/workflows
@@ -7549,6 +7555,31 @@ importers:
       '@maocode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
+
+  plugins/whiteboard:
+    dependencies:
+      '@maocode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@maocode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@maocode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+      sharp:
+        specifier: 0.35.5
+        version: 0.35.5(@types/node@24.19.2)
+    devDependencies:
+      '@maocode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
+      '@maocode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../storage-sqlite
 
   plugins/workflows:
     dependencies:

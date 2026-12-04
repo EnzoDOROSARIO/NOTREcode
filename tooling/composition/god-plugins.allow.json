@@ -359,6 +359,12 @@
       "verdict": "keep",
       "concerns": ["memory notes", "their settings view"],
       "reason": "The Memory settings view moved in from apps/web (round 12, B1): it searches and edits the same notes the operations store; the view is not a separate concern."
+    },
+    {
+      "plugin": "plugins/whiteboard",
+      "verdict": "keep",
+      "concerns": ["boards"],
+      "reason": "Eight verbs over one stored Excalidraw scene per board (create, read, draw, update, export, list, remove, restore): one document and one store, so the operation count is the verb set of a single concern, not several."
     }
   ]
 }

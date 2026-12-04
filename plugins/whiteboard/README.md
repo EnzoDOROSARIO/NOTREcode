@@ -1,0 +1,54 @@
+# @maocode/whiteboard
+
+[Excalidraw](https://github.com/excalidraw/excalidraw) whiteboards stored per thread and project, with the same verbs
+for agents, the CLI, MCP and the web panel. Off by default (`mao plugins enable whiteboard`): once on, its eight
+operations join every agent's tool list.
+
+## Provenance
+
+Ported from `@dshfiles/whiteboard` 0.1.0 (MIT, [astahmer/dshfiles](https://github.com/astahmer/dshfiles),
+`plugins/@dshfiles/whiteboard`): the scene shape and limits (`src/model.ts`), the verbs (`src/api.ts`), the recovery
+messages (`src/errors.ts`), the revision-checked SQLite store with soft delete (`src/store.ts`, `src/migrations.ts`) and
+`sceneTexts`. Excalidraw itself is MIT; dshfiles chose it over tldraw because the tldraw SDK needs a licence key in
+production.
+
+## Operations
+
+| Operation            | Kind     | What it does                                                                                  |
+| -------------------- | -------- | --------------------------------------------------------------------------------------------- |
+| `whiteboard.list`    | query    | Boards in the caller's thread and project (or the `project`/`thread` named), `includeDeleted` |
+| `whiteboard.read`    | query    | One board's summary, scene JSON and the text of every text element                            |
+| `whiteboard.create`  | mutation | A board in the caller's (or named) thread and project, optionally with first `shapes`         |
+| `whiteboard.update`  | mutation | Rename, or replace elements / appState / files at `expectedRevision`                          |
+| `whiteboard.draw`    | mutation | Add boxes, text, arrows and lines (bound to shapes by id) without Excalidraw JSON             |
+| `whiteboard.export`  | query    | SVG text or base64 PNG (`scale` 1–4), rendered on the server                                  |
+| `whiteboard.remove`  | mutation | Move to Recently deleted; `confirm: true`                                                     |
+| `whiteboard.restore` | mutation | Bring a deleted board back with its scene                                                     |
+
+Configuration: `plugins.builtin.whiteboard.config.maxSceneBytes` (default 900 KiB, upstream's limit), read when the
+plugin loads.
+
+## Deltas from upstream
+
+1. **Scope.** A board has a `project`, a `thread`, or both (upstream: one project root path). Without filters a caller
+   in a thread lists that thread's boards and its project's project-wide boards.
+2. **Drawing on the server.** Upstream queued Mermaid or Excalidraw skeletons and let the browser editor convert them the
+   next time the board opened, so a board an agent drew stayed `pending` until a person looked. Here `whiteboard.draw`
+   writes finished Excalidraw elements (container-bound labels, arrow bindings both ways, edge-clipped endpoints); text
+   width is estimated (0.55 em per glyph) and the editor re-measures on open.
+3. **Export.** New: `whiteboard.export` draws the scene as SVG with clean strokes (not rough.js) and rasterizes it with
+   `sharp` (libvips + librsvg, loaded on the first PNG export). Where sharp does not install, PNG fails with a hint to
+   export SVG.
+4. **One `update` instead of `write` + `rename`**, and ids, revisions and timestamps are owned by the store.
+
+## Not migrated
+
+1. Mermaid conversion (`@excalidraw/mermaid-to-excalidraw` needs the browser DOM): agents draw with shapes.
+2. `xstate-diagram` (`machineToMermaid`): maocode's machines are XState v6; port it when a caller needs it.
+3. The project-preference page and its "Recently deleted" view: the web panel lists boards; deleted ones come back with
+   `whiteboard.restore`.
+
+## Tests
+
+`pnpm exec vitest run plugins/whiteboard/test/whiteboard.test.ts`: scope and listing, stale revision, drawing and
+bindings, unknown and duplicate ids, SVG/PNG export, soft delete and restore, size limit, restart, tool schemas.

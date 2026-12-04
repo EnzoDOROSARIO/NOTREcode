@@ -1,0 +1,63 @@
+{
+  "plugin": "whiteboard",
+  "features": [
+    {
+      "id": "boards",
+      "title": "Excalidraw boards per thread and project",
+      "summary": "whiteboard.create stores a board in the caller's thread and project (or the ones it names); whiteboard.list shows a thread its own boards and its project's shared ones; whiteboard.update renames or replaces the scene at the revision the caller read, so a stale write is refused; whiteboard.remove moves a board to Recently deleted and whiteboard.restore brings it back with its scene.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["whiteboard.create", "whiteboard.list", "whiteboard.read", "whiteboard.update", "whiteboard.remove", "whiteboard.restore"],
+      "settings": ["whiteboard.maxSceneBytes"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/whiteboard/test/whiteboard.test.ts",
+          "test": "stores boards per thread and project, lists the caller scope, and refuses a stale write"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/whiteboard/test/whiteboard.test.ts",
+          "test": "soft-deletes and restores with the scene intact, and refuses edits while deleted"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/whiteboard/test/whiteboard.test.ts",
+          "test": "refuses a scene over the configured size and keeps the stored one"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/whiteboard/test/whiteboard.test.ts",
+          "test": "keeps boards across a restart"
+        }
+      ]
+    },
+    {
+      "id": "drawing",
+      "title": "Agents draw shapes, text and arrows without Excalidraw JSON",
+      "summary": "whiteboard.draw adds rectangles, ellipses, diamonds (with labels), text, and arrows or lines bound to shapes by id, laid out left to right when no position is given; the result is ordinary Excalidraw elements, so the board is complete before anyone opens it and arrows follow their shapes in the editor.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["whiteboard.draw", "whiteboard.read"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/whiteboard/test/whiteboard.test.ts",
+          "test": "draws boxes, labels and bound arrows as Excalidraw elements an agent can read back"
+        }
+      ]
+    },
+    {
+      "id": "export",
+      "title": "PNG and SVG export on the server",
+      "summary": "whiteboard.export renders a board as SVG text or base64 PNG (scale 1-4) without a browser, so an agent can attach a diagram to a review or a pull request.",
+      "surfaces": ["agent", "mcp"],
+      "operations": ["whiteboard.export"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/whiteboard/test/whiteboard.test.ts",
+          "test": "exports SVG and PNG on the server"
+        }
+      ]
+    }
+  ]
+}

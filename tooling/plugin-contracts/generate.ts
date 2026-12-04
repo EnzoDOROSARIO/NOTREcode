@@ -88,6 +88,7 @@ export const contractModules: ReadonlyArray<ContractModule> = [
   { package: '@maocode/reviews', subpath: 'contracts', array: 'envelopeOperations' },
   { package: '@maocode/skills', subpath: 'contracts' },
   { package: '@maocode/prompt-stash', subpath: 'contracts' },
+  { package: '@maocode/whiteboard', subpath: 'contracts', array: 'whiteboardOperations' },
   { package: '@maocode/ai-accounts', subpath: 'provision-contracts', array: 'provisionOperations' },
   { package: '@maocode/ai-accounts', subpath: 'panel-contracts', array: 'accountPanelOperations' },
   // The account commands `mao --help` offers and `plugins/mcp/src/harness-exposures.ts` exposes as tools, named one by one:
