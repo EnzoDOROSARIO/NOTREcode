@@ -112,10 +112,13 @@ describe('Pull request panel', () => {
           })
 
           for (const viewport of viewports) {
-            // A link carries the thread: the panel's own URL parameter is what tells it which workspace to show.
-            const page = yield* openAt(viewport, `/?p.pull-request.threadId=${encodeURIComponent(thread)}`)
+            // A link carries the thread: the panel's own URL parameter is what tells it which workspace to show. The link
+            // also focuses that thread, because the palette lists a one-thread kind only while a thread is focused
+            // (8249cfef6: Pull request declares `params: ['threadId']`, filled from the focused thread).
+            const page = yield* openAt(viewport, `/?thread=${encodeURIComponent(thread)}&p.pull-request.threadId=${encodeURIComponent(thread)}`)
             // The connection chip is drawn on a wide screen and reported only to a reader on a phone.
             yield* seeAttached(page, '#connection[data-status="connected"]')
+            yield* seeAttached(page, `[data-thread-panel="${thread}"]`)
             yield* openPullRequest(page)
             yield* seeVisible(page, `[data-pull-request-thread="${thread}"]`, 60_000)
 
