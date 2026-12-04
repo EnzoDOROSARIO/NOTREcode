@@ -246,9 +246,16 @@ const minuteLabel = (minutes: number) => {
 
 const dayLabel = (days: number) => (Math.round(days * 10) / 10).toString()
 
-/** How many runs today the remaining credits can pay for: the budget rule's whole number. */
-export const allowedRunsToday = (input: { readonly creditsLeft: number; readonly daysLeftInPeriod: number; readonly creditsPerRun: number }) =>
-  Math.floor(input.creditsLeft / Math.max(input.daysLeftInPeriod, 1) / Math.max(input.creditsPerRun, 1))
+/**
+ * How many runs today the remaining credits can pay for: the budget rule's whole number, but never zero while one run is
+ * still affordable. The owner's rule (2026-12-02): one checked main a day beats none; a floor of 0 stopped CircleCI for
+ * good once the daily share fell under one run's cost.
+ */
+export const allowedRunsToday = (input: { readonly creditsLeft: number; readonly daysLeftInPeriod: number; readonly creditsPerRun: number }) => {
+  const perRun = Math.max(input.creditsPerRun, 1)
+  const share = Math.floor(input.creditsLeft / Math.max(input.daysLeftInPeriod, 1) / perRun)
+  return input.creditsLeft >= perRun ? Math.max(share, 1) : 0
+}
 
 /** The first day of `now`'s UTC month: the Free plan's credits reset there, so this is the month's billing period start. */
 export const periodStartOf = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))

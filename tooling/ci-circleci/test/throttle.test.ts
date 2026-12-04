@@ -94,7 +94,7 @@ describe('the throttle policy', () => {
   })
 
   it('spends the day against the budget, never the month', () => {
-    const spent = decide(input({ creditsLeft: 1_000, daysLeftInPeriod: 10, runsToday: 0 }))
+    const spent = decide(input({ creditsLeft: 200, daysLeftInPeriod: 10, runsToday: 0 }))
     assert.isFalse(spent.trigger)
     assert.include(spent.reason, 'budget')
     assert.include(spent.reason, 'allows 0 run(s) today')
@@ -110,6 +110,8 @@ describe('the throttle policy', () => {
     assert.strictEqual(allowedRunsToday({ creditsLeft: 24_000, daysLeftInPeriod: 12, creditsPerRun: 250 }), 8)
     assert.strictEqual(allowedRunsToday({ creditsLeft: 0, daysLeftInPeriod: 12, creditsPerRun: 250 }), 0)
     assert.strictEqual(allowedRunsToday({ creditsLeft: 250, daysLeftInPeriod: 0, creditsPerRun: 250 }), 1)
+    assert.strictEqual(allowedRunsToday({ creditsLeft: 17_109, daysLeftInPeriod: 28, creditsPerRun: 647 }), 1, 'a share under one run still allows one')
+    assert.strictEqual(allowedRunsToday({ creditsLeft: 600, daysLeftInPeriod: 28, creditsPerRun: 647 }), 0, 'no run once one is unaffordable')
   })
 })
 
