@@ -251,6 +251,10 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'linear-gradient(to bottom, var(--mao-color-fg) calc(100% - 3lh), transparent)',
     count: 1,
   },
+  // `web.fontSize`: the thread panel sets the conversation's size per installation (13–18 px) on a custom property, and
+  // a token would resolve it at the root instead of at the panel that sets it.
+  { file: 'src/web/views/timeline-component.ts', recipe: 'styles.timeline', property: 'fontSize', value: 'var(--mao-conversation-text, 14px)', count: 1 },
+  { file: 'src/web/views/composer-component.ts', recipe: 'styles.input', property: 'fontSize', value: 'var(--mao-conversation-text, 14px)', count: 1 },
   // The notch and the home bar: no token can read the device's insets, and a sheet is where they bite.
   {
     file: 'src/web/shell/settings-dialog.ts',

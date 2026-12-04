@@ -25,6 +25,17 @@ const send = (model: ThreadViewModel, message: ThreadViewMessage) => ThreadViewP
 
 const received = (event: MessagesEvent) => Schema.decodeUnknownSync(ThreadViewMessage)({ _tag: 'ReceivedMessages', event })
 
+describe('thread view preferences', () => {
+  it('follows `web.fontSize` within 13–18 px and keeps 14 for anything else', () => {
+    const sized = (fontSize: Schema.Json | undefined) => ThreadViewPart.preferencesOf({ toolCalls: undefined, busyEnter: undefined, fontSize }).fontSize
+    assert.deepStrictEqual([13, 16, 18].map(sized), [13, 16, 18])
+    assert.deepStrictEqual([undefined, 12, 19, 15.5, '16', null].map(sized), [14, 14, 14, 14, 14, 14])
+    const model = ThreadViewPart.init().model
+    assert.strictEqual(model.fontSize, 14, 'the default before the setting is read')
+    assert.strictEqual(send(model, ThreadViewPart.preferencesOf({ toolCalls: 'open', busyEnter: 'steer', fontSize: 17 })).model.fontSize, 17)
+  })
+})
+
 describe('thread view messages', () => {
   it('a resumed snapshot merges by id instead of replacing the messages already shown', () => {
     const model = { ...threadViewInitial('t1', 'Fix login'), messages: [message(1), message(2)] }

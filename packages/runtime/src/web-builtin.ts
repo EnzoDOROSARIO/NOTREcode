@@ -18,6 +18,12 @@ const WebConfig = Schema.Struct({
       default: { mode: 'system', name: 'default' },
     }),
   ),
+  fontSize: Schema.optionalKey(
+    Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 13, maximum: 18 }))).annotate({
+      description: "The conversation's text size in pixels: the thread's messages and the composer. Every open page follows a change.",
+      default: 14,
+    }),
+  ),
   toolCalls: Schema.optionalKey(
     Schema.Literals(['folded', 'open']).annotate({
       description: 'How a finished turn\'s work draws in the thread: folded under one "Worked for" line, or open. Every open page follows a change.',

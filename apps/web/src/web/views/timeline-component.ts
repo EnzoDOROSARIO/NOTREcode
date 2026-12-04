@@ -196,7 +196,8 @@ const glyphs = {
 }
 
 const styles = {
-  timeline: css.class({ display: 'flex', flexDirection: 'column', gap: 2 }),
+  // `web.fontSize`, set on the thread panel: prose and code follow it, the meta lines keep their own fixed sizes.
+  timeline: css.class({ display: 'flex', flexDirection: 'column', gap: 2, $raw: { fontSize: 'var(--mao-conversation-text, 14px)' } }),
   author: css.class({ margin: 0, marginBottom: 0.25, color: 'fg-muted', fontSize: 'xs', fontWeight: 'medium' }),
   turnUser: css.class({ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', alignSelf: 'flex-end', maxWidth: 'min(85%, 600px)' }),
   bubble: css.class({

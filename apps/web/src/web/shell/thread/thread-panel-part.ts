@@ -680,6 +680,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
     .class(styles.panel)
     .attr('data-thread-panel', model.threadView.threadId)
     .attr('data-thread-empty', model.threadView.threadId === '' ? 'true' : 'false')
+    .style({ '--mao-conversation-text': `${model.threadView.fontSize}px` })
     .children(
       headerView(h, model, inputs),
       inputs.region(ThreadRegions.rail, { 'core:rail': () => railView(h, model, inputs) }),

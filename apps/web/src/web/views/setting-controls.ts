@@ -27,6 +27,8 @@ interface FieldContext<Msg> {
   readonly key: string
   /** The whole value the form shows: the last edit until it is read back, else the effective value. */
   readonly root: Schema.Json
+  /** A number's unit (`px`), drawn inside its field's end and read with the field. */
+  readonly unit?: string | undefined
   readonly invalid: boolean
   readonly h: Html.H<Msg>
   readonly idOf: (path: ReadonlyArray<string>) => string
@@ -99,14 +101,22 @@ const control = <Msg>(context: FieldContext<Msg>, shape: Shape, path: ReadonlyAr
     }
     case 'number': {
       const range = boundsText(shape)
+      const unitId = `${context.idOf(path)}-unit`
+      const field = textField(context, path, value === null ? '' : display(value), label)
+        .attr('type', 'number')
+        .class(context.unit === undefined ? styles.number : styles.numberWithUnit)
+        .attr('inputmode', shape.integer ? 'numeric' : 'decimal')
+        .attr('min', shape.minimum === undefined ? undefined : String(shape.minimum))
+        .attr('max', shape.maximum === undefined ? undefined : String(shape.maximum))
+        .attr('step', shape.integer ? '1' : 'any')
+        .attr('aria-describedby', context.unit === undefined ? undefined : unitId)
       return h.div.class(styles.numberRow).children(
-        textField(context, path, value === null ? '' : display(value), label)
-          .attr('type', 'number')
-          .class(styles.number)
-          .attr('inputmode', shape.integer ? 'numeric' : 'decimal')
-          .attr('min', shape.minimum === undefined ? undefined : String(shape.minimum))
-          .attr('max', shape.maximum === undefined ? undefined : String(shape.maximum))
-          .attr('step', shape.integer ? '1' : 'any'),
+        // DSH's UnitInput: the unit a muted suffix inside the field, which a screen reader hears with it.
+        context.unit === undefined
+          ? field
+          : h.span
+              .class(styles.unitBox)
+              .children(field, h.span.attr('id', unitId).class(styles.unit).attr('data-setting-unit', context.key).children(context.unit)),
         range === '' ? [] : h.span.class(styles.hint).attr('data-setting-bounds', context.key).children(range),
       )
     }
@@ -293,6 +303,7 @@ export const shapeControl = <Msg>(options: {
   readonly path?: ReadonlyArray<string>
   readonly key: string
   readonly label: string
+  readonly unit?: string | undefined
   readonly invalid: boolean
   readonly optional?: boolean
   readonly idOf: (path: ReadonlyArray<string>) => string
@@ -304,6 +315,7 @@ export const shapeControl = <Msg>(options: {
       h: options.h,
       key: options.key,
       root: options.root,
+      unit: options.unit,
       invalid: options.invalid,
       idOf: options.idOf,
       draftOf: options.draftOf,

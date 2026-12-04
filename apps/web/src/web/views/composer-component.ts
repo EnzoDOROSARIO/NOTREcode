@@ -83,8 +83,11 @@ const styles = {
     outline: 'none',
     backgroundColor: 'transparent',
     color: 'inherit',
-    font: 'inherit',
+    fontFamily: 'inherit',
+    fontWeight: 'inherit',
     lineHeight: 'tight',
+    // `web.fontSize`, set on the thread panel: the draft reads at the size of the conversation it joins.
+    $raw: { fontSize: 'var(--mao-conversation-text, 14px)' },
     whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
     cursor: 'text',

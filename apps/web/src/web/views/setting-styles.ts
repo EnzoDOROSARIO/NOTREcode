@@ -48,6 +48,17 @@ export const styles = {
   }),
   secretInput: css.class(fieldBase, { borderTopLeftRadius: 0, borderBottomLeftRadius: 0, fontFamily: 'mono', fontSize: 'sm' }),
   numberRow: css.class({ display: 'flex', alignItems: 'center', gap: 1 }),
+  // DSH's UnitInput: the field leaves room at its end for the unit drawn over it.
+  unitBox: css.class({ position: 'relative', display: 'inline-flex', flex: 'none', alignItems: 'center' }),
+  numberWithUnit: css.class(fieldBase, {
+    width: '96px',
+    paddingRight: 4,
+    fontVariantNumeric: 'tabular-nums',
+    // The spin arrows would sit on the unit: the arrow keys still step the value.
+    appearance: 'textfield',
+    '&::-webkit-inner-spin-button, &::-webkit-outer-spin-button': { appearance: 'none', margin: 0 },
+  }),
+  unit: css.class({ position: 'absolute', right: '8px', color: 'fg-muted', fontSize: 'sm', pointerEvents: 'none' }),
   // A select's host: the field's width, the SelectField inside it as wide.
   select: css.class({ display: 'flex', minWidth: 0 }),
   hint: css.class({ color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),

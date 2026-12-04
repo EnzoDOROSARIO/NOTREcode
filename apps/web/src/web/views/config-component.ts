@@ -318,6 +318,20 @@ const styles = {
   control: css.class({ display: 'flex', alignItems: 'flex-start', gap: 1, minWidth: 0, '& > :first-child': { flex: '1 1 auto', minWidth: 0 } }),
   json: css.class(fieldBase, { minHeight: '64px', maxHeight: '160px', overflowY: 'auto', fontFamily: 'mono', fontSize: 'sm', overflowWrap: 'anywhere' }),
   deprecated: css.class({ color: 'warning-ink', fontSize: 'xs' }),
+  // A font-size row's sample: a card of conversation text across the row, at the size being typed.
+  preview: css.class({
+    gridColumn: '1 / -1',
+    margin: 0,
+    paddingBlock: 1,
+    paddingInline: 1.5,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+    backgroundColor: 'bg-raised',
+    color: 'fg',
+    lineHeight: 'base',
+  }),
   portable: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   changes: css.class({ margin: 0, paddingLeft: 3, fontFamily: 'mono', fontSize: 'xs' }),
   // DSH's General: a topic heading over its rows, the rows always shown.
@@ -387,7 +401,10 @@ const styles = {
  * Settings › General as DSH's General draws it: the web UI's own settings under topic headings, always open, each with
  * a name a person reads. A `web.*` setting no topic names lands under More, so a new one is never dropped.
  */
-const generalTopics: ReadonlyArray<{ readonly title: string; readonly keys: ReadonlyArray<{ readonly key: string; readonly label: string }> }> = [
+const generalTopics: ReadonlyArray<{
+  readonly title: string
+  readonly keys: ReadonlyArray<{ readonly key: string; readonly label: string; readonly unit?: string; readonly preview?: 'font-size' }>
+}> = [
   {
     title: 'Basics',
     keys: [
@@ -395,7 +412,13 @@ const generalTopics: ReadonlyArray<{ readonly title: string; readonly keys: Read
       { key: 'web.busyEnter', label: 'Enter while a turn runs' },
     ],
   },
-  { title: 'Appearance', keys: [{ key: 'web.theme', label: 'Appearance' }] },
+  {
+    title: 'Appearance',
+    keys: [
+      { key: 'web.theme', label: 'Appearance' },
+      { key: 'web.fontSize', label: 'Font size', unit: 'px', preview: 'font-size' },
+    ],
+  },
   { title: 'Transcript', keys: [{ key: 'web.toolCalls', label: 'Finished turns' }] },
   {
     title: 'Layout',
@@ -462,8 +485,26 @@ const deprecationText = (deprecation: { readonly since: string; readonly removeA
 
 const ConfigDef = Html.component({ name: 'Config', props: ConfigProps, model: ConfigModel, message: ConfigMessage })
 
-const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, setting: EffectiveSetting, label?: string) => {
+/** A General row's extras: the name a person reads, a number's unit, and a sample of text the value sizes. */
+interface RowOptions {
+  readonly label?: string
+  readonly unit?: string
+  readonly preview?: 'font-size'
+}
+
+/** The size a font-size preview draws: the number being typed while it is one the setting takes, else the value. */
+const previewSize = (root: Schema.Json, draft: string | undefined, shape: Shape): number => {
+  const typed = draft === undefined ? Number.NaN : Number(draft)
+  const inRange = (value: number) =>
+    Number.isInteger(value) &&
+    (shape.kind !== 'number' || ((shape.minimum === undefined || value >= shape.minimum) && (shape.maximum === undefined || value <= shape.maximum)))
+  if (inRange(typed)) return typed
+  return typeof root === 'number' ? root : 14
+}
+
+const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, setting: EffectiveSetting, options: RowOptions = {}) => {
   const shape = shapeFor(info)
+  const label = options.label
   return h.li
     .key(info.key)
     .class(styles.row)
@@ -508,6 +549,7 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
           root: model.pending[info.key] ?? setting.value,
           key: info.key,
           label: info.key,
+          unit: options.unit,
           invalid: model.errors[info.key] !== undefined,
           idOf: path => fieldId(info.key, path),
           draftOf: path => model.drafts[draftKey(info.key, path)],
@@ -526,6 +568,14 @@ const rowView = ConfigDef.fragment((h, model: ConfigModel, info: SettingInfo, se
               .children('Reset')
           : [],
       ),
+      options.preview === undefined
+        ? []
+        : h.p
+            .class(styles.preview)
+            .attr('data-font-preview', info.key)
+            .attr('aria-hidden', 'true')
+            .style({ fontSize: `${previewSize(model.pending[info.key] ?? setting.value, model.drafts[draftKey(info.key, [])], shape)}px` })
+            .children('The conversation reads at this size, in the thread and in the composer.'),
     )
 })
 
@@ -672,7 +722,7 @@ const generalView = ConfigDef.fragment((h, model: ConfigModel, byKey: ReadonlyMa
       const info = byKey.get(entry.key)
       const setting = settingOf.get(entry.key)
       if (info === undefined || setting === undefined) return []
-      return [entry.key === 'web.theme' ? appearanceView(h, model, info, setting) : rowView(h, model, info, setting, entry.label)]
+      return [entry.key === 'web.theme' ? appearanceView(h, model, info, setting) : rowView(h, model, info, setting, entry)]
     })
     if (rows.length === 0) return []
     const id = `general-${topic.title.toLowerCase()}`

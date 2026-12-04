@@ -133,6 +133,8 @@ export const ThreadViewModel = Schema.Struct({
   foldsOpen: Schema.Boolean,
   /** What Enter does while a turn runs (`web.busyEnter`). */
   busyEnter: Schema.Literals(['queue', 'steer']),
+  /** The conversation's text size in pixels (`web.fontSize`): the timeline and the composer, nothing else on the page. */
+  fontSize: Schema.Number,
   /** The image the gallery shows (its attachment uri); `''` while it is closed. */
   gallery: Schema.String,
   /** An image's right-click menu, at the pointer; null while closed. */
@@ -212,8 +214,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   SubmittedQueue: {},
   /** `agent.queue.add` answered: the draft waits in the dock's queue (or went at once when the turn had ended). */
   QueuedMessage: {},
-  /** `web.toolCalls` now, and after every settings change from any client. */
-  ReceivedPreferences: { foldsOpen: Schema.Boolean, busyEnter: Schema.Literals(['queue', 'steer']) },
+  /** `web.toolCalls`, `web.busyEnter` and `web.fontSize` now, and after every settings change from any client. */
+  ReceivedPreferences: { foldsOpen: Schema.Boolean, busyEnter: Schema.Literals(['queue', 'steer']), fontSize: Schema.Number },
   ReceivedSeen: { thread: Schema.String, seq: Schema.Number },
   /** The gallery: an image opened (a thumbnail, `page.thread.image.open`), the next or previous one, or closed. */
   OpenedImage: { uri: Schema.String },
@@ -826,7 +828,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
     case 'QueuedMessage':
       return only({ ...model, queued: model.queued + 1 })
     case 'ReceivedPreferences':
-      return only({ ...model, foldsOpen: message.foldsOpen, busyEnter: message.busyEnter })
+      return only({ ...model, foldsOpen: message.foldsOpen, busyEnter: message.busyEnter, fontSize: message.fontSize })
     // The gallery walks every image the thread holds: the named ones not read yet are read as it opens.
     // The gallery walks every image the thread holds: the ones its messages name are read as it opens, then loaded.
     case 'OpenedImage': {
@@ -1046,20 +1048,34 @@ const returns: Stream.Stream<ThreadViewMessage> = Stream.callback<ThreadViewMess
   ).pipe(Effect.andThen(Effect.never)),
 )
 
+/** The conversation's text size when `web.fontSize` is unset or out of its range (the setting's Schema default). */
+const defaultFontSize = 14
+
+/** The setting values as the view reads them: anything unset or unreadable keeps its default. */
+type SettingValue = Schema.Json | undefined
+const preferencesOf = (values: { readonly toolCalls: SettingValue; readonly busyEnter: SettingValue; readonly fontSize: SettingValue }) =>
+  ThreadViewMessage.ReceivedPreferences({
+    foldsOpen: values.toolCalls === 'open',
+    busyEnter: values.busyEnter === 'steer' ? 'steer' : 'queue',
+    fontSize:
+      typeof values.fontSize === 'number' && Number.isInteger(values.fontSize) && values.fontSize >= 13 && values.fontSize <= 18
+        ? values.fontSize
+        : defaultFontSize,
+  })
+
 /**
- * The web settings the view follows, now and after every settings change: `web.toolCalls` (folded or open) and
- * `web.busyEnter` (what Enter does while a turn runs). A page without the config plugin keeps the defaults.
+ * The web settings the view follows, now and after every settings change: `web.toolCalls` (folded or open),
+ * `web.busyEnter` (what Enter does while a turn runs) and `web.fontSize` (the conversation's text size). A page without
+ * the config plugin keeps the defaults.
  */
 const preferences: Stream.Stream<ThreadViewMessage, never, KernelClient> = Stream.unwrap(
   loadChunk(() => import('@maocode/config/contracts')).pipe(
     Effect.flatMap(contracts =>
       KernelClient.use(client => {
         const valueOf = (key: string) => client.invoke(contracts.configGet, { key }).pipe(Effect.map(result => result.settings[0]?.value))
-        const read = Effect.all([valueOf('web.toolCalls'), valueOf('web.busyEnter')], { concurrency: 2 }).pipe(
-          Effect.map(([folds, enter]) =>
-            ThreadViewMessage.ReceivedPreferences({ foldsOpen: folds === 'open', busyEnter: enter === 'steer' ? 'steer' : 'queue' }),
-          ),
-          Effect.catch(() => Effect.succeed(ThreadViewMessage.ReceivedPreferences({ foldsOpen: false, busyEnter: 'queue' }))),
+        const read = Effect.all([valueOf('web.toolCalls'), valueOf('web.busyEnter'), valueOf('web.fontSize')], { concurrency: 3 }).pipe(
+          Effect.map(([toolCalls, busyEnter, fontSize]) => preferencesOf({ toolCalls, busyEnter, fontSize })),
+          Effect.catch(() => Effect.succeed(preferencesOf({ toolCalls: undefined, busyEnter: undefined, fontSize: undefined }))),
         )
         return Effect.succeed(Stream.concat(Stream.make(undefined), client.stream(contracts.configChanges, {})).pipe(Stream.mapEffect(() => read)))
       }),
@@ -1127,6 +1143,7 @@ const emptyModel: ThreadViewModel = {
   queued: 0,
   foldsOpen: false,
   busyEnter: 'queue',
+  fontSize: defaultFontSize,
   seen: { thread: '', seq: 0 },
   reported: 0,
   gallery: '',
@@ -1495,4 +1512,5 @@ export class ThreadViewPart {
   static readonly sendsAlone = sendsAlone
   static readonly subscriptions = subscriptions
   static readonly view = view
+  static readonly preferencesOf = preferencesOf
 }
