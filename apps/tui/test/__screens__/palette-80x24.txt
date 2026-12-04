@@ -14,8 +14,8 @@
 │ │   Keys                  f1                                               │ │
 │ │   Quit                  ctrl+q                                           │ │
 │ │   Open Health           /health · health.list                            │ │
-│ │   Open Processes        /processes · processes.list                      │ │
-│ │   Open Usage            /usage · usage.report                            │ │
+│ │   Open Plugins          /plugins · plugins.list                          │ │
+│ │   Open Portals          /portals · portals.list                          │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐

@@ -5,8 +5,6 @@ import { elsewhereScreen } from './elsewhere.ts'
 import { healthScreen } from './health.ts'
 import { pluginsScreen } from './plugins.ts'
 import { portalsScreen } from './portals.ts'
-import { processesScreen } from './processes.ts'
-import { usageScreen } from './usage.ts'
 
 /**
  * What a screen's `when` reads: the contract's availability plus the model's `place`. `channel` is the transport — a thin
@@ -46,7 +44,7 @@ const availableOn =
  */
 export class ScreenRegistry {
   /** The screens TUI core still offers, in palette order before the plugins' ones. */
-  static readonly core: ReadonlyArray<ScreenSpec> = [healthScreen, processesScreen, usageScreen, pluginsScreen, portalsScreen, accountsScreen, elsewhereScreen]
+  static readonly core: ReadonlyArray<ScreenSpec> = [healthScreen, pluginsScreen, portalsScreen, accountsScreen, elsewhereScreen]
 
   /** The specs whose modules already loaded, so the palette's actions, the view and a reload share one spec per screen. */
   private static readonly loaded = new Map<string, ScreenSpec>()

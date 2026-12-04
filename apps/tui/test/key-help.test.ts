@@ -1,5 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { ToolDescriptor } from '@maocode/mcp/contracts'
+import processesScreen from '@maocode/processes/tui/processes'
 import type { ReviewSummary } from '@maocode/reviews/contracts'
 import type { Message, Thread } from '@maocode/threads/contracts'
 import { KeyHelp, type KeyContext } from '../src/app/key-help.ts'
@@ -74,6 +75,9 @@ const starterTasks = [
 
 /** The new-thread draft: no thread open, nothing said, and the project's starter rows drawn above the composer. */
 const fresh = (change: Partial<Model> = {}): Model => base({ selected: null, messages: [], starters: starterTasks, ...change })
+
+// A plugin screen is in the registry once its module loaded, which is what opening it does.
+ScreenRegistry.remember(processesScreen)
 
 const screen = (change: Partial<Extract<Overlay, { _tag: 'Screen' }>> = {}): Model =>
   base({

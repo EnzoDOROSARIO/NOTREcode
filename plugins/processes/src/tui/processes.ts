@@ -1,5 +1,5 @@
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
 
 const Process = Schema.Struct({
   name: Schema.String,
@@ -58,7 +58,7 @@ const rows = (output: Schema.Json): ReadonlyArray<ScreenRow> =>
 const rowOf = (row: ScreenRow) => ScreenSpecs.decode(RowKey, row.data)
 
 /** The long-running commands this installation started: start, stop or restart one, and read its log as it grows. */
-export const processesScreen: ScreenSpec = {
+const processesScreen: ScreenSpec = {
   id: 'processes',
   title: 'Processes',
   slash: 'processes',
@@ -106,3 +106,5 @@ export const processesScreen: ScreenSpec = {
     },
   ],
 }
+
+export default processesScreen

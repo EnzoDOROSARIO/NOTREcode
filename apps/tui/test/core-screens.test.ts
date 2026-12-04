@@ -17,9 +17,7 @@ const coreScreens = {
   'index.ts': 'keep: the screen registry, core screens plus every plugin’s declared one',
   'plugins.ts': 'keep: plugin management is core, symmetric with `mao plugins *`',
   'portals.ts': 'moves to plugins/portals (plugin-first-cli TUI batch)',
-  'processes.ts': 'moves to plugins/processes (plugin-first-cli TUI batch)',
   'spec.ts': 'keep: re-exports the `@maocode/cli-plugin/tui` contract that core and plugin screens implement',
-  'usage.ts': 'moves to plugins/observability (plugin-first-cli TUI batch)',
 } satisfies Record<string, string>
 
 /**
@@ -29,8 +27,10 @@ const coreScreens = {
  */
 const pluginScreens = {
   checkpoints: { plugin: 'checkpoints', module: './tui/checkpoints', file: './src/tui/checkpoints.ts' },
+  processes: { plugin: 'processes', module: './tui/processes', file: './src/tui/processes.ts' },
   setup: { plugin: 'plugin-manager', module: './tui/setup', file: './src/tui/setup.ts' },
   team: { plugin: 'team', module: './tui/team', file: './src/tui/team.ts' },
+  usage: { plugin: 'observability', module: './tui/usage', file: './src/tui/usage.ts' },
   workspaces: { plugin: 'workspace-jj', module: './tui/workspaces', file: './src/tui/workspaces.ts' },
 } satisfies Record<string, { readonly plugin: string; readonly module: string; readonly file: string }>
 

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Schema } from 'effect'
-import { processesScreen } from '../src/app/screens/processes.ts'
+import processesScreen from '@maocode/processes/tui/processes'
 
 /**
  * A process that has written nothing yet is not a broken log view. `processes.logs` answers `text: ''` for a command

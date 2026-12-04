@@ -12,7 +12,8 @@
     "./ui/ports": "./src/ui/ports.ts",
     "./ui/process-rows": "./src/ui/process-rows.ts",
     "./supervisor/daemon": "./src/supervisor/daemon.ts",
-    "./cli/processes": "./src/cli/processes.ts"
+    "./cli/processes": "./src/cli/processes.ts",
+    "./tui/processes": "./src/tui/processes.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -61,6 +62,21 @@
         ],
         "json": "{process, text, cursor, truncated}; -f: JSONL ProcessLogEvent",
         "repl": false
+      }
+    ],
+    "tui": [
+      {
+        "screen": "processes",
+        "title": "Processes",
+        "slash": "processes",
+        "module": "./tui/processes",
+        "operations": [
+          "processes.list",
+          "processes.start",
+          "processes.stop",
+          "processes.restart",
+          "processes.logs"
+        ]
       }
     ]
   }

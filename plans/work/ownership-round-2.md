@@ -136,6 +136,7 @@ limits from tools-core; `mcp.surface.core` setting.
 
 | slice | state |
 | --- | --- |
-| all | not started |
+| S2 usage → observability, processes → processes | landed in this run |
+| S1, S3–S9, S2 rest | not started |
 
-Resume here: S2 usage + processes.
+Resume here: S2's portals, accounts, elsewhere, then health; then S1(a).

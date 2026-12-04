@@ -1,5 +1,5 @@
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
 import { Schema } from 'effect'
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
 
 /** What one row totals, in the order `g` walks it: the model, the provider that served it, the account that paid, the project the work belongs to, and the thread that holds it. */
 const GroupBy = Schema.Literals(['model', 'provider', 'account', 'project', 'thread'])
@@ -83,7 +83,7 @@ const reportText = (output: Schema.Json): string => {
 }
 
 /** Tokens and cost already recorded: `g` walks the groupings and `t` reads the same report wide, with the cache hit. */
-export const usageScreen: ScreenSpec = {
+const usageScreen: ScreenSpec = {
   id: 'usage',
   title: 'Usage',
   slash: 'usage',
@@ -109,3 +109,5 @@ export const usageScreen: ScreenSpec = {
     },
   ],
 }
+
+export default usageScreen

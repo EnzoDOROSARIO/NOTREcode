@@ -20,7 +20,8 @@
     "./cli/usage": "./src/cli/usage.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/usage": "./src/ui/usage.ts",
-    "./ui/traces": "./src/ui/traces.ts"
+    "./ui/traces": "./src/ui/traces.ts",
+    "./tui/usage": "./src/tui/usage.ts"
   },
   "dependencies": {
     "@effect/ui": "catalog:",
@@ -93,6 +94,15 @@
         "operations": [
           "traces.list",
           "traces.get"
+        ]
+      },
+      {
+        "screen": "usage",
+        "title": "Usage",
+        "slash": "usage",
+        "module": "./tui/usage",
+        "operations": [
+          "usage.report"
         ]
       }
     ]
