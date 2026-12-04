@@ -2694,6 +2694,9 @@ importers:
       '@maocode/agent-presets':
         specifier: workspace:*
         version: link:../agent-presets
+      '@maocode/ai-accounts':
+        specifier: workspace:*
+        version: link:../ai-accounts
       '@maocode/design':
         specifier: workspace:*
         version: link:../../packages/design

@@ -1,4 +1,5 @@
 import { describe, it } from '@effect/vitest'
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import type { AgentInfo } from '@maocode/agent-loop/contracts'
@@ -20,10 +21,28 @@ const agent = (id: string, fields: Partial<AgentInfo>): AgentInfo => ({
 
 const agents = [
   agent('default', { name: 'maocode', description: 'The default coding agent.', isDefault: true }),
-  agent('reviewer', { name: 'Code reviewer', glyph: 'search', tone: 2, description: 'Names what breaks.', reasoningEffort: 'high', instructions: 'Rank it.' }),
+  agent('reviewer', {
+    name: 'Code reviewer',
+    glyph: 'search',
+    tone: 2,
+    description: 'Names what breaks.',
+    reasoningEffort: 'high',
+    instructions: 'Rank it.',
+    modelPinned: true,
+    fallbacks: [{ model: 'scripted/fast', enabled: false }],
+  }),
   agent('codex', { external: true }),
 ]
-const loaded = AgentsMessage.Loaded({ agents, models: ['scripted/default'], presets: [{ id: 'careful', name: 'Careful' }], now: 1_000_000 })
+const loaded = AgentsMessage.Loaded({
+  agents,
+  models: ['scripted/default', 'scripted/fast', 'deepseek/flash'],
+  accounts: [
+    { id: 'ds-work', name: 'DeepSeek work', provider: 'deepseek' },
+    { id: 'ds-home', name: 'DeepSeek home', provider: 'deepseek' },
+  ],
+  presets: [{ id: 'careful', name: 'Careful' }],
+  now: 1_000_000,
+})
 const usage = AgentsMessage.UsageLoaded({ handle: 'reviewer', usage: { total: 0, lastUsedAt: null, threads: [] } })
 const field = (name: string) => Locator.attr('data-agent-field', name)
 const rowButton = (handle: string) => Locator.inside(Locator.attr('data-agent-row', handle), Locator.attr('aria-current'))
@@ -80,7 +99,7 @@ describe('the Agents panel', () => {
             tone: null,
             description: '',
             instructions: '',
-            model: '',
+            routes: [],
             reasoningEffort: '',
             preset: '',
             enabled: true,
@@ -89,6 +108,41 @@ describe('the Agents panel', () => {
         }),
       ).resolve(SaveAgent, AgentsMessage.Failed({ message: '@docs-writer is already an agent' }))
       s.expect(Locator.attr('data-agents-error')).toHaveText('@docs-writer is already an agent')
+    }),
+  )
+
+  it.effect('its models are an ordered list of routes: add one, pick who pays, move it up, switch one off, save them all', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AgentsNoDeps, {})
+      s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)
+      s.click(rowButton('reviewer'))
+      s.expectExact(LoadUsage.make({ handle: 'reviewer' })).resolve(LoadUsage, usage)
+      const route = (index: number) => Locator.attr('data-agent-route', String(index))
+      s.expect(route(0)).toHaveAttribute('data-route-model', 'scripted/default')
+      s.expect(route(1)).toHaveAttribute('data-route-enabled', 'false')
+      // Add: only the models not in the list yet; DeepSeek has two accounts, so the row offers them.
+      s.childEmit(Menu, 'agent-add-model', MenuEvents.Picked({ value: 'deepseek/flash' }))
+      s.expect(route(2)).toHaveAttribute('data-route-model', 'deepseek/flash')
+      s.expect(Locator.attr('data-route-account', '2')).toExist()
+      s.expect(Locator.attr('data-route-account', '0')).toBeAbsent()
+      s.click(Locator.attr('data-route-up', '2'))
+      s.click(Locator.inside(route(2), Locator.attr('data-route-switch')))
+      s.expect(route(2)).toHaveAttribute('data-route-enabled', 'true')
+      s.click(Locator.attr('data-route-up', '1'))
+      s.expect(route(0)).toHaveAttribute('data-route-model', 'deepseek/flash')
+      s.click(Locator.attr('data-agent-action', 'save'))
+      const draft = {
+        ...draftOf(agents[1] ?? agent('x', {})),
+        routes: [
+          { model: 'deepseek/flash', account: '', enabled: true },
+          { model: 'scripted/default', account: '', enabled: true },
+          { model: 'scripted/fast', account: '', enabled: true },
+        ],
+      }
+      s.expectExact(SaveAgent.make({ draft, creating: false })).resolve(SaveAgent, AgentsMessage.Saved({ handle: 'reviewer', created: false }))
+      s.expectExact(LoadDirectory.make({}), LoadUsage.make({ handle: 'reviewer' }))
+        .resolve(LoadDirectory, loaded)
+        .resolve(LoadUsage, usage)
     }),
   )
 

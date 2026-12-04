@@ -1,9 +1,10 @@
-import { Command, Component, UiSchema } from '@effect/ui'
+import { Command, Component, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button, Menu } from '@effect/ui-kit'
 import { AgentInfo, agentsList } from '@maocode/agent-loop/contracts'
 import { agentPresetsList } from '@maocode/agent-presets/contracts'
 import { css } from '@maocode/design/css'
+import { accountsList } from '@maocode/ai-accounts/contracts'
 import { modelsList } from '@maocode/models/contracts'
 import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
 import { askPerson } from '@maocode/web-plugin/ask-person'
@@ -36,10 +37,13 @@ import { TextKit } from '@maocode/runtime-contracts/text'
  * The Agents panel, ported from `@dshfiles/agents` (`agents-panel.tsx`, `agent-list.tsx`, `agent-editor-form.tsx`,
  * `agent-editor-machine.ts`, `agent-tone.tsx`; MIT) onto Effect UI. A list of saved agents (glyph tile, name, `@handle`,
  * an on/off switch, a row menu, model · effort · description) beside the editor of the selected one: its header (glyph,
- * name, `@handle · N threads · used X ago`, the switch, Start thread, a menu) and three tabs: Settings (Identity,
- * Instructions, Model and tools), Threads (the threads it ran in) and Events (its history).
+ * name, `@handle · N threads · used X ago`, the switch, Start thread, a menu) and three tabs: Settings, Threads (the
+ * threads it ran in) and Events (its history). Settings is one column of label | controls rows at a reading width
+ * (Linear's settings pages): name and handle, look, description, instructions, its models as an ordered list of routes
+ * (Cursor's per-mode model list: the first runs, the next take over when it is rate-limited or down, each switchable and
+ * paid by any or one account), then reasoning and tools side by side.
  *
- * Every read is `agents.list`, `models.list`, `agentPresets.list`, `agents.threads` or `agents.events`; every change is
+ * Every read is `agents.list`, `models.list`, `accounts.list`, `agentPresets.list`, `agents.threads` or `agents.events`; every change is
  * `agents.save`, `agents.enable` or `agents.remove`, so a person here and an agent or `mao agents …` change the same
  * agents. Start thread asks the shell for a new thread tab with the agent picked (`OpenPanel { kind: 'thread' }`).
  */
@@ -61,6 +65,10 @@ const handleFrom = (name: string): string => {
 const counter = (length: number, max: number): string => `${length.toLocaleString('en-US')}/${max.toLocaleString('en-US')}`
 
 /** The editor's fields as text, as the form holds them; `''` is a select's default. */
+/** One model the agent runs on, in order: the first is its own model, the rest its fallbacks. `account: ''` is any. */
+const Route = Schema.Struct({ model: Schema.String, account: Schema.String, enabled: Schema.Boolean })
+type Route = typeof Route.Type
+
 const Draft = Schema.Struct({
   handle: Schema.String,
   name: Schema.String,
@@ -68,7 +76,8 @@ const Draft = Schema.Struct({
   tone: Schema.NullOr(Schema.Number),
   description: Schema.String,
   instructions: Schema.String,
-  model: Schema.String,
+  /** Empty: the harness default model, with no fallbacks. */
+  routes: Schema.Array(Route),
   reasoningEffort: Schema.String,
   preset: Schema.String,
   enabled: Schema.Boolean,
@@ -82,7 +91,7 @@ const emptyDraft: Draft = {
   tone: null,
   description: '',
   instructions: '',
-  model: '',
+  routes: [],
   reasoningEffort: '',
   preset: '',
   enabled: true,
@@ -94,7 +103,7 @@ const glyphChoices: ReadonlyArray<AgentGlyph> = ['', ...agentGlyphNames]
 /** A stored glyph the directory draws; anything else (a hand-edited file) falls back to the name's first letter. */
 const glyphOf = (glyph: string | undefined): AgentGlyph => agentGlyphNames.find(name => name === glyph) ?? ''
 
-/** What the loop answers for an agent, as the form's fields. A model the agent does not pin is the harness default. */
+/** What the loop answers for an agent, as the form's fields. A model the agent does not pin is the harness default, and its fallbacks only follow its own model. */
 export const draftOf = (agent: AgentInfo): Draft => ({
   handle: agent.id,
   name: agent.name ?? agent.id,
@@ -102,7 +111,13 @@ export const draftOf = (agent: AgentInfo): Draft => ({
   tone: agent.tone ?? null,
   description: agent.description,
   instructions: agent.instructions ?? '',
-  model: agent.modelPinned === true ? (agent.model ?? '') : '',
+  routes:
+    agent.modelPinned === true && agent.model !== null
+      ? [
+          { model: agent.model, account: agent.account ?? '', enabled: true },
+          ...(agent.fallbacks ?? []).map(route => ({ model: route.model, account: route.account ?? '', enabled: route.enabled !== false })),
+        ]
+      : [],
   reasoningEffort: agent.reasoningEffort ?? '',
   preset: agent.preset ?? '',
   enabled: agent.enabled ?? true,
@@ -110,15 +125,26 @@ export const draftOf = (agent: AgentInfo): Draft => ({
 
 const effortOf = (value: string): (typeof efforts)[number] | null => efforts.find(effort => effort === value) ?? null
 
-/** The form as the `agents.save` input: `''` is `null` (follow the default), and a new handle comes from the name when left empty. */
-const saveInputOf = (draft: Draft, creating: boolean): AgentDraft => ({
+/** A fallback as the directory stores it: an account or `enabled: false` only when the row says so. */
+const fallbackOf = (route: Route) => {
+  const paid = route.account === '' ? { model: route.model } : { model: route.model, account: route.account }
+  return route.enabled ? paid : { ...paid, enabled: false }
+}
+
+/**
+ * The form as the `agents.save` input: `''` is `null` (follow the default), and a new handle comes from the name when left
+ * empty. The first route is the agent's model and the account paying for it; the rest are its fallbacks, in order.
+ */
+export const saveInputOf = (draft: Draft, creating: boolean): AgentDraft => ({
   handle: creating && draft.handle.trim() === '' ? handleFrom(draft.name) : draft.handle.trim(),
   name: draft.name.trim(),
   glyph: draft.glyph,
   tone: draft.tone,
   description: draft.description.trim(),
   instructions: draft.instructions,
-  model: draft.model === '' ? null : draft.model,
+  model: draft.routes[0]?.model ?? null,
+  account: draft.routes[0] === undefined || draft.routes[0].account === '' ? null : draft.routes[0].account,
+  fallbacks: draft.routes.slice(1).map(fallbackOf),
   reasoningEffort: effortOf(draft.reasoningEffort),
   preset: draft.preset === '' ? null : draft.preset,
   enabled: draft.enabled,
@@ -140,11 +166,19 @@ const problemsOf = (draft: Draft, creating: boolean): FormProblems => {
 
 const Usage = Schema.Struct({ total: Schema.Number, lastUsedAt: Schema.NullOr(Schema.Number), threads: Schema.Array(AgentThread) })
 const Preset = Schema.Struct({ id: Schema.String, name: Schema.String })
+/** An API-key account and the provider prefix it pays for: a route on that provider may pin it. */
+const PayingAccount = Schema.Struct({ id: Schema.String, name: Schema.String, provider: Schema.String })
 const Tab = Schema.Literals(['settings', 'threads', 'events'])
 type Tab = typeof Tab.Type
 
 export const AgentsMessage = UiSchema.TaggedEnum({
-  Loaded: { agents: Schema.Array(AgentInfo), models: Schema.Array(Schema.String), presets: Schema.Array(Preset), now: Schema.Number },
+  Loaded: {
+    agents: Schema.Array(AgentInfo),
+    models: Schema.Array(Schema.String),
+    accounts: Schema.Array(PayingAccount),
+    presets: Schema.Array(Preset),
+    now: Schema.Number,
+  },
   LoadFailed: { message: Schema.String },
   ClickedRetry: {},
   ClickedAgent: { handle: Schema.String },
@@ -158,7 +192,11 @@ export const AgentsMessage = UiSchema.TaggedEnum({
   PickedTone: { tone: Schema.NullOr(Schema.Number) },
   TypedDescription: { value: Schema.String },
   TypedInstructions: { value: Schema.String },
-  PickedModel: { value: Schema.String },
+  AddedRoute: { model: Schema.String },
+  MovedRoute: { index: Schema.Number, delta: Schema.Number },
+  ToggledRoute: { index: Schema.Number },
+  RemovedRoute: { index: Schema.Number },
+  PickedRouteAccount: { index: Schema.Number, account: Schema.String },
   PickedEffort: { value: Schema.String },
   PickedPreset: { value: Schema.String },
   ClickedSave: {},
@@ -180,7 +218,10 @@ export const AgentsMessage = UiSchema.TaggedEnum({
 })
 type AgentsMessage = typeof AgentsMessage.Type
 
-/** The agents, the model catalog and the presets in one read; a catalog or presets read that fails leaves its list empty. */
+/**
+ * The agents, the models that can be called, the API-key accounts and the presets in one read; a catalog, accounts or
+ * presets read that fails (its plugin is off) leaves its list empty.
+ */
 export class LoadDirectory extends Command.Service<LoadDirectory>()('agents-panel/LoadDirectory', { args: {}, success: AgentsMessage, mode: 'switch' }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -190,8 +231,16 @@ export class LoadDirectory extends Command.Service<LoadDirectory>()('agents-pane
           [
             client.invoke(agentsList, {}),
             client.invoke(modelsList, {}).pipe(
-              Effect.map(models => models.map(model => model.id)),
+              Effect.map(models => models.flatMap(model => (model.available ? [model.id] : []))),
               Effect.orElseSucceed((): ReadonlyArray<string> => []),
+            ),
+            client.invoke(accountsList, { enabled: true }).pipe(
+              Effect.map(views =>
+                views.flatMap(view =>
+                  view.account.provider === null ? [] : [{ id: view.account.id, name: view.account.displayName, provider: view.account.provider }],
+                ),
+              ),
+              Effect.orElseSucceed((): ReadonlyArray<typeof PayingAccount.Type> => []),
             ),
             client.invoke(agentPresetsList, {}).pipe(
               Effect.map(list => list.presets.map(preset => ({ id: preset.id, name: preset.name }))),
@@ -202,7 +251,7 @@ export class LoadDirectory extends Command.Service<LoadDirectory>()('agents-pane
           { concurrency: 'unbounded' },
         ).pipe(
           Effect.match({
-            onSuccess: ([agents, models, presets, now]) => AgentsMessage.Loaded({ agents, models, presets, now }),
+            onSuccess: ([agents, models, accounts, presets, now]) => AgentsMessage.Loaded({ agents, models, accounts, presets, now }),
             onFailure: error => AgentsMessage.LoadFailed({ message: describeError(error) }),
           }),
         )
@@ -355,6 +404,7 @@ const AgentsModel = Schema.Struct({
   loaded: Schema.Boolean,
   loadError: Schema.String,
   models: Schema.Array(Schema.String),
+  accounts: Schema.Array(PayingAccount),
   presets: Schema.Array(Preset),
   now: Schema.Number,
   /** The agent the editor shows; `''` with `creating` false is the welcome. */
@@ -426,10 +476,9 @@ const styles = {
   titleRow: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, margin: 0 }),
   title: css.class({ margin: 0, fontSize: 'xl', fontWeight: 'semibold', lineHeight: 'snug' }),
   count: css.class({ color: 'fg-muted', fontSize: 'sm', fontVariantNumeric: 'tabular-nums' }),
-  subtitle: css.class({ margin: 0, marginTop: 0.5, maxWidth: '520px', color: 'fg-muted', fontSize: 'sm', lineHeight: 'tight' }),
   body: css.class({
     display: 'grid',
-    gridTemplateColumns: '288px minmax(0, 1fr)',
+    gridTemplateColumns: '256px minmax(0, 1fr)',
     gap: 2,
     flex: '1',
     minHeight: 0,
@@ -488,6 +537,7 @@ const styles = {
   }),
   rowHead: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, fontSize: 'md' }),
   rowName: css.class({
+    flex: '0 1 auto',
     minWidth: 0,
     fontWeight: 'medium',
     overflow: 'hidden',
@@ -495,7 +545,16 @@ const styles = {
     whiteSpace: 'nowrap',
     '[data-enabled="false"] &': { color: 'fg-muted' },
   }),
-  handle: css.class({ flex: 'none', color: 'fg-muted', fontFamily: 'mono', fontSize: 'xs' }),
+  handle: css.class({
+    flex: '1 1 0',
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    color: 'fg-muted',
+    fontFamily: 'mono',
+    fontSize: 'xs',
+  }),
   rowLine: css.class({ color: 'fg-muted', fontSize: 'xs' }),
   tile: css.class({
     display: 'inline-flex',
@@ -618,35 +677,70 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   tabCount: css.class({ color: 'fg-muted', fontSize: 'xs', fontVariantNumeric: 'tabular-nums' }),
-  section: css.class({
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-    paddingBlock: 2.5,
-    borderTopWidth: '1px',
-    borderTopStyle: 'solid',
-    borderTopColor: 'border',
-    '&:first-child': { borderTopWidth: 0, paddingTop: 1 },
-  }),
-  sectionHead: css.class({ display: 'flex', alignItems: 'baseline', gap: 1, flexWrap: 'wrap', margin: 0 }),
-  sectionTitle: css.class({ margin: 0, fontSize: 'sm', fontWeight: 'semibold' }),
-  sectionText: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs' }),
-  pair: css.class({
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
-    gap: 2,
-    phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
-    paneNarrow: { gridTemplateColumns: 'minmax(0, 1fr)' },
-  }),
-  runtimePair: css.class({
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr)',
-    gap: 2,
-    phone: { gridTemplateColumns: 'minmax(0, 1fr)' },
-    paneNarrow: { gridTemplateColumns: 'minmax(0, 1fr)' },
-  }),
   field: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 0 }),
-  labelRow: css.class({ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, fontSize: 'sm', fontWeight: 'medium' }),
+  /** The settings form: one column of label | controls rows, at a reading width (Linear's settings pages). */
+  form: css.class({ display: 'flex', flexDirection: 'column', gap: 1.5, maxWidth: '720px', paddingTop: 0.5 }),
+  formRow: css.class({
+    display: 'grid',
+    gridTemplateColumns: '104px minmax(0, 1fr)',
+    alignItems: 'start',
+    gap: 1.5,
+    phone: { gridTemplateColumns: 'minmax(0, 1fr)', gap: 0.5 },
+    paneNarrow: { gridTemplateColumns: 'minmax(0, 1fr)', gap: 0.5 },
+  }),
+  formLabel: css.class({ paddingTop: 0.75, color: 'fg-muted', fontSize: 'sm', phone: { paddingTop: 0 }, paneNarrow: { paddingTop: 0 } }),
+  formControls: css.class({ display: 'flex', flexDirection: 'column', gap: 0.75, minWidth: 0 }),
+  inline: css.class({ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, phone: { flexWrap: 'wrap' } }),
+  grow: css.class({ flex: '1', minWidth: 0 }),
+  handleInput: css.class({ flex: 'none', width: '160px', phone: { width: '100%' } }),
+  meta: css.class({ display: 'flex', justifyContent: 'flex-end' }),
+  look: css.class({ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', minHeight: '32px' }),
+  quiet: css.class({ margin: 0, paddingBlock: 0.75, color: 'fg-muted', fontSize: 'sm' }),
+  routes: css.class({
+    margin: 0,
+    padding: 0,
+    listStyle: 'none',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'md',
+  }),
+  route: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.75,
+    minHeight: '36px',
+    paddingInline: 1,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: 'border',
+    '&:last-child': { borderBottomWidth: 0 },
+    '&[data-route-enabled="false"]': { color: 'fg-muted' },
+    phone: { flexWrap: 'wrap', paddingBlock: 0.5 },
+  }),
+  routeOrder: css.class({ flex: 'none', width: '16px', color: 'fg-subtle', fontSize: 'xs', fontVariantNumeric: 'tabular-nums', textAlign: 'center' }),
+  routeModel: css.class({ flex: '1', minWidth: 0, fontFamily: 'mono', fontSize: 'sm' }),
+  routeAccount: css.class({ flex: 'none', maxWidth: '180px' }),
+  routeTag: css.class({ flex: 'none', color: 'fg-muted', fontSize: 'xs', paddingInline: 0.75 }),
+  iconButton: css.class({
+    display: 'inline-flex',
+    flex: 'none',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '24px',
+    height: '24px',
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    '&:disabled': { opacity: 0.35, cursor: 'default', _hover: { backgroundColor: 'transparent' } },
+    phone: { width: '44px', height: '44px' },
+    touch: { width: '44px', height: '44px' },
+  }),
+  modelMenu: css.class({ maxHeight: 'min(320px, 50vh)', overflowY: 'auto' }),
   aside: css.class({ color: 'fg-muted', fontSize: 'xs', fontWeight: 'normal', fontVariantNumeric: 'tabular-nums' }),
   input: css.class({
     boxSizing: 'border-box',
@@ -667,13 +761,13 @@ const styles = {
     phone: { minHeight: '44px', fontSize: 'base' },
   }),
   mono: css.class({ fontFamily: 'mono' }),
-  glyphRow: css.class({ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }),
+  glyphRow: css.class({ display: 'flex', alignItems: 'center', gap: 0.25, flexWrap: 'wrap' }),
   glyphChoice: css.class({
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    width: '32px',
-    height: '32px',
+    width: '28px',
+    height: '28px',
     padding: 0,
     borderWidth: '1px',
     borderStyle: 'solid',
@@ -688,21 +782,30 @@ const styles = {
   }),
   swatches: css.class({ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }),
   swatch: css.class({
-    width: '20px',
-    height: '20px',
+    width: '16px',
+    height: '16px',
     padding: 0,
     borderWidth: 0,
     borderRadius: 'round',
     cursor: 'pointer',
     outlineOffset: '2px',
     '&[aria-checked="true"]': { outlineWidth: '2px', outlineStyle: 'dashed', outlineColor: 'fg' },
-    phone: { width: '32px', height: '32px', margin: 0.75 },
+    // A 44 px target around the same small dot: the transparent border is the touch area.
+    phone: {
+      width: '44px',
+      height: '44px',
+      borderWidth: '14px',
+      borderStyle: 'solid',
+      borderColor: 'transparent',
+      backgroundClip: 'content-box',
+      outlineOffset: '-12px',
+    },
   }),
-  help: css.class({ margin: 0, color: 'fg-muted', fontSize: 'xs', lineHeight: 'tight' }),
   textarea: css.class({
     boxSizing: 'border-box',
     width: '100%',
-    minHeight: '256px',
+    minHeight: '128px',
+    maxHeight: '50vh',
     paddingBlock: 1,
     paddingInline: 1.25,
     borderWidth: '1px',
@@ -715,7 +818,7 @@ const styles = {
     fontSize: 'sm',
     lineHeight: 'base',
     resize: 'vertical',
-    phone: { minHeight: '192px', fontSize: 'base' },
+    phone: { minHeight: '128px', fontSize: 'base' },
   }),
   saveBar: css.class({
     position: 'sticky',
@@ -893,88 +996,76 @@ const listRow = AgentsDef.fragment((h, model: AgentsModel, agent: AgentInfo) => 
     )
 })
 
-const labelRow = AgentsDef.fragment((h, forId: string, label: string, aside: string) =>
-  h.div
-    .class(styles.labelRow)
-    .children(h.label.attr('for', forId).children(label), aside === '' ? [] : h.span.attr('data-agent-counter', forId).class(styles.aside).children(aside)),
-)
-
-const problemLine = AgentsDef.fragment((h, field: string, problem: string | undefined, revealed: boolean, hint: string) =>
+const problemLine = AgentsDef.fragment((h, field: string, problem: string | undefined, revealed: boolean) =>
   problem !== undefined && revealed
     ? h.p.attr('id', `agent-${field}-problem`).attr('data-agent-problem', field).attr('role', 'alert').class(inlineError).children(problem)
-    : hint === ''
-      ? []
-      : h.p.attr('id', `agent-${field}-hint`).class(styles.help).children(hint),
+    : null,
 )
 
-const sectionHead = AgentsDef.fragment((h, title: string, text: string) =>
-  h.div.class(styles.sectionHead).children(h.h3.class(styles.sectionTitle).children(title), h.p.class(styles.sectionText).children(text)),
+/** One settings line (Linear's settings rows): its label on the left, the controls on the right; stacked on a phone. */
+const formRow = AgentsDef.fragment((h, label: View.Content<AgentsMessage>, ...controls: ReadonlyArray<View.Content<AgentsMessage> | null>) =>
+  h.div
+    .class(styles.formRow)
+    .children(
+      h.div.class(styles.formLabel).children(label),
+      h.div.class(styles.formControls).children(...controls.flatMap(control => (control === null ? [] : [control]))),
+    ),
 )
 
-/** Identity: name and handle side by side, the glyph, the colour and the description. */
-const identitySection = AgentsDef.fragment((h, model: AgentsModel) => {
+const counterLine = AgentsDef.fragment((h, forId: string, length: number, max: number) =>
+  h.span.attr('data-agent-counter', forId).class(styles.aside).children(counter(length, max)),
+)
+
+/** Name and handle on one line, the tile's look on the next, then the one-line description. */
+const identityRows = AgentsDef.fragment((h, model: AgentsModel) => {
   const draft = model.draft
   const problems = problemsOf(draft, model.creating)
   const locked = !model.creating
+  const slot = AgentTones.of({ handle: saveInputOf(draft, model.creating).handle, tone: draft.tone })
   const handleInput = h.input
     .attr('id', 'agent-handle')
     .attr('data-agent-field', 'handle')
+    .attr('aria-label', 'Handle')
     .attr('maxlength', '32')
     .attr('autocomplete', 'off')
     .attr('autocapitalize', 'none')
     .attr('spellcheck', 'false')
     .attr('placeholder', handleFrom(draft.name === '' ? 'agent' : draft.name))
     .attr('aria-invalid', String(problems.handle !== undefined && model.revealed))
-    .class(classes(styles.input, styles.mono))
-    .value(locked ? `@ ${draft.handle}` : draft.handle)
+    .class(classes(styles.input, styles.mono, styles.handleInput))
+    .value(locked ? `@${draft.handle}` : draft.handle)
     .on('input', ({ value }) => AgentsMessage.TypedHandle({ value }))
-  const slot = AgentTones.of({ handle: saveInputOf(draft, model.creating).handle, tone: draft.tone })
-  return h.section
-    .attr('data-agent-section', 'identity')
-    .class(styles.section)
-    .children(
-      sectionHead(h, 'Identity', 'How the agent shows up in lists, the @ menu and mention cards.'),
-      h.div.class(styles.pair).children(
-        h.div.class(styles.field).children(
-          labelRow(h, 'agent-name', 'Name', counter(draft.name.length, agentLimits.name)),
-          h.input
-            .attr('id', 'agent-name')
-            .attr('data-agent-field', 'name')
-            .attr('maxlength', String(agentLimits.name))
-            .attr('autocomplete', 'off')
-            .attr('placeholder', 'e.g. Code reviewer')
-            .attr('aria-invalid', String(problems.name !== undefined && model.revealed))
-            .class(styles.input)
-            .value(draft.name)
-            .on('input', ({ value }) => AgentsMessage.TypedName({ value })),
-          problemLine(h, 'name', problems.name, model.revealed, ''),
-        ),
-        h.div
-          .class(styles.field)
-          .children(
-            h.div
-              .class(styles.labelRow)
-              .children(
-                h.label.attr('for', 'agent-handle').children('Handle'),
-                locked ? h.span.attr('data-tip', 'Locked').attr('data-agent-locked', '').class(styles.aside).children(chromeIcon(h, 'lock')) : [],
-              ),
-            locked ? handleInput.attr('readonly', '').attr('aria-describedby', 'agent-handle-hint') : handleInput,
-            problemLine(
-              h,
-              'handle',
-              problems.handle,
-              model.revealed,
-              locked
-                ? 'The handle is the identity mentions point at, so it stays fixed.'
-                : `Mention it as @${saveInputOf(draft, true).handle}. It cannot change after saving.`,
-            ),
-          ),
+  return [
+    formRow(
+      h,
+      h.label.attr('for', 'agent-name').children('Name'),
+      h.div.class(styles.inline).children(
+        h.input
+          .attr('id', 'agent-name')
+          .attr('data-agent-field', 'name')
+          .attr('maxlength', String(agentLimits.name))
+          .attr('autocomplete', 'off')
+          .attr('placeholder', 'Code reviewer')
+          .attr('aria-invalid', String(problems.name !== undefined && model.revealed))
+          .class(classes(styles.input, styles.grow))
+          .value(draft.name)
+          .on('input', ({ value }) => AgentsMessage.TypedName({ value })),
+        locked
+          ? handleInput.attr('readonly', '').attr('data-tip', 'Mentions point at the handle, so it stays fixed').attr('data-agent-locked', '')
+          : handleInput,
       ),
-      h.div.class(styles.field).children(
-        h.div.class(styles.labelRow).children(h.span.attr('id', 'agent-glyph-label').children('Glyph')),
+      problemLine(h, 'name', problems.name, model.revealed),
+      problemLine(h, 'handle', problems.handle, model.revealed),
+      h.div.class(styles.meta).children(counterLine(h, 'agent-name', draft.name.length, agentLimits.name)),
+    ),
+    formRow(
+      h,
+      h.span.attr('id', 'agent-look-label').children('Look'),
+      h.div.class(styles.look).children(
         h.div
           .attr('role', 'radiogroup')
-          .attr('aria-labelledby', 'agent-glyph-label')
+          .attr('aria-labelledby', 'agent-look-label')
+          .attr('aria-label', 'Glyph')
           .class(styles.glyphRow)
           .children(
             ...glyphChoices.map(glyph =>
@@ -991,9 +1082,6 @@ const identitySection = AgentsDef.fragment((h, model: AgentsModel) => {
                 .children(glyphTile(h, glyph, draft.name === '' ? 'A' : draft.name, slot, false)),
             ),
           ),
-      ),
-      h.div.class(styles.field).children(
-        h.div.class(styles.labelRow).children(h.span.children('Colour')),
         h.div
           .attr('role', 'radiogroup')
           .attr('aria-label', 'Colour')
@@ -1009,103 +1097,212 @@ const identitySection = AgentsDef.fragment((h, model: AgentsModel) => {
                 .attr('data-agent-tone', String(index))
                 .attr('data-tip', toneNames[index] ?? '')
                 .class(classes(styles.swatch, swatch))
-                .on('click', AgentsMessage.PickedTone({ tone: index })),
+                .on('click', AgentsMessage.PickedTone({ tone: draft.tone === null || draft.tone !== index ? index : null })),
             ),
-            draft.tone === null
-              ? []
-              : Button(h, { props: { type: 'button' }, onPress: AgentsMessage.PickedTone({ tone: null }) })
-                  .attr('data-agent-tone-default', '')
-                  .class(buttonClasses.ghostSm)
-                  .children('Use default'),
           ),
-        h.p.class(styles.help).children('Marks its tile and mentions. The theme sets the colours, so a new theme recolours the agent.'),
-      ),
-      h.div.class(styles.field).children(
-        labelRow(h, 'agent-description', 'Description', counter(draft.description.length, agentLimits.description)),
-        h.input
-          .attr('id', 'agent-description')
-          .attr('data-agent-field', 'description')
-          .attr('maxlength', String(agentLimits.description))
-          .attr('placeholder', 'One line: what you would ask it for')
-          .class(styles.input)
-          .value(draft.description)
-          .on('input', ({ value }) => AgentsMessage.TypedDescription({ value })),
-      ),
-    )
-})
-
-const instructionsSection = AgentsDef.fragment((h, model: AgentsModel) =>
-  h.section
-    .attr('data-agent-section', 'instructions')
-    .class(styles.section)
-    .children(
-      sectionHead(h, 'Instructions', "The agent's standing brief. It opens every thread the agent starts, before your task."),
-      h.div.class(styles.field).children(
-        labelRow(h, 'agent-instructions', 'Instructions', counter(model.draft.instructions.length, agentLimits.instructions)),
-        h.textarea
-          .attr('id', 'agent-instructions')
-          .attr('data-agent-field', 'instructions')
-          .attr('maxlength', String(agentLimits.instructions))
-          .attr('placeholder', 'Role: what this agent is for.\nConstraints: what it must and must not do.\nOutput: the shape of a good answer.')
-          .class(styles.textarea)
-          .value(model.draft.instructions)
-          .on('input', ({ value }) => AgentsMessage.TypedInstructions({ value })),
-        h.p.class(styles.help).children('Plain text or Markdown. Agent edits apply to new threads only.'),
       ),
     ),
+    formRow(
+      h,
+      h.label.attr('for', 'agent-description').children('Description'),
+      h.input
+        .attr('id', 'agent-description')
+        .attr('data-agent-field', 'description')
+        .attr('maxlength', String(agentLimits.description))
+        .attr('placeholder', 'What you would ask it for')
+        .class(styles.input)
+        .value(draft.description)
+        .on('input', ({ value }) => AgentsMessage.TypedDescription({ value })),
+    ),
+  ]
+})
+
+const briefRow = AgentsDef.fragment((h, model: AgentsModel) =>
+  formRow(
+    h,
+    h.label.attr('for', 'agent-instructions').children('Instructions'),
+    h.textarea
+      .attr('id', 'agent-instructions')
+      .attr('data-agent-field', 'instructions')
+      .attr('maxlength', String(agentLimits.instructions))
+      .attr('rows', '6')
+      .attr('placeholder', 'Role, constraints, the shape of a good answer')
+      .class(styles.textarea)
+      .value(model.draft.instructions)
+      .on('input', ({ value }) => AgentsMessage.TypedInstructions({ value })),
+    h.div.class(styles.meta).children(counterLine(h, 'agent-instructions', model.draft.instructions.length, agentLimits.instructions)),
+  ),
 )
 
-const runtimeSection = AgentsDef.fragment((h, model: AgentsModel) => {
+/** A small square button (↑, ↓, ×) on a route row. */
+const routeButton = AgentsDef.fragment(
+  (h, attr: string, index: number, label: string, icon: keyof typeof chromeMasks, message: AgentsMessage, disabled: boolean) =>
+    h.button
+      .attr('type', 'button')
+      .attr(attr, String(index))
+      .attr('aria-label', label)
+      .attr('data-tip', label)
+      .attr('disabled', disabled ? '' : undefined)
+      .class(styles.iconButton)
+      .on('click', message)
+      .children(chromeIcon(h, icon)),
+)
+
+/**
+ * The models it runs on, in order (Cursor's per-mode model list, VS Code's ordered setting rows): the first is its own
+ * model, the next ones take over when the one before is rate-limited or down. A fallback can be switched off without
+ * losing its place; a provider with several API-key accounts lets each row pick who pays.
+ */
+const routesRow = AgentsDef.fragment((h, model: AgentsModel) => {
+  const routes = model.draft.routes
+  const addable = model.models.filter(id => !routes.some(route => route.model === id))
+  const providerOf = (id: string) => id.split('/')[0] ?? ''
+  const add = Menu(h, {
+    key: 'agent-add-model',
+    props: {
+      open: model.menu === 'add-model',
+      id: 'agent-add-model',
+      items: addable.map(id => ({ value: id, label: id })),
+      side: 'bottom',
+      align: 'start',
+      disabled: addable.length === 0,
+    },
+    onEmit: {
+      Picked: ({ value }) => AgentsMessage.AddedRoute({ model: value }),
+      Highlighted: () => undefined,
+      RequestedQuery: () => undefined,
+      Settled: () => undefined,
+      RequestedOpen: () => AgentsMessage.ToggledMenu({ menu: 'add-model', open: true }),
+      RequestedClose: () => AgentsMessage.ToggledMenu({ menu: 'add-model', open: false }),
+    },
+    view: (menu: MenuParts) =>
+      h.span.children(
+        menu
+          .trigger({ element: h.button })
+          .attr('type', 'button')
+          .attr('data-agent-action', 'add-model')
+          .class(buttonClasses.ghostSm)
+          .children(chromeIcon(h, 'plus'), routes.length === 0 ? 'Choose a model' : 'Add a fallback'),
+        menu.positioner(h.div.class(headerChip.positioner)).children(
+          menu
+            .popup(h.div.class(classes(headerChip.popup, styles.modelMenu)))
+            .attr('aria-label', 'Models')
+            .children(
+              ...addable.map(id =>
+                menu
+                  .item({ element: h.div, value: id })
+                  .class(headerChip.entry)
+                  .attr('data-agent-add-option', id)
+                  .children(h.span.class(truncate).children(id)),
+              ),
+            ),
+        ),
+      ),
+  })
+  return formRow(
+    h,
+    h.span.attr('id', 'agent-models-label').children('Models'),
+    routes.length === 0
+      ? h.p.attr('data-agent-routes-empty', '').class(styles.quiet).children('The harness default model')
+      : h.ol
+          .attr('aria-labelledby', 'agent-models-label')
+          .attr('data-agent-routes', '')
+          .class(styles.routes)
+          .children(
+            ...routes.map((route, index) => {
+              const accounts = model.accounts.filter(account => account.provider === providerOf(route.model))
+              const primary = index === 0
+              return h.li
+                .key(`route-${route.model}`)
+                .attr('data-agent-route', String(index))
+                .attr('data-route-model', route.model)
+                .attr('data-route-enabled', String(route.enabled))
+                .class(styles.route)
+                .children(
+                  h.span.class(styles.routeOrder).children(String(index + 1)),
+                  h.span.class(classes(styles.routeModel, truncate)).attr('title', route.model).children(route.model),
+                  accounts.length === 0
+                    ? []
+                    : h.span
+                        .attr('data-route-account', String(index))
+                        .class(styles.routeAccount)
+                        .children(
+                          SelectField(h, {
+                            key: `agent-route-account-${String(index)}`,
+                            props: {
+                              id: `agent-route-account-${String(index)}`,
+                              label: `Account paying for ${route.model}`,
+                              value: route.account,
+                              placeholder: 'Any account',
+                              options: [{ value: '', label: 'Any account' }, ...accounts.map(account => ({ value: account.id, label: account.name }))],
+                            },
+                            onEmit: ({ value }) => AgentsMessage.PickedRouteAccount({ index, account: value }),
+                          }),
+                        ),
+                  primary
+                    ? h.span.attr('data-route-primary', '').class(styles.routeTag).children('Primary')
+                    : h.button
+                        .attr('type', 'button')
+                        .attr('role', 'switch')
+                        .attr('aria-checked', String(route.enabled))
+                        .attr('aria-label', `Use ${route.model} as a fallback`)
+                        .attr('data-route-switch', String(index))
+                        .class(styles.switchTarget)
+                        .on('click', AgentsMessage.ToggledRoute({ index }))
+                        .children(h.span.class(styles.track).attr('aria-hidden', 'true')),
+                  routeButton(h, 'data-route-up', index, `Move ${route.model} up`, 'up', AgentsMessage.MovedRoute({ index, delta: -1 }), index === 0),
+                  routeButton(
+                    h,
+                    'data-route-down',
+                    index,
+                    `Move ${route.model} down`,
+                    'down',
+                    AgentsMessage.MovedRoute({ index, delta: 1 }),
+                    index === routes.length - 1,
+                  ),
+                  routeButton(h, 'data-route-remove', index, `Remove ${route.model}`, 'close', AgentsMessage.RemovedRoute({ index }), false),
+                )
+            }),
+          ),
+    add,
+  )
+})
+
+/** Its reasoning effort and tool preset, side by side. */
+const runRow = AgentsDef.fragment((h, model: AgentsModel) => {
   const draft = model.draft
-  const modelOptions = [
-    { value: '', label: 'Harness default' },
-    ...model.models.map(id => ({ value: id, label: id })),
-    ...(draft.model === '' || model.models.includes(draft.model) ? [] : [{ value: draft.model, label: `${draft.model} (not offered here)` }]),
-  ]
   const presetOptions = [
-    { value: '', label: 'Host default' },
+    { value: '', label: 'Default tools' },
     ...model.presets.map(preset => ({ value: preset.id, label: preset.name })),
     ...(draft.preset === '' || model.presets.some(preset => preset.id === draft.preset) ? [] : [{ value: draft.preset, label: `${draft.preset} (not found)` }]),
   ]
-  return h.section
-    .attr('data-agent-section', 'runtime')
-    .class(styles.section)
-    .children(
-      sectionHead(h, 'Model and tools', 'What its threads run on. Leave them on default to follow the harness.'),
-      h.div.class(styles.runtimePair).children(
-        h.div.class(styles.field).children(
-          h.div.class(styles.labelRow).children(h.span.children('Model')),
-          SelectField(h, {
-            key: 'agent-model',
-            props: { id: 'agent-model', label: 'Model', value: draft.model, options: modelOptions, wide: true },
-            onEmit: ({ value }) => AgentsMessage.PickedModel({ value }),
-          }),
-        ),
-        h.div.class(styles.field).children(
-          h.div.class(styles.labelRow).children(h.span.children('Reasoning')),
-          SelectField(h, {
-            key: 'agent-effort',
-            props: {
-              id: 'agent-effort',
-              label: 'Reasoning',
-              value: draft.reasoningEffort,
-              options: [{ value: '', label: 'Model default' }, ...efforts.map(effort => ({ value: effort, label: effort }))],
-              wide: true,
-            },
-            onEmit: ({ value }) => AgentsMessage.PickedEffort({ value }),
-          }),
-        ),
+  return formRow(
+    h,
+    h.span.children('Runs with'),
+    h.div.class(styles.inline).children(
+      h.span.class(styles.grow).children(
+        SelectField(h, {
+          key: 'agent-effort',
+          props: {
+            id: 'agent-effort',
+            label: 'Reasoning',
+            value: draft.reasoningEffort,
+            placeholder: 'Default reasoning',
+            options: [{ value: '', label: 'Default reasoning' }, ...efforts.map(effort => ({ value: effort, label: `${effort} reasoning` }))],
+            wide: true,
+          },
+          onEmit: ({ value }) => AgentsMessage.PickedEffort({ value }),
+        }),
       ),
-      h.div.class(styles.field).children(
-        h.div.class(styles.labelRow).children(h.span.children('Tool preset')),
+      h.span.class(styles.grow).children(
         SelectField(h, {
           key: 'agent-preset',
-          props: { id: 'agent-preset', label: 'Tools (preset)', value: draft.preset, options: presetOptions, wide: true },
+          props: { id: 'agent-preset', label: 'Tools (preset)', value: draft.preset, placeholder: 'Default tools', options: presetOptions, wide: true },
           onEmit: ({ value }) => AgentsMessage.PickedPreset({ value }),
         }),
-        h.p.class(styles.help).children('A preset decides which tools and system prompt a thread starts with.'),
       ),
-    )
+    ),
+  )
 })
 
 const saveBar = AgentsDef.fragment((h, model: AgentsModel) => {
@@ -1270,7 +1467,8 @@ const editorView = AgentsDef.fragment((h, model: AgentsModel) => {
       ? h.div
           .attr('role', 'tabpanel')
           .attr('data-agent-panel', 'settings')
-          .children(identitySection(h, model), instructionsSection(h, model), runtimeSection(h, model), isDirty(model) ? saveBar(h, model) : [])
+          .class(styles.form)
+          .children(...identityRows(h, model), briefRow(h, model), routesRow(h, model), runRow(h, model), isDirty(model) ? saveBar(h, model) : [])
       : model.tab === 'threads'
         ? h.div
             .attr('role', 'tabpanel')
@@ -1313,6 +1511,16 @@ const listPane = AgentsDef.fragment((h, model: AgentsModel) => {
     .children(...model.agents.map(agent => listRow(h, model, agent)))
 })
 
+/** The routes with the one at `index` moved by `delta`; the one that becomes first runs, so it is switched on. */
+const moved = (routes: ReadonlyArray<Route>, index: number, delta: number): ReadonlyArray<Route> => {
+  const target = index + delta
+  const route = routes[index]
+  if (route === undefined || target < 0 || target >= routes.length) return routes
+  const rest = routes.filter((_, at) => at !== index)
+  const next = [...rest.slice(0, target), route, ...rest.slice(target)]
+  return next.map((entry, at) => (at === 0 ? { ...entry, enabled: true } : entry))
+}
+
 /** The form, one field changed; a new agent's handle follows its name until the person types one. */
 const edit = (model: AgentsModel, patch: Partial<Draft>): AgentsModel => ({ ...model, draft: { ...model.draft, ...patch }, notice: '' })
 
@@ -1329,6 +1537,7 @@ export const AgentsNoDeps = AgentsDef.make({
       loaded: false,
       loadError: '',
       models: [],
+      accounts: [],
       presets: [],
       now: 0,
       selected: '',
@@ -1345,13 +1554,14 @@ export const AgentsNoDeps = AgentsDef.make({
       error: '',
     }).run(LoadDirectory.make({})),
   update: {
-    Loaded: ($, { agents, models, presets, now }) => {
+    Loaded: ($, { agents, models, accounts, presets, now }) => {
       const current = $.model.selected === '' ? undefined : agents.find(agent => agent.id === $.model.selected)
       // A fresh read refreshes a clean editor; one holding edits keeps them.
       const fresh = current !== undefined && !isDirty($.model) ? draftOf(current) : undefined
       const read = $.evolve({
         agents: agents.filter(agent => agent.external !== true),
         models: [...models],
+        accounts: [...accounts],
         presets: [...presets],
         now,
         loaded: true,
@@ -1382,7 +1592,16 @@ export const AgentsNoDeps = AgentsDef.make({
     PickedTone: ($, { tone }) => $.set(edit($.model, { tone })),
     TypedDescription: ($, { value }) => $.set(edit($.model, { description: value })),
     TypedInstructions: ($, { value }) => $.set(edit($.model, { instructions: value })),
-    PickedModel: ($, { value }) => $.set(edit($.model, { model: value })),
+    AddedRoute: ($, { model }) =>
+      $.model.draft.routes.some(route => route.model === model)
+        ? $.evolve({ menu: '' })
+        : $.set({ ...edit($.model, { routes: [...$.model.draft.routes, { model, account: '', enabled: true }] }), menu: '' }),
+    MovedRoute: ($, { index, delta }) => $.set(edit($.model, { routes: moved($.model.draft.routes, index, delta) })),
+    ToggledRoute: ($, { index }) =>
+      $.set(edit($.model, { routes: $.model.draft.routes.map((route, at) => (at === index ? { ...route, enabled: !route.enabled } : route)) })),
+    RemovedRoute: ($, { index }) => $.set(edit($.model, { routes: $.model.draft.routes.filter((_, at) => at !== index) })),
+    PickedRouteAccount: ($, { index, account }) =>
+      $.set(edit($.model, { routes: $.model.draft.routes.map((route, at) => (at === index ? { ...route, account } : route)) })),
     PickedEffort: ($, { value }) => $.set(edit($.model, { reasoningEffort: value })),
     PickedPreset: ($, { value }) => $.set(edit($.model, { preset: value })),
     ClickedSave: $ =>
@@ -1459,17 +1678,12 @@ export const AgentsNoDeps = AgentsDef.make({
       .class(classes(styles.root, phoneTargets))
       .children(
         h.header.class(styles.pageHead).children(
-          h.div.children(
-            h.h1
-              .class(styles.titleRow)
-              .children(
-                h.span.class(styles.title).children('Agents'),
-                model.loaded ? h.span.attr('data-agents-count', '').class(styles.count).children(String(model.agents.length)) : [],
-              ),
-            h.p
-              .class(styles.subtitle)
-              .children('Saved @handles with a brief, a model and tools. Mention one where a thread starts, or start a thread from here.'),
-          ),
+          h.h1
+            .class(styles.titleRow)
+            .children(
+              h.span.class(styles.title).children('Agents'),
+              model.loaded ? h.span.attr('data-agents-count', '').class(styles.count).children(String(model.agents.length)) : [],
+            ),
           Button(h, { props: { type: 'button' }, onPress: AgentsMessage.ClickedNew() })
             .attr('data-agent-action', 'new')
             .class(buttonClasses.primarySm)

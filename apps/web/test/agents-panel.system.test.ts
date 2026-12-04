@@ -67,8 +67,13 @@ describe('web: the Agents panel', () => {
           const brief = 'Role: review the change.\nOutput: a ranked list of what breaks.'
           yield* fill(page, '#agent-instructions', brief)
           yield* seeText(page, '#agents-panel [data-agent-counter="agent-instructions"]', `${brief.length}/8,000`)
-          yield* clickOn(page, '#agents-panel [data-select-field="agent-model"]')
-          yield* clickOn(page, '[data-select-option="agent-model"][data-value="scripted/default"]')
+          yield* clickOn(page, '#agents-panel [data-agent-action="add-model"]')
+          yield* clickOn(page, '[data-agent-add-option="scripted/default"]')
+          yield* seeAttached(page, '#agents-panel [data-agent-route="0"][data-route-model="scripted/default"]')
+          yield* clickOn(page, '#agents-panel [data-agent-action="add-model"]')
+          // A fallback: whichever other model the scratch install can call.
+          yield* Effect.promise(() => page.locator('[data-agent-add-option]').first().click())
+          yield* seeAttached(page, '#agents-panel [data-agent-route="1"][data-route-enabled="true"]')
           yield* clickOn(page, '#agents-panel [data-select-field="agent-effort"]')
           yield* clickOn(page, '[data-select-option="agent-effort"][data-value="high"]')
           yield* clickOn(page, '#agents-panel [data-agent-action="save"]')
