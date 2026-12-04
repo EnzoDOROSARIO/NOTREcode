@@ -16,6 +16,7 @@ import {
   LoginInstructions,
   type QuotaWindow,
 } from '../contracts.ts'
+import { accountsImportFrom, ImportResult, type ImportRow } from '../import-contracts.ts'
 import type { IslandModule } from '@maocode/web-plugin'
 import { Context, Effect, Schema } from 'effect'
 import { copyText, CopyUnavailable } from '@maocode/web-plugin/clipboard'
@@ -138,7 +139,7 @@ const styles = {
   }),
   row: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap' }),
   name: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0, fontSize: 'md' }),
-  meta: css.class({ color: 'fg-muted', fontSize: 'xs' }),
+  meta: css.class({ color: 'fg-muted', fontSize: 'xs', overflowWrap: 'anywhere' }),
   // A state dot and a word, as DSH's account rows read: no pill.
   chip: css.class({
     display: 'inline-flex',
@@ -216,10 +217,19 @@ const AccountsModel = Schema.Struct({
   error: Schema.String,
   /** The accounts whose sign-in details are open: presentation state, read as data like every other. */
   opened: Schema.Array(Schema.String),
+  /** What DSH already signed in, as the last preview read it; null when there is no DSH store or the caller may not read it. */
+  dsh: Schema.NullOr(ImportResult),
+  /** The DSH review panel is open. */
+  reviewing: Schema.Boolean,
 })
 
 export const AccountsMessage = UiSchema.TaggedEnum({
-  Loaded: { logins: Schema.Array(DetectedLogin), accounts: Schema.Array(AccountView), instructions: Schema.Array(LoginInstructions) },
+  Loaded: {
+    logins: Schema.Array(DetectedLogin),
+    accounts: Schema.Array(AccountView),
+    instructions: Schema.Array(LoginInstructions),
+    dsh: Schema.optionalKey(Schema.NullOr(ImportResult)),
+  },
   Failed: { message: Schema.String },
   /** Adopting detected logins, adding a CLI account and reading its instructions end here: the rows reload afterwards. */
   Added: { instructions: Schema.Array(LoginInstructions) },
@@ -236,6 +246,10 @@ export const AccountsMessage = UiSchema.TaggedEnum({
   ToggledDetails: { account: Schema.String },
   /** Open AI accounts: the panel holding each account's usage, models and settings, instead of a copy of it here. */
   ClickedOpenPanel: {},
+  ClickedImportReview: {},
+  ClickedImportApply: {},
+  /** The accounts DSH signed in were created: the rows reload, and the review closes. */
+  Imported: {},
 })
 type AccountsMessage = typeof AccountsMessage.Type
 
@@ -256,13 +270,18 @@ type Kernel = Context.Service.Shape<typeof KernelClient>
 /** The logins on this machine, the stored accounts, and the sign-in line of every account not signed in yet. */
 const readAccounts = (client: Kernel) =>
   Effect.gen(function* () {
-    const [detection, accounts] = yield* Effect.all([client.invoke(accountsDetect, {}), client.invoke(accountsList, {})])
+    // The DSH preview reads one bounded metadata file and is refused to anyone but the owner: no store, no banner.
+    const [detection, accounts, dsh] = yield* Effect.all([
+      client.invoke(accountsDetect, {}),
+      client.invoke(accountsList, {}),
+      client.invoke(accountsImportFrom, { source: 'dsh' }).pipe(Effect.orElseSucceed(() => null)),
+    ])
     const instructions = yield* Effect.forEach(
       accounts.filter(view => view.auth?.state !== 'authenticated'),
       view => client.invoke(accountsLogin, { account: view.account.id }),
       { concurrency: 'unbounded' },
     )
-    return AccountsMessage.Loaded({ logins: detection.logins, accounts, instructions })
+    return AccountsMessage.Loaded({ logins: detection.logins, accounts, instructions, dsh })
   }).pipe(Effect.catch(error => failed(error)))
 
 export class LoadAccounts extends Command.Service<LoadAccounts>()('accounts/LoadAccounts', {
@@ -357,6 +376,23 @@ export class CheckAccount extends Command.Service<CheckAccount>()('accounts/Chec
   )
 }
 
+/** `accounts.importFrom { source: 'dsh', apply: true }`: each DSH account on the CLI home DSH already signed in. */
+export class ImportFromDsh extends Command.Service<ImportFromDsh>()('accounts/ImportFromDsh', {
+  args: {},
+  success: AccountsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return () =>
+        client.invoke(accountsImportFrom, { source: 'dsh', apply: true }).pipe(
+          Effect.as(AccountsMessage.Imported()),
+          Effect.catch(error => failed(error)),
+        )
+    }),
+  )
+}
+
 /** Copy the exact line: the component writes only the text it shows. */
 export class CopyShell extends Command.Service<CopyShell>()('accounts/CopyShell', {
   args: { account: Schema.String, shell: Schema.String },
@@ -412,14 +448,26 @@ const windowBar = (h: H, { label, usedPercent, resetsAt, used, limit, currency }
 
 export const AccountsNoDeps = AccountsDef.make({
   init: $ =>
-    $.set({ logins: [], accounts: [], instructions: {}, adding: false, provider: '', alias: '', copied: '', busy: false, error: '', opened: [] }).run(
-      LoadAccounts.make(),
-    ),
+    $.set({
+      logins: [],
+      accounts: [],
+      instructions: {},
+      adding: false,
+      provider: '',
+      alias: '',
+      copied: '',
+      busy: false,
+      error: '',
+      opened: [],
+      dsh: null,
+      reviewing: false,
+    }).run(LoadAccounts.make()),
   update: {
-    Loaded: ($, { logins, accounts, instructions }) =>
+    Loaded: ($, { logins, accounts, instructions, dsh }) =>
       $.evolve({
         logins,
         accounts,
+        dsh: dsh ?? null,
         // A load is the full truth: a sign-in that succeeded drops the line it no longer needs.
         instructions: Object.fromEntries(instructions.map(instruction => [instruction.account, instruction])),
         busy: false,
@@ -448,6 +496,9 @@ export const AccountsNoDeps = AccountsDef.make({
     ToggledDetails: ($, { account }) => $.evolve({ opened: open => (open.includes(account) ? open.filter(each => each !== account) : [...open, account]) }),
     ClickedOpenPanel: $ => $.emit(AccountsEvents.OpenPanel({ kind: 'ai-accounts', params: {} })),
     Failed: ($, { message }) => $.evolve({ busy: false, error: message }),
+    ClickedImportReview: $ => $.evolve({ reviewing: open => !open, error: '' }),
+    ClickedImportApply: $ => $.evolve({ busy: true }).run(ImportFromDsh.make()),
+    Imported: $ => $.evolve({ busy: false, reviewing: false, error: '' }).emit(AccountsEvents.Changed()).run(LoadAccounts.make()),
   },
   view: (h, model) => {
     const scope = h.props.scope ?? 'accounts'
@@ -556,6 +607,35 @@ export const AccountsNoDeps = AccountsDef.make({
         )
     }
     const apiAccounts = model.accounts.filter(view => view.account.kind === 'api')
+    const dshRows = model.dsh?.rows ?? []
+    const importable = dshRows.filter(row => row.action === 'home' || row.action === 'secret')
+    const staying = dshRows.filter(row => row.action === 'skipped')
+    const dshRow = (row: ImportRow) =>
+      h.li
+        .attr('data-dsh-row', row.sourceId)
+        .class(styles.account)
+        .children(
+          h.div
+            .class(styles.name)
+            .children(
+              h.span.children(row.displayName ?? row.sourceId),
+              h.span.class(styles.meta).children(`${row.kind === null ? row.sourceKind : kindLabels[row.kind]} · ${row.account ?? row.sourceId}`),
+              h.span.class(styles.meta).children(row.target ?? ''),
+            ),
+        )
+    const stayingRow = (row: ImportRow) =>
+      h.li
+        .attr('data-dsh-row', row.sourceId)
+        .class(styles.account)
+        .children(
+          h.div
+            .class(styles.name)
+            .children(
+              h.span.children(`${row.displayName ?? row.sourceId} · ${row.sourceKind}`),
+              h.span.class(styles.meta).children(row.reason ?? ''),
+              h.span.class(styles.meta).children(row.hint ?? ''),
+            ),
+        )
     return h.section
       .attr('id', scope)
       .class(settingsPanel)
@@ -582,6 +662,41 @@ export const AccountsNoDeps = AccountsDef.make({
                     .children(`Use all ${pending.length}`)
                 : null,
             ),
+        importable.length === 0
+          ? null
+          : h.div.class(styles.banner).children(
+              h.span.children(importable.length === 1 ? 'DSH has 1 signed-in account.' : `DSH has ${importable.length} signed-in accounts.`),
+              Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedImportReview() })
+                .attr('id', id('import-dsh'))
+                .attr('aria-expanded', model.reviewing ? 'true' : 'false')
+                .attr('aria-controls', id('import-dsh-review'))
+                .class(model.reviewing ? buttonClasses.secondarySm : buttonClasses.primarySm)
+                .children('Import from DSH'),
+            ),
+        model.reviewing && importable.length > 0
+          ? h.div
+              .attr('id', id('import-dsh-review'))
+              .class(styles.form)
+              .children(
+                h.ul.class(styles.kinds).children(...importable.map(dshRow)),
+                staying.length === 0
+                  ? null
+                  : h.details.children(
+                      h.summary.class(styles.note).children(staying.length === 1 ? '1 stays in DSH' : `${staying.length} stay in DSH`),
+                      h.ul.class(styles.kinds).children(...staying.map(stayingRow)),
+                    ),
+                h.div.class(styles.actions).children(
+                  Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedImportApply() })
+                    .attr('id', id('import-dsh-apply'))
+                    .class(buttonClasses.primarySm)
+                    .children(importable.length === 1 ? 'Import 1 account' : `Import ${importable.length} accounts`),
+                  Button(h, { props: { type: 'button', disabled: model.busy }, onPress: AccountsMessage.ClickedImportReview() })
+                    .attr('id', id('import-dsh-cancel'))
+                    .class(buttonClasses.secondarySm)
+                    .children('Cancel'),
+                ),
+              )
+          : null,
         empty
           ? h.div.attr('id', id('empty')).children(
               h.p.class(styles.note).children('No AI account yet: add the CLI login you already use, or an API key.'),
@@ -668,7 +783,7 @@ export const AccountsNoDeps = AccountsDef.make({
 
 /** Accounts on Effect UI: its Commands read and write through the page's connection, provided by the island. */
 export const Accounts = AccountsNoDeps.pipe(
-  Component.provide([LoadAccounts.layer, AdoptLogins.layer, AddAccount.layer, AddApiKey.layer, CheckAccount.layer, CopyShell.layer]),
+  Component.provide([LoadAccounts.layer, AdoptLogins.layer, AddAccount.layer, AddApiKey.layer, CheckAccount.layer, CopyShell.layer, ImportFromDsh.layer]),
 )
 
 /** Settings › Accounts as the island its `SettingsSection` loads (`@maocode/ai-accounts/ui/accounts`). */

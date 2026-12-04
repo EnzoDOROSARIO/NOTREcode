@@ -3,9 +3,20 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { AddAccount, AdoptLogins, CheckAccount, CopyShell, LoadAccounts, AccountsEvents, AccountsMessage, AccountsNoDeps } from '../src/ui/settings-accounts.ts'
+import {
+  AddAccount,
+  AdoptLogins,
+  CheckAccount,
+  CopyShell,
+  ImportFromDsh,
+  LoadAccounts,
+  AccountsEvents,
+  AccountsMessage,
+  AccountsNoDeps,
+} from '../src/ui/settings-accounts.ts'
 
 type View = import('@maocode/ai-accounts/contracts').AccountView
+type ImportRow = import('../src/import-contracts.ts').ImportRow
 const account = (id: string, kind: 'claude' | 'codex' | 'api', patch: Partial<Pick<View, 'auth' | 'quota'>> = {}) => ({
   account: {
     id,
@@ -60,6 +71,59 @@ const detection = {
 }
 
 const loaded = () => AccountsMessage.Loaded({ logins: detection.logins, accounts: [signedOut], instructions: [instructions] })
+
+const dshRow = (patch: Partial<ImportRow>): ImportRow => ({
+  sourceId: 'x',
+  sourceKind: 'claude',
+  displayName: null,
+  enabled: true,
+  home: null,
+  shadowHome: null,
+  keyVariable: null,
+  extraUsage: false,
+  action: 'home',
+  kind: 'claude',
+  account: 'x',
+  target: null,
+  imported: false,
+  reason: null,
+  hint: null,
+  ...patch,
+})
+
+/** What `accounts.importFrom { source: 'dsh' }` previews: two homes to attach, one row that stays behind. */
+const dshPreview = {
+  source: '/home/me/.dsh/plugins/ai-accounts/accounts.json',
+  applied: false,
+  rows: [
+    dshRow({
+      sourceId: 'claude_work_51c00034cc344e32b40449e27f2be4d9',
+      displayName: 'Claude LM',
+      account: 'claude_work_51c00034cc344e32b40449e27f2be4d9',
+      target: '/home/me/.dsh/plugins/ai-accounts/homes/claude_work_51c00034cc344e32b40449e27f2be4d9',
+    }),
+    dshRow({
+      sourceId: 'codex-emialex',
+      sourceKind: 'codex',
+      kind: 'codex',
+      displayName: 'CodexEmiAlex',
+      account: 'codex-emialex',
+      target: '/home/me/.codex-dshx/primary',
+    }),
+    dshRow({
+      sourceId: 'github-copilot_work',
+      sourceKind: 'github-copilot',
+      displayName: 'GitHub Copilot 1',
+      action: 'skipped' as const,
+      kind: null,
+      account: 'github-copilot_work',
+      reason: 'DSH signs this Copilot account in through its own plugin OAuth',
+      hint: 'mao accounts add --id github-copilot_work --kind copilot, then mao accounts login github-copilot_work',
+    }),
+  ],
+  counts: { rows: 3, home: 2, secret: 0, skipped: 1, conflict: 0, imported: 0 },
+  hint: '2 DSH row(s) can be attached',
+}
 
 const byRole = (role: 'button', name: string) => HtmlLocator.role(role, { name })
 
@@ -313,6 +377,65 @@ describe('Accounts on Effect UI', () => {
       )
       s.resolve(CopyShell, AccountsMessage.Copied({ account: 'claude-1' }))
       assert.strictEqual(s.model.copied, 'claude-1')
+    }),
+  )
+  it.effect('scene: DSH accounts are offered as Import from DSH, reviewed row by row, then imported in one press', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccountsNoDeps, {})
+      s.resolve(LoadAccounts, AccountsMessage.Loaded({ logins: [], accounts: [], instructions: [], dsh: dshPreview }))
+        .expect(Locator.text('DSH has 2 signed-in accounts.'))
+        .toExist()
+        .click(byRole('button', 'Import from DSH'))
+        .expect(Locator.text('Claude LM'))
+        .toExist()
+        .expect(Locator.text('Claude Code · claude_work_51c00034cc344e32b40449e27f2be4d9'))
+        .toExist()
+        .expect(Locator.text('/home/me/.codex-dshx/primary'))
+        .toExist()
+        .expect(Locator.text('1 stays in DSH'))
+        .toExist()
+        .expect(byRole('button', 'Import 2 accounts'))
+        .toExist()
+        .click(byRole('button', 'Cancel'))
+        .expect(byRole('button', 'Import 2 accounts'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('scene: no DSH store (or nothing left to import) shows no import', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccountsNoDeps, {})
+      s.resolve(LoadAccounts, AccountsMessage.Loaded({ logins: [], accounts: [], instructions: [], dsh: null }))
+        .expect(byRole('button', 'Import from DSH'))
+        .toBeAbsent()
+      const done = yield* HtmlScene.make(AccountsNoDeps, {})
+      done
+        .resolve(
+          LoadAccounts,
+          AccountsMessage.Loaded({
+            logins: [],
+            accounts: [],
+            instructions: [],
+            dsh: { ...dshPreview, rows: dshPreview.rows.filter(row => row.action === 'skipped') },
+          }),
+        )
+        .expect(byRole('button', 'Import from DSH'))
+        .toBeAbsent()
+    }),
+  )
+
+  it.effect('story: Import runs accounts.importFrom with apply, then closes the review and reloads the rows', () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountsNoDeps, {})
+      s.resolve(LoadAccounts, AccountsMessage.Loaded({ logins: [], accounts: [], instructions: [], dsh: dshPreview }))
+      s.send(AccountsMessage.ClickedImportReview())
+      assert.isTrue(s.model.reviewing)
+      s.send(AccountsMessage.ClickedImportApply()).expectExact(ImportFromDsh.make({}))
+      assert.isTrue(s.model.busy)
+      s.resolve(ImportFromDsh, AccountsMessage.Imported()).expectExact(LoadAccounts.make({})).emitted(AccountsEvents.Changed())
+      assert.isFalse(s.model.reviewing)
+      assert.isFalse(s.model.busy)
+      s.resolve(LoadAccounts, AccountsMessage.Loaded({ logins: [], accounts: [], instructions: [], dsh: null }))
     }),
   )
 })

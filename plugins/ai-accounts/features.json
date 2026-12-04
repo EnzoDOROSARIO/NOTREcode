@@ -42,6 +42,40 @@
       ]
     },
     {
+      "id": "import-from-dsh",
+      "title": "Import the accounts DSH already signed in",
+      "summary": "accounts.importFrom { source: 'dsh' } reads DSH's account metadata (one bounded file; never a token) and attaches each account to the official CLI home DSH already points that CLI at, keeping the DSH id (claude_work_51c00034…) so DSH routes name the same account. Settings › Accounts offers it as Import from DSH: a review of what each row becomes and what stays behind, then Import N. A preview writes nothing; only the person at this installation (or a credential granted the owner-only operation) may run it.",
+      "surfaces": ["web", "cli", "agent", "mcp"],
+      "operations": ["accounts.importFrom"],
+      "proof": [
+        {
+          "kind": "system",
+          "file": "plugins/ai-accounts/test/import-dsh.system.test.ts",
+          "test": "apply attaches each home through accounts.add with its absolute profile dir, and a second apply changes nothing"
+        },
+        {
+          "kind": "system",
+          "file": "plugins/ai-accounts/test/import-dsh.system.test.ts",
+          "test": "only a person at this installation may read the store or attach a home"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/ai-accounts/test/settings-accounts.effect.test.ts",
+          "test": "scene: DSH accounts are offered as Import from DSH, reviewed row by row, then imported in one press"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/accounts-import-dsh-review-desktop.png",
+          "phone": "apps/web/artifacts/accounts-import-dsh-review-phone.png"
+        },
+        {
+          "kind": "screenshot",
+          "desktop": "apps/web/artifacts/accounts-import-dsh-imported-desktop.png",
+          "phone": "apps/web/artifacts/accounts-import-dsh-imported-phone.png"
+        }
+      ]
+    },
+    {
       "id": "subscription-profiles",
       "title": "A subscription stays behind its official CLI",
       "summary": "A subscription account is one private profile directory (mode 0700) selected by the CLI's own environment variables, which also drop inherited credentials that would win over it; maocode never reads, copies or prints the tokens inside. accounts.add, accounts.login and accounts.remove manage it: login prints one copyable shell line (or runs the official CLI on the terminal for a person), a remove needs an explicit confirm and deletes only a profile maocode created.",
